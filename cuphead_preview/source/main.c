@@ -1,15 +1,59 @@
-// Minimal native Citro2D renderer smoke test for Cuphead player sprites.
+// Native Cuphead movement/animation prototype for Nintendo 3DS.
+// Uses only sprites exported from the user's local Cuphead installation.
 #include <3ds.h>
 #include <citro2d.h>
 #include <stdio.h>
+#include <string.h>
 
-#define FRAME_COUNT 5
+#define ANIM_COUNT 4
+#define MAX_FRAMES 16
 #define SPRITE_DIR "sdmc:/3ds/Cuphead3DS/"
-static const char* const kFrames[FRAME_COUNT] = {
-    "cuphead_idle_0001.t3x", "cuphead_idle_0002.t3x",
-    "cuphead_idle_0003.t3x", "cuphead_idle_0004.t3x",
-    "cuphead_idle_0005.t3x"
-};
+enum { ANIM_IDLE, ANIM_RUN, ANIM_JUMP, ANIM_SHOOT };
+typedef struct { C2D_SpriteSheet sheet; C2D_Image image; } SpriteFrame;
+static SpriteFrame gFrames[ANIM_COUNT][MAX_FRAMES];
+static int gFrameCount[ANIM_COUNT];
+
+static int animationFromName(const char* name)
+{
+    if (!strcmp(name, "idle")) return ANIM_IDLE;
+    if (!strcmp(name, "run")) return ANIM_RUN;
+    if (!strcmp(name, "jump")) return ANIM_JUMP;
+    if (!strcmp(name, "shoot")) return ANIM_SHOOT;
+    return -1;
+}
+
+static int loadAnimations(void)
+{
+    FILE* f = fopen(SPRITE_DIR "cuphead-preview-animations.txt", "r");
+    if (!f) return 0;
+    char line[160], group[16], filename[112];
+    int loaded = 0;
+    while (fgets(line, sizeof(line), f)) {
+        if (sscanf(line, "%15[^|]|%111s", group, filename) != 2) continue;
+        int anim = animationFromName(group);
+        if (anim < 0 || gFrameCount[anim] >= MAX_FRAMES) continue;
+        char path[192];
+        snprintf(path, sizeof(path), "%s%s", SPRITE_DIR, filename);
+        C2D_SpriteSheet sheet = C2D_SpriteSheetLoad(path);
+        if (!sheet) continue;
+        int slot = gFrameCount[anim]++;
+        gFrames[anim][slot].sheet = sheet;
+        gFrames[anim][slot].image = C2D_SpriteSheetGetImage(sheet, 0);
+        ++loaded;
+    }
+    fclose(f);
+    return loaded;
+}
+
+static int chooseAnimation(bool grounded, bool moving, bool shooting)
+{
+    if (!grounded && gFrameCount[ANIM_JUMP]) return ANIM_JUMP;
+    if (shooting && gFrameCount[ANIM_SHOOT]) return ANIM_SHOOT;
+    if (moving && gFrameCount[ANIM_RUN]) return ANIM_RUN;
+    return gFrameCount[ANIM_IDLE] ? ANIM_IDLE :
+           gFrameCount[ANIM_RUN] ? ANIM_RUN :
+           gFrameCount[ANIM_JUMP] ? ANIM_JUMP : ANIM_SHOOT;
+}
 
 int main(void)
 {
@@ -19,72 +63,106 @@ int main(void)
     C2D_Init(C2D_DEFAULT_MAX_OBJECTS);
     C2D_Prepare();
     consoleInit(GFX_BOTTOM, NULL);
-
     C3D_RenderTarget* top = C2D_CreateScreenTarget(GFX_TOP, GFX_LEFT);
-    C2D_SpriteSheet sheets[FRAME_COUNT] = {0};
-    C2D_Image images[FRAME_COUNT];
-    int loaded[FRAME_COUNT] = {0};
-    int loadedCount = 0;
 
-    printf("CUPHEAD 3DS - NATIVE RENDER TEST\n\n");
-    printf("Loading idle frames from:\n%s\n\n", SPRITE_DIR);
-    for (int i = 0; i < FRAME_COUNT; ++i) {
-        char path[128];
-        snprintf(path, sizeof(path), "%s%s", SPRITE_DIR, kFrames[i]);
-        sheets[i] = C2D_SpriteSheetLoad(path);
-        if (sheets[i]) {
-            images[i] = C2D_SpriteSheetGetImage(sheets[i], 0);
-            loaded[i] = 1;
-            ++loadedCount;
-            printf("OK  %s\n", kFrames[i]);
-        } else {
-            printf("MISS %s\n", kFrames[i]);
-        }
-    }
-    printf("\nLoaded %d/%d frames\n", loadedCount, FRAME_COUNT);
-    printf("START: exit\n");
-    if (!loadedCount)
-        printf("\nCopy generated .t3x files to\nsdmc:/3ds/Cuphead3DS/\n");
+    printf("CUPHEAD 3DS - NATIVE GAMEPLAY PROBE\n\n");
+    printf("Loading exported animation frames...\n");
+    int loaded = loadAnimations();
+    printf("Idle %d | Run %d | Jump %d | Shoot %d\n\n",
+           gFrameCount[ANIM_IDLE], gFrameCount[ANIM_RUN],
+           gFrameCount[ANIM_JUMP], gFrameCount[ANIM_SHOOT]);
+    printf("D-Pad: move   A: jump\n");
+    printf("B: shoot      X: dash\n");
+    printf("START: exit\n\n");
+    if (!loaded)
+        printf("No sprites loaded. Run cuphead build and copy its sdcard folder.");
 
-    int frame = 0;
-    int visible[FRAME_COUNT];
-    int visibleCount = 0;
-    for (int i = 0; i < FRAME_COUNT; ++i)
-        if (loaded[i]) visible[visibleCount++] = i;
-
+    float x = 200.0f, y = 176.0f, velocityY = 0.0f;
+    float dashTimer = 0.0f;
+    int facing = 1, animation = ANIM_IDLE, frame = 0;
+    float animationClock = 0.0f;
+    bool grounded = true;
     u64 last = osGetTime();
+
     while (aptMainLoop()) {
         hidScanInput();
-        if (hidKeysDown() & KEY_START) break;
+        u32 down = hidKeysDown(), held = hidKeysHeld();
+        if (down & KEY_START) break;
+
         u64 now = osGetTime();
-        if (visibleCount > 1 && now - last >= 140) {
-            frame = (frame + 1) % visibleCount;
-            last = now;
+        float dt = (float)(now - last) / 1000.0f;
+        last = now;
+        if (dt > 0.05f) dt = 0.05f;
+
+        bool left = (held & KEY_DLEFT) != 0;
+        bool right = (held & KEY_DRIGHT) != 0;
+        bool moving = left || right;
+        bool shooting = (held & KEY_B) != 0;
+        if (left) facing = -1;
+        if (right) facing = 1;
+
+        if ((down & KEY_A) && grounded) {
+            velocityY = -390.0f;
+            grounded = false;
         }
-        C3D_FrameBegin(C3D_FRAME_SYNCDRAW);
-        C2D_TargetClear(top, C2D_Color32(34, 38, 48, 255));
-        C2D_SceneBegin(top);
-        if (visibleCount) {
-            C2D_Image image = images[visible[frame]];
-            float width = image.subtex->width;
-            float height = image.subtex->height;
-            float scale = 1.0f;
-            if (width > 360.0f || height > 210.0f) {
-                float sx = 360.0f / width, sy = 210.0f / height;
-                scale = sx < sy ? sx : sy;
-            }
-            float x = (400.0f - width * scale) * 0.5f;
-            float y = (240.0f - height * scale) * 0.5f;
-            C2D_DrawImageAt(image, x, y, 0.5f, NULL, scale, scale);
+        if (down & KEY_X) dashTimer = 0.16f;
+        if (dashTimer > 0.0f) {
+            x += (float)facing * 520.0f * dt;
+            dashTimer -= dt;
         } else {
-            C2D_DrawRectSolid(24, 24, 0.5f, 352, 192, C2D_Color32(80, 28, 28, 255));
+            if (left) x -= 170.0f * dt;
+            if (right) x += 170.0f * dt;
+        }
+        velocityY += 980.0f * dt;
+        y += velocityY * dt;
+        if (y >= 176.0f) {
+            y = 176.0f;
+            velocityY = 0.0f;
+            grounded = true;
+        }
+        if (x < 28.0f) x = 28.0f;
+        if (x > 372.0f) x = 372.0f;
+
+        int nextAnimation = chooseAnimation(grounded, moving || dashTimer > 0.0f, shooting);
+        if (nextAnimation != animation) {
+            animation = nextAnimation;
+            frame = 0;
+            animationClock = 0.0f;
+        }
+        if (gFrameCount[animation] > 1) {
+            animationClock += dt;
+            float frameDuration = animation == ANIM_IDLE ? 0.16f : 0.09f;
+            while (animationClock >= frameDuration) {
+                animationClock -= frameDuration;
+                frame = (frame + 1) % gFrameCount[animation];
+            }
+        } else {
+            frame = 0;
+        }
+
+        C3D_FrameBegin(C3D_FRAME_SYNCDRAW);
+        C2D_TargetClear(top, C2D_Color32(38, 43, 54, 255));
+        C2D_SceneBegin(top);
+        C2D_DrawRectSolid(0.0f, 194.0f, 0.8f, 400.0f, 2.0f, C2D_Color32(224, 196, 142, 255));
+        if (gFrameCount[animation]) {
+            C2D_Image image = gFrames[animation][frame].image;
+            float width = (float)image.subtex->width;
+            float height = (float)image.subtex->height;
+            float scale = 1.25f;
+            if (height * scale > 150.0f) scale = 150.0f / height;
+            if (width * scale > 120.0f) scale = 120.0f / width;
+            float drawX = x - width * scale * 0.5f;
+            float drawY = y - height * scale * 0.5f;
+            C2D_DrawImageAt(image, drawX, drawY, 0.5f, NULL, scale * (float)facing, scale);
         }
         C3D_FrameEnd(0);
     }
-    for (int i = 0; i < FRAME_COUNT; ++i)
-        if (sheets[i]) C2D_SpriteSheetFree(sheets[i]);
+
+    for (int a = 0; a < ANIM_COUNT; ++a)
+        for (int i = 0; i < gFrameCount[a]; ++i)
+            if (gFrames[a][i].sheet) C2D_SpriteSheetFree(gFrames[a][i].sheet);
     C2D_Fini();
     C3D_Fini();
     gfxExit();
-    return loadedCount ? 0 : 1;
+    return loaded ? 0 : 1;
 }
