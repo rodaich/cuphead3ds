@@ -10,7 +10,7 @@ from pathlib import Path
 
 APP_ID = "268910"
 DATA_DIR = "Cuphead_Data"
-VERSION_RE = re.compile(rb"Unity version:\s*([0-9]+\.[0-9]+\.[0-9]+[fp][0-9]+)")
+VERSION_RE = re.compile(rb"([0-9]+\.[0-9]+\.[0-9]+[fp][0-9]+)")
 
 def find_steam_install() -> Path | None:
     candidates: list[Path] = []
