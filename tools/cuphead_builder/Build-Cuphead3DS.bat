@@ -11,8 +11,16 @@ if "%CUPHEAD_BUNDLE%"=="" (
   pause
   exit /b 2
 )
+echo.
+echo Se ja baixou o instalador OFICIAL do devkitPro para Windows (.exe),
+echo informe o caminho. Deixe vazio para o builder tentar baixa-lo pelo GitHub.
+set /p DEVKIT_INSTALLER=Caminho do devkitProUpdater .exe (opcional): 
 set SCRIPT=%~dp0build_cuphead_smoke.ps1
-powershell.exe -NoProfile -ExecutionPolicy Bypass -File "%SCRIPT%" -CupheadBundle "%CUPHEAD_BUNDLE%"
+if "%DEVKIT_INSTALLER%"=="" (
+  powershell.exe -NoProfile -ExecutionPolicy Bypass -File "%SCRIPT%" -CupheadBundle "%CUPHEAD_BUNDLE%"
+) else (
+  powershell.exe -NoProfile -ExecutionPolicy Bypass -File "%SCRIPT%" -CupheadBundle "%CUPHEAD_BUNDLE%" -DevkitProInstaller "%DEVKIT_INSTALLER%"
+)
 set RESULT=%ERRORLEVEL%
 echo.
 if not "%RESULT%"=="0" (
