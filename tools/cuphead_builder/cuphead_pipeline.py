@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Cuphead asset preparation pipeline. Commands: check, probe [game], build [game]."""
-import argparse, importlib.util, json, os, pathlib, shutil, subprocess, sys, time
+import argparse, contextlib, importlib.util, io, json, os, pathlib, runpy, shutil, subprocess, sys, time
 HERE=pathlib.Path(__file__).resolve().parent
 REPO=HERE.parent.parent
 sys.path.insert(0,str(REPO/"tools"))
@@ -25,6 +25,20 @@ def probe(path):
         data=locate_data(path); bundles=data/"StreamingAssets"/"AssetBundles"
         return {"ok":True,"install":str(data.parent),"data":str(data),"assetbundles":str(bundles),"bundles_found":bundles.is_dir(),"unity_player":(data/"UnityPlayer.dll").is_file()}
     except Exception as e: return {"ok":False,"error":str(e)}
+
+def _run_python_script(script, argv):
+    """Run a bundled helper in-process; this also works inside a PyInstaller executable."""
+    previous = sys.argv
+    try:
+        sys.argv = [str(script)] + list(argv)
+        try:
+            runpy.run_path(str(script), run_name="__main__")
+            return 0
+        except SystemExit as exc:
+            return int(exc.code or 0)
+    finally:
+        sys.argv = previous
+
 
 def run(args):
     ap=argparse.ArgumentParser(description=__doc__); sub=ap.add_subparsers(dest="command",required=True)
@@ -51,8 +65,8 @@ def run(args):
     started=time.time()
     for i,cmd in enumerate(commands,1):
         print("[{}/{}] {}".format(i,len(commands)," ".join(cmd)),flush=True)
-        proc=subprocess.run(cmd,cwd=str(REPO))
-        if proc.returncode: return proc.returncode
+        proc_code=_run_python_script(pathlib.Path(cmd[1]),cmd[2:])
+        if proc_code: return proc_code
     manifest=json.loads((exp/"sprite-manifest.json").read_text(encoding="utf-8")); tex3ds=a.tex3ds or shutil.which("tex3ds"); converted=[]
     if tex3ds:
         t3xdir=out/"textures"; t3xdir.mkdir(exist_ok=True)
