@@ -115,3 +115,18 @@ O builder agora prioriza uma instalação devkitPro dentro de `tools/toolchain/d
 **Importante:** os binários do devkitPro não são armazenados no Git do projeto. Eles são grandes, específicos do Windows e distribuídos pelo projeto devkitPro; por isso o repositório contém o bootstrap e não uma cópia redistribuída do toolchain. Depois de preparar a pasta local, copie a pasta inteira do projeto (incluindo `tools/toolchain/devkitPro`) para outro computador Windows compatível para transportar o ambiente. Não mova apenas a pasta `devkitPro` para outro caminho depois de instalada, pois o MSYS2 e alguns scripts podem conter referências ao caminho original.
 
 A instalação inicial ainda precisa baixar pacotes oficiais. Se o servidor devkitPro responder HTTP 403, a preparação não pode terminar offline: conecte-se por uma rede que consiga acessar os repositórios oficiais e execute o builder novamente. O arquivo macOS `devkitpro-pacman-installer.pkg` não é utilizável no Windows.
+
+
+### Gerar o pacote ZIP portátil
+
+Depois que a instalação local do devkitPro estiver completa, execute:
+
+    powershell -ExecutionPolicy Bypass -File tools\cuphead_builder\Pack-CupheadPortableBuilder.ps1
+
+Ou dê duplo clique em tools\cuphead_builder\Pack-CupheadPortableBuilder.bat.
+
+O empacotador valida a presença do MSYS2/pacman, devkitARM, compilador ARM, regras 3DS, headers libctru, make e tex3ds. Em seguida gera dist/Cuphead3DS-Portable-Windows.zip, contendo os fontes do builder, o alvo de teste nativo, documentação e a pasta tools/toolchain/devkitPro.
+
+Por segurança e tamanho, o ZIP copia uma lista explícita de fontes e não inclui .git, a instalação do Cuphead, bundles, sprites extraídos, áudio, fases, relatórios locais, builds antigas ou outros dados do usuário. O destino padrão do ZIP é dist/.
+
+O builder portátil ainda exige Python 3 no computador de destino e instala UnityPy/Pillow via pip na primeira execução, portanto o primeiro uso também precisa de acesso ao PyPI. O ZIP não torna a extração/build totalmente offline. A inclusão do devkitPro também não substitui a validação do .3dsx no Azahar e no console.
