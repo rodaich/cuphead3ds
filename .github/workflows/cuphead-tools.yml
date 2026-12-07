@@ -51,6 +51,26 @@ jobs:
             $errors | ForEach-Object { Write-Error $_ }
             exit 1
           }
+  windows-converter-exe:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Install converter dependencies
+        run: python -m pip install UnityPy Pillow pyinstaller
+      - name: Compile converter sources
+        run: python -m compileall -q tools/cuphead_builder
+      - name: Build portable Windows executable
+        shell: pwsh
+        run: |
+          pyinstaller --noconfirm --clean --onefile --windowed --name Cuphead3DS-Converter --collect-all UnityPy --collect-all PIL --add-data "tools/cuphead_builder;tools/cuphead_builder" --add-data "tools/steam.py;tools" tools/cuphead_builder/cuphead_converter_gui.py
+      - name: Upload Windows converter
+        uses: actions/upload-artifact@v4
+        with:
+          name: cuphead3ds-windows-converter
+          path: dist/Cuphead3DS-Converter.exe
   native-preview:
     runs-on: ubuntu-latest
     container:
