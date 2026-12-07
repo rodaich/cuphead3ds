@@ -41,9 +41,9 @@ def run(args):
     info=probe(a.game)
     if not info["ok"]: print(info["error"],file=sys.stderr); return 2
     if not info["bundles_found"]: print("Cuphead AssetBundles directory is missing: "+info["assetbundles"],file=sys.stderr); return 2
-    out=pathlib.Path(a.output).expanduser().resolve(); out.mkdir(parents=True,exist_ok=True); inv=out/"cuphead-unitypy-inventory.json"; exp=out/"sprites"; py=sys.executable
+    out=pathlib.Path(a.output).expanduser().resolve(); out.mkdir(parents=True,exist_ok=True); inv=out/"cuphead-unitypy-inventory.json"; exp=out/"sprites"; py=sys.executable\n    player_bundle=pathlib.Path(info["assetbundles"])/"atlas_player"\n    sprite_source=player_bundle if player_bundle.exists() else pathlib.Path(info["assetbundles"])
     commands=[[py,str(HERE/"unitypy_inventory.py"),info["assetbundles"],"-o",str(inv)],
-              [py,str(HERE/"unitypy_export_sprites.py"),info["assetbundles"],"-o",str(exp),"--max",str(a.max_sprites)]]
+              [py,str(HERE/"unitypy_export_sprites.py"),str(sprite_source),"-o",str(exp),"--max",str(a.max_sprites)]]
     prefixes=a.prefix or ["cuphead_idle_","cuphead_run_","cuphead_jump_","cuphead_shoot_straight_"]
     for prefix in prefixes: commands[1].extend(["--prefix",prefix])
     started=time.time()
@@ -93,7 +93,7 @@ def run(args):
                        "Launch cuphead_preview.3dsx from the Homebrew Menu.\n"
                        "The .t3x files are original Cuphead sprites converted for the native renderer.\n"
                        "This is a renderer smoke test, not a playable game.\n",encoding="utf-8")
-    report={"schema":2,"game":"Cuphead","source_data":info["data"],"inventory":str(inv),"sprite_manifest":str(exp/"sprite-manifest.json"),
+    report={"schema":2,"game":"Cuphead","source_data":info["data"],"inventory":str(inv),"sprite_source":str(sprite_source),"sprite_manifest":str(exp/"sprite-manifest.json"),
             "sprites_exported":len(manifest["sprites"]),"textures_converted":len(converted),"textures":converted,"tex3ds_available":bool(tex3ds),
             "sdcard_package":str(out/"sdcard"),"preview_frames_staged":staged,"native_preview":preview,
             "elapsed_seconds":round(time.time()-started,2),
