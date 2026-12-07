@@ -112,7 +112,8 @@ To select a non-Steam installation, append its folder path after probe or build.
 - [ ] Validate atlas cropping, texture formats and conversion output against the local game files.
 - [x] Build the standalone renderer .3dsx that loads an extracted Cuphead frame from SD at runtime.
 - [x] Add prototype idle/run/jump/shoot animation sequence loading and playback.
-- [x] Add prototype movement, gravity, jump, dash, facing direction and projectile firing.\n- [ ] Implement projectile/enemy collision, hitboxes, damage and combat states.
+- [x] Add prototype movement, gravity, jump, dash, facing direction and projectile firing.
+- [ ] Implement projectile/enemy collision, hitboxes, damage and combat states.
 - [ ] Add enemy and boss behavior for a playable vertical slice.
 - [ ] Integrate audio conversion and playback.
 - [ ] Implement menus, world map, stages, progression and save data.
