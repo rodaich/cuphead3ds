@@ -43,7 +43,8 @@ try {
 
     $Gfx = Join-Path $TestDir "gfx"
     New-Item -ItemType Directory -Force $Gfx | Out-Null
-    Get-ChildItem $Gfx -File -Include "cuphead_*.png","cuphead.t3s","cuphead.t3x" | Remove-Item -Force
+    Get-ChildItem -Path (Join-Path $Gfx "cuphead_*.png") -File -ErrorAction SilentlyContinue | Remove-Item -Force
+    Remove-Item (Join-Path $Gfx "cuphead.t3s"), (Join-Path $Gfx "cuphead.t3x") -Force -ErrorAction SilentlyContinue
     $Lines = [System.Collections.Generic.List[string]]::new()
     $Lines.Add("--atlas -f rgba8888 -z auto")
     $Index = 0
