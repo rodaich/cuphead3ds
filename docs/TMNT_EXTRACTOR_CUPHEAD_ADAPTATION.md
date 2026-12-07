@@ -130,3 +130,24 @@ O empacotador valida a presença do MSYS2/pacman, devkitARM, compilador ARM, reg
 Por segurança e tamanho, o ZIP copia uma lista explícita de fontes e não inclui .git, a instalação do Cuphead, bundles, sprites extraídos, áudio, fases, relatórios locais, builds antigas ou outros dados do usuário. O destino padrão do ZIP é dist/.
 
 O builder portátil ainda exige Python 3 no computador de destino e instala UnityPy/Pillow via pip na primeira execução, portanto o primeiro uso também precisa de acesso ao PyPI. O ZIP não torna a extração/build totalmente offline. A inclusão do devkitPro também não substitui a validação do .3dsx no Azahar e no console.
+
+
+## Alternativa ao instalador Windows: build com Docker oficial
+
+Se o instalador/pacman do Windows falhar com HTTP 403, não é necessário instalar devkitPro no Windows. O projeto agora oferece um segundo caminho:
+
+1. Instale Docker Desktop para Windows e inicie o mecanismo de containers Linux.
+2. Execute `tools\cuphead_builder\Build-Cuphead3DS-Docker.bat`.
+3. Informe o caminho local do bundle `atlas_player`.
+4. O script extrai os sprites com Python no Windows e compila o teste dentro da imagem oficial `devkitpro/devkitarm:latest`.
+
+A imagem oficial do devkitPro contém o ambiente de desenvolvimento para GBA/DS/3DS e é publicada no Docker Hub. O script baixa a imagem automaticamente se ela ainda não existir. Não é necessário executar o Updater Windows, instalar pacman no host ou configurar DEVKITPRO localmente.
+
+Comando equivalente para compilar manualmente depois de gerar a pasta `tests/cuphead_sprite_test/gfx`:
+
+    docker pull devkitpro/devkitarm:latest
+    docker run --rm -v "${PWD}/tests/cuphead_sprite_test:/work" -w /work devkitpro/devkitarm:latest make
+
+O Docker Desktop e a imagem/container precisam estar disponíveis; a primeira execução baixa aproximadamente meio gigabyte de imagem. UnityPy/Pillow continuam sendo instalados no Python do Windows via PyPI para ler o bundle Unity. Portanto esse método contorna o download do toolchain via pacman no Windows, mas não elimina a necessidade de acesso ao PyPI e ao Docker Hub.
+
+A imagem oficial é usada também por projetos 3DS em CI, por exemplo workflows que compilam com `container: devkitpro/devkitarm:...`. O resultado desta etapa continua sendo o executável de teste de sprites, não o jogo completo. Após compilar, valide o artefato no Azahar e depois no console.
