@@ -3,7 +3,8 @@ param(
     [string]$CupheadBundle,
     [string]$Output = "build/cuphead_player_probe",
     [int]$FramesPerAnimation = 8,
-    [string]$DevkitPro = $env:DEVKITPRO
+    [string]$DevkitPro = $env:DEVKITPRO,
+    [switch]$SkipToolInstall
 )
 $ErrorActionPreference = "Stop"
 $RepoRoot = (Resolve-Path (Join-Path $PSScriptRoot "../..")).Path
@@ -14,69 +15,114 @@ if ($FramesPerAnimation -lt 1) { throw "FramesPerAnimation must be at least 1" }
 if (-not (Test-Path $CupheadBundle)) { throw "Cuphead bundle path not found: $CupheadBundle" }
 $CupheadBundle = (Resolve-Path $CupheadBundle).Path
 
-# PowerShell may not inherit the devkitPro MSYS2 PATH. Probe common install paths.
-$MakeCommand = Get-Command make.exe -ErrorAction SilentlyContinue
-if (-not $MakeCommand) { $MakeCommand = Get-Command make -ErrorAction SilentlyContinue }
-
-$MakeCandidates = [System.Collections.Generic.List[string]]::new()
-if ($DevkitPro) {
-    $MakeCandidates.Add((Join-Path $DevkitPro "msys2\usr\bin\make.exe"))
-    $MakeCandidates.Add((Join-Path $DevkitPro "msys\usr\bin\make.exe"))
+# Locate a Python launcher and install the extractor's Python dependencies.
+$Python = Get-Command py.exe -ErrorAction SilentlyContinue
+if (-not $Python) { $Python = Get-Command python.exe -ErrorAction SilentlyContinue }
+if (-not $Python) {
+    throw "Python 3 was not found. Install Python 3 from https://www.python.org/downloads/windows/ and rerun this builder."
 }
-$MakeCandidates.Add("C:\devkitPro\msys2\usr\bin\make.exe")
-$MakeCandidates.Add("C:\msys64\usr\bin\make.exe")
+Write-Host "[1/5] Installing Python dependencies (UnityPy, Pillow)..."
+if ($Python.Name -eq "py.exe") {
+    & $Python.Source -3 -m pip install --upgrade UnityPy Pillow
+} else {
+    & $Python.Source -m pip install --upgrade UnityPy Pillow
+}
+if ($LASTEXITCODE -ne 0) { throw "Could not install UnityPy/Pillow with pip." }
 
-if (-not $MakeCommand) {
-    foreach ($Candidate in $MakeCandidates) {
-        if (Test-Path $Candidate) {
-            $MakeCommand = Get-Item $Candidate
-            break
+# Find an existing devkitPro installation.
+if (-not $DevkitPro) {
+    foreach ($Root in @("C:\devkitPro", "C:\Program Files\devkitPro", "$env:USERPROFILE\devkitPro")) {
+        if (Test-Path (Join-Path $Root "devkitARM")) { $DevkitPro = $Root; break }
+    }
+}
+
+# If devkitPro is absent, download and launch the official installer.
+# The installer UI is intentional: the user must choose the 3DS Development component.
+if (-not $DevkitPro -or -not (Test-Path (Join-Path $DevkitPro "msys2"))) {
+    if ($SkipToolInstall) {
+        throw "devkitPro/MSYS2 not found and -SkipToolInstall was specified."
+    }
+    Write-Host "[2/5] devkitPro not found. Downloading the official devkitPro Updater..."
+    $Release = Invoke-RestMethod -Uri "https://api.github.com/repos/devkitPro/installer/releases/latest" -Headers @{ "User-Agent" = "Cuphead3DS-Builder" }
+    $InstallerAsset = $Release.assets | Where-Object { $_.name -match '^devkitProUpdater-.*\.exe$' } | Select-Object -First 1
+    if (-not $InstallerAsset) { throw "Could not locate the official devkitPro Updater asset in the latest GitHub release." }
+    $InstallerPath = Join-Path $env:TEMP $InstallerAsset.name
+    Invoke-WebRequest -Uri $InstallerAsset.browser_download_url -OutFile $InstallerPath
+    Write-Host "Launching official installer. Select '3DS Development' and keep C:\devkitPro if possible."
+    Start-Process -FilePath $InstallerPath -Wait
+    if (Test-Path "C:\devkitPro\msys2") { $DevkitPro = "C:\devkitPro" }
+    if (-not $DevkitPro) {
+        foreach ($Root in @("C:\devkitPro", "C:\Program Files\devkitPro", "$env:USERPROFILE\devkitPro")) {
+            if (Test-Path (Join-Path $Root "msys2")) { $DevkitPro = $Root; break }
         }
     }
 }
-if (-not $MakeCommand) {
-    $Checked = $MakeCandidates -join "; "
-    throw "GNU make (make.exe) was not found. Checked PATH and: $Checked. Install devkitPro MSYS2/make, or pass -DevkitPro with its installation folder."
-}
+if (-not $DevkitPro) { throw "devkitPro was not detected after installation. Rerun with -DevkitPro pointing to its install folder." }
 
-$MakePath = $MakeCommand.Source
-$MsysBin = Split-Path $MakePath -Parent
-$env:PATH = "$MsysBin;$env:PATH"
-if ($DevkitPro) {
-    $env:DEVKITPRO = $DevkitPro
-    $env:DEVKITARM = Join-Path $DevkitPro "devkitARM"
-}
-if (-not $env:DEVKITPRO -and (Test-Path "C:\devkitPro")) {
-    $env:DEVKITPRO = "C:\devkitPro"
-}
-if (-not $env:DEVKITARM -and $env:DEVKITPRO) {
-    $env:DEVKITARM = Join-Path $env:DEVKITPRO "devkitARM"
-}
-if (-not $env:DEVKITARM -or -not (Test-Path (Join-Path $env:DEVKITARM "3ds_rules"))) {
-    throw "devkitARM was not found. Set DEVKITPRO/DEVKITARM or pass -DevkitPro C:\devkitPro. Expected devkitARM\3ds_rules."
-}
+$env:DEVKITPRO = $DevkitPro
+$env:DEVKITARM = Join-Path $DevkitPro "devkitARM"
+$MsysRoot = Join-Path $DevkitPro "msys2"
+$PacmanCandidates = @(
+    (Join-Path $MsysRoot "usr\bin\pacman.exe"),
+    (Join-Path $MsysRoot "usr\bin\dkp-pacman.exe"),
+    (Join-Path $DevkitPro "msys\usr\bin\pacman.exe")
+)
+$PacmanPath = $PacmanCandidates | Where-Object { Test-Path $_ } | Select-Object -First 1
+if (-not $PacmanPath) { throw "devkitPro MSYS2 pacman was not found under $DevkitPro. Run the devkitPro Updater and install its MSYS2 base." }
 
-$Tex3ds = Get-Command tex3ds.exe -ErrorAction SilentlyContinue
-if (-not $Tex3ds) { $Tex3ds = Get-Command tex3ds -ErrorAction SilentlyContinue }
-if (-not $Tex3ds) {
-    $TexCandidates = @(
-        (Join-Path $env:DEVKITPRO "tools\bin\tex3ds.exe"),
-        (Join-Path $env:DEVKITPRO "msys2\usr\bin\tex3ds.exe")
-    )
-    foreach ($Candidate in $TexCandidates) {
-        if (Test-Path $Candidate) { $Tex3ds = Get-Item $Candidate; break }
+if (-not $SkipToolInstall) {
+    Write-Host "[3/5] Installing/updating 3DS toolchain, graphics libraries, make and texture tools..."
+    & $PacmanPath -S --needed --noconfirm 3ds-dev 3dstools make
+    if ($LASTEXITCODE -ne 0) {
+        Write-Warning "pacman package install failed. Attempting a database refresh and retry..."
+        & $PacmanPath -Sy --noconfirm
+        if ($LASTEXITCODE -ne 0) { throw "pacman database refresh failed." }
+        & $PacmanPath -S --needed --noconfirm 3ds-dev 3dstools make
+        if ($LASTEXITCODE -ne 0) { throw "Could not install required devkitPro packages: 3ds-dev, 3dstools, make." }
     }
 }
-if (-not $Tex3ds) { throw "tex3ds was not found. Install devkitPro 3ds-tools and ensure its bin folder is in PATH." }
 
-Write-Host "GNU make: $MakePath"
-Write-Host "DEVKITPRO: $env:DEVKITPRO"
-Write-Host "DEVKITARM: $env:DEVKITARM"
-Write-Host "tex3ds: $($Tex3ds.Source)"
+# Find the installed native Windows/MSYS2 tools after pacman completes.
+$MakeCandidates = @(
+    (Join-Path $MsysRoot "usr\bin\make.exe"),
+    (Join-Path $DevkitPro "msys\usr\bin\make.exe")
+)
+$MakeCommand = Get-Command make.exe -ErrorAction SilentlyContinue
+if (-not $MakeCommand) {
+    $MakePath = $MakeCandidates | Where-Object { Test-Path $_ } | Select-Object -First 1
+} else { $MakePath = $MakeCommand.Source }
+if (-not $MakePath) { throw "make.exe is still missing after installing the 'make' package." }
+
+$TexCandidates = @(
+    (Join-Path $DevkitPro "tools\bin\tex3ds.exe"),
+    (Join-Path $DevkitPro "msys2\usr\bin\tex3ds.exe")
+)
+$TexCommand = Get-Command tex3ds.exe -ErrorAction SilentlyContinue
+if ($TexCommand) { $TexPath = $TexCommand.Source }
+else { $TexPath = $TexCandidates | Where-Object { Test-Path $_ } | Select-Object -First 1 }
+if (-not $TexPath) { throw "tex3ds.exe is still missing after installing the '3dstools' package." }
+if (-not (Test-Path (Join-Path $env:DEVKITARM "3ds_rules"))) {
+    throw "devkitARM/3ds_rules is missing. Ensure the 3DS Development component was selected in devkitPro Updater."
+}
+if (-not (Test-Path (Join-Path $DevkitPro "libctru\include\3ds.h"))) {
+    throw "libctru headers were not found. Re-run pacman -S 3ds-dev."
+}
+
+$env:PATH = "$(Split-Path $MakePath -Parent);$(Split-Path $TexPath -Parent);$env:DEVKITARM\bin;$env:PATH"
+Write-Host "[4/5] Toolchain ready:"
+Write-Host "  DEVKITPRO=$env:DEVKITPRO"
+Write-Host "  DEVKITARM=$env:DEVKITARM"
+Write-Host "  make=$MakePath"
+Write-Host "  tex3ds=$TexPath"
 
 Push-Location $RepoRoot
 try {
-    py tools/cuphead_builder/cuphead_asset_pipeline.py $CupheadBundle -o $Output --max-per-prefix $FramesPerAnimation
+    Write-Host "[5/5] Extracting Cuphead sprites and compiling the 3DSX..."
+    if ($Python.Name -eq "py.exe") {
+        & $Python.Source -3 tools/cuphead_builder/cuphead_asset_pipeline.py $CupheadBundle -o $Output --max-per-prefix $FramesPerAnimation
+    } else {
+        & $Python.Source tools/cuphead_builder/cuphead_asset_pipeline.py $CupheadBundle -o $Output --max-per-prefix $FramesPerAnimation
+    }
     if ($LASTEXITCODE -ne 0) { throw "UnityPy extraction failed with exit code $LASTEXITCODE" }
 
     $Manifest = Get-Content (Join-Path $OutputPath "cuphead-player-assets.json") -Raw | ConvertFrom-Json
@@ -101,7 +147,7 @@ try {
 
     $Artifact = Join-Path $TestDir "CupheadSpriteTest.3dsx"
     if (-not (Test-Path $Artifact)) { throw "Build returned success but .3dsx was not created" }
-    Write-Host "3DSX created: $Artifact"
+    Write-Host "SUCCESS: $Artifact"
     Write-Host "Copy CupheadSpriteTest.3dsx to the SD card and launch from Homebrew Launcher."
 }
 finally {
