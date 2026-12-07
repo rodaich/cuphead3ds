@@ -29,9 +29,13 @@ def probe(path):
 def run(args):
     ap=argparse.ArgumentParser(description=__doc__); sub=ap.add_subparsers(dest="command",required=True)
     p=sub.add_parser("probe"); p.add_argument("game",nargs="?",default="")
+    sub.add_parser("check")
     b=sub.add_parser("build"); b.add_argument("game",nargs="?",default=""); b.add_argument("--output",default="build/cuphead3ds")
     b.add_argument("--max-sprites",type=int,default=500); b.add_argument("--prefix",action="append",default=[])
     b.add_argument("--tex3ds",default=None); a=ap.parse_args(args)
+    if a.command=="check":
+        result={"UnityPy":importlib.util.find_spec("UnityPy") is not None,"Pillow":importlib.util.find_spec("PIL") is not None,"tex3ds":shutil.which("tex3ds"),"cuphead_steam_install":steam.find_cuphead() or None}
+        print(json.dumps(result,indent=2)); return 0 if result["UnityPy"] and result["Pillow"] else 2
     if a.command=="probe":
         result=probe(a.game); print(json.dumps(result,indent=2)); return 0 if result["ok"] else 2
     info=probe(a.game)
