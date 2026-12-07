@@ -4,6 +4,7 @@ param(
     [string]$Output = "build/cuphead_player_probe",
     [int]$FramesPerAnimation = 8,
     [string]$DevkitPro = $env:DEVKITPRO,
+    [string]$PortableToolchain = "tools/toolchain/devkitPro",
     [string]$DevkitProInstaller = "",
     [switch]$SkipToolInstall
 )
@@ -30,7 +31,14 @@ if ($Python.Name -eq "py.exe") {
 }
 if ($LASTEXITCODE -ne 0) { throw "Could not install UnityPy/Pillow with pip." }
 
-# Find an existing devkitPro installation.
+# Prefer a toolchain stored inside the builder folder, making the project self-contained after first setup.
+$PortableToolchainPath = Join-Path $RepoRoot $PortableToolchain
+if (-not $DevkitPro -and (Test-Path (Join-Path $PortableToolchainPath "msys2"))) {
+    $DevkitPro = (Resolve-Path $PortableToolchainPath).Path
+    Write-Host "Using builder-local portable devkitPro: $DevkitPro"
+}
+
+# Find an existing system-wide devkitPro installation only as a fallback.
 if (-not $DevkitPro) {
     foreach ($Root in @("C:\devkitPro", "C:\Program Files\devkitPro", "$env:USERPROFILE\devkitPro")) {
         if (Test-Path (Join-Path $Root "devkitARM")) { $DevkitPro = $Root; break }
