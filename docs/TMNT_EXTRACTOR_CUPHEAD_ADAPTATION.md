@@ -46,6 +46,14 @@ Execute sobre o bundle do jogador:
 py tools\cuphead_builder\cuphead_asset_pipeline.py "D:\Games\Cuphead-SteamRIP.com\Cuphead\Cuphead_Data\StreamingAssets\AssetBundles\atlas_player" -o build\cuphead_player_probe
 ```
 
+Para extrair os sprites e tentar compilar o primeiro executável de teste (execute no terminal MSYS2/devkitPro, com `make`, devkitARM, libctru, citro2d e tex3ds disponíveis):
+
+```powershell
+powershell -ExecutionPolicy Bypass -File tools\cuphead_builder\build_cuphead_smoke.ps1 -CupheadBundle "D:\Games\Cuphead-SteamRIP.com\Cuphead\Cuphead_Data\StreamingAssets\AssetBundles\atlas_player"
+```
+
+O script exporta até oito quadros por animação, cria o atlas `.t3s`, converte-o em `.t3x` com `tex3ds` e chama o Makefile isolado. O executável esperado é `tests/cuphead_sprite_test/CupheadSpriteTest.3dsx`. Essa build ainda precisa ser executada no PC com o toolchain instalado e validada no Azahar/console.
+
 Para testar somente uma amostra rápida:
 
 ```powershell
@@ -56,7 +64,8 @@ py tools\cuphead_builder\cuphead_asset_pipeline.py "D:\Games\Cuphead-SteamRIP.co
 
 - [ ] Executar o pipeline na instalação local e conferir o relatório produzido.
 - [ ] Converter os PNGs para textura carregável por Citro3D/PICA200, usando o conversor oficial `tex3ds` ou um conversor validado contra ele.
-- [ ] Adicionar um modo de teste Cuphead ao runtime C: carregar um sprite do SD/romfs, desenhar na tela superior e animar idle/run.
+- [x] Adicionar um alvo isolado `tests/cuphead_sprite_test`: carrega uma spritesheet T3X de RomFS e anima/avança os quadros com Citro2D.
+- [ ] Compilar esse alvo com devkitARM e validar o executável gerado.
 - [ ] Compilar o `.3dsx` com devkitARM e anexar o artefato de build.
 - [ ] Testar no Azahar; depois validar no hardware.
 
