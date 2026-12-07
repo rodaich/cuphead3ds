@@ -7,9 +7,12 @@
 
 #define ANIM_COUNT 4
 #define MAX_FRAMES 16
+#define MAX_BULLETS 8
 #define SPRITE_DIR "sdmc:/3ds/Cuphead3DS/"
 enum { ANIM_IDLE, ANIM_RUN, ANIM_JUMP, ANIM_SHOOT };
 typedef struct { C2D_SpriteSheet sheet; C2D_Image image; } SpriteFrame;
+typedef struct { float x, y, vx, life; bool active; } Bullet;
+static Bullet gBullets[MAX_BULLETS];
 static SpriteFrame gFrames[ANIM_COUNT][MAX_FRAMES];
 static int gFrameCount[ANIM_COUNT];
 
@@ -78,7 +81,7 @@ int main(void)
         printf("No sprites loaded. Run cuphead build and copy its sdcard folder.");
 
     float x = 200.0f, y = 176.0f, velocityY = 0.0f;
-    float dashTimer = 0.0f;
+    float dashTimer = 0.0f, shotCooldown = 0.0f;
     int facing = 1, animation = ANIM_IDLE, frame = 0;
     float animationClock = 0.0f;
     bool grounded = true;
@@ -98,6 +101,23 @@ int main(void)
         bool right = (held & KEY_DRIGHT) != 0;
         bool moving = left || right;
         bool shooting = (held & KEY_B) != 0;
+        if (shotCooldown > 0.0f) shotCooldown -= dt;
+        if (shooting && shotCooldown <= 0.0f) {
+            for (int i = 0; i < MAX_BULLETS; ++i) {
+                if (!gBullets[i].active) {
+                    gBullets[i] = (Bullet){ x + (float)facing * 22.0f, y - 8.0f, (float)facing * 520.0f, 0.85f, true };
+                    shotCooldown = 0.18f;
+                    break;
+                }
+            }
+        }
+        for (int i = 0; i < MAX_BULLETS; ++i) {
+            Bullet* bullet = &gBullets[i];
+            if (!bullet->active) continue;
+            bullet->x += bullet->vx * dt;
+            bullet->life -= dt;
+            if (bullet->life <= 0.0f || bullet->x < -12.0f || bullet->x > 412.0f) bullet->active = false;
+        }
         if (left) facing = -1;
         if (right) facing = 1;
 
