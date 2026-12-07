@@ -27,7 +27,7 @@ else { & $Python.Source -m pip install --upgrade UnityPy Pillow }
 if ($LASTEXITCODE -ne 0) { throw "Could not install UnityPy/Pillow with pip." }
 
 # Toolchain priority: builder-local installation, explicit parameter, environment, known system paths.
-if (Test-Path (Join-Path $PortableToolchainPath "msys2")) {
+if (-not $DevkitPro -and (Test-Path (Join-Path $PortableToolchainPath "msys2"))) {
     $DevkitPro = (Resolve-Path $PortableToolchainPath).Path
 }
 if (-not $DevkitPro -and $env:DEVKITPRO -and (Test-Path (Join-Path $env:DEVKITPRO "msys2"))) {
