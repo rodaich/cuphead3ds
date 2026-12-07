@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Cuphead asset preparation pipeline for the existing native 3DS project."""
-import argparse, json, pathlib, shutil, subprocess, sys, time
+import argparse, importlib.util, json, pathlib, shutil, subprocess, sys, time
 HERE=pathlib.Path(__file__).resolve().parent
 REPO=HERE.parent.parent
 sys.path.insert(0,str(REPO/"tools"))
