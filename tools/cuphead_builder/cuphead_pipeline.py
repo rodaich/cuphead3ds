@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Cuphead asset preparation pipeline for the existing native 3DS project."""
-import argparse, json, pathlib, shutil, subprocess, sys, time
+import argparse, json, pathlib, shutil, subprocess, sys, time\nimport steam
 HERE=pathlib.Path(__file__).resolve().parent
 REPO=HERE.parent.parent
 sys.path.insert(0,str(HERE))
@@ -11,16 +11,23 @@ def locate_data(path):
     if p.name.lower()=="cuphead_data" and p.is_dir(): return p
     raise ValueError("Not a Cuphead installation: expected Cuphead_Data in "+str(p))
 
+def resolve_game(path):
+    if path: return path
+    found=steam.find_cuphead()
+    if not found: raise ValueError("Cuphead was not found in Steam libraries. Pass the install path explicitly.")
+    return found
+
 def probe(path):
     try:
+        path=resolve_game(path)
         data=locate_data(path); bundles=data/"StreamingAssets"/"AssetBundles"
         return {"ok":True,"install":str(data.parent),"data":str(data),"assetbundles":str(bundles),"bundles_found":bundles.is_dir(),"unity_player":(data/"UnityPlayer.dll").is_file()}
     except Exception as e: return {"ok":False,"error":str(e)}
 
 def run(args):
     ap=argparse.ArgumentParser(description=__doc__); sub=ap.add_subparsers(dest="command",required=True)
-    p=sub.add_parser("probe"); p.add_argument("game")
-    b=sub.add_parser("build"); b.add_argument("game"); b.add_argument("--output",default="build/cuphead3ds")
+    p=sub.add_parser("probe"); p.add_argument("game",nargs="?",default="")
+    b=sub.add_parser("build"); b.add_argument("game",nargs="?",default=""); b.add_argument("--output",default="build/cuphead3ds")
     b.add_argument("--max-sprites",type=int,default=500); b.add_argument("--prefix",action="append",default=[])
     b.add_argument("--tex3ds",default=None); a=ap.parse_args(args)
     if a.command=="probe":
