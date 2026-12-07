@@ -41,6 +41,8 @@ try {
         "cuphead_asset_pipeline.py",
         "unitypy_export_sprites.py",
         "unitypy_inventory.py",
+        "build_cuphead_docker.ps1",
+        "Build-Cuphead3DS-Docker.bat",
         "Pack-CupheadPortableBuilder.ps1",
         "Pack-CupheadPortableBuilder.bat"
     )
