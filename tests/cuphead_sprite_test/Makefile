@@ -35,9 +35,9 @@ export DEPSDIR := $(CURDIR)/$(BUILD)
 CFILES := $(notdir $(wildcard $(SOURCES)/*.c))
 GFXFILES := $(notdir $(wildcard $(GRAPHICS)/*.t3s))
 export OFILES_SOURCES := $(CFILES:.c=.o)
-export OFILES_BIN := $(addsuffix .o,$(notdir $(wildcard $(DATA)/*.*))) $(GFXFILES:.t3s=.t3x.o)
+export OFILES_BIN :=
 export OFILES := $(OFILES_BIN) $(OFILES_SOURCES)
-export HFILES := $(GFXFILES:.t3s=.h)
+export HFILES :=
 export INCLUDE := -I$(CURDIR)/$(BUILD) -I$(CTRULIB)/include
 export LIBPATHS := -L$(CTRULIB)/lib
 export _3DSXDEPS := $(OUTPUT).smdh
@@ -53,7 +53,6 @@ $(GFXBUILD)/%.t3x: $(GRAPHICS)/%.t3s
 	@tex3ds $< -o $@
 else
 $(OUTPUT).3dsx: $(OUTPUT).elf $(_3DSXDEPS)
-$(OFILES_SOURCES): $(HFILES)
 $(OUTPUT).elf: $(OFILES)
 %.t3x.o %_t3x.h: %.t3x
 	$(bin2o)
