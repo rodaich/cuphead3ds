@@ -106,3 +106,12 @@ O Builder não instala o emulador Azahar, não instala drivers USB/SD e não cri
 ### Windows devkitPro installer input
 
 The Cuphead Windows builder accepts an already-downloaded official Windows updater executable through `-DevkitProInstaller <path-to-exe>`. The macOS `devkitpro-pacman-installer.pkg` is not executable on Windows and is rejected with an explicit message. If GitHub API/download access is unavailable, download the Windows `.exe` from the official [devkitPro installer releases](https://github.com/devkitPro/installer/releases) in a browser, then pass its local path to the builder. The updater still needs access to the devkitPro package repositories to install `3ds-dev`; a GitHub download alone does not bypass an HTTP 403 from those repositories. If pacman is blocked, use a network connection that can reach the official repositories, then rerun the builder.
+
+
+### Builder portátil com toolchain local
+
+O builder agora prioriza uma instalação devkitPro dentro de `tools/toolchain/devkitPro`. Na primeira preparação, o usuário instala o componente **3DS Development** pelo updater oficial e escolhe exatamente essa pasta como destino. Nas execuções seguintes, o builder detecta o MSYS2/pacman local e usa essa toolchain sem depender de uma instalação global do Windows.
+
+**Importante:** os binários do devkitPro não são armazenados no Git do projeto. Eles são grandes, específicos do Windows e distribuídos pelo projeto devkitPro; por isso o repositório contém o bootstrap e não uma cópia redistribuída do toolchain. Depois de preparar a pasta local, copie a pasta inteira do projeto (incluindo `tools/toolchain/devkitPro`) para outro computador Windows compatível para transportar o ambiente. Não mova apenas a pasta `devkitPro` para outro caminho depois de instalada, pois o MSYS2 e alguns scripts podem conter referências ao caminho original.
+
+A instalação inicial ainda precisa baixar pacotes oficiais. Se o servidor devkitPro responder HTTP 403, a preparação não pode terminar offline: conecte-se por uma rede que consiga acessar os repositórios oficiais e execute o builder novamente. O arquivo macOS `devkitpro-pacman-installer.pkg` não é utilizável no Windows.
