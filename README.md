@@ -79,9 +79,10 @@ Install Python dependencies:
 py -m pip install UnityPy Pillow
 ```
 
-Use the existing builder CLI to detect Cuphead in Steam:
+Check the builder dependencies and detect the Steam installation:
 
 ```powershell
+py tools\builder_cli.py cuphead check
 py tools\builder_cli.py cuphead probe
 ```
 
