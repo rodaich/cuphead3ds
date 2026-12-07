@@ -4,9 +4,9 @@ This is a separate minimal 3DS executable. It deliberately does not link or star
 
 Build from the repository root on a devkitPro Windows/MSYS2 or Linux environment:
 
-    make TARGET=cuphead_preview SOURCES=cuphead_preview/source DATA= GRAPHICS= INCLUDES= BUILD=cuphead_preview/build GFXBUILD=cuphead_preview/build APP_TITLE="Cuphead 3DS Preview" APP_DESCRIPTION="Native Cuphead sprite renderer test" APP_AUTHOR="Cuphead3DS"
+    make -C cuphead_preview
 
-The result is cuphead_preview.3dsx in the repository root. The main asset pipeline can run this build automatically when make and the devkitPro environment are available.
+The result is cuphead_preview.3dsx inside cuphead_preview. The main asset pipeline can run this build automatically when make and the devkitPro environment are available.
 
 Copy the generated cuphead_preview.3dsx and the five matching .t3x files into the paths documented in build/cuphead3ds/sdcard/README.txt. Press START to exit.
 
