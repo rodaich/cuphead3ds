@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Cuphead3DS UnityFS v6 metadata reader.
 
-Reads UnityFS headers and the Blocks Info table. It does not extract assets,
+Reads UnityFS headers and the Blocks Info table using UnityFS big-endian integer encoding. It does not extract assets,
 write bundle contents, or decompress the bundle's data blocks.
 Requires: pip install lz4
 """
@@ -39,16 +39,16 @@ class Reader:
         return struct.unpack(fmt, self.take(size))
 
     def u8(self) -> int:
-        return self.unpack("<B")[0]
+        return self.unpack(">B")[0]
 
     def u16(self) -> int:
-        return self.unpack("<H")[0]
+        return self.unpack(">H")[0]
 
     def u32(self) -> int:
-        return self.unpack("<I")[0]
+        return self.unpack(">I")[0]
 
     def u64(self) -> int:
-        return self.unpack("<Q")[0]
+        return self.unpack(">Q")[0]
 
     def cstring(self) -> str:
         end = self.data.find(b"\0", self.pos)
