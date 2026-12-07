@@ -66,7 +66,8 @@ The inventory findings and asset selection notes are documented in [docs/UNITYPY
 | Tool | Purpose |
 | --- | --- |
 | [unitypy_inventory.py](tools/cuphead_builder/unitypy_inventory.py) | Scan Unity serialized files and bundles, recording object metadata without exporting game assets. |
-| [unitypy_export_sprites.py](tools/cuphead_builder/unitypy_export_sprites.py) | Export explicitly selected Sprite objects to local PNG files and create a JSON manifest. |
+py tools\\builder_cli.py cuphead probe "C:\\Program Files (x86)\\Steam\\steamapps\\common\\Cuphead"
+py tools\\builder_cli.py cuphead build "C:\\Program Files (x86)\\Steam\\steamapps\\common\\Cuphead" --output build\\cuphead3ds --max-sprites 500
 
 The selective exporter is intended to run on the user's Windows PC against their own game installation. Exported proprietary game assets stay local and must not be committed to this repository.
 
@@ -90,7 +91,7 @@ Export a small player animation sample from the local player bundle:
 py tools\cuphead_builder\unitypy_export_sprites.py "C:\Path\To\Cuphead\Cuphead_Data\StreamingAssets\AssetBundles\atlas_player" -o build\cuphead_sprite_probe --prefix cuphead_idle_ --prefix cuphead_run_ --prefix cuphead_jump_ --prefix cuphead_shoot_straight_ --max-per-prefix 12
 ```
 
-The builder can also auto-detect Cuphead in Steam: run the same commands without the install-path argument. The output contains an inventory JSON, PNG sprites, a sprite manifest and a build report. If tex3ds is available, PNGs are additionally converted to .t3x. This is an asset-preparation stage only; it does not yet build a Cuphead .3dsx or .cia.
+For automatic Steam detection, omit the install-path argument from either command. The output contains an inventory JSON, PNG sprites, a sprite manifest and a build report. If tex3ds is available, PNGs are additionally converted to .t3x. This is an asset-preparation stage only; it does not yet build a Cuphead .3dsx or .cia.
 
 ## Development roadmap
 
