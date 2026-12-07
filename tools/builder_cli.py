@@ -257,8 +257,8 @@ def build(args):
 
 def main():
     if len(sys.argv) > 1 and sys.argv[1] == "cuphead":
-        from cuphead_builder.cuphead_pipeline import main as cuphead_main
-        return cuphead_main()
+        from cuphead_builder.cuphead_pipeline import run as cuphead_run
+        return cuphead_run(sys.argv[2:])
     if len(sys.argv) > 1 and sys.argv[1] == "--run-script":
         build_romfs.run_script(sys.argv[2:])
         return 0
