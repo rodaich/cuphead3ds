@@ -64,10 +64,19 @@ def run(args):
     sdroot=out/"sdcard"/"3ds"/"Cuphead3DS"
     sdroot.mkdir(parents=True,exist_ok=True)
     staged=[]
-    for name in ["cuphead_idle_0001","cuphead_idle_0002","cuphead_idle_0003","cuphead_idle_0004","cuphead_idle_0005"]:
-        src=t3xdir/(name+".t3x") if tex3ds else None
-        if src and src.is_file():
-            shutil.copy2(src,sdroot/src.name); staged.append(src.name)
+    animation_lines=[]
+    animation_prefixes=[("idle","cuphead_idle_"),("run","cuphead_run_"),("jump","cuphead_jump_"),("shoot","cuphead_shoot_straight_")]
+    for group,prefix in animation_prefixes:
+        count=0
+        for item in manifest["sprites"]:
+            if not item["name"].startswith(prefix) or count>=16: continue
+            src=t3xdir/(pathlib.Path(item["file"]).stem+".t3x") if tex3ds else None
+            if not src or not src.is_file(): continue
+            shutil.copy2(src,sdroot/src.name)
+            staged.append(src.name)
+            animation_lines.append(group+"|"+src.name)
+            count+=1
+    (sdroot/"cuphead-preview-animations.txt").write_text("\n".join(animation_lines)+"\n",encoding="utf-8")
     preview={"attempted":False,"built":False,"reason":None,"path":None}
     make=shutil.which("make") or shutil.which("mingw32-make")
     if a.skip_preview_build:
@@ -97,7 +106,7 @@ def run(args):
     ])+"\n",encoding="utf-8")
     report={"schema":2,"game":"Cuphead","source_data":info["data"],"inventory":str(inv),"sprite_source":str(sprite_source),"sprite_manifest":str(exp/"sprite-manifest.json"),
             "sprites_exported":len(manifest["sprites"]),"textures_converted":len(converted),"textures":converted,"tex3ds_available":bool(tex3ds),
-            "sdcard_package":str(out/"sdcard"),"preview_frames_staged":staged,"native_preview":preview,
+            "sdcard_package":str(out/"sdcard"),"preview_frames_staged":staged,"preview_animation_counts":{g:sum(1 for line in animation_lines if line.startswith(g+"|")) for g,_ in animation_prefixes},"native_preview":preview,
             "elapsed_seconds":round(time.time()-started,2),
             "next_stage":"run the native preview on 3DS; then implement Cuphead movement, physics, collision and gameplay"}
     (out/"cuphead-build-report.json").write_text(json.dumps(report,indent=2,ensure_ascii=False),encoding="utf-8")
