@@ -1,8 +1,10 @@
 #!/usr/bin/env python3
 """Cuphead asset preparation pipeline for the existing native 3DS project."""
-import argparse, json, pathlib, shutil, subprocess, sys, time\nimport steam
+import argparse, json, pathlib, shutil, subprocess, sys, time
 HERE=pathlib.Path(__file__).resolve().parent
 REPO=HERE.parent.parent
+sys.path.insert(0,str(REPO/"tools"))
+import steam
 sys.path.insert(0,str(HERE))
 
 def locate_data(path):
