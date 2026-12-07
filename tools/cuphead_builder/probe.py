@@ -20,10 +20,10 @@ def find_steam_install() -> Path | None:
         Path(os.environ.get("LOCALAPPDATA", "")) / "Programs" / "Steam",
     ]
     for root in roots:
+        candidates.append(root / "steamapps" / "common" / "Cuphead")
         vdf = root / "steamapps" / "libraryfolders.vdf"
         if not vdf.exists():
             continue
-        candidates.append(root / "steamapps" / "common" / "Cuphead")
         try:
             content = vdf.read_text(encoding="utf-8", errors="replace")
             for raw in re.findall(r'"path"\s*"([^"]+)"', content):
