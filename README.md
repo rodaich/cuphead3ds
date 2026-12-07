@@ -57,7 +57,7 @@ The first practical milestone is a small native renderer test using Cuphead's or
 - Source bundle: StreamingAssets/AssetBundles/atlas_player
 - Identified player sprites include cuphead_idle_0001 through cuphead_idle_0005, plus run, jump and straight-shoot animation frames.
 - The player atlas includes a 4096×4096 BC7 texture. BC7 is not a directly usable Citro3D/PICA200 texture format; selected frames must be cropped and converted.
-- The initial test will render a static frame, then an idle animation. This is a renderer smoke test, not yet playable gameplay.
+- The native prototype now selects and cycles idle, run, jump and shooting frames, supports left/right movement, jump, dash and basic projectile firing. Projectiles have no enemy collision yet, and the prototype is not a complete playable stage.
 
 The inventory findings and asset selection notes are documented in [docs/UNITYPY_INVENTORY_ANALYSIS.md](docs/UNITYPY_INVENTORY_ANALYSIS.md).
 
@@ -111,8 +111,8 @@ To select a non-Steam installation, append its folder path after probe or build.
 - [x] Add PNG-to-.t3x conversion through tex3ds for exported sprites.
 - [ ] Validate atlas cropping, texture formats and conversion output against the local game files.
 - [x] Build the standalone renderer .3dsx that loads an extracted Cuphead frame from SD at runtime.
-- [ ] Add animated idle, run, jump and shooting sequences.
-- [ ] Implement player movement, jump, dash, shooting, collision and damage.
+- [x] Add prototype idle/run/jump/shoot animation sequence loading and playback.
+- [x] Add prototype movement, gravity, jump, dash, facing direction and projectile firing.\n- [ ] Implement projectile/enemy collision, hitboxes, damage and combat states.
 - [ ] Add enemy and boss behavior for a playable vertical slice.
 - [ ] Integrate audio conversion and playback.
 - [ ] Implement menus, world map, stages, progression and save data.
