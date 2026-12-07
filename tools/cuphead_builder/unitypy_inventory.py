@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import re
 import sys
 from collections import Counter
 from pathlib import Path
@@ -72,9 +73,12 @@ def inspect_bundle(path: Path) -> dict:
                 item["channels"] = getattr(data, "m_Channels", None)
                 item["bits_per_sample"] = getattr(data, "m_BitsPerSample", None)
             elif type_name == "AnimationClip":
-                item["binding_count"] = len(
-                    (getattr(data, "m_ClipBindingConstant", None) or {}).get("genericBindings", [])
-                )
+                binding_constant = getattr(data, "m_ClipBindingConstant", None)
+                if isinstance(binding_constant, dict):
+                    bindings = binding_constant.get("genericBindings", [])
+                else:
+                    bindings = getattr(binding_constant, "genericBindings", []) or []
+                item["binding_count"] = len(bindings)
         except Exception as exc:
             item["metadata_error"] = str(exc)[:240]
         objects.append(item)
@@ -108,6 +112,19 @@ def inspect_bundle(path: Path) -> dict:
     }
 
 
+def is_unity_candidate(path: Path) -> bool:
+    name = path.name.lower()
+    if name in {"globalgamemanagers", "resources.assets"}:
+        return True
+    if re.fullmatch(r"(?:sharedassets\d+|level\d+)\.assets", name):
+        return True
+    try:
+        with path.open("rb") as stream:
+            return stream.read(7) in {b"UnityFS", b"UnityWeb", b"UnityRaw"}
+    except OSError:
+        return False
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(
         description="Inventory Unity serialized objects in Cuphead bundles; no asset extraction."
@@ -119,7 +136,7 @@ def main() -> int:
     args = parser.parse_args()
 
     paths = [args.input] if args.input.is_file() else sorted(
-        p for p in args.input.rglob("*") if p.is_file()
+        p for p in args.input.rglob("*") if p.is_file() and is_unity_candidate(p)
     )
     if args.limit > 0:
         paths = paths[:args.limit]
