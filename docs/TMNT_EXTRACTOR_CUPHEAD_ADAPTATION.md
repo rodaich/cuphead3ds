@@ -101,3 +101,8 @@ powershell -ExecutionPolicy Bypass -File tools\cuphead_builder\build_cuphead_smo
 Para impedir que o script instale/atualize pacotes automaticamente, use `-SkipToolInstall`; nesse modo ele apenas valida o ambiente existente.
 
 O Builder não instala o emulador Azahar, não instala drivers USB/SD e não cria um instalador CIA. O artefato desta etapa é um homebrew `.3dsx` para teste de renderização.
+
+
+### Windows devkitPro installer input
+
+The Cuphead Windows builder accepts an already-downloaded official Windows updater executable through `-DevkitProInstaller <path-to-exe>`. The macOS `devkitpro-pacman-installer.pkg` is not executable on Windows and is rejected with an explicit message. If GitHub API/download access is unavailable, download the Windows `.exe` from the official [devkitPro installer releases](https://github.com/devkitPro/installer/releases) in a browser, then pass its local path to the builder. The updater still needs access to the devkitPro package repositories to install `3ds-dev`; a GitHub download alone does not bypass an HTTP 403 from those repositories. If pacman is blocked, use a network connection that can reach the official repositories, then rerun the builder.
