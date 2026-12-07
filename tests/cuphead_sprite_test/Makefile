@@ -50,7 +50,7 @@ $(BUILD) $(GFXBUILD):
 clean:
 	@rm -rf $(BUILD) $(TARGET).3dsx $(TARGET).elf $(TARGET).smdh
 $(GFXBUILD)/%.t3x: $(GRAPHICS)/%.t3s
-	@tex3ds -i $< -o $@
+	@tex3ds $< -o $@
 else
 $(OUTPUT).3dsx: $(OUTPUT).elf $(_3DSXDEPS)
 $(OFILES_SOURCES): $(HFILES)
