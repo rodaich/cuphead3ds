@@ -6,6 +6,7 @@ on:
       - "tools/cuphead_builder/**"
       - "tools/builder_cli.py"
       - "tools/steam.py"
+      - "cuphead_preview/**"
       - ".github/workflows/cuphead-tools.yml"
   pull_request:
     paths:
@@ -27,3 +28,5 @@ jobs:
         run: python -m pip install UnityPy Pillow
       - name: Check Cuphead builder entry point
         run: python tools/builder_cli.py cuphead check
+      - name: Verify standalone renderer source
+        run: python -c "from pathlib import Path; s=Path('cuphead_preview/source/main.c').read_text(); assert 'C2D_SpriteSheetLoad' in s and 'C2D_DrawImageAt' in s and 'C2D_SpriteSheetFree' in s; assert 'C2D_ImageSize' not in s"
