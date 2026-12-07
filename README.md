@@ -105,10 +105,10 @@ To select a non-Steam installation, append its folder path after probe or build.
 - [x] Add a Cuphead-specific UnityPy inventory and selective Sprite exporter to the repository.
 - [x] Add Cuphead Steam install discovery and a Cuphead subcommand in the existing builder CLI.
 - [x] Add an isolated Citro2D sprite preview target and SD-card staging.
-- [ ] Compile the preview with devkitPro and validate it on a 3DS.
+- [x] Compile the standalone preview .3dsx with devkitPro in GitHub Actions.\n- [ ] Run the preview with extracted assets on a physical 3DS.
 - [ ] Run the integrated pipeline against a local Cuphead installation and inspect the exported assets.
 - [ ] Implement PNG-to-3DS texture conversion, including PICA200 tiling/swizzling and supported texture formats.
-- [ ] Build a minimal .3dsx that displays an extracted Cuphead frame.
+- [x] Build the standalone renderer .3dsx that loads an extracted Cuphead frame from SD at runtime.
 - [ ] Add animated idle, run, jump and shooting sequences.
 - [ ] Implement player movement, jump, dash, shooting, collision and damage.
 - [ ] Add enemy and boss behavior for a playable vertical slice.
