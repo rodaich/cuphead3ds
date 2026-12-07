@@ -7,6 +7,8 @@ on:
       - "tools/builder_cli.py"
       - "tools/steam.py"
       - "cuphead_preview/**"
+      - "AZAHAR-WINDOWS-TEST.md"
+      - "tools/cuphead_builder/prepare_azahar_test.ps1"
       - ".github/workflows/cuphead-tools.yml"
   pull_request:
     paths:
@@ -31,6 +33,24 @@ jobs:
       - name: Verify standalone renderer source
         run: python -c "from pathlib import Path; s=Path('cuphead_preview/source/main.c').read_text(); assert 'C2D_SpriteSheetLoad' in s and 'C2D_DrawImageAt' in s and 'C2D_SpriteSheetFree' in s; assert 'C2D_ImageSize' not in s"
 
+  windows-azahar-helper:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Validate Azahar preparation script syntax
+        shell: pwsh
+        run: |
+          $tokens = $null
+          $errors = $null
+          [System.Management.Automation.Language.Parser]::ParseFile(
+            "tools/cuphead_builder/prepare_azahar_test.ps1",
+            [ref]$tokens,
+            [ref]$errors
+          ) | Out-Null
+          if ($errors.Count -gt 0) {
+            $errors | ForEach-Object { Write-Error $_ }
+            exit 1
+          }
   native-preview:
     runs-on: ubuntu-latest
     container:
