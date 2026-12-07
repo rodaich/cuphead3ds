@@ -103,7 +103,10 @@ To select a non-Steam installation, append its folder path after probe or build.
 - [x] Identify an initial player sprite bundle and candidate idle, run, jump and shooting frames.
 - [x] Add a selective local Sprite-to-PNG exporter.
 - [x] Add a Cuphead-specific UnityPy inventory and selective Sprite exporter to the repository.
-- [x] Add Cuphead Steam install discovery and a Cuphead subcommand in the existing builder CLI.\n- [ ] Run the integrated pipeline against a local Cuphead installation and inspect the exported assets.
+- [x] Add Cuphead Steam install discovery and a Cuphead subcommand in the existing builder CLI.
+- [x] Add an isolated Citro2D sprite preview target and SD-card staging.
+- [ ] Compile the preview with devkitPro and validate it on a 3DS.
+- [ ] Run the integrated pipeline against a local Cuphead installation and inspect the exported assets.
 - [ ] Implement PNG-to-3DS texture conversion, including PICA200 tiling/swizzling and supported texture formats.
 - [ ] Build a minimal .3dsx that displays an extracted Cuphead frame.
 - [ ] Add animated idle, run, jump and shooting sequences.
