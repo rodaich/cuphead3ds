@@ -66,8 +66,8 @@ int main(void)
         C2D_SceneBegin(top);
         if (visibleCount) {
             C2D_Image image = images[visible[frame]];
-            float width = 0.0f, height = 0.0f;
-            C2D_ImageSize(image, &width, &height);
+            float width = image.subtex->width;
+            float height = image.subtex->height;
             float scale = 1.0f;
             if (width > 360.0f || height > 210.0f) {
                 float sx = 360.0f / width, sy = 210.0f / height;
@@ -80,7 +80,6 @@ int main(void)
             C2D_DrawRectSolid(24, 24, 0.5f, 352, 192, C2D_Color32(80, 28, 28, 255));
         }
         C3D_FrameEnd(0);
-        gspWaitForVBlank();
     }
     for (int i = 0; i < FRAME_COUNT; ++i)
         if (sheets[i]) C2D_SpriteSheetFree(sheets[i]);
