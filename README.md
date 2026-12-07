@@ -108,7 +108,8 @@ To select a non-Steam installation, append its folder path after probe or build.
 - [x] Compile the standalone preview .3dsx with devkitPro in GitHub Actions.
 - [ ] Run the preview with extracted assets on a physical 3DS.
 - [ ] Run the integrated pipeline against a local Cuphead installation and inspect the exported assets.
-- [x] Add PNG-to-.t3x conversion through tex3ds for exported sprites.\n- [ ] Validate atlas cropping, texture formats and conversion output against the local game files.
+- [x] Add PNG-to-.t3x conversion through tex3ds for exported sprites.
+- [ ] Validate atlas cropping, texture formats and conversion output against the local game files.
 - [x] Build the standalone renderer .3dsx that loads an extracted Cuphead frame from SD at runtime.
 - [ ] Add animated idle, run, jump and shooting sequences.
 - [ ] Implement player movement, jump, dash, shooting, collision and damage.
