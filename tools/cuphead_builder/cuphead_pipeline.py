@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Cuphead asset preparation pipeline for the existing native 3DS project."""
+"""Cuphead asset preparation pipeline. Commands: check, probe [game], build [game]."""
 import argparse, importlib.util, json, pathlib, shutil, subprocess, sys, time
 HERE=pathlib.Path(__file__).resolve().parent
 REPO=HERE.parent.parent
