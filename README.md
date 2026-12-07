@@ -75,7 +75,7 @@ The selective exporter is intended to run on the user's Windows PC against their
 Install Python dependencies:
 
 ```powershell
-py -m pip install UnityPy
+py -m pip install UnityPy Pillow
 ```
 
 Generate an inventory from the local game data directory:
@@ -90,7 +90,7 @@ Export a small player animation sample from the local player bundle:
 py tools\cuphead_builder\unitypy_export_sprites.py "C:\Path\To\Cuphead\Cuphead_Data\StreamingAssets\AssetBundles\atlas_player" -o build\cuphead_sprite_probe --prefix cuphead_idle_ --prefix cuphead_run_ --prefix cuphead_jump_ --prefix cuphead_shoot_straight_ --max-per-prefix 12
 ```
 
-The output directory contains PNG images and sprite-manifest.json. Inspect the exported dimensions, transparency, frame names and ordering before using them in the 3DS texture pipeline.
+The builder can also auto-detect Cuphead in Steam: run the same commands without the install-path argument. The output contains an inventory JSON, PNG sprites, a sprite manifest and a build report. If tex3ds is available, PNGs are additionally converted to .t3x. This is an asset-preparation stage only; it does not yet build a Cuphead .3dsx or .cia.
 
 ## Development roadmap
 
@@ -99,7 +99,7 @@ The output directory contains PNG images and sprite-manifest.json. Inspect the e
 - [x] Generate an inventory of the local installation: 580 candidate files parsed with no bundle-level scan errors.
 - [x] Identify an initial player sprite bundle and candidate idle, run, jump and shooting frames.
 - [x] Add a selective local Sprite-to-PNG exporter.
-- [ ] Run the selective exporter against the local installation and inspect its output.
+- [x] Add a Cuphead-specific UnityPy inventory and selective Sprite exporter to the repository.\n- [x] Add Cuphead Steam install discovery and a Cuphead subcommand in the existing builder CLI.\n- [ ] Run the integrated pipeline against a local Cuphead installation and inspect the exported assets.
 - [ ] Implement PNG-to-3DS texture conversion, including PICA200 tiling/swizzling and supported texture formats.
 - [ ] Build a minimal .3dsx that displays an extracted Cuphead frame.
 - [ ] Add animated idle, run, jump and shooting sequences.
