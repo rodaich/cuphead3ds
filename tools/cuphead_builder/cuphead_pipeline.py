@@ -89,10 +89,10 @@ def run(args):
         else:
             preview["reason"]="native preview build failed with exit code {}".format(proc.returncode)
     install=sdroot/"README.txt"
-    install.write_text("Copy this entire sdcard folder to the root of your 3DS SD card.\\n"
-                       "Launch cuphead_preview.3dsx from the Homebrew Menu.\\n"
-                       "The .t3x files are original Cuphead sprites converted for the native renderer.\\n"
-                       "This is a renderer smoke test, not a playable game.\\n",encoding="utf-8")
+    install.write_text("Copy this entire sdcard folder to the root of your 3DS SD card.\n"
+                       "Launch cuphead_preview.3dsx from the Homebrew Menu.\n"
+                       "The .t3x files are original Cuphead sprites converted for the native renderer.\n"
+                       "This is a renderer smoke test, not a playable game.\n",encoding="utf-8")
     report={"schema":2,"game":"Cuphead","source_data":info["data"],"inventory":str(inv),"sprite_manifest":str(exp/"sprite-manifest.json"),
             "sprites_exported":len(manifest["sprites"]),"textures_converted":len(converted),"textures":converted,"tex3ds_available":bool(tex3ds),
             "sdcard_package":str(out/"sdcard"),"preview_frames_staged":staged,"native_preview":preview,
