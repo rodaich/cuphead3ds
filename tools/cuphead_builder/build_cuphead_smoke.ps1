@@ -11,6 +11,7 @@ $OutputPath = Join-Path $RepoRoot $Output
 
 if ($FramesPerAnimation -lt 1) { throw "FramesPerAnimation must be at least 1" }
 if (-not (Test-Path $CupheadBundle)) { throw "Cuphead bundle path not found: $CupheadBundle" }
+$CupheadBundle = (Resolve-Path $CupheadBundle).Path
 
 Push-Location $RepoRoot
 try {
