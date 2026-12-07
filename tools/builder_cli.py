@@ -24,7 +24,9 @@ for everything that needs the pack scripts. Its output is lines of tab-separated
             log <line>
             done <seconds>  |  failed <message>  |  cancelled
         A line "cancel" on its input stops it (every running job killed).
-    builder_cli.py cuphead check | probe [game] | build [game] [options]\n        Cuphead UnityPy asset preparation and optional native renderer preview build.\n    builder_cli.py --run-script <script> [args]   (one of the build's jobs: how a release runs the pack scripts)
+    builder_cli.py cuphead check | probe [game] | build [game] [options]
+        Cuphead UnityPy asset preparation and optional native renderer preview build.
+    builder_cli.py --run-script <script> [args]   (one of the build's jobs: how a release runs the pack scripts)
 """
 import os
 import re
