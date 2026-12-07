@@ -1,270 +1,141 @@
-![TMN3DS](docs/banner.png)
-
-# TMN3DS
-
-A port of **Teenage Mutant Ninja Turtles: Shredder's Revenge** to the Nintendo 3DS.
-
-TMN3DS is a reimplementation of the game's engine in C. Every gameplay system is ported from the original and checked
-against recordings of the real game. **It includes none of the game's files.** You make them from your own copy of the
-game (the Windows version, from Steam or the Epic Games Store) with the TMN3DS Data Builder.
+# Cuphead 3DS
 
 <p align="center">
-  <img src="https://github.com/user-attachments/assets/e09c99be-42a9-407c-9178-e52fcc691271" width="800" alt="Leonardo fighting Foot Soldiers in Episode 1 on the 3DS">
+  <img src="https://shared.fastly.steamstatic.com/store_item_assets/steam/apps/268910/header.jpg" alt="Cuphead and Mugman official key art" width="640">
 </p>
 
 <p align="center">
-  <img src="https://github.com/user-attachments/assets/9ace72ba-383d-4cdc-9d11-2078407ddcbd" width="49%" alt="Leonardo fighting Bebop">
-  <img src="https://github.com/user-attachments/assets/5e0c5ebe-476c-44ec-8b07-e25a038cb01c" width="49%" alt="Michelangelo in Radical Mode">
-  <img src="https://github.com/user-attachments/assets/733b13f3-4f3b-49c6-8e42-2ac9fd140059" width="49%" alt="April O'Neil in Survival mode">
-  <img src="https://github.com/user-attachments/assets/a533b7cc-4e1c-4ad0-9145-2bff65ff22ce" width="49%" alt="The Story mode world map">
+  <strong>Experimental native port research and development for Nintendo 3DS</strong><br>
+  Rebuilding game systems for ARM11 and PICA200, with assets prepared locally from the user's own Cuphead installation.
 </p>
 
 <p align="center">
-  <img src="https://github.com/user-attachments/assets/a2cf186e-ec61-485d-a734-b6fbcb02748c" width="100%" alt="The same frame of Episode 1 on PC and on the 3DS">
-  <br>
-  <em>The same frame on PC and on the 3DS. The dashed box shows the part of the PC picture that fits on the 3DS screen.</em>
+  <img src="https://shared.fastly.steamstatic.com/store_item_assets/steam/apps/268910/capsule_616x353.jpg?t=1709068852" alt="Cuphead and Mugman" width="49%">
+  <img src="https://shared.fastly.steamstatic.com/store_item_assets/steam/apps/268910/hero_capsule.jpg?t=1709068852" alt="Cuphead key art" width="29%">
 </p>
 
-## Playing
+> **Project status: early development.** This repository does not yet provide a playable Cuphead build for Nintendo 3DS. No successful .3dsx/.cia gameplay build, Azahar validation, or real-console test is claimed at this stage.
 
-### What you need
+## Project goal
 
-- Any 3DS or 2DS model, original or New, with custom firmware and FBI (to install the CIA).
-- Shredder's Revenge installed on a Windows PC, from Steam or the Epic Games Store. Survival mode also needs its
-  Dimension Shellshock DLC.
-- About 2 GB of free space on the PC while building, and about 650 MB on the SD card.
+Create a native Nintendo 3DS implementation of Cuphead rather than attempting to transplant the original desktop executable or Unity runtime. The target platform uses an ARM11 CPU and the PICA200 GPU through devkitPro, libctru and Citro3D.
 
-### Installing
+The intended development path is:
 
-1. Download `TMN3DS-<version>-windows.zip` from [Releases](https://github.com/LiamTrader43/TMN3DS/releases) and unzip it.
-2. Put your 3DS's SD card in your PC and run `TMN3DS Data Builder\TMN3DS Data Builder.exe`. The first time, Windows
-   may say "Windows protected your PC", because the program isn't signed. If it does, click **More info**, then
-   **Run anyway**. The Data Builder finds your game through Steam, and your SD card. If it doesn't (or you have the
-   Epic Games Store version), click **Change** under either one: pick the game's folder (`...\steamapps\common\TMNT`
-   on Steam, or wherever the Epic Games Launcher installed it), or a folder on your PC to copy to the SD card later.
-3. Click **Build**. It takes 5 to 15 minutes and puts the game's data in `/3ds/TMN3DS/` on the card. If you built
-   into a folder, copy the `3ds` folder in it to the root of your SD card, merging it with the one that's there.
-4. Copy `TMN3DS.cia` from the zip to your SD card, install it with FBI, and start TMN3DS from the HOME Menu.
+1. Inspect the user's local Cuphead installation and identify the original resources needed by the port.
+2. Convert selected sprites, animation data, audio and other resources into formats suitable for Nintendo 3DS.
+3. Implement runtime systems natively: rendering, animation, input, physics, collision, gameplay, audio, menus and stage logic.
+4. Produce a testable .3dsx, then package a .cia after the runtime and data pipeline are stable.
+5. Validate in Azahar and, when available, on physical 3DS hardware.
 
-Your progress is saved in `/3ds/TMN3DS/story.sav` and your options in `/3ds/TMN3DS/settings.cfg`.
+## Current progress
 
-### Bringing over your PC save
+### Asset research and inventory
 
-The Data Builder can bring your PC progress over as it builds: story progress, power levels, achievements and survival
-progress. Leave **Bring over my PC save** on (it uses the newest save it finds through Steam; the settings button picks
-another) and it writes the save as `3ds/TMN3DS/story.sav`. If there's already a `story.sav` there, it asks first, and
-keeps the old one as `story.sav.bak`.
+The local asset inventory was generated with UnityPy against the user's Cuphead installation.
 
-`tools/convert_pc_save.py` does the same on its own. It runs from a copy of this repository and only needs Python 3.
-Your game has to be installed, because the tool reads the save's encryption settings from it.
+| Inventory result | Count / value |
+| --- | ---: |
+| Candidate files scanned | 580 |
+| Files parsed | 580 |
+| Bundle-level scan errors | 0 |
+| Unity version | 2017.4.9f1 |
+| Sprite objects | 173,093 |
+| AnimationClip objects | 6,043 |
+| AudioClip objects | 4,012 |
+| Texture2D objects | 1,339 |
+| SpriteAtlas objects | 260 |
+| GameObject objects | 21,183 |
+| MonoBehaviour objects | 14,098 |
 
-```sh
-py tools/convert_pc_save.py -o story.sav
-```
+These are inventory counts, not counts of unique exported images or completed game systems. Most custom MonoBehaviour payloads still need deeper decoding, so the original Unity scene behavior has not been reconstructed.
 
-It finds your newest save (Steam Cloud or Documents) and your game through Steam. If it doesn't, name the save file and
-add `--game <gameDir>`. Copy `story.sav` to `/3ds/TMN3DS/` on the SD card. This replaces the progress that's there, so
-keep a copy of the old file.
+### First asset-backed test target
 
-### Controls
+The first practical milestone is a small native renderer test using Cuphead's original player sprites.
 
-| Button | Action |
+- Source bundle: StreamingAssets/AssetBundles/atlas_player
+- Identified player sprites include cuphead_idle_0001 through cuphead_idle_0005, plus run, jump and straight-shoot animation frames.
+- The player atlas includes a 4096×4096 BC7 texture. BC7 is not a directly usable Citro3D/PICA200 texture format; selected frames must be cropped and converted.
+- The initial test will render a static frame, then an idle animation. This is a renderer smoke test, not yet playable gameplay.
+
+The inventory findings and asset selection notes are documented in [docs/UNITYPY_INVENTORY_ANALYSIS.md](docs/UNITYPY_INVENTORY_ANALYSIS.md).
+
+### Tools added
+
+| Tool | Purpose |
 | --- | --- |
-| Circle Pad / D-Pad | Move (double-tap to run) |
-| B | Jump (twice quickly: super jump) |
-| Y | Attack (hold, then release: heavy swing) |
-| A | Backflip (with a direction: roundoff) |
-| X | Super attack |
-| L | Taunt (at maximum Ninja Power, once unlocked: Radical Mode) |
-| START | Pause (hold during a cutscene: skip it) |
+| [unitypy_inventory.py](tools/cuphead_builder/unitypy_inventory.py) | Scan Unity serialized files and bundles, recording object metadata without exporting game assets. |
+| [unitypy_export_sprites.py](tools/cuphead_builder/unitypy_export_sprites.py) | Export explicitly selected Sprite objects to local PNG files and create a JSON manifest. |
 
-The pause menu's Move List shows every move with the 3DS buttons.
+The selective exporter is intended to run on the user's Windows PC against their own game installation. Exported proprietary game assets stay local and must not be committed to this repository.
 
-### What's in it
+## Run the local asset tools
 
-- Story mode: the world map, all 16 episodes, challenges, collectables, cameos, side missions, power levels, the Turtle
-  Lair and saved progress.
-- Arcade mode: all 16 episodes, every enemy and boss.
-- Survival mode (with the Dimension Shellshock DLC): all six dimensions, perks, arena modifiers, mutations, crystals and
-  the palettes they unlock, the Crystal Collection and Dimension Skip.
-- All 30 achievements, tracked in the Turtle Lair's Dojo.
-- All 11 playable characters with their palettes (the four DLC characters when their files are in your install). Casey
-  Jones unlocks when you finish Story mode.
+Install Python dependencies:
 
-### What isn't
-
-- Co-op and online play, including Survival's leaderboards.
-- Custom Game and control remapping.
-- A language option.
-- Stereoscopic 3D: normal builds ignore the 3D slider (see [The 3DS app](#the-3ds-app)).
-
-## FAQ
-
-**Do I need the game?** Yes: Shredder's Revenge for Windows, from Steam or the Epic Games Store. TMN3DS includes none
-of its files. The Data Builder makes the 3DS data from your copy.
-
-**Which versions work?** The Windows version from Steam or the Epic Games Store. The Data Builder reads that version's
-files, and loads the game's own code to export them. The console versions and the Microsoft Store / Game Pass version
-aren't supported.
-
-**Does it run on an Old 3DS?** Yes, on every 3DS and 2DS model with custom firmware.
-
-**Is there co-op?** No. See [What isn't](#what-isnt).
-
-**Does it run in Azahar?** Yes. Install `TMN3DS.cia` with File → Install CIA, and put the data in Azahar's SD card
-folder (`%APPDATA%\Azahar\sdmc` in a normal install): pick that folder as the Data Builder's output folder, or copy the
-`3ds` folder into it.
-
-**Can I share the data I built, or get it from someone else?** No. The built `3ds/TMN3DS` folder is the game's art,
-sound and text. Please don't upload it or link to it: everyone builds their own from their own copy.
-
-### If something goes wrong
-
-- **The build stops.** Click **Show log** in the Data Builder to see why, and **Check tools** (bottom right) to make
-  sure everything it needs is there. It needs about 2 GB free while it runs. If the log says the game's install is
-  missing files, check them in Steam (the game's Properties → Installed Files → Verify integrity of game files) or in
-  the Epic Games Launcher (the game's ⋯ menu in your Library → Manage → Verify).
-- **There's no Survival in the main menu.** Survival comes from the Dimension Shellshock DLC, and Steam only downloads
-  its files when you own it. The build log says "DLC Dimension Shellshock (Survival): not in the game's install, left
-  out". Install the DLC, then build again.
-- **The top screen stays black and the bottom screen says it can't read `sdmc:/3ds/TMN3DS/characters.bin`.** The game
-  data isn't where TMN3DS looks. The SD card needs the `3ds/TMN3DS` folder the Data Builder made (about 650 MB), at the
-  card's root.
-- **FBI can't install the CIA.** Copy `TMN3DS.cia` to the card again, and check its SHA-256 against the one on the
-  release page: a file that didn't copy fully won't install.
-- **It crashes.** Luma3DS shows its crash screen, and TMN3DS first writes what went wrong to `/3ds/TMN3DS/crash.txt`.
-  Please attach that file when you [open an issue](https://github.com/LiamTrader43/TMN3DS/issues).
-
-## Building from source
-
-### The 3DS app
-
-Needs [devkitPro](https://devkitpro.org/) with devkitARM, libctru, citro3d and citro2d (the `3ds-dev` group).
-
-```sh
-make
+```powershell
+py -m pip install UnityPy
 ```
 
-This builds `TMN3DS.3dsx`. The game data goes in the SD card's `/3ds/TMN3DS/` (see below). If there's an `icon.png` in
-the repo's root, the app uses it as its icon; `py tools/make_icon.py <gameDir> icon.png` makes one from your copy of the
-game. Don't commit it: it's the game's art.
+Generate an inventory from the local game data directory:
 
-Make options:
-
-| Option | Effect |
-| --- | --- |
-| `RELEASE=1` | Leaves out the performance log (`/3ds/TMN3DS/playtest.log`) that other builds write, and uses the port's own icon (`tools/release/icon.png`) instead of `icon.png` |
-| `STEREO3D=1` | Builds in stereoscopic 3D for the stages |
-| `PLAYTEST=1` | Keeps your lives topped up, for playthroughs |
-| `DEBUG_MENU=1` | Adds a Debug menu item to the pause menu (stage, character and difficulty select, collision view, stats on the bottom screen) |
-| `RECORDER=1` | Adds Record and Play the recording to the debug menu (turns on `DEBUG_MENU` too) |
-| `SURVIVAL_TEST=1` | Runs the survival flow by itself, with scripted menu presses and a bot |
-| `BOSS_TEST=<n>` | Every game starts in Stage `<n>`, just before its boss, with the intro cutscenes off |
-
-Give a build with options its own `BUILD=<folder>` and `TARGET=<name>` so it doesn't mix with the normal one.
-
-### The CIA
-
-Run `make` first. The CIA also needs `makerom` (from Project_CTR) and `bannertool` in `$DEVKITPRO/tools/bin`. Its HOME
-Menu banner is `tools/cia/banner.png` (256x128, from `docs/banner.png`) with a short synthesized guitar chord
-(`tools/cia/banner.wav`); the picture goes in as `tools/cia/banner.cgfx`, which `py tools/cia/make_banner_cgfx.py` makes
-from the PNG (run it again when the PNG changes). In devkitPro's shell:
-
-```sh
-sh tools/cia/build_cia.sh
+```powershell
+py tools\cuphead_builder\unitypy_inventory.py "C:\Path\To\Cuphead\Cuphead_Data" -o cuphead-unitypy-inventory.json
 ```
 
-This builds `TMN3DS.cia`, version 1.0.2 (`VERSION=x.y.z sh tools/cia/build_cia.sh` for another).
+Export a small player animation sample from the local player bundle:
 
-### The game data
-
-`tools/build_romfs.py` runs every step from the game's install to the data folder: TMNTExtract exports what the port
-needs, then the `tools/pack_*.py` scripts pack it for the 3DS.
-
-```sh
-py tools/build_romfs.py "<gameDir>" romfs --work extracted
+```powershell
+py tools\cuphead_builder\unitypy_export_sprites.py "C:\Path\To\Cuphead\Cuphead_Data\StreamingAssets\AssetBundles\atlas_player" -o build\cuphead_sprite_probe --prefix cuphead_idle_ --prefix cuphead_run_ --prefix cuphead_jump_ --prefix cuphead_shoot_straight_ --max-per-prefix 12
 ```
 
-Copy the contents of `romfs` to `/3ds/TMN3DS/` on the SD card. A game install without the Dimension Shellshock DLC's
-files builds without Survival, and DLC characters whose files are missing are left out.
+The output directory contains PNG images and sprite-manifest.json. Inspect the exported dimensions, transparency, frame names and ordering before using them in the 3DS texture pipeline.
 
-It needs:
-- TMNTExtract: `dotnet build -c Release tools/TMNTExtract -p:GameDir=<gameDir>`, with the .NET 8 SDK. It compiles against
-  the game's assemblies and loads them from your install; they're never copied. To leave out `-p:GameDir`, set
-  `GameDir` in `tools/TMNTExtract/TMNTExtract.local.props` (git ignores it; without it, the game is looked for in
-  Steam's default library):
+## Development roadmap
 
-  ```xml
-  <Project>
-    <PropertyGroup>
-      <GameDir>D:\SteamLibrary\steamapps\common\TMNT</GameDir>
-    </PropertyGroup>
-  </Project>
-  ```
-- Python 3 with numpy and Pillow.
-- tex3ds (devkitPro).
-- ffmpeg (on PATH, or set `FFMPEG`).
-- `tools/dspadpcm/dspadpcm.exe`, built from `tools/dspadpcm/dspadpcm.c`.
-- Optional: `tools/t3xz/t3xz.exe`, built from `tools/t3xz/t3xz.c`. It compresses the sheets exactly as tex3ds's
-  `-z auto` does, several times faster (without it, tex3ds does it). Both are built with MinGW:
-  `gcc -O2 -o <name>.exe <name>.c -lm`.
+- [x] Identify the Unity version and inspect the local asset container layout.
+- [x] Add a metadata-only UnityPy inventory tool.
+- [x] Generate an inventory of the local installation: 580 candidate files parsed with no bundle-level scan errors.
+- [x] Identify an initial player sprite bundle and candidate idle, run, jump and shooting frames.
+- [x] Add a selective local Sprite-to-PNG exporter.
+- [ ] Run the selective exporter against the local installation and inspect its output.
+- [ ] Implement PNG-to-3DS texture conversion, including PICA200 tiling/swizzling and supported texture formats.
+- [ ] Build a minimal .3dsx that displays an extracted Cuphead frame.
+- [ ] Add animated idle, run, jump and shooting sequences.
+- [ ] Implement player movement, jump, dash, shooting, collision and damage.
+- [ ] Add enemy and boss behavior for a playable vertical slice.
+- [ ] Integrate audio conversion and playback.
+- [ ] Implement menus, world map, stages, progression and save data.
+- [ ] Package a .cia and validate in Azahar.
+- [ ] Validate performance and compatibility on physical 3DS hardware.
 
-`--list` shows the steps; `--from <step>` and `--only <step>` rerun part of it.
+## Technical direction
 
-`tools/databuilder` is the Data Builder's window (C++, Win32 and Direct2D). `py tools/databuilder/build.py` builds it
-with Visual Studio's C++ tools into `build/databuilder`. The window does the work through `tools/builder_cli.py` (`probe`,
-`check`, `build`): a build of the window from this repository finds that script by going up from the exe and runs it
-with `py`.
+- **CPU/runtime:** native C/C++ targeting ARM11. The original Windows executable and its Unity/Mono runtime are not expected to run as-is on 3DS.
+- **GPU:** PICA200 through Citro3D. Desktop/Android texture and shader outputs must be converted or replaced for the 3DS graphics pipeline.
+- **Platform SDK:** devkitPro, devkitARM and libctru.
+- **Asset preparation:** Python and UnityPy for local inspection and selective extraction. Additional conversion stages will be added as required formats are verified.
+- **Testing:** desktop-side unit tests and asset validation first, followed by Azahar and physical hardware tests.
 
-`py tools/release/make_release.py --version <v>` makes the release zip (`--game <gameDir>` if the game isn't found
-through Steam): the window, `builder_cli.py` frozen with PyInstaller beside it, a self-contained TMNTExtract, tex3ds,
-ffmpeg, dspadpcm, t3xz, their license files, and `TMN3DS.cia` (built with `RELEASE=1` and the port's own icon, version
-`<v>`; no `.3dsx`). It needs PyInstaller, Visual Studio's C++ tools, the .NET 8 SDK, makerom and bannertool, and writes
-`dist/TMN3DS-<v>-windows.zip`. `tools/release/RELEASING.md` lists every step of a release, from the build to the
-release notes and checksums.
+## Repository hygiene
 
-### Verifying against the game
+This repository contains tools, documentation and port source code, not the original game's proprietary assets. Do not commit or distribute extracted sprites, textures, audio, scenes, executable files, managed assemblies or other Cuphead game data. Each user must process their own legally obtained copy locally.
 
-The port is checked frame by frame against the real game. TMNTExtract's `scene`, `survival` and `howtoplay` commands run
-the game headless in its own engine with a scripted player and record every object's state and every random number
-drawn. `tools/scene_test` replays that run through the port's C code and reports the first frame that differs.
+Build outputs, local game paths, inventory reports containing personal paths, and extracted assets should remain outside version control unless a file is explicitly documented as safe, redistributable source code or metadata.
 
-The recordings aren't in the repository: they go in `extracted/scene/`, made from your copy of the game. The test needs
-a native gcc such as MinGW on PATH, not devkitPro's.
+## Reference material
 
-```sh
-bash tools/scene_test/run.sh
-bash tools/scene_test/run_all.sh [filter]
-```
+- [Cuphead official website](https://cupheadgame.com/)
+- [Studio MDHR press kits](https://studiomdhr.com/press-kits/)
+- [Cuphead on Steam](https://store.steampowered.com/app/268910/)
+- [PortMaster Cuphead reference analysis](docs/PORTMASTER_CUPHEAD_REFERENCE.md)
+- [UnityPy](https://github.com/K0lb3/UnityPy)
 
-`run.sh` builds the test and replays a Stage 1 recording. `run_all.sh` replays the Arcade, Story and How To Play
-recordings, 8 at a time; it adds CLion's MinGW to PATH, so change that line if yours is elsewhere. Survival's recordings
-go through the same `scene_test` program, with each dimension's level and stage files. Every stage and all six
-dimensions have recordings, and all of them replay exactly.
+The artwork displayed above is official Cuphead promotional artwork served by Steam's CDN. It is illustrative project branding, not a screenshot of this port running on Nintendo 3DS.
 
-Smaller tests check one system each against its own recordings: `tools/camera_test/run_all.sh`,
-`tools/physics_test/run_all.sh` and `tools/player_test/run_all.sh` (each script's first lines name the TMNTExtract
-command that records its traces), and `tools/random_test/random_test.c` (the game's random numbers, from `TMNTExtract
-random`; build it with `source/random.c`). `tools/dialog_test/run.sh` lays out the story cutscenes' dialog text, to
-compare with `TMNTExtract dialoglines`.
+## Credits and legal
 
-## Credits
+Cuphead is developed by Studio MDHR. Cuphead, its characters, artwork, audio and other game content are the property of their respective rights holders. This is an independent fan project and is not affiliated with, endorsed by, or sponsored by Studio MDHR.
 
-- **Tribute Games and Dotemu**, for Teenage Mutant Ninja Turtles: Shredder's Revenge.
-- **[devkitPro](https://devkitpro.org/)**: devkitARM, libctru, citro3d, citro2d and tex3ds. `source/libctru_apt.c` is
-  an altered copy of libctru's `apt.c` (zlib license).
-- **[Project_CTR](https://github.com/3DSGuy/Project_CTR)**'s makerom and **bannertool**, for the CIA.
-- **[FFmpeg](https://ffmpeg.org/)**, **[Python](https://www.python.org/)**, **[NumPy](https://numpy.org/)**,
-  **[Pillow](https://python-pillow.org/)**, **[PyInstaller](https://pyinstaller.org/)** and
-  **[.NET](https://dotnet.microsoft.com/)**, in the Data Builder.
-- **[Harmony](https://github.com/pardeike/Harmony)**, in TMNTExtract's recordings of the real game.
-- **[Azahar](https://azahar-emu.org/)**, for testing.
-
-## Legal
-
-TMN3DS is a fan project, not affiliated with or endorsed by Dotemu, Tribute Games, Paramount or Nickelodeon. Teenage
-Mutant Ninja Turtles and Shredder's Revenge belong to their owners. The repository and the releases contain none of the
-game's code, art, audio or text. Never commit or share them: `extracted/`, `romfs/` and `decompiled/` are ignored for
-that reason. To play you need your own copy of the game.
-
-The release bundles third-party programs under their own licenses; see `THIRD_PARTY.txt` in the release.
+The repository does not include the original game's proprietary code or assets. Users are responsible for supplying their own game files and complying with applicable licenses and laws.
