@@ -65,11 +65,12 @@ The inventory findings and asset selection notes are documented in [docs/UNITYPY
 
 | Tool | Purpose |
 | --- | --- |
-| [unitypy_inventory.py](tools/cuphead_builder/unitypy_inventory.py) | Scan Unity serialized files and bundles, recording object metadata without exporting game assets. |
-py tools\\builder_cli.py cuphead probe "C:\\Program Files (x86)\\Steam\\steamapps\\common\\Cuphead"
-py tools\\builder_cli.py cuphead build "C:\\Program Files (x86)\\Steam\\steamapps\\common\\Cuphead" --output build\\cuphead3ds --max-sprites 500
+| [unitypy_inventory.py](tools/cuphead_builder/unitypy_inventory.py) | Inventory Unity serialized files and bundles without exporting game assets. |
+| [unitypy_export_sprites.py](tools/cuphead_builder/unitypy_export_sprites.py) | Export selected Cuphead Sprite objects as local PNG files. |
+| [cuphead_pipeline.py](tools/cuphead_builder/cuphead_pipeline.py) | Run inventory, export, tex3ds conversion, SD-card staging and optional native preview compilation. |
+| [cuphead_preview/source/main.c](cuphead_preview/source/main.c) | Minimal Citro2D executable that loads and animates up to five idle frames on the 3DS top screen. |
 
-The selective exporter is intended to run on the user's Windows PC against their own game installation. Exported proprietary game assets stay local and must not be committed to this repository.
+The integrated preview is deliberately separate from the inherited TMNT menu/game systems. It proves the native texture-loading and drawing path only; it is not gameplay. Original game assets are generated locally from the user's installation and are not committed to this repository.
 
 ## Run the local asset tools
 
@@ -92,7 +93,7 @@ Prepare a local asset sample (the install path is optional when Steam auto-detec
 py tools\builder_cli.py cuphead build --output build\cuphead3ds --max-sprites 500
 ```
 
-To select a non-Steam installation, append its folder path after probe or build. The output contains an inventory JSON, PNG sprites, a sprite manifest and a build report. If tex3ds is available, PNGs are additionally converted to .t3x. This is an asset-preparation stage only; it does not yet build a Cuphead .3dsx or .cia.
+To select a non-Steam installation, append its folder path after probe or build. The output contains an inventory JSON, PNG sprites, a sprite manifest and a build report. If tex3ds is available, PNGs are converted to .t3x and the first five idle frames are staged in an SD-card folder. When make and DEVKITARM are available, the pipeline also compiles the isolated cuphead_preview.3dsx and copies it into that folder. This is a renderer smoke test, not a playable game.
 
 ## Development roadmap
 
