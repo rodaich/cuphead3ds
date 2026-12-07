@@ -30,3 +30,19 @@ jobs:
         run: python tools/builder_cli.py cuphead check
       - name: Verify standalone renderer source
         run: python -c "from pathlib import Path; s=Path('cuphead_preview/source/main.c').read_text(); assert 'C2D_SpriteSheetLoad' in s and 'C2D_DrawImageAt' in s and 'C2D_SpriteSheetFree' in s; assert 'C2D_ImageSize' not in s"
+
+  native-preview:
+    runs-on: ubuntu-latest
+    container:
+      image: devkitpro/devkitarm:latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install Citro2D
+        run: dkp-pacman -S --needed --noconfirm citro2d
+      - name: Build standalone Cuphead renderer
+        run: make TARGET=cuphead_preview SOURCES=cuphead_preview/source DATA= GRAPHICS= INCLUDES= BUILD=cuphead_preview/build GFXBUILD=cuphead_preview/build APP_TITLE="Cuphead 3DS Preview" APP_DESCRIPTION="Native Cuphead sprite renderer test" APP_AUTHOR=Cuphead3DS
+      - name: Upload preview 3DSX
+        uses: actions/upload-artifact@v4
+        with:
+          name: cuphead-native-preview-3dsx
+          path: cuphead_preview.3dsx
