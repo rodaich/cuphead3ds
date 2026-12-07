@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Cuphead asset preparation pipeline. Commands: check, probe [game], build [game]."""
-import argparse, importlib.util, json, pathlib, shutil, subprocess, sys, time
+import argparse, importlib.util, json, os, pathlib, shutil, subprocess, sys, time
 HERE=pathlib.Path(__file__).resolve().parent
 REPO=HERE.parent.parent
 sys.path.insert(0,str(REPO/"tools"))
@@ -32,7 +32,7 @@ def run(args):
     sub.add_parser("check")
     b=sub.add_parser("build"); b.add_argument("game",nargs="?",default=""); b.add_argument("--output",default="build/cuphead3ds")
     b.add_argument("--max-sprites",type=int,default=500); b.add_argument("--prefix",action="append",default=[])
-    b.add_argument("--tex3ds",default=None); a=ap.parse_args(args)
+    b.add_argument("--tex3ds",default=None); b.add_argument("--skip-preview-build",action="store_true"); a=ap.parse_args(args)
     if a.command=="check":
         result={"UnityPy":importlib.util.find_spec("UnityPy") is not None,"Pillow":importlib.util.find_spec("PIL") is not None,"tex3ds":shutil.which("tex3ds"),"cuphead_steam_install":steam.find_cuphead() or None}
         print(json.dumps(result,indent=2)); return 0 if result["UnityPy"] and result["Pillow"] else 2
@@ -59,11 +59,48 @@ def run(args):
             proc=subprocess.run([tex3ds,"-i",str(src),"-o",str(dst)],capture_output=True,text=True)
             if proc.returncode: print("tex3ds failed for {}: {}".format(src.name,proc.stderr[-500:]),file=sys.stderr); continue
             converted.append({"name":item["name"],"file":str(dst.relative_to(out))})
-    report={"schema":1,"game":"Cuphead","source_data":info["data"],"inventory":str(inv),"sprite_manifest":str(exp/"sprite-manifest.json"),
+    sdroot=out/"sdcard"/"3ds"/"Cuphead3DS"
+    sdroot.mkdir(parents=True,exist_ok=True)
+    staged=[]
+    for name in ["cuphead_idle_0001","cuphead_idle_0002","cuphead_idle_0003","cuphead_idle_0004","cuphead_idle_0005"]:
+        src=t3xdir/(name+".t3x") if tex3ds else None
+        if src and src.is_file():
+            shutil.copy2(src,sdroot/src.name); staged.append(src.name)
+    preview={"attempted":False,"built":False,"reason":None,"path":None}
+    make=shutil.which("make") or shutil.which("mingw32-make")
+    if a.skip_preview_build:
+        preview["reason"]="disabled by --skip-preview-build"
+    elif not make:
+        preview["reason"]="make was not found in PATH"
+    elif not os.environ.get("DEVKITARM"):
+        preview["reason"]="DEVKITARM is not set; install/configure devkitPro"
+    elif len(staged)==0:
+        preview["reason"]="no idle .t3x frames were converted; install tex3ds and export the idle sprites"
+    else:
+        preview["attempted"]=True
+        cmd=[make,"-C",str(REPO),"TARGET=cuphead_preview","SOURCES=cuphead_preview/source","DATA=","GRAPHICS=","INCLUDES=",
+             "BUILD=cuphead_preview/build","GFXBUILD=cuphead_preview/build",
+             "APP_TITLE=Cuphead 3DS Preview","APP_DESCRIPTION=Native Cuphead sprite renderer test","APP_AUTHOR=Cuphead3DS"]
+        proc=subprocess.run(cmd,cwd=str(REPO))
+        built=REPO/"cuphead_preview.3dsx"
+        if proc.returncode==0 and built.is_file():
+            target=sdroot/"cuphead_preview.3dsx"; shutil.copy2(built,target)
+            preview.update({"built":True,"path":str(target)})
+        else:
+            preview["reason"]="native preview build failed with exit code {}".format(proc.returncode)
+    install=sdroot/"README.txt"
+    install.write_text("Copy this entire sdcard folder to the root of your 3DS SD card.\\n"
+                       "Launch cuphead_preview.3dsx from the Homebrew Menu.\\n"
+                       "The .t3x files are original Cuphead sprites converted for the native renderer.\\n"
+                       "This is a renderer smoke test, not a playable game.\\n",encoding="utf-8")
+    report={"schema":2,"game":"Cuphead","source_data":info["data"],"inventory":str(inv),"sprite_manifest":str(exp/"sprite-manifest.json"),
             "sprites_exported":len(manifest["sprites"]),"textures_converted":len(converted),"textures":converted,"tex3ds_available":bool(tex3ds),
-            "elapsed_seconds":round(time.time()-started,2),"next_stage":"native Cuphead sprite runtime integration; this asset stage does not produce playable gameplay"}
+            "sdcard_package":str(out/"sdcard"),"preview_frames_staged":staged,"native_preview":preview,
+            "elapsed_seconds":round(time.time()-started,2),
+            "next_stage":"run the native preview on 3DS; then implement Cuphead movement, physics, collision and gameplay"}
     (out/"cuphead-build-report.json").write_text(json.dumps(report,indent=2,ensure_ascii=False),encoding="utf-8")
-    print(json.dumps(report,indent=2)); return 0 if manifest["sprites"] else 3
+    print(json.dumps(report,indent=2))
+    return 0 if manifest["sprites"] else 3
 
 def main(): return run(sys.argv[1:])
 if __name__=="__main__": raise SystemExit(main())
