@@ -1,0 +1,6 @@
+/gfx/*.png
+/romfs/
+/build/
+/CupheadSpriteTest.3dsx
+/CupheadSpriteTest.elf
+/CupheadSpriteTest.smdh
