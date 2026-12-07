@@ -80,11 +80,9 @@ def run(args):
         preview["reason"]="no idle .t3x frames were converted; install tex3ds and export the idle sprites"
     else:
         preview["attempted"]=True
-        cmd=[make,"-C",str(REPO),"TARGET=cuphead_preview","SOURCES=cuphead_preview/source","DATA=","GRAPHICS=","INCLUDES=",
-             "BUILD=cuphead_preview/build","GFXBUILD=cuphead_preview/build",
-             "APP_TITLE=Cuphead 3DS Preview","APP_DESCRIPTION=Native Cuphead sprite renderer test","APP_AUTHOR=Cuphead3DS"]
+        cmd=[make,"-C",str(REPO/"cuphead_preview")]
         proc=subprocess.run(cmd,cwd=str(REPO))
-        built=REPO/"cuphead_preview.3dsx"
+        built=REPO/"cuphead_preview"/"cuphead_preview.3dsx"
         if proc.returncode==0 and built.is_file():
             target=sdroot/"cuphead_preview.3dsx"; shutil.copy2(built,target)
             preview.update({"built":True,"path":str(target)})
