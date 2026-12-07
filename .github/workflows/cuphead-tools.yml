@@ -40,9 +40,9 @@ jobs:
       - name: Install Citro2D
         run: dkp-pacman -S --needed --noconfirm citro2d
       - name: Build standalone Cuphead renderer
-        run: make TARGET=cuphead_preview SOURCES=cuphead_preview/source DATA= GRAPHICS= INCLUDES= BUILD=cuphead_preview/build GFXBUILD=cuphead_preview/build APP_TITLE="Cuphead 3DS Preview" APP_DESCRIPTION="Native Cuphead sprite renderer test" APP_AUTHOR=Cuphead3DS
+        run: make -C cuphead_preview
       - name: Upload preview 3DSX
         uses: actions/upload-artifact@v4
         with:
           name: cuphead-native-preview-3dsx
-          path: cuphead_preview.3dsx
+          path: cuphead_preview/cuphead_preview.3dsx
