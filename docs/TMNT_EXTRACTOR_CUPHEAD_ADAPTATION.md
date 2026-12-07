@@ -1,0 +1,67 @@
+# Adaptação dos extratores TMNT para Cuphead
+
+## Resultado da análise
+
+Os extratores existentes não podem ser apontados diretamente para a instalação do Cuphead. Eles pertencem a duas camadas diferentes:
+
+| Ferramenta TMNT | Dependência/formato | Decisão para Cuphead |
+|---|---|---|
+| `tools/TMNTExtract/Program.cs` | Inicializa o motor Paris e assemblies do TMNT | Não reutilizar como leitor. Cuphead é Unity/Mono, não Paris Engine |
+| `GameData.cs` | Desserializa `.pbn/.zpbn` via `BinaryContentManager` | Incompatível com UnityFS e SerializedFiles |
+| `LevelExport.cs`, `StageExport.cs`, `MenuExport.cs` | Tipos de cena, objetos e níveis do TMNT | Não reutilizar os modelos de dados; só a ideia de exportar dados normalizados |
+| `SoundExport.cs` | API de áudio do Paris/FNA | Não lê AudioClip do Unity |
+| `build_romfs.py` | Orquestra TMNTExtract e packers TMNT | Não usar como builder Cuphead |
+| `pack_*.py` | Formatos binários próprios do TMN3DS e JSONs específicos do TMNT | Reaproveitar algoritmos genéricos após separar schemas, não executar com JSON Cuphead |
+| `tools/cuphead_builder/unitypy_inventory.py` | UnityPy, UnityFS e objetos serializados | Base correta para Cuphead |
+| `unitypy_export_sprites.py` | Exporta Sprite Unity para PNG local | Base correta para o primeiro teste visual |
+
+## Por que a troca direta falha
+
+O `TMNTExtract.csproj` exige `ParisEngine.dll`, `ParisSerializers.dll`, `TMNT.exe` e `FNA.dll`. O programa configura `PROJECT_NAME = "TMNT"`, cria um `GameContextManager` Paris e carrega `Global/EngineSettings.zpbn` e `Global/GameSettings.zpbn`. Isso não corresponde à estrutura do Cuphead.
+
+O Cuphead desta instalação foi identificado como Unity 2017.4.9f1. Seus recursos estão em bundles UnityFS e SerializedFiles. A leitura deve ser feita com UnityPy ou um leitor Unity equivalente. Os nomes `StageExport` e `MenuExport` não representam formatos universais: dependem das classes do jogo TMNT.
+
+## Implementação adicionada
+
+`tools/cuphead_builder/cuphead_asset_pipeline.py` é o primeiro orquestrador Cuphead. Ele:
+
+1. aceita um bundle UnityFS ou diretórios que contenham bundles;
+2. usa o leitor UnityPy já presente no projeto;
+3. seleciona os prefixos Cuphead idle, run, jump e shoot;
+4. exporta PNGs e preserva metadados de nome, path_id, bundle e dimensões;
+5. grava `cuphead-player-assets.json` com contagens, dimensões e erros;
+6. mantém todos os recursos extraídos na pasta local de saída, nunca no Git.
+
+### Comando Windows
+
+Instale as dependências:
+
+```powershell
+py -m pip install UnityPy Pillow
+```
+
+Execute sobre o bundle do jogador:
+
+```powershell
+py tools\cuphead_builder\cuphead_asset_pipeline.py "D:\Games\Cuphead-SteamRIP.com\Cuphead\Cuphead_Data\StreamingAssets\AssetBundles\atlas_player" -o build\cuphead_player_probe
+```
+
+Para testar somente uma amostra rápida:
+
+```powershell
+py tools\cuphead_builder\cuphead_asset_pipeline.py "D:\Games\Cuphead-SteamRIP.com\Cuphead\Cuphead_Data\StreamingAssets\AssetBundles\atlas_player" -o build\cuphead_player_probe --max-per-prefix 8
+```
+
+## O que ainda falta até o primeiro executável Cuphead
+
+- [ ] Executar o pipeline na instalação local e conferir o relatório produzido.
+- [ ] Converter os PNGs para textura carregável por Citro3D/PICA200, usando o conversor oficial `tex3ds` ou um conversor validado contra ele.
+- [ ] Adicionar um modo de teste Cuphead ao runtime C: carregar um sprite do SD/romfs, desenhar na tela superior e animar idle/run.
+- [ ] Compilar o `.3dsx` com devkitARM e anexar o artefato de build.
+- [ ] Testar no Azahar; depois validar no hardware.
+
+O arquivo `cuphead_sprite_probe.rar` enviado na branch `files` contém 35 PNGs listados anteriormente: 31 entradas armazenadas sem compressão RAR e quatro entradas comprimidas no RAR5 ainda não verificadas. Essa amostra é útil para o renderer, mas não substitui a extração direta do bundle original. Nenhum sprite do jogo deve ser commitado no repositório.
+
+## Estratégia de velocidade
+
+O primeiro alvo não é converter todas as fases nem interpretar todo o código C#. É um vertical slice técnico: extrair 8 a 12 sprites reais, convertê-los corretamente, exibir um quadro no 3DS e animar um ciclo curto. Depois disso, adicionar mais estados do jogador, áudio e dados de fase. Os packers do TMNT só entram no caminho se seus formatos forem desacoplados e houver um conversor Cuphead explícito para cada formato.
