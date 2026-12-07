@@ -65,7 +65,7 @@ jobs:
       - name: Build portable Windows executable
         shell: pwsh
         run: |
-          pyinstaller --noconfirm --clean --onefile --windowed --name Cuphead3DS-Converter --collect-all UnityPy --collect-all PIL --add-data "tools/cuphead_builder;tools/cuphead_builder" --add-data "tools/steam.py;tools" tools/cuphead_builder/cuphead_converter_gui.py
+          pyinstaller --noconfirm --clean --onefile --windowed --name Cuphead3DS-Converter --paths tools/cuphead_builder --paths tools --hidden-import cuphead_pipeline --hidden-import steam --collect-all UnityPy --collect-all PIL --add-data "tools/cuphead_builder;tools/cuphead_builder" --add-data "tools/steam.py;tools" tools/cuphead_builder/cuphead_converter_gui.py
       - name: Upload Windows converter
         uses: actions/upload-artifact@v4
         with:
