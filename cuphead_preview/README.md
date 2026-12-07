@@ -5,11 +5,11 @@ This separate 3DS executable does not start the inherited TMNT menu or gameplay 
 Controls:
 - D-pad left/right: move
 - A: jump
-- B: play the shooting animation
+- B: fire basic projectiles
 - X: dash
 - START: exit
 
-The current prototype has local movement, gravity, a ground plane, a short dash, facing direction and idle/run/jump/shoot animation selection. It does not yet spawn projectiles or implement enemies, damage, bosses, stage logic, sound or progression.
+The current prototype has local movement, gravity, a ground plane, a short dash, facing direction and idle/run/jump/shoot animation selection. Projectiles are currently visual test objects with no enemy collision. Enemies, damage, bosses, stage logic, sound and progression are still missing.
 
 Build from the repository root with devkitPro:
 
