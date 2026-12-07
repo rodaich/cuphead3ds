@@ -2,7 +2,7 @@ param(
     [Parameter(Mandatory=$true)][string]$CupheadBundle,
     [string]$Output = "build/cuphead_player_probe",
     [int]$FramesPerAnimation = 8,
-    [string]$DevkitPro = $env:DEVKITPRO,
+    [string]$DevkitPro = "",
     [string]$PortableToolchain = "tools/toolchain/devkitPro",
     [string]$DevkitProInstaller = "",
     [switch]$SkipToolInstall
@@ -26,9 +26,12 @@ if ($Python.Name -eq "py.exe") { & $Python.Source -3 -m pip install --upgrade Un
 else { & $Python.Source -m pip install --upgrade UnityPy Pillow }
 if ($LASTEXITCODE -ne 0) { throw "Could not install UnityPy/Pillow with pip." }
 
-# Toolchain priority: builder-local installation, explicit DEVKITPRO, then known system paths.
-if (-not $DevkitPro -and (Test-Path (Join-Path $PortableToolchainPath "msys2"))) {
+# Toolchain priority: builder-local installation, explicit parameter, environment, known system paths.
+if (Test-Path (Join-Path $PortableToolchainPath "msys2")) {
     $DevkitPro = (Resolve-Path $PortableToolchainPath).Path
+}
+if (-not $DevkitPro -and $env:DEVKITPRO -and (Test-Path (Join-Path $env:DEVKITPRO "msys2"))) {
+    $DevkitPro = $env:DEVKITPRO
 }
 if (-not $DevkitPro) {
     foreach ($Root in @("C:\devkitPro", "C:\Program Files\devkitPro", "$env:USERPROFILE\devkitPro")) {
