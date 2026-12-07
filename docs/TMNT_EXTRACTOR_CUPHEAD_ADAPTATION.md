@@ -74,3 +74,30 @@ O arquivo `cuphead_sprite_probe.rar` enviado na branch `files` contém 35 PNGs l
 ## Estratégia de velocidade
 
 O primeiro alvo não é converter todas as fases nem interpretar todo o código C#. É um vertical slice técnico: extrair 8 a 12 sprites reais, convertê-los corretamente, exibir um quadro no 3DS e animar um ciclo curto. Depois disso, adicionar mais estados do jogador, áudio e dados de fase. Os packers do TMNT só entram no caminho se seus formatos forem desacoplados e houver um conversor Cuphead explícito para cada formato.
+
+
+## Builder autossuficiente no Windows
+
+O script `tools/cuphead_builder/build_cuphead_smoke.ps1` agora também prepara o ambiente:
+
+- instala/atualiza `UnityPy` e `Pillow` com pip;
+- se não encontrar devkitPro, consulta as releases oficiais de `devkitPro/installer`, baixa o Updater oficial e o abre;
+- após o usuário selecionar **3DS Development** no instalador, usa o pacman do MSYS2 para instalar `3ds-dev`, `3dstools` e `make`;
+- verifica `devkitARM/3ds_rules`, headers de `libctru`, `make.exe` e `tex3ds.exe`;
+- executa a extração e tenta compilar o teste `.3dsx`.
+
+O instalador oficial é interativo por segurança e porque o usuário precisa escolher o componente 3DS. O restante da instalação dos pacotes é automatizado pelo pacman. A documentação oficial do devkitPro descreve o Updater como instalador suportado e o grupo `3ds-dev` como stack principal do 3DS; o grupo inclui as bibliotecas centrais libctru/Citro3D/Citro2D. Fontes: https://github.com/devkitPro/installer/releases e https://github.com/devkitPro/pacman-packages.
+
+### Execução simplificada
+
+Também foi adicionado `tools/cuphead_builder/Build-Cuphead3DS.bat`. Dê duplo clique nele, informe o caminho do bundle `atlas_player` e acompanhe a instalação/build. Ele chama o PowerShell Builder.
+
+Se o devkitPro já estiver instalado em outro diretório:
+
+```powershell
+powershell -ExecutionPolicy Bypass -File tools\cuphead_builder\build_cuphead_smoke.ps1 -CupheadBundle "D:\Games\Cuphead\Cuphead_Data\StreamingAssets\AssetBundles\atlas_player" -DevkitPro "D:\devkitPro"
+```
+
+Para impedir que o script instale/atualize pacotes automaticamente, use `-SkipToolInstall`; nesse modo ele apenas valida o ambiente existente.
+
+O Builder não instala o emulador Azahar, não instala drivers USB/SD e não cria um instalador CIA. O artefato desta etapa é um homebrew `.3dsx` para teste de renderização.
