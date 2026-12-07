@@ -75,23 +75,23 @@ The selective exporter is intended to run on the user's Windows PC against their
 
 Install Python dependencies:
 
-```powershell
+\`\`\`powershell
 py -m pip install UnityPy Pillow
-```
+\`\`\`
 
-Generate an inventory from the local game data directory:
+Use the existing builder CLI to detect Cuphead in Steam:
 
-```powershell
-py tools\cuphead_builder\unitypy_inventory.py "C:\Path\To\Cuphead\Cuphead_Data" -o cuphead-unitypy-inventory.json
-```
+\`\`\`powershell
+py tools\builder_cli.py cuphead probe
+\`\`\`
 
-Export a small player animation sample from the local player bundle:
+Prepare a local asset sample (the install path is optional when Steam auto-detection works):
 
-```powershell
-py tools\cuphead_builder\unitypy_export_sprites.py "C:\Path\To\Cuphead\Cuphead_Data\StreamingAssets\AssetBundles\atlas_player" -o build\cuphead_sprite_probe --prefix cuphead_idle_ --prefix cuphead_run_ --prefix cuphead_jump_ --prefix cuphead_shoot_straight_ --max-per-prefix 12
-```
+\`\`\`powershell
+py tools\builder_cli.py cuphead build --output build\cuphead3ds --max-sprites 500
+\`\`\`
 
-For automatic Steam detection, omit the install-path argument from either command. The output contains an inventory JSON, PNG sprites, a sprite manifest and a build report. If tex3ds is available, PNGs are additionally converted to .t3x. This is an asset-preparation stage only; it does not yet build a Cuphead .3dsx or .cia.
+To select a non-Steam installation, append its folder path after probe or build. The output contains an inventory JSON, PNG sprites, a sprite manifest and a build report. If tex3ds is available, PNGs are additionally converted to .t3x. This is an asset-preparation stage only; it does not yet build a Cuphead .3dsx or .cia.
 
 ## Development roadmap
 
