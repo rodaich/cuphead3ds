@@ -38,9 +38,6 @@ int main(void)
     size_t frame = 0;
     u64 lastFrame = osGetTime();
     C2D_Sprite sprite;
-    C2D_SpriteFromSheet(&sprite, sheet, 0);
-    C2D_SpriteSetCenter(&sprite, 0.5f, 0.5f);
-    C2D_SpriteSetPos(&sprite, 200.0f, 120.0f);
 
     C3D_RenderTarget *top = C2D_CreateScreenTarget(GFX_TOP, GFX_LEFT);
     consoleInit(GFX_BOTTOM, NULL);
@@ -63,7 +60,11 @@ int main(void)
         }
 
         if (count > 0)
+        {
             C2D_SpriteFromSheet(&sprite, sheet, frame);
+            C2D_SpriteSetCenter(&sprite, 0.5f, 0.5f);
+            C2D_SpriteSetPos(&sprite, 200.0f, 120.0f);
+        }
 
         C3D_FrameBegin(C3D_FRAME_SYNCDRAW);
         C2D_TargetClear(top, C2D_Color32(28, 30, 36, 255));
