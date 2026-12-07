@@ -14,7 +14,7 @@
 /icon.png
 
 # Build output
-/build/
+/build/\n/cuphead_preview/build/
 /build_release/
 /build_playtest/
 /build_recorder/
