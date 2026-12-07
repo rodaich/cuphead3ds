@@ -109,7 +109,7 @@ def is_unity_candidate(path: Path) -> bool:
     name = path.name.lower()
     if name in {"globalgamemanagers", "resources.assets"}:
         return True
-    if re.fullmatch(r"(?:sharedassets\d+|level\d+)\.assets", name):
+    if re.fullmatch(r"sharedassets\d+\.assets|level\d+(?:\.assets)?", name):
         return True
     try:
         with path.open("rb") as stream:
