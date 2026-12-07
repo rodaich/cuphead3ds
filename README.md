@@ -75,21 +75,21 @@ The selective exporter is intended to run on the user's Windows PC against their
 
 Install Python dependencies:
 
-\`\`\`powershell
+```powershell
 py -m pip install UnityPy Pillow
-\`\`\`
+```
 
 Use the existing builder CLI to detect Cuphead in Steam:
 
-\`\`\`powershell
+```powershell
 py tools\builder_cli.py cuphead probe
-\`\`\`
+```
 
 Prepare a local asset sample (the install path is optional when Steam auto-detection works):
 
-\`\`\`powershell
+```powershell
 py tools\builder_cli.py cuphead build --output build\cuphead3ds --max-sprites 500
-\`\`\`
+```
 
 To select a non-Steam installation, append its folder path after probe or build. The output contains an inventory JSON, PNG sprites, a sprite manifest and a build report. If tex3ds is available, PNGs are additionally converted to .t3x. This is an asset-preparation stage only; it does not yet build a Cuphead .3dsx or .cia.
 
@@ -100,7 +100,8 @@ To select a non-Steam installation, append its folder path after probe or build.
 - [x] Generate an inventory of the local installation: 580 candidate files parsed with no bundle-level scan errors.
 - [x] Identify an initial player sprite bundle and candidate idle, run, jump and shooting frames.
 - [x] Add a selective local Sprite-to-PNG exporter.
-- [x] Add a Cuphead-specific UnityPy inventory and selective Sprite exporter to the repository.\n- [x] Add Cuphead Steam install discovery and a Cuphead subcommand in the existing builder CLI.\n- [ ] Run the integrated pipeline against a local Cuphead installation and inspect the exported assets.
+- [x] Add a Cuphead-specific UnityPy inventory and selective Sprite exporter to the repository.
+- [x] Add Cuphead Steam install discovery and a Cuphead subcommand in the existing builder CLI.\n- [ ] Run the integrated pipeline against a local Cuphead installation and inspect the exported assets.
 - [ ] Implement PNG-to-3DS texture conversion, including PICA200 tiling/swizzling and supported texture formats.
 - [ ] Build a minimal .3dsx that displays an extracted Cuphead frame.
 - [ ] Add animated idle, run, jump and shooting sequences.
