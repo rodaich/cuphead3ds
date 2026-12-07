@@ -37,13 +37,6 @@ def inspect_bundle(path: Path) -> dict:
     env = UnityPy.load(str(path))
     counts = Counter()
     objects = []
-    container_paths = {}
-    try:
-        for asset_path, obj in env.container.items():
-            container_paths[(getattr(obj, "path_id", None), getattr(obj, "path_id", None))] = str(asset_path)
-    except Exception:
-        pass
-
     for obj in env.objects:
         type_name = obj.type.name
         counts[type_name] += 1
