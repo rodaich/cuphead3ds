@@ -45,7 +45,7 @@ DLLs, and creates an evidence-based checklist for every major game system.
 
 Windows:
 
-    py -m pip install UnityPy Pillow dnfile
+    py -m pip install UnityPy Pillow dnfile dncil
     py tools\builder_cli.py cuphead full-audit "C:\Program Files (x86)\Steam\steamapps\common\Cuphead" --output output\CupheadFullAudit
 
 The generated CUPHEAD-FULL-RUNTIME-AUDIT.zip contains:
@@ -58,3 +58,12 @@ The generated CUPHEAD-FULL-RUNTIME-AUDIT.zip contains:
 The audit scans both AssetBundles and serialized Unity files (resources.assets, sharedassets*.assets, globalgamemanagers and level*). It deliberately labels name-based matches as candidates. It does not infer that an asset is a functioning enemy or that a class implements a particular behavior solely from its name. It also does not decompile the game's C# method bodies or translate Unity gameplay into native 3DS code. Those are implementation tasks after the evidence package is reviewed.
 
 Upload CUPHEAD-FULL-RUNTIME-AUDIT.zip back into the conversation. It is designed to provide the next implementation pass with the exact object IDs, serialized references, class names, method/field metadata where available, source DLL hashes, and per-system missing-work checklist.
+
+
+### Deep reconstruction data added by the current audit
+
+The full audit now discovers Unity serialized containers across `Cuphead_Data`, not only AssetBundles. It includes `levelN`, `sharedassetsN.assets`, `resources.assets`, `globalgamemanagers`, `*.assets`, `*.asset`, scene/prefab containers and every readable object type. Raw `.resource` files are inventoried and hashed where configured, but are not misrepresented as serialized object databases.
+
+The report includes a scene/component reference graph for GameObjects, Transform/RectTransform, MonoBehaviour and PrefabInstance records, including cross-file PPtr identifiers. Managed assemblies are scanned recursively; `dnfile` extracts type/field/method metadata and `dncil` decodes available CIL method bodies. The ZIP now includes `CUPHEAD-MANAGED-METHODS.jsonl` with per-method signatures, IL instructions, string operands and exception-handler ranges. This is IL disassembly, not reconstructed C# source; native runtime behavior still has to be implemented and tested.
+
+The summary distinguishes the number of AssetBundles from the total number of Unity serialized containers and reports scene-graph counts, .NET classes/methods, and methods with decoded IL. If the new report still shows zero GameObjects, check the per-container load errors and confirm the selected folder is the complete Cuphead installation, not only the AssetBundles subfolder.
