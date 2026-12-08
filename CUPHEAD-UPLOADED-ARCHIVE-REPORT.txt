@@ -1,0 +1,49 @@
+CUPHEAD UPLOADED ARCHIVE REPORT
+Extracted files: 40
+Total bytes: 6892834
+Extensions: .csv=1, .json=3, .md=1, .png=35
+Text candidates: 5
+Potential duplicate path IDs: 0
+Parse errors: 0
+
+FILES:
+       31171  5cffddf0ae7e32128a04d005ca8f3cffeabc2fa04f7a12ab6a381cbf13b84df7  extracted/CupheadUnityBindings/CupheadUnityBindings/CUPHEAD-UNITY-SCRIPT-BINDINGS.csv
+     3377965  5cf95c06eac11ee86d82052a851c710441be9a2851957b2f89255c4b9717bfe5  extracted/CupheadUnityBindings/CupheadUnityBindings/CUPHEAD-UNITY-SCRIPT-BINDINGS.json
+        6021  08d3c2317baa1f38f75c02d8ffc57ca50ba1a15c15b3d0c171d32bd728c8b500  extracted/CupheadUnityBindings/CupheadUnityBindings/CUPHEAD-UNITY-SCRIPT-BINDINGS.md
+     2947256  1ae1a843fab6052868356f8e1fad573d1ab15a3fc9510a0c5f23262a8772a81c  extracted/CupheadUnityBindings/CupheadUnityBindings/CUPHEAD-UNITY-UNRESOLVED-COMPONENTS.json
+       16569  88d0c893c90dc8b9ccf5cadae44043306a0a562a2f05932f5c73439c591689a5  extracted/cuphead_sprite_probe/cuphead_sprite_probe/cuphead_idle_0001_454844860123122818.png
+       17036  abd6f246343313aef1771412fe2aa1aebf23b6fef68d264f131cf814f0eaee0b  extracted/cuphead_sprite_probe/cuphead_sprite_probe/cuphead_idle_0002_-3316858040761475170.png
+       17086  6cabf4571a9e0a08fc421ea0d60fd8b60126ad0c77715488b8088dac19557765  extracted/cuphead_sprite_probe/cuphead_sprite_probe/cuphead_idle_0003_-7539563134284718298.png
+       16633  7681e8d553c9ad87cf788aec2fd6d60aa3b4ac3b7ddeb6e6f9f0b3c9135c99e7  extracted/cuphead_sprite_probe/cuphead_sprite_probe/cuphead_idle_0004_-5595666509612995622.png
+       15700  7646f8bd588e71e4e3a2f366c4f2fc839f2a8077691730e64877125609e6df05  extracted/cuphead_sprite_probe/cuphead_sprite_probe/cuphead_idle_0005_-6280743518680182820.png
+        8437  9fdf55a20fd9cb93f926a30b3a31e3681504b85ecf50dc7432b2130188be2a89  extracted/cuphead_sprite_probe/cuphead_sprite_probe/cuphead_jump_0001_-5423257906940763045.png
+       10460  d7dd84859a734ca50912e060e19898c70d721eb12640ea9d50b68e8b867eb08e  extracted/cuphead_sprite_probe/cuphead_sprite_probe/cuphead_jump_0002_-2889536194273744942.png
+       10656  b8bd64e39616e130e9f62f82ff4c07afc7ec7c7e68560d50bbc1127e4c05a4ab  extracted/cuphead_sprite_probe/cuphead_sprite_probe/cuphead_jump_0003_5769071195474331173.png
+        9491  839ecdee229b050e1e80d94db050df7527a1fc8ada5643760c22132863faa2a8  extracted/cuphead_sprite_probe/cuphead_sprite_probe/cuphead_jump_0004_-1842560141571994441.png
+        7691  874f888945adaa0c252a66887817b7e97b47fef856567fe189615f524127a70f  extracted/cuphead_sprite_probe/cuphead_sprite_probe/cuphead_jump_0005_-1840986555453571647.png
+        8294  77025d8415d3561cccb0e77a552026cea0c25159e7c9b30844eb82f332856cd4  extracted/cuphead_sprite_probe/cuphead_sprite_probe/cuphead_jump_0006_-5443273738777294425.png
+        9293  1bbf0ad983b7e98b9830678fc59fa5f64d2440ab52c14615dcc8eb157ffd2c8b  extracted/cuphead_sprite_probe/cuphead_sprite_probe/cuphead_jump_0007_667910442584801043.png
+       11114  fdf5a1ef35601b891fea88a87274ee9f32b37e09bc6bec76e17d142c78c921d0  extracted/cuphead_sprite_probe/cuphead_sprite_probe/cuphead_jump_0008_7650553011579590728.png
+        3339  9c6248293368d749f8b33b9fe76ae894864970c83f8f162f81c7fdc205d420cc  extracted/cuphead_sprite_probe/cuphead_sprite_probe/cuphead_jump_dust_b_0001_1502335271145734336.png
+        8684  5ca80c2da103cba639a896ec14f01fef6e5c8e7fcf3a18f3fb7aefa031398bc8  extracted/cuphead_sprite_probe/cuphead_sprite_probe/cuphead_jump_dust_b_0002_-7274621079354350384.png
+       10117  678f1181ddd5d7783da0a55181b45b1f02895e0b03184fccef7872227504c202  extracted/cuphead_sprite_probe/cuphead_sprite_probe/cuphead_jump_dust_b_0003_9008934734018316574.png
+       11957  3d9d7f33b0fe79de7c2c07244d446186e9b47402bec8ea2c8897db79a9643d73  extracted/cuphead_sprite_probe/cuphead_sprite_probe/cuphead_jump_dust_b_0004_-501514940707840398.png
+       19354  0e4d44d99c0410e483333bbe5c09e4125bd7b6b6b0487046d721a1c5e9eed238  extracted/cuphead_sprite_probe/cuphead_sprite_probe/cuphead_run_0001_7312755560264478714.png
+       18010  bbf47145e11110e9fa85131872a8d1c92ff0109b06b308b9c83eccd697b30ed5  extracted/cuphead_sprite_probe/cuphead_sprite_probe/cuphead_run_0002_6246564284489898628.png
+       17905  866d750173e796005ef7c889eebe043df8573c0cea50f6572b836f25c38f3d38  extracted/cuphead_sprite_probe/cuphead_sprite_probe/cuphead_run_0003_3086758962928461216.png
+       16640  e0a9a164ef02c7b25badf30431f7cf739256dfb2e0f9ec73d03a5167a923a1eb  extracted/cuphead_sprite_probe/cuphead_sprite_probe/cuphead_run_0004_-4537306736204109138.png
+       16302  5cf89fa61903c745d64ffa00e48d25a46096671f2a23428979223afba2da0272  extracted/cuphead_sprite_probe/cuphead_sprite_probe/cuphead_run_0005_-1077227795265747996.png
+       16886  4a1d84310dfb09d366576fd7f571fcc52666e6a0aefd6e0ed2b191dbe33c4705  extracted/cuphead_sprite_probe/cuphead_sprite_probe/cuphead_run_0006_5317922954366621310.png
+       17443  7f26715f56132a9c1223e95ae1b01eb6e72d1bbb8d0b7e5084154df1e40a43e2  extracted/cuphead_sprite_probe/cuphead_sprite_probe/cuphead_run_0007_2844736799366945618.png
+       19285  3cd4aa7c68dff68444bf5b3f949f251b49f251f9b4560046f4682017afb8920b  extracted/cuphead_sprite_probe/cuphead_sprite_probe/cuphead_run_0008_-3272045846008727911.png
+       18032  6441e8fe1e51fd374ffaad8b3125eae74b9e5b079bcfe0e0ef486563138f9220  extracted/cuphead_sprite_probe/cuphead_sprite_probe/cuphead_run_0009_-792218831421990109.png
+       18856  477b3299c3254b3af74859daf89dbeea48926f83261721d8f0270eafeb1475eb  extracted/cuphead_sprite_probe/cuphead_sprite_probe/cuphead_run_0010_-2600954578581478333.png
+       17504  61b04545e8592eea44762f575d8c00bc3503547ab66dbd8018d6a6778c2d000b  extracted/cuphead_sprite_probe/cuphead_sprite_probe/cuphead_run_0011_-4183735738895490030.png
+       16420  d23573ddaec5a1a46b3e6d8faa18be820a3f8ff3fcf06a781beb653031308c9f  extracted/cuphead_sprite_probe/cuphead_sprite_probe/cuphead_run_0012_-1023449558856796740.png
+       17916  982981f5d4a36b6cfa4c325ae85cc3b318e7ab30a263b76e01d9afe09e5fb9df  extracted/cuphead_sprite_probe/cuphead_sprite_probe/cuphead_shoot_straight_0001_6999545081320372567.png
+       18726  6a63b2c430f72c962dcf194aa62c32e823fc4eff8c66e3806c1864d8576b50a2  extracted/cuphead_sprite_probe/cuphead_sprite_probe/cuphead_shoot_straight_0002_-4694719686013270707.png
+       18197  21bc6b3902b73a7337c26cf8655e94582657e781c6e668764a0702feb736bf43  extracted/cuphead_sprite_probe/cuphead_sprite_probe/cuphead_shoot_straight_0003_-7548411241954903781.png
+       17730  a5e6d13aa559d528b370d174718819816063a3cbd738dd99db1e84a45b508e98  extracted/cuphead_sprite_probe/cuphead_sprite_probe/cuphead_shoot_straight_boil_0001_-125143777859909745.png
+       17711  155d4adf5ee0f7a745103c7328790598b4d6196067c6aeb1c6783cb7fa754afc  extracted/cuphead_sprite_probe/cuphead_sprite_probe/cuphead_shoot_straight_boil_0002_7373912575777421693.png
+       17835  91ff9df5e3dfde689e29f3e90655678338a200fe29b2f689b91a25f619fc7dd7  extracted/cuphead_sprite_probe/cuphead_sprite_probe/cuphead_shoot_straight_boil_0003_4178637808085417211.png
+       17112  11f75bcfde1fea0b360851380e9d27351fc63e4c15edf6255498b82903b23395  extracted/cuphead_sprite_probe/cuphead_sprite_probe/sprite-manifest.json

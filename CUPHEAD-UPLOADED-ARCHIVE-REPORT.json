@@ -1,0 +1,228 @@
+{
+  "schema": 1,
+  "source_branch": "files",
+  "builder_branch": "feat/cuphead-diagnostic-driven-builder",
+  "extracted_file_count": 40,
+  "total_bytes": 6892834,
+  "extensions": {
+    ".csv": 1,
+    ".json": 3,
+    ".md": 1,
+    ".png": 35
+  },
+  "files": [
+    {
+      "path": "extracted/CupheadUnityBindings/CupheadUnityBindings/CUPHEAD-UNITY-SCRIPT-BINDINGS.csv",
+      "size": 31171,
+      "sha256": "5cffddf0ae7e32128a04d005ca8f3cffeabc2fa04f7a12ab6a381cbf13b84df7"
+    },
+    {
+      "path": "extracted/CupheadUnityBindings/CupheadUnityBindings/CUPHEAD-UNITY-SCRIPT-BINDINGS.json",
+      "size": 3377965,
+      "sha256": "5cf95c06eac11ee86d82052a851c710441be9a2851957b2f89255c4b9717bfe5"
+    },
+    {
+      "path": "extracted/CupheadUnityBindings/CupheadUnityBindings/CUPHEAD-UNITY-SCRIPT-BINDINGS.md",
+      "size": 6021,
+      "sha256": "08d3c2317baa1f38f75c02d8ffc57ca50ba1a15c15b3d0c171d32bd728c8b500"
+    },
+    {
+      "path": "extracted/CupheadUnityBindings/CupheadUnityBindings/CUPHEAD-UNITY-UNRESOLVED-COMPONENTS.json",
+      "size": 2947256,
+      "sha256": "1ae1a843fab6052868356f8e1fad573d1ab15a3fc9510a0c5f23262a8772a81c"
+    },
+    {
+      "path": "extracted/cuphead_sprite_probe/cuphead_sprite_probe/cuphead_idle_0001_454844860123122818.png",
+      "size": 16569,
+      "sha256": "88d0c893c90dc8b9ccf5cadae44043306a0a562a2f05932f5c73439c591689a5"
+    },
+    {
+      "path": "extracted/cuphead_sprite_probe/cuphead_sprite_probe/cuphead_idle_0002_-3316858040761475170.png",
+      "size": 17036,
+      "sha256": "abd6f246343313aef1771412fe2aa1aebf23b6fef68d264f131cf814f0eaee0b"
+    },
+    {
+      "path": "extracted/cuphead_sprite_probe/cuphead_sprite_probe/cuphead_idle_0003_-7539563134284718298.png",
+      "size": 17086,
+      "sha256": "6cabf4571a9e0a08fc421ea0d60fd8b60126ad0c77715488b8088dac19557765"
+    },
+    {
+      "path": "extracted/cuphead_sprite_probe/cuphead_sprite_probe/cuphead_idle_0004_-5595666509612995622.png",
+      "size": 16633,
+      "sha256": "7681e8d553c9ad87cf788aec2fd6d60aa3b4ac3b7ddeb6e6f9f0b3c9135c99e7"
+    },
+    {
+      "path": "extracted/cuphead_sprite_probe/cuphead_sprite_probe/cuphead_idle_0005_-6280743518680182820.png",
+      "size": 15700,
+      "sha256": "7646f8bd588e71e4e3a2f366c4f2fc839f2a8077691730e64877125609e6df05"
+    },
+    {
+      "path": "extracted/cuphead_sprite_probe/cuphead_sprite_probe/cuphead_jump_0001_-5423257906940763045.png",
+      "size": 8437,
+      "sha256": "9fdf55a20fd9cb93f926a30b3a31e3681504b85ecf50dc7432b2130188be2a89"
+    },
+    {
+      "path": "extracted/cuphead_sprite_probe/cuphead_sprite_probe/cuphead_jump_0002_-2889536194273744942.png",
+      "size": 10460,
+      "sha256": "d7dd84859a734ca50912e060e19898c70d721eb12640ea9d50b68e8b867eb08e"
+    },
+    {
+      "path": "extracted/cuphead_sprite_probe/cuphead_sprite_probe/cuphead_jump_0003_5769071195474331173.png",
+      "size": 10656,
+      "sha256": "b8bd64e39616e130e9f62f82ff4c07afc7ec7c7e68560d50bbc1127e4c05a4ab"
+    },
+    {
+      "path": "extracted/cuphead_sprite_probe/cuphead_sprite_probe/cuphead_jump_0004_-1842560141571994441.png",
+      "size": 9491,
+      "sha256": "839ecdee229b050e1e80d94db050df7527a1fc8ada5643760c22132863faa2a8"
+    },
+    {
+      "path": "extracted/cuphead_sprite_probe/cuphead_sprite_probe/cuphead_jump_0005_-1840986555453571647.png",
+      "size": 7691,
+      "sha256": "874f888945adaa0c252a66887817b7e97b47fef856567fe189615f524127a70f"
+    },
+    {
+      "path": "extracted/cuphead_sprite_probe/cuphead_sprite_probe/cuphead_jump_0006_-5443273738777294425.png",
+      "size": 8294,
+      "sha256": "77025d8415d3561cccb0e77a552026cea0c25159e7c9b30844eb82f332856cd4"
+    },
+    {
+      "path": "extracted/cuphead_sprite_probe/cuphead_sprite_probe/cuphead_jump_0007_667910442584801043.png",
+      "size": 9293,
+      "sha256": "1bbf0ad983b7e98b9830678fc59fa5f64d2440ab52c14615dcc8eb157ffd2c8b"
+    },
+    {
+      "path": "extracted/cuphead_sprite_probe/cuphead_sprite_probe/cuphead_jump_0008_7650553011579590728.png",
+      "size": 11114,
+      "sha256": "fdf5a1ef35601b891fea88a87274ee9f32b37e09bc6bec76e17d142c78c921d0"
+    },
+    {
+      "path": "extracted/cuphead_sprite_probe/cuphead_sprite_probe/cuphead_jump_dust_b_0001_1502335271145734336.png",
+      "size": 3339,
+      "sha256": "9c6248293368d749f8b33b9fe76ae894864970c83f8f162f81c7fdc205d420cc"
+    },
+    {
+      "path": "extracted/cuphead_sprite_probe/cuphead_sprite_probe/cuphead_jump_dust_b_0002_-7274621079354350384.png",
+      "size": 8684,
+      "sha256": "5ca80c2da103cba639a896ec14f01fef6e5c8e7fcf3a18f3fb7aefa031398bc8"
+    },
+    {
+      "path": "extracted/cuphead_sprite_probe/cuphead_sprite_probe/cuphead_jump_dust_b_0003_9008934734018316574.png",
+      "size": 10117,
+      "sha256": "678f1181ddd5d7783da0a55181b45b1f02895e0b03184fccef7872227504c202"
+    },
+    {
+      "path": "extracted/cuphead_sprite_probe/cuphead_sprite_probe/cuphead_jump_dust_b_0004_-501514940707840398.png",
+      "size": 11957,
+      "sha256": "3d9d7f33b0fe79de7c2c07244d446186e9b47402bec8ea2c8897db79a9643d73"
+    },
+    {
+      "path": "extracted/cuphead_sprite_probe/cuphead_sprite_probe/cuphead_run_0001_7312755560264478714.png",
+      "size": 19354,
+      "sha256": "0e4d44d99c0410e483333bbe5c09e4125bd7b6b6b0487046d721a1c5e9eed238"
+    },
+    {
+      "path": "extracted/cuphead_sprite_probe/cuphead_sprite_probe/cuphead_run_0002_6246564284489898628.png",
+      "size": 18010,
+      "sha256": "bbf47145e11110e9fa85131872a8d1c92ff0109b06b308b9c83eccd697b30ed5"
+    },
+    {
+      "path": "extracted/cuphead_sprite_probe/cuphead_sprite_probe/cuphead_run_0003_3086758962928461216.png",
+      "size": 17905,
+      "sha256": "866d750173e796005ef7c889eebe043df8573c0cea50f6572b836f25c38f3d38"
+    },
+    {
+      "path": "extracted/cuphead_sprite_probe/cuphead_sprite_probe/cuphead_run_0004_-4537306736204109138.png",
+      "size": 16640,
+      "sha256": "e0a9a164ef02c7b25badf30431f7cf739256dfb2e0f9ec73d03a5167a923a1eb"
+    },
+    {
+      "path": "extracted/cuphead_sprite_probe/cuphead_sprite_probe/cuphead_run_0005_-1077227795265747996.png",
+      "size": 16302,
+      "sha256": "5cf89fa61903c745d64ffa00e48d25a46096671f2a23428979223afba2da0272"
+    },
+    {
+      "path": "extracted/cuphead_sprite_probe/cuphead_sprite_probe/cuphead_run_0006_5317922954366621310.png",
+      "size": 16886,
+      "sha256": "4a1d84310dfb09d366576fd7f571fcc52666e6a0aefd6e0ed2b191dbe33c4705"
+    },
+    {
+      "path": "extracted/cuphead_sprite_probe/cuphead_sprite_probe/cuphead_run_0007_2844736799366945618.png",
+      "size": 17443,
+      "sha256": "7f26715f56132a9c1223e95ae1b01eb6e72d1bbb8d0b7e5084154df1e40a43e2"
+    },
+    {
+      "path": "extracted/cuphead_sprite_probe/cuphead_sprite_probe/cuphead_run_0008_-3272045846008727911.png",
+      "size": 19285,
+      "sha256": "3cd4aa7c68dff68444bf5b3f949f251b49f251f9b4560046f4682017afb8920b"
+    },
+    {
+      "path": "extracted/cuphead_sprite_probe/cuphead_sprite_probe/cuphead_run_0009_-792218831421990109.png",
+      "size": 18032,
+      "sha256": "6441e8fe1e51fd374ffaad8b3125eae74b9e5b079bcfe0e0ef486563138f9220"
+    },
+    {
+      "path": "extracted/cuphead_sprite_probe/cuphead_sprite_probe/cuphead_run_0010_-2600954578581478333.png",
+      "size": 18856,
+      "sha256": "477b3299c3254b3af74859daf89dbeea48926f83261721d8f0270eafeb1475eb"
+    },
+    {
+      "path": "extracted/cuphead_sprite_probe/cuphead_sprite_probe/cuphead_run_0011_-4183735738895490030.png",
+      "size": 17504,
+      "sha256": "61b04545e8592eea44762f575d8c00bc3503547ab66dbd8018d6a6778c2d000b"
+    },
+    {
+      "path": "extracted/cuphead_sprite_probe/cuphead_sprite_probe/cuphead_run_0012_-1023449558856796740.png",
+      "size": 16420,
+      "sha256": "d23573ddaec5a1a46b3e6d8faa18be820a3f8ff3fcf06a781beb653031308c9f"
+    },
+    {
+      "path": "extracted/cuphead_sprite_probe/cuphead_sprite_probe/cuphead_shoot_straight_0001_6999545081320372567.png",
+      "size": 17916,
+      "sha256": "982981f5d4a36b6cfa4c325ae85cc3b318e7ab30a263b76e01d9afe09e5fb9df"
+    },
+    {
+      "path": "extracted/cuphead_sprite_probe/cuphead_sprite_probe/cuphead_shoot_straight_0002_-4694719686013270707.png",
+      "size": 18726,
+      "sha256": "6a63b2c430f72c962dcf194aa62c32e823fc4eff8c66e3806c1864d8576b50a2"
+    },
+    {
+      "path": "extracted/cuphead_sprite_probe/cuphead_sprite_probe/cuphead_shoot_straight_0003_-7548411241954903781.png",
+      "size": 18197,
+      "sha256": "21bc6b3902b73a7337c26cf8655e94582657e781c6e668764a0702feb736bf43"
+    },
+    {
+      "path": "extracted/cuphead_sprite_probe/cuphead_sprite_probe/cuphead_shoot_straight_boil_0001_-125143777859909745.png",
+      "size": 17730,
+      "sha256": "a5e6d13aa559d528b370d174718819816063a3cbd738dd99db1e84a45b508e98"
+    },
+    {
+      "path": "extracted/cuphead_sprite_probe/cuphead_sprite_probe/cuphead_shoot_straight_boil_0002_7373912575777421693.png",
+      "size": 17711,
+      "sha256": "155d4adf5ee0f7a745103c7328790598b4d6196067c6aeb1c6783cb7fa754afc"
+    },
+    {
+      "path": "extracted/cuphead_sprite_probe/cuphead_sprite_probe/cuphead_shoot_straight_boil_0003_4178637808085417211.png",
+      "size": 17835,
+      "sha256": "91ff9df5e3dfde689e29f3e90655678338a200fe29b2f689b91a25f619fc7dd7"
+    },
+    {
+      "path": "extracted/cuphead_sprite_probe/cuphead_sprite_probe/sprite-manifest.json",
+      "size": 17112,
+      "sha256": "11f75bcfde1fea0b360851380e9d27351fc63e4c15edf6255498b82903b23395"
+    }
+  ],
+  "text_candidates": [
+    "extracted/CupheadUnityBindings/CupheadUnityBindings/CUPHEAD-UNITY-SCRIPT-BINDINGS.csv",
+    "extracted/CupheadUnityBindings/CupheadUnityBindings/CUPHEAD-UNITY-SCRIPT-BINDINGS.json",
+    "extracted/CupheadUnityBindings/CupheadUnityBindings/CUPHEAD-UNITY-SCRIPT-BINDINGS.md",
+    "extracted/CupheadUnityBindings/CupheadUnityBindings/CUPHEAD-UNITY-UNRESOLVED-COMPONENTS.json",
+    "extracted/cuphead_sprite_probe/cuphead_sprite_probe/sprite-manifest.json"
+  ],
+  "path_id_duplicate_candidates": {},
+  "parse_errors": [],
+  "notes": [
+    "This is a structural archive inventory, not proof that the game is playable.",
+    "Duplicate path-ID candidates are heuristic line matches and must be resolved against the original schema."
+  ]
+}
