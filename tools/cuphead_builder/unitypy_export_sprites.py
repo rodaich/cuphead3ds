@@ -1,71 +1,198 @@
 #!/usr/bin/env python3
-"""Export Unity Sprite objects to PNG, discovering real names instead of assuming prefixes."""
-import argparse, json, pathlib, re
+"""Export Unity Sprite objects to PNG with stage-specific diagnostics.
+
+This path deliberately handles Sprite/Texture2D objects only. AudioClip extraction
+is a separate concern and must never be required to export an image.
+"""
+import argparse
+import json
+import pathlib
+import re
+import traceback
+
 try:
     import UnityPy
 except ImportError:
     raise SystemExit("UnityPy is required: py -m pip install UnityPy")
 
+
 def candidates(root):
-    root=pathlib.Path(root)
-    if root.is_file(): return [root]
-    return sorted(p for p in root.rglob("*") if p.is_file() and
-      (p.suffix.lower() in (".assets",".bundle",".assetbundle",".resource") or not p.suffix))
+    root = pathlib.Path(root)
+    if root.is_file():
+        return [root]
+    return sorted(
+        p for p in root.rglob("*")
+        if p.is_file() and (
+            p.suffix.lower() in (".assets", ".bundle", ".assetbundle", ".resource")
+            or not p.suffix
+        )
+    )
 
-def get_name(obj,item):
+
+def get_name(obj, item):
     try:
-        name=obj.peek_name()
-        if name: return str(name)
-    except Exception: pass
-    for attr in ("name","m_Name","name_string"):
+        name = obj.peek_name()
+        if name:
+            return str(name)
+    except Exception:
+        pass
+    for attr in ("m_Name", "name", "name_string"):
         try:
-            name=getattr(item,attr,None)
-            if name: return str(name)
-        except Exception: pass
-    return "sprite_"+str(getattr(obj,"path_id","unknown"))
+            name = getattr(item, attr, None)
+            if name:
+                return str(name)
+        except Exception:
+            pass
+    return "sprite_" + str(getattr(obj, "path_id", "unknown"))
 
-def main():
-    ap=argparse.ArgumentParser(description=__doc__)
-    ap.add_argument("input"); ap.add_argument("-o","--output",default="build/cuphead-sprites")
-    ap.add_argument("--prefix",action="append",default=[]); ap.add_argument("--contains",action="append",default=[])
-    ap.add_argument("--max",type=int,default=500); ap.add_argument("--all",action="store_true")
-    a=ap.parse_args(); root=pathlib.Path(a.input).expanduser().resolve()
-    if not root.exists(): ap.error("Input path does not exist")
-    paths=candidates(root); out=pathlib.Path(a.output); out.mkdir(parents=True,exist_ok=True)
-    manifest=[]; seen=set(); failures=[]; discovered=[]; matched=0
+
+def parse_sprite(obj):
+    """Use UnityPy's explicit object parser, retaining compatibility with older builds."""
+    parser = getattr(obj, "parse_as_object", None)
+    if callable(parser):
+        return parser()
+    return obj.read()
+
+
+def error_record(path, obj, stage, exc):
+    record = {
+        "bundle": path.name,
+        "path_id": int(getattr(obj, "path_id", 0)) if obj is not None else None,
+        "stage": stage,
+        "error": str(exc)[:500],
+    }
+    # Include a short traceback sample: the message alone hides which UnityPy
+    # property triggered a native dependency (for example fmod.dll).
+    record["traceback"] = traceback.format_exc(limit=5)[-1800:]
+    return record
+
+
+def main(argv=None):
+    ap = argparse.ArgumentParser(description=__doc__)
+    ap.add_argument("input")
+    ap.add_argument("-o", "--output", default="build/cuphead-sprites")
+    ap.add_argument("--prefix", action="append", default=[])
+    ap.add_argument("--contains", action="append", default=[])
+    ap.add_argument("--max", type=int, default=500)
+    ap.add_argument("--all", action="store_true")
+    a = ap.parse_args(argv)
+
+    root = pathlib.Path(a.input).expanduser().resolve()
+    if not root.exists():
+        ap.error("Input path does not exist")
+
+    paths = candidates(root)
+    out = pathlib.Path(a.output)
+    out.mkdir(parents=True, exist_ok=True)
+    manifest = []
+    seen = set()
+    failures = []
+    discovered = []
+    matched = 0
+    error_count = 0
+    limit = None if a.all else max(1, a.max)
+
+    def record_error(path, obj, stage, exc):
+        nonlocal error_count
+        error_count += 1
+        if len(failures) < 500:
+            failures.append(error_record(path, obj, stage, exc))
+
     for path in paths:
         try:
-            env=UnityPy.load(str(path))
-            for obj in env.objects:
-                if getattr(obj.type,"name",str(obj.type))!="Sprite": continue
-                try:
-                    item=obj.read(); name=get_name(obj,item)
-                    if len(discovered)<200: discovered.append({"name":name,"bundle":path.name,"path_id":int(obj.path_id)})
-                    matches=(not a.prefix and not a.contains) or a.all or any(name.startswith(x) for x in a.prefix) or any(x.lower() in name.lower() for x in a.contains)
-                    if not matches: continue
-                    matched+=1
-                    image=getattr(item,"image",None)
-                    if image is None: continue
-                    key=(path.name,int(obj.path_id))
-                    if key in seen: continue
-                    seen.add(key)
-                    safe=re.sub(r"[^A-Za-z0-9_.-]+","_",name).strip("._") or "sprite"
-                    target=out/(safe+".png"); suffix=1
-                    while target.exists(): target=out/(safe+"_"+str(suffix)+".png"); suffix+=1
-                    image.save(target)
-                    manifest.append({"name":name,"file":target.name,"width":image.width,"height":image.height,
-                      "source_bundle":path.name,"path_id":int(obj.path_id)})
-                    if len(manifest)>=max(1,a.max): break
-                except Exception as e:
-                    if len(failures)<200: failures.append({"bundle":path.name,"path_id":int(getattr(obj,"path_id",0)),"error":str(e)[:300]})
-            if len(manifest)>=max(1,a.max): break
-        except Exception as e:
-            if len(failures)<200: failures.append({"bundle":path.name,"error":str(e)[:300]})
-    doc={"schema":2,"source":str(root),"files_considered":len(paths),"matched_objects":matched,
-      "exported":len(manifest),"discovered_samples":discovered,"sprites":manifest,"errors":failures}
-    (out/"sprite-manifest.json").write_text(json.dumps(doc,indent=2,ensure_ascii=False),encoding="utf-8")
-    print("Sprite objects matched:",matched)
-    print("Exported",len(manifest),"sprites to",out.resolve())
-    if not manifest: print("No sprites could be exported. See sprite-manifest.json for discovered names and errors.")
-    return 0 if manifest else 2
-if __name__=="__main__": raise SystemExit(main())
+            env = UnityPy.load(str(path))
+        except Exception as exc:
+            record_error(path, None, "load_bundle", exc)
+            continue
+
+        for obj in env.objects:
+            if getattr(obj.type, "name", str(obj.type)) != "Sprite":
+                continue
+
+            path_id = int(getattr(obj, "path_id", 0))
+            try:
+                item = parse_sprite(obj)
+            except Exception as exc:
+                record_error(path, obj, "parse_sprite", exc)
+                continue
+
+            name = get_name(obj, item)
+            if len(discovered) < 200:
+                discovered.append({
+                    "name": name,
+                    "bundle": path.name,
+                    "path_id": path_id,
+                })
+
+            matches = (
+                (not a.prefix and not a.contains)
+                or a.all
+                or any(name.startswith(x) for x in a.prefix)
+                or any(x.lower() in name.lower() for x in a.contains)
+            )
+            if not matches:
+                continue
+            matched += 1
+
+            key = (str(path.resolve()), path_id)
+            if key in seen:
+                continue
+            seen.add(key)
+
+            try:
+                # UnityPy's documented Sprite.image API handles atlas cropping,
+                # packed rotation and a separate alpha texture.
+                image = item.image
+                if image is None or not callable(getattr(image, "save", None)):
+                    raise RuntimeError("UnityPy returned no PIL-compatible Sprite.image")
+                safe = re.sub(r"[^A-Za-z0-9_.-]+", "_", name).strip("._") or "sprite"
+                target = out / (safe + ".png")
+                suffix = 1
+                while target.exists():
+                    target = out / (safe + "_" + str(suffix) + ".png")
+                    suffix += 1
+                image.save(target, format="PNG")
+                manifest.append({
+                    "name": name,
+                    "file": target.name,
+                    "width": int(image.width),
+                    "height": int(image.height),
+                    "source_bundle": path.name,
+                    "path_id": path_id,
+                })
+            except Exception as exc:
+                record_error(path, obj, "decode_or_save_sprite_image", exc)
+
+            if limit is not None and len(manifest) >= limit:
+                break
+
+        if limit is not None and len(manifest) >= limit:
+            break
+
+    doc = {
+        "schema": 3,
+        "source": str(root),
+        "files_considered": len(paths),
+        "matched_objects": matched,
+        "exported": len(manifest),
+        "error_count": error_count,
+        "discovered_samples": discovered,
+        "sprites": manifest,
+        "errors": failures,
+    }
+    (out / "sprite-manifest.json").write_text(
+        json.dumps(doc, indent=2, ensure_ascii=False), encoding="utf-8"
+    )
+    print("Sprite objects matched:", matched)
+    print("Exported", len(manifest), "sprites to", out.resolve())
+    print("Errors:", error_count)
+    if not manifest:
+        print("No sprites exported. Inspect sprite-manifest.json; each error now identifies its failing stage.")
+        if failures:
+            print("First failure:", json.dumps(failures[0], ensure_ascii=False, indent=2))
+        return 2
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
