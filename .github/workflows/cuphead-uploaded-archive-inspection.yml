@@ -121,7 +121,9 @@ jobs:
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           cp ../reports/CUPHEAD-UPLOADED-ARCHIVE-REPORT.* .
-          git add CUPHEAD-UPLOADED-ARCHIVE-REPORT.json CUPHEAD-UPLOADED-ARCHIVE-REPORT.txt
+          mkdir -p "audits/uploaded-archive-inspection/${GITHUB_RUN_ID}"
+          cp ../reports/CUPHEAD-UPLOADED-ARCHIVE-REPORT.* "audits/uploaded-archive-inspection/${GITHUB_RUN_ID}/"
+          git add CUPHEAD-UPLOADED-ARCHIVE-REPORT.json CUPHEAD-UPLOADED-ARCHIVE-REPORT.txt "audits/uploaded-archive-inspection/${GITHUB_RUN_ID}"
           if git diff --cached --quiet; then
             echo "Reports unchanged"
           else
