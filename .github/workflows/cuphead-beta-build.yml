@@ -48,7 +48,7 @@ jobs:
       - name: Test real sprite staging pipeline
         run: |
           set -eux
-          python3 -m unittest tools.cuphead_builder.test_prepare_beta_sdcard -v
+          python3 -m unittest discover -s tools/cuphead_builder -p 'test_prepare_beta_sdcard.py' -v
       - name: Convert exported Cuphead art to T3X and stage SD-card files
         run: |
           set -eux
