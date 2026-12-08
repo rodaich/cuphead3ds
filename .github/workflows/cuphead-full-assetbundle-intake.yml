@@ -71,9 +71,16 @@ jobs:
             --bundle-only atlas_world_1_common \
             --bundle-contains player --bundle-contains veggieslevel_bg --bundle-contains veggieslevel \
             --bundle-contains mdhr_logo --bundle-contains title_assets --bundle-contains title \
-            --bundle-contains forest_common --bundle-contains world_1
+            --bundle-contains forest_common --bundle-contains world_1 \
+            --contains cuphead --contains veggie_potato --contains potato \
+            --contains weapon_peashot_main --contains heart_full --contains heart_empty \
+            --contains bg --contains background --contains ground --contains floor --contains platform \
+            --contains title --contains logo
           python tools/cuphead_builder/unitypy_export_audio.py "$ASSETBUNDLE_ROOT" \
-            --output intake/audio --max 200
+            --output intake/audio --max 64 \
+            --contains bgm_level_veggies --contains bgm_map_world_1 \
+            --contains shoot --contains jump --contains hit --contains hurt \
+            --contains select --contains confirm --contains dash --contains parry --contains fire
       - name: Create beta intake summary
         if: always()
         run: |
