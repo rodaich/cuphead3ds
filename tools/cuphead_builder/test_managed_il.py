@@ -14,8 +14,8 @@ class FakePE:
 class ManagedILTests(unittest.TestCase):
     def test_tiny_method_header(self):
         code = bytes([0x2A, 0x2B, 0x2C])
-        image = bytes([(len(code) << 2) | 0x02]) + code
-        result = extract_method_il(FakePE(image), 0)
+        image = b"\\x00" + bytes([(len(code) << 2) | 0x02]) + code
+        result = extract_method_il(FakePE(image), 1)
         self.assertEqual(result["header"], "tiny")
         self.assertEqual(result["code_size"], 3)
         self.assertEqual(result["max_stack"], 8)
@@ -29,7 +29,7 @@ class ManagedILTests(unittest.TestCase):
             + len(code).to_bytes(4, "little")
             + (0x11000001).to_bytes(4, "little")
         )
-        result = extract_method_il(FakePE(header + code), 0)
+        result = extract_method_il(FakePE(b"\\x00" + header + code), 1)
         self.assertEqual(result["header"], "fat")
         self.assertEqual(result["code_size"], 2)
         self.assertEqual(result["max_stack"], 4)
