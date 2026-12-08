@@ -204,6 +204,17 @@ def build(game,out):
         for x in objects: w.writerow({k:x.get(k) for k in w.fieldnames})
     summary={"bundles_scanned":bundle_count,"unity_containers_scanned":len(bundles),"objects_indexed":len(objects),"type_counts":types,"category_counts":cats,"managed_assemblies":len(managed["assemblies"]),"managed_classes":len(managed["classes"]),"managed_methods":managed.get("method_count",0),"methods_with_il":managed.get("methods_with_il",0),"scene_graph_counts":{k:len(v) for k,v in deep_scan["scene_graph"].items()},"script_links":len(links),"parse_errors":len(errors),"systems":[{"system":x["system"],"status":x["status"]} for x in checks]}
     (out/"CUPHEAD-AUDIT-SUMMARY.json").write_text(json.dumps(summary,ensure_ascii=False,indent=2),encoding="utf-8")
+    (out/"CUPHEAD-SCENE-GRAPH.json").write_text(json.dumps(deep_scan["scene_graph"],ensure_ascii=False,indent=2),encoding="utf-8")
+    managed_index = {
+        "assemblies": managed["assemblies"],
+        "classes": managed["classes"],
+        "method_count": managed.get("method_count", 0),
+        "methods_with_il": managed.get("methods_with_il", 0),
+        "il_dump": managed.get("il_dump"),
+        "method_body_errors": managed.get("method_body_errors", []),
+        "errors": managed.get("errors", []),
+    }
+    (out/"CUPHEAD-MANAGED-TYPE-INDEX.json").write_text(json.dumps(managed_index,ensure_ascii=False,indent=2),encoding="utf-8")
     archive=out/"CUPHEAD-FULL-RUNTIME-AUDIT.zip"
     with zipfile.ZipFile(archive,"w",zipfile.ZIP_DEFLATED) as z:
         for p in out.iterdir():
