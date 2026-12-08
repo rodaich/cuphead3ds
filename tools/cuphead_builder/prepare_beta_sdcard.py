@@ -15,6 +15,7 @@ import re
 import shutil
 import struct
 import subprocess
+import wave
 import zlib
 from pathlib import Path
 
@@ -209,10 +210,10 @@ def read_png_rgba(path: Path):
     return width, height, bytes(rgba)
 
 
-def resize_png_to_3ds(source: Path, target: Path):
-    """Bilinearly resize PNG art while preserving aspect ratio within 1024x1024."""
+def resize_png_to_3ds(source: Path, target: Path, max_dimension=1024):
+    """Bilinearly resize PNG art while preserving aspect ratio within the requested limit."""
     width, height, pixels = read_png_rgba(source)
-    scale = min(1024.0 / width, 1024.0 / height)
+    scale = min(float(max_dimension) / width, float(max_dimension) / height)
     out_w = max(1, int(round(width * scale)))
     out_h = max(1, int(round(height * scale)))
     resized = bytearray(out_w * out_h * 4)
@@ -239,22 +240,68 @@ def resize_png_to_3ds(source: Path, target: Path):
     return width, height, out_w, out_h
 
 
-def prepare_input_png(source: Path, cache_dir: Path, width=None, height=None):
-    """Resize oversized art to the 3DS tex3ds 1024x1024 input limit."""
-    if width and height and int(width) <= 1024 and int(height) <= 1024:
+def prepare_input_png(source: Path, cache_dir: Path, width=None, height=None, max_dimension=1024):
+    """Resize art to a per-resource texture budget before conversion."""
+    if width and height and int(width) <= max_dimension and int(height) <= max_dimension:
         return source, False
     # Missing or oversized dimensions are checked against the actual PNG header.
     if width and height and int(width) > 0 and int(height) > 0:
         original_width, original_height = int(width), int(height)
     else:
         original_width, original_height, _ = read_png_rgba(source)
-    if original_width <= 1024 and original_height <= 1024:
+    if original_width <= max_dimension and original_height <= max_dimension:
         return source, False
     cache_dir.mkdir(parents=True, exist_ok=True)
     target = cache_dir / (source.stem + "_3ds.png")
-    resize_png_to_3ds(source, target)
+    resize_png_to_3ds(source, target, max_dimension=max_dimension)
     return target, True
 
+
+
+def compact_wav_22050_mono8(source: Path, target: Path):
+    """Convert PCM WAV to small 22.05 kHz mono unsigned 8-bit WAV for NDSP."""
+    with wave.open(str(source), "rb") as wav:
+        channels = wav.getnchannels()
+        sample_width = wav.getsampwidth()
+        rate = wav.getframerate()
+        frames = wav.getnframes()
+        if wav.getcomptype() != "NONE" or channels not in (1, 2) or sample_width not in (1, 2):
+            return False
+        raw = wav.readframes(frames)
+    frame_bytes = channels * sample_width
+    frames = len(raw) // frame_bytes
+    if frames <= 0 or rate <= 0:
+        return False
+    step = max(1, int(round(rate / 22050.0)))
+    out = bytearray()
+    if sample_width == 2:
+        values = struct.unpack("<" + "h" * (len(raw) // 2), raw)
+        for start in range(0, frames, step):
+            total = 0
+            count = 0
+            for frame_index in range(start, min(frames, start + step)):
+                offset = frame_index * channels
+                total += sum(values[offset:offset + channels])
+                count += channels
+            sample = int(total / max(1, count))
+            out.append(max(0, min(255, (sample >> 8) + 128)))
+    else:
+        for start in range(0, frames, step):
+            total = 0
+            count = 0
+            for frame_index in range(start, min(frames, start + step)):
+                offset = frame_index * channels
+                total += sum(raw[offset:offset + channels]) - 128 * channels
+                count += channels
+            sample = int(total / max(1, count))
+            out.append(max(0, min(255, (sample >> 8) + 128)))
+    target.parent.mkdir(parents=True, exist_ok=True)
+    with wave.open(str(target), "wb") as wav:
+        wav.setnchannels(1)
+        wav.setsampwidth(1)
+        wav.setframerate(22050)
+        wav.writeframes(bytes(out))
+    return True
 
 
 def main(argv=None):
@@ -327,19 +374,21 @@ def main(argv=None):
 
     stage_backgrounds = [e for e in entries
                          if str(e.get("source_bundle", "")).lower() == "atlas_veggieslevel_bg"]
-    add("stage_bg", best(stage_backgrounds, BACKGROUND, source_dir, largest=True,
-                         reject=re.compile(r"cutscene|cinema|ending|intro|menu|map|" + UNRELATED_STAGE.pattern, re.I))
-        or best([e for e in entries if ROOTPACK.search(label(e))], BACKGROUND, source_dir, largest=True,
-                reject=re.compile(r"cutscene|cinema|ending|intro|menu|map|" + UNRELATED_STAGE.pattern, re.I)))
+    # Botanic Panic is assembled from the original sky, cloud, tree/fence and
+    # soil-strip layers instead of stretching one unrelated sprite as a backdrop.
+    add("stage_bg", best(stage_backgrounds, re.compile(r"veggie_bg_0012", re.I), source_dir, largest=True))
+    add("ground", best(stage_backgrounds, re.compile(r"veggie_bg_0004", re.I), source_dir, largest=True))
+    add("stage_decor_0", best(stage_backgrounds, re.compile(r"veggie_bg_0010", re.I), source_dir, largest=True))
+    add("stage_decor_1", best(stage_backgrounds, re.compile(r"veggie_bg_0001", re.I), source_dir, largest=True))
+    add("stage_cloud_0", best(stage_backgrounds, re.compile(r"veggie_bg_clouds_0001", re.I), source_dir, largest=True))
+    add("stage_cloud_1", best(stage_backgrounds, re.compile(r"veggie_bg_clouds_0005", re.I), source_dir, largest=True))
     title_entries = [e for e in entries if TITLE_BUNDLE.search(str(e.get("source_bundle", "")))]
-    add("menu_bg", best([e for e in title_entries if str(e.get("source_bundle", "")).lower() == "atlas_title"],
-                        token_pattern("background", "title", "bg"), source_dir, largest=True)
-        or best(title_entries, token_pattern("background", "title", "bg"), source_dir, largest=True))
-    logo_entries = [e for e in entries if str(e.get("source_bundle", "")).lower() == "atlas_mdhr_logo"]
-    add("menu_logo", best(logo_entries, token_pattern("mdhr", "logo", "cuphead"), source_dir, largest=True)
-        or best(title_entries, token_pattern("mdhr", "logo", "cuphead"), source_dir, largest=True))
-    add("ground", best([e for e in entries if ROOTPACK.search(label(e))], GROUND, source_dir,
-                       exclude=used, reject=re.compile(UNRELATED_STAGE.pattern + r"|burst|effect|fx|smoke|shot|death|enemy", re.I)))
+    title_backgrounds = [e for e in title_entries
+                         if str(e.get("source_bundle", "")).lower() == "atlas_title_assets"]
+    add("menu_bg", best(title_backgrounds, re.compile(r"title_screen_background", re.I),
+                        source_dir, largest=True))
+    # The title background already contains the original Cuphead wordmark;
+    # avoid layering a red MDHR logo atlas frame over it.
     add("shot", best([e for e in entries
                        if (PLAYER_BUNDLE.search(str(e.get("source_bundle", ""))) or
                            PLAYER_NAME.search(str(e.get("name", ""))))],
@@ -365,7 +414,9 @@ def main(argv=None):
     cache_dir = output / ".source-png-cache"
     for item in selected:
         source_png = source_dir / item["png"]
-        png, was_resized = prepare_input_png(source_png, cache_dir, item.get("width"), item.get("height"))
+        texture_budget = 512 if item["key"] in {"stage_bg", "ground", "menu_bg"} else 256 if item["key"].startswith(("stage_decor_", "stage_cloud_")) else 1024
+        png, was_resized = prepare_input_png(source_png, cache_dir, item.get("width"), item.get("height"),
+                                             max_dimension=texture_budget)
         if was_resized:
             resized.append({"png": item["png"], "converted_input": png.name,
                             "original_width": item.get("width"), "original_height": item.get("height")})
@@ -390,7 +441,7 @@ def main(argv=None):
     (output / "cuphead-preview-animations.txt").write_text(
         "\n".join(anim_lines) + ("\n" if anim_lines else ""), encoding="utf-8")
 
-    map_keys = {"stage_bg", "ground", "shot", "enemy_0", "enemy_1", "hp_full", "hp_empty", "menu_bg", "menu_logo"}
+    map_keys = {"stage_bg", "ground", "stage_decor_0", "stage_decor_1", "stage_cloud_0", "stage_cloud_1", "shot", "enemy_0", "enemy_1", "hp_full", "hp_empty", "menu_bg", "menu_logo"}
     map_lines = [f"{x['key']}|{x['key']}.t3x" for x in selected if x["key"] in map_keys]
     (output / "beta-sprite-map.txt").write_text(
         "# Generated only from verified exported Cuphead sprites\n" +
@@ -421,7 +472,9 @@ def main(argv=None):
             candidates.sort(key=lambda item: (item[0], item[1]))
             _, _, source, sample = candidates[0]
             target_name = key + ".wav"
-            shutil.copy2(source, staged_audio_dir / target_name)
+            target = staged_audio_dir / target_name
+            if not compact_wav_22050_mono8(source, target):
+                shutil.copy2(source, target)
             audio_map.append(f"{key}|audio/{target_name}")
             audio_selected.append({"key": key, "name": sample.get("name"),
                                    "source_file": source.name, "staged_file": "audio/" + target_name,
@@ -444,7 +497,7 @@ def main(argv=None):
         "animation_frames": {a: sum(1 for x in selected if x["key"].startswith("player_" + a + "_"))
                              for a in ANIMATIONS},
         "missing": [k for k in ("stage_bg", "ground", "shot", "enemy_0", "enemy_1",
-                                "hp_full", "hp_empty", "menu_bg", "menu_logo") if not any(x["key"] == k for x in selected)],
+                                "hp_full", "hp_empty", "menu_bg", "menu_logo", "stage_decor_0", "stage_decor_1", "stage_cloud_0", "stage_cloud_1") if not any(x["key"] == k for x in selected)],
         "note": "Name-based selection; inspect the report and replace ambiguous matches. Missing assets use runtime fallbacks."
     }
     (output / "cuphead-beta-sprite-selection.json").write_text(
