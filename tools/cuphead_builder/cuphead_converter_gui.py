@@ -221,8 +221,8 @@ class ConverterApp(tk.Tk):
                     messagebox.showinfo("Diagnóstico concluído","Relatório principal:\n{report}\n\nPacote ZIP:\n{folder}\\CUPHEAD-DIAGNOSTIC-PACKAGE.zip\n\nEnvie esse ZIP para análise.".format(**value))
                 elif kind=="dependencies_done":
                     self.finish(); self.status.set("Mapa de dependências gerado.")
-                    self.append("\\nMapa JSON: "+value["json"]+"\\nPlano de implementação: "+value["tasks"]+"\\n")
-                    messagebox.showinfo("Mapa de dependências concluído","Relatório:\\n{json}\\n\\nPlano de implementação:\\n{tasks}".format(**value))
+                    self.append("\nMapa JSON: "+value["json"]+"\nPlano de implementação: "+value["tasks"]+"\n")
+                    messagebox.showinfo("Mapa de dependências concluído","Relatório:\n{json}\n\nPlano de implementação:\n{tasks}".format(**value))
                 elif kind=="full_audited":
                     self.finish(); self.status.set("Auditoria completa concluída. Pacote pronto para enviar.")
                     self.append("\nAuditoria completa: "+value["archive"]+"\nRoadmap: "+value["roadmap"]+"\n")
