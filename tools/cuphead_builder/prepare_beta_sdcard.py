@@ -24,22 +24,22 @@ def token_pattern(*words):
 
 PLAYER_NAME = token_pattern("cuphead")
 PLAYER_BUNDLE = re.compile(r"^atlas_player$", re.I)
-PLAYER_EXCLUDE = re.compile(r"world_map|plane|dust|fx|shadow|parry|intro|super|ghost|revive|mask|outline|icon|portrait|cutscene|cinema|ending|menu|map|achievement", re.I)
+PLAYER_EXCLUDE = re.compile(r"world_map|plane|dust|fx|shadow|parry|intro|super|ghost|revive|mask|outline|icon|portrait|cutscene|cinema|ending|menu|map|achievement|mugman|spread|weapon|heart|ex_", re.I)
 CUTSCENE = re.compile(r"cutscene|cinema|ending|intro|portrait|dialogue|whites", re.I)
 ANIMATIONS = {
     "idle": token_pattern("idle", "stand", "neutral", "wait"),
     "run": token_pattern("run", "walk", "dash"),
-    "jump": token_pattern("jump", "air", "fall", "land"),
-    "shoot": token_pattern("shoot", "fire", "attack", "aim", "peashot", "pea_shot"),
-    "hit": token_pattern("hit", "hurt", "damage", "death", "knock"),
+    "jump": token_pattern("jump", "fall", "land"),
+    "shoot": token_pattern("shoot"),
+    "hit": token_pattern("hit", "hurt"),
 }
-ROOTPACK = token_pattern("rootpack", "veggie", "veggies", "vegetable", "potato", "onion", "carrot", "garden", "farm", "botanic")
+ROOTPACK = token_pattern("rootpack", "veggie", "veggies", "veggieslevel", "vegetable", "potato", "onion", "carrot", "garden", "farm", "botanic")
 ENEMY = token_pattern("potato", "onion", "carrot", "veggie", "veggies", "vegetable", "rootpack", "enemy", "boss", "minion", "frog", "slime")
 ENEMY_PROJECTILE = re.compile(r"enemy[_ -]?bullet|blimp|smoke|trail|impact|popcornfx", re.I)
 BACKGROUND = token_pattern("background", "bg", "stage", "level", "world", "horizon", "sky", "scene")
 GROUND = token_pattern("ground", "floor", "platform", "terrain", "tile", "grass")
 PROJECTILE = re.compile(r"weapon_peashot_main_[0-9]+", re.I)
-HP_FULL = token_pattern("heart", "health", "hp", "life")
+HP_FULL = token_pattern("heart_full", "health_full", "hp_full", "life_full")
 UNRELATED_STAGE = re.compile(r"baroness|bee|devil|casino|cowgirl|pirate|dragon|carnival|cala|sally|saltbaker|moonshine|cagney|hilda|grim|dr.?kahl", re.I)
 
 def load_entries(manifest_path: Path):
@@ -275,8 +275,7 @@ def main(argv=None):
                          "height": entry.get("height")})
 
     player_entries = [e for e in entries
-                      if (PLAYER_NAME.search(str(e.get("name", ""))) or
-                          PLAYER_BUNDLE.search(str(e.get("source_bundle", ""))))
+                      if PLAYER_NAME.search(str(e.get("name", "")))
                       and not PLAYER_EXCLUDE.search(label(e))
                       and not CUTSCENE.search(label(e))
                       and image_path(e, source_dir)]
@@ -331,7 +330,7 @@ def main(argv=None):
     # Hearts are optional and may be a single sprite used for both states.
     add("hp_full", best(entries, HP_FULL, source_dir, exclude=used))
     if any(x["key"] == "hp_full" for x in selected):
-        add("hp_empty", best(entries, token_pattern("empty", "off", "disabled", "heart"),
+        add("hp_empty", best(entries, token_pattern("heart_empty", "health_empty", "hp_empty", "life_empty"),
                              source_dir, exclude=used))
 
     converted = {}
