@@ -57,6 +57,7 @@ jobs:
             ROOT="intake/extracted"
           fi
           echo "ASSETBUNDLE_ROOT=$ROOT" >> "$GITHUB_ENV"
+          find "$ROOT" -type f -printf "%f\\n" | sort > reports/CUPHEAD-ASSETBUNDLE-NAMES.txt
           python tools/cuphead_builder/unitypy_inventory.py "$ROOT" -o reports/CUPHEAD-FULL-ASSETBUNDLE-INVENTORY.json
       - name: Export beta-relevant art
         run: |
