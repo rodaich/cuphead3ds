@@ -45,3 +45,33 @@ Copy the contents of the generated `sdcard` folder to the root of the Azahar vir
 This is an actual Cuphead-specific asset builder using the user's local Unity data. It produces a deterministic player-animation asset package and a native 3DS renderer/input preview when a preview 3DSX is supplied or compiled.
 
 It does **not** yet reconstruct Unity scenes or custom MonoBehaviour gameplay, and it does not create a playable full-game CIA. The diagnostic inventory contains 21,183 GameObjects, 14,099 MonoBehaviours, 6,043 AnimationClips and 4,012 AudioClips; these systems require additional reverse-engineering and native runtime implementation. Asset conversion alone cannot turn the preview into the complete game.
+
+## Menu, levels, enemies and bosses: next native-runtime data stage
+
+The full diagnostic also reports **21,183 GameObjects, 14,099 MonoBehaviours,
+6,043 AnimationClips and 4,012 AudioClips**. These are the content/logic
+inventory the next stage must resolve. The old TMN3DS runtime is not a drop-in
+Cuphead engine: its menu and stage readers expect the TMNT-specific `TMNU`
+and `TSTG` binary formats.
+
+Generate a Cuphead-specific catalog from every AssetBundle:
+
+```powershell
+py tools\builder_cli.py cuphead catalog "C:\Path\To\Cuphead" --output build\cuphead-content-catalog
+```
+
+The catalog writes:
+
+- `cuphead-gameplay-catalog.json`: objects, names, bundle/path IDs, selected
+  component fields and GameObject/Transform links
+- `cuphead-gameplay-catalog.csv`: searchable object index
+- `cuphead-gameplay-catalog-summary.json`: counts by type and category
+
+The category labels (menu/UI, player, enemy, boss, level environment, animation
+and audio) are discovery hints based on bundle/object names, not confirmed
+gameplay semantics. The next required engineering work is to resolve
+MonoBehaviour script IDs against the game's `Assembly-CSharp.dll`, extract
+scene/prefab references and animation event data, then implement the native
+Cuphead menu, world map, level scripting, enemy/boss state machines, collision,
+projectiles, audio and save flow. The catalog is an input to that work; it does
+not claim those runtime systems already exist.
