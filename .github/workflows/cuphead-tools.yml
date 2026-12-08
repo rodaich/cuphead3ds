@@ -1,0 +1,109 @@
+name: Cuphead asset tools
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - "tools/cuphead_builder/**"
+      - "tools/builder_cli.py"
+      - "tools/steam.py"
+      - "cuphead_preview/**"
+      - "AZAHAR-WINDOWS-TEST.md"
+      - "tools/cuphead_builder/prepare_azahar_test.ps1"
+      - ".github/workflows/cuphead-tools.yml"
+  pull_request:
+    paths:
+      - "tools/cuphead_builder/**"
+      - "tools/builder_cli.py"
+      - "tools/steam.py"
+      - ".github/workflows/cuphead-tools.yml"
+jobs:
+  python-tools:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Compile Python tools
+        run: python -m compileall -q tools/cuphead_builder tools/builder_cli.py tools/steam.py
+      - name: Install asset tooling
+        run: python -m pip install UnityPy Pillow dnfile dncil
+      - name: Check Cuphead builder entry point
+        run: python tools/builder_cli.py cuphead check
+      - name: Run Sprite exporter regression tests
+        run: python -m unittest discover -s tools/cuphead_builder -p "test_*.py" -v
+      - name: Verify standalone renderer source
+        run: python -c "from pathlib import Path; m=Path('cuphead_preview/source/main.c').read_text(); b=Path('cuphead_preview/source/beta_sprites.c').read_text(); assert 'C2D_SpriteSheetLoad' in m and 'C2D_DrawSprite' in m and 'C2D_SpriteSheetFree' in m; assert 'C2D_DrawImageAt' in b; assert 'C2D_ImageSize' not in m+b"
+
+  windows-azahar-helper:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Validate Azahar preparation script syntax
+        shell: pwsh
+        run: |
+          $tokens = $null
+          $errors = $null
+          [System.Management.Automation.Language.Parser]::ParseFile(
+            "tools/cuphead_builder/prepare_azahar_test.ps1",
+            [ref]$tokens,
+            [ref]$errors
+          ) | Out-Null
+          if ($errors.Count -gt 0) {
+            $errors | ForEach-Object { Write-Error $_ }
+            exit 1
+          }
+
+  windows-converter-exe:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Install converter dependencies
+        run: python -m pip install UnityPy Pillow dnfile dncil pyinstaller
+      - name: Verify FMOD runtime DLL is installed
+        shell: pwsh
+        run: |
+          $dll = python -c "import pathlib, fmod_toolkit; p=pathlib.Path(fmod_toolkit.__file__).parent; matches=list(p.rglob('fmod.dll')); print(matches[0] if matches else '')"
+          if (-not $dll -or -not (Test-Path $dll)) {
+            throw "UnityPy installed without the fmod_toolkit FMOD runtime DLL."
+          }
+          Write-Host "FMOD DLL found: $dll"
+          "FMOD_DLL=$dll" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
+      - name: Compile and test converter sources
+        run: |
+          python -m compileall -q tools/cuphead_builder
+          python -m unittest discover -s tools/cuphead_builder -p "test_*.py" -v
+      - name: Build portable Windows executable with FMOD binaries
+        shell: pwsh
+        run: |
+          pyinstaller --noconfirm --clean --onefile --windowed --name Cuphead3DS-Converter --paths tools/cuphead_builder --paths tools --hidden-import cuphead_pipeline --hidden-import cuphead_full_audit --hidden-import cuphead_deep_scan --hidden-import cuphead_dependency_map --hidden-import cuphead_unity_bindings --hidden-import steam --collect-all UnityPy --collect-all PIL --collect-all dnfile --collect-all dncil --collect-submodules fmod_toolkit --collect-data fmod_toolkit --collect-all pyfmodex --add-binary "$env:FMOD_DLL;fmod_toolkit/libfmod/Windows/x64" --add-data "tools/cuphead_builder;tools/cuphead_builder" --add-data "tools/steam.py;tools" tools/cuphead_builder/cuphead_converter_gui.py
+          if ($LASTEXITCODE -ne 0) { throw "PyInstaller failed." }
+          $archive = & pyi-archive_viewer -l dist/Cuphead3DS-Converter.exe
+          if ($LASTEXITCODE -ne 0 -or ($archive -join "`n") -notmatch "fmod.dll") {
+            throw "The generated EXE does not contain fmod.dll."
+          }
+      - name: Upload Windows converter
+        uses: actions/upload-artifact@v4
+        with:
+          name: cuphead3ds-windows-converter-fmod-fixed
+          path: dist/Cuphead3DS-Converter.exe
+          if-no-files-found: error
+
+  native-preview:
+    runs-on: ubuntu-latest
+    container:
+      image: devkitpro/devkitarm:latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install Citro2D
+        run: dkp-pacman -S --needed --noconfirm citro2d
+      - name: Build standalone Cuphead renderer
+        run: make -C cuphead_preview
+      - name: Upload preview 3DSX
+        uses: actions/upload-artifact@v4
+        with:
+          name: cuphead-native-preview-3dsx
+          path: cuphead_preview/cuphead_preview.3dsx

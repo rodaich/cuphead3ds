@@ -15,6 +15,8 @@
 </p>
 
 > **Project status: early development.** This repository does not yet provide a playable Cuphead build for Nintendo 3DS. No successful .3dsx/.cia gameplay build, Azahar validation, or real-console test is claimed at this stage.
+>
+> Current evidence, missing runtime/data dependencies, and the first-beta acceptance checklist: [CUPHEAD-BETA-READINESS.md](CUPHEAD-BETA-READINESS.md).
 
 ## Project goal
 
@@ -57,7 +59,7 @@ The first practical milestone is a small native renderer test using Cuphead's or
 - Source bundle: StreamingAssets/AssetBundles/atlas_player
 - Identified player sprites include cuphead_idle_0001 through cuphead_idle_0005, plus run, jump and straight-shoot animation frames.
 - The player atlas includes a 4096×4096 BC7 texture. BC7 is not a directly usable Citro3D/PICA200 texture format; selected frames must be cropped and converted.
-- The initial test will render a static frame, then an idle animation. This is a renderer smoke test, not yet playable gameplay.
+- The native prototype now selects and cycles idle, run, jump and shooting frames, supports left/right movement, jump, dash and basic projectile firing. Projectiles have no enemy collision yet, and the prototype is not a complete playable stage.
 
 The inventory findings and asset selection notes are documented in [docs/UNITYPY_INVENTORY_ANALYSIS.md](docs/UNITYPY_INVENTORY_ANALYSIS.md).
 
@@ -65,32 +67,35 @@ The inventory findings and asset selection notes are documented in [docs/UNITYPY
 
 | Tool | Purpose |
 | --- | --- |
-| [unitypy_inventory.py](tools/cuphead_builder/unitypy_inventory.py) | Scan Unity serialized files and bundles, recording object metadata without exporting game assets. |
-| [unitypy_export_sprites.py](tools/cuphead_builder/unitypy_export_sprites.py) | Export explicitly selected Sprite objects to local PNG files and create a JSON manifest. |
+| [unitypy_inventory.py](tools/cuphead_builder/unitypy_inventory.py) | Inventory Unity serialized files and bundles without exporting game assets. |
+| [unitypy_export_sprites.py](tools/cuphead_builder/unitypy_export_sprites.py) | Export selected Cuphead Sprite objects as local PNG files. |
+| [cuphead_pipeline.py](tools/cuphead_builder/cuphead_pipeline.py) | Run inventory, export, tex3ds conversion, SD-card staging and optional native preview compilation. |
+| [cuphead_preview/source/main.c](cuphead_preview/source/main.c) | Minimal Citro2D executable that loads and animates up to five idle frames on the 3DS top screen. |
 
-The selective exporter is intended to run on the user's Windows PC against their own game installation. Exported proprietary game assets stay local and must not be committed to this repository.
+The integrated preview is deliberately separate from the inherited TMNT menu/game systems. It proves the native texture-loading and drawing path only; it is not gameplay. Original game assets are generated locally from the user's installation and are not committed to this repository.
 
 ## Run the local asset tools
 
 Install Python dependencies:
 
 ```powershell
-py -m pip install UnityPy
+py -m pip install UnityPy Pillow
 ```
 
-Generate an inventory from the local game data directory:
+Check the builder dependencies and detect the Steam installation:
 
 ```powershell
-py tools\cuphead_builder\unitypy_inventory.py "C:\Path\To\Cuphead\Cuphead_Data" -o cuphead-unitypy-inventory.json
+py tools\builder_cli.py cuphead check
+py tools\builder_cli.py cuphead probe
 ```
 
-Export a small player animation sample from the local player bundle:
+Prepare a local asset sample (the install path is optional when Steam auto-detection works):
 
 ```powershell
-py tools\cuphead_builder\unitypy_export_sprites.py "C:\Path\To\Cuphead\Cuphead_Data\StreamingAssets\AssetBundles\atlas_player" -o build\cuphead_sprite_probe --prefix cuphead_idle_ --prefix cuphead_run_ --prefix cuphead_jump_ --prefix cuphead_shoot_straight_ --max-per-prefix 12
+py tools\builder_cli.py cuphead build --output build\cuphead3ds --max-sprites 500
 ```
 
-The output directory contains PNG images and sprite-manifest.json. Inspect the exported dimensions, transparency, frame names and ordering before using them in the 3DS texture pipeline.
+To select a non-Steam installation, append its folder path after probe or build. The output contains an inventory JSON, PNG sprites, a sprite manifest and a build report. If tex3ds is available, PNGs are converted to .t3x and the first five idle frames are staged in an SD-card folder. When make and DEVKITARM are available, the pipeline also compiles the isolated cuphead_preview.3dsx and copies it into that folder. This is a renderer smoke test, not a playable game.
 
 ## Development roadmap
 
@@ -99,11 +104,18 @@ The output directory contains PNG images and sprite-manifest.json. Inspect the e
 - [x] Generate an inventory of the local installation: 580 candidate files parsed with no bundle-level scan errors.
 - [x] Identify an initial player sprite bundle and candidate idle, run, jump and shooting frames.
 - [x] Add a selective local Sprite-to-PNG exporter.
-- [ ] Run the selective exporter against the local installation and inspect its output.
-- [ ] Implement PNG-to-3DS texture conversion, including PICA200 tiling/swizzling and supported texture formats.
-- [ ] Build a minimal .3dsx that displays an extracted Cuphead frame.
-- [ ] Add animated idle, run, jump and shooting sequences.
-- [ ] Implement player movement, jump, dash, shooting, collision and damage.
+- [x] Add a Cuphead-specific UnityPy inventory and selective Sprite exporter to the repository.
+- [x] Add Cuphead Steam install discovery and a Cuphead subcommand in the existing builder CLI.
+- [x] Add an isolated Citro2D sprite preview target and SD-card staging.
+- [x] Compile the standalone preview .3dsx with devkitPro in GitHub Actions.
+- [ ] Run the preview with extracted assets on a physical 3DS.
+- [ ] Run the integrated pipeline against a local Cuphead installation and inspect the exported assets.
+- [x] Add PNG-to-.t3x conversion through tex3ds for exported sprites.
+- [ ] Validate atlas cropping, texture formats and conversion output against the local game files.
+- [x] Build the standalone renderer .3dsx that loads an extracted Cuphead frame from SD at runtime.
+- [x] Add prototype idle/run/jump/shoot animation sequence loading and playback.
+- [x] Add prototype movement, gravity, jump, dash, facing direction and projectile firing.
+- [ ] Implement projectile/enemy collision, hitboxes, damage and combat states.
 - [ ] Add enemy and boss behavior for a playable vertical slice.
 - [ ] Integrate audio conversion and playback.
 - [ ] Implement menus, world map, stages, progression and save data.
@@ -139,3 +151,16 @@ The artwork displayed above is official Cuphead promotional artwork served by St
 Cuphead is developed by Studio MDHR. Cuphead, its characters, artwork, audio and other game content are the property of their respective rights holders. This is an independent fan project and is not affiliated with, endorsed by, or sponsored by Studio MDHR.
 
 The repository does not include the original game's proprietary code or assets. Users are responsible for supplying their own game files and complying with applicable licenses and laws.
+
+
+## Full Cuphead AssetBundles intake
+
+The full Unity AssetBundles folder can be processed without committing the proprietary game files to this repository.
+
+1. Open **Settings → Secrets and variables → Actions** in the repository.
+2. Create a repository secret named `CUPHEAD_ASSETBUNDLE_URL`.
+3. Paste the full temporary/public download URL as its value.
+4. Open **Actions → Cuphead full AssetBundles intake → Run workflow**.
+5. Download the `cuphead-full-assetbundle-beta-intake` artifact when the run completes.
+
+The workflow downloads the archive on a GitHub-hosted runner, extracts it, inventories all Unity objects, exports a beta-focused set of sprites and publishes diagnostics. The archive and extracted proprietary assets are not committed to Git. The workflow does not itself implement or certify playable gameplay.

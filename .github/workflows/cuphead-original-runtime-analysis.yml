@@ -1,0 +1,142 @@
+name: Cuphead full source analysis
+
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - feat/cuphead-diagnostic-driven-builder
+    paths:
+      - .github/workflows/cuphead-original-runtime-analysis.yml
+
+permissions:
+  contents: write
+
+jobs:
+  analyze-original-installation:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 360
+    steps:
+      - name: Checkout Cuphead tools
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ github.ref }}
+
+      - name: Install archive and Python tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y p7zip-full
+          python -m pip install --upgrade pip
+          python -m pip install UnityPy Pillow dnfile dncil
+
+      - name: Download original Cuphead sources from configured secrets
+        env:
+          CUPHEAD_INSTALLATION_URL: ${{ secrets.CUPHEAD_INSTALLATION_URL }}
+          CUPHEAD_ASSETBUNDLE_URL: ${{ secrets.CUPHEAD_ASSETBUNDLE_URL }}
+        run: |
+          set -euo pipefail
+          test -n "$CUPHEAD_INSTALLATION_URL" || { echo "::error::Missing CUPHEAD_INSTALLATION_URL"; exit 2; }
+          test -n "$CUPHEAD_ASSETBUNDLE_URL" || { echo "::error::Missing CUPHEAD_ASSETBUNDLE_URL"; exit 2; }
+          mkdir -p /tmp/cuphead-private /tmp/cuphead-install /tmp/cuphead-assets build/cuphead-full-runtime-audit
+          python - <<'PY'
+          import os, pathlib, urllib.request
+          root = pathlib.Path("/tmp/cuphead-private")
+          for label in ("CUPHEAD_INSTALLATION_URL", "CUPHEAD_ASSETBUNDLE_URL"):
+              url = os.environ[label].strip()
+              target = root / (label.lower() + ".download")
+              request = urllib.request.Request(url, headers={"User-Agent": "Cuphead3DS-runtime-analysis/1.0"})
+              total = 0
+              with urllib.request.urlopen(request, timeout=180) as response, target.open("wb") as out:
+                  while True:
+                      chunk = response.read(4 * 1024 * 1024)
+                      if not chunk: break
+                      out.write(chunk); total += len(chunk)
+              if not total: raise SystemExit(label + " returned an empty download")
+              print(label + ": downloaded", total, "bytes")
+          PY
+
+      - name: Extract the original installation and separate AssetBundles
+        run: |
+          set -euo pipefail
+          7z x -y -o/tmp/cuphead-install /tmp/cuphead-private/cuphead_installation_url.download
+          7z x -y -o/tmp/cuphead-assets /tmp/cuphead-private/cuphead_assetbundle_url.download
+          python - <<'PY'
+          import pathlib, shutil
+          roots = [pathlib.Path("/tmp/cuphead-install"), pathlib.Path("/tmp/cuphead-assets")]
+          candidates = [p for root in roots for p in root.rglob("Cuphead_Data") if p.is_dir()]
+          if not candidates:
+              raise SystemExit("Cuphead_Data was not found in the installation archive.")
+          data = candidates[0]
+          game = data.parent
+          bundles = data / "StreamingAssets" / "AssetBundles"
+          bundles.mkdir(parents=True, exist_ok=True)
+          if not any(bundles.iterdir()):
+              asset_roots = []
+              for root in roots:
+                  asset_roots.extend(p for p in root.rglob("AssetBundles") if p.is_dir())
+              if asset_roots:
+                  source = max(asset_roots, key=lambda p: sum(1 for x in p.rglob("*") if x.is_file()))
+                  for item in source.iterdir():
+                      target = bundles / item.name
+                      if item.is_dir(): shutil.copytree(item, target, dirs_exist_ok=True)
+                      else: shutil.copy2(item, target)
+              else:
+                  asset_files = [p for root in roots for p in root.rglob("*") if p.is_file()]
+                  if not any(p.suffix.lower() in (".assets", ".bundle", ".assetbundle") or not p.suffix for p in asset_files):
+                      raise SystemExit("The separate AssetBundle archive contains no recognizable Unity bundle files.")
+                  for p in asset_files:
+                      if p.suffix.lower() in (".assets", ".bundle", ".assetbundle") or not p.suffix:
+                          target = bundles / p.name
+                          if not target.exists(): shutil.copy2(p, target)
+          if not (bundles.is_dir() and any(bundles.iterdir())):
+              raise SystemExit("Cuphead AssetBundles directory is empty after extraction.")
+          print("Game installation:", game)
+          print("Managed directory exists:", (data / "Managed").is_dir())
+          print("AssetBundles files:", sum(1 for p in bundles.rglob("*") if p.is_file()))
+          pathlib.Path("/tmp/cuphead-game-path.txt").write_text(str(game), encoding="utf-8")
+          PY
+
+      - name: Audit Unity assets, managed assemblies and CIL method bodies
+        run: |
+          set -euo pipefail
+          GAME="$(cat /tmp/cuphead-game-path.txt)"
+          python tools/cuphead_builder/cuphead_full_audit.py "$GAME" --output build/cuphead-full-runtime-audit
+          python tools/cuphead_builder/cuphead_unity_bindings.py build/cuphead-full-runtime-audit --output build/cuphead-unity-bindings
+          python tools/cuphead_builder/cuphead_dependency_map.py build/cuphead-full-runtime-audit --output build/cuphead-dependency-map
+
+      - name: Create a compact analysis summary
+        if: always()
+        run: |
+          python - <<'PY'
+          import json, pathlib
+          root = pathlib.Path("build")
+          summary = {"schema": 1, "analysis": "not completed"}
+          audit = root / "cuphead-full-runtime-audit" / "CUPHEAD-AUDIT-SUMMARY.json"
+          if audit.is_file():
+              summary = json.loads(audit.read_text(encoding="utf-8"))
+              summary["analysis"] = "completed"
+          (root / "CUPHEAD-3DS-RUNTIME-ANALYSIS-SUMMARY.json").write_text(json.dumps(summary, indent=2, ensure_ascii=False), encoding="utf-8")
+          print(json.dumps(summary, indent=2, ensure_ascii=False))
+          PY
+
+      - name: Remove proprietary source files from runner workspace
+        if: always()
+        run: rm -rf /tmp/cuphead-private /tmp/cuphead-install /tmp/cuphead-assets
+
+      - name: Upload analysis reports only
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: cuphead-original-runtime-analysis
+          path: |
+            build/CUPHEAD-3DS-RUNTIME-ANALYSIS-SUMMARY.json
+            build/cuphead-full-runtime-audit/
+            build/cuphead-unity-bindings/
+            build/cuphead-dependency-map/
+          if-no-files-found: warn
+
+      - name: Save runtime audit reports to files branch
+        if: always()
+        uses: ./.github/actions/publish-audit-reports
+        with:
+          source: build
+          report-name: cuphead-original-runtime-analysis

@@ -1,0 +1,77 @@
+# Cuphead player asset builder (diagnostic-driven)
+
+The uploaded diagnostic identifies Unity **2017.4.9f1** and the exact player atlas bundle:
+`Cuphead_Data/StreamingAssets/AssetBundles/atlas_player`.
+
+It contains the following verified player Sprite sequences:
+
+| Animation | Exact name pattern | Count |
+|---|---|---:|
+| Idle | `cuphead_idle_0001` … `cuphead_idle_0005` | 5 |
+| Run | `cuphead_run_0001` … `cuphead_run_0016` | 16 |
+| Jump | `cuphead_jump_0001` … `cuphead_jump_0008` | 8 |
+| Straight shooting | `cuphead_shoot_straight_0001` … `cuphead_shoot_straight_0003` | 3 |
+
+The builder selects only these exact patterns from `atlas_player`. It intentionally excludes Mugman, dust effects, run-and-shoot variants and other similarly named effects, preventing unrelated sprites from being assigned to Cuphead's four preview animation states.
+
+## Windows
+
+Install Python dependencies:
+
+```powershell
+py -m pip install UnityPy Pillow
+```
+
+Run the player asset builder:
+
+```powershell
+py tools\builder_cli.py cuphead player-build "C:\Path\To\Cuphead" --output build\cuphead-player --tex3ds "C:\devkitPro\tools\bin\tex3ds.exe" --preview-3dsx "C:\Path\To\cuphead_preview.3dsx"
+```
+
+The game path may be either the installation folder containing `Cuphead_Data` or the `Cuphead_Data` folder itself. The preview 3DSX is optional if only asset extraction and conversion are required. To compile the preview from source, install/configure devkitPro and add `--build-preview`.
+
+Output:
+
+- `png/idle_*.png`, `png/run_*.png`, `png/jump_*.png`, `png/shoot_*.png`
+- `t3x/*.t3x`
+- `cuphead-player-sprites.json`
+- `cuphead-build-report.json`
+- `sdcard/3ds/Cuphead3DS/` with T3X files, animation manifest and optional 3DSX
+
+Copy the contents of the generated `sdcard` folder to the root of the Azahar virtual SD card or a 3DS SD card.
+
+## Scope and honesty about status
+
+This is an actual Cuphead-specific asset builder using the user's local Unity data. It produces a deterministic player-animation asset package and a native 3DS renderer/input preview when a preview 3DSX is supplied or compiled.
+
+It does **not** yet reconstruct Unity scenes or custom MonoBehaviour gameplay, and it does not create a playable full-game CIA. The diagnostic inventory contains 21,183 GameObjects, 14,099 MonoBehaviours, 6,043 AnimationClips and 4,012 AudioClips; these systems require additional reverse-engineering and native runtime implementation. Asset conversion alone cannot turn the preview into the complete game.
+
+## Menu, levels, enemies and bosses: next native-runtime data stage
+
+The full diagnostic also reports **21,183 GameObjects, 14,099 MonoBehaviours,
+6,043 AnimationClips and 4,012 AudioClips**. These are the content/logic
+inventory the next stage must resolve. The old TMN3DS runtime is not a drop-in
+Cuphead engine: its menu and stage readers expect the TMNT-specific `TMNU`
+and `TSTG` binary formats.
+
+Generate a Cuphead-specific catalog from every AssetBundle:
+
+```powershell
+py tools\builder_cli.py cuphead catalog "C:\Path\To\Cuphead" --output build\cuphead-content-catalog
+```
+
+The catalog writes:
+
+- `cuphead-gameplay-catalog.json`: objects, names, bundle/path IDs, selected
+  component fields and GameObject/Transform links
+- `cuphead-gameplay-catalog.csv`: searchable object index
+- `cuphead-gameplay-catalog-summary.json`: counts by type and category
+
+The category labels (menu/UI, player, enemy, boss, level environment, animation
+and audio) are discovery hints based on bundle/object names, not confirmed
+gameplay semantics. The next required engineering work is to resolve
+MonoBehaviour script IDs against the game's `Assembly-CSharp.dll`, extract
+scene/prefab references and animation event data, then implement the native
+Cuphead menu, world map, level scripting, enemy/boss state machines, collision,
+projectiles, audio and save flow. The catalog is an input to that work; it does
+not claim those runtime systems already exist.

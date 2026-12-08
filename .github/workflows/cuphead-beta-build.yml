@@ -1,0 +1,92 @@
+name: Cuphead 3DS Beta Build
+
+on:
+  push:
+    branches:
+      - feat/cuphead-diagnostic-driven-builder
+    paths:
+      - "cuphead_preview/**"
+      - "tools/cuphead_builder/prepare_beta_sdcard.py"
+      - "tools/cuphead_builder/test_prepare_beta_sdcard.py"
+      - "tools/cuphead_builder/unitypy_export_audio.py"
+      - ".github/workflows/cuphead-beta-build.yml"
+  workflow_dispatch:
+
+permissions:
+  actions: read
+  contents: read
+
+jobs:
+  build-3dsx:
+    runs-on: ubuntu-latest
+    container:
+      image: devkitpro/devkitarm:latest
+    env:
+      DEVKITPRO: /opt/devkitpro
+      DEVKITARM: /opt/devkitpro/devkitARM
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+      - name: Download full sprite intake and generate capped beta manifest
+        uses: actions/download-artifact@v4
+        with:
+          name: cuphead-full-assetbundle-beta-intake
+          repository: ${{ github.repository }}
+          run-id: 48120777743
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+          path: intake-artifact
+      - name: Run beta manifest classifier
+        run: |
+          set -eux
+          python3 tools/cuphead_builder/create_beta_playable_manifest.py --input intake-artifact/intake/beta-sprites/sprite-manifest.json --output intake-artifact/intake/beta-sprites/beta-playable-manifest.json
+      - name: Upload reduced beta manifest
+        uses: actions/upload-artifact@v4
+        with:
+          name: cuphead-beta-playable-manifest
+          path: intake-artifact/intake/beta-sprites/beta-playable-manifest.json
+          if-no-files-found: error
+          retention-days: 14
+      - name: Test real sprite staging pipeline
+        run: |
+          set -eux
+          python3 -m unittest discover -s tools/cuphead_builder -p 'test_prepare_beta_sdcard.py' -v
+      - name: Convert exported Cuphead art to T3X and stage SD-card files
+        run: |
+          set -eux
+          dkp-pacman -S --needed --noconfirm tex3ds
+          python3 tools/cuphead_builder/prepare_beta_sdcard.py \
+            --manifest intake-artifact/intake/beta-sprites/sprite-manifest.json \
+            --source-dir intake-artifact/intake/beta-sprites \
+            --output cuphead_preview/sdcard/3ds/Cuphead3DS \
+            --tex3ds tex3ds \
+            --audio-manifest intake-artifact/intake/audio/audio-manifest.json \
+            --audio-source-dir intake-artifact/intake/audio
+      - name: Verify combat module
+        run: |
+          set -eux
+          gcc -std=c11 -Wall -Wextra -Werror cuphead_preview/source/beta_combat.c cuphead_preview/tests/test_beta_combat.c -I cuphead_preview/source -o /tmp/test_beta_combat
+          /tmp/test_beta_combat
+      - name: Verify toolchain
+        run: |
+          set -eux
+          export PATH="$DEVKITARM/bin:$DEVKITPRO/tools/bin:$PATH"
+          test -f "$DEVKITARM/3ds_rules"
+          command -v arm-none-eabi-gcc
+          command -v make
+      - name: Compile native Cuphead beta
+        run: |
+          set -eux
+          export PATH="$DEVKITARM/bin:$DEVKITPRO/tools/bin:$PATH"
+          make -C cuphead_preview clean
+          make -C cuphead_preview
+          test -s cuphead_preview/cuphead_preview.3dsx
+      - name: Upload 3DSX artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: cuphead-3dsx-beta
+          path: |
+            cuphead_preview/cuphead_preview.3dsx
+            cuphead_preview/cuphead_preview.smdh
+            cuphead_preview/sdcard/3ds/Cuphead3DS/
+          if-no-files-found: error
+          retention-days: 14

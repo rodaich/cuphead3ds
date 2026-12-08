@@ -3,6 +3,7 @@ and convert_pc_save.py look in"""
 import os
 
 GAME_FOLDER = os.path.join("steamapps", "common", "TMNT")
+CUPHEAD_FOLDER = os.path.join("steamapps", "common", "Cuphead")
 
 
 def steam_libraries():
@@ -41,5 +42,14 @@ def find_game(libraries=None):
     for lib in steam_libraries() if libraries is None else libraries:
         path = os.path.join(lib, GAME_FOLDER)
         if not build_romfs.check_game(path):
+            return path
+    return ""
+
+
+def find_cuphead(libraries=None):
+    """Cuphead Steam install folder, or an empty string when not found."""
+    for lib in steam_libraries() if libraries is None else libraries:
+        path = os.path.join(lib, CUPHEAD_FOLDER)
+        if os.path.isdir(os.path.join(path, "Cuphead_Data")):
             return path
     return ""

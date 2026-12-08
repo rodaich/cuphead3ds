@@ -24,6 +24,8 @@ for everything that needs the pack scripts. Its output is lines of tab-separated
             log <line>
             done <seconds>  |  failed <message>  |  cancelled
         A line "cancel" on its input stops it (every running job killed).
+    builder_cli.py cuphead check | probe [game] | build [game] [options] | dependencies <auditDir> [--output dir] | unity-bindings <auditDir> [--output dir]
+        Cuphead UnityPy asset preparation and optional native renderer preview build.
     builder_cli.py --run-script <script> [args]   (one of the build's jobs: how a release runs the pack scripts)
 """
 import os
@@ -256,6 +258,27 @@ def build(args):
 
 
 def main():
+    if len(sys.argv) > 1 and sys.argv[1] == "cuphead":
+        if len(sys.argv) > 2 and sys.argv[2] == "diagnose":
+            from cuphead_builder.cuphead_diagnostic import main as cuphead_diagnose
+            return cuphead_diagnose(sys.argv[3:])
+        if len(sys.argv) > 2 and sys.argv[2] == "player-build":
+            from cuphead_builder.cuphead_player_builder import main as cuphead_player_build
+            return cuphead_player_build(sys.argv[3:])
+        if len(sys.argv) > 2 and sys.argv[2] == "catalog":
+            from cuphead_builder.cuphead_content_catalog import main as cuphead_catalog
+            return cuphead_catalog(sys.argv[3:])
+        if len(sys.argv) > 2 and sys.argv[2] == "full-audit":
+            from cuphead_builder.cuphead_full_audit import main as cuphead_full_audit
+            return cuphead_full_audit(sys.argv[3:])
+        if len(sys.argv) > 2 and sys.argv[2] == "dependencies":
+            from cuphead_builder.cuphead_dependency_map import main as cuphead_dependencies
+            return cuphead_dependencies(sys.argv[3:])
+        if len(sys.argv) > 2 and sys.argv[2] == "unity-bindings":
+            from cuphead_builder.cuphead_unity_bindings import main as cuphead_unity_bindings
+            return cuphead_unity_bindings(sys.argv[3:])
+        from cuphead_builder.cuphead_pipeline import run as cuphead_run
+        return cuphead_run(sys.argv[2:])
     if len(sys.argv) > 1 and sys.argv[1] == "--run-script":
         build_romfs.run_script(sys.argv[2:])
         return 0

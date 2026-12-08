@@ -1,0 +1,11 @@
+# Optional T3X sprite map for Cuphead 3DS beta
+# Copy this file to sdmc:/3ds/Cuphead3DS/beta-sprite-map.txt.
+# Each texture is a separate .t3x exported by tex3ds; missing entries use fallback geometry.
+# Keys must remain exact; filenames must exist in the same directory.
+stage_bg|stage_bg.t3x
+ground|ground.t3x
+shot|shot.t3x
+enemy_0|enemy_0.t3x
+enemy_1|enemy_1.t3x
+hp_full|hp_full.t3x
+hp_empty|hp_empty.t3x
