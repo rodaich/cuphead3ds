@@ -9,7 +9,7 @@ on:
       - .github/workflows/cuphead-original-runtime-analysis.yml
 
 permissions:
-  contents: read
+  contents: write
 
 jobs:
   analyze-original-installation:
@@ -133,3 +133,10 @@ jobs:
             build/cuphead-unity-bindings/
             build/cuphead-dependency-map/
           if-no-files-found: warn
+
+      - name: Save runtime audit reports to files branch
+        if: always()
+        uses: ./.github/actions/publish-audit-reports
+        with:
+          source: build
+          report-name: cuphead-original-runtime-analysis
