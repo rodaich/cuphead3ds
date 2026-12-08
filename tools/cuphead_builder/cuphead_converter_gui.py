@@ -22,6 +22,7 @@ import steam
 from cuphead_pipeline import run as run_pipeline
 from cuphead_player_builder import main as run_player_builder
 from cuphead_diagnostic import main as run_diagnostic
+from cuphead_full_audit import main as run_full_audit
 
 class QueueWriter(io.TextIOBase):
     def __init__(self, q): self.q=q
@@ -81,6 +82,7 @@ class ConverterApp(tk.Tk):
         actions=ttk.Frame(outer); actions.pack(fill="x",pady=8)
         self.run_btn=ttk.Button(actions,text="CONVERTER E PREPARAR AZAHAR",command=self.start); self.run_btn.pack(side="left")
         self.diagnose_btn=ttk.Button(actions,text="DIAGNOSTICAR JOGO",command=self.start_diagnostic); self.diagnose_btn.pack(side="left",padx=(8,0))
+        self.audit_btn=ttk.Button(actions,text="AUDITORIA COMPLETA DO PORT",command=self.start_full_audit); self.audit_btn.pack(side="left",padx=(8,0))
         ttk.Button(actions,text="Abrir pasta de saída",command=self.open_output).pack(side="right")
         self.progress=ttk.Progressbar(outer,mode="indeterminate"); self.progress.pack(fill="x",pady=(4,8))
         self.status=tk.StringVar(value="Pronto. Selecione o 3DSX do preview e clique em converter.")
@@ -124,6 +126,27 @@ class ConverterApp(tk.Tk):
         self.run_btn.configure(state="disabled"); self.diagnose_btn.configure(state="disabled")
         self.progress.start(12); self.status.set("Analisando todos os arquivos e objetos Unity do Cuphead…")
         threading.Thread(target=self.diagnostic_worker,daemon=True).start()
+
+    def start_full_audit(self):
+        if self.busy: return
+        game=self.game_var.get().strip()
+        if not game or not ((pathlib.Path(game)/"Cuphead_Data").is_dir() or pathlib.Path(game).name.lower()=="cuphead_data"):
+            messagebox.showerror("Cuphead não encontrado","Selecione a pasta do jogo ou diretamente Cuphead_Data."); return
+        self.busy=True
+        self.run_btn.configure(state="disabled"); self.diagnose_btn.configure(state="disabled"); self.audit_btn.configure(state="disabled")
+        self.progress.start(12); self.status.set("Auditando menu, mapa, fases, inimigos, chefes, scripts, animações e áudio…")
+        threading.Thread(target=self.full_audit_worker,daemon=True).start()
+
+    def full_audit_worker(self):
+        try:
+            output=pathlib.Path(self.output_var.get()).expanduser().resolve()/"CupheadFullRuntimeAudit"
+            writer=QueueWriter(self.q)
+            with contextlib.redirect_stdout(writer),contextlib.redirect_stderr(writer):
+                code=run_full_audit([self.game_var.get().strip(),"--output",str(output)])
+            archive=output/"CUPHEAD-FULL-RUNTIME-AUDIT.zip"
+            if code!=0 or not archive.is_file(): raise RuntimeError("A auditoria completa falhou. Consulte o log.")
+            self.q.put(("full_audited",{"folder":str(output),"archive":str(archive),"roadmap":str(output/"CUPHEAD-IMPLEMENTATION-ROADMAP.md")}))
+        except Exception as e: self.q.put(("error",str(e)))
 
     def diagnostic_worker(self):
         try:
@@ -169,6 +192,10 @@ class ConverterApp(tk.Tk):
                     self.finish(); self.status.set("Diagnóstico concluído. Relatórios completos gerados.")
                     self.append("\nDiagnóstico: "+value["report"]+"\nPacote ZIP: "+str(pathlib.Path(value["folder"])/"CUPHEAD-DIAGNOSTIC-PACKAGE.zip")+"\nInventário completo na pasta: "+value["folder"]+"\n")
                     messagebox.showinfo("Diagnóstico concluído","Relatório principal:\n{report}\n\nPacote ZIP:\n{folder}\\CUPHEAD-DIAGNOSTIC-PACKAGE.zip\n\nEnvie esse ZIP para análise.".format(**value))
+                elif kind=="full_audited":
+                    self.finish(); self.status.set("Auditoria completa concluída. Pacote pronto para enviar.")
+                    self.append("\nAuditoria completa: "+value["archive"]+"\nRoadmap: "+value["roadmap"]+"\n")
+                    messagebox.showinfo("Auditoria completa concluída","Pacote para enviar:\n{archive}\n\nRoadmap:\n{roadmap}".format(**value))
                 elif kind=="done":
                     self.finish(); self.status.set("Conversão concluída. Arquivos copiados para a SD virtual do Azahar.")
                     self.append("\nPacote Azahar: "+value["dest"]+"\nRelatório: "+value["report"]+"\n")
@@ -180,7 +207,7 @@ class ConverterApp(tk.Tk):
         self.after(100,self.poll_queue)
 
     def finish(self):
-        self.busy=False; self.progress.stop(); self.run_btn.configure(state="normal"); self.diagnose_btn.configure(state="normal")
+        self.busy=False; self.progress.stop(); self.run_btn.configure(state="normal"); self.diagnose_btn.configure(state="normal"); self.audit_btn.configure(state="normal")
     def open_output(self):
         p=pathlib.Path(self.output_var.get())
         p.mkdir(parents=True,exist_ok=True)
