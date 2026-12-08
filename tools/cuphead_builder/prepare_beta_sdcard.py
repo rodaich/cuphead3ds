@@ -67,8 +67,10 @@ def best(entries, pattern, source_dir, exclude=None, largest=False):
     return candidates[0][3], candidates[0][4]
 
 
-def prepare_input_png(source: Path, cache_dir: Path):
+def prepare_input_png(source: Path, cache_dir: Path, width=None, height=None):
     """Resize oversized art to the 3DS tex3ds 1024x1024 input limit."""
+    if width and height and int(width) <= 1024 and int(height) <= 1024:
+        return source, False
     try:
         from PIL import Image
     except ImportError as exc:
@@ -161,7 +163,7 @@ def main(argv=None):
     cache_dir = output / ".source-png-cache"
     for item in selected:
         source_png = source_dir / item["png"]
-        png, was_resized = prepare_input_png(source_png, cache_dir)
+        png, was_resized = prepare_input_png(source_png, cache_dir, item.get("width"), item.get("height"))
         if was_resized:
             resized.append({"png": item["png"], "converted_input": png.name,
                             "original_width": item.get("width"), "original_height": item.get("height")})
