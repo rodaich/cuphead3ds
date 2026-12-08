@@ -23,11 +23,12 @@ except ImportError:
 try:
     from dncil.cil.body import CilMethodBody
     from dncil.cil.body.reader import CilMethodBodyReaderBase
-    from dncil.clr.token import StringToken
+    from dncil.clr.token import StringToken, Token
 except ImportError:
     CilMethodBody = None
     CilMethodBodyReaderBase = object
     StringToken = ()
+    Token = ()
 
 
 CONTAINER_NAMES = {"globalgamemanagers", "globalgamemanagers.assets", "maindata"}
@@ -256,7 +257,7 @@ def _row_name(value):
         return ""
 
 
-def _resolve_il_operand(pe, operand):
+def _resolve_il_operand(pe, operand, method_owners=None, field_owners=None):
     if StringToken and isinstance(operand, StringToken):
         try:
             item = pe.net.user_strings.get(operand.rid)
@@ -264,7 +265,51 @@ def _resolve_il_operand(pe, operand):
                 return {"kind": "string", "value": str(item.value)}
         except Exception:
             pass
-    return str(operand) if operand is not None else None
+    table_index = getattr(operand, "table", None)
+    rid = getattr(operand, "rid", None)
+    if table_index is not None and rid is not None:
+        table_names = {
+            1: "TypeRef", 2: "TypeDef", 4: "Field", 6: "MethodDef",
+            10: "MemberRef", 27: "TypeSpec", 43: "MethodSpec",
+        }
+        table_name = table_names.get(int(table_index), "Unknown")
+        try:
+            table = getattr(pe.net.mdtables, table_name, None)
+            row = table.rows[int(rid) - 1] if table is not None else None
+        except Exception:
+            row = None
+        if row is not None:
+            symbol = ""
+            if table_name in ("TypeRef", "TypeDef"):
+                symbol = (str(getattr(row, "TypeNamespace", "") or "") + "." +
+                          str(getattr(row, "TypeName", "") or "")).strip(".")
+            elif table_name == "MethodDef":
+                symbol = (method_owners or {}).get(int(rid), "<unresolved-type>") + "::" + str(getattr(row, "Name", ""))
+            elif table_name == "Field":
+                symbol = (field_owners or {}).get(int(rid), "<unresolved-type>") + "::" + str(getattr(row, "Name", ""))
+            elif table_name == "MemberRef":
+                parent = getattr(row, "Class", None)
+                parent_row = getattr(parent, "row", None)
+                if parent_row is not None:
+                    parent_name = (str(getattr(parent_row, "TypeNamespace", "") or "") + "." +
+                                   str(getattr(parent_row, "TypeName", "") or "")).strip(".")
+                    if not parent_name and getattr(parent_row, "Name", None):
+                        parent_name = str(parent_row.Name)
+                else:
+                    parent_name = "<unresolved-parent>"
+                symbol = parent_name + "::" + str(getattr(row, "Name", ""))
+            elif table_name == "MethodSpec":
+                target = getattr(getattr(row, "Method", None), "row", None)
+                symbol = str(getattr(target, "Name", target or ""))
+            elif table_name == "TypeSpec":
+                signature = getattr(getattr(row, "Signature", None), "value", b"")
+                symbol = "typespec:" + (bytes(signature).hex() if signature else "")
+            return {"kind": "metadata_token", "table": table_name, "rid": int(rid), "symbol": symbol}
+    if operand is None or isinstance(operand, (int, float, bool)):
+        return operand
+    if isinstance(operand, (list, tuple)):
+        return [str(value) for value in operand]
+    return str(operand)
 
 
 def scan_managed_assemblies(folder: pathlib.Path, output_dir: pathlib.Path):
@@ -304,6 +349,7 @@ def scan_managed_assemblies(folder: pathlib.Path, output_dir: pathlib.Path):
                 if typedef_table is None or method_table is None:
                     continue
                 owners = {}
+                field_owners = {}
                 for type_row in typedef_table.rows:
                     namespace = _row_name(getattr(type_row, "TypeNamespace", ""))
                     type_name = _row_name(getattr(type_row, "TypeName", ""))
@@ -319,7 +365,10 @@ def scan_managed_assemblies(folder: pathlib.Path, output_dir: pathlib.Path):
                     except Exception:
                         pass
                     try:
-                        field_names = [_row_name(getattr(getattr(entry, "row", entry), "Name", "")) for entry in type_row.FieldList]
+                        for entry in type_row.FieldList:
+                            field_row = getattr(entry, "row", entry)
+                            field_owners[id(field_row)] = full_name
+                            field_names.append(_row_name(getattr(field_row, "Name", "")))
                     except Exception:
                         pass
                     type_record = {
@@ -331,6 +380,11 @@ def scan_managed_assemblies(folder: pathlib.Path, output_dir: pathlib.Path):
                     }
                     result["classes"].append(type_record)
                     item["types"] += 1
+                method_row_rids = {id(row): index for index, row in enumerate(method_table.rows, 1)}
+                method_owners = {method_row_rids[key]: value for key, value in owners.items() if key in method_row_rids}
+                field_table = getattr(net.mdtables, "Field", None)
+                field_row_rids = {id(row): index for index, row in enumerate(field_table.rows, 1)} if field_table is not None else {}
+                field_owner_rids = {field_row_rids[key]: value for key, value in field_owners.items() if key in field_row_rids}
                 for method_row in method_table.rows:
                     method_name = _row_name(getattr(method_row, "Name", ""))
                     owner = owners.get(id(method_row), "<unresolved-type>")
@@ -365,7 +419,7 @@ def scan_managed_assemblies(folder: pathlib.Path, output_dir: pathlib.Path):
                                     {
                                         "offset": int(insn.offset),
                                         "opcode": str(getattr(insn, "mnemonic", getattr(insn, "opcode", ""))),
-                                        "operand": _resolve_il_operand(pe, getattr(insn, "operand", None)),
+                                        "operand": _resolve_il_operand(pe, getattr(insn, "operand", None), method_owners, field_owner_rids),
                                         "bytes": bytes(insn.get_bytes()).hex(),
                                     }
                                     for insn in body.instructions
