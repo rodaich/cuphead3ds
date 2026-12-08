@@ -2,6 +2,11 @@ name: Cuphead full source analysis
 
 on:
   workflow_dispatch:
+  push:
+    branches:
+      - feat/cuphead-diagnostic-driven-builder
+    paths:
+      - .github/workflows/cuphead-original-runtime-analysis.yml
 
 permissions:
   contents: read
