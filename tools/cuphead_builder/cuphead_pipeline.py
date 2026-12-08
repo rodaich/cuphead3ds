@@ -138,7 +138,7 @@ def run(args):
     if a.skip_preview_build: preview["reason"]="disabled by --skip-preview-build"
     elif not make: preview["reason"]="make was not found in PATH"
     elif not os.environ.get("DEVKITARM"): preview["reason"]="DEVKITARM is not set; install/configure devkitPro"
-    elif not staged: preview["reason"]="no .t3x frames were converted; install tex3ds"
+    
     else:
         preview["attempted"]=True; proc=subprocess.run([make,"-C",str(REPO/"cuphead_preview")],cwd=str(REPO))
         built=REPO/"cuphead_preview"/"cuphead_preview.3dsx"
