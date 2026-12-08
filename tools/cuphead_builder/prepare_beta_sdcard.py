@@ -422,8 +422,8 @@ def main(argv=None):
                                    "source_file": source.name, "staged_file": "audio/" + target_name,
                                    "bytes": source.stat().st_size})
         (output / "cuphead-audio-map.txt").write_text(
-            "# Selected original WAV clips; unsupported/missing clips remain silent\\n" +
-            "\\n".join(audio_map) + ("\\n" if audio_map else ""), encoding="utf-8")
+            "# Selected original WAV clips; unsupported/missing clips remain silent\n" +
+            "\n".join(audio_map) + ("\n" if audio_map else ""), encoding="utf-8")
 
     report = {
         "schema": 1,
