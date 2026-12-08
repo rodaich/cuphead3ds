@@ -52,9 +52,9 @@ class PrepareBetaSdcardTests(unittest.TestCase):
             source.mkdir()
             names = [
                 "Cuphead_idle_00", "Cuphead_run_00", "Cuphead_jump_00",
-                "Cuphead_shoot_00", "Cuphead_hit_00", "stage_background",
-                "ground_platform", "cuphead_bullet", "enemy_frog_a",
-                "enemy_frog_b", "heart_full", "heart_empty",
+                "Cuphead_shoot_00", "Cuphead_hit_00", "rootpack_background",
+                "rootpack_ground_platform", "cuphead_bullet", "potato_enemy_a",
+                "potato_enemy_b", "heart_full", "heart_empty",
             ]
             entries = []
             for name in names:
