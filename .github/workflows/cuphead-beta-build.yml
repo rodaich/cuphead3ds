@@ -9,6 +9,10 @@ on:
       - ".github/workflows/cuphead-beta-build.yml"
   workflow_dispatch:
 
+permissions:
+  actions: read
+  contents: read
+
 jobs:
   build-3dsx:
     runs-on: ubuntu-latest
