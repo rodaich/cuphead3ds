@@ -1,8 +1,11 @@
+import json
 import pathlib
 import tempfile
 import unittest
+from types import SimpleNamespace
+from unittest.mock import patch
 
-from cuphead_deep_scan import discover_unity_containers
+from cuphead_deep_scan import discover_unity_containers, scan_unity_containers
 
 
 class DeepUnityDiscoveryTests(unittest.TestCase):
@@ -40,6 +43,39 @@ class DeepUnityDiscoveryTests(unittest.TestCase):
                 "intro.unity", "player.prefab", "extra.asset",
                 "loose.bundle", "packed.unity3d",
             })
+
+
+    def test_exports_full_typetree_with_binary_descriptors(self):
+        class FakeObject:
+            type = SimpleNamespace(name="GameObject")
+            path_id = 77
+
+            def read(self):
+                return SimpleNamespace(m_Name="CupheadRoot")
+
+            def peek_name(self):
+                return "CupheadRoot"
+
+            def read_typetree(self):
+                return {"m_Name": "CupheadRoot", "m_Enabled": True, "m_Raw": b"abc"}
+
+        with tempfile.TemporaryDirectory() as tmp:
+            data = pathlib.Path(tmp) / "Cuphead_Data"
+            bundles = data / "StreamingAssets" / "AssetBundles"
+            bundles.mkdir(parents=True)
+            (data / "level0").write_bytes(b"serialized")
+            output = pathlib.Path(tmp) / "audit"
+            output.mkdir()
+            fake_environment = SimpleNamespace(objects=[FakeObject()])
+            with patch("cuphead_deep_scan.UnityPy.load", return_value=fake_environment):
+                result = scan_unity_containers(data, bundles, output)
+            dump = output / "CUPHEAD-UNITY-TYPETREES.jsonl"
+            self.assertEqual(result["typetree_dump"], dump.name)
+            record = json.loads(dump.read_text(encoding="utf-8").splitlines()[0])
+            self.assertEqual(record["path_id"], 77)
+            self.assertEqual(record["typetree"]["m_Name"], "CupheadRoot")
+            self.assertEqual(record["typetree"]["m_Raw"]["__binary_length__"], 3)
+            self.assertEqual(len(record["typetree"]["m_Raw"]["__sha256__"]), 64)
 
 
 if __name__ == "__main__":
