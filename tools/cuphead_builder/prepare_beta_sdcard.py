@@ -286,7 +286,7 @@ def main(argv=None):
             entry_label = label(entry)
             if anim == "run" and re.search(r"run[_ -]?shoot", entry_label, re.I):
                 continue
-            if anim == "shoot" and re.search(r"peashot|weapon_", entry_label, re.I):
+            if anim == "shoot" and re.search(r"peashot|weapon_|run[_ -]?shoot", entry_label, re.I):
                 continue
             if anim == "jump" and re.search(r"dust|shadow|fx", entry_label, re.I):
                 continue
@@ -313,7 +313,7 @@ def main(argv=None):
     add("stage_bg", best([e for e in entries if ROOTPACK.search(label(e))], BACKGROUND, source_dir, largest=True,
                          reject=re.compile(r"cutscene|cinema|ending|intro|menu|map|" + UNRELATED_STAGE.pattern, re.I)))
     add("ground", best([e for e in entries if ROOTPACK.search(label(e))], GROUND, source_dir,
-                       exclude=used, reject=UNRELATED_STAGE))
+                       exclude=used, reject=re.compile(UNRELATED_STAGE.pattern + r"|burst|effect|fx|smoke|shot|death|enemy", re.I)))
     add("shot", best([e for e in entries
                        if (PLAYER_BUNDLE.search(str(e.get("source_bundle", ""))) or
                            PLAYER_NAME.search(str(e.get("name", ""))))],
