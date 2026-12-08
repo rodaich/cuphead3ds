@@ -39,7 +39,7 @@ class PrepareBetaSdcardTests(unittest.TestCase):
             self.assertEqual((width, height), (1024, 8))
             self.assertEqual(len(pixels), width * height * 4)
 
-    def test_compact_wav_for_ndsp_pcm8(self):
+    def test_compact_wav_for_ndsp_pcm16(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
             source = root / "source.wav"
@@ -52,11 +52,11 @@ class PrepareBetaSdcardTests(unittest.TestCase):
                                             12000, 12000, 12000, 12000,
                                             -12000, -12000, -12000, -12000,
                                             -12000, -12000, -12000, -12000))
-            self.assertTrue(builder.compact_wav_11025_mono8(source, target))
+            self.assertTrue(builder.compact_wav_22050_mono16(source, target))
             with wave.open(str(target), "rb") as wav:
                 self.assertEqual(wav.getnchannels(), 1)
-                self.assertEqual(wav.getsampwidth(), 1)
-                self.assertEqual(wav.getframerate(), 11025)
+                self.assertEqual(wav.getsampwidth(), 2)
+                self.assertEqual(wav.getframerate(), 22050)
                 self.assertEqual(wav.getnframes(), 2)
 
     def test_manifest_requires_sprite_list(self):
