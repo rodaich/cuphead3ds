@@ -1,6 +1,7 @@
 import json
 import tempfile
 import unittest
+import wave
 from pathlib import Path
 from unittest.mock import patch
 
@@ -37,6 +38,24 @@ class PrepareBetaSdcardTests(unittest.TestCase):
             self.assertEqual((width, height), (1024, 8))
             self.assertEqual(len(pixels), width * height * 4)
 
+    def test_compact_wav_for_ndsp(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            source = root / "source.wav"
+            target = root / "compact.wav"
+            with wave.open(str(source), "wb") as wav:
+                wav.setnchannels(2)
+                wav.setsampwidth(2)
+                wav.setframerate(44100)
+                wav.writeframes(struct.pack("<hhhhhhhh", 12000, 12000, 12000, 12000,
+                                            -12000, -12000, -12000, -12000))
+            self.assertTrue(builder.compact_wav_22050_mono8(source, target))
+            with wave.open(str(target), "rb") as wav:
+                self.assertEqual(wav.getnchannels(), 1)
+                self.assertEqual(wav.getsampwidth(), 1)
+                self.assertEqual(wav.getframerate(), 22050)
+                self.assertEqual(wav.getnframes(), 2)
+
     def test_manifest_requires_sprite_list(self):
         with tempfile.TemporaryDirectory() as tmp:
             path = Path(tmp) / "bad.json"
@@ -54,7 +73,9 @@ class PrepareBetaSdcardTests(unittest.TestCase):
                 "Cuphead_idle_00", "Cuphead_run_00", "Cuphead_jump_00",
                 "Cuphead_shoot_00", "Cuphead_hit_00", "rootpack_background",
                 "rootpack_ground_platform", "weapon_peashot_main_0001", "veggie_potato_idle_0001",
-                "veggie_potato_idle_0002", "heart_full", "heart_empty", "veggieslevel_background", "title_background", "mdhr_logo",
+                "veggie_potato_idle_0002", "heart_full", "heart_empty", "veggie_bg_0012", "veggie_bg_0004",
+                "veggie_bg_0010", "veggie_bg_0001", "veggie_bg_clouds_0001", "veggie_bg_clouds_0005",
+                "title_screen_background",
             ]
             entries = []
             for name in names:
@@ -63,9 +84,8 @@ class PrepareBetaSdcardTests(unittest.TestCase):
                 entries.append({"name": name, "file": filename, "width": 64,
                                 "height": 64, "source_bundle":
                                 "atlas_player" if name.startswith("Cuphead_") or name.startswith("weapon_")
-                                else "atlas_veggieslevel_bg" if name == "veggieslevel_background"
-                                else "atlas_title" if name == "title_background"
-                                else "atlas_mdhr_logo" if name == "mdhr_logo"
+                                else "atlas_veggieslevel_bg" if name.startswith("veggie_bg_")
+                                else "atlas_title_assets" if name == "title_screen_background"
                                 else "atlas_veggieslevel" if name.startswith("potato_") or name.startswith("rootpack_")
                                 else "test_bundle"})
             manifest = root / "manifest.json"
@@ -104,10 +124,9 @@ class PrepareBetaSdcardTests(unittest.TestCase):
             self.assertIn("idle|player_idle_00.t3x", animations)
             self.assertIn("hit|player_hit_00.t3x", animations)
             sprite_map = (output / "beta-sprite-map.txt").read_text()
-            for key in ("stage_bg", "ground", "shot", "enemy_0", "enemy_1", "hp_full", "hp_empty"):
+            for key in ("stage_bg", "ground", "stage_decor_0", "stage_decor_1", "stage_cloud_0", "stage_cloud_1", "shot", "enemy_0", "enemy_1", "hp_full", "hp_empty"):
                 self.assertIn(key + "|", sprite_map)
             self.assertIn("menu_bg|", sprite_map)
-            self.assertIn("menu_logo|", sprite_map)
             audio_map = (output / "cuphead-audio-map.txt").read_text()
             for key in ("menu_bgm", "stage_bgm", "shoot", "jump", "hit", "menu_select"):
                 self.assertIn(key + "|", audio_map)
