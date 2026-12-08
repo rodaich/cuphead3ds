@@ -48,7 +48,9 @@ class PrepareBetaSdcardTests(unittest.TestCase):
                 wav.setnchannels(2)
                 wav.setsampwidth(2)
                 wav.setframerate(44100)
-                wav.writeframes(struct.pack("<hhhhhhhh", 12000, 12000, 12000, 12000,
+                wav.writeframes(struct.pack("<hhhhhhhhhhhhhhhh", 12000, 12000, 12000, 12000,
+                                            12000, 12000, 12000, 12000,
+                                            -12000, -12000, -12000, -12000,
                                             -12000, -12000, -12000, -12000))
             self.assertTrue(builder.compact_wav_11025_mono8(source, target))
             with wave.open(str(target), "rb") as wav:
