@@ -6,7 +6,7 @@
 #define BETA_GROUND_Y 202.0f
 
 static const char* const keys[BETA_SPR_COUNT] = {
-    "stage_bg", "ground", "shot", "enemy_0", "enemy_1", "hp_full", "hp_empty"
+    "stage_bg", "ground", "shot", "enemy_0", "enemy_1", "hp_full", "hp_empty", "menu_bg", "menu_logo"
 };
 
 static int key_index(const char* key) {
@@ -78,6 +78,29 @@ void beta_sprites_draw_stage(const BetaSprites* s) {
         float sx = 32.0f / width, sy = 38.0f / height;
         for (float x = 0; x < BETA_SCREEN_W; x += 32.0f)
             C2D_DrawImageAt(image, x, BETA_GROUND_Y, 0.5f, NULL, sx, sy);
+    }
+}
+
+void beta_sprites_draw_menu(const BetaSprites* s) {
+    if (!s || !s->initialized) return;
+    if (s->available[BETA_SPR_MENU_BG]) {
+        C2D_Image image = s->images[BETA_SPR_MENU_BG];
+        float sx = 400.0f / (float)image.subtex->width;
+        float sy = 240.0f / (float)image.subtex->height;
+        C2D_DrawImageAt(image, 0, 0, 0.3f, NULL, sx, sy);
+    } else {
+        C2D_DrawRectSolid(0, 0, 0.2f, 400, 240, C2D_Color32(35, 49, 66, 255));
+        C2D_DrawRectSolid(0, 150, 0.25f, 400, 90, C2D_Color32(63, 77, 58, 255));
+        C2D_DrawRectSolid(0, 194, 0.3f, 400, 46, C2D_Color32(85, 61, 43, 255));
+    }
+    if (s->available[BETA_SPR_MENU_LOGO]) {
+        C2D_Image image = s->images[BETA_SPR_MENU_LOGO];
+        float w = (float)image.subtex->width;
+        float h = (float)image.subtex->height;
+        float scale = 260.0f / w;
+        if (h * scale > 92.0f) scale = 92.0f / h;
+        C2D_DrawImageAt(image, (400.0f - w * scale) * 0.5f, 24.0f, 0.65f,
+                        NULL, scale, scale);
     }
 }
 
