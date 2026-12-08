@@ -166,8 +166,8 @@ class ConverterApp(tk.Tk):
                     self.finish(); self.status.set("Conversão interrompida."); messagebox.showerror("Falha na conversão",value)
                 elif kind=="diagnosed":
                     self.finish(); self.status.set("Diagnóstico concluído. Relatórios completos gerados.")
-                    self.append("\nDiagnóstico: "+value["report"]+"\nInventário completo na pasta: "+value["folder"]+"\n")
-                    messagebox.showinfo("Diagnóstico concluído","Relatório principal:\n{report}\n\nEnvie a pasta CupheadDiagnostic para análise.".format(**value))
+                    self.append("\nDiagnóstico: "+value["report"]+"\nPacote ZIP: "+str(pathlib.Path(value["folder"])/"CUPHEAD-DIAGNOSTIC-PACKAGE.zip")+"\nInventário completo na pasta: "+value["folder"]+"\n")
+                    messagebox.showinfo("Diagnóstico concluído","Relatório principal:\n{report}\n\nPacote ZIP:\n{folder}\\CUPHEAD-DIAGNOSTIC-PACKAGE.zip\n\nEnvie esse ZIP para análise.".format(**value))
                 elif kind=="done":
                     self.finish(); self.status.set("Conversão concluída. Arquivos copiados para a SD virtual do Azahar.")
                     self.append("\nPacote Azahar: "+value["dest"]+"\nRelatório: "+value["report"]+"\n")
