@@ -49,7 +49,7 @@ def run(args):
     sub.add_parser("check")
     b=sub.add_parser("build"); b.add_argument("game",nargs="?",default="")
     b.add_argument("--output",default="build/cuphead3ds"); b.add_argument("--max-sprites",type=int,default=500)
-    b.add_argument("--prefix",action="append",default=[]); b.add_argument("--tex3ds",default=None)
+    b.add_argument("--prefix",action="append",default=[]); b.add_argument("--tex3ds",default=None); b.add_argument("--beta-manifest",default="")
     b.add_argument("--skip-preview-build",action="store_true"); a=ap.parse_args(args)
     if a.command=="check":
         result={"UnityPy":importlib.util.find_spec("UnityPy") is not None,"Pillow":importlib.util.find_spec("PIL") is not None,
@@ -102,20 +102,32 @@ def run(args):
                     print(json.dumps(failure_report, indent=2, ensure_ascii=False), file=sys.stderr)
             return code
     manifest=json.loads((exp/"sprite-manifest.json").read_text(encoding="utf-8"))
+    beta_path=pathlib.Path(a.beta_manifest).expanduser().resolve() if a.beta_manifest else out/"beta-playable-manifest.json"
+    if not a.beta_manifest:
+        classifier=HERE/"create_beta_playable_manifest.py"
+        code=_run_python_script(classifier,["--input",str(exp/"sprite-manifest.json"),"--output",str(beta_path)])
+        if code: return code
+    beta=json.loads(beta_path.read_text(encoding="utf-8"))
+    selected=[row.get("raw",{}) for row in beta.get("sprites",[]) if isinstance(row,dict)]
+    source_root=pathlib.Path(a.beta_manifest).expanduser().resolve().parent if a.beta_manifest else exp
+    selected=[item for item in selected if isinstance(item,dict) and item.get("file")]
     tex3ds=a.tex3ds or shutil.which("tex3ds"); converted=[]; t3xdir=out/"textures"; t3xdir.mkdir(exist_ok=True)
     if tex3ds:
-        for item in manifest["sprites"]:
-            src=exp/item["file"]; dst=t3xdir/(src.stem+".t3x")
+        for item in selected:
+            src=source_root/item["file"]; dst=t3xdir/(src.stem+".t3x")
             proc=subprocess.run([tex3ds,"-i",str(src),"-o",str(dst)],capture_output=True,text=True)
             if proc.returncode:
                 print("tex3ds failed for {}: {}".format(src.name,proc.stderr[-500:]),file=sys.stderr); continue
             converted.append({"name":item["name"],"file":str(dst.relative_to(out))})
     sdroot=out/"sdcard"/"3ds"/"Cuphead3DS"; sdroot.mkdir(parents=True,exist_ok=True)
     staged=[]; animation_lines=[]; counts={"idle":0,"run":0,"jump":0,"shoot":0}
-    for item in manifest["sprites"]:
+    for item in selected:
         src=t3xdir/(pathlib.Path(item["file"]).stem+".t3x")
         if not src.is_file(): continue
-        group=classify_animation(item["name"])
+        name=item.get("name","")
+        match=re.fullmatch(r"cuphead_(idle|run|jump|shoot_straight)_(\d+)",name,re.I)
+        if not match: continue
+        group={"shoot_straight":"shoot"}.get(match.group(1).lower(),match.group(1).lower())
         if counts[group]>=16: continue
         shutil.copy2(src,sdroot/src.name); staged.append(src.name)
         animation_lines.append(group+"|"+src.name); counts[group]+=1
@@ -139,8 +151,8 @@ def run(args):
       "This is a native renderer/gameplay-input prototype using converted local sprites, not the complete Cuphead game."
     ])+"\n",encoding="utf-8")
     report={"schema":3,"game":"Cuphead","source_data":info["data"],"inventory":str(inv),
-      "sprite_source":str(bundles),"sprite_manifest":str(exp/"sprite-manifest.json"),
-      "sprites_exported":len(manifest["sprites"]),"textures_converted":len(converted),"textures":converted,
+      "sprite_source":str(bundles),"sprite_manifest":str(exp/"sprite-manifest.json"),"beta_playable_manifest":str(beta_path),
+      "beta_selected_count":len(selected),"sprites_exported":len(manifest["sprites"]),"textures_converted":len(converted),"textures":converted,
       "tex3ds_available":bool(tex3ds),"sdcard_package":str(out/"sdcard"),"preview_frames_staged":staged,
       "preview_animation_counts":counts,"native_preview":preview,"elapsed_seconds":round(time.time()-started,2),
       "next_stage":"validate the converted sprite atlas and continue implementing Cuphead gameplay"}
