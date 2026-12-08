@@ -35,6 +35,21 @@ runs:
           echo "No metadata report files found; nothing to publish."
           exit 0
         fi
+        # GitHub rejects individual files >=100 MB. Compress large text reports;
+        # split only if a compressed report still exceeds a safe 90 MB ceiling.
+        find "$DEST" -type f -size +40M -print0 | while IFS= read -r -d '' file; do
+          gzip -9 "$file"
+          compressed="$file.gz"
+          if [ "$(stat -c '%s' "$compressed")" -gt 90000000 ]; then
+            split -b 80M -d -a 3 "$compressed" "$compressed.part-"
+            rm "$compressed"
+          fi
+        done
+        {
+          echo "Large report files may be stored as .gz."
+          echo "Files ending in .gz.part-NNN are consecutive pieces of one gzip stream."
+          echo "To restore split files: cat NAME.gz.part-* > NAME.gz && gzip -d NAME.gz"
+        } > "$DEST/REPORT-FILE-RESTORE-INSTRUCTIONS.txt"
         cd report-store
         git config user.name "github-actions[bot]"
         git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
