@@ -66,9 +66,12 @@ void beta_sprites_draw_stage(const BetaSprites* s) {
     if (!s || !s->initialized) return;
     if (s->available[BETA_SPR_STAGE_BG]) {
         C2D_Image image = s->images[BETA_SPR_STAGE_BG];
-        float sx = 400.0f / (float)image.subtex->width;
-        float sy = 240.0f / (float)image.subtex->height;
-        C2D_DrawImageAt(image, 0, 0, 0.35f, NULL, sx, sy);
+        float width = (float)image.subtex->width;
+        float height = (float)image.subtex->height;
+        float scale = 400.0f / width;
+        if (height * scale < 240.0f) scale = 240.0f / height;
+        C2D_DrawImageAt(image, (400.0f - width * scale) * 0.5f,
+                        (240.0f - height * scale) * 0.5f, 0.35f, NULL, scale, scale);
     }
     if (s->available[BETA_SPR_GROUND]) {
         C2D_Image image = s->images[BETA_SPR_GROUND];
@@ -85,9 +88,12 @@ void beta_sprites_draw_menu(const BetaSprites* s) {
     if (!s || !s->initialized) return;
     if (s->available[BETA_SPR_MENU_BG]) {
         C2D_Image image = s->images[BETA_SPR_MENU_BG];
-        float sx = 400.0f / (float)image.subtex->width;
-        float sy = 240.0f / (float)image.subtex->height;
-        C2D_DrawImageAt(image, 0, 0, 0.3f, NULL, sx, sy);
+        float width = (float)image.subtex->width;
+        float height = (float)image.subtex->height;
+        float scale = 400.0f / width;
+        if (height * scale < 240.0f) scale = 240.0f / height;
+        C2D_DrawImageAt(image, (400.0f - width * scale) * 0.5f,
+                        (240.0f - height * scale) * 0.5f, 0.3f, NULL, scale, scale);
     } else {
         C2D_DrawRectSolid(0, 0, 0.2f, 400, 240, C2D_Color32(35, 49, 66, 255));
         C2D_DrawRectSolid(0, 150, 0.25f, 400, 90, C2D_Color32(63, 77, 58, 255));
