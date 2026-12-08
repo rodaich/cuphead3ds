@@ -169,7 +169,7 @@ def build(game,out):
         if p.is_file():
             allfiles.append({"path":str(p.relative_to(game)),"size":p.stat().st_size,"extension":p.suffix.lower(),"sha256":digest(p) if p.suffix.lower() in (".dll",".exe",".config",".json",".assets",".resource") else None})
     roadmap=["managed_game_logic","menu_frontend","world_map","player","levels_scenes","enemies","bosses","animation_vfx","audio","save_pause_progression","native_3ds_runtime"]
-    bundle_count=sum(1 for x in bundles if x.get("path","").replace("\\","/").startswith("StreamingAssets/AssetBundles/"))
+    bundle_count=sum(1 for x in bundles if "/AssetBundles/" in x.get("path","").replace("\\","/"))
     report={"schema":2,"source":str(game),"unity_data":str(data),"bundles_scanned":bundle_count,"unity_serialized_containers_scanned":len(bundles),"objects_indexed":len(objects),"type_counts":types,"category_counts":cats,"bundles":bundles,"objects":objects,"script_links":links,"managed_assemblies":managed,"files":allfiles,"errors":errors,"system_readiness":checks,"implementation_order":roadmap,"limitations":["Categories based on names are discovery hints, not confirmed gameplay semantics.","Unity asset inspection does not execute or fully decompile C# gameplay logic.","This audit does not claim a playable native port."]}
     master=out/"CUPHEAD-FULL-RUNTIME-AUDIT.json"
     master.write_text(json.dumps(report,ensure_ascii=False,indent=2),encoding="utf-8")
