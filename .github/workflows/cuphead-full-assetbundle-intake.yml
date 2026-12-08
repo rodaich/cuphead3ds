@@ -2,6 +2,11 @@ name: Cuphead full AssetBundles intake
 
 on:
   workflow_dispatch:
+  push:
+    branches:
+      - feat/cuphead-diagnostic-driven-builder
+    paths:
+      - .github/workflows/cuphead-full-assetbundle-intake.yml
 
 permissions:
   contents: read
