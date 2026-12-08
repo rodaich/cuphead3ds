@@ -27,7 +27,7 @@ jobs:
       - name: Compile Python tools
         run: python -m compileall -q tools/cuphead_builder tools/builder_cli.py tools/steam.py
       - name: Install asset tooling
-        run: python -m pip install UnityPy Pillow
+        run: python -m pip install UnityPy Pillow dnfile
       - name: Check Cuphead builder entry point
         run: python tools/builder_cli.py cuphead check
       - name: Run Sprite exporter regression tests
