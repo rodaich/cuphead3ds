@@ -67,6 +67,24 @@ def best(entries, pattern, source_dir, exclude=None, largest=False):
     return candidates[0][3], candidates[0][4]
 
 
+def prepare_input_png(source: Path, cache_dir: Path):
+    """Resize oversized art to the 3DS tex3ds 1024x1024 input limit."""
+    try:
+        from PIL import Image
+    except ImportError as exc:
+        raise RuntimeError("Pillow is required to downscale textures larger than 1024px; install Pillow.") from exc
+    with Image.open(source) as image:
+        width, height = image.size
+        if width <= 1024 and height <= 1024:
+            return source, False
+        scale = min(1024.0 / width, 1024.0 / height)
+        size = (max(1, int(round(width * scale))), max(1, int(round(height * scale))))
+        cache_dir.mkdir(parents=True, exist_ok=True)
+        target = cache_dir / (source.stem + "_3ds.png")
+        image.convert("RGBA").resize(size, Image.Resampling.LANCZOS).save(target, format="PNG")
+        return target, True
+
+
 def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__)
     ap.add_argument("--manifest", required=True, type=Path)
@@ -139,8 +157,14 @@ def main(argv=None):
                              source_dir, exclude=used))
 
     converted = {}
+    resized = []
+    cache_dir = output / ".source-png-cache"
     for item in selected:
-        png = source_dir / item["png"]
+        source_png = source_dir / item["png"]
+        png, was_resized = prepare_input_png(source_png, cache_dir)
+        if was_resized:
+            resized.append({"png": item["png"], "converted_input": png.name,
+                            "original_width": item.get("width"), "original_height": item.get("height")})
         target_name = item["key"] + ".t3x"
         target = output / target_name
         if item["png"] not in converted:
@@ -175,6 +199,8 @@ def main(argv=None):
         "output_directory": str(output),
         "selected_count": len(selected),
         "converted_count": len(converted),
+        "resized_count": len(resized),
+        "resized": resized,
         "selected": selected,
         "animation_frames": {a: sum(1 for x in selected if x["key"].startswith("player_" + a + "_"))
                              for a in ANIMATIONS},
@@ -184,8 +210,10 @@ def main(argv=None):
     }
     (output / "cuphead-beta-sprite-selection.json").write_text(
         json.dumps(report, indent=2, ensure_ascii=False), encoding="utf-8")
+    if cache_dir.exists():
+        shutil.rmtree(cache_dir)
     print(json.dumps({"selected": len(selected), "converted": len(converted),
-                      "animations": report["animation_frames"], "missing": report["missing"]},
+                      "resized": len(resized), "animations": report["animation_frames"], "missing": report["missing"]},
                      indent=2, ensure_ascii=False))
     return 0
 
