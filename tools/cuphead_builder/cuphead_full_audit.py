@@ -69,8 +69,46 @@ def tree_of(obj):
             except Exception: pass
     return {}
 
-def managed_scan(folder):
-    result={"dnfile_available":dnfile is not None,"assemblies":[],"classes":[],"errors":[]}
+
+def extract_method_il(pe, rva):
+    """Return a parsed CLR method header and its exact IL bytecode."""
+    if not rva:
+        return None
+    try:
+        head = pe.get_data(int(rva), 16)
+        if not head:
+            return None
+        first = head[0]
+        if (first & 0x03) == 0x02:  # tiny method header
+            code_size = first >> 2
+            header_size = 1
+            max_stack = 8
+            local_sig = 0
+            flags = "tiny"
+        elif (int.from_bytes(head[:2], "little") & 0x03) == 0x03:  # fat header
+            flags_size = int.from_bytes(head[:2], "little")
+            header_size = ((flags_size >> 12) & 0xF) * 4
+            if header_size < 12:
+                return None
+            code_size = int.from_bytes(head[4:8], "little")
+            max_stack = int.from_bytes(head[2:4], "little")
+            local_sig = int.from_bytes(head[8:12], "little")
+            flags = "fat"
+        else:
+            return None
+        if code_size < 0 or code_size > 16 * 1024 * 1024:
+            return None
+        code = pe.get_data(int(rva) + header_size, code_size)
+        if len(code) != code_size:
+            return None
+        return {"header": flags, "rva": int(rva), "code_size": code_size,
+                "max_stack": max_stack, "local_signature_token": local_sig,
+                "il_hex": code.hex()}
+    except Exception:
+        return None
+
+def managed_scan(folder, il_output=None):
+    result={"dnfile_available":dnfile is not None,"assemblies":[],"classes":[],"method_count":0,"il_method_count":0,"il_bytes":0,"errors":[]}\n    il_file = pathlib.Path(il_output) if il_output else None\n    if il_file is not None:\n        il_file.parent.mkdir(parents=True, exist_ok=True)\n        il_file.write_text("", encoding="utf-8")
     if not folder.is_dir(): return result
     for p in sorted(folder.glob("*.dll")):
         result["assemblies"].append({"file":p.name,"size":p.stat().st_size,"sha256":digest(p)})
@@ -83,7 +121,19 @@ def managed_scan(folder):
                 nm=str(getattr(row,"TypeName","") or "")
                 if not nm or nm=="<Module>": continue
                 methods=[]; fields=[]
-                try: methods=[str(x.row.Name) for x in row.MethodList]
+                try:
+                    for method_ref in row.MethodList:
+                        mr = method_ref.row
+                        method_name = str(getattr(mr, "Name", "") or "")
+                        methods.append(method_name)
+                        result["method_count"] += 1
+                        body = extract_method_il(pe, getattr(mr, "Rva", 0))
+                        if body:
+                            result["il_method_count"] += 1
+                            result["il_bytes"] += body["code_size"]
+                            if il_file is not None:
+                                with il_file.open("a", encoding="utf-8") as stream:
+                                    stream.write(json.dumps({"assembly":p.name,"class":(ns+"."+nm).strip("."),"method":method_name,**body}, ensure_ascii=False)+"\\n")
                 except Exception: pass
                 try: fields=[str(x.row.Name) for x in row.FieldList]
                 except Exception: pass
@@ -186,7 +236,7 @@ def build(game,out):
     allfiles=[]
     for p in sorted(data.rglob("*")):
         if p.is_file():
-            allfiles.append({"path":str(p.relative_to(game)),"size":p.stat().st_size,"extension":p.suffix.lower(),"sha256":digest(p) if p.suffix.lower() in (".dll",".exe",".config",".json",".assets",".resource") else None})
+            allfiles.append({"path":str(p.relative_to(game)),"size":p.stat().st_size,"extension":p.suffix.lower(),"sha256":digest(p) if p.suffix.lower() in (".dll",".exe",".config",".json",".assets",".resource",".ress") else None})
     roadmap=["managed_game_logic","menu_frontend","world_map","player","levels_scenes","enemies","bosses","animation_vfx","audio","save_pause_progression","native_3ds_runtime"]
     bundle_count=sum(1 for x in bundles if "/AssetBundles/" in x.get("path","").replace("\\","/"))
     report={"schema":2,"source":str(game),"unity_data":str(data),"bundles_scanned":bundle_count,"unity_serialized_containers_scanned":len(bundles),"unity_source_counts":deep_scan["source_counts"],"scene_graph_counts":{k:len(v) for k,v in deep_scan["scene_graph"].items()},"objects_indexed":len(objects),"type_counts":types,"category_counts":cats,"bundles":bundles,"objects":objects,"script_links":links,"scene_graph":deep_scan["scene_graph"],"managed_assemblies":managed,"managed_method_dump":managed.get("il_dump"),"files":allfiles,"errors":errors,"system_readiness":checks,"implementation_order":roadmap,"limitations":["Categories based on names are discovery hints, not confirmed gameplay semantics.","Unity asset inspection does not execute or fully decompile C# gameplay logic.","This audit does not claim a playable native port."]}
