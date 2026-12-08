@@ -11,6 +11,10 @@ try:
     import dnfile
 except ImportError:
     dnfile = None
+try:
+    from .cuphead_deep_scan import scan_unity_containers, scan_managed_assemblies
+except ImportError:
+    from cuphead_deep_scan import scan_unity_containers, scan_managed_assemblies
 
 ALLOW={"AssetBundle","AssetBundleManifest","GameObject","Transform","RectTransform","MonoBehaviour","MonoScript","AnimationClip","Animator","AnimatorController","AnimatorOverrideController","Sprite","SpriteAtlas","Texture2D","AudioClip","TextAsset","Font","Material","Mesh","Shader","PrefabInstance","SceneAsset","VideoClip","Animation","RuntimeAnimatorController"}
 RULES={
@@ -129,7 +133,7 @@ def inspect(asset_root, data_root=None):
     return records,errors,bundles,dict(types),dict(cats)
 
 def build(game,out):
-    if UnityPy is None: raise RuntimeError("UnityPy is required: py -m pip install UnityPy Pillow dnfile")
+    if UnityPy is None: raise RuntimeError("UnityPy and .NET analysis tools are required: py -m pip install UnityPy Pillow dnfile dncil")
     game=game.resolve(); data=game/"Cuphead_Data" if (game/"Cuphead_Data").is_dir() else game
     if data.name.lower()!="cuphead_data": raise ValueError("Select Cuphead install folder or Cuphead_Data.")
     root=data/"StreamingAssets"/"AssetBundles"
