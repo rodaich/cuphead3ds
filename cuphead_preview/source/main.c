@@ -85,7 +85,7 @@ static void drawMenuText(const char* value, float x, float y, float scale, u32 c
 
 static void drawMenu(void) {
     beta_sprites_draw_menu(&gBetaSprites);
-    if (!gBetaSprites.available[BETA_SPR_MENU_LOGO])
+    if (!gBetaSprites.available[BETA_SPR_MENU_BG])
         drawMenuText("CUPHEAD", 132.0f, 54.0f, 1.15f, C2D_Color32(255, 229, 174, 255));
     drawMenuText("3DS EDITION", 158.0f, 118.0f, 0.42f, C2D_Color32(242, 230, 205, 255));
     float y = 154.0f + (float)gMenuSelection * 34.0f;
