@@ -151,3 +151,16 @@ The artwork displayed above is official Cuphead promotional artwork served by St
 Cuphead is developed by Studio MDHR. Cuphead, its characters, artwork, audio and other game content are the property of their respective rights holders. This is an independent fan project and is not affiliated with, endorsed by, or sponsored by Studio MDHR.
 
 The repository does not include the original game's proprietary code or assets. Users are responsible for supplying their own game files and complying with applicable licenses and laws.
+
+
+## Full Cuphead AssetBundles intake
+
+The full Unity AssetBundles folder can be processed without committing the proprietary game files to this repository.
+
+1. Open **Settings → Secrets and variables → Actions** in the repository.
+2. Create a repository secret named `CUPHEAD_ASSETBUNDLE_URL`.
+3. Paste the full temporary/public download URL as its value.
+4. Open **Actions → Cuphead full AssetBundles intake → Run workflow**.
+5. Download the `cuphead-full-assetbundle-beta-intake` artifact when the run completes.
+
+The workflow downloads the archive on a GitHub-hosted runner, extracts it, inventories all Unity objects, exports a beta-focused set of sprites and publishes diagnostics. The archive and extracted proprietary assets are not committed to Git. The workflow does not itself implement or certify playable gameplay.
