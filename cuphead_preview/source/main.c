@@ -211,7 +211,8 @@ int main(void) {
             C2D_DrawRectSolid(0.0f,GROUND_Y,0.6f,SCREEN_W,2.0f,C2D_Color32(224,196,142,255));
         }
         if (gEnemy.active) {
-            if (gEnemyHitFlashFrames > 0) C2D_DrawRectSolid(gEnemy.x-3.0f, gEnemy.y-3.0f, 0.48f, gEnemy.w+6.0f, gEnemy.h+6.0f, C2D_Color32(255,238,190,100));\n            EnemyState hitDrawEnemy = gEnemy;
+            if (gEnemyHitFlashFrames > 0) C2D_DrawRectSolid(gEnemy.x-3.0f, gEnemy.y-3.0f, 0.48f, gEnemy.w+6.0f, gEnemy.h+6.0f, C2D_Color32(255,238,190,100));
+            EnemyState hitDrawEnemy = gEnemy;
             hitDrawEnemy.x += gEnemyHitShake;
             beta_sprites_draw_enemy(&gBetaSprites,&hitDrawEnemy,(int)gAnimTick);
             if (gEnemyHitFlashFrames > 0)
