@@ -8,6 +8,7 @@ on:
       - "cuphead_preview/**"
       - "tools/cuphead_builder/prepare_beta_sdcard.py"
       - "tools/cuphead_builder/test_prepare_beta_sdcard.py"
+      - "tools/cuphead_builder/unitypy_export_audio.py"
       - ".github/workflows/cuphead-beta-build.yml"
   workflow_dispatch:
 
