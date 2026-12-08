@@ -115,9 +115,10 @@ jobs:
                   item["download_bytes"] = total
                   item["sha256"] = digest.hexdigest()
                   item["file_identification"] = subprocess.run(["file", "-b", str(payload)], capture_output=True, text=True).stdout.strip()
-                  with payload.open("rb") as stream:\n                      magic = stream.read(16)
+                  with payload.open("rb") as stream:
+                      magic = stream.read(16)
                   item["magic_hex"] = magic.hex()
-                  if magic.startswith(b"PK\\x03\\x04") or magic.startswith(b"7z\\xbc\\xaf\\x27\\x1c") or magic.startswith(b"Rar!"):
+                  if magic.startswith(b"PK\x03\x04") or magic.startswith(b"7z\xbc\xaf\x27\x1c") or magic.startswith(b"Rar!"):
                       listing = subprocess.run(["7z", "l", "-slt", str(payload)], capture_output=True, text=True, timeout=180)
                       item["archive_listing_exit_code"] = listing.returncode
                       entries = []
