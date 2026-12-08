@@ -24,11 +24,11 @@ def token_pattern(*words):
 
 PLAYER_NAME = token_pattern("cuphead")
 PLAYER_BUNDLE = re.compile(r"^atlas_player$", re.I)
-PLAYER_EXCLUDE = re.compile(r"world_map|plane|dust|fx|shadow|parry|intro|super|ghost|revive|mask|outline|icon|portrait|cutscene|cinema|ending|menu|map|achievement|mugman|spread|weapon|heart|ex_", re.I)
+PLAYER_EXCLUDE = re.compile(r"world_map|plane|dust|fx|shadow|parry|intro|super|ghost|revive|mask|outline|icon|portrait|cutscene|cinema|ending|menu|map|achievement|mugman|spread|weapon|heart|duck|ex_", re.I)
 CUTSCENE = re.compile(r"cutscene|cinema|ending|intro|portrait|dialogue|whites", re.I)
 ANIMATIONS = {
     "idle": token_pattern("idle", "stand", "neutral", "wait"),
-    "run": token_pattern("run", "walk", "dash"),
+    "run": token_pattern("run", "walk"),
     "jump": token_pattern("jump", "fall", "land"),
     "shoot": token_pattern("shoot"),
     "hit": token_pattern("hit", "hurt"),
