@@ -24,7 +24,7 @@ except ImportError:
     raise SystemExit("UnityPy is required: py -m pip install UnityPy")
 
 
-BUNDLE_SUFFIXES = {".assets", ".bundle", ".assetbundle", ".resource", ".ress", ".sharedassets"}
+BUNDLE_SUFFIXES = {".assets", ".bundle", ".assetbundle", ".sharedassets"}
 KNOWN_MAGIC = {
     b"UnityFS": "UnityFS bundle",
     b"UnityRaw": "UnityRaw bundle",
@@ -270,6 +270,7 @@ def main(argv=None):
     data = supplied / "Cuphead_Data" if (supplied / "Cuphead_Data").is_dir() else supplied
     if data.name.lower() != "cuphead_data" or not data.is_dir():
         ap.error("Expected a Cuphead installation folder or its Cuphead_Data directory")
+    game_root = data.parent
 
     out = pathlib.Path(args.output).expanduser().resolve()
     out.mkdir(parents=True, exist_ok=True)
@@ -277,7 +278,7 @@ def main(argv=None):
     csv_path = out / "file-inventory.csv"
     master_path = out / "CUPHEAD-MASTER-DIAGNOSTIC.json"
 
-    files = list(all_files(data))
+    files = list(all_files(game_root))
     ext_counts = collections.Counter()
     total_bytes = 0
     with csv_path.open("w", newline="", encoding="utf-8-sig") as csvfile:
@@ -291,7 +292,7 @@ def main(argv=None):
             ext = path.suffix.lower() or "[no extension]"
             ext_counts[ext] += 1
             row = {
-                "relative_path": str(path.relative_to(data)),
+                "relative_path": str(path.relative_to(game_root)),
                 "size_bytes": size,
                 "extension": ext,
                 "magic": file_magic(path),
@@ -302,14 +303,15 @@ def main(argv=None):
                 print("[files] {}/{}".format(i, len(files)), flush=True)
 
     bundle_root = data / "StreamingAssets" / "AssetBundles"
-    bundle_paths = list(bundle_candidates(bundle_root)) if bundle_root.is_dir() else []
+    bundle_paths = list(bundle_candidates(data))
+    assetbundle_files = sum(1 for p in bundle_paths if bundle_root in p.parents)
     bundle_reports = []
     global_types = collections.Counter()
     global_named = collections.Counter()
     errors = []
     with jsonl_path.open("w", encoding="utf-8") as jsonl:
         for i, path in enumerate(bundle_paths, 1):
-            report = inspect_bundle(path, bundle_root, jsonl, deep=args.deep)
+            report = inspect_bundle(path, data, jsonl, deep=args.deep)
             bundle_reports.append(report)
             global_types.update(report["type_counts"])
             global_named.update(report["named_counts"])
@@ -326,7 +328,7 @@ def main(argv=None):
         "diagnostic_tool": "cuphead_diagnostic.py",
         "started_unix": start,
         "elapsed_seconds": round(time.time() - start, 2),
-        "installation": str(data.parent),
+        "installation": str(game_root),
         "cuphead_data": str(data),
         "unity_player": (data / "UnityPlayer.dll").is_file(),
         "globalgamemanagers": (data / "globalgamemanagers").is_file(),
@@ -341,7 +343,9 @@ def main(argv=None):
             "sha256_enabled": not args.no_hash,
         },
         "unity_summary": {
-            "bundles_found": len(bundle_paths),
+            "serialized_files_found": len(bundle_paths),
+            "assetbundle_files_found": assetbundle_files,
+            "bundles_found": assetbundle_files,
             "bundles_loaded": sum(1 for x in bundle_reports if x["loaded"]),
             "bundles_failed": sum(1 for x in bundle_reports if not x["loaded"]),
             "object_count": sum(global_types.values()),
@@ -358,7 +362,8 @@ def main(argv=None):
     master_path.write_text(json.dumps(report, indent=2, ensure_ascii=False), encoding="utf-8")
     print(json.dumps({
         "files_total": len(files),
-        "bundles_found": len(bundle_paths),
+        "serialized_files_found": len(bundle_paths),
+        "assetbundle_files_found": assetbundle_files,
         "bundles_loaded": report["unity_summary"]["bundles_loaded"],
         "objects": report["unity_summary"]["object_count"],
         "object_types": report["unity_summary"]["object_type_counts"],
