@@ -85,8 +85,8 @@ void beta_sprites_draw_stage(const BetaSprites* s) {
     }
     draw_scaled(s, BETA_SPR_STAGE_CLOUD_0, 34.0f, 22.0f, 118.0f, 0.34f);
     draw_scaled(s, BETA_SPR_STAGE_CLOUD_1, 270.0f, 48.0f, 94.0f, 0.35f);
-    draw_scaled(s, BETA_SPR_STAGE_DECOR_0, -4.0f, 139.0f, 188.0f, 0.40f);
-    draw_scaled(s, BETA_SPR_STAGE_DECOR_1, 183.0f, 117.0f, 220.0f, 0.42f);
+    draw_scaled(s, BETA_SPR_STAGE_DECOR_0, 0.0f, 112.0f, 400.0f, 0.40f);
+    draw_scaled(s, BETA_SPR_STAGE_DECOR_1, -8.0f, 148.0f, 188.0f, 0.43f);
     if (s->available[BETA_SPR_GROUND]) {
         draw_scaled(s, BETA_SPR_GROUND, 0.0f, 172.0f, 400.0f, 0.52f);
     }
