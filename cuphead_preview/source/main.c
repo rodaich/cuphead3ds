@@ -182,6 +182,7 @@ int main(void) {
             if(width*scale>120.0f)scale=120.0f/width;
             C2D_SpriteSetPos(&sprite,gPlayer.x+gPlayer.w*0.5f,gPlayer.y+gPlayer.h*0.5f);
             C2D_SpriteSetScale(&sprite,scale*(float)facing,scale);
+            C2D_SpriteSetDepth(&sprite,0.5f);
             C2D_DrawSprite(&sprite);
         } else if(gPlayer.alive && visible) {
             C2D_DrawRectSolid(gPlayer.x,gPlayer.y,0.7f,gPlayer.w,gPlayer.h,C2D_Color32(230,190,90,255));
