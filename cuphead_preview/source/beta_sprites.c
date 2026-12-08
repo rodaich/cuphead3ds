@@ -6,7 +6,7 @@
 #define BETA_GROUND_Y 202.0f
 
 static const char* const keys[BETA_SPR_COUNT] = {
-    "stage_bg", "ground", "shot", "enemy_0", "enemy_1", "hp_full", "hp_empty", "menu_bg", "menu_logo"
+    "stage_bg", "ground", "stage_decor_0", "stage_decor_1", "stage_cloud_0", "stage_cloud_1", "shot", "enemy_0", "enemy_1", "hp_full", "hp_empty", "menu_bg", "menu_logo"
 };
 
 static int key_index(const char* key) {
@@ -62,6 +62,16 @@ void beta_sprites_exit(BetaSprites* sprites) {
     sprites->initialized = false;
 }
 
+static void draw_scaled(const BetaSprites* s, int id, float x, float y,
+                         float target_width, float depth) {
+    if (!s->available[id]) return;
+    C2D_Image image = s->images[id];
+    float width = (float)image.subtex->width;
+    if (width < 1.0f) return;
+    float scale = target_width / width;
+    C2D_DrawImageAt(image, x, y, depth, NULL, scale, scale);
+}
+
 void beta_sprites_draw_stage(const BetaSprites* s) {
     if (!s || !s->initialized) return;
     if (s->available[BETA_SPR_STAGE_BG]) {
@@ -71,16 +81,14 @@ void beta_sprites_draw_stage(const BetaSprites* s) {
         float scale = 400.0f / width;
         if (height * scale < 240.0f) scale = 240.0f / height;
         C2D_DrawImageAt(image, (400.0f - width * scale) * 0.5f,
-                        (240.0f - height * scale) * 0.5f, 0.35f, NULL, scale, scale);
+                        (240.0f - height * scale) * 0.5f, 0.30f, NULL, scale, scale);
     }
+    draw_scaled(s, BETA_SPR_STAGE_CLOUD_0, 34.0f, 22.0f, 118.0f, 0.34f);
+    draw_scaled(s, BETA_SPR_STAGE_CLOUD_1, 270.0f, 48.0f, 94.0f, 0.35f);
+    draw_scaled(s, BETA_SPR_STAGE_DECOR_0, -4.0f, 139.0f, 188.0f, 0.40f);
+    draw_scaled(s, BETA_SPR_STAGE_DECOR_1, 183.0f, 117.0f, 220.0f, 0.42f);
     if (s->available[BETA_SPR_GROUND]) {
-        C2D_Image image = s->images[BETA_SPR_GROUND];
-        float width = (float)image.subtex->width;
-        float height = (float)image.subtex->height;
-        if (width < 1.0f || height < 1.0f) return;
-        float sx = 32.0f / width, sy = 38.0f / height;
-        for (float x = 0; x < BETA_SCREEN_W; x += 32.0f)
-            C2D_DrawImageAt(image, x, BETA_GROUND_Y, 0.5f, NULL, sx, sy);
+        draw_scaled(s, BETA_SPR_GROUND, 0.0f, 172.0f, 400.0f, 0.52f);
     }
 }
 
