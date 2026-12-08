@@ -52,7 +52,8 @@ jobs:
       - name: Convert exported Cuphead art to T3X and stage SD-card files
         run: |
           set -eux
-          dkp-pacman -S --needed --noconfirm tex3ds
+          dkp-pacman -S --needed --noconfirm tex3ds python-pip
+          python3 -m pip install --break-system-packages Pillow
           python3 tools/cuphead_builder/prepare_beta_sdcard.py \
             --manifest intake-artifact/intake/beta-sprites/sprite-manifest.json \
             --source-dir intake-artifact/intake/beta-sprites \
