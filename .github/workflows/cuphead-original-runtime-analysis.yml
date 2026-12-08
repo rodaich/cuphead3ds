@@ -7,6 +7,7 @@ on:
       - feat/cuphead-diagnostic-driven-builder
     paths:
       - .github/workflows/cuphead-original-runtime-analysis.yml
+      - .github/actions/publish-audit-reports/action.yml
 
 permissions:
   contents: write
