@@ -112,8 +112,10 @@ def managed_scan(folder, il_output=None):
     il_file = pathlib.Path(il_output) if il_output else None
     if il_file is not None:
         il_file.parent.mkdir(parents=True, exist_ok=True)
-        il_file.write_text("", encoding="utf-8")
-    if not folder.is_dir(): return result
+    il_stream = il_file.open("w", encoding="utf-8") if il_file is not None else None
+    if not folder.is_dir():
+        if il_stream is not None: il_stream.close()
+        return result
     for p in sorted(folder.glob("*.dll")):
         result["assemblies"].append({"file":p.name,"size":p.stat().st_size,"sha256":digest(p)})
         if dnfile is None: continue
@@ -136,13 +138,13 @@ def managed_scan(folder, il_output=None):
                             result["il_method_count"] += 1
                             result["il_bytes"] += body["code_size"]
                             if il_file is not None:
-                                with il_file.open("a", encoding="utf-8") as stream:
-                                    stream.write(json.dumps({"assembly":p.name,"class":(ns+"."+nm).strip("."),"method":method_name,**body}, ensure_ascii=False)+"\n")
+                                il_stream.write(json.dumps({"assembly":p.name,"class":(ns+"."+nm).strip("."),"method":method_name,**body}, ensure_ascii=False)+"\n")
                 except Exception: pass
                 try: fields=[str(x.row.Name) for x in row.FieldList]
                 except Exception: pass
                 result["classes"].append({"assembly":p.name,"namespace":ns,"name":nm,"full_name":(ns+"."+nm).strip("."),"methods":methods,"fields":fields})
         except Exception as e: result["errors"].append({"file":p.name,"error":str(e)[:250]})
+    if il_stream is not None: il_stream.close()
     return result
 
 def inspect(asset_root, data_root=None):
