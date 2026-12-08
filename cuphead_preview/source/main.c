@@ -13,6 +13,8 @@
 #define SCREEN_W 400.0f
 #define SCREEN_H 240.0f
 #define GROUND_Y 202.0f
+#define PLAYER_DRAW_HEIGHT 76.0f
+#define PLAYER_DRAW_MAX_WIDTH 68.0f
 #define SPRITE_DIR "sdmc:/3ds/Cuphead3DS/"
 enum { ANIM_IDLE, ANIM_RUN, ANIM_JUMP, ANIM_SHOOT, ANIM_HIT };
 typedef struct { C2D_SpriteSheet sheet; C2D_Image image; } SpriteFrame;
@@ -28,6 +30,8 @@ static BetaAudio gAudio;
 static bool gMenuActive = true;
 static int gMenuSelection = 0;
 static unsigned int gAnimTick;
+static int gEnemyHitFlashFrames;
+static float gEnemyHitShake;
 
 static int animationFromName(const char* name) {
     if (!strcmp(name,"idle")) return ANIM_IDLE;
@@ -208,7 +212,7 @@ int main(void) {
             C2D_DrawRectSolid(0.0f,GROUND_Y,0.6f,SCREEN_W,2.0f,C2D_Color32(224,196,142,255));
         }
         if (gEnemy.active) {
-            beta_sprites_draw_enemy(&gBetaSprites,&gEnemy,(int)gAnimTick);
+            if (gEnemyHitFlashFrames > 0) C2D_DrawRectSolid(gEnemy.x-3.0f, gEnemy.y-3.0f, 0.48f, gEnemy.w+6.0f, gEnemy.h+6.0f, C2D_Color32(255,238,190,100));\n            beta_sprites_draw_enemy(&gBetaSprites,&gEnemy,(int)gAnimTick);
             if (!gBetaSprites.available[BETA_SPR_ENEMY_0] && !gBetaSprites.available[BETA_SPR_ENEMY_1])
                 C2D_DrawRectSolid(gEnemy.x,gEnemy.y,0.6f,gEnemy.w,gEnemy.h,C2D_Color32(190,75,68,255));
             drawBar(227.0f,27.0f,158.0f,5.0f,gEnemy.hp,gEnemy.max_hp,C2D_Color32(230,75,65,255));
