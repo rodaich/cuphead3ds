@@ -15,6 +15,8 @@
 </p>
 
 > **Project status: early development.** This repository does not yet provide a playable Cuphead build for Nintendo 3DS. No successful .3dsx/.cia gameplay build, Azahar validation, or real-console test is claimed at this stage.
+>
+> Current evidence, missing runtime/data dependencies, and the first-beta acceptance checklist: [CUPHEAD-BETA-READINESS.md](CUPHEAD-BETA-READINESS.md).
 
 ## Project goal
 
