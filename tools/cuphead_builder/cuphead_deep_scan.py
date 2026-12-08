@@ -205,7 +205,7 @@ def scan_unity_containers(data_root: pathlib.Path, asset_root: pathlib.Path, out
                     typetree_stream.write(json.dumps({
                         "container_path": relative, "path_id": path_id,
                         "type": typ, "name": name, "typetree": _json_safe(tree),
-                    }, ensure_ascii=False, default=str) + "\\n")
+                    }, ensure_ascii=False, default=str) + "\n")
                 if read_error:
                     errors.append({"file": relative, "path_id": path_id, "type": typ, "stage": "object_read", "error": read_error})
                 local_count += 1
