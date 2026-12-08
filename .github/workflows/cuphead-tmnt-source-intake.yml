@@ -4,7 +4,7 @@ on:
   workflow_dispatch:
 
 permissions:
-  contents: read
+  contents: write
 
 jobs:
   inspect-sources:
@@ -203,3 +203,10 @@ jobs:
             reports/CUPHEAD-TMNT-SOURCE-INTAKE.json
             reports/TMNT-BUILDER-SOURCE-INVENTORY.json
           if-no-files-found: warn
+
+      - name: Save source intake reports to files branch
+        if: always()
+        uses: ./.github/actions/publish-audit-reports
+        with:
+          source: reports
+          report-name: cuphead-tmnt-source-intake
