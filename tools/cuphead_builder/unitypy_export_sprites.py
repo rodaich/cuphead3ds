@@ -73,6 +73,8 @@ def main(argv=None):
     ap.add_argument("-o", "--output", default="build/cuphead-sprites")
     ap.add_argument("--prefix", action="append", default=[])
     ap.add_argument("--contains", action="append", default=[])
+    ap.add_argument("--bundle-contains", action="append", default=[],
+                    help="Prioritize AssetBundles whose filenames contain these terms, in argument order")
     ap.add_argument("--max", type=int, default=500)
     ap.add_argument("--all", action="store_true")
     a = ap.parse_args(argv)
@@ -82,6 +84,15 @@ def main(argv=None):
         ap.error("Input path does not exist")
 
     paths = candidates(root)
+    if a.bundle_contains:
+        priorities = [x.lower() for x in a.bundle_contains]
+        def bundle_rank(path):
+            name = path.name.lower()
+            for rank, term in enumerate(priorities):
+                if term in name:
+                    return rank
+            return len(priorities)
+        paths.sort(key=lambda p: (bundle_rank(p), p.name.lower()))
     out = pathlib.Path(a.output)
     out.mkdir(parents=True, exist_ok=True)
     manifest = []
@@ -128,7 +139,7 @@ def main(argv=None):
                 (not a.prefix and not a.contains)
                 or a.all
                 or any(name.startswith(x) for x in a.prefix)
-                or any(x.lower() in name.lower() for x in a.contains)
+                or any(x.lower() in (name + " " + path.name).lower() for x in a.contains)
             )
             if not matches:
                 continue
