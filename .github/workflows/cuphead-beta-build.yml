@@ -6,6 +6,8 @@ on:
       - feat/cuphead-diagnostic-driven-builder
     paths:
       - "cuphead_preview/**"
+      - "tools/cuphead_builder/prepare_beta_sdcard.py"
+      - "tools/cuphead_builder/test_prepare_beta_sdcard.py"
       - ".github/workflows/cuphead-beta-build.yml"
   workflow_dispatch:
 
@@ -43,6 +45,19 @@ jobs:
           path: intake-artifact/intake/beta-sprites/beta-playable-manifest.json
           if-no-files-found: error
           retention-days: 14
+      - name: Test real sprite staging pipeline
+        run: |
+          set -eux
+          python3 -m unittest tools.cuphead_builder.test_prepare_beta_sdcard -v
+      - name: Convert exported Cuphead art to T3X and stage SD-card files
+        run: |
+          set -eux
+          dkp-pacman -S --needed --noconfirm tex3ds
+          python3 tools/cuphead_builder/prepare_beta_sdcard.py \
+            --manifest intake-artifact/intake/beta-sprites/sprite-manifest.json \
+            --source-dir intake-artifact/intake/beta-sprites \
+            --output cuphead_preview/sdcard/3ds/Cuphead3DS \
+            --tex3ds tex3ds
       - name: Verify combat module
         run: |
           set -eux
@@ -69,5 +84,6 @@ jobs:
           path: |
             cuphead_preview/cuphead_preview.3dsx
             cuphead_preview/cuphead_preview.smdh
+            cuphead_preview/sdcard/3ds/Cuphead3DS/
           if-no-files-found: error
           retention-days: 14
