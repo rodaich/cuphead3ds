@@ -54,6 +54,19 @@ static int chooseAnimation(bool grounded,bool moving,bool shooting) {
     return gFrameCount[ANIM_IDLE]?ANIM_IDLE:gFrameCount[ANIM_RUN]?ANIM_RUN:
            gFrameCount[ANIM_JUMP]?ANIM_JUMP:ANIM_SHOOT;
 }
+static void drawHud(void) {
+    char label[48];
+    C2D_DrawRectSolid(8.0f,6.0f,0.7f,112.0f,30.0f,C2D_Color32(20,20,27,220));
+    C2D_DrawRectSolid(220.0f,6.0f,0.7f,172.0f,30.0f,C2D_Color32(20,20,27,220));
+    snprintf(label,sizeof(label),"PLAYER %d/%d",gPlayer.hp,gPlayer.max_hp);
+    C2D_TextBufClear(gHudBuf);
+    C2D_TextParse(&gHudText,gHudBuf,label); C2D_TextOptimize(&gHudText);
+    C2D_DrawText(&gHudText,C2D_WithColor,14.0f,8.0f,0.95f,0.38f,0.38f,C2D_Color32(255,255,255,255));
+    snprintf(label,sizeof(label),"ENEMY %d/%d",gEnemy.hp,gEnemy.max_hp);
+    C2D_TextBufClear(gHudBuf);
+    C2D_TextParse(&gHudText,gHudBuf,label); C2D_TextOptimize(&gHudText);
+    C2D_DrawText(&gHudText,C2D_WithColor,227.0f,8.0f,0.95f,0.38f,0.38f,C2D_Color32(255,255,255,255));
+}
 static void drawBar(float x,float y,float w,float h,int value,int maximum,u32 color) {
     C2D_DrawRectSolid(x,y,0.8f,w,h,C2D_Color32(35,35,42,255));
     if (maximum>0 && value>0) {
@@ -71,7 +84,7 @@ int main(void) {
     beta_reset_match(&gPlayer,&gEnemy,gBullets,MAX_BULLETS);
 
     printf("CUPHEAD 3DS - BETA COMBAT TEST\n\n");
-    int loaded=loadAnimations();
+    loadAnimations();
     printf("Sprites: Idle %d | Run %d | Jump %d | Shoot %d\n",
         gFrameCount[ANIM_IDLE],gFrameCount[ANIM_RUN],gFrameCount[ANIM_JUMP],gFrameCount[ANIM_SHOOT]);
     printf("D-Pad: move | A: jump / reset after defeat\n");
@@ -96,7 +109,8 @@ int main(void) {
         bool left=(held&KEY_DLEFT)!=0,right=(held&KEY_DRIGHT)!=0;
         bool moving=left||right,shooting=(held&KEY_B)!=0;
         if (gPlayer.alive) {
-            if (left) facing=-1; if (right) facing=1;
+            if (left) facing=-1;
+            if (right) facing=1;
             if (shotCooldown>0.0f) shotCooldown-=dt;
             if (shooting && shotCooldown<=0.0f) {
                 for (int i=0;i<MAX_BULLETS;i++) if (!gBullets[i].active) {
@@ -131,11 +145,12 @@ int main(void) {
         // Enemy body and health bar: placeholder geometry until phase sprites are validated.
         if(gEnemy.active){
             C2D_DrawRectSolid(gEnemy.x,gEnemy.y,0.6f,gEnemy.w,gEnemy.h,C2D_Color32(190,75,68,255));
-            drawBar(225.0f,12.0f,150.0f,8.0f,gEnemy.hp,gEnemy.max_hp,C2D_Color32(230,75,65,255));
+            drawBar(227.0f,27.0f,158.0f,5.0f,gEnemy.hp,gEnemy.max_hp,C2D_Color32(230,75,65,255));
         } else {
             C2D_DrawRectSolid(225.0f,12.0f,0.6f,150.0f,8.0f,C2D_Color32(80,190,110,255));
         }
-        drawBar(12.0f,12.0f,90.0f,8.0f,gPlayer.hp,gPlayer.max_hp,C2D_Color32(90,205,130,255));
+        drawBar(12.0f,27.0f,100.0f,5.0f,gPlayer.hp,gPlayer.max_hp,C2D_Color32(90,205,130,255));
+        drawHud();
         for(int i=0;i<MAX_BULLETS;i++) if(gBullets[i].active)
             C2D_DrawRectSolid(gBullets[i].x,gBullets[i].y,0.7f,gBullets[i].w,gBullets[i].h,C2D_Color32(255,225,120,255));
         bool visible=(gPlayer.invuln_frames==0)||((gPlayer.invuln_frames/4)%2==0);
