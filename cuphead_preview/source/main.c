@@ -119,17 +119,12 @@ int main(void) {
     C3D_RenderTarget* top=C2D_CreateScreenTarget(GFX_TOP,GFX_LEFT);
     beta_reset_match(&gPlayer,&gEnemy,gBullets,MAX_BULLETS);
 
-    printf("CUPHEAD 3DS - BETA COMBAT TEST\n\n");
+    printf("CUPHEAD 3DS | BETA\n");
     loadAnimations();
     beta_sprites_init(&gBetaSprites, SPRITE_DIR);
     beta_audio_init(&gAudio, SPRITE_DIR);
     beta_audio_play(&gAudio, BETA_AUDIO_MENU_BGM);
-    printf("Sprites: Idle %d | Run %d | Jump %d | Shoot %d | Hit %d\n",
-        gFrameCount[ANIM_IDLE],gFrameCount[ANIM_RUN],gFrameCount[ANIM_JUMP],gFrameCount[ANIM_SHOOT],gFrameCount[ANIM_HIT]);
-    printf("D-Pad: move | A: jump / reset after defeat\n");
-    printf("B: shoot | X: dash | Y: restart encounter\n");
-    printf("START: exit\n\n");
-    printf("Enemy HP is shown on top screen. Contact causes damage + 60 i-frames.\n");
+    printf("D-PAD mover | A pular/reiniciar\nB atirar | X dash | Y reiniciar\nSTART sair\n");
 
     float velocityY=0.0f,dashTimer=0.0f,shotCooldown=0.0f;
     int facing=1,animation=ANIM_IDLE,frame=0;
@@ -191,8 +186,10 @@ int main(void) {
             if(gPlayer.x<12.0f)gPlayer.x=12.0f;
             if(gPlayer.x>360.0f)gPlayer.x=360.0f;
             int previousHp = gPlayer.hp;
+            int previousEnemyHp = gEnemy.hp;
             beta_step_combat(&gPlayer,&gEnemy,gBullets,MAX_BULLETS);
             if (gPlayer.hp < previousHp) beta_audio_play(&gAudio, BETA_AUDIO_HIT);
+            if (gEnemy.hp < previousEnemyHp) { gEnemyHitFlashFrames=9; gEnemyHitShake=2.0f; }
         }
 
         int nextAnimation=chooseAnimation(grounded,moving||dashTimer>0.0f,shooting);
@@ -205,6 +202,8 @@ int main(void) {
         C3D_FrameBegin(C3D_FRAME_SYNCDRAW);
         C2D_TargetClear(top,C2D_Color32(38,43,54,255)); C2D_SceneBegin(top);
         beta_sprites_draw_stage(&gBetaSprites);
+        if (gEnemyHitFlashFrames > 0) { --gEnemyHitFlashFrames; gEnemyHitShake = -gEnemyHitShake * 0.55f; }
+        else gEnemyHitShake = 0.0f;
         if (!gBetaSprites.available[BETA_SPR_STAGE_BG])
             C2D_DrawRectSolid(0.0f,0.0f,0.3f,SCREEN_W,GROUND_Y,C2D_Color32(38,43,54,255));
         if (!gBetaSprites.available[BETA_SPR_GROUND]) {
@@ -212,7 +211,11 @@ int main(void) {
             C2D_DrawRectSolid(0.0f,GROUND_Y,0.6f,SCREEN_W,2.0f,C2D_Color32(224,196,142,255));
         }
         if (gEnemy.active) {
-            if (gEnemyHitFlashFrames > 0) C2D_DrawRectSolid(gEnemy.x-3.0f, gEnemy.y-3.0f, 0.48f, gEnemy.w+6.0f, gEnemy.h+6.0f, C2D_Color32(255,238,190,100));\n            beta_sprites_draw_enemy(&gBetaSprites,&gEnemy,(int)gAnimTick);
+            if (gEnemyHitFlashFrames > 0) C2D_DrawRectSolid(gEnemy.x-3.0f, gEnemy.y-3.0f, 0.48f, gEnemy.w+6.0f, gEnemy.h+6.0f, C2D_Color32(255,238,190,100));\n            EnemyState hitDrawEnemy = gEnemy;
+            hitDrawEnemy.x += gEnemyHitShake;
+            beta_sprites_draw_enemy(&gBetaSprites,&hitDrawEnemy,(int)gAnimTick);
+            if (gEnemyHitFlashFrames > 0)
+                C2D_DrawRectSolid(gEnemy.x-2.0f,gEnemy.y-2.0f,0.48f,gEnemy.w+4.0f,gEnemy.h+4.0f,C2D_Color32(255,235,180,80));
             if (!gBetaSprites.available[BETA_SPR_ENEMY_0] && !gBetaSprites.available[BETA_SPR_ENEMY_1])
                 C2D_DrawRectSolid(gEnemy.x,gEnemy.y,0.6f,gEnemy.w,gEnemy.h,C2D_Color32(190,75,68,255));
             drawBar(227.0f,27.0f,158.0f,5.0f,gEnemy.hp,gEnemy.max_hp,C2D_Color32(230,75,65,255));
@@ -232,13 +235,12 @@ int main(void) {
         if(gPlayer.alive && visible && gFrameCount[animation]){
             C2D_Sprite sprite;
             C2D_SpriteFromSheet(&sprite,gFrames[animation][frame].sheet,0);
-            C2D_SpriteSetCenter(&sprite,0.5f,0.5f);
+            C2D_SpriteSetCenter(&sprite,0.5f,1.0f);
             float width=(float)sprite.image.subtex->width;
             float height=(float)sprite.image.subtex->height;
-            float scale=1.25f;
-            if(height*scale>150.0f)scale=150.0f/height;
-            if(width*scale>120.0f)scale=120.0f/width;
-            C2D_SpriteSetPos(&sprite,gPlayer.x+gPlayer.w*0.5f,gPlayer.y+gPlayer.h*0.5f);
+            float scale=PLAYER_DRAW_HEIGHT/height;
+            if(width*scale>PLAYER_DRAW_MAX_WIDTH) scale=PLAYER_DRAW_MAX_WIDTH/width;
+            C2D_SpriteSetPos(&sprite,gPlayer.x+gPlayer.w*0.5f,gPlayer.y+gPlayer.h);
             C2D_SpriteSetScale(&sprite,scale*(float)facing,scale);
             C2D_SpriteSetDepth(&sprite,0.5f);
             C2D_DrawSprite(&sprite);
