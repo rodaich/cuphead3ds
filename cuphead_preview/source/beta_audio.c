@@ -24,45 +24,55 @@ static u32 read_u32(const u8* p) {
 static bool load_wav(BetaAudioClip* clip, const char* path) {
     FILE* f = fopen(path, "rb");
     if (!f) return false;
-    if (fseek(f, 0, SEEK_END) != 0) { fclose(f); return false; }
-    long length = ftell(f);
-    if (length < 44 || fseek(f, 0, SEEK_SET) != 0) { fclose(f); return false; }
-    u8* file = (u8*)malloc((size_t)length);
-    if (!file) { fclose(f); return false; }
-    size_t got = fread(file, 1, (size_t)length, f);
-    fclose(f);
-    if (got != (size_t)length || memcmp(file, "RIFF", 4) || memcmp(file + 8, "WAVE", 4)) {
-        free(file); return false;
+    u8 riff[12];
+    if (fread(riff, 1, sizeof(riff), f) != sizeof(riff) ||
+        memcmp(riff, "RIFF", 4) || memcmp(riff + 8, "WAVE", 4)) {
+        fclose(f);
+        return false;
     }
 
     u16 format = 0, channels = 0, bits = 0;
     u32 rate = 0, data_size = 0;
-    const u8* data = NULL;
-    size_t pos = 12;
-    while (pos + 8 <= got) {
-        const u8* chunk = file + pos;
-        u32 size = read_u32(chunk + 4);
-        size_t body = pos + 8;
-        if (body + size > got) break;
-        if (!memcmp(chunk, "fmt ", 4) && size >= 16) {
-            format = read_u16(file + body);
-            channels = read_u16(file + body + 2);
-            rate = read_u32(file + body + 4);
-            bits = read_u16(file + body + 14);
-        } else if (!memcmp(chunk, "data", 4)) {
-            data = file + body;
+    long data_offset = -1;
+    if (fseek(f, 0, SEEK_END) != 0) { fclose(f); return false; }
+    long file_length = ftell(f);
+    if (file_length < 44 || fseek(f, 12, SEEK_SET) != 0) { fclose(f); return false; }
+
+    while (ftell(f) >= 0 && ftell(f) + 8 <= file_length) {
+        u8 header[8];
+        if (fread(header, 1, sizeof(header), f) != sizeof(header)) break;
+        u32 size = read_u32(header + 4);
+        long body = ftell(f);
+        if (body < 0 || (u64)body + size > (u64)file_length) break;
+        if (!memcmp(header, "fmt ", 4) && size >= 16) {
+            u8 fmt[16];
+            if (fread(fmt, 1, sizeof(fmt), f) != sizeof(fmt)) break;
+            format = read_u16(fmt);
+            channels = read_u16(fmt + 2);
+            rate = read_u32(fmt + 4);
+            bits = read_u16(fmt + 14);
+        } else if (!memcmp(header, "data", 4)) {
+            data_offset = body;
             data_size = size;
         }
-        pos = body + size + (size & 1);
+        if (fseek(f, body + (long)size + (long)(size & 1u), SEEK_SET) != 0) break;
     }
 
-    bool supported = format == 1 && data && data_size > 0 &&
+    bool supported = format == 1 && data_offset >= 0 && data_size > 0 &&
         (channels == 1 || channels == 2) && (bits == 8 || bits == 16) &&
         rate >= 8000 && rate <= 48000;
-    if (!supported) { free(file); return false; }
+    if (!supported) { fclose(f); return false; }
     clip->pcm = (u8*)linearAlloc(data_size);
-    if (!clip->pcm) { free(file); return false; }
-    memcpy(clip->pcm, data, data_size);
+    if (!clip->pcm) { fclose(f); return false; }
+    if (fseek(f, data_offset, SEEK_SET) != 0 ||
+        fread(clip->pcm, 1, data_size, f) != data_size) {
+        linearFree(clip->pcm);
+        clip->pcm = NULL;
+        fclose(f);
+        return false;
+    }
+    fclose(f);
+
     /* RIFF PCM8 is unsigned; NDSP PCM8 expects signed 8-bit samples. */
     if (bits == 8) {
         for (u32 i = 0; i < data_size; ++i) clip->pcm[i] ^= 0x80;
@@ -72,7 +82,6 @@ static bool load_wav(BetaAudioClip* clip, const char* path) {
     clip->channels = channels;
     clip->bits_per_sample = bits;
     clip->loaded = true;
-    free(file);
     return true;
 }
 
