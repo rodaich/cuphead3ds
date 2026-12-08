@@ -5,6 +5,7 @@
 #include <string.h>
 #include "beta_combat.h"
 #include "beta_sprites.h"
+#include "beta_audio.h"
 
 #define ANIM_COUNT 5
 #define MAX_FRAMES 16
@@ -23,6 +24,9 @@ static EnemyState gEnemy;
 static C2D_TextBuf gHudBuf;
 static C2D_Text gHudText;
 static BetaSprites gBetaSprites;
+static BetaAudio gAudio;
+static bool gMenuActive = true;
+static int gMenuSelection = 0;
 static unsigned int gAnimTick;
 
 static int animationFromName(const char* name) {
@@ -72,6 +76,29 @@ static void drawHud(void) {
     C2D_TextParse(&gHudText,gHudBuf,label); C2D_TextOptimize(&gHudText);
     C2D_DrawText(&gHudText,C2D_WithColor,227.0f,8.0f,0.95f,0.38f,0.38f,C2D_Color32(255,255,255,255));
 }
+static void drawMenuText(const char* value, float x, float y, float scale, u32 color) {
+    C2D_TextBufClear(gHudBuf);
+    C2D_TextParse(&gHudText, gHudBuf, value);
+    C2D_TextOptimize(&gHudText);
+    C2D_DrawText(&gHudText, C2D_WithColor, x, y, 0.9f, scale, scale, color);
+}
+
+static void drawMenu(void) {
+    beta_sprites_draw_menu(&gBetaSprites);
+    if (!gBetaSprites.available[BETA_SPR_MENU_LOGO])
+        drawMenuText("CUPHEAD", 132.0f, 54.0f, 1.15f, C2D_Color32(255, 229, 174, 255));
+    drawMenuText("3DS EDITION", 158.0f, 118.0f, 0.42f, C2D_Color32(242, 230, 205, 255));
+    float y = 154.0f + (float)gMenuSelection * 34.0f;
+    C2D_DrawRectSolid(111.0f, y - 4.0f, 0.82f, 178.0f, 27.0f,
+                      C2D_Color32(24, 22, 28, 220));
+    drawMenuText("INICIAR", 159.0f, 158.0f, 0.62f,
+                 gMenuSelection == 0 ? C2D_Color32(255, 220, 132, 255) : C2D_Color32(255, 255, 255, 255));
+    drawMenuText("SAIR", 174.0f, 192.0f, 0.62f,
+                 gMenuSelection == 1 ? C2D_Color32(255, 220, 132, 255) : C2D_Color32(255, 255, 255, 255));
+    drawMenuText("A: CONFIRMAR     SETAS: SELECIONAR", 102.0f, 222.0f, 0.28f,
+                 C2D_Color32(245, 240, 220, 255));
+}
+
 static void drawBar(float x,float y,float w,float h,int value,int maximum,u32 color) {
     C2D_DrawRectSolid(x,y,0.8f,w,h,C2D_Color32(35,35,42,255));
     if (maximum>0 && value>0) {
@@ -91,6 +118,8 @@ int main(void) {
     printf("CUPHEAD 3DS - BETA COMBAT TEST\n\n");
     loadAnimations();
     beta_sprites_init(&gBetaSprites, SPRITE_DIR);
+    beta_audio_init(&gAudio, SPRITE_DIR);
+    beta_audio_play(&gAudio, BETA_AUDIO_MENU_BGM);
     printf("Sprites: Idle %d | Run %d | Jump %d | Shoot %d | Hit %d\n",
         gFrameCount[ANIM_IDLE],gFrameCount[ANIM_RUN],gFrameCount[ANIM_JUMP],gFrameCount[ANIM_SHOOT],gFrameCount[ANIM_HIT]);
     printf("D-Pad: move | A: jump / reset after defeat\n");
@@ -106,6 +135,29 @@ int main(void) {
     while (aptMainLoop()) {
         hidScanInput(); u32 down=hidKeysDown(),held=hidKeysHeld();
         if (down&KEY_START) break;
+        if (gMenuActive) {
+            if (down & (KEY_UP | KEY_DOWN)) {
+                gMenuSelection = 1 - gMenuSelection;
+                beta_audio_play(&gAudio, BETA_AUDIO_MENU_SELECT);
+            }
+            if (down & KEY_A) {
+                beta_audio_play(&gAudio, BETA_AUDIO_MENU_SELECT);
+                if (gMenuSelection == 0) {
+                    gMenuActive = false;
+                    beta_reset_match(&gPlayer, &gEnemy, gBullets, MAX_BULLETS);
+                    beta_audio_play(&gAudio, BETA_AUDIO_STAGE_BGM);
+                } else {
+                    break;
+                }
+            }
+            C3D_FrameBegin(C3D_FRAME_SYNCDRAW);
+            C2D_TargetClear(top, C2D_Color32(35, 49, 66, 255));
+            C2D_SceneBegin(top);
+            drawMenu();
+            C3D_FrameEnd(0);
+            ++gAnimTick;
+            continue;
+        }
         if ((down&KEY_Y) || (!gPlayer.alive && (down&KEY_A)) || (!gEnemy.active && (down&KEY_A))) {
             beta_reset_match(&gPlayer,&gEnemy,gBullets,MAX_BULLETS);
             velocityY=0.0f; dashTimer=0.0f; shotCooldown=0.0f; grounded=true; facing=1; animation=ANIM_IDLE; frame=0;
@@ -123,10 +175,10 @@ int main(void) {
                     gBullets[i]=(Projectile){.x=gPlayer.x+(facing>0?gPlayer.w:0.0f),
                         .y=gPlayer.y+17.0f,.vx=(float)facing*8.5f,.vy=0.0f,
                         .w=10.0f,.h=6.0f,.damage=1,.active=true};
-                    shotCooldown=0.18f; break;
+                    shotCooldown=0.18f; beta_audio_play(&gAudio, BETA_AUDIO_SHOOT); break;
                 }
             }
-            if ((down&KEY_A) && grounded) { velocityY=-390.0f; grounded=false; }
+            if ((down&KEY_A) && grounded) { velocityY=-390.0f; grounded=false; beta_audio_play(&gAudio, BETA_AUDIO_JUMP); }
             if (down&KEY_X) dashTimer=0.16f;
             if (dashTimer>0.0f) { gPlayer.x+=(float)facing*520.0f*dt; dashTimer-=dt; }
             else { if(left)gPlayer.x-=170.0f*dt; if(right)gPlayer.x+=170.0f*dt; }
@@ -134,7 +186,9 @@ int main(void) {
             if(gPlayer.y>=160.0f){gPlayer.y=160.0f;velocityY=0.0f;grounded=true;}
             if(gPlayer.x<12.0f)gPlayer.x=12.0f;
             if(gPlayer.x>360.0f)gPlayer.x=360.0f;
+            int previousHp = gPlayer.hp;
             beta_step_combat(&gPlayer,&gEnemy,gBullets,MAX_BULLETS);
+            if (gPlayer.hp < previousHp) beta_audio_play(&gAudio, BETA_AUDIO_HIT);
         }
 
         int nextAnimation=chooseAnimation(grounded,moving||dashTimer>0.0f,shooting);
@@ -197,6 +251,7 @@ int main(void) {
         C3D_FrameEnd(0);
         ++gAnimTick;
     }
+    beta_audio_exit(&gAudio);
     beta_sprites_exit(&gBetaSprites);
     for(int a=0;a<ANIM_COUNT;a++)for(int i=0;i<gFrameCount[a];i++)
         if(gFrames[a][i].sheet)C2D_SpriteSheetFree(gFrames[a][i].sheet);
