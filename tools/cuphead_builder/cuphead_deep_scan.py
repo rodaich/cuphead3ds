@@ -141,8 +141,13 @@ def scan_unity_containers(data_root: pathlib.Path, asset_root: pathlib.Path):
         for obj in environment.objects:
             typ = getattr(getattr(obj, "type", None), "name", "Unknown")
             path_id = int(getattr(obj, "path_id", 0) or 0)
+            read_error = None
             try:
                 data = obj.read()
+            except Exception as exc:
+                data = None
+                read_error = str(exc)[:400]
+            try:
                 tree = _typetree(obj)
                 name = _name(obj, data)
                 refs = []
