@@ -8,8 +8,8 @@ RULES = {
  "save_progression":[r"^PlayerData$",r"^.*Save.*(Manager|Data|File)$",r"^.*Progress.*(Manager|Data)$"],
  "pause_ui":[r"^LevelPauseGUI$",r"^.*Pause.*(GUI|Menu|Controller)$"],
  "level_flow":[r"^.*Level.*(Manager|Loader|Controller|State)$",r"^.*Scene.*(Loader|Manager)$"],
- "enemy_logic":[r"^.*(Enemy|Minion|Projectile).*(AI|Controller|Motor|Manager|Behaviour|Behavior)$"],
- "boss_logic":[r"^.*Boss.*(AI|Controller|Motor|Manager|Behaviour|Behavior|State)$"],
+ "enemy_logic":[r"^Enemy$",r"^.*Enemy.*",r"^.*Projectile$",r"^.*Minion.*"],
+ "boss_logic":[r"^Boss$",r"^.*Boss.*"],
  "input":[r"^PlayerInput$",r"^.*Input.*(Manager|Controller|Handler)$"],
  "audio":[r"^.*(Audio|Sound|Music).*(Manager|Controller|Player|Handler)$"],
  "animation_vfx":[r"^.*(Animation|Animator|Particle|Effect|VFX).*(Manager|Controller|Handler)$"],
@@ -88,8 +88,9 @@ def analyze(root,out):
    if full.rsplit(".",1)[-1]!=simple: continue
    priority.append({"type":full,"assembly":assemblies.get(full,""),"fields":class_fields.get(full,[]),"declared_method_count":len(class_methods[full]),"methods_with_il":priority_records.get(full,[]),"incoming_call_count":incoming[full],"outgoing_call_count":outgoing[full],"direct_dependencies":sorted({t for (s,t),n in edges.items() if s==full and n}),"referencing_types":sorted({s for (s,t),n in edges.items() if t==full and n})})
  edge_rows=[{"source_type":s,"target_type":t,"call_count":n} for (s,t),n in edges.most_common()]
+ priority_edge_rows=[e for e in edge_rows if e["source_type"].rsplit(".",1)[-1] in PRIORITY]
  object_evidence={f"{c}/{t}":n for (c,t),n in object_counts.most_common()}
- report={"schema":1,"source_summary":summary,"managed_scan":{"method_records_read":records,"body_status_counts":dict(status),"methods_by_assembly":dict(per_assembly)},"unity_scene_graph":{"gameobjects":len(scene.get("gameobjects",[])),"transforms":len(scene.get("transforms",[])),"script_components":len(scene.get("script_components",[])),"prefabs":len(scene.get("prefabs",[]))},"unity_object_evidence":object_evidence,"mono_script_name_matches":sorted(matches,key=lambda x:(-x["object_count"],x["script_name"])),"systems":systems,"priority_classes":priority,"priority_call_edges":edge_rows,"limitations":["As chamadas são reconstruídas de operandos CIL decodificados; tokens não resolvidos, reflexão e despacho dinâmico podem faltar.","Correspondências MonoScript por nome são evidência, não prova de vínculo de cada instância MonoBehaviour.","Este relatório mapeia dependências; não converte CIL em código nativo nem comprova comportamento em execução.","Prefabs e referências de cena continuam limitados por erros de parsing e PPtr externos não resolvidos na auditoria de origem."]}
+ report={"schema":1,"source_summary":summary,"managed_scan":{"method_records_read":records,"body_status_counts":dict(status),"methods_by_assembly":dict(per_assembly)},"unity_scene_graph":{"gameobjects":len(scene.get("gameobjects",[])),"transforms":len(scene.get("transforms",[])),"script_components":len(scene.get("script_components",[])),"prefabs":len(scene.get("prefabs",[]))},"unity_object_evidence":object_evidence,"mono_script_name_matches":sorted(matches,key=lambda x:(-x["object_count"],x["script_name"])),"systems":systems,"priority_classes":priority,"system_call_edges":edge_rows,"priority_call_edges":priority_edge_rows,"limitations":["As chamadas são reconstruídas de operandos CIL decodificados; tokens não resolvidos, reflexão e despacho dinâmico podem faltar.","Correspondências MonoScript por nome são evidência, não prova de vínculo de cada instância MonoBehaviour.","Este relatório mapeia dependências; não converte CIL em código nativo nem comprova comportamento em execução.","Prefabs e referências de cena continuam limitados por erros de parsing e PPtr externos não resolvidos na auditoria de origem."]}
  out.mkdir(parents=True,exist_ok=True)
  (out/"CUPHEAD-DEPENDENCY-MAP.json").write_text(json.dumps(report,indent=2,ensure_ascii=False),encoding="utf-8")
  lines=["# Cuphead 3DS — mapa de dependências","",f"- Registros de métodos lidos: **{records:,}**",f"- GameObjects: **{len(scene.get('gameobjects',[])):,}**",f"- MonoBehaviours: **{len(scene.get('script_components',[])):,}**",f"- Nomes MonoScript relacionados a classes gerenciadas: **{len(matches):,}**","","## Classes prioritárias","","| Classe | Assembly | Métodos declarados | IL extraído | Chamadas recebidas | Chamadas emitidas |","|---|---|---:|---:|---:|---:|"]
@@ -99,7 +100,7 @@ def analyze(root,out):
   lines += [f"### {system}",f"- Classes gerenciadas: {data['managed_class_count']}",f"- Métodos com IL: {data['methods_with_il_in_system_classes']}"]
   lines += [f"  - {c}" for c in data["classes"][:60]]+[""]
  lines += ["## Dependências diretas das classes prioritárias","","| Origem | Destino | Chamadas IL |","|---|---|---:|"]
- lines += [f"| {e['source_type']} | {e['target_type']} | {e['call_count']} |" for e in edge_rows[:300]]
+ lines += [f"| {e['source_type']} | {e['target_type']} | {e['call_count']} |" for e in priority_edge_rows[:300]]
  lines += ["","## Limitações"]+["- "+x for x in report["limitations"]]
  lines += ["","## Ordem recomendada de implementação","","1. Ligar o grafo real do jogador: controller, motor, animação, armas, parry, input, dano e stats.","2. Implementar simulação determinística do jogador e contratos de colisão antes dos efeitos visuais.","3. Implementar projéteis, armas, super meter, dano, morte e respawn.","4. Reconstruir carregamento de fases, hierarquia de objetos e PPtr externos.","5. Implementar estados de inimigos e chefes após estabilizar jogador/física.","6. Implementar mapa, salvamento, pausa, menus, áudio, animações e VFX.","7. Integrar runtime nativo 3DS e validar no Azahar e hardware; relatórios de assets não provam jogabilidade."]
  (out/"CUPHEAD-IMPLEMENTATION-TASKS.md").write_text("\n".join(lines)+"\n",encoding="utf-8")
