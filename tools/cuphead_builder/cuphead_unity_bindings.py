@@ -24,7 +24,10 @@ def analyze(audit_dir, output_dir):
         if not path.is_file():
             raise FileNotFoundError(str(path))
 
-    script_by_path_id = {}
+    # Unity path IDs are scoped to a serialized container, not globally unique.
+    # Keep every candidate and collapse only candidates with identical managed
+    # identity (class, namespace, assembly); never let bundle traversal order win.
+    scripts_by_path_id = collections.defaultdict(list)
     typetree_lines = 0
     typetree_errors = 0
     with typetrees.open("r", encoding="utf-8") as stream:
@@ -47,10 +50,7 @@ def analyze(audit_dir, output_dir):
                     "assembly": tree.get("m_AssemblyName", ""),
                     "mono_script_container": obj.get("container_path", ""),
                 }
-                existing = script_by_path_id.get(path_id)
-                if existing and existing != value:
-                    raise ValueError("Ambiguous MonoScript path_id %s: %r / %r" % (path_id, existing, value))
-                script_by_path_id[path_id] = value
+                scripts_by_path_id[path_id].append(value)
 
     graph = json.loads(graph_path.read_text(encoding="utf-8"))
     gameobjects = {
@@ -65,13 +65,31 @@ def analyze(audit_dir, output_dir):
         container = component.get("container_path", "")
         component_path_id = component.get("path_id")
         script_path_id = component.get("script_path_id")
-        script = script_by_path_id.get(script_path_id)
+        candidates = scripts_by_path_id.get(script_path_id, [])
+        # Prefer a MonoScript in the same serialized container. If it is not
+        # present there (common for AssetBundle external references), accept
+        # multiple copies only when their managed identity is identical.
+        local = [x for x in candidates if x["mono_script_container"] == container]
+        pool = local or candidates
+        identities = {
+            (x["class_name"], x["namespace"], x["assembly"])
+            for x in pool
+        }
+        if len(identities) == 1 and pool:
+            script = dict(sorted(pool, key=lambda x: x["mono_script_container"])[0])
+            script["mono_script_containers"] = sorted({
+                x["mono_script_container"] for x in pool
+            })
+        else:
+            script = None
         if not script:
             unresolved.append({
                 "container_path": container,
                 "component_path_id": component_path_id,
                 "script_file_id": component.get("script_file_id"),
                 "script_path_id": script_path_id,
+                "resolution_status": "missing" if not candidates else "ambiguous",
+                "candidate_scripts": candidates,
             })
             continue
         go_ref = next((ref for ref in component.get("references", [])
@@ -117,7 +135,12 @@ def analyze(audit_dir, output_dir):
         "schema": 1,
         "typetree_jsonl_lines_read": typetree_lines,
         "typetree_jsonl_parse_errors": typetree_errors,
-        "unique_monoscript_path_ids": len(script_by_path_id),
+        "unique_monoscript_path_ids": len(scripts_by_path_id),
+        "duplicate_monoscript_path_ids": sum(1 for x in scripts_by_path_id.values() if len(x) > 1),
+        "ambiguous_monoscript_path_ids": sum(
+            1 for x in scripts_by_path_id.values()
+            if len({(v["class_name"], v["namespace"], v["assembly"]) for v in x}) > 1
+        ),
         "scene_graph_script_components": len(graph.get("script_components", [])),
         "resolved_script_bindings": len(links),
         "unresolved_script_components": len(unresolved),
@@ -130,7 +153,7 @@ def analyze(audit_dir, output_dir):
         "limitations": [
             "Only links with a script_path_id exposed by the scene graph can be resolved.",
             "Unresolved MonoBehaviour entries are retained with their path IDs; no class name is guessed.",
-            "MonoScript path_id resolution is checked for collisions and fails rather than silently choosing an ambiguous class.",
+            "MonoScript path IDs are indexed with all container candidates; identical managed identities are safely deduplicated, while conflicting identities remain unresolved.",
             "The output is static evidence from serialized Unity data; it does not execute C# or prove native runtime compatibility.",
         ],
     }
