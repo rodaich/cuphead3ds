@@ -286,6 +286,8 @@ def main(argv=None):
             entry_label = label(entry)
             if anim == "run" and re.search(r"run[_ -]?shoot", entry_label, re.I):
                 continue
+            if anim == "shoot" and re.search(r"peashot|weapon_", entry_label, re.I):
+                continue
             if anim == "jump" and re.search(r"dust|shadow|fx", entry_label, re.I):
                 continue
             if anim == "idle" and re.search(r"duck|world_map", entry_label, re.I):
