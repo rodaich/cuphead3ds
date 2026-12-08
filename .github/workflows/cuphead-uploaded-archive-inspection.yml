@@ -66,7 +66,7 @@ jobs:
               if ext in {".json", ".jsonl", ".csv", ".txt", ".md", ".xml"}:
                   candidates.append(p)
           # Inspect JSON/JSONL/CSV/text for path-ID and MonoScript clues without assuming a fixed schema.
-          id_re = re.compile(r'(?i)(?:path[_ ]?id|m_pathid|pathid)["\\s:=,]+(-?\\d+)')
+          id_re = re.compile(r'(?i)(?:path[_ ]?id|m_pathid|pathid)["\s:=,]+(-?\d+)')
           mono_re = re.compile(r'(?i)MonoScript|MonoBehaviour|m_Script')
           for p in candidates:
               try:
