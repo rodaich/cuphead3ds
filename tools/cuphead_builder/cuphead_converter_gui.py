@@ -20,6 +20,7 @@ sys.path.insert(0, str(TOOLS))
 sys.path.insert(0, str(TOOLS / "cuphead_builder"))
 import steam
 from cuphead_pipeline import run as run_pipeline
+from cuphead_diagnostic import main as run_diagnostic
 
 class QueueWriter(io.TextIOBase):
     def __init__(self, q): self.q=q
@@ -78,6 +79,7 @@ class ConverterApp(tk.Tk):
         self.row(target,"Azahar.exe",self.azahar_var,lambda:self.pick_file(self.azahar_var,("Aplicativo","*.exe")))
         actions=ttk.Frame(outer); actions.pack(fill="x",pady=8)
         self.run_btn=ttk.Button(actions,text="CONVERTER E PREPARAR AZAHAR",command=self.start); self.run_btn.pack(side="left")
+        self.diagnose_btn=ttk.Button(actions,text="DIAGNOSTICAR JOGO",command=self.start_diagnostic); self.diagnose_btn.pack(side="left",padx=(8,0))
         ttk.Button(actions,text="Abrir pasta de saída",command=self.open_output).pack(side="right")
         self.progress=ttk.Progressbar(outer,mode="indeterminate"); self.progress.pack(fill="x",pady=(4,8))
         self.status=tk.StringVar(value="Pronto. Selecione o 3DSX do preview e clique em converter.")
@@ -112,6 +114,27 @@ class ConverterApp(tk.Tk):
         self.status.set("Convertendo sprites e preparando o Azahar…")
         threading.Thread(target=self.worker,daemon=True).start()
 
+    def start_diagnostic(self):
+        if self.busy: return
+        game=self.game_var.get().strip()
+        if not game or not ((pathlib.Path(game)/"Cuphead_Data").is_dir() or pathlib.Path(game).name.lower()=="cuphead_data"):
+            messagebox.showerror("Cuphead não encontrado","Selecione a pasta do jogo ou diretamente Cuphead_Data."); return
+        self.busy=True
+        self.run_btn.configure(state="disabled"); self.diagnose_btn.configure(state="disabled")
+        self.progress.start(12); self.status.set("Analisando todos os arquivos e objetos Unity do Cuphead…")
+        threading.Thread(target=self.diagnostic_worker,daemon=True).start()
+
+    def diagnostic_worker(self):
+        try:
+            output=pathlib.Path(self.output_var.get()).expanduser().resolve()/"CupheadDiagnostic"
+            writer=QueueWriter(self.q)
+            with contextlib.redirect_stdout(writer),contextlib.redirect_stderr(writer):
+                code=run_diagnostic([self.game_var.get().strip(),"--output",str(output)])
+            report=output/"CUPHEAD-MASTER-DIAGNOSTIC.json"
+            if not report.is_file(): raise RuntimeError("O diagnóstico não gerou CUPHEAD-MASTER-DIAGNOSTIC.json.")
+            self.q.put(("diagnosed",{"report":str(report),"folder":str(output),"code":code}))
+        except Exception as e: self.q.put(("error",str(e)))
+
     def worker(self):
         try:
             output=pathlib.Path(self.output_var.get()).expanduser().resolve()
@@ -141,6 +164,10 @@ class ConverterApp(tk.Tk):
                 if kind=="log": self.append(value)
                 elif kind=="error":
                     self.finish(); self.status.set("Conversão interrompida."); messagebox.showerror("Falha na conversão",value)
+                elif kind=="diagnosed":
+                    self.finish(); self.status.set("Diagnóstico concluído. Relatórios completos gerados.")
+                    self.append("\nDiagnóstico: "+value["report"]+"\nInventário completo na pasta: "+value["folder"]+"\n")
+                    messagebox.showinfo("Diagnóstico concluído","Relatório principal:\n{report}\n\nEnvie a pasta CupheadDiagnostic para análise.".format(**value))
                 elif kind=="done":
                     self.finish(); self.status.set("Conversão concluída. Arquivos copiados para a SD virtual do Azahar.")
                     self.append("\nPacote Azahar: "+value["dest"]+"\nRelatório: "+value["report"]+"\n")
@@ -152,7 +179,7 @@ class ConverterApp(tk.Tk):
         self.after(100,self.poll_queue)
 
     def finish(self):
-        self.busy=False; self.progress.stop(); self.run_btn.configure(state="normal")
+        self.busy=False; self.progress.stop(); self.run_btn.configure(state="normal"); self.diagnose_btn.configure(state="normal")
     def open_output(self):
         p=pathlib.Path(self.output_var.get())
         p.mkdir(parents=True,exist_ok=True)
