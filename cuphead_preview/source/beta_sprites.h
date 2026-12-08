@@ -13,6 +13,8 @@ typedef enum {
     BETA_SPR_ENEMY_1,
     BETA_SPR_HP_FULL,
     BETA_SPR_HP_EMPTY,
+    BETA_SPR_MENU_BG,
+    BETA_SPR_MENU_LOGO,
     BETA_SPR_COUNT
 } BetaSpriteId;
 
@@ -28,6 +30,7 @@ typedef struct {
 bool beta_sprites_init(BetaSprites* sprites, const char* directory);
 void beta_sprites_exit(BetaSprites* sprites);
 void beta_sprites_draw_stage(const BetaSprites* sprites);
+void beta_sprites_draw_menu(const BetaSprites* sprites);
 void beta_sprites_draw_enemy(const BetaSprites* sprites, const EnemyState* enemy, int tick);
 void beta_sprites_draw_projectile(const BetaSprites* sprites, const Projectile* projectile);
 void beta_sprites_draw_player_hp(const BetaSprites* sprites, int hp, int max_hp);
