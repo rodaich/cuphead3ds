@@ -53,7 +53,7 @@ class PrepareBetaSdcardTests(unittest.TestCase):
             names = [
                 "Cuphead_idle_00", "Cuphead_run_00", "Cuphead_jump_00",
                 "Cuphead_shoot_00", "Cuphead_hit_00", "rootpack_background",
-                "rootpack_ground_platform", "cuphead_bullet", "potato_enemy_a",
+                "rootpack_ground_platform", "weapon_peashot_main_0001", "potato_enemy_a",
                 "potato_enemy_b", "heart_full", "heart_empty",
             ]
             entries = []
@@ -61,7 +61,10 @@ class PrepareBetaSdcardTests(unittest.TestCase):
                 filename = name + ".png"
                 (source / filename).write_bytes(b"fake png")
                 entries.append({"name": name, "file": filename, "width": 64,
-                                "height": 64, "source_bundle": "test_bundle"})
+                                "height": 64, "source_bundle":
+                                "atlas_player" if name.startswith("Cuphead_") or name.startswith("weapon_")
+                                else "atlas_veggieslevel" if name.startswith("potato_")
+                                else "test_bundle"})
             manifest = root / "manifest.json"
             manifest.write_text(json.dumps({"sprites": entries}), encoding="utf-8")
 
