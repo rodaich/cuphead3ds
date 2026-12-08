@@ -43,12 +43,17 @@ HP_FULL = token_pattern("heart_full", "health_full", "hp_full", "life_full")
 UNRELATED_STAGE = re.compile(r"baroness|bee|devil|casino|cowgirl|pirate|dragon|carnival|cala|sally|saltbaker|moonshine|cagney|hilda|grim|dr.?kahl", re.I)
 TITLE_BUNDLE = re.compile(r"^atlas_(?:title|title_assets|mdhr_logo)$", re.I)
 AUDIO_CHOICES = {
-    "menu_bgm": (re.compile(r"^bgm_map_world_1$", re.I), re.compile(r"bgm_map_world_1", re.I)),
+    "menu_bgm": (re.compile(r"^bgm_title$", re.I), re.compile(r"^bgm_map_world_1$", re.I),
+                 re.compile(r"bgm_map_world_1", re.I)),
     "stage_bgm": (re.compile(r"^bgm_level_veggies$", re.I), re.compile(r"bgm_level_veggies", re.I)),
-    "shoot": (re.compile(r"player.*shoot|shoot.*player|weapon.*shoot", re.I),),
-    "jump": (re.compile(r"player.*jump|jump.*player", re.I),),
-    "hit": (re.compile(r"player.*(?:hit|hurt|damage)|(?:hit|hurt|damage).*player", re.I),),
-    "menu_select": (re.compile(r"(?:ui|menu).*(?:select|confirm)|(?:select|confirm).*(?:ui|menu)", re.I),),
+    "shoot": (re.compile(r"player.*shoot|shoot.*player|weapon.*shoot", re.I),
+              re.compile(r"(?:sfx|sound|audio).*(?:shoot|fire)|(?:shoot|fire).*(?:sfx|sound)", re.I)),
+    "jump": (re.compile(r"player.*jump|jump.*player", re.I),
+             re.compile(r"(?:sfx|sound|audio).*jump|jump.*(?:sfx|sound)", re.I)),
+    "hit": (re.compile(r"player.*(?:hit|hurt|damage)|(?:hit|hurt|damage).*player", re.I),
+            re.compile(r"(?:sfx|sound|audio).*(?:hit|hurt|damage)|(?:hit|hurt|damage).*(?:sfx|sound)", re.I)),
+    "menu_select": (re.compile(r"(?:ui|menu).*(?:select|confirm)|(?:select|confirm).*(?:ui|menu)", re.I),
+                    re.compile(r"(?:button|select|confirm).*(?:sfx|sound)|(?:sfx|sound).*(?:button|select|confirm)", re.I)),
 }
 
 def load_entries(manifest_path: Path):
