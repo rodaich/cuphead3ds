@@ -24,6 +24,7 @@ from cuphead_player_builder import main as run_player_builder
 from cuphead_diagnostic import main as run_diagnostic
 from cuphead_full_audit import main as run_full_audit
 from cuphead_dependency_map import main as run_dependency_map
+from cuphead_unity_bindings import main as run_unity_bindings
 
 class QueueWriter(io.TextIOBase):
     def __init__(self, q): self.q=q
@@ -88,6 +89,8 @@ class ConverterApp(tk.Tk):
         dependency_actions=ttk.Frame(outer); dependency_actions.pack(fill="x",pady=(0,6))
         self.dependencies_btn=ttk.Button(dependency_actions,text="GERAR MAPA DE DEPENDÊNCIAS (A PARTIR DA AUDITORIA)",command=self.start_dependency_map)
         self.dependencies_btn.pack(side="left")
+        self.unity_bindings_btn=ttk.Button(dependency_actions,text="RESOLVER VÍNCULOS UNITY (TYPETREES)",command=self.start_unity_bindings)
+        self.unity_bindings_btn.pack(side="left",padx=(8,0))
         self.progress=ttk.Progressbar(outer,mode="indeterminate"); self.progress.pack(fill="x",pady=(4,8))
         self.status=tk.StringVar(value="Pronto. Selecione o 3DSX do preview e clique em converter.")
         ttk.Label(outer,textvariable=self.status).pack(anchor="w")
@@ -165,6 +168,36 @@ class ConverterApp(tk.Tk):
         self.progress.start(12); self.status.set("Construindo o mapa de chamadas CIL e dependências Unity…")
         threading.Thread(target=self.dependency_worker,args=(source,),daemon=True).start()
 
+    def start_unity_bindings(self):
+        if self.busy: return
+        source=filedialog.askdirectory(title="Selecione a pasta extraída com CUPHEAD-UNITY-TYPETREES.jsonl")
+        if not source: return
+        source_path=pathlib.Path(source)
+        required=("CUPHEAD-UNITY-TYPETREES.jsonl","CUPHEAD-SCENE-GRAPH.json")
+        missing=[name for name in required if not (source_path/name).is_file()]
+        if missing:
+            messagebox.showerror("Auditoria incompleta","Arquivos ausentes: "+", ".join(missing))
+            return
+        self.busy=True
+        self.run_btn.configure(state="disabled"); self.diagnose_btn.configure(state="disabled")
+        self.audit_btn.configure(state="disabled"); self.dependencies_btn.configure(state="disabled")
+        self.unity_bindings_btn.configure(state="disabled")
+        self.progress.start(12); self.status.set("Resolvendo MonoBehaviour → MonoScript → classes C#; lendo o dump Unity completo…")
+        threading.Thread(target=self.unity_bindings_worker,args=(source,),daemon=True).start()
+
+    def unity_bindings_worker(self,source):
+        try:
+            output=pathlib.Path(self.output_var.get()).expanduser().resolve()/"CupheadUnityBindings"
+            writer=QueueWriter(self.q)
+            with contextlib.redirect_stdout(writer),contextlib.redirect_stderr(writer):
+                code=run_unity_bindings([source,"--output",str(output)])
+            if code!=0: raise RuntimeError("A resolução dos vínculos Unity falhou.")
+            self.q.put(("unity_bindings_done",{"folder":str(output),
+                "json":str(output/"CUPHEAD-UNITY-SCRIPT-BINDINGS.json"),
+                "csv":str(output/"CUPHEAD-UNITY-SCRIPT-BINDINGS.csv"),
+                "unresolved":str(output/"CUPHEAD-UNITY-UNRESOLVED-COMPONENTS.json")}))
+        except Exception as e: self.q.put(("error",str(e)))
+
     def dependency_worker(self,source):
         try:
             output=pathlib.Path(self.output_var.get()).expanduser().resolve()/"CupheadDependencyMap"
@@ -223,6 +256,10 @@ class ConverterApp(tk.Tk):
                     self.finish(); self.status.set("Mapa de dependências gerado.")
                     self.append("\nMapa JSON: "+value["json"]+"\nPlano de implementação: "+value["tasks"]+"\n")
                     messagebox.showinfo("Mapa de dependências concluído","Relatório:\n{json}\n\nPlano de implementação:\n{tasks}".format(**value))
+                elif kind=="unity_bindings_done":
+                    self.finish(); self.status.set("Vínculos Unity resolvidos. Relatórios gerados.")
+                    self.append("\\nVínculos JSON: "+value["json"]+"\\nPlanilha CSV: "+value["csv"]+"\\nComponentes não resolvidos: "+value["unresolved"]+"\\n")
+                    messagebox.showinfo("Vínculos Unity concluídos","Relatório JSON:\\n{json}\\n\\nCSV:\\n{csv}\\n\\nComponentes não resolvidos:\\n{unresolved}".format(**value))
                 elif kind=="full_audited":
                     self.finish(); self.status.set("Auditoria completa concluída. Pacote pronto para enviar.")
                     self.append("\nAuditoria completa: "+value["archive"]+"\nRoadmap: "+value["roadmap"]+"\n")
@@ -238,7 +275,7 @@ class ConverterApp(tk.Tk):
         self.after(100,self.poll_queue)
 
     def finish(self):
-        self.busy=False; self.progress.stop(); self.run_btn.configure(state="normal"); self.diagnose_btn.configure(state="normal"); self.audit_btn.configure(state="normal"); self.dependencies_btn.configure(state="normal")
+        self.busy=False; self.progress.stop(); self.run_btn.configure(state="normal"); self.diagnose_btn.configure(state="normal"); self.audit_btn.configure(state="normal"); self.dependencies_btn.configure(state="normal"); self.unity_bindings_btn.configure(state="normal")
     def open_output(self):
         p=pathlib.Path(self.output_var.get())
         p.mkdir(parents=True,exist_ok=True)
