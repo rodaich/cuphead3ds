@@ -150,62 +150,56 @@ jobs:
           }, indent=2))
           PY
 
-      - name: Extract and map TMNT builder source (source files only)
+      - name: Inventory TMNT builder source without publishing code
         if: always()
         run: |
           set -euo pipefail
           python - <<'PY'
-          import pathlib, re, subprocess
+          import hashlib, json, pathlib, re, subprocess
           archive = pathlib.Path("intake/private/tmnt_builder.download")
-          out = pathlib.Path("reports/TMNT-BUILDER-SOURCE-REVIEW.md")
+          out = pathlib.Path("reports/TMNT-BUILDER-SOURCE-INVENTORY.json")
+          report = {"schema": 1, "source_code_published": False, "files": [], "build_markers": {}}
           if not archive.exists() or archive.stat().st_size == 0:
-              out.write_text("# TMNT builder source review\n\nThe TMNT builder payload was not downloaded. Check the intake diagnostic.\n")
-              raise SystemExit(0)
-          dest = pathlib.Path("/tmp/tmnt-builder-source")
-          dest.mkdir(parents=True, exist_ok=True)
-          listing = subprocess.run(["7z", "l", str(archive)], capture_output=True, text=True)
-          if listing.returncode != 0:
-              out.write_text("# TMNT builder source review\n\nThe provided TMNT builder URL did not return a 7-Zip-readable archive. See the JSON intake report.\n")
-              raise SystemExit(0)
-          extract = subprocess.run(["7z", "x", "-y", f"-o{dest}", str(archive)], capture_output=True, text=True, timeout=300)
-          if extract.returncode != 0:
-              out.write_text("# TMNT builder source review\n\nArchive extraction failed. See the JSON intake report.\n")
-              raise SystemExit(0)
-          allowed = {".md", ".txt", ".yml", ".yaml", ".json", ".toml", ".ini", ".cmake", ".mk", ".sh", ".ps1", ".bat", ".py", ".c", ".h", ".cc", ".cpp", ".hpp", ".s", ".sln", ".csproj", ".vcxproj", ".xml"}
-          files = sorted(p for p in dest.rglob("*") if p.is_file() and p.suffix.lower() in allowed)
-          key = re.compile(r"(readme|makefile|cmakelists|build|builder|toolchain|workflow|\.ya?ml$|\.mk$|\.cmake$)", re.I)
-          selected = [p for p in files if key.search(p.name) or any(x in p.parts for x in ("tools", "scripts", ".github", "builder", "build"))]
-          if not selected: selected = files[:80]
-          selected = selected[:120]
-          chunks = ["# TMNT builder source review", "", f"Text/source files found: {len(files)}", f"Files included below: {len(selected)}", "", "## Source tree (text files)", ""]
-          for p in files[:500]: chunks.append(f"- `{p.relative_to(dest).as_posix()}` ({p.stat().st_size} bytes)")
-          chunks += ["", "## Key build and source files", ""]
-          total = 0
-          for p in selected:
-              try: data = p.read_text(encoding="utf-8", errors="replace")
-              except Exception: continue
-              data = re.sub(r"(?i)(token|password|secret|api[_-]?key)(\s*[:=]\s*)[^\s,;]+", r"\1\2[REDACTED]", data)
-              data = re.sub(r"([?&](?:token|key|sig|signature)=)[^&\s]+", r"\1[REDACTED]", data, flags=re.I)
-              data = data[:24000]
-              block = f"\n### `{p.relative_to(dest).as_posix()}`\n\n```text\n{data}\n```\n"
-              if total + len(block) > 420000:
-                  chunks.append("\n_Source review truncated at 420 KB._\n")
-                  break
-              chunks.append(block); total += len(block)
-          out.write_text("\n".join(chunks), encoding="utf-8")
-          print(f"Mapped {len(files)} text/source files; included {len(selected)} for review.")
+              report["error"] = "TMNT builder payload was not downloaded"
+          else:
+              dest = pathlib.Path("/tmp/tmnt-builder-source"); dest.mkdir(parents=True, exist_ok=True)
+              listing = subprocess.run(["7z", "l", str(archive)], capture_output=True, text=True)
+              if listing.returncode != 0:
+                  report["error"] = "TMNT builder URL did not return a readable archive"
+              else:
+                  extract = subprocess.run(["7z", "x", "-y", f"-o{dest}", str(archive)], capture_output=True, text=True, timeout=300)
+                  if extract.returncode != 0:
+                      report["error"] = "Archive extraction failed"
+                  else:
+                      allowed = {".md", ".txt", ".yml", ".yaml", ".json", ".toml", ".ini", ".cmake", ".mk", ".sh", ".ps1", ".bat", ".py", ".c", ".h", ".cc", ".cpp", ".hpp", ".s", ".sln", ".csproj", ".vcxproj", ".xml"}
+                      markers = {"cmake": r"cmake_minimum_required|add_executable|add_library", "make": r"DEVKITARM|3ds_rules|\.3dsx|\.cia", "unity": r"UnityPy|AssetBundle|Assembly-CSharp|MonoBehaviour", "recompiler": r"recompil|translat|dynarec|AOT|IL2CPP|Mono.Cecil|dnlib", "packaging": r"makerom|bannertool|3dsxtool|build_cia|cia", "python_builder": r"argparse|PyInstaller|subprocess|zipfile"}
+                      for p in sorted(x for x in dest.rglob("*") if x.is_file()):
+                          rel = p.relative_to(dest).as_posix()
+                          entry = {"path": rel, "bytes": p.stat().st_size, "sha256": hashlib.sha256(p.read_bytes()).hexdigest()}
+                          if p.suffix.lower() in allowed:
+                              try: content = p.read_text(encoding="utf-8", errors="replace")
+                              except Exception: content = ""
+                              entry["text_lines"] = content.count("\n") + 1
+                              for name, pattern in markers.items():
+                                  count = len(re.findall(pattern, content, flags=re.I))
+                                  if count: report["build_markers"][name] = report["build_markers"].get(name, 0) + count
+                          report["files"].append(entry)
+                      report["file_count"] = len(report["files"])
+                      report["text_source_file_count"] = sum(1 for x in report["files"] if pathlib.PurePosixPath(x["path"]).suffix.lower() in allowed)
+          out.write_text(json.dumps(report, indent=2), encoding="utf-8")
+          print(json.dumps({"file_count": report.get("file_count"), "text_source_file_count": report.get("text_source_file_count"), "build_markers": report.get("build_markers"), "error": report.get("error")}, indent=2))
           PY
 
       - name: Remove private downloaded payloads
         if: always()
         run: rm -rf intake/private
 
-      - name: Upload source intake and TMNT builder review
+      - name: Upload metadata-only source inventory
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: cuphead-tmnt-source-intake-and-builder-review
+          name: cuphead-tmnt-source-intake-diagnostic
           path: |
             reports/CUPHEAD-TMNT-SOURCE-INTAKE.json
-            reports/TMNT-BUILDER-SOURCE-REVIEW.md
+            reports/TMNT-BUILDER-SOURCE-INVENTORY.json
           if-no-files-found: warn
