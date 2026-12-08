@@ -83,6 +83,7 @@ def selected_fields(data, typ):
         "AnimationClip": ("m_SampleRate", "m_Legacy", "m_AnimationType"),
         "MonoBehaviour": ("m_Enabled",),
         "GameObject": ("m_Layer", "m_IsActive"),
+        "MonoScript": ("m_ClassName", "m_Namespace", "m_AssemblyName", "m_ExecutionOrder", "m_IsEditorScript"),
     }.get(typ, ())
     for key in keys:
         value = getattr(data, key, None)
@@ -119,6 +120,12 @@ def discover_bundles(root):
     if not base.is_dir():
         raise FileNotFoundError("AssetBundles directory not found: " + str(base))
     return sorted(p for p in base.rglob("*") if p.is_file())
+
+def _group_by_bundle(records):
+    grouped = defaultdict(list)
+    for record in records:
+        grouped[record["bundle"]].append(record)
+    return grouped
 
 def build_catalog(game, output):
     if UnityPy is None:
@@ -166,6 +173,19 @@ def build_catalog(game, output):
                                "type": typ, "error": str(exc)[:300]})
         if index % 25 == 0:
             print("[catalog] {}/{} bundles".format(index, len(bundles)), flush=True)
+
+    # Resolve MonoBehaviour script pointers to their MonoScript class names.
+    for bundle, objects in _group_by_bundle(records).items():
+        scripts = {rec["path_id"]: rec for rec in objects if rec["type"] == "MonoScript"}
+        for rec in objects:
+            if rec["type"] == "MonoBehaviour":
+                script_id = rec["fields"].get("script_path_id", 0)
+                script = scripts.get(script_id)
+                if script:
+                    sf = script["fields"]
+                    rec["fields"]["script_class"] = sf.get("m_ClassName", "")
+                    rec["fields"]["script_namespace"] = sf.get("m_Namespace", "")
+                    rec["fields"]["script_assembly"] = sf.get("m_AssemblyName", "")
 
     # Resolve GameObject and Transform links inside each bundle without assuming Unity instance IDs are global.
     by_bundle = defaultdict(dict)
