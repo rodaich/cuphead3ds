@@ -6,14 +6,14 @@
 #include "beta_combat.h"
 #include "beta_sprites.h"
 
-#define ANIM_COUNT 4
+#define ANIM_COUNT 5
 #define MAX_FRAMES 16
 #define MAX_BULLETS 24
 #define SCREEN_W 400.0f
 #define SCREEN_H 240.0f
 #define GROUND_Y 202.0f
 #define SPRITE_DIR "sdmc:/3ds/Cuphead3DS/"
-enum { ANIM_IDLE, ANIM_RUN, ANIM_JUMP, ANIM_SHOOT };
+enum { ANIM_IDLE, ANIM_RUN, ANIM_JUMP, ANIM_SHOOT, ANIM_HIT };
 typedef struct { C2D_SpriteSheet sheet; C2D_Image image; } SpriteFrame;
 static Projectile gBullets[MAX_BULLETS];
 static SpriteFrame gFrames[ANIM_COUNT][MAX_FRAMES];
@@ -30,6 +30,7 @@ static int animationFromName(const char* name) {
     if (!strcmp(name,"run")) return ANIM_RUN;
     if (!strcmp(name,"jump")) return ANIM_JUMP;
     if (!strcmp(name,"shoot")) return ANIM_SHOOT;
+    if (!strcmp(name,"hit") || !strcmp(name,"hurt") || !strcmp(name,"damage")) return ANIM_HIT;
     return -1;
 }
 static int loadAnimations(void) {
@@ -51,6 +52,7 @@ static int loadAnimations(void) {
     fclose(f); return loaded;
 }
 static int chooseAnimation(bool grounded,bool moving,bool shooting) {
+    if (gPlayer.invuln_frames > 0 && gFrameCount[ANIM_HIT]) return ANIM_HIT;
     if (!grounded && gFrameCount[ANIM_JUMP]) return ANIM_JUMP;
     if (shooting && gFrameCount[ANIM_SHOOT]) return ANIM_SHOOT;
     if (moving && gFrameCount[ANIM_RUN]) return ANIM_RUN;
@@ -170,13 +172,17 @@ int main(void) {
         }
         bool visible=(gPlayer.invuln_frames==0)||((gPlayer.invuln_frames/4)%2==0);
         if(gPlayer.alive && visible && gFrameCount[animation]){
-            C2D_Image image=gFrames[animation][frame].image;
-            float width=(float)image.subtex->width,height=(float)image.subtex->height,scale=1.25f;
+            C2D_Sprite sprite;
+            C2D_SpriteFromSheet(&sprite,gFrames[animation][frame].sheet,0);
+            C2D_SpriteSetCenter(&sprite,0.5f,0.5f);
+            float width=(float)sprite.image.subtex->width;
+            float height=(float)sprite.image.subtex->height;
+            float scale=1.25f;
             if(height*scale>150.0f)scale=150.0f/height;
             if(width*scale>120.0f)scale=120.0f/width;
-            float drawX=gPlayer.x+gPlayer.w*0.5f-width*scale*0.5f;
-            float drawY=gPlayer.y+gPlayer.h*0.5f-height*scale*0.5f;
-            C2D_DrawImageAt(image,drawX,drawY,0.5f,NULL,scale*(float)facing,scale);
+            C2D_SpriteSetPos(&sprite,gPlayer.x+gPlayer.w*0.5f,gPlayer.y+gPlayer.h*0.5f);
+            C2D_SpriteSetScale(&sprite,scale*(float)facing,scale);
+            C2D_DrawSprite(&sprite);
         } else if(gPlayer.alive && visible) {
             C2D_DrawRectSolid(gPlayer.x,gPlayer.y,0.7f,gPlayer.w,gPlayer.h,C2D_Color32(230,190,90,255));
         }
