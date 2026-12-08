@@ -78,6 +78,7 @@ jobs:
             --contains title --contains logo
           python tools/cuphead_builder/unitypy_export_audio.py "$ASSETBUNDLE_ROOT" \
             --output intake/audio --max 64 \
+            --contains bgm_title_screen --contains mus_botanicpanic \
             --contains bgm_level_veggies --contains bgm_map_world_1 \
             --contains shoot --contains jump --contains hit --contains hurt \
             --contains select --contains confirm --contains dash --contains parry --contains fire
