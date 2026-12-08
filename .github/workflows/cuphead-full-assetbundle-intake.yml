@@ -1,0 +1,98 @@
+name: Cuphead full AssetBundles intake
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  intake:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 360
+    steps:
+      - name: Checkout Cuphead tools
+        uses: actions/checkout@v4
+        with:
+          ref: feat/cuphead-diagnostic-driven-builder
+      - name: Check download secret
+        env:
+          CUPHEAD_ASSETBUNDLE_URL: ${{ secrets.CUPHEAD_ASSETBUNDLE_URL }}
+        run: |
+          if [ -z "$CUPHEAD_ASSETBUNDLE_URL" ]; then
+            echo "::error::Add repository secret CUPHEAD_ASSETBUNDLE_URL with the full Lovable public download URL."
+            exit 2
+          fi
+      - name: Install archive tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y p7zip-full file
+      - name: Download full AssetBundles archive
+        env:
+          CUPHEAD_ASSETBUNDLE_URL: ${{ secrets.CUPHEAD_ASSETBUNDLE_URL }}
+        run: |
+          set -euo pipefail
+          mkdir -p intake/download intake/extracted reports
+          curl --fail --location --retry 5 --retry-all-errors --connect-timeout 30 \
+            --output intake/download/cuphead-assetbundles-upload "$CUPHEAD_ASSETBUNDLE_URL"
+          test -s intake/download/cuphead-assetbundles-upload
+          echo "Downloaded bytes: $(stat -c%s intake/download/cuphead-assetbundles-upload)"
+          file intake/download/cuphead-assetbundles-upload
+          7z l intake/download/cuphead-assetbundles-upload
+          7z x -y intake/download/cuphead-assetbundles-upload -ointake/extracted
+      - name: Install Unity extraction dependencies
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install UnityPy Pillow
+      - name: Locate AssetBundles and inventory all Unity objects
+        run: |
+          set -euo pipefail
+          ROOT="$(find intake/extracted -type d -name AssetBundles -print -quit)"
+          if [ -z "$ROOT" ]; then
+            ROOT="intake/extracted"
+          fi
+          echo "ASSETBUNDLE_ROOT=$ROOT" >> "$GITHUB_ENV"
+          python tools/cuphead_builder/unitypy_inventory.py "$ROOT" -o reports/CUPHEAD-FULL-ASSETBUNDLE-INVENTORY.json
+      - name: Export beta-relevant art
+        run: |
+          set -euo pipefail
+          python tools/cuphead_builder/unitypy_export_sprites.py "$ASSETBUNDLE_ROOT" \
+            --output intake/beta-sprites --max 5000 \
+            --contains cuphead --contains player --contains frogs --contains frog \
+            --contains veggies --contains vegetable --contains potato --contains onion --contains carrot \
+            --contains devil --contains dragon --contains bee --contains baroness \
+            --contains pirate --contains flower --contains boss --contains map \
+            --contains world --contains menu --contains title --contains projectile --contains bullet \
+            --contains parry --contains smoke --contains fx
+      - name: Create beta intake summary
+        if: always()
+        run: |
+          python - <<'PY'
+          import json, pathlib
+          p=pathlib.Path("reports/CUPHEAD-FULL-ASSETBUNDLE-INVENTORY.json")
+          s=pathlib.Path("intake/beta-sprites/sprite-manifest.json")
+          inv=json.loads(p.read_text()) if p.exists() else {}
+          spr=json.loads(s.read_text()) if s.exists() else {}
+          out={
+            "schema":1,
+            "inventory_files_scanned":inv.get("files_scanned",0),
+            "unity_object_counts":inv.get("object_counts",{}),
+            "inventory_errors":len(inv.get("errors",[])),
+            "beta_sprites_exported":spr.get("exported",0),
+            "sprite_errors":spr.get("error_count",len(spr.get("errors",[]))),
+            "sprite_samples":[{"name":x.get("name"),"file":x.get("file"),"source_bundle":x.get("source_bundle")} for x in spr.get("sprites",[])[:500]],
+            "note":"Asset extraction and inventory only. Does not imply native Cuphead gameplay is implemented or tested."
+          }
+          pathlib.Path("reports/CUPHEAD-BETA-ASSET-INTAKE.json").write_text(json.dumps(out,indent=2,ensure_ascii=False))
+          print(json.dumps({k:out[k] for k in ("inventory_files_scanned","beta_sprites_exported","inventory_errors","sprite_errors")},indent=2))
+          PY
+      - name: Upload complete intake reports and selected art
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: cuphead-full-assetbundle-beta-intake
+          path: |
+            reports/
+            intake/beta-sprites/
+          if-no-files-found: warn
+          compression-level: 1
