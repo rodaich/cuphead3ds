@@ -91,8 +91,8 @@ int main(void) {
     printf("CUPHEAD 3DS - BETA COMBAT TEST\n\n");
     loadAnimations();
     beta_sprites_init(&gBetaSprites, SPRITE_DIR);
-    printf("Sprites: Idle %d | Run %d | Jump %d | Shoot %d\n",
-        gFrameCount[ANIM_IDLE],gFrameCount[ANIM_RUN],gFrameCount[ANIM_JUMP],gFrameCount[ANIM_SHOOT]);
+    printf("Sprites: Idle %d | Run %d | Jump %d | Shoot %d | Hit %d\n",
+        gFrameCount[ANIM_IDLE],gFrameCount[ANIM_RUN],gFrameCount[ANIM_JUMP],gFrameCount[ANIM_SHOOT],gFrameCount[ANIM_HIT]);
     printf("D-Pad: move | A: jump / reset after defeat\n");
     printf("B: shoot | X: dash | Y: restart encounter\n");
     printf("START: exit\n\n");
