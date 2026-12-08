@@ -87,11 +87,16 @@ def main(argv=None):
     if a.bundle_contains:
         priorities = [x.lower() for x in a.bundle_contains]
         def bundle_rank(path):
-            name = path.name.lower()
+            name = path.stem.lower()
+            # Exact gameplay atlases come first; substring matches (for example
+            # atlas_playerplane or atlas_map_player) are deliberately secondary.
+            for rank, term in enumerate(priorities):
+                if name in (term, "atlas_" + term):
+                    return rank
             for rank, term in enumerate(priorities):
                 if term in name:
-                    return rank
-            return len(priorities)
+                    return len(priorities) + rank
+            return len(priorities) * 2
         paths.sort(key=lambda p: (bundle_rank(p), p.name.lower()))
     out = pathlib.Path(a.output)
     out.mkdir(parents=True, exist_ok=True)
