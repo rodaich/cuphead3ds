@@ -48,12 +48,13 @@ jobs:
       - name: Test real sprite staging pipeline
         run: |
           set -eux
+          dkp-pacman -S --needed --noconfirm python-pip
+          python3 -m pip install --break-system-packages Pillow
           python3 -m unittest discover -s tools/cuphead_builder -p 'test_prepare_beta_sdcard.py' -v
       - name: Convert exported Cuphead art to T3X and stage SD-card files
         run: |
           set -eux
-          dkp-pacman -S --needed --noconfirm tex3ds python-pip
-          python3 -m pip install --break-system-packages Pillow
+          dkp-pacman -S --needed --noconfirm tex3ds
           python3 tools/cuphead_builder/prepare_beta_sdcard.py \
             --manifest intake-artifact/intake/beta-sprites/sprite-manifest.json \
             --source-dir intake-artifact/intake/beta-sprites \
