@@ -299,7 +299,7 @@ def compact_wav_22050_mono8(source: Path, target: Path):
                 total += sum(raw[offset:offset + channels]) - 128 * channels
                 count += channels
             sample = int(total / max(1, count))
-            out.append(max(0, min(255, (sample >> 8) + 128)))
+            out.append(max(0, min(255, sample + 128)))
     target.parent.mkdir(parents=True, exist_ok=True)
     with wave.open(str(target), "wb") as wav:
         wav.setnchannels(1)
