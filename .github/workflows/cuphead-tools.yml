@@ -62,7 +62,7 @@ jobs:
         with:
           python-version: "3.11"
       - name: Install converter dependencies
-        run: python -m pip install UnityPy Pillow pyinstaller
+        run: python -m pip install UnityPy Pillow dnfile pyinstaller
       - name: Verify FMOD runtime DLL is installed
         shell: pwsh
         run: |
