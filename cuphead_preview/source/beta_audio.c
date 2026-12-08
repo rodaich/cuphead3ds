@@ -1,0 +1,157 @@
+#include "beta_audio.h"
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+
+static const char* const audio_keys[BETA_AUDIO_COUNT] = {
+    "menu_bgm", "stage_bgm", "shoot", "jump", "hit", "menu_select"
+};
+
+static int audio_key_index(const char* key) {
+    for (int i = 0; i < BETA_AUDIO_COUNT; ++i)
+        if (strcmp(key, audio_keys[i]) == 0) return i;
+    return -1;
+}
+
+static u16 read_u16(const u8* p) {
+    return (u16)p[0] | ((u16)p[1] << 8);
+}
+
+static u32 read_u32(const u8* p) {
+    return (u32)p[0] | ((u32)p[1] << 8) | ((u32)p[2] << 16) | ((u32)p[3] << 24);
+}
+
+static bool load_wav(BetaAudioClip* clip, const char* path) {
+    FILE* f = fopen(path, "rb");
+    if (!f) return false;
+    if (fseek(f, 0, SEEK_END) != 0) { fclose(f); return false; }
+    long length = ftell(f);
+    if (length < 44 || fseek(f, 0, SEEK_SET) != 0) { fclose(f); return false; }
+    u8* file = (u8*)malloc((size_t)length);
+    if (!file) { fclose(f); return false; }
+    size_t got = fread(file, 1, (size_t)length, f);
+    fclose(f);
+    if (got != (size_t)length || memcmp(file, "RIFF", 4) || memcmp(file + 8, "WAVE", 4)) {
+        free(file); return false;
+    }
+
+    u16 format = 0, channels = 0, bits = 0;
+    u32 rate = 0, data_size = 0;
+    const u8* data = NULL;
+    size_t pos = 12;
+    while (pos + 8 <= got) {
+        const u8* chunk = file + pos;
+        u32 size = read_u32(chunk + 4);
+        size_t body = pos + 8;
+        if (body + size > got) break;
+        if (!memcmp(chunk, "fmt ", 4) && size >= 16) {
+            format = read_u16(file + body);
+            channels = read_u16(file + body + 2);
+            rate = read_u32(file + body + 4);
+            bits = read_u16(file + body + 14);
+        } else if (!memcmp(chunk, "data", 4)) {
+            data = file + body;
+            data_size = size;
+        }
+        pos = body + size + (size & 1);
+    }
+
+    bool supported = format == 1 && data && data_size > 0 &&
+        (channels == 1 || channels == 2) && (bits == 8 || bits == 16) &&
+        rate >= 8000 && rate <= 48000;
+    if (!supported) { free(file); return false; }
+    clip->pcm = (u8*)linearAlloc(data_size);
+    if (!clip->pcm) { free(file); return false; }
+    memcpy(clip->pcm, data, data_size);
+    clip->data_size = data_size;
+    clip->sample_rate = rate;
+    clip->channels = channels;
+    clip->bits_per_sample = bits;
+    clip->loaded = true;
+    free(file);
+    return true;
+}
+
+static void start_clip(BetaAudioClip* clip, int channel, bool looping, float volume) {
+    if (!clip || !clip->loaded) return;
+    ndspChnWaveBufClear(channel);
+    ndspChnReset(channel);
+    ndspChnSetInterp(channel, NDSP_INTERP_LINEAR);
+    ndspChnSetRate(channel, (float)clip->sample_rate);
+    ndspFormat format;
+    if (clip->bits_per_sample == 8)
+        format = clip->channels == 1 ? NDSP_FORMAT_MONO_PCM8 : NDSP_FORMAT_STEREO_PCM8;
+    else
+        format = clip->channels == 1 ? NDSP_FORMAT_MONO_PCM16 : NDSP_FORMAT_STEREO_PCM16;
+    ndspChnSetFormat(channel, format);
+    float mix[12] = {0};
+    mix[0] = mix[1] = volume;
+    ndspChnSetMix(channel, mix);
+    memset(&clip->wave, 0, sizeof(clip->wave));
+    clip->wave.data_vaddr = clip->pcm;
+    clip->wave.nsamples = clip->data_size / (clip->bits_per_sample / 8);
+    clip->wave.looping = looping;
+    clip->wave.status = NDSP_WBUF_FREE;
+    DSP_FlushDataCache(clip->pcm, clip->data_size);
+    ndspChnWaveBufAdd(channel, &clip->wave);
+}
+
+bool beta_audio_init(BetaAudio* audio, const char* directory) {
+    if (!audio || !directory || !directory[0]) return false;
+    memset(audio, 0, sizeof(*audio));
+    if (R_FAILED(ndspInit())) return false;
+    ndspSetOutputMode(NDSP_OUTPUT_STEREO);
+    ndspSetMasterVol(0.85f);
+
+    char map_path[256];
+    int n = snprintf(map_path, sizeof(map_path), "%s%scuphead-audio-map.txt",
+                     directory, directory[strlen(directory)-1] == '/' ? "" : "/");
+    if (n < 0 || (size_t)n >= sizeof(map_path)) {
+        ndspExit();
+        return false;
+    }
+    FILE* map = fopen(map_path, "r");
+    if (map) {
+        char line[192], key[32], filename[128];
+        while (fgets(line, sizeof(line), map)) {
+            if (line[0] == '#' || sscanf(line, "%31[^|]|%127s", key, filename) != 2) continue;
+            int id = audio_key_index(key);
+            if (id < 0 || audio->clips[id].loaded) continue;
+            char path[384];
+            n = snprintf(path, sizeof(path), "%s%s%s", directory,
+                         directory[strlen(directory)-1] == '/' ? "" : "/", filename);
+            if (n > 0 && (size_t)n < sizeof(path))
+                load_wav(&audio->clips[id], path);
+        }
+        fclose(map);
+    }
+    audio->initialized = true;
+    return true;
+}
+
+void beta_audio_play(BetaAudio* audio, BetaAudioId id) {
+    if (!audio || !audio->initialized || id < 0 || id >= BETA_AUDIO_COUNT) return;
+    static const int channels[BETA_AUDIO_COUNT] = {0, 0, 1, 2, 3, 4};
+    bool looping = id == BETA_AUDIO_MENU_BGM || id == BETA_AUDIO_STAGE_BGM;
+    float volume = looping ? 0.48f : 0.72f;
+    start_clip(&audio->clips[id], channels[id], looping, volume);
+}
+
+void beta_audio_stop_music(BetaAudio* audio) {
+    if (!audio || !audio->initialized) return;
+    ndspChnWaveBufClear(0);
+    ndspChnReset(0);
+}
+
+void beta_audio_exit(BetaAudio* audio) {
+    if (!audio || !audio->initialized) return;
+    for (int i = 0; i < BETA_AUDIO_COUNT; ++i) {
+        int channel = (i <= BETA_AUDIO_STAGE_BGM) ? 0 : i - 1;
+        ndspChnWaveBufClear(channel);
+        if (audio->clips[i].pcm) linearFree(audio->clips[i].pcm);
+        audio->clips[i].pcm = NULL;
+        audio->clips[i].loaded = false;
+    }
+    ndspExit();
+    audio->initialized = false;
+}
