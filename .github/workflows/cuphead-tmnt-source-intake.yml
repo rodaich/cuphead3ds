@@ -86,15 +86,15 @@ jobs:
               try:
                   item["info"] = get_json(endpoint(url, "info"))
               except Exception as e:
-                  item["info_error"] = type(e).__name__ + ": " + str(e)[:500]
+                  item["info_error"] = type(e).__name__
               try:
                   item["compatibility"] = get_json(endpoint(url, "compatibility"))
               except Exception as e:
-                  item["compatibility_error"] = type(e).__name__ + ": " + str(e)[:500]
+                  item["compatibility_error"] = type(e).__name__
               try:
                   item["diagnose"] = get_json(endpoint(url, diagnose=True))
               except Exception as e:
-                  item["diagnose_error"] = type(e).__name__ + ": " + str(e)[:500]
+                  item["diagnose_error"] = type(e).__name__
 
               payload = root / (label + ".download")
               try:
@@ -115,7 +115,7 @@ jobs:
                   item["download_bytes"] = total
                   item["sha256"] = digest.hexdigest()
                   item["file_identification"] = subprocess.run(["file", "-b", str(payload)], capture_output=True, text=True).stdout.strip()
-                  magic = payload.read_bytes()[:16]
+                  with payload.open("rb") as stream:\n                      magic = stream.read(16)
                   item["magic_hex"] = magic.hex()
                   if magic.startswith(b"PK\\x03\\x04") or magic.startswith(b"7z\\xbc\\xaf\\x27\\x1c") or magic.startswith(b"Rar!"):
                       listing = subprocess.run(["7z", "l", "-slt", str(payload)], capture_output=True, text=True, timeout=180)
@@ -132,7 +132,7 @@ jobs:
                   else:
                       item["archive_entry_count"] = None
               except Exception as e:
-                  item["download_error"] = type(e).__name__ + ": " + str(e)[:700]
+                  item["download_error"] = type(e).__name__
               report["sources"].append(item)
 
           out = report_dir / "CUPHEAD-TMNT-SOURCE-INTAKE.json"
