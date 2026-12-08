@@ -35,3 +35,26 @@ After inspecting the diagnostic, implement the extractor against the real object
 The earlier inventory supplied for this installation found 420 AssetBundle files, 87,659 Sprite objects, 236 SpriteAtlas objects, 1,108 Texture2D objects and 132 AudioClip objects. This confirms that UnityPy can discover the bundles and serialized object types. It does not yet describe the full scene/prefab/animation/script references needed to build Cuphead's runtime data contract.
 
 Do not treat a successful inventory, PNG export, T3X conversion, preview 3DSX or CIA packaging as proof of playable Cuphead gameplay. The diagnostic report is the input needed to build and validate each Cuphead-specific stage.
+
+## 3. Full runtime-readiness audit (menu, map, levels, enemies, bosses)
+
+Run the expanded audit after the basic diagnostic. It scans the AssetBundles,
+records serialized object references, connects MonoBehaviour records to
+MonoScript class metadata where the bundle exposes it, inventories the managed
+DLLs, and creates an evidence-based checklist for every major game system.
+
+Windows:
+
+    py -m pip install UnityPy Pillow dnfile
+    py tools\builder_cli.py cuphead full-audit "C:\Program Files (x86)\Steam\steamapps\common\Cuphead" --output output\CupheadFullAudit
+
+The generated CUPHEAD-FULL-RUNTIME-AUDIT.zip contains:
+
+- CUPHEAD-FULL-RUNTIME-AUDIT.json — complete object and bundle inventory, serialized references, script links, managed assembly/type metadata, installation file inventory, parse errors and system evidence.
+- CUPHEAD-IMPLEMENTATION-ROADMAP.md — separate findings and required engineering tasks for menu/frontend, world map, player, levels/scenes, enemies, bosses, animation/VFX, audio, managed gameplay logic, save/progression and native runtime.
+- CUPHEAD-OBJECT-INDEX.csv — searchable object index.
+- CUPHEAD-AUDIT-SUMMARY.json — compact counts and readiness statuses.
+
+The audit deliberately labels name-based matches as candidates. It does not infer that an asset is a functioning enemy or that a class implements a particular behavior solely from its name. It also does not decompile the game's C# method bodies or translate Unity gameplay into native 3DS code. Those are implementation tasks after the evidence package is reviewed.
+
+Upload CUPHEAD-FULL-RUNTIME-AUDIT.zip back into the conversation. It is designed to provide the next implementation pass with the exact object IDs, serialized references, class names, method/field metadata where available, source DLL hashes, and per-system missing-work checklist.
