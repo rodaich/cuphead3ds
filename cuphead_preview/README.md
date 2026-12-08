@@ -36,3 +36,17 @@ Copy the contents of `cuphead_preview/sdcard/` to the root of the 3DS SD card.
 The selector is name-based and deliberately reports missing categories instead of
 inventing sprites. Review `cuphead-beta-sprite-selection.json` for ambiguous
 matches. If a category is missing, the native beta retains its fallback drawing.
+
+
+## Title menu, Botanic Panic scenery and audio
+
+The native beta now includes an initial title menu with optional original title-screen
+background/logo textures and a geometry fallback. The menu offers **INICIAR** and
+**SAIR**. The first-stage asset pipeline selects scenery from the dedicated
+`atlas_veggieslevel_bg` bundle and keeps the fallback floor if no safe ground tile
+is available.
+
+The intake pipeline also exports Unity AudioClip samples through UnityPy. WAV files
+are staged through `cuphead-audio-map.txt`; the runtime loads PCM WAV clips with
+libctru NDSP for menu music, stage music, shooting, jump, hit and menu navigation.
+Unsupported/missing clips are skipped without preventing the game from starting.
