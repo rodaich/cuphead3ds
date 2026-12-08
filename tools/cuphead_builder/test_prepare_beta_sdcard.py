@@ -24,6 +24,19 @@ class PrepareBetaSdcardTests(unittest.TestCase):
             self.assertIsNone(image_path(entries[1], root))
             self.assertIn("Cuphead_Run_0", label(entries[0]))
 
+    def test_oversized_texture_is_scaled_to_3ds_limit(self):
+        from PIL import Image
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            source = root / "large.png"
+            Image.new("RGBA", (2048, 1024), (255, 0, 0, 255)).save(source)
+            converted, resized = builder.prepare_input_png(source, root / "cache", 2048, 1024)
+            self.assertTrue(resized)
+            with Image.open(converted) as image:
+                self.assertLessEqual(image.width, 1024)
+                self.assertLessEqual(image.height, 1024)
+                self.assertEqual(image.size, (1024, 512))
+
     def test_manifest_requires_sprite_list(self):
         with tempfile.TemporaryDirectory() as tmp:
             path = Path(tmp) / "bad.json"
