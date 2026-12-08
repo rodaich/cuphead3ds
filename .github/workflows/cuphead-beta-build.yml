@@ -49,12 +49,14 @@ jobs:
       - name: Verify toolchain
         run: |
           set -eux
+          export PATH="$DEVKITARM/bin:$DEVKITPRO/tools/bin:$PATH"
           test -f "$DEVKITARM/3ds_rules"
           command -v arm-none-eabi-gcc
           command -v make
       - name: Compile native Cuphead beta
         run: |
           set -eux
+          export PATH="$DEVKITARM/bin:$DEVKITPRO/tools/bin:$PATH"
           make -C cuphead_preview clean
           make -C cuphead_preview
           test -s cuphead_preview/cuphead_preview.3dsx
