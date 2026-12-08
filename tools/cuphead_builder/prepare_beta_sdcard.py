@@ -22,9 +22,9 @@ def token_pattern(*words):
     return re.compile(r"(?<![a-z0-9])(?:" + "|".join(re.escape(x) for x in words) + r")(?![a-z0-9])", re.I)
 
 
-PLAYER_NAME = token_pattern("cuphead", "mugman")
-PLAYER_BUNDLE = re.compile(r"atlas[_-]?player", re.I)
-PLAYER_EXCLUDE = re.compile(r"mask|shadow|outline|parry|icon|portrait|cutscene|cinema|ending|intro|menu|map|achievement", re.I)
+PLAYER_NAME = token_pattern("cuphead")
+PLAYER_BUNDLE = re.compile(r"^atlas_player$", re.I)
+PLAYER_EXCLUDE = re.compile(r"world_map|plane|dust|fx|shadow|parry|intro|super|ghost|revive|mask|outline|icon|portrait|cutscene|cinema|ending|menu|map|achievement", re.I)
 CUTSCENE = re.compile(r"cutscene|cinema|ending|intro|portrait|dialogue|whites", re.I)
 ANIMATIONS = {
     "idle": token_pattern("idle", "stand", "neutral", "wait"),
@@ -38,7 +38,7 @@ ENEMY = token_pattern("potato", "onion", "carrot", "veggie", "veggies", "vegetab
 ENEMY_PROJECTILE = re.compile(r"enemy[_ -]?bullet|blimp|smoke|trail|impact|popcornfx", re.I)
 BACKGROUND = token_pattern("background", "bg", "stage", "level", "world", "horizon", "sky", "scene")
 GROUND = token_pattern("ground", "floor", "platform", "terrain", "tile", "grass")
-PROJECTILE = token_pattern("peashot", "pea_shot", "bullet", "projectile", "shot", "spread")
+PROJECTILE = re.compile(r"weapon_peashot_main_[0-9]+", re.I)
 HP_FULL = token_pattern("heart", "health", "hp", "life")
 UNRELATED_STAGE = re.compile(r"baroness|bee|devil|casino|cowgirl|pirate|dragon|carnival|cala|sally|saltbaker|moonshine|cagney|hilda|grim|dr.?kahl", re.I)
 
@@ -283,7 +283,14 @@ def main(argv=None):
     for anim, pattern in ANIMATIONS.items():
         frames = []
         for entry in player_entries:
-            if pattern.search(label(entry)):
+            entry_label = label(entry)
+            if anim == "run" and re.search(r"run[_ -]?shoot", entry_label, re.I):
+                continue
+            if anim == "jump" and re.search(r"dust|shadow|fx", entry_label, re.I):
+                continue
+            if anim == "idle" and re.search(r"duck|world_map", entry_label, re.I):
+                continue
+            if pattern.search(entry_label):
                 p = image_path(entry, source_dir)
                 if p and p.name not in used:
                     frames.append((entry, p))
@@ -310,9 +317,10 @@ def main(argv=None):
                            PLAYER_NAME.search(str(e.get("name", ""))))],
                       PROJECTILE, source_dir, exclude=used, reject=ENEMY_PROJECTILE))
     enemy_candidates = []
+    potato_idle = re.compile(r"veggie_potato_idle_[0-9]+", re.I)
     for entry in entries:
         p = image_path(entry, source_dir)
-        if p and ROOTPACK.search(label(entry)) and ENEMY.search(label(entry)) and not CUTSCENE.search(label(entry)) and not ENEMY_PROJECTILE.search(label(entry)) and not re.search(r"background|platform|ground|floor|terrain", label(entry), re.I) and p.name not in used:
+        if p and potato_idle.search(str(entry.get("name", ""))) and not ENEMY_PROJECTILE.search(label(entry)) and p.name not in used:
             enemy_candidates.append((entry, p))
     enemy_candidates.sort(key=lambda x: (str(x[0].get("name", "")).lower(), x[1].name))
     for i, pair in enumerate(enemy_candidates[:2]):
