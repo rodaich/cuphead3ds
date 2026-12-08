@@ -63,18 +63,17 @@ jobs:
         run: |
           set -euo pipefail
           python tools/cuphead_builder/unitypy_export_sprites.py "$ASSETBUNDLE_ROOT" \
-            --output intake/beta-sprites --max 5000 \
-            --bundle-contains player --bundle-contains veggieslevel --bundle-contains veggies_background \
-            --bundle-contains background --bundle-contains forest --bundle-contains farm --bundle-contains garden \
-            --bundle-contains veggies --bundle-contains rootpack \
-            --contains cuphead --contains player --contains frogs --contains frog \
-            --contains veggies --contains vegetable --contains potato --contains onion --contains carrot \
-            --contains devil --contains dragon --contains bee --contains baroness \
-            --contains pirate --contains flower --contains boss --contains map \
-            --contains world --contains menu --contains title --contains projectile --contains bullet \
-            --contains parry --contains smoke --contains fx --contains background --contains ground \
-            --contains floor --contains platform --contains terrain --contains forest --contains farm \
-            --contains garden --contains grass --contains sky --contains horizon
+            --output intake/beta-sprites --max 9000 \
+            --bundle-only atlas_player --bundle-only atlas_veggieslevel \
+            --bundle-only atlas_veggieslevel_bg --bundle-only atlas_title \
+            --bundle-only atlas_title_assets --bundle-only atlas_mdhr_logo \
+            --bundle-only atlas_forest_common --bundle-only atlas_world_1 \
+            --bundle-only atlas_world_1_common \
+            --bundle-contains player --bundle-contains veggieslevel_bg --bundle-contains veggieslevel \
+            --bundle-contains mdhr_logo --bundle-contains title_assets --bundle-contains title \
+            --bundle-contains forest_common --bundle-contains world_1
+          python tools/cuphead_builder/unitypy_export_audio.py "$ASSETBUNDLE_ROOT" \
+            --output intake/audio --max 200
       - name: Create beta intake summary
         if: always()
         run: |
@@ -82,8 +81,10 @@ jobs:
           import json, pathlib
           p=pathlib.Path("reports/CUPHEAD-FULL-ASSETBUNDLE-INVENTORY.json")
           s=pathlib.Path("intake/beta-sprites/sprite-manifest.json")
+          a=pathlib.Path("intake/audio/audio-manifest.json")
           inv=json.loads(p.read_text()) if p.exists() else {}
           spr=json.loads(s.read_text()) if s.exists() else {}
+          aud=json.loads(a.read_text()) if a.exists() else {}
           out={
             "schema":1,
             "inventory_files_scanned":inv.get("files_scanned",0),
@@ -91,6 +92,9 @@ jobs:
             "inventory_errors":len(inv.get("errors",[])),
             "beta_sprites_exported":spr.get("exported",0),
             "sprite_errors":spr.get("error_count",len(spr.get("errors",[]))),
+            "audio_clips_exported":aud.get("clips_exported",0),
+            "audio_samples_exported":aud.get("samples_exported",0),
+            "audio_errors":len(aud.get("errors",[])),
             "sprite_samples":[{"name":x.get("name"),"file":x.get("file"),"source_bundle":x.get("source_bundle")} for x in spr.get("sprites",[])[:500]],
             "note":"Asset extraction and inventory only. Does not imply native Cuphead gameplay is implemented or tested."
           }
@@ -105,5 +109,6 @@ jobs:
           path: |
             reports/
             intake/beta-sprites/
+            intake/audio/
           if-no-files-found: warn
           compression-level: 1
