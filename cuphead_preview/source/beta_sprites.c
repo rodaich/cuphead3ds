@@ -16,20 +16,12 @@ static int key_index(const char* key) {
 }
 
 bool beta_sprites_init(BetaSprites* sprites, const char* directory) {
-    if (!sprites || !directory) return false;
+    if (!sprites || !directory || !directory[0]) return false;
     memset(sprites, 0, sizeof(*sprites));
     char map_path[256];
-    int n = snprintf(map_path, sizeof(map_path), "%sbeta-sprite-map.txt",
-                     directory[strlen(directory)-1] == '/' ? directory : directory);
+    int n = snprintf(map_path, sizeof(map_path), "%s%sbeta-sprite-map.txt",
+                     directory, directory[strlen(directory)-1] == '/' ? "" : "/");
     if (n < 0 || (size_t)n >= sizeof(map_path)) return false;
-    /* Accept both directory strings with and without a trailing slash. */
-    if (directory[strlen(directory)-1] != '/') {
-        size_t len = strlen(map_path);
-        if (len + 1 >= sizeof(map_path)) return false;
-        memmove(map_path + strlen(directory) + 1,
-                map_path + strlen(directory), len - strlen(directory) + 1);
-        map_path[strlen(directory)] = '/';
-    }
 
     FILE* file = fopen(map_path, "r");
     if (!file) {
@@ -72,14 +64,20 @@ void beta_sprites_exit(BetaSprites* sprites) {
 
 void beta_sprites_draw_stage(const BetaSprites* s) {
     if (!s || !s->initialized) return;
-    if (s->available[BETA_SPR_STAGE_BG])
-        C2D_DrawImageAt(s->images[BETA_SPR_STAGE_BG], 0, 0, 0.35f, NULL, 1, 1);
+    if (s->available[BETA_SPR_STAGE_BG]) {
+        C2D_Image image = s->images[BETA_SPR_STAGE_BG];
+        float sx = 400.0f / (float)image.subtex->width;
+        float sy = 240.0f / (float)image.subtex->height;
+        C2D_DrawImageAt(image, 0, 0, 0.35f, NULL, sx, sy);
+    }
     if (s->available[BETA_SPR_GROUND]) {
         C2D_Image image = s->images[BETA_SPR_GROUND];
         float width = (float)image.subtex->width;
-        if (width < 1.0f) return;
-        for (float x = 0; x < BETA_SCREEN_W; x += width)
-            C2D_DrawImageAt(image, x, BETA_GROUND_Y, 0.5f, NULL, 1, 1);
+        float height = (float)image.subtex->height;
+        if (width < 1.0f || height < 1.0f) return;
+        float sx = 32.0f / width, sy = 38.0f / height;
+        for (float x = 0; x < BETA_SCREEN_W; x += 32.0f)
+            C2D_DrawImageAt(image, x, BETA_GROUND_Y, 0.5f, NULL, sx, sy);
     }
 }
 
@@ -89,15 +87,20 @@ void beta_sprites_draw_enemy(const BetaSprites* s, const EnemyState* e, int tick
     if (!s->available[id]) id = s->available[BETA_SPR_ENEMY_0] ? BETA_SPR_ENEMY_0 : BETA_SPR_ENEMY_1;
     if (!s->available[id]) return;
     C2D_Image image = s->images[id];
-    float sx = e->vx > 0 ? -1.0f : 1.0f;
-    C2D_DrawImageAt(image, e->x + e->w * 0.5f - image.subtex->width * 0.5f,
-                    e->y + e->h - image.subtex->height, 0.55f, NULL, sx, 1.0f);
+    float sx = e->w / (float)image.subtex->width;
+    float sy = e->h / (float)image.subtex->height;
+    if (e->vx > 0) sx = -sx;
+    float draw_x = e->vx > 0 ? e->x + e->w : e->x;
+    C2D_DrawImageAt(image, draw_x, e->y, 0.55f, NULL, sx, sy);
 }
 
 void beta_sprites_draw_projectile(const BetaSprites* s, const Projectile* p) {
     if (!s || !p || !p->active || !s->available[BETA_SPR_SHOT]) return;
-    C2D_DrawImageAt(s->images[BETA_SPR_SHOT], p->x, p->y, 0.7f, NULL,
-                    p->vx < 0 ? -1.0f : 1.0f, 1.0f);
+    C2D_Image image = s->images[BETA_SPR_SHOT];
+    float sx = p->w / (float)image.subtex->width;
+    float sy = p->h / (float)image.subtex->height;
+    if (p->vx < 0) sx = -sx;
+    C2D_DrawImageAt(image, p->vx < 0 ? p->x + p->w : p->x, p->y, 0.7f, NULL, sx, sy);
 }
 
 void beta_sprites_draw_player_hp(const BetaSprites* s, int hp, int max_hp) {
@@ -105,6 +108,8 @@ void beta_sprites_draw_player_hp(const BetaSprites* s, int hp, int max_hp) {
     for (int i = 0; i < max_hp; ++i) {
         int id = i < hp ? BETA_SPR_HP_FULL : BETA_SPR_HP_EMPTY;
         if (s->available[id])
-            C2D_DrawImageAt(s->images[id], 12.0f + i * 18.0f, 10.0f, 0.75f, NULL, 1, 1);
+            C2D_DrawImageAt(s->images[id], 12.0f + i * 18.0f, 10.0f, 0.75f, NULL,
+                            14.0f / (float)s->images[id].subtex->width,
+                            14.0f / (float)s->images[id].subtex->height);
     }
 }
