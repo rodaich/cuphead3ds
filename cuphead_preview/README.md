@@ -40,13 +40,13 @@ matches. If a category is missing, the native beta retains its fallback drawing.
 
 ## Title menu, Botanic Panic scenery and audio
 
-The native beta now includes an initial title menu with optional original title-screen
-background/logo textures and a geometry fallback. The menu offers **INICIAR** and
-**SAIR**. The first-stage asset pipeline selects scenery from the dedicated
-`atlas_veggieslevel_bg` bundle and keeps the fallback floor if no safe ground tile
-is available.
+The native beta includes the original title-screen background and a menu with
+**INICIAR** and **SAIR**. Botanic Panic is drawn from the original sky, clouds,
+tree/fence, flower-bed and soil-strip layers in `atlas_veggieslevel_bg`.
 
-The intake pipeline also exports Unity AudioClip samples through UnityPy. WAV files
-are staged through `cuphead-audio-map.txt`; the runtime loads PCM WAV clips with
-libctru NDSP for menu music, stage music, shooting, jump, hit and menu navigation.
-Unsupported/missing clips are skipped without preventing the game from starting.
+The intake pipeline exports Unity AudioClip samples through UnityPy. The selected
+title-screen and Botanic Panic music are compacted to 22.05 kHz mono PCM16 and
+staged through `cuphead-audio-map.txt`. The runtime loads one NDSP music track at
+a time to keep memory use bounded. The current AssetBundle inventory did not expose
+named player/UI sound effects; those still need to be extracted from the game's
+FMOD banks. Missing audio is skipped without preventing startup.
