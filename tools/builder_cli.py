@@ -262,6 +262,9 @@ def main():
         if len(sys.argv) > 2 and sys.argv[2] == "diagnose":
             from cuphead_builder.cuphead_diagnostic import main as cuphead_diagnose
             return cuphead_diagnose(sys.argv[3:])
+        if len(sys.argv) > 2 and sys.argv[2] == "player-build":
+            from cuphead_builder.cuphead_player_builder import main as cuphead_player_build
+            return cuphead_player_build(sys.argv[3:])
         from cuphead_builder.cuphead_pipeline import run as cuphead_run
         return cuphead_run(sys.argv[2:])
     if len(sys.argv) > 1 and sys.argv[1] == "--run-script":
