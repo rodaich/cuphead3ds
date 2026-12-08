@@ -62,7 +62,6 @@ jobs:
           make -C cuphead_preview clean
           make -C cuphead_preview
           test -s cuphead_preview/cuphead_preview.3dsx
-          file cuphead_preview/cuphead_preview.3dsx
       - name: Upload 3DSX artifact
         uses: actions/upload-artifact@v4
         with:
