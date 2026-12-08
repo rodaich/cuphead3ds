@@ -53,7 +53,7 @@ class PrepareBetaSdcardTests(unittest.TestCase):
             names = [
                 "Cuphead_idle_00", "Cuphead_run_00", "Cuphead_jump_00",
                 "Cuphead_shoot_00", "Cuphead_hit_00", "stage_background",
-                "ground_platform", "bullet_projectile", "enemy_frog_a",
+                "ground_platform", "cuphead_bullet", "enemy_frog_a",
                 "enemy_frog_b", "heart_full", "heart_empty",
             ]
             entries = []
