@@ -18,20 +18,27 @@ import subprocess
 import zlib
 from pathlib import Path
 
-PLAYER = re.compile(r"cuphead|mugman|player", re.I)
-ANIMATIONS = {
-    "idle": re.compile(r"idle|stand|neutral|wait", re.I),
-    "run": re.compile(r"run|walk|dash", re.I),
-    "jump": re.compile(r"jump|air|fall|land", re.I),
-    "shoot": re.compile(r"shoot|fire|attack|aim|peashot", re.I),
-    "hit": re.compile(r"hit|hurt|damage|death|knock", re.I),
-}
-ENEMY = re.compile(r"enemy|boss|frog|potato|onion|carrot|veggie|slime|flower|minion", re.I)
-BACKGROUND = re.compile(r"background|stage|level|world|forest|island|horizon|sky|scene", re.I)
-GROUND = re.compile(r"ground|floor|platform|terrain|tile|grass", re.I)
-PROJECTILE = re.compile(r"bullet|projectile|shot|peashot|spread|fireball", re.I)
-HP_FULL = re.compile(r"heart|health|hp|life", re.I)
+def token_pattern(*words):
+    return re.compile(r"(?<![a-z0-9])(?:" + "|".join(re.escape(x) for x in words) + r")(?![a-z0-9])", re.I)
 
+
+PLAYER = token_pattern("cuphead", "mugman", "player")
+CUTSCENE = re.compile(r"cutscene|cinema|ending|intro|portrait|dialogue|whites", re.I)
+ANIMATIONS = {
+    "idle": token_pattern("idle", "stand", "neutral", "wait"),
+    "run": token_pattern("run", "walk", "dash"),
+    "jump": token_pattern("jump", "air", "fall", "land"),
+    "shoot": token_pattern("shoot", "fire", "attack", "aim", "peashot", "pea_shot"),
+    "hit": token_pattern("hit", "hurt", "damage", "death", "knock"),
+}
+ROOTPACK = token_pattern("rootpack", "veggie", "veggies", "vegetable", "potato", "onion", "carrot", "garden", "farm")
+ENEMY = token_pattern("rootpack", "veggie", "veggies", "vegetable", "potato", "onion", "carrot", "frog", "slime", "enemy", "boss", "minion")
+ENEMY_PROJECTILE = re.compile(r"enemy[_ -]?bullet|blimp|smoke|trail|impact|popcornfx", re.I)
+BACKGROUND = token_pattern("rootpack", "veggie", "veggies", "vegetable", "potato", "onion", "carrot", "garden", "farm", "background", "bg", "stage", "level", "world", "horizon", "sky", "scene")
+GROUND = token_pattern("rootpack", "veggie", "veggies", "vegetable", "potato", "onion", "carrot", "garden", "farm", "ground", "floor", "platform", "terrain", "tile", "grass")
+PROJECTILE = token_pattern("peashot", "pea_shot", "player_bullet", "cuphead_bullet", "player_shot", "cuphead_shot", "shot_player", "projectile_player", "bullet_player")
+HP_FULL = token_pattern("heart", "health", "hp", "life")
+UNRELATED_STAGE = re.compile(r"baroness|bee|devil|casino|cowgirl|pirate|dragon|carnival|cala|sally|saltbaker|moonshine|cagney|hilda|grim|dr.?kahl", re.I)
 
 def load_entries(manifest_path: Path):
     doc = json.loads(manifest_path.read_text(encoding="utf-8"))
@@ -52,7 +59,7 @@ def image_path(entry, source_dir: Path) -> Path | None:
     return candidate if candidate.is_file() else None
 
 
-def best(entries, pattern, source_dir, exclude=None, largest=False):
+def best(entries, pattern, source_dir, exclude=None, largest=False, reject=None):
     candidates = []
     exclude = exclude or set()
     for entry in entries:
@@ -60,6 +67,8 @@ def best(entries, pattern, source_dir, exclude=None, largest=False):
         if p is None or p.name in exclude:
             continue
         text = label(entry)
+        if reject and reject.search(text):
+            continue
         if pattern.search(text):
             area = int(entry.get("width", 0) or 0) * int(entry.get("height", 0) or 0)
             # Prefer a semantically specific name over a generic bundle match.
@@ -263,7 +272,7 @@ def main(argv=None):
                          "png": png.name, "width": entry.get("width"),
                          "height": entry.get("height")})
 
-    player_entries = [e for e in entries if PLAYER.search(label(e)) and image_path(e, source_dir)]
+    player_entries = [e for e in entries if PLAYER.search(label(e)) and not CUTSCENE.search(label(e)) and image_path(e, source_dir)]
     for anim, pattern in ANIMATIONS.items():
         frames = []
         for entry in player_entries:
@@ -285,13 +294,13 @@ def main(argv=None):
         if choice:
             add("player_idle_00", choice)
 
-    add("stage_bg", best(entries, BACKGROUND, source_dir, largest=True))
-    add("ground", best(entries, GROUND, source_dir, exclude=used))
-    add("shot", best(entries, PROJECTILE, source_dir, exclude=used))
+    add("stage_bg", best(entries, BACKGROUND, source_dir, largest=True, reject=re.compile(r"cutscene|cinema|ending|intro|menu|map|" + UNRELATED_STAGE.pattern, re.I)))
+    add("ground", best(entries, GROUND, source_dir, exclude=used, reject=UNRELATED_STAGE))
+    add("shot", best(entries, PROJECTILE, source_dir, exclude=used, reject=ENEMY_PROJECTILE))
     enemy_candidates = []
     for entry in entries:
         p = image_path(entry, source_dir)
-        if p and ENEMY.search(label(entry)) and p.name not in used:
+        if p and ENEMY.search(label(entry)) and not CUTSCENE.search(label(entry)) and not ENEMY_PROJECTILE.search(label(entry)) and p.name not in used:
             enemy_candidates.append((entry, p))
     enemy_candidates.sort(key=lambda x: (str(x[0].get("name", "")).lower(), x[1].name))
     for i, pair in enumerate(enemy_candidates[:2]):
@@ -300,7 +309,7 @@ def main(argv=None):
     # Hearts are optional and may be a single sprite used for both states.
     add("hp_full", best(entries, HP_FULL, source_dir, exclude=used))
     if any(x["key"] == "hp_full" for x in selected):
-        add("hp_empty", best(entries, re.compile(r"empty|off|disabled|heart", re.I),
+        add("hp_empty", best(entries, token_pattern("empty", "off", "disabled", "heart"),
                              source_dir, exclude=used))
 
     converted = {}
