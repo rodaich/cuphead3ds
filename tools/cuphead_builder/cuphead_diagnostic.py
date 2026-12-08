@@ -17,6 +17,7 @@ import struct
 import sys
 import time
 import traceback
+import zipfile
 
 try:
     import UnityPy
@@ -358,8 +359,13 @@ def main(argv=None):
         "errors": errors,
         "diagnostic_complete": bool(files) and bool(bundle_paths) and all(x["loaded"] for x in bundle_reports),
         "next_step": "Use object-inventory.jsonl and bundle/type maps to design game-specific export and packing stages; do not assume TMNT schemas match Unity assets.",
+        "diagnostic_archive": str(out / "CUPHEAD-DIAGNOSTIC-PACKAGE.zip"),
     }
     master_path.write_text(json.dumps(report, indent=2, ensure_ascii=False), encoding="utf-8")
+    with zipfile.ZipFile(report["diagnostic_archive"], "w", compression=zipfile.ZIP_DEFLATED, compresslevel=6) as archive:
+        archive.write(master_path, master_path.name)
+        archive.write(jsonl_path, jsonl_path.name)
+        archive.write(csv_path, csv_path.name)
     print(json.dumps({
         "files_total": len(files),
         "serialized_files_found": len(bundle_paths),
@@ -371,6 +377,7 @@ def main(argv=None):
         "report": str(master_path),
         "object_inventory": str(jsonl_path),
         "file_inventory": str(csv_path),
+        "diagnostic_archive": report["diagnostic_archive"],
     }, indent=2, ensure_ascii=False))
     return 0 if bundle_paths and report["unity_summary"]["bundles_loaded"] else 2
 
