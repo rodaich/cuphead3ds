@@ -87,18 +87,29 @@ def managed_scan(folder):
         except Exception as e: result["errors"].append({"file":p.name,"error":str(e)[:250]})
     return result
 
-def inspect(asset_root):
-    paths=sorted(p for p in asset_root.rglob("*") if p.is_file())
+def inspect(asset_root, data_root=None):
+    # AssetBundles contain most sprites/audio; scenes and GameObjects are also
+    # stored in resources.assets, sharedassets*.assets and level* files.
+    base_root = data_root.parent if data_root is not None else asset_root.parent
+    paths = {p.resolve() for p in asset_root.rglob("*") if p.is_file()}
+    if data_root is not None:
+        for p in data_root.rglob("*"):
+            if not p.is_file() or asset_root.resolve() in p.resolve().parents:
+                continue
+            name = p.name.lower()
+            if p.suffix.lower() in (".assets", ".asset") or name in ("globalgamemanagers", "maindata") or re.fullmatch(r"level\d+", name):
+                paths.add(p.resolve())
+    paths = sorted(paths)
     records=[]; errors=[]; bundles=[]; types=Counter(); cats=Counter()
     for i,p in enumerate(paths,1):
-        rel=str(p.relative_to(asset_root.parent))
+        try: rel=str(p.relative_to(base_root))
+        except ValueError: rel=str(p)
         try: env=UnityPy.load(str(p))
         except Exception as e:
             errors.append({"file":rel,"stage":"bundle_load","error":str(e)[:350]}); continue
         local=[]; samples=[]
         for obj in env.objects:
             typ=getattr(getattr(obj,"type",None),"name","Unknown")
-            if typ not in ALLOW: continue
             try:
                 data=obj.read(); nm=name_of(obj,data); tree=tree_of(obj); refs=[]; refs_in(tree,refs)
                 fields={}
@@ -107,12 +118,14 @@ def inspect(asset_root):
                     if isinstance(v,(str,int,float,bool)) or v is None and key in tree: fields[key]=v
                 if typ=="MonoBehaviour":
                     script=tree.get("m_Script",{})
-                    if isinstance(script,dict): fields["script_path_id"]=script.get("m_PathID",0)
-                rec={"bundle":p.name,"bundle_path":rel,"path_id":int(getattr(obj,"path_id",0)),"type":typ,"name":nm,"category":classify(p.name,nm,typ),"fields":fields,"reference_count":len(refs),"references":refs[:250]}
+                    if isinstance(script,dict):
+                        fields["script_path_id"]=script.get("m_PathID",0)
+                        fields["script_file_id"]=script.get("m_FileID",0)
+                rec={"bundle":p.name,"bundle_path":rel,"source_kind":"assetbundle" if asset_root.resolve() in p.resolve().parents else "unity_serialized_file","path_id":int(getattr(obj,"path_id",0)),"type":typ,"name":nm,"category":classify(p.name,nm,typ),"fields":fields,"reference_count":len(refs),"references":refs[:250]}
                 records.append(rec); local.append(rec); samples.append(nm); types[typ]+=1; cats[rec["category"]]+=1
             except Exception as e: errors.append({"file":rel,"path_id":int(getattr(obj,"path_id",0)),"type":typ,"stage":"object_read","error":str(e)[:250]})
         bundles.append({"path":rel,"size":p.stat().st_size,"objects":len(local),"name_samples":samples[:25]})
-        if i%50==0: print("[audit] {}/{} bundles".format(i,len(paths)),flush=True)
+        if i%25==0: print("[audit] {}/{} Unity containers".format(i,len(paths)),flush=True)
     return records,errors,bundles,dict(types),dict(cats)
 
 def build(game,out):
@@ -122,14 +135,14 @@ def build(game,out):
     root=data/"StreamingAssets"/"AssetBundles"
     if not root.is_dir(): raise FileNotFoundError(str(root))
     out.mkdir(parents=True,exist_ok=True)
-    objects,errors,bundles,types,cats=inspect(root)
+    objects,errors,bundles,types,cats=inspect(root,data)
     managed=managed_scan(data/"Managed")
     # Link MonoBehaviour instances to MonoScript records within each bundle.
-    script_map={(x["bundle"],x["path_id"]):x["fields"] for x in objects if x["type"]=="MonoScript"}
+    script_map={(x["bundle_path"],x["path_id"]):x["fields"] for x in objects if x["type"]=="MonoScript"}
     links=[]
     for x in objects:
         if x["type"]=="MonoBehaviour":
-            sf=script_map.get((x["bundle"],int(x["fields"].get("script_path_id") or 0)),{})
+            sf=script_map.get((x["bundle_path"],int(x["fields"].get("script_path_id") or 0)),{})
             x["fields"].update({"script_class":sf.get("m_ClassName",""),"script_namespace":sf.get("m_Namespace",""),"script_assembly":sf.get("m_AssemblyName","")})
             if sf.get("m_ClassName"): links.append({"bundle":x["bundle"],"path_id":x["path_id"],"class":sf.get("m_ClassName"),"namespace":sf.get("m_Namespace"),"assembly":sf.get("m_AssemblyName")})
     groups=defaultdict(list)
@@ -156,7 +169,8 @@ def build(game,out):
         if p.is_file():
             allfiles.append({"path":str(p.relative_to(game)),"size":p.stat().st_size,"extension":p.suffix.lower(),"sha256":digest(p) if p.suffix.lower() in (".dll",".exe",".config",".json",".assets",".resource") else None})
     roadmap=["managed_game_logic","menu_frontend","world_map","player","levels_scenes","enemies","bosses","animation_vfx","audio","save_pause_progression","native_3ds_runtime"]
-    report={"schema":1,"source":str(game),"unity_data":str(data),"bundles_scanned":len(bundles),"objects_indexed":len(objects),"type_counts":types,"category_counts":cats,"bundles":bundles,"objects":objects,"script_links":links,"managed_assemblies":managed,"files":allfiles,"errors":errors,"system_readiness":checks,"implementation_order":roadmap,"limitations":["Categories based on names are discovery hints, not confirmed gameplay semantics.","Unity asset inspection does not execute or fully decompile C# gameplay logic.","This audit does not claim a playable native port."]}
+    bundle_count=sum(1 for x in bundles if x.get("path","").replace("\\","/").startswith("StreamingAssets/AssetBundles/"))
+    report={"schema":2,"source":str(game),"unity_data":str(data),"bundles_scanned":bundle_count,"unity_serialized_containers_scanned":len(bundles),"objects_indexed":len(objects),"type_counts":types,"category_counts":cats,"bundles":bundles,"objects":objects,"script_links":links,"managed_assemblies":managed,"files":allfiles,"errors":errors,"system_readiness":checks,"implementation_order":roadmap,"limitations":["Categories based on names are discovery hints, not confirmed gameplay semantics.","Unity asset inspection does not execute or fully decompile C# gameplay logic.","This audit does not claim a playable native port."]}
     master=out/"CUPHEAD-FULL-RUNTIME-AUDIT.json"
     master.write_text(json.dumps(report,ensure_ascii=False,indent=2),encoding="utf-8")
     with (out/"CUPHEAD-IMPLEMENTATION-ROADMAP.md").open("w",encoding="utf-8") as f:
@@ -169,7 +183,7 @@ def build(game,out):
     with (out/"CUPHEAD-OBJECT-INDEX.csv").open("w",newline="",encoding="utf-8-sig") as f:
         w=csv.DictWriter(f,fieldnames=["bundle","bundle_path","path_id","type","name","category","reference_count"]); w.writeheader()
         for x in objects: w.writerow({k:x.get(k) for k in w.fieldnames})
-    summary={"bundles_scanned":len(bundles),"objects_indexed":len(objects),"type_counts":types,"category_counts":cats,"managed_assemblies":len(managed["assemblies"]),"managed_classes":len(managed["classes"]),"script_links":len(links),"parse_errors":len(errors),"systems":[{"system":x["system"],"status":x["status"]} for x in checks]}
+    summary={"bundles_scanned":bundle_count,"unity_containers_scanned":len(bundles),"objects_indexed":len(objects),"type_counts":types,"category_counts":cats,"managed_assemblies":len(managed["assemblies"]),"managed_classes":len(managed["classes"]),"script_links":len(links),"parse_errors":len(errors),"systems":[{"system":x["system"],"status":x["status"]} for x in checks]}
     (out/"CUPHEAD-AUDIT-SUMMARY.json").write_text(json.dumps(summary,ensure_ascii=False,indent=2),encoding="utf-8")
     archive=out/"CUPHEAD-FULL-RUNTIME-AUDIT.zip"
     with zipfile.ZipFile(archive,"w",zipfile.ZIP_DEFLATED) as z:
