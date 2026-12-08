@@ -58,7 +58,9 @@ jobs:
             --manifest intake-artifact/intake/beta-sprites/sprite-manifest.json \
             --source-dir intake-artifact/intake/beta-sprites \
             --output cuphead_preview/sdcard/3ds/Cuphead3DS \
-            --tex3ds tex3ds
+            --tex3ds tex3ds \
+            --audio-manifest intake-artifact/intake/audio/audio-manifest.json \
+            --audio-source-dir intake-artifact/intake/audio
       - name: Verify combat module
         run: |
           set -eux
