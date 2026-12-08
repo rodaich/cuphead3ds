@@ -4,6 +4,7 @@
 #include <stdio.h>
 #include <string.h>
 #include "beta_combat.h"
+#include "beta_sprites.h"
 
 #define ANIM_COUNT 4
 #define MAX_FRAMES 16
@@ -21,6 +22,8 @@ static PlayerState gPlayer;
 static EnemyState gEnemy;
 static C2D_TextBuf gHudBuf;
 static C2D_Text gHudText;
+static BetaSprites gBetaSprites;
+static unsigned int gAnimTick;
 
 static int animationFromName(const char* name) {
     if (!strcmp(name,"idle")) return ANIM_IDLE;
@@ -85,6 +88,7 @@ int main(void) {
 
     printf("CUPHEAD 3DS - BETA COMBAT TEST\n\n");
     loadAnimations();
+    beta_sprites_init(&gBetaSprites, SPRITE_DIR);
     printf("Sprites: Idle %d | Run %d | Jump %d | Shoot %d\n",
         gFrameCount[ANIM_IDLE],gFrameCount[ANIM_RUN],gFrameCount[ANIM_JUMP],gFrameCount[ANIM_SHOOT]);
     printf("D-Pad: move | A: jump / reset after defeat\n");
@@ -140,19 +144,30 @@ int main(void) {
 
         C3D_FrameBegin(C3D_FRAME_SYNCDRAW);
         C2D_TargetClear(top,C2D_Color32(38,43,54,255)); C2D_SceneBegin(top);
-        C2D_DrawRectSolid(0.0f,GROUND_Y,0.5f,SCREEN_W,SCREEN_H-GROUND_Y,C2D_Color32(65,48,37,255));
-        C2D_DrawRectSolid(0.0f,GROUND_Y,0.6f,SCREEN_W,2.0f,C2D_Color32(224,196,142,255));
-        // Enemy body and health bar: placeholder geometry until phase sprites are validated.
-        if(gEnemy.active){
-            C2D_DrawRectSolid(gEnemy.x,gEnemy.y,0.6f,gEnemy.w,gEnemy.h,C2D_Color32(190,75,68,255));
+        beta_sprites_draw_stage(&gBetaSprites);
+        if (!gBetaSprites.available[BETA_SPR_STAGE_BG])
+            C2D_DrawRectSolid(0.0f,0.0f,0.3f,SCREEN_W,GROUND_Y,C2D_Color32(38,43,54,255));
+        if (!gBetaSprites.available[BETA_SPR_GROUND]) {
+            C2D_DrawRectSolid(0.0f,GROUND_Y,0.5f,SCREEN_W,SCREEN_H-GROUND_Y,C2D_Color32(65,48,37,255));
+            C2D_DrawRectSolid(0.0f,GROUND_Y,0.6f,SCREEN_W,2.0f,C2D_Color32(224,196,142,255));
+        }
+        if (gEnemy.active) {
+            beta_sprites_draw_enemy(&gBetaSprites,&gEnemy,(int)gAnimTick);
+            if (!gBetaSprites.available[BETA_SPR_ENEMY_0] && !gBetaSprites.available[BETA_SPR_ENEMY_1])
+                C2D_DrawRectSolid(gEnemy.x,gEnemy.y,0.6f,gEnemy.w,gEnemy.h,C2D_Color32(190,75,68,255));
             drawBar(227.0f,27.0f,158.0f,5.0f,gEnemy.hp,gEnemy.max_hp,C2D_Color32(230,75,65,255));
         } else {
             C2D_DrawRectSolid(225.0f,12.0f,0.6f,150.0f,8.0f,C2D_Color32(80,190,110,255));
         }
-        drawBar(12.0f,27.0f,100.0f,5.0f,gPlayer.hp,gPlayer.max_hp,C2D_Color32(90,205,130,255));
+        beta_sprites_draw_player_hp(&gBetaSprites,gPlayer.hp,gPlayer.max_hp);
+        if (!gBetaSprites.available[BETA_SPR_HP_FULL] || !gBetaSprites.available[BETA_SPR_HP_EMPTY])
+            drawBar(12.0f,27.0f,100.0f,5.0f,gPlayer.hp,gPlayer.max_hp,C2D_Color32(90,205,130,255));
         drawHud();
-        for(int i=0;i<MAX_BULLETS;i++) if(gBullets[i].active)
-            C2D_DrawRectSolid(gBullets[i].x,gBullets[i].y,0.7f,gBullets[i].w,gBullets[i].h,C2D_Color32(255,225,120,255));
+        for(int i=0;i<MAX_BULLETS;i++) if(gBullets[i].active) {
+            beta_sprites_draw_projectile(&gBetaSprites,&gBullets[i]);
+            if (!gBetaSprites.available[BETA_SPR_SHOT])
+                C2D_DrawRectSolid(gBullets[i].x,gBullets[i].y,0.7f,gBullets[i].w,gBullets[i].h,C2D_Color32(255,225,120,255));
+        }
         bool visible=(gPlayer.invuln_frames==0)||((gPlayer.invuln_frames/4)%2==0);
         if(gPlayer.alive && visible && gFrameCount[animation]){
             C2D_Image image=gFrames[animation][frame].image;
@@ -173,7 +188,9 @@ int main(void) {
             C2D_DrawText(&gHudText,C2D_WithColor,76.0f,116.0f,0.96f,0.55f,0.55f,C2D_Color32(255,255,255,255));
         }
         C3D_FrameEnd(0);
+        ++gAnimTick;
     }
+    beta_sprites_exit(&gBetaSprites);
     for(int a=0;a<ANIM_COUNT;a++)for(int i=0;i<gFrameCount[a];i++)
         if(gFrames[a][i].sheet)C2D_SpriteSheetFree(gFrames[a][i].sheet);
     C2D_TextBufDelete(gHudBuf); C2D_Fini(); C3D_Fini(); gfxExit(); return 0;
