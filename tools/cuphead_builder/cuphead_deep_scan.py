@@ -117,10 +117,25 @@ def _collect_refs(value, output, field="$", depth=0):
             _collect_refs(child, output, "{}[{}]".format(field, index), depth + 1)
 
 
-def scan_unity_containers(data_root: pathlib.Path, asset_root: pathlib.Path):
+def _json_safe(value):
+    if isinstance(value, dict):
+        return {str(key): _json_safe(child) for key, child in value.items()}
+    if isinstance(value, (list, tuple)):
+        return [_json_safe(child) for child in value]
+    if isinstance(value, (bytes, bytearray, memoryview)):
+        raw = bytes(value)
+        return {"__binary_length__": len(raw), "__sha256__": hashlib.sha256(raw).hexdigest()}
+    if value is None or isinstance(value, (str, int, float, bool)):
+        return value
+    return str(value)
+
+
+def scan_unity_containers(data_root: pathlib.Path, asset_root: pathlib.Path, output_dir: pathlib.Path | None = None):
     if UnityPy is None:
         raise RuntimeError("UnityPy missing; install with: py -m pip install UnityPy")
     paths = discover_unity_containers(data_root, asset_root)
+    typetree_path = output_dir / "CUPHEAD-UNITY-TYPETREES.jsonl" if output_dir is not None else None
+    typetree_stream = typetree_path.open("w", encoding="utf-8") if typetree_path is not None else None
     records, errors, containers = [], [], []
     type_counts, source_counts = Counter(), Counter()
     scene_graph = {"gameobjects": [], "transforms": [], "script_components": [], "prefabs": []}
@@ -186,6 +201,11 @@ def scan_unity_containers(data_root: pathlib.Path, asset_root: pathlib.Path):
                     "read_error": read_error,
                 }
                 records.append(record)
+                if typetree_stream is not None:
+                    typetree_stream.write(json.dumps({
+                        "container_path": relative, "path_id": path_id,
+                        "type": typ, "name": name, "typetree": _json_safe(tree),
+                    }, ensure_ascii=False, default=str) + "\\n")
                 if read_error:
                     errors.append({"file": relative, "path_id": path_id, "type": typ, "stage": "object_read", "error": read_error})
                 local_count += 1
@@ -228,7 +248,10 @@ def scan_unity_containers(data_root: pathlib.Path, asset_root: pathlib.Path):
         })
         if index % 25 == 0:
             print("[deep unity] {}/{} containers; {} objects".format(index, len(paths), len(records)), flush=True)
+    if typetree_stream is not None:
+        typetree_stream.close()
     return {
+        "typetree_dump": typetree_path.name if typetree_path is not None else None,
         "objects": records,
         "errors": errors,
         "containers": containers,
