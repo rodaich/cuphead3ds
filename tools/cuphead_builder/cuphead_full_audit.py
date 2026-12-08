@@ -135,8 +135,18 @@ def build(game,out):
     root=data/"StreamingAssets"/"AssetBundles"
     if not root.is_dir(): raise FileNotFoundError(str(root))
     out.mkdir(parents=True,exist_ok=True)
-    objects,errors,bundles,types,cats=inspect(root,data)
-    managed=managed_scan(data/"Managed")
+    deep_scan = scan_unity_containers(data, root)
+    objects = deep_scan["objects"]
+    errors = deep_scan["errors"]
+    bundles = deep_scan["containers"]
+    types = deep_scan["type_counts"]
+    cats = {}
+    for record in objects:
+        record["bundle"] = record["container"]
+        record["bundle_path"] = record["container_path"]
+        record["category"] = classify(record["container"], record["name"], record["type"])
+        cats[record["category"]] = cats.get(record["category"], 0) + 1
+    managed = scan_managed_assemblies(data/"Managed", out)
     # Link MonoBehaviour instances to MonoScript records within each bundle.
     script_map={(x["bundle_path"],x["path_id"]):x["fields"] for x in objects if x["type"]=="MonoScript"}
     links=[]
