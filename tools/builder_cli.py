@@ -24,7 +24,7 @@ for everything that needs the pack scripts. Its output is lines of tab-separated
             log <line>
             done <seconds>  |  failed <message>  |  cancelled
         A line "cancel" on its input stops it (every running job killed).
-    builder_cli.py cuphead check | probe [game] | build [game] [options]
+    builder_cli.py cuphead check | probe [game] | build [game] [options] | dependencies <auditDir> [--output dir]
         Cuphead UnityPy asset preparation and optional native renderer preview build.
     builder_cli.py --run-script <script> [args]   (one of the build's jobs: how a release runs the pack scripts)
 """
@@ -271,6 +271,9 @@ def main():
         if len(sys.argv) > 2 and sys.argv[2] == "full-audit":
             from cuphead_builder.cuphead_full_audit import main as cuphead_full_audit
             return cuphead_full_audit(sys.argv[3:])
+        if len(sys.argv) > 2 and sys.argv[2] == "dependencies":
+            from cuphead_builder.cuphead_dependency_map import main as cuphead_dependencies
+            return cuphead_dependencies(sys.argv[3:])
         from cuphead_builder.cuphead_pipeline import run as cuphead_run
         return cuphead_run(sys.argv[2:])
     if len(sys.argv) > 1 and sys.argv[1] == "--run-script":
