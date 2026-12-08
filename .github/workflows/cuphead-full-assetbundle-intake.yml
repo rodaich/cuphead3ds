@@ -64,14 +64,17 @@ jobs:
           set -euo pipefail
           python tools/cuphead_builder/unitypy_export_sprites.py "$ASSETBUNDLE_ROOT" \
             --output intake/beta-sprites --max 5000 \
-            --bundle-contains player --bundle-contains rootpack --bundle-contains veggies \
-            --bundle-contains potato --bundle-contains onion --bundle-contains carrot \
+            --bundle-contains player --bundle-contains veggieslevel --bundle-contains veggies_background \
+            --bundle-contains background --bundle-contains forest --bundle-contains farm --bundle-contains garden \
+            --bundle-contains veggies --bundle-contains rootpack \
             --contains cuphead --contains player --contains frogs --contains frog \
             --contains veggies --contains vegetable --contains potato --contains onion --contains carrot \
             --contains devil --contains dragon --contains bee --contains baroness \
             --contains pirate --contains flower --contains boss --contains map \
             --contains world --contains menu --contains title --contains projectile --contains bullet \
-            --contains parry --contains smoke --contains fx
+            --contains parry --contains smoke --contains fx --contains background --contains ground \
+            --contains floor --contains platform --contains terrain --contains forest --contains farm \
+            --contains garden --contains grass --contains sky --contains horizon
       - name: Create beta intake summary
         if: always()
         run: |
