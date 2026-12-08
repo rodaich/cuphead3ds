@@ -62,7 +62,7 @@ jobs:
         with:
           python-version: "3.11"
       - name: Install converter dependencies
-        run: python -m pip install UnityPy Pillow dnfile pyinstaller
+        run: python -m pip install UnityPy Pillow dnfile dncil pyinstaller
       - name: Verify FMOD runtime DLL is installed
         shell: pwsh
         run: |
@@ -79,7 +79,7 @@ jobs:
       - name: Build portable Windows executable with FMOD binaries
         shell: pwsh
         run: |
-          pyinstaller --noconfirm --clean --onefile --windowed --name Cuphead3DS-Converter --paths tools/cuphead_builder --paths tools --hidden-import cuphead_pipeline --hidden-import cuphead_full_audit --hidden-import steam --collect-all UnityPy --collect-all PIL --collect-all dnfile --collect-all dncil --collect-submodules fmod_toolkit --collect-data fmod_toolkit --collect-all pyfmodex --add-binary "$env:FMOD_DLL;fmod_toolkit/libfmod/Windows/x64" --add-data "tools/cuphead_builder;tools/cuphead_builder" --add-data "tools/steam.py;tools" tools/cuphead_builder/cuphead_converter_gui.py
+          pyinstaller --noconfirm --clean --onefile --windowed --name Cuphead3DS-Converter --paths tools/cuphead_builder --paths tools --hidden-import cuphead_pipeline --hidden-import cuphead_full_audit --hidden-import cuphead_deep_scan --hidden-import steam --collect-all UnityPy --collect-all PIL --collect-all dnfile --collect-all dncil --collect-submodules fmod_toolkit --collect-data fmod_toolkit --collect-all pyfmodex --add-binary "$env:FMOD_DLL;fmod_toolkit/libfmod/Windows/x64" --add-data "tools/cuphead_builder;tools/cuphead_builder" --add-data "tools/steam.py;tools" tools/cuphead_builder/cuphead_converter_gui.py
           if ($LASTEXITCODE -ne 0) { throw "PyInstaller failed." }
           $archive = & pyi-archive_viewer -l dist/Cuphead3DS-Converter.exe
           if ($LASTEXITCODE -ne 0 -or ($archive -join "`n") -notmatch "fmod.dll") {
