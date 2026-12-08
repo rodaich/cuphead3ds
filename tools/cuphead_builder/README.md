@@ -55,6 +55,6 @@ The generated CUPHEAD-FULL-RUNTIME-AUDIT.zip contains:
 - CUPHEAD-OBJECT-INDEX.csv — searchable object index.
 - CUPHEAD-AUDIT-SUMMARY.json — compact counts and readiness statuses.
 
-The audit deliberately labels name-based matches as candidates. It does not infer that an asset is a functioning enemy or that a class implements a particular behavior solely from its name. It also does not decompile the game's C# method bodies or translate Unity gameplay into native 3DS code. Those are implementation tasks after the evidence package is reviewed.
+The audit scans both AssetBundles and serialized Unity files (resources.assets, sharedassets*.assets, globalgamemanagers and level*). It deliberately labels name-based matches as candidates. It does not infer that an asset is a functioning enemy or that a class implements a particular behavior solely from its name. It also does not decompile the game's C# method bodies or translate Unity gameplay into native 3DS code. Those are implementation tasks after the evidence package is reviewed.
 
 Upload CUPHEAD-FULL-RUNTIME-AUDIT.zip back into the conversation. It is designed to provide the next implementation pass with the exact object IDs, serialized references, class names, method/field metadata where available, source DLL hashes, and per-system missing-work checklist.
