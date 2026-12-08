@@ -32,7 +32,7 @@ jobs:
         with:
           name: cuphead-full-assetbundle-beta-intake
           repository: ${{ github.repository }}
-          run-id: 48109369985
+          run-id: 48114999579
           github-token: ${{ secrets.GITHUB_TOKEN }}
           path: intake-artifact
       - name: Run beta manifest classifier
