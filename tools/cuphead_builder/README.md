@@ -82,3 +82,19 @@ The dependency mapper reads the decoded CIL method records, managed type/field i
 - `CUPHEAD-IMPLEMENTATION-TASKS.md` — ordered implementation plan for player, map, levels, enemies, bosses, save/progression and runtime integration.
 
 The Windows GUI also has a **GERAR MAPA DE DEPENDÊNCIAS** action. Select the extracted audit folder when prompted. This stage does not compile the original CIL into ARM code; it creates a traceable implementation map from the available evidence.
+
+## 5. Resolve serialized Unity script bindings
+
+After extracting the full-audit archive, run:
+
+```powershell
+py tools\builder_cli.py cuphead unity-bindings "C:\path\to\CupheadFullRuntimeAudit" --output output\CupheadUnityBindings
+```
+
+This stage streams `CUPHEAD-UNITY-TYPETREES.jsonl`, resolves MonoScript path IDs, joins scene-graph MonoBehaviour references to GameObjects, and enriches bound classes with managed fields and method names. It emits:
+
+- `CUPHEAD-UNITY-SCRIPT-BINDINGS.json` — resolved script instances, GameObject names, class metadata, and unresolved component IDs.
+- `CUPHEAD-UNITY-SCRIPT-BINDINGS.csv` — filterable script-instance table.
+- `CUPHEAD-UNITY-UNRESOLVED-COMPONENTS.json` — components for which the scene graph did not expose a resolvable script path ID.
+
+Unresolved components are retained as unresolved evidence; the tool does not guess their C# class. This is a static serialization analysis, not a Unity runtime or a native 3DS build.
