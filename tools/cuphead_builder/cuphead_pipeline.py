@@ -67,7 +67,7 @@ def run(args):
       [str(HERE/"unitypy_export_sprites.py"),str(bundles),"-o",str(exp),"--max",str(a.max_sprites)]
     ]
     # Explicit filters remain opt-in. Default mode discovers actual Unity Sprite names.
-    if a.prefix:
+    if a.prefix and not a.beta_manifest:
         for prefix in a.prefix: commands[1].extend(["--prefix",prefix])
     started=time.time()
     for i,cmd in enumerate(commands,1):
@@ -108,9 +108,10 @@ def run(args):
         code=_run_python_script(classifier,["--input",str(exp/"sprite-manifest.json"),"--output",str(beta_path)])
         if code: return code
     beta=json.loads(beta_path.read_text(encoding="utf-8"))
-    selected=[row.get("raw",{}) for row in beta.get("sprites",[]) if isinstance(row,dict)]
+    selected_rows=[row for row in beta.get("sprites",[]) if isinstance(row,dict) and isinstance(row.get("raw"),dict)]
+    selected_rows=[row for row in selected_rows if row["raw"].get("file")]
+    selected=[row["raw"] for row in selected_rows]
     source_root=pathlib.Path(a.beta_manifest).expanduser().resolve().parent if a.beta_manifest else exp
-    selected=[item for item in selected if isinstance(item,dict) and item.get("file")]
     manifest={"sprites":selected}
     tex3ds=a.tex3ds or shutil.which("tex3ds"); converted=[]; t3xdir=out/"textures"; t3xdir.mkdir(exist_ok=True)
     if tex3ds:
@@ -119,8 +120,19 @@ def run(args):
             proc=subprocess.run([tex3ds,"-i",str(src),"-o",str(dst)],capture_output=True,text=True)
             if proc.returncode:
                 print("tex3ds failed for {}: {}".format(src.name,proc.stderr[-500:]),file=sys.stderr); continue
-            converted.append({"name":item["name"],"file":str(dst.relative_to(out))})
+            row=next((r for r in selected_rows if r["raw"].get("file")==item["file"]),{})
+            converted.append({"name":item.get("name",src.stem),"category":row.get("category","other"),"file":str(dst.relative_to(out))})
     sdroot=out/"sdcard"/"3ds"/"Cuphead3DS"; sdroot.mkdir(parents=True,exist_ok=True)
+    asset_index=[]
+    for item in converted:
+        source=out/item["file"]
+        category=item.get("category","other")
+        category_dir=sdroot/"assets"/category
+        category_dir.mkdir(parents=True,exist_ok=True)
+        target=category_dir/source.name
+        shutil.copy2(source,target)
+        asset_index.append({"name":item["name"],"category":category,"file":str(target.relative_to(sdroot))})
+    (sdroot/"cuphead-beta-assets.json").write_text(json.dumps({"selected_count":len(selected_rows),"converted_count":len(converted),"assets":asset_index},indent=2,ensure_ascii=False),encoding="utf-8")
     staged=[]; animation_lines=[]; counts={"idle":0,"run":0,"jump":0,"shoot":0}
     for item in selected:
         src=t3xdir/(pathlib.Path(item["file"]).stem+".t3x")
