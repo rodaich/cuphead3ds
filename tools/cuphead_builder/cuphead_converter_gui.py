@@ -23,6 +23,7 @@ from cuphead_pipeline import run as run_pipeline
 from cuphead_player_builder import main as run_player_builder
 from cuphead_diagnostic import main as run_diagnostic
 from cuphead_full_audit import main as run_full_audit
+from cuphead_dependency_map import main as run_dependency_map
 
 class QueueWriter(io.TextIOBase):
     def __init__(self, q): self.q=q
@@ -84,6 +85,9 @@ class ConverterApp(tk.Tk):
         self.diagnose_btn=ttk.Button(actions,text="DIAGNOSTICAR JOGO",command=self.start_diagnostic); self.diagnose_btn.pack(side="left",padx=(8,0))
         self.audit_btn=ttk.Button(actions,text="AUDITORIA COMPLETA DO PORT",command=self.start_full_audit); self.audit_btn.pack(side="left",padx=(8,0))
         ttk.Button(actions,text="Abrir pasta de saída",command=self.open_output).pack(side="right")
+        dependency_actions=ttk.Frame(outer); dependency_actions.pack(fill="x",pady=(0,6))
+        self.dependencies_btn=ttk.Button(dependency_actions,text="GERAR MAPA DE DEPENDÊNCIAS (A PARTIR DA AUDITORIA)",command=self.start_dependency_map)
+        self.dependencies_btn.pack(side="left")
         self.progress=ttk.Progressbar(outer,mode="indeterminate"); self.progress.pack(fill="x",pady=(4,8))
         self.status=tk.StringVar(value="Pronto. Selecione o 3DSX do preview e clique em converter.")
         ttk.Label(outer,textvariable=self.status).pack(anchor="w")
@@ -148,6 +152,29 @@ class ConverterApp(tk.Tk):
             self.q.put(("full_audited",{"folder":str(output),"archive":str(archive),"roadmap":str(output/"CUPHEAD-IMPLEMENTATION-ROADMAP.md")}))
         except Exception as e: self.q.put(("error",str(e)))
 
+    def start_dependency_map(self):
+        if self.busy: return
+        source=filedialog.askdirectory(title="Selecione a pasta extraída CUPHEAD-FULL-RUNTIME-AUDIT")
+        if not source: return
+        source_path=pathlib.Path(source)
+        if not (source_path/"CUPHEAD-MANAGED-METHODS.jsonl").is_file() or not (source_path/"CUPHEAD-MANAGED-TYPE-INDEX.json").is_file():
+            messagebox.showerror("Auditoria incompleta","A pasta selecionada precisa conter CUPHEAD-MANAGED-METHODS.jsonl e CUPHEAD-MANAGED-TYPE-INDEX.json.")
+            return
+        self.busy=True
+        self.run_btn.configure(state="disabled"); self.diagnose_btn.configure(state="disabled"); self.audit_btn.configure(state="disabled"); self.dependencies_btn.configure(state="disabled")
+        self.progress.start(12); self.status.set("Construindo o mapa de chamadas CIL e dependências Unity…")
+        threading.Thread(target=self.dependency_worker,args=(source,),daemon=True).start()
+
+    def dependency_worker(self,source):
+        try:
+            output=pathlib.Path(self.output_var.get()).expanduser().resolve()/"CupheadDependencyMap"
+            writer=QueueWriter(self.q)
+            with contextlib.redirect_stdout(writer),contextlib.redirect_stderr(writer):
+                code=run_dependency_map([source,"--output",str(output)])
+            if code!=0: raise RuntimeError("A geração do mapa de dependências falhou.")
+            self.q.put(("dependencies_done",{"folder":str(output),"json":str(output/"CUPHEAD-DEPENDENCY-MAP.json"),"tasks":str(output/"CUPHEAD-IMPLEMENTATION-TASKS.md")}))
+        except Exception as e: self.q.put(("error",str(e)))
+
     def diagnostic_worker(self):
         try:
             output=pathlib.Path(self.output_var.get()).expanduser().resolve()/"CupheadDiagnostic"
@@ -192,6 +219,10 @@ class ConverterApp(tk.Tk):
                     self.finish(); self.status.set("Diagnóstico concluído. Relatórios completos gerados.")
                     self.append("\nDiagnóstico: "+value["report"]+"\nPacote ZIP: "+str(pathlib.Path(value["folder"])/"CUPHEAD-DIAGNOSTIC-PACKAGE.zip")+"\nInventário completo na pasta: "+value["folder"]+"\n")
                     messagebox.showinfo("Diagnóstico concluído","Relatório principal:\n{report}\n\nPacote ZIP:\n{folder}\\CUPHEAD-DIAGNOSTIC-PACKAGE.zip\n\nEnvie esse ZIP para análise.".format(**value))
+                elif kind=="dependencies_done":
+                    self.finish(); self.status.set("Mapa de dependências gerado.")
+                    self.append("\\nMapa JSON: "+value["json"]+"\\nPlano de implementação: "+value["tasks"]+"\\n")
+                    messagebox.showinfo("Mapa de dependências concluído","Relatório:\\n{json}\\n\\nPlano de implementação:\\n{tasks}".format(**value))
                 elif kind=="full_audited":
                     self.finish(); self.status.set("Auditoria completa concluída. Pacote pronto para enviar.")
                     self.append("\nAuditoria completa: "+value["archive"]+"\nRoadmap: "+value["roadmap"]+"\n")
@@ -207,7 +238,7 @@ class ConverterApp(tk.Tk):
         self.after(100,self.poll_queue)
 
     def finish(self):
-        self.busy=False; self.progress.stop(); self.run_btn.configure(state="normal"); self.diagnose_btn.configure(state="normal"); self.audit_btn.configure(state="normal")
+        self.busy=False; self.progress.stop(); self.run_btn.configure(state="normal"); self.diagnose_btn.configure(state="normal"); self.audit_btn.configure(state="normal"); self.dependencies_btn.configure(state="normal")
     def open_output(self):
         p=pathlib.Path(self.output_var.get())
         p.mkdir(parents=True,exist_ok=True)
