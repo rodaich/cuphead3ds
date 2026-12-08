@@ -15,9 +15,10 @@ The output folder contains:
 
 - `CUPHEAD-MASTER-DIAGNOSTIC.json` — file totals, file extensions, hashes, Unity versions, AssetBundle load results, object counts by type, and per-bundle summaries.
 - `object-inventory.jsonl` — one record for every serialized Unity object (type, path ID, name, parse result and selected metadata).
-- `file-inventory.csv` — every file under `Cuphead_Data`, with size, signature, extension and SHA-256.
+- `file-inventory.csv` — every file under the full Cuphead installation folder (including `Cuphead.exe`, `MonoBleedingEdge` and `Cuphead_Data`), with size, signature, extension and SHA-256.
+- `CUPHEAD-DIAGNOSTIC-PACKAGE.zip` — all three reports in one uploadable archive.
 
-Use the complete output folder when sharing the diagnostic. If hashing is too slow, `--no-hash` skips file hashes; `--deep` adds selected serialized fields to every object record and can make the report larger.
+Send `CUPHEAD-DIAGNOSTIC-PACKAGE.zip` when sharing the diagnostic; the output folder also retains the uncompressed source reports. If hashing is too slow, `--no-hash` skips file hashes; `--deep` adds selected serialized fields to every object record and can make the report larger.
 
 ## 2. Cuphead-specific export and packing
 
