@@ -27,6 +27,8 @@ typedef struct {
 
 typedef struct {
     BetaAudioClip clips[BETA_AUDIO_COUNT];
+    char paths[BETA_AUDIO_COUNT][384];
+    int active_music;
     bool initialized;
 } BetaAudio;
 
