@@ -108,7 +108,11 @@ def extract_method_il(pe, rva):
         return None
 
 def managed_scan(folder, il_output=None):
-    result={"dnfile_available":dnfile is not None,"assemblies":[],"classes":[],"method_count":0,"il_method_count":0,"il_bytes":0,"errors":[]}\n    il_file = pathlib.Path(il_output) if il_output else None\n    if il_file is not None:\n        il_file.parent.mkdir(parents=True, exist_ok=True)\n        il_file.write_text("", encoding="utf-8")
+    result={"dnfile_available":dnfile is not None,"assemblies":[],"classes":[],"method_count":0,"il_method_count":0,"il_bytes":0,"errors":[]}
+    il_file = pathlib.Path(il_output) if il_output else None
+    if il_file is not None:
+        il_file.parent.mkdir(parents=True, exist_ok=True)
+        il_file.write_text("", encoding="utf-8")
     if not folder.is_dir(): return result
     for p in sorted(folder.glob("*.dll")):
         result["assemblies"].append({"file":p.name,"size":p.stat().st_size,"sha256":digest(p)})
@@ -133,7 +137,7 @@ def managed_scan(folder, il_output=None):
                             result["il_bytes"] += body["code_size"]
                             if il_file is not None:
                                 with il_file.open("a", encoding="utf-8") as stream:
-                                    stream.write(json.dumps({"assembly":p.name,"class":(ns+"."+nm).strip("."),"method":method_name,**body}, ensure_ascii=False)+"\\n")
+                                    stream.write(json.dumps({"assembly":p.name,"class":(ns+"."+nm).strip("."),"method":method_name,**body}, ensure_ascii=False)+"\n")
                 except Exception: pass
                 try: fields=[str(x.row.Name) for x in row.FieldList]
                 except Exception: pass
