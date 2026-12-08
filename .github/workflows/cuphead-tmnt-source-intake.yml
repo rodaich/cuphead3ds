@@ -1,0 +1,162 @@
+name: Cuphead and TMNT source intake diagnostic
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  inspect-sources:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 360
+    steps:
+      - name: Checkout builder tools
+        uses: actions/checkout@v4
+        with:
+          ref: feat/cuphead-diagnostic-driven-builder
+
+      - name: Install inspection tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y p7zip-full file
+          python -m pip install --upgrade pip
+
+      - name: Validate configured sources
+        env:
+          CUPHEAD_ASSETBUNDLE_URL: ${{ secrets.CUPHEAD_ASSETBUNDLE_URL }}
+          CUPHEAD_INSTALLATION_URL: ${{ secrets.CUPHEAD_INSTALLATION_URL }}
+          TMNT_BUILDER_URL: ${{ secrets.TMNT_BUILDER_URL }}
+          TMNT_CIA_URL: ${{ secrets.TMNT_CIA_URL }}
+        run: |
+          set -euo pipefail
+          for name in CUPHEAD_ASSETBUNDLE_URL CUPHEAD_INSTALLATION_URL TMNT_BUILDER_URL TMNT_CIA_URL; do
+            value="${!name:-}"
+            if [ -z "$value" ]; then
+              echo "::error::Missing repository secret: $name"
+              exit 2
+            fi
+          done
+
+      - name: Download and inspect all four sources
+        env:
+          CUPHEAD_ASSETBUNDLE_URL: ${{ secrets.CUPHEAD_ASSETBUNDLE_URL }}
+          CUPHEAD_INSTALLATION_URL: ${{ secrets.CUPHEAD_INSTALLATION_URL }}
+          TMNT_BUILDER_URL: ${{ secrets.TMNT_BUILDER_URL }}
+          TMNT_CIA_URL: ${{ secrets.TMNT_CIA_URL }}
+        run: |
+          set -euo pipefail
+          mkdir -p intake/private reports
+          python - <<'PY'
+          import hashlib, json, os, pathlib, subprocess, urllib.parse, urllib.request
+          from collections import Counter
+
+          root = pathlib.Path("intake/private")
+          report_dir = pathlib.Path("reports")
+          sources = [
+              ("cuphead_assets", "CUPHEAD_ASSETBUNDLE_URL"),
+              ("cuphead_installation", "CUPHEAD_INSTALLATION_URL"),
+              ("tmnt_builder", "TMNT_BUILDER_URL"),
+              ("tmnt_cia", "TMNT_CIA_URL"),
+          ]
+          report = {"schema": 1, "purpose": "source validation only; proprietary payloads are not uploaded", "sources": []}
+
+          def endpoint(url, suffix=None, diagnose=False):
+              p = urllib.parse.urlsplit(url)
+              path = p.path.rstrip("/")
+              query = urllib.parse.parse_qsl(p.query, keep_blank_values=True)
+              if suffix:
+                  path += "/" + suffix
+              if diagnose:
+                  query = [(k, v) for k, v in query if k != "action"] + [("action", "diagnose")]
+              return urllib.parse.urlunsplit((p.scheme, p.netloc, path, urllib.parse.urlencode(query), p.fragment))
+
+          def get_json(url):
+              req = urllib.request.Request(url, headers={"User-Agent": "Cuphead3DS-source-intake/1.0", "Accept": "application/json"})
+              with urllib.request.urlopen(req, timeout=90) as response:
+                  raw = response.read(8 * 1024 * 1024)
+                  try:
+                      return {"http_status": response.status, "data": json.loads(raw.decode("utf-8"))}
+                  except Exception:
+                      return {"http_status": response.status, "body_preview": raw[:1200].decode("utf-8", "replace")}
+
+          for label, env_name in sources:
+              url = os.environ.get(env_name, "").strip()
+              item = {"source": label, "secret_name": env_name}
+              try:
+                  item["info"] = get_json(endpoint(url, "info"))
+              except Exception as e:
+                  item["info_error"] = type(e).__name__ + ": " + str(e)[:500]
+              try:
+                  item["compatibility"] = get_json(endpoint(url, "compatibility"))
+              except Exception as e:
+                  item["compatibility_error"] = type(e).__name__ + ": " + str(e)[:500]
+              try:
+                  item["diagnose"] = get_json(endpoint(url, diagnose=True))
+              except Exception as e:
+                  item["diagnose_error"] = type(e).__name__ + ": " + str(e)[:500]
+
+              payload = root / (label + ".download")
+              try:
+                  req = urllib.request.Request(url, headers={"User-Agent": "Cuphead3DS-source-intake/1.0"})
+                  digest = hashlib.sha256()
+                  total = 0
+                  with urllib.request.urlopen(req, timeout=180) as response, payload.open("wb") as out:
+                      item["download_http_status"] = response.status
+                      item["content_type"] = response.headers.get("Content-Type")
+                      item["content_disposition"] = response.headers.get("Content-Disposition")
+                      while True:
+                          block = response.read(1024 * 1024)
+                          if not block:
+                              break
+                          out.write(block)
+                          digest.update(block)
+                          total += len(block)
+                  item["download_bytes"] = total
+                  item["sha256"] = digest.hexdigest()
+                  item["file_identification"] = subprocess.run(["file", "-b", str(payload)], capture_output=True, text=True).stdout.strip()
+                  magic = payload.read_bytes()[:16]
+                  item["magic_hex"] = magic.hex()
+                  if magic.startswith(b"PK\\x03\\x04") or magic.startswith(b"7z\\xbc\\xaf\\x27\\x1c") or magic.startswith(b"Rar!"):
+                      listing = subprocess.run(["7z", "l", "-slt", str(payload)], capture_output=True, text=True, timeout=180)
+                      item["archive_listing_exit_code"] = listing.returncode
+                      entries = []
+                      for line in listing.stdout.splitlines():
+                          if line.startswith("Path = "):
+                              name = line[7:].strip()
+                              if name and name != str(payload):
+                                  entries.append(name)
+                      item["archive_entry_count"] = max(0, len(entries) - 1)
+                      item["archive_entry_samples"] = entries[:300]
+                      item["archive_extensions"] = dict(Counter(pathlib.PurePosixPath(x).suffix.lower() or "[no extension]" for x in entries).most_common(60))
+                  else:
+                      item["archive_entry_count"] = None
+              except Exception as e:
+                  item["download_error"] = type(e).__name__ + ": " + str(e)[:700]
+              report["sources"].append(item)
+
+          out = report_dir / "CUPHEAD-TMNT-SOURCE-INTAKE.json"
+          out.write_text(json.dumps(report, indent=2, ensure_ascii=False))
+          print(json.dumps({
+              "report": str(out),
+              "sources": [{
+                  "source": x["source"],
+                  "download_bytes": x.get("download_bytes"),
+                  "file_identification": x.get("file_identification"),
+                  "archive_entry_count": x.get("archive_entry_count"),
+                  "download_error": x.get("download_error")
+              } for x in report["sources"]]
+          }, indent=2))
+          PY
+
+      - name: Remove private downloaded payloads
+        if: always()
+        run: rm -rf intake/private
+
+      - name: Upload metadata-only diagnostic
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: cuphead-tmnt-source-intake-diagnostic
+          path: reports/CUPHEAD-TMNT-SOURCE-INTAKE.json
+          if-no-files-found: warn
