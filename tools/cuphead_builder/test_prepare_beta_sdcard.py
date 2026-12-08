@@ -53,8 +53,8 @@ class PrepareBetaSdcardTests(unittest.TestCase):
             names = [
                 "Cuphead_idle_00", "Cuphead_run_00", "Cuphead_jump_00",
                 "Cuphead_shoot_00", "Cuphead_hit_00", "rootpack_background",
-                "rootpack_ground_platform", "weapon_peashot_main_0001", "potato_enemy_a",
-                "potato_enemy_b", "heart_full", "heart_empty",
+                "rootpack_ground_platform", "weapon_peashot_main_0001", "veggie_potato_idle_0001",
+                "veggie_potato_idle_0002", "heart_full", "heart_empty",
             ]
             entries = []
             for name in names:
