@@ -85,6 +85,29 @@ static bool load_wav(BetaAudioClip* clip, const char* path) {
     return true;
 }
 
+static bool make_fallback_tone(BetaAudioClip* clip, BetaAudioId id) {
+    static const u16 frequencies[] = {0, 0, 760, 520, 185, 980};
+    static const u16 durations_ms[] = {0, 0, 65, 115, 155, 45};
+    if (!clip || id < BETA_AUDIO_SHOOT || id >= BETA_AUDIO_COUNT) return false;
+    u32 samples = (u32)durations_ms[id] * 11025u / 1000u;
+    if (!samples) return false;
+    clip->pcm = (u8*)linearAlloc(samples);
+    if (!clip->pcm) return false;
+    u32 phase = 0;
+    u32 step = ((u32)frequencies[id] << 16) / 11025u;
+    for (u32 i = 0; i < samples; ++i) {
+        int amplitude = 52 - (int)(44u * i / samples);
+        clip->pcm[i] = (u8)(((phase & 0x8000u) ? amplitude : -amplitude) & 0xff);
+        phase = (phase + step) & 0xffffu;
+    }
+    clip->data_size = samples;
+    clip->sample_rate = 11025;
+    clip->channels = 1;
+    clip->bits_per_sample = 8;
+    clip->loaded = true;
+    return true;
+}
+
 static void start_clip(BetaAudioClip* clip, int channel, bool looping, float volume) {
     if (!clip || !clip->loaded) return;
     ndspChnWaveBufClear(channel);
@@ -159,7 +182,11 @@ void beta_audio_play(BetaAudio* audio, BetaAudioId id) {
         }
     }
     if (!audio->clips[id].loaded) {
-        if (!audio->paths[id][0] || !load_wav(&audio->clips[id], audio->paths[id])) return;
+        if (audio->paths[id][0]) {
+            if (!load_wav(&audio->clips[id], audio->paths[id])) return;
+        } else if (!make_fallback_tone(&audio->clips[id], id)) {
+            return;
+        }
     }
     start_clip(&audio->clips[id], channels[id], looping, looping ? 0.48f : 0.72f);
     if (looping) audio->active_music = id;
