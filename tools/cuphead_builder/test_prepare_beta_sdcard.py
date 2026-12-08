@@ -54,7 +54,7 @@ class PrepareBetaSdcardTests(unittest.TestCase):
                 "Cuphead_idle_00", "Cuphead_run_00", "Cuphead_jump_00",
                 "Cuphead_shoot_00", "Cuphead_hit_00", "rootpack_background",
                 "rootpack_ground_platform", "weapon_peashot_main_0001", "veggie_potato_idle_0001",
-                "veggie_potato_idle_0002", "heart_full", "heart_empty",
+                "veggie_potato_idle_0002", "heart_full", "heart_empty", "veggieslevel_background", "title_background", "mdhr_logo",
             ]
             entries = []
             for name in names:
@@ -63,10 +63,27 @@ class PrepareBetaSdcardTests(unittest.TestCase):
                 entries.append({"name": name, "file": filename, "width": 64,
                                 "height": 64, "source_bundle":
                                 "atlas_player" if name.startswith("Cuphead_") or name.startswith("weapon_")
-                                else "atlas_veggieslevel" if name.startswith("potato_")
+                                else "atlas_veggieslevel_bg" if name == "veggieslevel_background"
+                                else "atlas_title" if name == "title_background"
+                                else "atlas_mdhr_logo" if name == "mdhr_logo"
+                                else "atlas_veggieslevel" if name.startswith("potato_") or name.startswith("rootpack_")
                                 else "test_bundle"})
             manifest = root / "manifest.json"
             manifest.write_text(json.dumps({"sprites": entries}), encoding="utf-8")
+            audio_source = root / "audio"
+            audio_source.mkdir()
+            import struct
+            pcm = struct.pack("<4sI4s4sIHHIIHH4sI", b"RIFF", 36, b"WAVE", b"fmt ", 16,
+                               1, 1, 22050, 44100, 2, 16, b"data", 0)
+            audio_names = ["bgm_map_world_1", "bgm_level_veggies", "player_shoot",
+                           "player_jump", "player_hit", "menu_select"]
+            audio_samples = []
+            for audio_name in audio_names:
+                filename = audio_name + ".wav"
+                (audio_source / filename).write_bytes(pcm)
+                audio_samples.append({"name": audio_name, "file": filename, "format": "wav"})
+            audio_manifest = root / "audio-manifest.json"
+            audio_manifest.write_text(json.dumps({"samples": audio_samples}), encoding="utf-8")
 
             def fake_tex3ds(args, **kwargs):
                 target = Path(args[args.index("-o") + 1])
@@ -79,7 +96,8 @@ class PrepareBetaSdcardTests(unittest.TestCase):
             with patch.object(builder.subprocess, "run", side_effect=fake_tex3ds):
                 self.assertEqual(builder.main([
                     "--manifest", str(manifest), "--source-dir", str(source),
-                    "--output", str(output), "--tex3ds", "fake-tex3ds"
+                    "--output", str(output), "--tex3ds", "fake-tex3ds",
+                    "--audio-manifest", str(audio_manifest), "--audio-source-dir", str(audio_source)
                 ]), 0)
 
             animations = (output / "cuphead-preview-animations.txt").read_text()
@@ -88,6 +106,12 @@ class PrepareBetaSdcardTests(unittest.TestCase):
             sprite_map = (output / "beta-sprite-map.txt").read_text()
             for key in ("stage_bg", "ground", "shot", "enemy_0", "enemy_1", "hp_full", "hp_empty"):
                 self.assertIn(key + "|", sprite_map)
+            self.assertIn("menu_bg|", sprite_map)
+            self.assertIn("menu_logo|", sprite_map)
+            audio_map = (output / "cuphead-audio-map.txt").read_text()
+            for key in ("menu_bgm", "stage_bgm", "shoot", "jump", "hit", "menu_select"):
+                self.assertIn(key + "|", audio_map)
+                self.assertTrue((output / "audio" / (key + ".wav")).is_file())
             self.assertTrue((output / "cuphead-beta-sprite-selection.json").is_file())
 
 
