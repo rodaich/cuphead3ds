@@ -231,13 +231,12 @@ def inspect_bundle(path, root, jsonl, deep=False):
                 result["container_entries"] = len(container)
             except Exception:
                 pass
-        with jsonl:
-            for obj in env.objects:
-                rec = summarize_object(obj, result["relative_path"], deep=deep)
-                counts[rec["type"]] += 1
-                if rec["name"]:
-                    named[rec["type"]] += 1
-                jsonl.write(json.dumps(rec, ensure_ascii=False, separators=(",", ":")) + "\n")
+        for obj in env.objects:
+            rec = summarize_object(obj, result["relative_path"], deep=deep)
+            counts[rec["type"]] += 1
+            if rec["name"]:
+                named[rec["type"]] += 1
+            jsonl.write(json.dumps(rec, ensure_ascii=False, separators=(",", ":")) + "\n")
         result["object_count"] = sum(counts.values())
         result["type_counts"] = dict(sorted(counts.items()))
         result["named_counts"] = dict(sorted(named.items()))
