@@ -18,3 +18,21 @@ Build from the repository root with devkitPro:
 The build output is cuphead_preview/cuphead_preview.3dsx. The asset pipeline can compile it automatically when make and DEVKITARM are available.
 
 Run the Cuphead asset pipeline first. Copy the entire generated sdcard folder from build/cuphead3ds to the root of the 3DS SD card. It contains the 3DSX, T3X files and cuphead-preview-animations.txt. Press START to exit.
+
+
+## Real Cuphead art staging
+
+The beta build workflow downloads the sprite intake artifact, runs
+`tools/cuphead_builder/prepare_beta_sdcard.py`, converts selected exported PNG
+files with devkitPro `tex3ds`, and packages the generated files under
+`sdcard/3ds/Cuphead3DS/`. The generated folder contains:
+
+- `cuphead-preview-animations.txt` for idle/run/jump/shoot/hit frames actually found
+- `beta-sprite-map.txt` for stage, ground, projectile, enemy and optional HP art
+- `cuphead-beta-sprite-selection.json` documenting every selected source sprite
+- individual `.t3x` textures
+
+Copy the contents of `cuphead_preview/sdcard/` to the root of the 3DS SD card.
+The selector is name-based and deliberately reports missing categories instead of
+inventing sprites. Review `cuphead-beta-sprite-selection.json` for ambiguous
+matches. If a category is missing, the native beta retains its fallback drawing.
