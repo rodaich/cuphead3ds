@@ -22,7 +22,9 @@ def token_pattern(*words):
     return re.compile(r"(?<![a-z0-9])(?:" + "|".join(re.escape(x) for x in words) + r")(?![a-z0-9])", re.I)
 
 
-PLAYER = token_pattern("cuphead", "mugman", "player")
+PLAYER_NAME = token_pattern("cuphead", "mugman")
+PLAYER_BUNDLE = re.compile(r"atlas[_-]?player", re.I)
+PLAYER_EXCLUDE = re.compile(r"mask|shadow|outline|parry|icon|portrait|cutscene|cinema|ending|intro|menu|map|achievement", re.I)
 CUTSCENE = re.compile(r"cutscene|cinema|ending|intro|portrait|dialogue|whites", re.I)
 ANIMATIONS = {
     "idle": token_pattern("idle", "stand", "neutral", "wait"),
@@ -31,12 +33,12 @@ ANIMATIONS = {
     "shoot": token_pattern("shoot", "fire", "attack", "aim", "peashot", "pea_shot"),
     "hit": token_pattern("hit", "hurt", "damage", "death", "knock"),
 }
-ROOTPACK = token_pattern("rootpack", "veggie", "veggies", "vegetable", "potato", "onion", "carrot", "garden", "farm")
-ENEMY = token_pattern("rootpack", "veggie", "veggies", "vegetable", "potato", "onion", "carrot", "frog", "slime", "enemy", "boss", "minion")
+ROOTPACK = token_pattern("rootpack", "veggie", "veggies", "vegetable", "potato", "onion", "carrot", "garden", "farm", "botanic")
+ENEMY = token_pattern("potato", "onion", "carrot", "veggie", "veggies", "vegetable", "rootpack", "enemy", "boss", "minion", "frog", "slime")
 ENEMY_PROJECTILE = re.compile(r"enemy[_ -]?bullet|blimp|smoke|trail|impact|popcornfx", re.I)
-BACKGROUND = token_pattern("rootpack", "veggie", "veggies", "vegetable", "potato", "onion", "carrot", "garden", "farm", "background", "bg", "stage", "level", "world", "horizon", "sky", "scene")
-GROUND = token_pattern("rootpack", "veggie", "veggies", "vegetable", "potato", "onion", "carrot", "garden", "farm", "ground", "floor", "platform", "terrain", "tile", "grass")
-PROJECTILE = token_pattern("peashot", "pea_shot", "player_bullet", "cuphead_bullet", "player_shot", "cuphead_shot", "shot_player", "projectile_player", "bullet_player")
+BACKGROUND = token_pattern("background", "bg", "stage", "level", "world", "horizon", "sky", "scene")
+GROUND = token_pattern("ground", "floor", "platform", "terrain", "tile", "grass")
+PROJECTILE = token_pattern("peashot", "pea_shot", "bullet", "projectile", "shot", "spread")
 HP_FULL = token_pattern("heart", "health", "hp", "life")
 UNRELATED_STAGE = re.compile(r"baroness|bee|devil|casino|cowgirl|pirate|dragon|carnival|cala|sally|saltbaker|moonshine|cagney|hilda|grim|dr.?kahl", re.I)
 
@@ -272,7 +274,12 @@ def main(argv=None):
                          "png": png.name, "width": entry.get("width"),
                          "height": entry.get("height")})
 
-    player_entries = [e for e in entries if PLAYER.search(label(e)) and not CUTSCENE.search(label(e)) and image_path(e, source_dir)]
+    player_entries = [e for e in entries
+                      if (PLAYER_NAME.search(str(e.get("name", ""))) or
+                          PLAYER_BUNDLE.search(str(e.get("source_bundle", ""))))
+                      and not PLAYER_EXCLUDE.search(label(e))
+                      and not CUTSCENE.search(label(e))
+                      and image_path(e, source_dir)]
     for anim, pattern in ANIMATIONS.items():
         frames = []
         for entry in player_entries:
@@ -294,13 +301,18 @@ def main(argv=None):
         if choice:
             add("player_idle_00", choice)
 
-    add("stage_bg", best(entries, BACKGROUND, source_dir, largest=True, reject=re.compile(r"cutscene|cinema|ending|intro|menu|map|" + UNRELATED_STAGE.pattern, re.I)))
-    add("ground", best(entries, GROUND, source_dir, exclude=used, reject=UNRELATED_STAGE))
-    add("shot", best(entries, PROJECTILE, source_dir, exclude=used, reject=ENEMY_PROJECTILE))
+    add("stage_bg", best([e for e in entries if ROOTPACK.search(label(e))], BACKGROUND, source_dir, largest=True,
+                         reject=re.compile(r"cutscene|cinema|ending|intro|menu|map|" + UNRELATED_STAGE.pattern, re.I)))
+    add("ground", best([e for e in entries if ROOTPACK.search(label(e))], GROUND, source_dir,
+                       exclude=used, reject=UNRELATED_STAGE))
+    add("shot", best([e for e in entries
+                       if (PLAYER_BUNDLE.search(str(e.get("source_bundle", ""))) or
+                           PLAYER_NAME.search(str(e.get("name", ""))))],
+                      PROJECTILE, source_dir, exclude=used, reject=ENEMY_PROJECTILE))
     enemy_candidates = []
     for entry in entries:
         p = image_path(entry, source_dir)
-        if p and ENEMY.search(label(entry)) and not CUTSCENE.search(label(entry)) and not ENEMY_PROJECTILE.search(label(entry)) and p.name not in used:
+        if p and ROOTPACK.search(label(entry)) and ENEMY.search(label(entry)) and not CUTSCENE.search(label(entry)) and not ENEMY_PROJECTILE.search(label(entry)) and not re.search(r"background|platform|ground|floor|terrain", label(entry), re.I) and p.name not in used:
             enemy_candidates.append((entry, p))
     enemy_candidates.sort(key=lambda x: (str(x[0].get("name", "")).lower(), x[1].name))
     for i, pair in enumerate(enemy_candidates[:2]):
