@@ -67,3 +67,18 @@ The full audit now discovers Unity serialized containers across `Cuphead_Data`, 
 The report includes a scene/component reference graph for GameObjects, Transform/RectTransform, MonoBehaviour and PrefabInstance records, including cross-file PPtr identifiers. Managed assemblies are scanned recursively; `dnfile` extracts type/field/method metadata and `dncil` decodes available CIL method bodies. The ZIP now includes `CUPHEAD-MANAGED-METHODS.jsonl` with per-method signatures, IL instructions, string operands and exception-handler ranges. This is IL disassembly, not reconstructed C# source; native runtime behavior still has to be implemented and tested.
 
 The summary distinguishes the number of AssetBundles from the total number of Unity serialized containers and reports scene-graph counts, .NET classes/methods, and methods with decoded IL. If the new report still shows zero GameObjects, check the per-container load errors and confirm the selected folder is the complete Cuphead installation, not only the AssetBundles subfolder.
+
+## 4. Build the managed-code and Unity dependency map
+
+After extracting the full-audit ZIP, run:
+
+```powershell
+py tools\builder_cli.py cuphead dependencies "C:\path\to\CupheadFullRuntimeAudit" --output output\CupheadDependencyMap
+```
+
+The dependency mapper reads the decoded CIL method records, managed type/field index, scene graph and object index. It emits:
+
+- `CUPHEAD-DEPENDENCY-MAP.json` — method call edges, priority classes, class fields, per-system inventories and MonoScript name matches.
+- `CUPHEAD-IMPLEMENTATION-TASKS.md` — ordered implementation plan for player, map, levels, enemies, bosses, save/progression and runtime integration.
+
+The Windows GUI also has a **GERAR MAPA DE DEPENDÊNCIAS** action. Select the extracted audit folder when prompted. This stage does not compile the original CIL into ARM code; it creates a traceable implementation map from the available evidence.
