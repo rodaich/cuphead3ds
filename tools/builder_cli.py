@@ -268,6 +268,9 @@ def main():
         if len(sys.argv) > 2 and sys.argv[2] == "catalog":
             from cuphead_builder.cuphead_content_catalog import main as cuphead_catalog
             return cuphead_catalog(sys.argv[3:])
+        if len(sys.argv) > 2 and sys.argv[2] == "full-audit":
+            from cuphead_builder.cuphead_full_audit import main as cuphead_full_audit
+            return cuphead_full_audit(sys.argv[3:])
         from cuphead_builder.cuphead_pipeline import run as cuphead_run
         return cuphead_run(sys.argv[2:])
     if len(sys.argv) > 1 and sys.argv[1] == "--run-script":
