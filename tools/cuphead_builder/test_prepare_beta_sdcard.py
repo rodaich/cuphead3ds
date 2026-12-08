@@ -50,11 +50,11 @@ class PrepareBetaSdcardTests(unittest.TestCase):
                 wav.setframerate(44100)
                 wav.writeframes(struct.pack("<hhhhhhhh", 12000, 12000, 12000, 12000,
                                             -12000, -12000, -12000, -12000))
-            self.assertTrue(builder.compact_wav_22050_mono16(source, target))
+            self.assertTrue(builder.compact_wav_11025_mono8(source, target))
             with wave.open(str(target), "rb") as wav:
                 self.assertEqual(wav.getnchannels(), 1)
-                self.assertEqual(wav.getsampwidth(), 2)
-                self.assertEqual(wav.getframerate(), 22050)
+                self.assertEqual(wav.getsampwidth(), 1)
+                self.assertEqual(wav.getframerate(), 11025)
                 self.assertEqual(wav.getnframes(), 2)
 
     def test_manifest_requires_sprite_list(self):
