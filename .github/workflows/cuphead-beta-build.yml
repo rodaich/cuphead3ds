@@ -35,9 +35,7 @@ jobs:
       - name: Run beta manifest classifier
         run: |
           set -eux
-          python3 tools/cuphead_builder/create_beta_playable_manifest.py \\
-            --input intake-artifact/intake/beta-sprites/sprite-manifest.json \\
-            --output intake-artifact/intake/beta-sprites/beta-playable-manifest.json
+          python3 tools/cuphead_builder/create_beta_playable_manifest.py --input intake-artifact/intake/beta-sprites/sprite-manifest.json --output intake-artifact/intake/beta-sprites/beta-playable-manifest.json
       - name: Upload reduced beta manifest
         uses: actions/upload-artifact@v4
         with:
