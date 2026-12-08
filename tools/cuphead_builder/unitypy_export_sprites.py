@@ -75,6 +75,8 @@ def main(argv=None):
     ap.add_argument("--contains", action="append", default=[])
     ap.add_argument("--bundle-contains", action="append", default=[],
                     help="Prioritize AssetBundles whose filenames contain these terms, in argument order")
+    ap.add_argument("--bundle-only", action="append", default=[],
+                    help="Export only these exact AssetBundle stems (repeatable)")
     ap.add_argument("--max", type=int, default=500)
     ap.add_argument("--all", action="store_true")
     a = ap.parse_args(argv)
@@ -84,6 +86,11 @@ def main(argv=None):
         ap.error("Input path does not exist")
 
     paths = candidates(root)
+    if a.bundle_only:
+        allowed = {x.lower().removesuffix(".bundle") for x in a.bundle_only}
+        paths = [p for p in paths if p.stem.lower() in allowed]
+        if not paths:
+            ap.error("No input bundles matched --bundle-only")
     if a.bundle_contains:
         priorities = [x.lower() for x in a.bundle_contains]
         def bundle_rank(path):
