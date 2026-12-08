@@ -8,6 +8,7 @@ the native renderer keeps its fallback geometry.
 from __future__ import annotations
 
 import argparse
+import array
 import binascii
 import json
 import math
@@ -15,6 +16,7 @@ import re
 import shutil
 import struct
 import subprocess
+import sys
 import wave
 import zlib
 from pathlib import Path
@@ -275,7 +277,10 @@ def compact_wav_22050_mono8(source: Path, target: Path):
     step = max(1, int(round(rate / 22050.0)))
     out = bytearray()
     if sample_width == 2:
-        values = struct.unpack("<" + "h" * (len(raw) // 2), raw)
+        values = array.array("h")
+        values.frombytes(raw)
+        if sys.byteorder != "little":
+            values.byteswap()
         for start in range(0, frames, step):
             total = 0
             count = 0
