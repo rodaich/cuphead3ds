@@ -182,8 +182,12 @@ def scan_unity_containers(data_root: pathlib.Path, asset_root: pathlib.Path):
                     "fields": fields,
                     "reference_count": len(refs),
                     "references": refs[:1000],
+                    "read_status": "ok" if read_error is None else "read_error",
+                    "read_error": read_error,
                 }
                 records.append(record)
+                if read_error:
+                    errors.append({"file": relative, "path_id": path_id, "type": typ, "stage": "object_read", "error": read_error})
                 local_count += 1
                 samples.append(name)
                 type_counts[typ] += 1
