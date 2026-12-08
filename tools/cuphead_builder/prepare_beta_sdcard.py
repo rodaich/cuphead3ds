@@ -31,9 +31,9 @@ HP_FULL = re.compile(r"heart|health|hp|life", re.I)
 
 def load_entries(manifest_path: Path):
     doc = json.loads(manifest_path.read_text(encoding="utf-8"))
-    entries = doc.get("sprites", [])
-    if not isinstance(entries, list):
+    if not isinstance(doc, dict) or "sprites" not in doc or not isinstance(doc["sprites"], list):
         raise ValueError("sprite-manifest.json precisa conter uma lista 'sprites'")
+    entries = doc["sprites"]
     return doc, [e for e in entries if isinstance(e, dict) and e.get("file")]
 
 
