@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Cuphead asset preparation pipeline. Commands: check, probe [game], build [game]."""
-import argparse, importlib.util, json, os, pathlib, runpy, shutil, subprocess, sys, time
+import argparse, importlib.util, json, os, pathlib, re, runpy, shutil, subprocess, sys, time
 HERE=pathlib.Path(__file__).resolve().parent
 REPO=HERE.parent.parent
 sys.path.insert(0,str(REPO/"tools"))
@@ -62,7 +62,7 @@ def run(args):
     if not info["bundles_found"]: print("Cuphead AssetBundles directory is missing: "+info["assetbundles"],file=sys.stderr); return 2
     out=pathlib.Path(a.output).expanduser().resolve(); out.mkdir(parents=True,exist_ok=True)
     inv=out/"cuphead-unitypy-inventory.json"; exp=out/"sprites"; bundles=pathlib.Path(info["assetbundles"])
-    commands=[
+    commands=[] if a.beta_manifest else [
       [str(HERE/"unitypy_inventory.py"),str(bundles),"-o",str(inv)],
       [str(HERE/"unitypy_export_sprites.py"),str(bundles),"-o",str(exp),"--max",str(a.max_sprites)]
     ]
@@ -101,9 +101,9 @@ def run(args):
                     )
                     print(json.dumps(failure_report, indent=2, ensure_ascii=False), file=sys.stderr)
             return code
-    manifest=json.loads((exp/"sprite-manifest.json").read_text(encoding="utf-8"))
     beta_path=pathlib.Path(a.beta_manifest).expanduser().resolve() if a.beta_manifest else out/"beta-playable-manifest.json"
     if not a.beta_manifest:
+        manifest=json.loads((exp/"sprite-manifest.json").read_text(encoding="utf-8"))
         classifier=HERE/"create_beta_playable_manifest.py"
         code=_run_python_script(classifier,["--input",str(exp/"sprite-manifest.json"),"--output",str(beta_path)])
         if code: return code
@@ -111,6 +111,7 @@ def run(args):
     selected=[row.get("raw",{}) for row in beta.get("sprites",[]) if isinstance(row,dict)]
     source_root=pathlib.Path(a.beta_manifest).expanduser().resolve().parent if a.beta_manifest else exp
     selected=[item for item in selected if isinstance(item,dict) and item.get("file")]
+    manifest={"sprites":selected}
     tex3ds=a.tex3ds or shutil.which("tex3ds"); converted=[]; t3xdir=out/"textures"; t3xdir.mkdir(exist_ok=True)
     if tex3ds:
         for item in selected:
@@ -151,7 +152,7 @@ def run(args):
       "This is a native renderer/gameplay-input prototype using converted local sprites, not the complete Cuphead game."
     ])+"\n",encoding="utf-8")
     report={"schema":3,"game":"Cuphead","source_data":info["data"],"inventory":str(inv),
-      "sprite_source":str(bundles),"sprite_manifest":str(exp/"sprite-manifest.json"),"beta_playable_manifest":str(beta_path),
+      "sprite_source":str(bundles),"sprite_manifest":str(exp/"sprite-manifest.json") if not a.beta_manifest else None,"beta_playable_manifest":str(beta_path),
       "beta_selected_count":len(selected),"sprites_exported":len(manifest["sprites"]),"textures_converted":len(converted),"textures":converted,
       "tex3ds_available":bool(tex3ds),"sdcard_package":str(out/"sdcard"),"preview_frames_staged":staged,
       "preview_animation_counts":counts,"native_preview":preview,"elapsed_seconds":round(time.time()-started,2),
