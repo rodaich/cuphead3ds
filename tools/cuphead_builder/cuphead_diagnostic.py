@@ -130,6 +130,7 @@ def summarize_object(obj, bundle, deep=False):
         "bundle": bundle,
         "path_id": int(pid) if isinstance(pid, int) else str(pid),
         "type": typ,
+        "byte_size": json_safe(safe_attr(obj, "byte_size") or safe_attr(obj, "size")),
         "name": "",
         "read_ok": False,
     }
@@ -216,14 +217,19 @@ def inspect_bundle(path, root, jsonl, deep=False):
         named = collections.Counter()
         versions = set()
         for sf_name, sf in getattr(env, "files", {}).items():
-            ver = safe_attr(sf, "unity_version")
+            metadata = safe_attr(sf, "metadata")
+            ver = safe_attr(sf, "unity_version") or safe_attr(metadata, "unity_version")
+            platform = safe_attr(sf, "target_platform")
+            if platform is None:
+                platform = safe_attr(metadata, "target_platform")
             if ver:
                 versions.add(str(ver))
             result["serialized_files"].append({
                 "name": str(sf_name),
                 "unity_version": str(ver) if ver else None,
-                "target_platform": json_safe(safe_attr(sf, "target_platform")),
+                "target_platform": json_safe(platform),
                 "object_count": len(getattr(sf, "objects", {}) or {}),
+                "type_tree_enabled": json_safe(safe_attr(metadata, "enable_type_tree")),
             })
         container = safe_attr(env, "container")
         if container is not None:
@@ -272,7 +278,6 @@ def main(argv=None):
     master_path = out / "CUPHEAD-MASTER-DIAGNOSTIC.json"
 
     files = list(all_files(data))
-    file_rows = []
     ext_counts = collections.Counter()
     total_bytes = 0
     with csv_path.open("w", newline="", encoding="utf-8-sig") as csvfile:
@@ -293,7 +298,6 @@ def main(argv=None):
                 "sha256": "" if args.no_hash else sha256_file(path),
             }
             writer.writerow(row)
-            file_rows.append(row)
             if i % 100 == 0:
                 print("[files] {}/{}".format(i, len(files)), flush=True)
 
