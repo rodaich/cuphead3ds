@@ -73,7 +73,34 @@ def run(args):
     for i,cmd in enumerate(commands,1):
         print("[{}/{}] {}".format(i,len(commands)," ".join(cmd)),flush=True)
         code=_run_python_script(pathlib.Path(cmd[0]),cmd[1:])
-        if code: return code
+        if code:
+            # Preserve a machine-readable diagnostic even when Sprite decoding fails.
+            if i == 2:
+                manifest_path = exp / "sprite-manifest.json"
+                if manifest_path.is_file():
+                    try:
+                        failed_manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+                    except Exception as exc:
+                        failed_manifest = {"error": "Could not parse sprite manifest: " + str(exc)}
+                    failure_report = {
+                        "schema": 4,
+                        "game": "Cuphead",
+                        "status": "blocked",
+                        "failed_stage": "sprite_export",
+                        "source_data": info["data"],
+                        "sprite_source": str(bundles),
+                        "sprite_manifest": str(manifest_path),
+                        "sprites_exported": int(failed_manifest.get("exported", 0)),
+                        "sprite_errors": int(failed_manifest.get("error_count", len(failed_manifest.get("errors", [])))),
+                        "error_samples": failed_manifest.get("errors", [])[:20],
+                        "elapsed_seconds": round(time.time() - started, 2),
+                        "next_stage": "resolve the first stage-specific Sprite error and rerun export",
+                    }
+                    (out / "cuphead-build-report.json").write_text(
+                        json.dumps(failure_report, indent=2, ensure_ascii=False), encoding="utf-8"
+                    )
+                    print(json.dumps(failure_report, indent=2, ensure_ascii=False), file=sys.stderr)
+            return code
     manifest=json.loads((exp/"sprite-manifest.json").read_text(encoding="utf-8"))
     tex3ds=a.tex3ds or shutil.which("tex3ds"); converted=[]; t3xdir=out/"textures"; t3xdir.mkdir(exist_ok=True)
     if tex3ds:
