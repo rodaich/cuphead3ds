@@ -20,6 +20,7 @@ sys.path.insert(0, str(TOOLS))
 sys.path.insert(0, str(TOOLS / "cuphead_builder"))
 import steam
 from cuphead_pipeline import run as run_pipeline
+from cuphead_player_builder import main as run_player_builder
 from cuphead_diagnostic import main as run_diagnostic
 
 class QueueWriter(io.TextIOBase):
@@ -138,10 +139,10 @@ class ConverterApp(tk.Tk):
     def worker(self):
         try:
             output=pathlib.Path(self.output_var.get()).expanduser().resolve()
-            args=["build",self.game_var.get().strip(),"--output",str(output),"--max-sprites","500","--tex3ds",self.tex_var.get().strip(),"--skip-preview-build"]
+            args=[self.game_var.get().strip(),"--output",str(output),"--tex3ds",self.tex_var.get().strip(),"--preview-3dsx",self.preview_var.get().strip()]
             writer=QueueWriter(self.q)
             with contextlib.redirect_stdout(writer),contextlib.redirect_stderr(writer):
-                code=run_pipeline(args)
+                code=run_player_builder(args)
             if code!=0: raise RuntimeError("Pipeline terminou com código {}. Consulte o log.".format(code))
             package=output/"sdcard"/"3ds"/"Cuphead3DS"
             if not package.is_dir(): raise RuntimeError("A pasta de pacote SD não foi criada.")
