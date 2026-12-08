@@ -12,6 +12,8 @@ class UnityBindingsTests(unittest.TestCase):
                 {"container_path":"Cuphead_Data\\globalgamemanagers.assets","path_id":515,"type":"MonoScript",
                  "typetree":{"m_ClassName":"CupheadStartScene","m_Namespace":"","m_AssemblyName":"Assembly-CSharp.dll"}},
                 {"container_path":"Cuphead_Data\\globalgamemanagers.assets","path_id":1669,"type":"MonoScript",
+                 "typetree":{"m_ClassName":"LevelPlayerMotor","m_Namespace":"","m_AssemblyName":"Assembly-CSharp.dll"}},
+                {"container_path":"Cuphead_Data\\StreamingAssets\\AssetBundles\\shared.assets","path_id":1669,"type":"MonoScript",
                  "typetree":{"m_ClassName":"LevelPlayerMotor","m_Namespace":"","m_AssemblyName":"Assembly-CSharp.dll"}}
             ]
             (root/"CUPHEAD-UNITY-TYPETREES.jsonl").write_text(
@@ -31,6 +33,8 @@ class UnityBindingsTests(unittest.TestCase):
             (root/"CUPHEAD-MANAGED-TYPE-INDEX.json").write_text(json.dumps(index),encoding="utf-8")
             report=analyze(root,root/"out")
             self.assertEqual(report["summary"]["resolved_script_bindings"],1)
+            self.assertEqual(report["summary"]["duplicate_monoscript_path_ids"],1)
+            self.assertEqual(report["script_bindings"][0]["class_name"],"LevelPlayerMotor")
             self.assertEqual(report["summary"]["unresolved_script_components"],1)
             self.assertEqual(report["script_bindings"][0]["gameobject_name"],"Player")
             self.assertEqual(report["managed_class_details"][0]["full_name"],"LevelPlayerMotor")
