@@ -8,10 +8,14 @@ the native renderer keeps its fallback geometry.
 from __future__ import annotations
 
 import argparse
+import binascii
 import json
+import math
 import re
 import shutil
+import struct
 import subprocess
+import zlib
 from pathlib import Path
 
 PLAYER = re.compile(r"cuphead|mugman|player", re.I)
@@ -67,24 +71,165 @@ def best(entries, pattern, source_dir, exclude=None, largest=False):
     return candidates[0][3], candidates[0][4]
 
 
+def _png_chunk(kind: bytes, data: bytes) -> bytes:
+    body = kind + data
+    return struct.pack(">I", len(data)) + body + struct.pack(">I", binascii.crc32(body) & 0xffffffff)
+
+
+def write_rgba_png(path: Path, width: int, height: int, pixels: bytes):
+    """Write a non-interlaced 8-bit RGBA PNG using only Python's standard library."""
+    if len(pixels) != width * height * 4:
+        raise ValueError("RGBA pixel buffer size does not match dimensions")
+    raw = b"".join(b"\0" + pixels[y * width * 4:(y + 1) * width * 4]
+                   for y in range(height))
+    ihdr = struct.pack(">IIBBBBB", width, height, 8, 6, 0, 0, 0)
+    path.write_bytes(b"\x89PNG\r\n\x1a\n" + _png_chunk(b"IHDR", ihdr) +
+                     _png_chunk(b"IDAT", zlib.compress(raw, 6)) +
+                     _png_chunk(b"IEND", b""))
+
+
+def read_png_rgba(path: Path):
+    """Decode common 8-bit PNG color types (RGB/RGBA/gray/gray-alpha/palette)."""
+    data = path.read_bytes()
+    if not data.startswith(b"\x89PNG\r\n\x1a\n"):
+        raise ValueError("Not a PNG file: " + str(path))
+    pos = 8
+    width = height = bit_depth = color_type = interlace = None
+    compressed = bytearray()
+    palette = None
+    transparency = b""
+    while pos + 12 <= len(data):
+        length = struct.unpack(">I", data[pos:pos + 4])[0]
+        kind = data[pos + 4:pos + 8]
+        chunk = data[pos + 8:pos + 8 + length]
+        pos += 12 + length
+        if kind == b"IHDR":
+            width, height, bit_depth, color_type, comp, filt, interlace = struct.unpack(">IIBBBBB", chunk)
+            if comp != 0 or filt != 0:
+                raise ValueError("Unsupported PNG compression/filter method")
+        elif kind == b"IDAT":
+            compressed.extend(chunk)
+        elif kind == b"PLTE":
+            palette = chunk
+        elif kind == b"tRNS":
+            transparency = chunk
+        elif kind == b"IEND":
+            break
+    if not width or not height or bit_depth != 8 or interlace != 0:
+        raise ValueError("Only non-interlaced 8-bit PNGs are supported for resizing")
+    channels = {0: 1, 2: 3, 3: 1, 4: 2, 6: 4}.get(color_type)
+    if channels is None or (color_type == 3 and not palette):
+        raise ValueError("Unsupported PNG color type")
+    bpp = channels
+    row_bytes = width * channels
+    raw = zlib.decompress(bytes(compressed))
+    if len(raw) != height * (row_bytes + 1):
+        raise ValueError("Unexpected decompressed PNG data length")
+    rows = []
+    previous = bytearray(row_bytes)
+    cursor = 0
+    for _ in range(height):
+        filt = raw[cursor]
+        scan = bytearray(raw[cursor + 1:cursor + 1 + row_bytes])
+        cursor += row_bytes + 1
+        for i in range(row_bytes):
+            left = scan[i - bpp] if i >= bpp else 0
+            up = previous[i]
+            upper_left = previous[i - bpp] if i >= bpp else 0
+            if filt == 1:
+                predictor = left
+            elif filt == 2:
+                predictor = up
+            elif filt == 3:
+                predictor = (left + up) // 2
+            elif filt == 4:
+                p = left + up - upper_left
+                pa, pb, pc = abs(p - left), abs(p - up), abs(p - upper_left)
+                predictor = left if pa <= pb and pa <= pc else up if pb <= pc else upper_left
+            elif filt == 0:
+                predictor = 0
+            else:
+                raise ValueError("Unsupported PNG row filter")
+            scan[i] = (scan[i] + predictor) & 255
+        rows.append(scan)
+        previous = scan
+
+    rgba = bytearray(width * height * 4)
+    out = 0
+    for row in rows:
+        if color_type == 6:
+            rgba[out:out + width * 4] = row
+            out += width * 4
+        elif color_type == 2:
+            for i in range(0, len(row), 3):
+                rgba[out:out + 4] = bytes((row[i], row[i + 1], row[i + 2], 255))
+                out += 4
+        elif color_type == 0:
+            for value in row:
+                rgba[out:out + 4] = bytes((value, value, value, 255))
+                out += 4
+        elif color_type == 4:
+            for i in range(0, len(row), 2):
+                value, alpha = row[i], row[i + 1]
+                rgba[out:out + 4] = bytes((value, value, value, alpha))
+                out += 4
+        else:
+            for index in row:
+                p = index * 3
+                if p + 2 >= len(palette):
+                    raise ValueError("PNG palette index out of range")
+                alpha = transparency[index] if index < len(transparency) else 255
+                rgba[out:out + 4] = bytes((palette[p], palette[p + 1], palette[p + 2], alpha))
+                out += 4
+    return width, height, bytes(rgba)
+
+
+def resize_png_to_3ds(source: Path, target: Path):
+    """Bilinearly resize PNG art while preserving aspect ratio within 1024x1024."""
+    width, height, pixels = read_png_rgba(source)
+    scale = min(1024.0 / width, 1024.0 / height)
+    out_w = max(1, int(round(width * scale)))
+    out_h = max(1, int(round(height * scale)))
+    resized = bytearray(out_w * out_h * 4)
+    for y in range(out_h):
+        sy = max(0.0, min(height - 1.0, (y + 0.5) * height / out_h - 0.5))
+        y0 = int(math.floor(sy))
+        y1 = min(height - 1, y0 + 1)
+        fy = sy - y0
+        for x in range(out_w):
+            sx = max(0.0, min(width - 1.0, (x + 0.5) * width / out_w - 0.5))
+            x0 = int(math.floor(sx))
+            x1 = min(width - 1, x0 + 1)
+            fx = sx - x0
+            dst = (y * out_w + x) * 4
+            p00 = (y0 * width + x0) * 4
+            p10 = (y0 * width + x1) * 4
+            p01 = (y1 * width + x0) * 4
+            p11 = (y1 * width + x1) * 4
+            for channel in range(4):
+                top = pixels[p00 + channel] * (1.0 - fx) + pixels[p10 + channel] * fx
+                bottom = pixels[p01 + channel] * (1.0 - fx) + pixels[p11 + channel] * fx
+                resized[dst + channel] = max(0, min(255, int(round(top * (1.0 - fy) + bottom * fy))))
+    write_rgba_png(target, out_w, out_h, bytes(resized))
+    return width, height, out_w, out_h
+
+
 def prepare_input_png(source: Path, cache_dir: Path, width=None, height=None):
     """Resize oversized art to the 3DS tex3ds 1024x1024 input limit."""
     if width and height and int(width) <= 1024 and int(height) <= 1024:
         return source, False
-    try:
-        from PIL import Image
-    except ImportError as exc:
-        raise RuntimeError("Pillow is required to downscale textures larger than 1024px; install Pillow.") from exc
-    with Image.open(source) as image:
-        width, height = image.size
-        if width <= 1024 and height <= 1024:
-            return source, False
-        scale = min(1024.0 / width, 1024.0 / height)
-        size = (max(1, int(round(width * scale))), max(1, int(round(height * scale))))
-        cache_dir.mkdir(parents=True, exist_ok=True)
-        target = cache_dir / (source.stem + "_3ds.png")
-        image.convert("RGBA").resize(size, Image.Resampling.LANCZOS).save(target, format="PNG")
-        return target, True
+    # Missing or oversized dimensions are checked against the actual PNG header.
+    if width and height and int(width) > 0 and int(height) > 0:
+        original_width, original_height = int(width), int(height)
+    else:
+        original_width, original_height, _ = read_png_rgba(source)
+    if original_width <= 1024 and original_height <= 1024:
+        return source, False
+    cache_dir.mkdir(parents=True, exist_ok=True)
+    target = cache_dir / (source.stem + "_3ds.png")
+    resize_png_to_3ds(source, target)
+    return target, True
+
 
 
 def main(argv=None):
