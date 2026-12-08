@@ -39,7 +39,7 @@ class PrepareBetaSdcardTests(unittest.TestCase):
             self.assertEqual((width, height), (1024, 8))
             self.assertEqual(len(pixels), width * height * 4)
 
-    def test_compact_wav_for_ndsp_pcm16(self):
+    def test_compact_wav_for_ndsp_pcm8(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
             source = root / "source.wav"
@@ -48,7 +48,9 @@ class PrepareBetaSdcardTests(unittest.TestCase):
                 wav.setnchannels(2)
                 wav.setsampwidth(2)
                 wav.setframerate(44100)
-                wav.writeframes(struct.pack("<hhhhhhhh", 12000, 12000, 12000, 12000,
+                wav.writeframes(struct.pack("<hhhhhhhhhhhhhhhh", 12000, 12000, 12000, 12000,
+                                            12000, 12000, 12000, 12000,
+                                            -12000, -12000, -12000, -12000,
                                             -12000, -12000, -12000, -12000))
             self.assertTrue(builder.compact_wav_11025_mono8(source, target))
             with wave.open(str(target), "rb") as wav:
