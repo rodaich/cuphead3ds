@@ -78,7 +78,7 @@ static void start_clip(BetaAudioClip* clip, int channel, bool looping, float vol
     ndspChnReset(channel);
     ndspChnSetInterp(channel, NDSP_INTERP_LINEAR);
     ndspChnSetRate(channel, (float)clip->sample_rate);
-    ndspFormat format;
+    u16 format;
     if (clip->bits_per_sample == 8)
         format = clip->channels == 1 ? NDSP_FORMAT_MONO_PCM8 : NDSP_FORMAT_STEREO_PCM8;
     else
