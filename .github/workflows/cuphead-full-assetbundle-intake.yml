@@ -9,7 +9,7 @@ on:
       - .github/workflows/cuphead-full-assetbundle-intake.yml
 
 permissions:
-  contents: read
+  contents: write
 
 jobs:
   intake:
@@ -120,3 +120,9 @@ jobs:
             intake/audio/
           if-no-files-found: warn
           compression-level: 1
+      - name: Save audit reports to files branch
+        if: always()
+        uses: ./.github/actions/publish-audit-reports
+        with:
+          source: reports
+          report-name: cuphead-assetbundle-intake
