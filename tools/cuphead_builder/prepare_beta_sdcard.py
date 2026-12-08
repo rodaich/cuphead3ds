@@ -483,7 +483,7 @@ def main(argv=None):
             audio_map.append(f"{key}|audio/{target_name}")
             audio_selected.append({"key": key, "name": sample.get("name"),
                                    "source_file": source.name, "staged_file": "audio/" + target_name,
-                                   "bytes": source.stat().st_size})
+                                   "source_bytes": source.stat().st_size, "bytes": target.stat().st_size})
         (output / "cuphead-audio-map.txt").write_text(
             "# Selected original WAV clips; unsupported/missing clips remain silent\n" +
             "\n".join(audio_map) + ("\n" if audio_map else ""), encoding="utf-8")
@@ -502,7 +502,7 @@ def main(argv=None):
         "animation_frames": {a: sum(1 for x in selected if x["key"].startswith("player_" + a + "_"))
                              for a in ANIMATIONS},
         "missing": [k for k in ("stage_bg", "ground", "shot", "enemy_0", "enemy_1",
-                                "hp_full", "hp_empty", "menu_bg", "menu_logo", "stage_decor_0", "stage_decor_1", "stage_cloud_0", "stage_cloud_1") if not any(x["key"] == k for x in selected)],
+                                "hp_full", "hp_empty", "menu_bg", "stage_decor_0", "stage_decor_1", "stage_cloud_0", "stage_cloud_1") if not any(x["key"] == k for x in selected)],
         "note": "Name-based selection; inspect the report and replace ambiguous matches. Missing assets use runtime fallbacks."
     }
     (output / "cuphead-beta-sprite-selection.json").write_text(
