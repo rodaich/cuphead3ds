@@ -20,6 +20,32 @@ jobs:
     steps:
       - name: Checkout
         uses: actions/checkout@v4
+      - name: Download full sprite intake and generate capped beta manifest
+        uses: actions/download-artifact@v4
+        with:
+          name: cuphead-full-assetbundle-beta-intake
+          repository: ${{ github.repository }}
+          run-id: 48093863476
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+          path: intake-artifact
+      - name: Run beta manifest classifier
+        run: |
+          set -eux
+          python3 tools/cuphead_builder/create_beta_playable_manifest.py \\
+            --input intake-artifact/intake/beta-sprites/sprite-manifest.json \\
+            --output intake-artifact/intake/beta-sprites/beta-playable-manifest.json
+      - name: Upload reduced beta manifest
+        uses: actions/upload-artifact@v4
+        with:
+          name: cuphead-beta-playable-manifest
+          path: intake-artifact/intake/beta-sprites/beta-playable-manifest.json
+          if-no-files-found: error
+          retention-days: 14
+      - name: Verify combat module
+        run: |
+          set -eux
+          gcc -std=c11 -Wall -Wextra -Werror cuphead_preview/source/beta_combat.c cuphead_preview/tests/test_beta_combat.c -I cuphead_preview/source -o /tmp/test_beta_combat
+          /tmp/test_beta_combat
       - name: Verify toolchain
         run: |
           set -eux
