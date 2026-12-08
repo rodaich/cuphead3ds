@@ -63,6 +63,10 @@ static bool load_wav(BetaAudioClip* clip, const char* path) {
     clip->pcm = (u8*)linearAlloc(data_size);
     if (!clip->pcm) { free(file); return false; }
     memcpy(clip->pcm, data, data_size);
+    /* RIFF PCM8 is unsigned; NDSP PCM8 expects signed 8-bit samples. */
+    if (bits == 8) {
+        for (u32 i = 0; i < data_size; ++i) clip->pcm[i] ^= 0x80;
+    }
     clip->data_size = data_size;
     clip->sample_rate = rate;
     clip->channels = channels;
@@ -99,6 +103,7 @@ static void start_clip(BetaAudioClip* clip, int channel, bool looping, float vol
 bool beta_audio_init(BetaAudio* audio, const char* directory) {
     if (!audio || !directory || !directory[0]) return false;
     memset(audio, 0, sizeof(*audio));
+    audio->active_music = -1;
     if (R_FAILED(ndspInit())) return false;
     ndspSetOutputMode(NDSP_OUTPUT_STEREO);
     ndspSetMasterVol(0.85f);
@@ -121,7 +126,7 @@ bool beta_audio_init(BetaAudio* audio, const char* directory) {
             n = snprintf(path, sizeof(path), "%s%s%s", directory,
                          directory[strlen(directory)-1] == '/' ? "" : "/", filename);
             if (n > 0 && (size_t)n < sizeof(path))
-                load_wav(&audio->clips[id], path);
+                snprintf(audio->paths[id], sizeof(audio->paths[id]), "%s", path);
         }
         fclose(map);
     }
@@ -133,14 +138,34 @@ void beta_audio_play(BetaAudio* audio, BetaAudioId id) {
     if (!audio || !audio->initialized || id < 0 || id >= BETA_AUDIO_COUNT) return;
     static const int channels[BETA_AUDIO_COUNT] = {0, 0, 1, 2, 3, 4};
     bool looping = id == BETA_AUDIO_MENU_BGM || id == BETA_AUDIO_STAGE_BGM;
-    float volume = looping ? 0.48f : 0.72f;
-    start_clip(&audio->clips[id], channels[id], looping, volume);
+    if (looping) {
+        if (audio->active_music == id && audio->clips[id].loaded) return;
+        if (audio->active_music >= 0 && audio->active_music < BETA_AUDIO_COUNT) {
+            ndspChnWaveBufClear(0);
+            ndspChnReset(0);
+            BetaAudioClip* previous = &audio->clips[audio->active_music];
+            if (previous->pcm) linearFree(previous->pcm);
+            memset(previous, 0, sizeof(*previous));
+            audio->active_music = -1;
+        }
+    }
+    if (!audio->clips[id].loaded) {
+        if (!audio->paths[id][0] || !load_wav(&audio->clips[id], audio->paths[id])) return;
+    }
+    start_clip(&audio->clips[id], channels[id], looping, looping ? 0.48f : 0.72f);
+    if (looping) audio->active_music = id;
 }
 
 void beta_audio_stop_music(BetaAudio* audio) {
     if (!audio || !audio->initialized) return;
     ndspChnWaveBufClear(0);
     ndspChnReset(0);
+    if (audio->active_music >= 0 && audio->active_music < BETA_AUDIO_COUNT) {
+        BetaAudioClip* clip = &audio->clips[audio->active_music];
+        if (clip->pcm) linearFree(clip->pcm);
+        memset(clip, 0, sizeof(*clip));
+    }
+    audio->active_music = -1;
 }
 
 void beta_audio_exit(BetaAudio* audio) {
