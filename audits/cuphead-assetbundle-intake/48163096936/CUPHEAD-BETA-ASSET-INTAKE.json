@@ -1,0 +1,2526 @@
+{
+  "schema": 1,
+  "inventory_files_scanned": 420,
+  "unity_object_counts": {
+    "AssetBundle": 420,
+    "AssetBundleManifest": 1,
+    "AudioClip": 132,
+    "Font": 29,
+    "Material": 66,
+    "MonoBehaviour": 30,
+    "MonoScript": 30,
+    "Shader": 60,
+    "Sprite": 87659,
+    "SpriteAtlas": 236,
+    "Texture2D": 1108
+  },
+  "inventory_errors": 0,
+  "beta_sprites_exported": 912,
+  "sprite_errors": 0,
+  "audio_clips_exported": 6,
+  "audio_samples_exported": 6,
+  "audio_errors": 0,
+  "sprite_samples": [
+    {
+      "name": "cuphead_parry_pink_0005",
+      "file": "cuphead_parry_pink_0005.png",
+      "source_bundle": "atlas_player"
+    },
+    {
+      "name": "cuphead_intro_a_0003",
+      "file": "cuphead_intro_a_0003.png",
+      "source_bundle": "atlas_player"
+    },
+    {
+      "name": "cuphead_intro_a_0002",
+      "file": "cuphead_intro_a_0002.png",
+      "source_bundle": "atlas_player"
+    },
+    {
+      "name": "cuphead_ex_up_00015",
+      "file": "cuphead_ex_up_00015.png",
+      "source_bundle": "atlas_player"
+    },
+    {
+      "name": "cuphead_revive_0011",
+      "file": "cuphead_revive_0011.png",
+      "source_bundle": "atlas_player"
+    },
+    {
+      "name": "cuphead_ex_diagonal_up_air_0002",
+      "file": "cuphead_ex_diagonal_up_air_0002.png",
+      "source_bundle": "atlas_player"
+    },
+    {
+      "name": "cuphead_intro_b_0043",
+      "file": "cuphead_intro_b_0043.png",
+      "source_bundle": "atlas_player"
+    },
+    {
+      "name": "cuphead_super_beam_0007",
+      "file": "cuphead_super_beam_0007.png",
+      "source_bundle": "atlas_player"
+    },
+    {
+      "name": "cuphead_ex_diagonal_up_air_0001",
+      "file": "cuphead_ex_diagonal_up_air_0001.png",
+      "source_bundle": "atlas_player"
+    },
+    {
+      "name": "cuphead_run_shoot_diagonal_up_0013",
+      "file": "cuphead_run_shoot_diagonal_up_0013.png",
+      "source_bundle": "atlas_player"
+    },
+    {
+      "name": "cuphead_intro_a_0006",
+      "file": "cuphead_intro_a_0006.png",
+      "source_bundle": "atlas_player"
+    },
+    {
+      "name": "cuphead_duck_idle_0003",
+      "file": "cuphead_duck_idle_0003.png",
+      "source_bundle": "atlas_player"
+    },
+    {
+      "name": "cuphead_ghost_0021",
+      "file": "cuphead_ghost_0021.png",
+      "source_bundle": "atlas_player"
+    },
+    {
+      "name": "cuphead_intro_b_0038",
+      "file": "cuphead_intro_b_0038.png",
+      "source_bundle": "atlas_player"
+    },
+    {
+      "name": "cuphead_dash_air_pre_0002",
+      "file": "cuphead_dash_air_pre_0002.png",
+      "source_bundle": "atlas_player"
+    },
+    {
+      "name": "cuphead_intro_b_0008",
+      "file": "cuphead_intro_b_0008.png",
+      "source_bundle": "atlas_player"
+    },
+    {
+      "name": "cuphead_super_intro_fx_0009",
+      "file": "cuphead_super_intro_fx_0009.png",
+      "source_bundle": "atlas_player"
+    },
+    {
+      "name": "cuphead_intro_a_0026",
+      "file": "cuphead_intro_a_0026.png",
+      "source_bundle": "atlas_player"
+    },
+    {
+      "name": "cuphead_run_shoot_diagonal_up_0001",
+      "file": "cuphead_run_shoot_diagonal_up_0001.png",
+      "source_bundle": "atlas_player"
+    },
+    {
+      "name": "cuphead_intro_b_0030",
+      "file": "cuphead_intro_b_0030.png",
+      "source_bundle": "atlas_player"
+    },
+    {
+      "name": "cuphead_duck_shoot_boil_0002",
+      "file": "cuphead_duck_shoot_boil_0002.png",
+      "source_bundle": "atlas_player"
+    },
+    {
+      "name": "cuphead_jump_dust_b_0006",
+      "file": "cuphead_jump_dust_b_0006.png",
+      "source_bundle": "atlas_player"
+    },
+    {
+      "name": "cuphead_hit_air_0001",
+      "file": "cuphead_hit_air_0001.png",
+      "source_bundle": "atlas_player"
+    },
+    {
+      "name": "cuphead_ex_straight_air_0005",
+      "file": "cuphead_ex_straight_air_0005.png",
+      "source_bundle": "atlas_player"
+    },
+    {
+      "name": "cuphead_super_beam_0024",
+      "file": "cuphead_super_beam_0024.png",
+      "source_bundle": "atlas_player"
+    },
+    {
+      "name": "cuphead_shoot_up_0003",
+      "file": "cuphead_shoot_up_0003.png",
+      "source_bundle": "atlas_player"
+    },
+    {
+      "name": "cuphead_intro_a_0022",
+      "file": "cuphead_intro_a_0022.png",
+      "source_bundle": "atlas_player"
+    },
+    {
+      "name": "cuphead_ex_up_0004",
+      "file": "cuphead_ex_up_0004.png",
+      "source_bundle": "atlas_player"
+    },
+    {
+      "name": "cuphead_intro_a_0010",
+      "file": "cuphead_intro_a_0010.png",
+      "source_bundle": "atlas_player"
+    },
+    {
+      "name": "cuphead_run_shoot_0016",
+      "file": "cuphead_run_shoot_0016.png",
+      "source_bundle": "atlas_player"
+    },
+    {
+      "name": "cuphead_intro_b_0017",
+      "file": "cuphead_intro_b_0017.png",
+      "source_bundle": "atlas_player"
+    },
+    {
+      "name": "cuphead_ex_diagonal_up_0008",
+      "file": "cuphead_ex_diagonal_up_0008.png",
+      "source_bundle": "atlas_player"
+    },
+    {
+      "name": "cuphead_ex_straight_0014",
+      "file": "cuphead_ex_straight_0014.png",
+      "source_bundle": "atlas_player"
+    },
+    {
+      "name": "cuphead_super_beam_fx_a_0001",
+      "file": "cuphead_super_beam_fx_a_0001.png",
+      "source_bundle": "atlas_player"
+    },
+    {
+      "name": "cuphead_super_beam_0037",
+      "file": "cuphead_super_beam_0037.png",
+      "source_bundle": "atlas_player"
+    },
+    {
+      "name": "cuphead_super_beam_fx_a_0004",
+      "file": "cuphead_super_beam_fx_a_0004.png",
+      "source_bundle": "atlas_player"
+    },
+    {
+      "name": "cuphead_duck_0002",
+      "file": "cuphead_duck_0002.png",
+      "source_bundle": "atlas_player"
+    },
+    {
+      "name": "cuphead_shoot_up_boil_0002",
+      "file": "cuphead_shoot_up_boil_0002.png",
+      "source_bundle": "atlas_player"
+    },
+    {
+      "name": "cuphead_shoot_down_boil_0001",
+      "file": "cuphead_shoot_down_boil_0001.png",
+      "source_bundle": "atlas_player"
+    },
+    {
+      "name": "cuphead_ex_down_0014",
+      "file": "cuphead_ex_down_0014.png",
+      "source_bundle": "atlas_player"
+    },
+    {
+      "name": "cuphead_intro_b_0003",
+      "file": "cuphead_intro_b_0003.png",
+      "source_bundle": "atlas_player"
+    },
+    {
+      "name": "cuphead_intro_a_0004",
+      "file": "cuphead_intro_a_0004.png",
+      "source_bundle": "atlas_player"
+    },
+    {
+      "name": "cuphead_intro_b_0024",
+      "file": "cuphead_intro_b_0024.png",
+      "source_bundle": "atlas_player"
+    },
+    {
+      "name": "cuphead_super_beam_0003",
+      "file": "cuphead_super_beam_0003.png",
+      "source_bundle": "atlas_player"
+    },
+    {
+      "name": "cuphead_run_shoot_diagonal_up_0008",
+      "file": "cuphead_run_shoot_diagonal_up_0008.png",
+      "source_bundle": "atlas_player"
+    },
+    {
+      "name": "cuphead_revive_0007",
+      "file": "cuphead_revive_0007.png",
+      "source_bundle": "atlas_player"
+    },
+    {
+      "name": "cuphead_shoot_straight_0003",
+      "file": "cuphead_shoot_straight_0003.png",
+      "source_bundle": "atlas_player"
+    },
+    {
+      "name": "cuphead_idle_0003",
+      "file": "cuphead_idle_0003.png",
+      "source_bundle": "atlas_player"
+    },
+    {
+      "name": "cuphead_hit_air_0002",
+      "file": "cuphead_hit_air_0002.png",
+      "source_bundle": "atlas_player"
+    },
+    {
+      "name": "cuphead_dash_air_0001",
+      "file": "cuphead_dash_air_0001.png",
+      "source_bundle": "atlas_player"
+    },
+    {
+      "name": "cuphead_super_beam_air_0003",
+      "file": "cuphead_super_beam_air_0003.png",
+      "source_bundle": "atlas_player"
+    },
+    {
+      "name": "cuphead_ex_straight_0010",
+      "file": "cuphead_ex_straight_0010.png",
+      "source_bundle": "atlas_player"
+    },
+    {
+      "name": "cuphead_ex_down_0009",
+      "file": "cuphead_ex_down_0009.png",
+      "source_bundle": "atlas_player"
+    },
+    {
+      "name": "cuphead_super_beam_0039",
+      "file": "cuphead_super_beam_0039.png",
+      "source_bundle": "atlas_player"
+    },
+    {
+      "name": "cuphead_ex_diagonal_down_0007",
+      "file": "cuphead_ex_diagonal_down_0007.png",
+      "source_bundle": "atlas_player"
+    },
+    {
+      "name": "cuphead_ex_diagonal_up_0013",
+      "file": "cuphead_ex_diagonal_up_0013.png",
+      "source_bundle": "atlas_player"
+    },
+    {
+      "name": "cuphead_super_beam_0005",
+      "file": "cuphead_super_beam_0005.png",
+      "source_bundle": "atlas_player"
+    },
+    {
+      "name": "cuphead_death_body_0010",
+      "file": "cuphead_death_body_0010.png",
+      "source_bundle": "atlas_player"
+    },
+    {
+      "name": "cuphead_jump_dust_b_0002",
+      "file": "cuphead_jump_dust_b_0002.png",
+      "source_bundle": "atlas_player"
+    },
+    {
+      "name": "cuphead_intro_b_0026",
+      "file": "cuphead_intro_b_0026.png",
+      "source_bundle": "atlas_player"
+    },
+    {
+      "name": "cuphead_aim_diagonal_up_0005",
+      "file": "cuphead_aim_diagonal_up_0005.png",
+      "source_bundle": "atlas_player"
+    },
+    {
+      "name": "cuphead_run_shoot_0015",
+      "file": "cuphead_run_shoot_0015.png",
+      "source_bundle": "atlas_player"
+    },
+    {
+      "name": "cuphead_super_beam_0040",
+      "file": "cuphead_super_beam_0040.png",
+      "source_bundle": "atlas_player"
+    },
+    {
+      "name": "cuphead_run_shoot_0014",
+      "file": "cuphead_run_shoot_0014.png",
+      "source_bundle": "atlas_player"
+    },
+    {
+      "name": "cuphead_aim_diagonal_down_0002",
+      "file": "cuphead_aim_diagonal_down_0002.png",
+      "source_bundle": "atlas_player"
+    },
+    {
+      "name": "cuphead_ghost_0006",
+      "file": "cuphead_ghost_0006.png",
+      "source_bundle": "atlas_player"
+    },
+    {
+      "name": "cuphead_aim_diagonal_down_0003",
+      "file": "cuphead_aim_diagonal_down_0003.png",
+      "source_bundle": "atlas_player"
+    },
+    {
+      "name": "cuphead_ex_diagonal_up_0002",
+      "file": "cuphead_ex_diagonal_up_0002.png",
+      "source_bundle": "atlas_player"
+    },
+    {
+      "name": "cuphead_hit_0001",
+      "file": "cuphead_hit_0001.png",
+      "source_bundle": "atlas_player"
+    },
+    {
+      "name": "cuphead_duck_0005",
+      "file": "cuphead_duck_0005.png",
+      "source_bundle": "atlas_player"
+    },
+    {
+      "name": "cuphead_revive_0012",
+      "file": "cuphead_revive_0012.png",
+      "source_bundle": "atlas_player"
+    },
+    {
+      "name": "cuphead_super_beam_0002",
+      "file": "cuphead_super_beam_0002.png",
+      "source_bundle": "atlas_player"
+    },
+    {
+      "name": "cuphead_intro_a_0020",
+      "file": "cuphead_intro_a_0020.png",
+      "source_bundle": "atlas_player"
+    },
+    {
+      "name": "cuphead_shoot_diagonal_up_boil_0003",
+      "file": "cuphead_shoot_diagonal_up_boil_0003.png",
+      "source_bundle": "atlas_player"
+    },
+    {
+      "name": "cuphead_aim_up_0004",
+      "file": "cuphead_aim_up_0004.png",
+      "source_bundle": "atlas_player"
+    },
+    {
+      "name": "cuphead_aim_down_0002",
+      "file": "cuphead_aim_down_0002.png",
+      "source_bundle": "atlas_player"
+    },
+    {
+      "name": "cuphead_super_intro_fx_0010",
+      "file": "cuphead_super_intro_fx_0010.png",
+      "source_bundle": "atlas_player"
+    },
+    {
+      "name": "cuphead_ex_diagonal_down_0012",
+      "file": "cuphead_ex_diagonal_down_0012.png",
+      "source_bundle": "atlas_player"
+    },
+    {
+      "name": "cuphead_aim_up_0001",
+      "file": "cuphead_aim_up_0001.png",
+      "source_bundle": "atlas_player"
+    },
+    {
+      "name": "cuphead_run_shoot_diagonal_up_0004",
+      "file": "cuphead_run_shoot_diagonal_up_0004.png",
+      "source_bundle": "atlas_player"
+    },
+    {
+      "name": "cuphead_aim_diagonal_up_0003",
+      "file": "cuphead_aim_diagonal_up_0003.png",
+      "source_bundle": "atlas_player"
+    },
+    {
+      "name": "cuphead_hit_0003",
+      "file": "cuphead_hit_0003.png",
+      "source_bundle": "atlas_player"
+    },
+    {
+      "name": "cuphead_parry_0006",
+      "file": "cuphead_parry_0006.png",
+      "source_bundle": "atlas_player"
+    },
+    {
+      "name": "cuphead_super_beam_0017",
+      "file": "cuphead_super_beam_0017.png",
+      "source_bundle": "atlas_player"
+    },
+    {
+      "name": "cuphead_super_beam_fx_a_0006",
+      "file": "cuphead_super_beam_fx_a_0006.png",
+      "source_bundle": "atlas_player"
+    },
+    {
+      "name": "cuphead_ghost_0002",
+      "file": "cuphead_ghost_0002.png",
+      "source_bundle": "atlas_player"
+    },
+    {
+      "name": "cuphead_super_beam_0011",
+      "file": "cuphead_super_beam_0011.png",
+      "source_bundle": "atlas_player"
+    },
+    {
+      "name": "cuphead_idle_0005",
+      "file": "cuphead_idle_0005.png",
+      "source_bundle": "atlas_player"
+    },
+    {
+      "name": "cuphead_jump_dust_b_0009",
+      "file": "cuphead_jump_dust_b_0009.png",
+      "source_bundle": "atlas_player"
+    },
+    {
+      "name": "cuphead_ghost_0023",
+      "file": "cuphead_ghost_0023.png",
+      "source_bundle": "atlas_player"
+    },
+    {
+      "name": "cuphead_intro_b_0013",
+      "file": "cuphead_intro_b_0013.png",
+      "source_bundle": "atlas_player"
+    },
+    {
+      "name": "cuphead_revive_0020",
+      "file": "cuphead_revive_0020.png",
+      "source_bundle": "atlas_player"
+    },
+    {
+      "name": "cuphead_intro_b_0025",
+      "file": "cuphead_intro_b_0025.png",
+      "source_bundle": "atlas_player"
+    },
+    {
+      "name": "cuphead_ex_down_0007",
+      "file": "cuphead_ex_down_0007.png",
+      "source_bundle": "atlas_player"
+    },
+    {
+      "name": "cuphead_hit_air_0005",
+      "file": "cuphead_hit_air_0005.png",
+      "source_bundle": "atlas_player"
+    },
+    {
+      "name": "cuphead_super_beam_0030",
+      "file": "cuphead_super_beam_0030.png",
+      "source_bundle": "atlas_player"
+    },
+    {
+      "name": "cuphead_aim_up_0005",
+      "file": "cuphead_aim_up_0005.png",
+      "source_bundle": "atlas_player"
+    },
+    {
+      "name": "cuphead_super_intro_fx_0003",
+      "file": "cuphead_super_intro_fx_0003.png",
+      "source_bundle": "atlas_player"
+    },
+    {
+      "name": "cuphead_aim_diagonal_up_0002",
+      "file": "cuphead_aim_diagonal_up_0002.png",
+      "source_bundle": "atlas_player"
+    },
+    {
+      "name": "cuphead_ex_straight_0002",
+      "file": "cuphead_ex_straight_0002.png",
+      "source_bundle": "atlas_player"
+    },
+    {
+      "name": "cuphead_ex_straight_air_0002",
+      "file": "cuphead_ex_straight_air_0002.png",
+      "source_bundle": "atlas_player"
+    },
+    {
+      "name": "cuphead_dash_air_0002",
+      "file": "cuphead_dash_air_0002.png",
+      "source_bundle": "atlas_player"
+    },
+    {
+      "name": "cuphead_dash_0005",
+      "file": "cuphead_dash_0005.png",
+      "source_bundle": "atlas_player"
+    },
+    {
+      "name": "cuphead_intro_a_0016",
+      "file": "cuphead_intro_a_0016.png",
+      "source_bundle": "atlas_player"
+    },
+    {
+      "name": "cuphead_run_shoot_diagonal_up_0011",
+      "file": "cuphead_run_shoot_diagonal_up_0011.png",
+      "source_bundle": "atlas_player"
+    },
+    {
+      "name": "cuphead_dash_air_pre_0001",
+      "file": "cuphead_dash_air_pre_0001.png",
+      "source_bundle": "atlas_player"
+    },
+    {
+      "name": "cuphead_death_body_0006",
+      "file": "cuphead_death_body_0006.png",
+      "source_bundle": "atlas_player"
+    },
+    {
+      "name": "cuphead_idle_0004",
+      "file": "cuphead_idle_0004.png",
+      "source_bundle": "atlas_player"
+    },
+    {
+      "name": "cuphead_super_intro_fx_0002",
+      "file": "cuphead_super_intro_fx_0002.png",
+      "source_bundle": "atlas_player"
+    },
+    {
+      "name": "cuphead_shoot_diagonal_up_boil_0002",
+      "file": "cuphead_shoot_diagonal_up_boil_0002.png",
+      "source_bundle": "atlas_player"
+    },
+    {
+      "name": "cuphead_jump_0006",
+      "file": "cuphead_jump_0006.png",
+      "source_bundle": "atlas_player"
+    },
+    {
+      "name": "cuphead_intro_b_0007",
+      "file": "cuphead_intro_b_0007.png",
+      "source_bundle": "atlas_player"
+    },
+    {
+      "name": "cuphead_jump_0001",
+      "file": "cuphead_jump_0001.png",
+      "source_bundle": "atlas_player"
+    },
+    {
+      "name": "cuphead_ex_down_0008",
+      "file": "cuphead_ex_down_0008.png",
+      "source_bundle": "atlas_player"
+    },
+    {
+      "name": "cuphead_ex_diagonal_up_0011",
+      "file": "cuphead_ex_diagonal_up_0011.png",
+      "source_bundle": "atlas_player"
+    },
+    {
+      "name": "cuphead_super_intro_fx_0004",
+      "file": "cuphead_super_intro_fx_0004.png",
+      "source_bundle": "atlas_player"
+    },
+    {
+      "name": "cuphead_ex_down_0002",
+      "file": "cuphead_ex_down_0002.png",
+      "source_bundle": "atlas_player"
+    },
+    {
+      "name": "weapon_peashot_main_0001",
+      "file": "weapon_peashot_main_0001.png",
+      "source_bundle": "atlas_player"
+    },
+    {
+      "name": "cuphead_run_shoot_0006",
+      "file": "cuphead_run_shoot_0006.png",
+      "source_bundle": "atlas_player"
+    },
+    {
+      "name": "cuphead_super_beam_0013",
+      "file": "cuphead_super_beam_0013.png",
+      "source_bundle": "atlas_player"
+    },
+    {
+      "name": "cuphead_ex_down_air_0006",
+      "file": "cuphead_ex_down_air_0006.png",
+      "source_bundle": "atlas_player"
+    },
+    {
+      "name": "cuphead_intro_b_0011",
+      "file": "cuphead_intro_b_0011.png",
+      "source_bundle": "atlas_player"
+    },
+    {
+      "name": "cuphead_ex_straight_air_0003",
+      "file": "cuphead_ex_straight_air_0003.png",
+      "source_bundle": "atlas_player"
+    },
+    {
+      "name": "cuphead_super_beam_0004",
+      "file": "cuphead_super_beam_0004.png",
+      "source_bundle": "atlas_player"
+    },
+    {
+      "name": "cuphead_ex_diagonal_up_0014",
+      "file": "cuphead_ex_diagonal_up_0014.png",
+      "source_bundle": "atlas_player"
+    },
+    {
+      "name": "cuphead_jump_dust_b_0014",
+      "file": "cuphead_jump_dust_b_0014.png",
+      "source_bundle": "atlas_player"
+    },
+    {
+      "name": "cuphead_ex_diagonal_up_air_0004",
+      "file": "cuphead_ex_diagonal_up_air_0004.png",
+      "source_bundle": "atlas_player"
+    },
+    {
+      "name": "cuphead_aim_straight_0002",
+      "file": "cuphead_aim_straight_0002.png",
+      "source_bundle": "atlas_player"
+    },
+    {
+      "name": "cuphead_duck_shoot_boil_0003",
+      "file": "cuphead_duck_shoot_boil_0003.png",
+      "source_bundle": "atlas_player"
+    },
+    {
+      "name": "cuphead_intro_a_0015",
+      "file": "cuphead_intro_a_0015.png",
+      "source_bundle": "atlas_player"
+    },
+    {
+      "name": "cuphead_aim_up_0002",
+      "file": "cuphead_aim_up_0002.png",
+      "source_bundle": "atlas_player"
+    },
+    {
+      "name": "cuphead_revive_0021",
+      "file": "cuphead_revive_0021.png",
+      "source_bundle": "atlas_player"
+    },
+    {
+      "name": "cuphead_jump_dust_b_0011",
+      "file": "cuphead_jump_dust_b_0011.png",
+      "source_bundle": "atlas_player"
+    },
+    {
+      "name": "cuphead_ex_up_air_0003",
+      "file": "cuphead_ex_up_air_0003.png",
+      "source_bundle": "atlas_player"
+    },
+    {
+      "name": "cuphead_super_beam_0027",
+      "file": "cuphead_super_beam_0027.png",
+      "source_bundle": "atlas_player"
+    },
+    {
+      "name": "cuphead_parry_0008",
+      "file": "cuphead_parry_0008.png",
+      "source_bundle": "atlas_player"
+    },
+    {
+      "name": "cuphead_revive_0015",
+      "file": "cuphead_revive_0015.png",
+      "source_bundle": "atlas_player"
+    },
+    {
+      "name": "cuphead_parry_pink_0003",
+      "file": "cuphead_parry_pink_0003.png",
+      "source_bundle": "atlas_player"
+    },
+    {
+      "name": "cuphead_shoot_straight_0002",
+      "file": "cuphead_shoot_straight_0002.png",
+      "source_bundle": "atlas_player"
+    },
+    {
+      "name": "cuphead_duck_turn_0001_mirrored",
+      "file": "cuphead_duck_turn_0001_mirrored.png",
+      "source_bundle": "atlas_player"
+    },
+    {
+      "name": "cuphead_duck_0001",
+      "file": "cuphead_duck_0001.png",
+      "source_bundle": "atlas_player"
+    },
+    {
+      "name": "cuphead_ex_diagonal_down_0003",
+      "file": "cuphead_ex_diagonal_down_0003.png",
+      "source_bundle": "atlas_player"
+    },
+    {
+      "name": "cuphead_ex_diagonal_up_air_0003",
+      "file": "cuphead_ex_diagonal_up_air_0003.png",
+      "source_bundle": "atlas_player"
+    },
+    {
+      "name": "cuphead_dash_air_0004",
+      "file": "cuphead_dash_air_0004.png",
+      "source_bundle": "atlas_player"
+    },
+    {
+      "name": "cuphead_ex_down_air_0002",
+      "file": "cuphead_ex_down_air_0002.png",
+      "source_bundle": "atlas_player"
+    },
+    {
+      "name": "cuphead_run_0013",
+      "file": "cuphead_run_0013.png",
+      "source_bundle": "atlas_player"
+    },
+    {
+      "name": "cuphead_run_0004",
+      "file": "cuphead_run_0004.png",
+      "source_bundle": "atlas_player"
+    },
+    {
+      "name": "cuphead_revive_0004",
+      "file": "cuphead_revive_0004.png",
+      "source_bundle": "atlas_player"
+    },
+    {
+      "name": "cuphead_run_shoot_0002",
+      "file": "cuphead_run_shoot_0002.png",
+      "source_bundle": "atlas_player"
+    },
+    {
+      "name": "cuphead_intro_b_0044",
+      "file": "cuphead_intro_b_0044.png",
+      "source_bundle": "atlas_player"
+    },
+    {
+      "name": "cuphead_super_beam_0026",
+      "file": "cuphead_super_beam_0026.png",
+      "source_bundle": "atlas_player"
+    },
+    {
+      "name": "cuphead_revive_0013",
+      "file": "cuphead_revive_0013.png",
+      "source_bundle": "atlas_player"
+    },
+    {
+      "name": "cuphead_ex_up_00010",
+      "file": "cuphead_ex_up_00010.png",
+      "source_bundle": "atlas_player"
+    },
+    {
+      "name": "cuphead_intro_b_0023",
+      "file": "cuphead_intro_b_0023.png",
+      "source_bundle": "atlas_player"
+    },
+    {
+      "name": "cuphead_super_beam_0006",
+      "file": "cuphead_super_beam_0006.png",
+      "source_bundle": "atlas_player"
+    },
+    {
+      "name": "cuphead_revive_0017",
+      "file": "cuphead_revive_0017.png",
+      "source_bundle": "atlas_player"
+    },
+    {
+      "name": "cuphead_super_beam_air_0005",
+      "file": "cuphead_super_beam_air_0005.png",
+      "source_bundle": "atlas_player"
+    },
+    {
+      "name": "cuphead_run_0011",
+      "file": "cuphead_run_0011.png",
+      "source_bundle": "atlas_player"
+    },
+    {
+      "name": "cuphead_ex_straight_air_0001",
+      "file": "cuphead_ex_straight_air_0001.png",
+      "source_bundle": "atlas_player"
+    },
+    {
+      "name": "cuphead_hit_0004",
+      "file": "cuphead_hit_0004.png",
+      "source_bundle": "atlas_player"
+    },
+    {
+      "name": "cuphead_super_beam_0018",
+      "file": "cuphead_super_beam_0018.png",
+      "source_bundle": "atlas_player"
+    },
+    {
+      "name": "cuphead_ex_diagonal_up_0007",
+      "file": "cuphead_ex_diagonal_up_0007.png",
+      "source_bundle": "atlas_player"
+    },
+    {
+      "name": "cuphead_run_shoot_0009",
+      "file": "cuphead_run_shoot_0009.png",
+      "source_bundle": "atlas_player"
+    },
+    {
+      "name": "cuphead_super_beam_0034",
+      "file": "cuphead_super_beam_0034.png",
+      "source_bundle": "atlas_player"
+    },
+    {
+      "name": "cuphead_duck_idle_0002",
+      "file": "cuphead_duck_idle_0002.png",
+      "source_bundle": "atlas_player"
+    },
+    {
+      "name": "cuphead_ghost_0012",
+      "file": "cuphead_ghost_0012.png",
+      "source_bundle": "atlas_player"
+    },
+    {
+      "name": "cuphead_revive_0008",
+      "file": "cuphead_revive_0008.png",
+      "source_bundle": "atlas_player"
+    },
+    {
+      "name": "cuphead_super_beam_0021",
+      "file": "cuphead_super_beam_0021.png",
+      "source_bundle": "atlas_player"
+    },
+    {
+      "name": "cuphead_super_beam_0031",
+      "file": "cuphead_super_beam_0031.png",
+      "source_bundle": "atlas_player"
+    },
+    {
+      "name": "cuphead_ghost_0014",
+      "file": "cuphead_ghost_0014.png",
+      "source_bundle": "atlas_player"
+    },
+    {
+      "name": "cuphead_super_beam_0012",
+      "file": "cuphead_super_beam_0012.png",
+      "source_bundle": "atlas_player"
+    },
+    {
+      "name": "cuphead_run_shoot_0013",
+      "file": "cuphead_run_shoot_0013.png",
+      "source_bundle": "atlas_player"
+    },
+    {
+      "name": "cuphead_aim_up_0003",
+      "file": "cuphead_aim_up_0003.png",
+      "source_bundle": "atlas_player"
+    },
+    {
+      "name": "cuphead_ex_down_0010",
+      "file": "cuphead_ex_down_0010.png",
+      "source_bundle": "atlas_player"
+    },
+    {
+      "name": "cuphead_jump_dust_b_0013",
+      "file": "cuphead_jump_dust_b_0013.png",
+      "source_bundle": "atlas_player"
+    },
+    {
+      "name": "cuphead_run_shoot_diagonal_up_0007",
+      "file": "cuphead_run_shoot_diagonal_up_0007.png",
+      "source_bundle": "atlas_player"
+    },
+    {
+      "name": "cuphead_super_beam_0016",
+      "file": "cuphead_super_beam_0016.png",
+      "source_bundle": "atlas_player"
+    },
+    {
+      "name": "cuphead_death_body_0004",
+      "file": "cuphead_death_body_0004.png",
+      "source_bundle": "atlas_player"
+    },
+    {
+      "name": "cuphead_run_shoot_diagonal_up_0010",
+      "file": "cuphead_run_shoot_diagonal_up_0010.png",
+      "source_bundle": "atlas_player"
+    },
+    {
+      "name": "cuphead_revive_finale_0003",
+      "file": "cuphead_revive_finale_0003.png",
+      "source_bundle": "atlas_player"
+    },
+    {
+      "name": "cuphead_revive_0016",
+      "file": "cuphead_revive_0016.png",
+      "source_bundle": "atlas_player"
+    },
+    {
+      "name": "cuphead_ex_straight_0013",
+      "file": "cuphead_ex_straight_0013.png",
+      "source_bundle": "atlas_player"
+    },
+    {
+      "name": "cuphead_ex_up_0003",
+      "file": "cuphead_ex_up_0003.png",
+      "source_bundle": "atlas_player"
+    },
+    {
+      "name": "cuphead_ex_diagonal_down_0014",
+      "file": "cuphead_ex_diagonal_down_0014.png",
+      "source_bundle": "atlas_player"
+    },
+    {
+      "name": "cuphead_super_beam_0041",
+      "file": "cuphead_super_beam_0041.png",
+      "source_bundle": "atlas_player"
+    },
+    {
+      "name": "cuphead_intro_b_0028",
+      "file": "cuphead_intro_b_0028.png",
+      "source_bundle": "atlas_player"
+    },
+    {
+      "name": "cuphead_ex_down_0005",
+      "file": "cuphead_ex_down_0005.png",
+      "source_bundle": "atlas_player"
+    },
+    {
+      "name": "cuphead_intro_a_0012",
+      "file": "cuphead_intro_a_0012.png",
+      "source_bundle": "atlas_player"
+    },
+    {
+      "name": "cuphead_shoot_up_boil_0001",
+      "file": "cuphead_shoot_up_boil_0001.png",
+      "source_bundle": "atlas_player"
+    },
+    {
+      "name": "cuphead_idle_0002",
+      "file": "cuphead_idle_0002.png",
+      "source_bundle": "atlas_player"
+    },
+    {
+      "name": "cuphead_intro_b_0021",
+      "file": "cuphead_intro_b_0021.png",
+      "source_bundle": "atlas_player"
+    },
+    {
+      "name": "cuphead_run_0008",
+      "file": "cuphead_run_0008.png",
+      "source_bundle": "atlas_player"
+    },
+    {
+      "name": "cuphead_run_shoot_diagonal_up_0009",
+      "file": "cuphead_run_shoot_diagonal_up_0009.png",
+      "source_bundle": "atlas_player"
+    },
+    {
+      "name": "cuphead_super_intro_fx_0000",
+      "file": "cuphead_super_intro_fx_0000.png",
+      "source_bundle": "atlas_player"
+    },
+    {
+      "name": "cuphead_super_beam_0009",
+      "file": "cuphead_super_beam_0009.png",
+      "source_bundle": "atlas_player"
+    },
+    {
+      "name": "cuphead_hit_0006",
+      "file": "cuphead_hit_0006.png",
+      "source_bundle": "atlas_player"
+    },
+    {
+      "name": "cuphead_aim_down_0005",
+      "file": "cuphead_aim_down_0005.png",
+      "source_bundle": "atlas_player"
+    },
+    {
+      "name": "cuphead_ex_diagonal_down_0004",
+      "file": "cuphead_ex_diagonal_down_0004.png",
+      "source_bundle": "atlas_player"
+    },
+    {
+      "name": "cuphead_jump_dust_b_0010",
+      "file": "cuphead_jump_dust_b_0010.png",
+      "source_bundle": "atlas_player"
+    },
+    {
+      "name": "cuphead_super_beam_0007",
+      "file": "cuphead_super_beam_0007_1.png",
+      "source_bundle": "atlas_player"
+    },
+    {
+      "name": "cuphead_super_beam_0010",
+      "file": "cuphead_super_beam_0010.png",
+      "source_bundle": "atlas_player"
+    },
+    {
+      "name": "cuphead_jump_0002",
+      "file": "cuphead_jump_0002.png",
+      "source_bundle": "atlas_player"
+    },
+    {
+      "name": "cuphead_dash_air_0006",
+      "file": "cuphead_dash_air_0006.png",
+      "source_bundle": "atlas_player"
+    },
+    {
+      "name": "cuphead_super_intro_fx_0005",
+      "file": "cuphead_super_intro_fx_0005.png",
+      "source_bundle": "atlas_player"
+    },
+    {
+      "name": "cuphead_ghost_0005",
+      "file": "cuphead_ghost_0005.png",
+      "source_bundle": "atlas_player"
+    },
+    {
+      "name": "cuphead_ex_down_0004",
+      "file": "cuphead_ex_down_0004.png",
+      "source_bundle": "atlas_player"
+    },
+    {
+      "name": "weapon_peashot_main_0002",
+      "file": "weapon_peashot_main_0002.png",
+      "source_bundle": "atlas_player"
+    },
+    {
+      "name": "cuphead_intro_b_0019",
+      "file": "cuphead_intro_b_0019.png",
+      "source_bundle": "atlas_player"
+    },
+    {
+      "name": "cuphead_ex_diagonal_up_0015",
+      "file": "cuphead_ex_diagonal_up_0015.png",
+      "source_bundle": "atlas_player"
+    },
+    {
+      "name": "cuphead_run_0010",
+      "file": "cuphead_run_0010.png",
+      "source_bundle": "atlas_player"
+    },
+    {
+      "name": "cuphead_super_beam_0032",
+      "file": "cuphead_super_beam_0032.png",
+      "source_bundle": "atlas_player"
+    },
+    {
+      "name": "cuphead_ghost_0007",
+      "file": "cuphead_ghost_0007.png",
+      "source_bundle": "atlas_player"
+    },
+    {
+      "name": "cuphead_intro_b_0015",
+      "file": "cuphead_intro_b_0015.png",
+      "source_bundle": "atlas_player"
+    },
+    {
+      "name": "cuphead_super_beam_fx_a_0007",
+      "file": "cuphead_super_beam_fx_a_0007.png",
+      "source_bundle": "atlas_player"
+    },
+    {
+      "name": "cuphead_duck_0006",
+      "file": "cuphead_duck_0006.png",
+      "source_bundle": "atlas_player"
+    },
+    {
+      "name": "cuphead_ghost_0010",
+      "file": "cuphead_ghost_0010.png",
+      "source_bundle": "atlas_player"
+    },
+    {
+      "name": "weapon_peashot_main_0005",
+      "file": "weapon_peashot_main_0005.png",
+      "source_bundle": "atlas_player"
+    },
+    {
+      "name": "cuphead_death_body_0011",
+      "file": "cuphead_death_body_0011.png",
+      "source_bundle": "atlas_player"
+    },
+    {
+      "name": "cuphead_super_beam_0018",
+      "file": "cuphead_super_beam_0018_1.png",
+      "source_bundle": "atlas_player"
+    },
+    {
+      "name": "cuphead_shoot_diagonal_down_boil_0003",
+      "file": "cuphead_shoot_diagonal_down_boil_0003.png",
+      "source_bundle": "atlas_player"
+    },
+    {
+      "name": "cuphead_intro_b_0032",
+      "file": "cuphead_intro_b_0032.png",
+      "source_bundle": "atlas_player"
+    },
+    {
+      "name": "cuphead_death_body_0016",
+      "file": "cuphead_death_body_0016.png",
+      "source_bundle": "atlas_player"
+    },
+    {
+      "name": "cuphead_death_body_0014",
+      "file": "cuphead_death_body_0014.png",
+      "source_bundle": "atlas_player"
+    },
+    {
+      "name": "cuphead_parry_0004",
+      "file": "cuphead_parry_0004.png",
+      "source_bundle": "atlas_player"
+    },
+    {
+      "name": "cuphead_intro_a_0028",
+      "file": "cuphead_intro_a_0028.png",
+      "source_bundle": "atlas_player"
+    },
+    {
+      "name": "cuphead_death_body_0001",
+      "file": "cuphead_death_body_0001.png",
+      "source_bundle": "atlas_player"
+    },
+    {
+      "name": "cuphead_aim_diagonal_up_0001",
+      "file": "cuphead_aim_diagonal_up_0001.png",
+      "source_bundle": "atlas_player"
+    },
+    {
+      "name": "cuphead_super_beam_0008",
+      "file": "cuphead_super_beam_0008.png",
+      "source_bundle": "atlas_player"
+    },
+    {
+      "name": "cuphead_revive_0005",
+      "file": "cuphead_revive_0005.png",
+      "source_bundle": "atlas_player"
+    },
+    {
+      "name": "cuphead_duck_shoot_0001",
+      "file": "cuphead_duck_shoot_0001.png",
+      "source_bundle": "atlas_player"
+    },
+    {
+      "name": "cuphead_run_shoot_0007",
+      "file": "cuphead_run_shoot_0007.png",
+      "source_bundle": "atlas_player"
+    },
+    {
+      "name": "cuphead_ex_up_0007",
+      "file": "cuphead_ex_up_0007.png",
+      "source_bundle": "atlas_player"
+    },
+    {
+      "name": "cuphead_jump_0004",
+      "file": "cuphead_jump_0004.png",
+      "source_bundle": "atlas_player"
+    },
+    {
+      "name": "cuphead_jump_0005",
+      "file": "cuphead_jump_0005.png",
+      "source_bundle": "atlas_player"
+    },
+    {
+      "name": "cuphead_parry_pink_0002",
+      "file": "cuphead_parry_pink_0002.png",
+      "source_bundle": "atlas_player"
+    },
+    {
+      "name": "cuphead_revive_0014",
+      "file": "cuphead_revive_0014.png",
+      "source_bundle": "atlas_player"
+    },
+    {
+      "name": "cuphead_ex_down_0006",
+      "file": "cuphead_ex_down_0006.png",
+      "source_bundle": "atlas_player"
+    },
+    {
+      "name": "cuphead_aim_straight_0003",
+      "file": "cuphead_aim_straight_0003.png",
+      "source_bundle": "atlas_player"
+    },
+    {
+      "name": "cuphead_ex_up_00012",
+      "file": "cuphead_ex_up_00012.png",
+      "source_bundle": "atlas_player"
+    },
+    {
+      "name": "cuphead_parry_0007",
+      "file": "cuphead_parry_0007.png",
+      "source_bundle": "atlas_player"
+    },
+    {
+      "name": "cuphead_jump_dust_b_0005",
+      "file": "cuphead_jump_dust_b_0005.png",
+      "source_bundle": "atlas_player"
+    },
+    {
+      "name": "cuphead_super_beam_air_0002",
+      "file": "cuphead_super_beam_air_0002.png",
+      "source_bundle": "atlas_player"
+    },
+    {
+      "name": "cuphead_aim_diagonal_down_0005",
+      "file": "cuphead_aim_diagonal_down_0005.png",
+      "source_bundle": "atlas_player"
+    },
+    {
+      "name": "cuphead_intro_a_0027",
+      "file": "cuphead_intro_a_0027.png",
+      "source_bundle": "atlas_player"
+    },
+    {
+      "name": "cuphead_death_body_0012",
+      "file": "cuphead_death_body_0012.png",
+      "source_bundle": "atlas_player"
+    },
+    {
+      "name": "cuphead_parry_pink_0001",
+      "file": "cuphead_parry_pink_0001.png",
+      "source_bundle": "atlas_player"
+    },
+    {
+      "name": "cuphead_ghost_0019",
+      "file": "cuphead_ghost_0019.png",
+      "source_bundle": "atlas_player"
+    },
+    {
+      "name": "cuphead_aim_diagonal_down_0001",
+      "file": "cuphead_aim_diagonal_down_0001.png",
+      "source_bundle": "atlas_player"
+    },
+    {
+      "name": "cuphead_super_intro_fx_0006",
+      "file": "cuphead_super_intro_fx_0006.png",
+      "source_bundle": "atlas_player"
+    },
+    {
+      "name": "cuphead_intro_a_0017",
+      "file": "cuphead_intro_a_0017.png",
+      "source_bundle": "atlas_player"
+    },
+    {
+      "name": "cuphead_intro_a_0009",
+      "file": "cuphead_intro_a_0009.png",
+      "source_bundle": "atlas_player"
+    },
+    {
+      "name": "cuphead_intro_b_0029",
+      "file": "cuphead_intro_b_0029.png",
+      "source_bundle": "atlas_player"
+    },
+    {
+      "name": "cuphead_super_beam_0001",
+      "file": "cuphead_super_beam_0001.png",
+      "source_bundle": "atlas_player"
+    },
+    {
+      "name": "cuphead_run_shoot_diag_up_turnaround_0001",
+      "file": "cuphead_run_shoot_diag_up_turnaround_0001.png",
+      "source_bundle": "atlas_player"
+    },
+    {
+      "name": "cuphead_ex_diagonal_down_air_0006",
+      "file": "cuphead_ex_diagonal_down_air_0006.png",
+      "source_bundle": "atlas_player"
+    },
+    {
+      "name": "cuphead_intro_b_0040",
+      "file": "cuphead_intro_b_0040.png",
+      "source_bundle": "atlas_player"
+    },
+    {
+      "name": "cuphead_run_turnaround_0001",
+      "file": "cuphead_run_turnaround_0001.png",
+      "source_bundle": "atlas_player"
+    },
+    {
+      "name": "cuphead_run_0005",
+      "file": "cuphead_run_0005.png",
+      "source_bundle": "atlas_player"
+    },
+    {
+      "name": "cuphead_run_0012",
+      "file": "cuphead_run_0012.png",
+      "source_bundle": "atlas_player"
+    },
+    {
+      "name": "cuphead_aim_straight_0005",
+      "file": "cuphead_aim_straight_0005.png",
+      "source_bundle": "atlas_player"
+    },
+    {
+      "name": "cuphead_ghost_0009",
+      "file": "cuphead_ghost_0009.png",
+      "source_bundle": "atlas_player"
+    },
+    {
+      "name": "cuphead_super_beam_0019",
+      "file": "cuphead_super_beam_0019.png",
+      "source_bundle": "atlas_player"
+    },
+    {
+      "name": "cuphead_run_0009",
+      "file": "cuphead_run_0009.png",
+      "source_bundle": "atlas_player"
+    },
+    {
+      "name": "cuphead_intro_a_0011",
+      "file": "cuphead_intro_a_0011.png",
+      "source_bundle": "atlas_player"
+    },
+    {
+      "name": "cuphead_super_beam_0010",
+      "file": "cuphead_super_beam_0010_1.png",
+      "source_bundle": "atlas_player"
+    },
+    {
+      "name": "cuphead_super_beam_0008",
+      "file": "cuphead_super_beam_0008_1.png",
+      "source_bundle": "atlas_player"
+    },
+    {
+      "name": "cuphead_super_beam_0001",
+      "file": "cuphead_super_beam_0001_1.png",
+      "source_bundle": "atlas_player"
+    },
+    {
+      "name": "cuphead_duck_idle_0004",
+      "file": "cuphead_duck_idle_0004.png",
+      "source_bundle": "atlas_player"
+    },
+    {
+      "name": "cuphead_aim_down_0001",
+      "file": "cuphead_aim_down_0001.png",
+      "source_bundle": "atlas_player"
+    },
+    {
+      "name": "cuphead_intro_b_0027",
+      "file": "cuphead_intro_b_0027.png",
+      "source_bundle": "atlas_player"
+    },
+    {
+      "name": "cuphead_intro_b_0031",
+      "file": "cuphead_intro_b_0031.png",
+      "source_bundle": "atlas_player"
+    },
+    {
+      "name": "cuphead_ghost_0008",
+      "file": "cuphead_ghost_0008.png",
+      "source_bundle": "atlas_player"
+    },
+    {
+      "name": "cuphead_intro_a_0005",
+      "file": "cuphead_intro_a_0005.png",
+      "source_bundle": "atlas_player"
+    },
+    {
+      "name": "cuphead_jump_dust_b_0004",
+      "file": "cuphead_jump_dust_b_0004.png",
+      "source_bundle": "atlas_player"
+    },
+    {
+      "name": "cuphead_run_0016",
+      "file": "cuphead_run_0016.png",
+      "source_bundle": "atlas_player"
+    },
+    {
+      "name": "cuphead_intro_b_0010",
+      "file": "cuphead_intro_b_0010.png",
+      "source_bundle": "atlas_player"
+    },
+    {
+      "name": "cuphead_super_beam_0012",
+      "file": "cuphead_super_beam_0012_1.png",
+      "source_bundle": "atlas_player"
+    },
+    {
+      "name": "cuphead_ex_diagonal_up_0005",
+      "file": "cuphead_ex_diagonal_up_0005.png",
+      "source_bundle": "atlas_player"
+    },
+    {
+      "name": "cuphead_super_beam_0009",
+      "file": "cuphead_super_beam_0009_1.png",
+      "source_bundle": "atlas_player"
+    },
+    {
+      "name": "cuphead_ex_up_air_0004",
+      "file": "cuphead_ex_up_air_0004.png",
+      "source_bundle": "atlas_player"
+    },
+    {
+      "name": "cuphead_intro_b_0022",
+      "file": "cuphead_intro_b_0022.png",
+      "source_bundle": "atlas_player"
+    },
+    {
+      "name": "cuphead_shoot_straight_boil_0001",
+      "file": "cuphead_shoot_straight_boil_0001.png",
+      "source_bundle": "atlas_player"
+    },
+    {
+      "name": "cuphead_super_beam_0003",
+      "file": "cuphead_super_beam_0003_1.png",
+      "source_bundle": "atlas_player"
+    },
+    {
+      "name": "cuphead_super_beam_0023",
+      "file": "cuphead_super_beam_0023.png",
+      "source_bundle": "atlas_player"
+    },
+    {
+      "name": "cuphead_super_beam_0036",
+      "file": "cuphead_super_beam_0036.png",
+      "source_bundle": "atlas_player"
+    },
+    {
+      "name": "cuphead_super_beam_0005",
+      "file": "cuphead_super_beam_0005_1.png",
+      "source_bundle": "atlas_player"
+    },
+    {
+      "name": "cuphead_ex_diagonal_up_0012",
+      "file": "cuphead_ex_diagonal_up_0012.png",
+      "source_bundle": "atlas_player"
+    },
+    {
+      "name": "cuphead_super_beam_air_0006",
+      "file": "cuphead_super_beam_air_0006.png",
+      "source_bundle": "atlas_player"
+    },
+    {
+      "name": "cuphead_shoot_diagonal_up_boil_0001",
+      "file": "cuphead_shoot_diagonal_up_boil_0001.png",
+      "source_bundle": "atlas_player"
+    },
+    {
+      "name": "cuphead_duck_shoot_0003",
+      "file": "cuphead_duck_shoot_0003.png",
+      "source_bundle": "atlas_player"
+    },
+    {
+      "name": "cuphead_ghost_0003",
+      "file": "cuphead_ghost_0003.png",
+      "source_bundle": "atlas_player"
+    },
+    {
+      "name": "cuphead_run_shoot_diagonal_up_0016",
+      "file": "cuphead_run_shoot_diagonal_up_0016.png",
+      "source_bundle": "atlas_player"
+    },
+    {
+      "name": "cuphead_intro_a_0025",
+      "file": "cuphead_intro_a_0025.png",
+      "source_bundle": "atlas_player"
+    },
+    {
+      "name": "cuphead_intro_b_0020",
+      "file": "cuphead_intro_b_0020.png",
+      "source_bundle": "atlas_player"
+    },
+    {
+      "name": "cuphead_duck_0008",
+      "file": "cuphead_duck_0008.png",
+      "source_bundle": "atlas_player"
+    },
+    {
+      "name": "cuphead_intro_b_boil_0003",
+      "file": "cuphead_intro_b_boil_0003.png",
+      "source_bundle": "atlas_player"
+    },
+    {
+      "name": "cuphead_ex_straight_0007",
+      "file": "cuphead_ex_straight_0007.png",
+      "source_bundle": "atlas_player"
+    },
+    {
+      "name": "cuphead_idle_0001",
+      "file": "cuphead_idle_0001.png",
+      "source_bundle": "atlas_player"
+    },
+    {
+      "name": "cuphead_hit_air_0003",
+      "file": "cuphead_hit_air_0003.png",
+      "source_bundle": "atlas_player"
+    },
+    {
+      "name": "cuphead_super_intro_fx_0011",
+      "file": "cuphead_super_intro_fx_0011.png",
+      "source_bundle": "atlas_player"
+    },
+    {
+      "name": "cuphead_ghost_0004",
+      "file": "cuphead_ghost_0004.png",
+      "source_bundle": "atlas_player"
+    },
+    {
+      "name": "cuphead_jump_0007",
+      "file": "cuphead_jump_0007.png",
+      "source_bundle": "atlas_player"
+    },
+    {
+      "name": "cuphead_shoot_down_0001",
+      "file": "cuphead_shoot_down_0001.png",
+      "source_bundle": "atlas_player"
+    },
+    {
+      "name": "cuphead_revive_0010",
+      "file": "cuphead_revive_0010.png",
+      "source_bundle": "atlas_player"
+    },
+    {
+      "name": "cuphead_ex_straight_air_0006",
+      "file": "cuphead_ex_straight_air_0006.png",
+      "source_bundle": "atlas_player"
+    },
+    {
+      "name": "cuphead_revive_0018",
+      "file": "cuphead_revive_0018.png",
+      "source_bundle": "atlas_player"
+    },
+    {
+      "name": "cuphead_intro_a_0024",
+      "file": "cuphead_intro_a_0024.png",
+      "source_bundle": "atlas_player"
+    },
+    {
+      "name": "cuphead_parry_0001",
+      "file": "cuphead_parry_0001.png",
+      "source_bundle": "atlas_player"
+    },
+    {
+      "name": "cuphead_super_beam_fx_a_0011",
+      "file": "cuphead_super_beam_fx_a_0011.png",
+      "source_bundle": "atlas_player"
+    },
+    {
+      "name": "cuphead_super_beam_0038",
+      "file": "cuphead_super_beam_0038.png",
+      "source_bundle": "atlas_player"
+    },
+    {
+      "name": "cuphead_shoot_up_0001",
+      "file": "cuphead_shoot_up_0001.png",
+      "source_bundle": "atlas_player"
+    },
+    {
+      "name": "cuphead_duck_turn_0001",
+      "file": "cuphead_duck_turn_0001.png",
+      "source_bundle": "atlas_player"
+    },
+    {
+      "name": "cuphead_super_beam_0014",
+      "file": "cuphead_super_beam_0014.png",
+      "source_bundle": "atlas_player"
+    },
+    {
+      "name": "cuphead_ex_diagonal_down_0008",
+      "file": "cuphead_ex_diagonal_down_0008.png",
+      "source_bundle": "atlas_player"
+    },
+    {
+      "name": "cuphead_ex_diagonal_up_0003",
+      "file": "cuphead_ex_diagonal_up_0003.png",
+      "source_bundle": "atlas_player"
+    },
+    {
+      "name": "cuphead_parry_pink_0008",
+      "file": "cuphead_parry_pink_0008.png",
+      "source_bundle": "atlas_player"
+    },
+    {
+      "name": "cuphead_run_shoot_0001",
+      "file": "cuphead_run_shoot_0001.png",
+      "source_bundle": "atlas_player"
+    },
+    {
+      "name": "cuphead_intro_b_0005",
+      "file": "cuphead_intro_b_0005.png",
+      "source_bundle": "atlas_player"
+    },
+    {
+      "name": "cuphead_intro_b_0037",
+      "file": "cuphead_intro_b_0037.png",
+      "source_bundle": "atlas_player"
+    },
+    {
+      "name": "cuphead_shoot_up_0002",
+      "file": "cuphead_shoot_up_0002.png",
+      "source_bundle": "atlas_player"
+    },
+    {
+      "name": "cuphead_jump_dust_b_0007",
+      "file": "cuphead_jump_dust_b_0007.png",
+      "source_bundle": "atlas_player"
+    },
+    {
+      "name": "cuphead_ghost_0024",
+      "file": "cuphead_ghost_0024.png",
+      "source_bundle": "atlas_player"
+    },
+    {
+      "name": "cuphead_intro_a_0018",
+      "file": "cuphead_intro_a_0018.png",
+      "source_bundle": "atlas_player"
+    },
+    {
+      "name": "cuphead_jump_dust_b_0001",
+      "file": "cuphead_jump_dust_b_0001.png",
+      "source_bundle": "atlas_player"
+    },
+    {
+      "name": "cuphead_ex_down_0003",
+      "file": "cuphead_ex_down_0003.png",
+      "source_bundle": "atlas_player"
+    },
+    {
+      "name": "cuphead_run_shoot_diag_up_turnaround_0002",
+      "file": "cuphead_run_shoot_diag_up_turnaround_0002.png",
+      "source_bundle": "atlas_player"
+    },
+    {
+      "name": "cuphead_super_beam_air_0004",
+      "file": "cuphead_super_beam_air_0004.png",
+      "source_bundle": "atlas_player"
+    },
+    {
+      "name": "cuphead_death_body_0013",
+      "file": "cuphead_death_body_0013.png",
+      "source_bundle": "atlas_player"
+    },
+    {
+      "name": "weapon_peashot_main_0006",
+      "file": "weapon_peashot_main_0006.png",
+      "source_bundle": "atlas_player"
+    },
+    {
+      "name": "cuphead_hit_0005",
+      "file": "cuphead_hit_0005.png",
+      "source_bundle": "atlas_player"
+    },
+    {
+      "name": "cuphead_ex_diagonal_up_0001",
+      "file": "cuphead_ex_diagonal_up_0001.png",
+      "source_bundle": "atlas_player"
+    },
+    {
+      "name": "cuphead_shoot_diagonal_down_0001",
+      "file": "cuphead_shoot_diagonal_down_0001.png",
+      "source_bundle": "atlas_player"
+    },
+    {
+      "name": "cuphead_run_0014",
+      "file": "cuphead_run_0014.png",
+      "source_bundle": "atlas_player"
+    },
+    {
+      "name": "cuphead_revive_0009",
+      "file": "cuphead_revive_0009.png",
+      "source_bundle": "atlas_player"
+    },
+    {
+      "name": "cuphead_ex_up_0006",
+      "file": "cuphead_ex_up_0006.png",
+      "source_bundle": "atlas_player"
+    },
+    {
+      "name": "cuphead_run_shoot_0004",
+      "file": "cuphead_run_shoot_0004.png",
+      "source_bundle": "atlas_player"
+    },
+    {
+      "name": "cuphead_ghost_0015",
+      "file": "cuphead_ghost_0015.png",
+      "source_bundle": "atlas_player"
+    },
+    {
+      "name": "cuphead_run_shoot_turnaround_0002",
+      "file": "cuphead_run_shoot_turnaround_0002.png",
+      "source_bundle": "atlas_player"
+    },
+    {
+      "name": "cuphead_ex_diagonal_up_0010",
+      "file": "cuphead_ex_diagonal_up_0010.png",
+      "source_bundle": "atlas_player"
+    },
+    {
+      "name": "cuphead_dash_0002",
+      "file": "cuphead_dash_0002.png",
+      "source_bundle": "atlas_player"
+    },
+    {
+      "name": "cuphead_super_beam_fx_a_0005",
+      "file": "cuphead_super_beam_fx_a_0005.png",
+      "source_bundle": "atlas_player"
+    },
+    {
+      "name": "cuphead_ghost_0018",
+      "file": "cuphead_ghost_0018.png",
+      "source_bundle": "atlas_player"
+    },
+    {
+      "name": "cuphead_aim_diagonal_up_0004",
+      "file": "cuphead_aim_diagonal_up_0004.png",
+      "source_bundle": "atlas_player"
+    },
+    {
+      "name": "cuphead_super_intro_fx_0007",
+      "file": "cuphead_super_intro_fx_0007.png",
+      "source_bundle": "atlas_player"
+    },
+    {
+      "name": "cuphead_ex_diagonal_down_0015",
+      "file": "cuphead_ex_diagonal_down_0015.png",
+      "source_bundle": "atlas_player"
+    },
+    {
+      "name": "cuphead_shoot_down_boil_0002",
+      "file": "cuphead_shoot_down_boil_0002.png",
+      "source_bundle": "atlas_player"
+    },
+    {
+      "name": "cuphead_revive_0019",
+      "file": "cuphead_revive_0019.png",
+      "source_bundle": "atlas_player"
+    },
+    {
+      "name": "cuphead_ex_diagonal_down_air_0002",
+      "file": "cuphead_ex_diagonal_down_air_0002.png",
+      "source_bundle": "atlas_player"
+    },
+    {
+      "name": "cuphead_ghost_0011",
+      "file": "cuphead_ghost_0011.png",
+      "source_bundle": "atlas_player"
+    },
+    {
+      "name": "cuphead_ex_diagonal_down_0001",
+      "file": "cuphead_ex_diagonal_down_0001.png",
+      "source_bundle": "atlas_player"
+    },
+    {
+      "name": "cuphead_revive_0003",
+      "file": "cuphead_revive_0003.png",
+      "source_bundle": "atlas_player"
+    },
+    {
+      "name": "cuphead_ex_diagonal_up_air_0005",
+      "file": "cuphead_ex_diagonal_up_air_0005.png",
+      "source_bundle": "atlas_player"
+    },
+    {
+      "name": "cuphead_shoot_diagonal_down_boil_0001",
+      "file": "cuphead_shoot_diagonal_down_boil_0001.png",
+      "source_bundle": "atlas_player"
+    },
+    {
+      "name": "cuphead_jump_dust_b_0008",
+      "file": "cuphead_jump_dust_b_0008.png",
+      "source_bundle": "atlas_player"
+    },
+    {
+      "name": "cuphead_ex_diagonal_up_0009",
+      "file": "cuphead_ex_diagonal_up_0009.png",
+      "source_bundle": "atlas_player"
+    },
+    {
+      "name": "cuphead_ex_straight_0004",
+      "file": "cuphead_ex_straight_0004.png",
+      "source_bundle": "atlas_player"
+    },
+    {
+      "name": "cuphead_duck_idle_0005",
+      "file": "cuphead_duck_idle_0005.png",
+      "source_bundle": "atlas_player"
+    },
+    {
+      "name": "cuphead_aim_diagonal_down_0004",
+      "file": "cuphead_aim_diagonal_down_0004.png",
+      "source_bundle": "atlas_player"
+    },
+    {
+      "name": "cuphead_super_beam_0014",
+      "file": "cuphead_super_beam_0014_1.png",
+      "source_bundle": "atlas_player"
+    },
+    {
+      "name": "cuphead_intro_b_0006",
+      "file": "cuphead_intro_b_0006.png",
+      "source_bundle": "atlas_player"
+    },
+    {
+      "name": "cuphead_intro_b_0039",
+      "file": "cuphead_intro_b_0039.png",
+      "source_bundle": "atlas_player"
+    },
+    {
+      "name": "cuphead_ex_diagonal_down_0013",
+      "file": "cuphead_ex_diagonal_down_0013.png",
+      "source_bundle": "atlas_player"
+    },
+    {
+      "name": "cuphead_ex_diagonal_down_0005",
+      "file": "cuphead_ex_diagonal_down_0005.png",
+      "source_bundle": "atlas_player"
+    },
+    {
+      "name": "weapon_peashot_main_0004",
+      "file": "weapon_peashot_main_0004.png",
+      "source_bundle": "atlas_player"
+    },
+    {
+      "name": "cuphead_run_0007",
+      "file": "cuphead_run_0007.png",
+      "source_bundle": "atlas_player"
+    },
+    {
+      "name": "cuphead_run_shoot_0003",
+      "file": "cuphead_run_shoot_0003.png",
+      "source_bundle": "atlas_player"
+    },
+    {
+      "name": "cuphead_ex_straight_0005",
+      "file": "cuphead_ex_straight_0005.png",
+      "source_bundle": "atlas_player"
+    },
+    {
+      "name": "cuphead_dash_0004",
+      "file": "cuphead_dash_0004.png",
+      "source_bundle": "atlas_player"
+    },
+    {
+      "name": "cuphead_dash_0003",
+      "file": "cuphead_dash_0003.png",
+      "source_bundle": "atlas_player"
+    },
+    {
+      "name": "cuphead_run_0003",
+      "file": "cuphead_run_0003.png",
+      "source_bundle": "atlas_player"
+    },
+    {
+      "name": "cuphead_super_beam_0028",
+      "file": "cuphead_super_beam_0028.png",
+      "source_bundle": "atlas_player"
+    },
+    {
+      "name": "cuphead_super_beam_fx_a_0002",
+      "file": "cuphead_super_beam_fx_a_0002.png",
+      "source_bundle": "atlas_player"
+    },
+    {
+      "name": "cuphead_run_0015",
+      "file": "cuphead_run_0015.png",
+      "source_bundle": "atlas_player"
+    },
+    {
+      "name": "cuphead_intro_b_0033",
+      "file": "cuphead_intro_b_0033.png",
+      "source_bundle": "atlas_player"
+    },
+    {
+      "name": "cuphead_shoot_diagonal_down_0003",
+      "file": "cuphead_shoot_diagonal_down_0003.png",
+      "source_bundle": "atlas_player"
+    },
+    {
+      "name": "cuphead_run_turnaround_0002",
+      "file": "cuphead_run_turnaround_0002.png",
+      "source_bundle": "atlas_player"
+    },
+    {
+      "name": "cuphead_revive_finale_0002",
+      "file": "cuphead_revive_finale_0002.png",
+      "source_bundle": "atlas_player"
+    },
+    {
+      "name": "cuphead_intro_a_0023",
+      "file": "cuphead_intro_a_0023.png",
+      "source_bundle": "atlas_player"
+    },
+    {
+      "name": "cuphead_aim_down_0003",
+      "file": "cuphead_aim_down_0003.png",
+      "source_bundle": "atlas_player"
+    },
+    {
+      "name": "cuphead_intro_a_0021",
+      "file": "cuphead_intro_a_0021.png",
+      "source_bundle": "atlas_player"
+    },
+    {
+      "name": "cuphead_intro_b_0001",
+      "file": "cuphead_intro_b_0001.png",
+      "source_bundle": "atlas_player"
+    },
+    {
+      "name": "cuphead_super_beam_0017",
+      "file": "cuphead_super_beam_0017_1.png",
+      "source_bundle": "atlas_player"
+    },
+    {
+      "name": "cuphead_ex_straight_0008",
+      "file": "cuphead_ex_straight_0008.png",
+      "source_bundle": "atlas_player"
+    },
+    {
+      "name": "cuphead_intro_a_0008",
+      "file": "cuphead_intro_a_0008.png",
+      "source_bundle": "atlas_player"
+    },
+    {
+      "name": "cuphead_revive_finale_0004",
+      "file": "cuphead_revive_finale_0004.png",
+      "source_bundle": "atlas_player"
+    },
+    {
+      "name": "cuphead_revive_0001",
+      "file": "cuphead_revive_0001.png",
+      "source_bundle": "atlas_player"
+    },
+    {
+      "name": "cuphead_run_shoot_diagonal_up_0002",
+      "file": "cuphead_run_shoot_diagonal_up_0002.png",
+      "source_bundle": "atlas_player"
+    },
+    {
+      "name": "cuphead_super_beam_air_0001",
+      "file": "cuphead_super_beam_air_0001.png",
+      "source_bundle": "atlas_player"
+    },
+    {
+      "name": "cuphead_ex_diagonal_down_0002",
+      "file": "cuphead_ex_diagonal_down_0002.png",
+      "source_bundle": "atlas_player"
+    },
+    {
+      "name": "cuphead_ex_down_0012",
+      "file": "cuphead_ex_down_0012.png",
+      "source_bundle": "atlas_player"
+    },
+    {
+      "name": "cuphead_intro_b_0035",
+      "file": "cuphead_intro_b_0035.png",
+      "source_bundle": "atlas_player"
+    },
+    {
+      "name": "cuphead_run_shoot_diagonal_up_0005",
+      "file": "cuphead_run_shoot_diagonal_up_0005.png",
+      "source_bundle": "atlas_player"
+    },
+    {
+      "name": "cuphead_ex_diagonal_down_air_0005",
+      "file": "cuphead_ex_diagonal_down_air_0005.png",
+      "source_bundle": "atlas_player"
+    },
+    {
+      "name": "cuphead_intro_b_boil_0002",
+      "file": "cuphead_intro_b_boil_0002.png",
+      "source_bundle": "atlas_player"
+    },
+    {
+      "name": "cuphead_ex_down_air_0001",
+      "file": "cuphead_ex_down_air_0001.png",
+      "source_bundle": "atlas_player"
+    },
+    {
+      "name": "cuphead_death_body_0015",
+      "file": "cuphead_death_body_0015.png",
+      "source_bundle": "atlas_player"
+    },
+    {
+      "name": "cuphead_ex_diagonal_up_0006",
+      "file": "cuphead_ex_diagonal_up_0006.png",
+      "source_bundle": "atlas_player"
+    },
+    {
+      "name": "cuphead_ex_up_air_0006",
+      "file": "cuphead_ex_up_air_0006.png",
+      "source_bundle": "atlas_player"
+    },
+    {
+      "name": "cuphead_shoot_straight_boil_0003",
+      "file": "cuphead_shoot_straight_boil_0003.png",
+      "source_bundle": "atlas_player"
+    },
+    {
+      "name": "cuphead_parry_pink_0007",
+      "file": "cuphead_parry_pink_0007.png",
+      "source_bundle": "atlas_player"
+    },
+    {
+      "name": "cuphead_ex_diagonal_down_0006",
+      "file": "cuphead_ex_diagonal_down_0006.png",
+      "source_bundle": "atlas_player"
+    },
+    {
+      "name": "cuphead_aim_straight_0001",
+      "file": "cuphead_aim_straight_0001.png",
+      "source_bundle": "atlas_player"
+    },
+    {
+      "name": "cuphead_revive_finale_0005",
+      "file": "cuphead_revive_finale_0005.png",
+      "source_bundle": "atlas_player"
+    },
+    {
+      "name": "cuphead_ghost_0016",
+      "file": "cuphead_ghost_0016.png",
+      "source_bundle": "atlas_player"
+    },
+    {
+      "name": "cuphead_revive_finale_0006",
+      "file": "cuphead_revive_finale_0006.png",
+      "source_bundle": "atlas_player"
+    },
+    {
+      "name": "cuphead_intro_b_0012",
+      "file": "cuphead_intro_b_0012.png",
+      "source_bundle": "atlas_player"
+    },
+    {
+      "name": "cuphead_revive_finale_0001",
+      "file": "cuphead_revive_finale_0001.png",
+      "source_bundle": "atlas_player"
+    },
+    {
+      "name": "cuphead_jump_dust_b_0012",
+      "file": "cuphead_jump_dust_b_0012.png",
+      "source_bundle": "atlas_player"
+    },
+    {
+      "name": "cuphead_ex_straight_0012",
+      "file": "cuphead_ex_straight_0012.png",
+      "source_bundle": "atlas_player"
+    },
+    {
+      "name": "cuphead_ex_up_air_0002",
+      "file": "cuphead_ex_up_air_0002.png",
+      "source_bundle": "atlas_player"
+    },
+    {
+      "name": "cuphead_run_shoot_turnaround_0001",
+      "file": "cuphead_run_shoot_turnaround_0001.png",
+      "source_bundle": "atlas_player"
+    },
+    {
+      "name": "cuphead_aim_down_0004",
+      "file": "cuphead_aim_down_0004.png",
+      "source_bundle": "atlas_player"
+    },
+    {
+      "name": "cuphead_parry_0005",
+      "file": "cuphead_parry_0005.png",
+      "source_bundle": "atlas_player"
+    },
+    {
+      "name": "cuphead_duck_0007",
+      "file": "cuphead_duck_0007.png",
+      "source_bundle": "atlas_player"
+    },
+    {
+      "name": "cuphead_ex_up_air_0005",
+      "file": "cuphead_ex_up_air_0005.png",
+      "source_bundle": "atlas_player"
+    },
+    {
+      "name": "cuphead_super_beam_0035",
+      "file": "cuphead_super_beam_0035.png",
+      "source_bundle": "atlas_player"
+    },
+    {
+      "name": "cuphead_shoot_diagonal_down_0002",
+      "file": "cuphead_shoot_diagonal_down_0002.png",
+      "source_bundle": "atlas_player"
+    },
+    {
+      "name": "cuphead_super_beam_0015",
+      "file": "cuphead_super_beam_0015.png",
+      "source_bundle": "atlas_player"
+    },
+    {
+      "name": "cuphead_super_intro_fx_0001",
+      "file": "cuphead_super_intro_fx_0001.png",
+      "source_bundle": "atlas_player"
+    },
+    {
+      "name": "cuphead_intro_b_0042",
+      "file": "cuphead_intro_b_0042.png",
+      "source_bundle": "atlas_player"
+    },
+    {
+      "name": "cuphead_ex_straight_0006",
+      "file": "cuphead_ex_straight_0006.png",
+      "source_bundle": "atlas_player"
+    },
+    {
+      "name": "cuphead_ex_up_air_0001",
+      "file": "cuphead_ex_up_air_0001.png",
+      "source_bundle": "atlas_player"
+    },
+    {
+      "name": "cuphead_revive_0006",
+      "file": "cuphead_revive_0006.png",
+      "source_bundle": "atlas_player"
+    },
+    {
+      "name": "cuphead_death_body_0008",
+      "file": "cuphead_death_body_0008.png",
+      "source_bundle": "atlas_player"
+    },
+    {
+      "name": "cuphead_death_body_0002",
+      "file": "cuphead_death_body_0002.png",
+      "source_bundle": "atlas_player"
+    },
+    {
+      "name": "cuphead_run_0006",
+      "file": "cuphead_run_0006.png",
+      "source_bundle": "atlas_player"
+    },
+    {
+      "name": "cuphead_revive_0022",
+      "file": "cuphead_revive_0022.png",
+      "source_bundle": "atlas_player"
+    },
+    {
+      "name": "cuphead_ex_diagonal_up_air_0006",
+      "file": "cuphead_ex_diagonal_up_air_0006.png",
+      "source_bundle": "atlas_player"
+    },
+    {
+      "name": "cuphead_ex_diagonal_down_0010",
+      "file": "cuphead_ex_diagonal_down_0010.png",
+      "source_bundle": "atlas_player"
+    },
+    {
+      "name": "cuphead_intro_b_0018",
+      "file": "cuphead_intro_b_0018.png",
+      "source_bundle": "atlas_player"
+    },
+    {
+      "name": "cuphead_dash_pre_0002",
+      "file": "cuphead_dash_pre_0002.png",
+      "source_bundle": "atlas_player"
+    },
+    {
+      "name": "cuphead_ex_up_00014",
+      "file": "cuphead_ex_up_00014.png",
+      "source_bundle": "atlas_player"
+    },
+    {
+      "name": "cuphead_revive_0002",
+      "file": "cuphead_revive_0002.png",
+      "source_bundle": "atlas_player"
+    },
+    {
+      "name": "cuphead_super_beam_0020",
+      "file": "cuphead_super_beam_0020.png",
+      "source_bundle": "atlas_player"
+    },
+    {
+      "name": "cuphead_ex_down_air_0005",
+      "file": "cuphead_ex_down_air_0005.png",
+      "source_bundle": "atlas_player"
+    },
+    {
+      "name": "cuphead_run_shoot_diagonal_up_0006",
+      "file": "cuphead_run_shoot_diagonal_up_0006.png",
+      "source_bundle": "atlas_player"
+    },
+    {
+      "name": "cuphead_shoot_diagonal_down_boil_0002",
+      "file": "cuphead_shoot_diagonal_down_boil_0002.png",
+      "source_bundle": "atlas_player"
+    },
+    {
+      "name": "cuphead_super_beam_0033",
+      "file": "cuphead_super_beam_0033.png",
+      "source_bundle": "atlas_player"
+    },
+    {
+      "name": "cuphead_super_beam_0004",
+      "file": "cuphead_super_beam_0004_1.png",
+      "source_bundle": "atlas_player"
+    },
+    {
+      "name": "cuphead_parry_pink_0006",
+      "file": "cuphead_parry_pink_0006.png",
+      "source_bundle": "atlas_player"
+    },
+    {
+      "name": "cuphead_jump_0003",
+      "file": "cuphead_jump_0003.png",
+      "source_bundle": "atlas_player"
+    },
+    {
+      "name": "cuphead_ghost_0001",
+      "file": "cuphead_ghost_0001.png",
+      "source_bundle": "atlas_player"
+    },
+    {
+      "name": "cuphead_super_beam_0020",
+      "file": "cuphead_super_beam_0020_1.png",
+      "source_bundle": "atlas_player"
+    },
+    {
+      "name": "cuphead_ghost_0013",
+      "file": "cuphead_ghost_0013.png",
+      "source_bundle": "atlas_player"
+    },
+    {
+      "name": "cuphead_dash_air_0005",
+      "file": "cuphead_dash_air_0005.png",
+      "source_bundle": "atlas_player"
+    },
+    {
+      "name": "cuphead_hit_air_0004",
+      "file": "cuphead_hit_air_0004.png",
+      "source_bundle": "atlas_player"
+    },
+    {
+      "name": "cuphead_ghost_0017",
+      "file": "cuphead_ghost_0017.png",
+      "source_bundle": "atlas_player"
+    },
+    {
+      "name": "cuphead_ex_diagonal_down_air_0001",
+      "file": "cuphead_ex_diagonal_down_air_0001.png",
+      "source_bundle": "atlas_player"
+    },
+    {
+      "name": "cuphead_ex_down_0001",
+      "file": "cuphead_ex_down_0001.png",
+      "source_bundle": "atlas_player"
+    },
+    {
+      "name": "cuphead_shoot_down_0002",
+      "file": "cuphead_shoot_down_0002.png",
+      "source_bundle": "atlas_player"
+    },
+    {
+      "name": "cuphead_run_0002",
+      "file": "cuphead_run_0002.png",
+      "source_bundle": "atlas_player"
+    },
+    {
+      "name": "cuphead_super_beam_0006",
+      "file": "cuphead_super_beam_0006_1.png",
+      "source_bundle": "atlas_player"
+    },
+    {
+      "name": "cuphead_death_body_0009",
+      "file": "cuphead_death_body_0009.png",
+      "source_bundle": "atlas_player"
+    },
+    {
+      "name": "cuphead_ex_diagonal_down_air_0003",
+      "file": "cuphead_ex_diagonal_down_air_0003.png",
+      "source_bundle": "atlas_player"
+    },
+    {
+      "name": "weapon_peashot_main_0003",
+      "file": "weapon_peashot_main_0003.png",
+      "source_bundle": "atlas_player"
+    },
+    {
+      "name": "cuphead_aim_straight_0004",
+      "file": "cuphead_aim_straight_0004.png",
+      "source_bundle": "atlas_player"
+    },
+    {
+      "name": "cuphead_run_shoot_0012",
+      "file": "cuphead_run_shoot_0012.png",
+      "source_bundle": "atlas_player"
+    },
+    {
+      "name": "cuphead_ex_up_0009",
+      "file": "cuphead_ex_up_0009.png",
+      "source_bundle": "atlas_player"
+    },
+    {
+      "name": "cuphead_dash_pre_0001",
+      "file": "cuphead_dash_pre_0001.png",
+      "source_bundle": "atlas_player"
+    },
+    {
+      "name": "cuphead_super_beam_0022",
+      "file": "cuphead_super_beam_0022.png",
+      "source_bundle": "atlas_player"
+    },
+    {
+      "name": "cuphead_ex_up_0001",
+      "file": "cuphead_ex_up_0001.png",
+      "source_bundle": "atlas_player"
+    },
+    {
+      "name": "cuphead_intro_b_0004",
+      "file": "cuphead_intro_b_0004.png",
+      "source_bundle": "atlas_player"
+    },
+    {
+      "name": "cuphead_shoot_down_0003",
+      "file": "cuphead_shoot_down_0003.png",
+      "source_bundle": "atlas_player"
+    },
+    {
+      "name": "cuphead_super_beam_fx_a_0009",
+      "file": "cuphead_super_beam_fx_a_0009.png",
+      "source_bundle": "atlas_player"
+    },
+    {
+      "name": "cuphead_run_shoot_0005",
+      "file": "cuphead_run_shoot_0005.png",
+      "source_bundle": "atlas_player"
+    },
+    {
+      "name": "cuphead_ex_diagonal_down_0011",
+      "file": "cuphead_ex_diagonal_down_0011.png",
+      "source_bundle": "atlas_player"
+    },
+    {
+      "name": "cuphead_super_beam_0016",
+      "file": "cuphead_super_beam_0016_1.png",
+      "source_bundle": "atlas_player"
+    },
+    {
+      "name": "cuphead_intro_b_0014",
+      "file": "cuphead_intro_b_0014.png",
+      "source_bundle": "atlas_player"
+    },
+    {
+      "name": "cuphead_shoot_straight_0001",
+      "file": "cuphead_shoot_straight_0001.png",
+      "source_bundle": "atlas_player"
+    },
+    {
+      "name": "cuphead_ex_straight_0001",
+      "file": "cuphead_ex_straight_0001.png",
+      "source_bundle": "atlas_player"
+    },
+    {
+      "name": "cuphead_intro_b_0034",
+      "file": "cuphead_intro_b_0034.png",
+      "source_bundle": "atlas_player"
+    },
+    {
+      "name": "cuphead_super_beam_fx_a_0003",
+      "file": "cuphead_super_beam_fx_a_0003.png",
+      "source_bundle": "atlas_player"
+    },
+    {
+      "name": "cuphead_super_beam_0002",
+      "file": "cuphead_super_beam_0002_1.png",
+      "source_bundle": "atlas_player"
+    },
+    {
+      "name": "cuphead_duck_shoot_0002",
+      "file": "cuphead_duck_shoot_0002.png",
+      "source_bundle": "atlas_player"
+    },
+    {
+      "name": "cuphead_super_beam_0019",
+      "file": "cuphead_super_beam_0019_1.png",
+      "source_bundle": "atlas_player"
+    },
+    {
+      "name": "cuphead_death_body_0005",
+      "file": "cuphead_death_body_0005.png",
+      "source_bundle": "atlas_player"
+    },
+    {
+      "name": "cuphead_parry_0003",
+      "file": "cuphead_parry_0003.png",
+      "source_bundle": "atlas_player"
+    },
+    {
+      "name": "cuphead_ex_up_00011",
+      "file": "cuphead_ex_up_00011.png",
+      "source_bundle": "atlas_player"
+    },
+    {
+      "name": "cuphead_super_beam_0013",
+      "file": "cuphead_super_beam_0013_1.png",
+      "source_bundle": "atlas_player"
+    },
+    {
+      "name": "cuphead_intro_b_0002",
+      "file": "cuphead_intro_b_0002.png",
+      "source_bundle": "atlas_player"
+    },
+    {
+      "name": "cuphead_super_beam_0015",
+      "file": "cuphead_super_beam_0015_1.png",
+      "source_bundle": "atlas_player"
+    },
+    {
+      "name": "cuphead_run_0001",
+      "file": "cuphead_run_0001.png",
+      "source_bundle": "atlas_player"
+    },
+    {
+      "name": "cuphead_ex_straight_air_0004",
+      "file": "cuphead_ex_straight_air_0004.png",
+      "source_bundle": "atlas_player"
+    },
+    {
+      "name": "cuphead_shoot_straight_boil_0002",
+      "file": "cuphead_shoot_straight_boil_0002.png",
+      "source_bundle": "atlas_player"
+    },
+    {
+      "name": "cuphead_hit_air_0006",
+      "file": "cuphead_hit_air_0006.png",
+      "source_bundle": "atlas_player"
+    },
+    {
+      "name": "cuphead_dash_0001",
+      "file": "cuphead_dash_0001.png",
+      "source_bundle": "atlas_player"
+    },
+    {
+      "name": "cuphead_duck_0004",
+      "file": "cuphead_duck_0004.png",
+      "source_bundle": "atlas_player"
+    },
+    {
+      "name": "cuphead_shoot_diagonal_up_0001",
+      "file": "cuphead_shoot_diagonal_up_0001.png",
+      "source_bundle": "atlas_player"
+    },
+    {
+      "name": "cuphead_intro_a_0019",
+      "file": "cuphead_intro_a_0019.png",
+      "source_bundle": "atlas_player"
+    },
+    {
+      "name": "cuphead_run_shoot_diagonal_up_0014",
+      "file": "cuphead_run_shoot_diagonal_up_0014.png",
+      "source_bundle": "atlas_player"
+    },
+    {
+      "name": "cuphead_super_beam_fx_a_0008",
+      "file": "cuphead_super_beam_fx_a_0008.png",
+      "source_bundle": "atlas_player"
+    },
+    {
+      "name": "cuphead_ex_straight_0003",
+      "file": "cuphead_ex_straight_0003.png",
+      "source_bundle": "atlas_player"
+    },
+    {
+      "name": "cuphead_ex_up_00013",
+      "file": "cuphead_ex_up_00013.png",
+      "source_bundle": "atlas_player"
+    },
+    {
+      "name": "cuphead_duck_idle_0001",
+      "file": "cuphead_duck_idle_0001.png",
+      "source_bundle": "atlas_player"
+    },
+    {
+      "name": "cuphead_intro_a_0013",
+      "file": "cuphead_intro_a_0013.png",
+      "source_bundle": "atlas_player"
+    },
+    {
+      "name": "cuphead_jump_0008",
+      "file": "cuphead_jump_0008.png",
+      "source_bundle": "atlas_player"
+    },
+    {
+      "name": "cuphead_intro_b_0036",
+      "file": "cuphead_intro_b_0036.png",
+      "source_bundle": "atlas_player"
+    },
+    {
+      "name": "cuphead_ghost_0022",
+      "file": "cuphead_ghost_0022.png",
+      "source_bundle": "atlas_player"
+    },
+    {
+      "name": "cuphead_super_beam_0011",
+      "file": "cuphead_super_beam_0011_1.png",
+      "source_bundle": "atlas_player"
+    },
+    {
+      "name": "cuphead_dash_air_0003",
+      "file": "cuphead_dash_air_0003.png",
+      "source_bundle": "atlas_player"
+    }
+  ],
+  "note": "Asset extraction and inventory only. Does not imply native Cuphead gameplay is implemented or tested."
+}
