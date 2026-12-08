@@ -195,7 +195,7 @@ def build(game,out):
     root=data/"StreamingAssets"/"AssetBundles"
     if not root.is_dir(): raise FileNotFoundError(str(root))
     out.mkdir(parents=True,exist_ok=True)
-    deep_scan = scan_unity_containers(data, root)
+    deep_scan = scan_unity_containers(data, root, out)
     objects = deep_scan["objects"]
     errors = deep_scan["errors"]
     bundles = deep_scan["containers"]
@@ -245,7 +245,7 @@ def build(game,out):
             allfiles.append({"path":str(p.relative_to(game)),"size":p.stat().st_size,"extension":p.suffix.lower(),"sha256":digest(p) if p.suffix.lower() in (".dll",".exe",".config",".json",".assets",".resource",".ress") else None})
     roadmap=["managed_game_logic","menu_frontend","world_map","player","levels_scenes","enemies","bosses","animation_vfx","audio","save_pause_progression","native_3ds_runtime"]
     bundle_count=sum(1 for x in bundles if "/AssetBundles/" in x.get("path","").replace("\\","/"))
-    report={"schema":2,"source":str(game),"unity_data":str(data),"bundles_scanned":bundle_count,"unity_serialized_containers_scanned":len(bundles),"unity_source_counts":deep_scan["source_counts"],"scene_graph_counts":{k:len(v) for k,v in deep_scan["scene_graph"].items()},"objects_indexed":len(objects),"type_counts":types,"category_counts":cats,"bundles":bundles,"objects":objects,"script_links":links,"scene_graph":deep_scan["scene_graph"],"managed_assemblies":managed,"managed_method_dump":managed.get("il_dump"),"files":allfiles,"errors":errors,"system_readiness":checks,"implementation_order":roadmap,"limitations":["Categories based on names are discovery hints, not confirmed gameplay semantics.","Unity asset inspection does not execute or fully decompile C# gameplay logic.","This audit does not claim a playable native port."]}
+    report={"schema":2,"source":str(game),"unity_data":str(data),"bundles_scanned":bundle_count,"unity_serialized_containers_scanned":len(bundles),"unity_source_counts":deep_scan["source_counts"],"unity_typetree_dump":deep_scan.get("typetree_dump"),"scene_graph_counts":{k:len(v) for k,v in deep_scan["scene_graph"].items()},"objects_indexed":len(objects),"type_counts":types,"category_counts":cats,"bundles":bundles,"objects":objects,"script_links":links,"scene_graph":deep_scan["scene_graph"],"managed_assemblies":managed,"managed_method_dump":managed.get("il_dump"),"files":allfiles,"errors":errors,"system_readiness":checks,"implementation_order":roadmap,"limitations":["Categories based on names are discovery hints, not confirmed gameplay semantics.","Unity asset inspection does not execute or fully decompile C# gameplay logic.","This audit does not claim a playable native port."]}
     master=out/"CUPHEAD-FULL-RUNTIME-AUDIT.json"
     master.write_text(json.dumps(report,ensure_ascii=False,indent=2),encoding="utf-8")
     with (out/"CUPHEAD-IMPLEMENTATION-ROADMAP.md").open("w",encoding="utf-8") as f:
@@ -258,7 +258,7 @@ def build(game,out):
     with (out/"CUPHEAD-OBJECT-INDEX.csv").open("w",newline="",encoding="utf-8-sig") as f:
         w=csv.DictWriter(f,fieldnames=["bundle","bundle_path","path_id","type","name","category","reference_count"]); w.writeheader()
         for x in objects: w.writerow({k:x.get(k) for k in w.fieldnames})
-    summary={"bundles_scanned":bundle_count,"unity_containers_scanned":len(bundles),"objects_indexed":len(objects),"type_counts":types,"category_counts":cats,"managed_assemblies":len(managed["assemblies"]),"managed_classes":len(managed["classes"]),"managed_methods":managed.get("method_count",0),"methods_with_il":managed.get("methods_with_il",0),"scene_graph_counts":{k:len(v) for k,v in deep_scan["scene_graph"].items()},"script_links":len(links),"parse_errors":len(errors),"systems":[{"system":x["system"],"status":x["status"]} for x in checks]}
+    summary={"bundles_scanned":bundle_count,"unity_containers_scanned":len(bundles),"objects_indexed":len(objects),"type_counts":types,"category_counts":cats,"managed_assemblies":len(managed["assemblies"]),"managed_classes":len(managed["classes"]),"managed_methods":managed.get("method_count",0),"methods_with_il":managed.get("methods_with_il",0),"scene_graph_counts":{k:len(v) for k,v in deep_scan["scene_graph"].items()},"unity_typetree_dump":deep_scan.get("typetree_dump"),"script_links":len(links),"parse_errors":len(errors),"systems":[{"system":x["system"],"status":x["status"]} for x in checks]}
     (out/"CUPHEAD-AUDIT-SUMMARY.json").write_text(json.dumps(summary,ensure_ascii=False,indent=2),encoding="utf-8")
     (out/"CUPHEAD-SCENE-GRAPH.json").write_text(json.dumps(deep_scan["scene_graph"],ensure_ascii=False,indent=2),encoding="utf-8")
     managed_index = {
