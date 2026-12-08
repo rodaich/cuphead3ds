@@ -7,7 +7,10 @@
 
 #define ANIM_COUNT 4
 #define MAX_FRAMES 16
-#define MAX_BULLETS 8
+#define MAX_BULLETS 24
+#define SCREEN_W 400.0f
+#define SCREEN_H 240.0f
+#define GROUND_Y 202.0f
 #define SPRITE_DIR "sdmc:/3ds/Cuphead3DS/"
 enum { ANIM_IDLE, ANIM_RUN, ANIM_JUMP, ANIM_SHOOT };
 typedef struct { C2D_SpriteSheet sheet; C2D_Image image; } SpriteFrame;
@@ -16,6 +19,8 @@ static SpriteFrame gFrames[ANIM_COUNT][MAX_FRAMES];
 static int gFrameCount[ANIM_COUNT];
 static PlayerState gPlayer;
 static EnemyState gEnemy;
+static C2D_TextBuf gHudBuf;
+static C2D_Text gHudText;
 
 static int animationFromName(const char* name) {
     if (!strcmp(name,"idle")) return ANIM_IDLE;
@@ -60,6 +65,7 @@ int main(void) {
     osSetSpeedupEnable(true);
     gfxInitDefault(); C3D_Init(C3D_DEFAULT_CMDBUF_SIZE);
     C2D_Init(C2D_DEFAULT_MAX_OBJECTS); C2D_Prepare();
+    gHudBuf=C2D_TextBufNew(256);
     consoleInit(GFX_BOTTOM,NULL);
     C3D_RenderTarget* top=C2D_CreateScreenTarget(GFX_TOP,GFX_LEFT);
     beta_reset_match(&gPlayer,&gEnemy,gBullets,MAX_BULLETS);
@@ -81,9 +87,9 @@ int main(void) {
     while (aptMainLoop()) {
         hidScanInput(); u32 down=hidKeysDown(),held=hidKeysHeld();
         if (down&KEY_START) break;
-        if ((down&KEY_Y) || (!gPlayer.alive && (down&KEY_A))) {
+        if ((down&KEY_Y) || (!gPlayer.alive && (down&KEY_A)) || (!gEnemy.active && (down&KEY_A))) {
             beta_reset_match(&gPlayer,&gEnemy,gBullets,MAX_BULLETS);
-            velocityY=0.0f; dashTimer=0.0f; grounded=true;
+            velocityY=0.0f; dashTimer=0.0f; shotCooldown=0.0f; grounded=true; facing=1; animation=ANIM_IDLE; frame=0;
         }
         u64 now=osGetTime(); float dt=(float)(now-last)/1000.0f; last=now;
         if (dt>0.05f) dt=0.05f;
@@ -120,7 +126,8 @@ int main(void) {
 
         C3D_FrameBegin(C3D_FRAME_SYNCDRAW);
         C2D_TargetClear(top,C2D_Color32(38,43,54,255)); C2D_SceneBegin(top);
-        C2D_DrawRectSolid(0.0f,202.0f,0.5f,400.0f,2.0f,C2D_Color32(224,196,142,255));
+        C2D_DrawRectSolid(0.0f,GROUND_Y,0.5f,SCREEN_W,SCREEN_H-GROUND_Y,C2D_Color32(65,48,37,255));
+        C2D_DrawRectSolid(0.0f,GROUND_Y,0.6f,SCREEN_W,2.0f,C2D_Color32(224,196,142,255));
         // Enemy body and health bar: placeholder geometry until phase sprites are validated.
         if(gEnemy.active){
             C2D_DrawRectSolid(gEnemy.x,gEnemy.y,0.6f,gEnemy.w,gEnemy.h,C2D_Color32(190,75,68,255));
@@ -143,12 +150,16 @@ int main(void) {
         } else if(gPlayer.alive && visible) {
             C2D_DrawRectSolid(gPlayer.x,gPlayer.y,0.7f,gPlayer.w,gPlayer.h,C2D_Color32(230,190,90,255));
         }
-        if(!gPlayer.alive){
-            C2D_DrawRectSolid(90.0f,105.0f,0.95f,220.0f,42.0f,C2D_Color32(100,25,30,230));
+        if(!gPlayer.alive || !gEnemy.active){
+            C2D_DrawRectSolid(65.0f,103.0f,0.95f,270.0f,40.0f,C2D_Color32(24,22,28,235));
+            C2D_TextBufClear(gHudBuf);
+            const char* message=!gPlayer.alive ? "VOCE PERDEU - A: REINICIAR" : "INIMIGO DERROTADO - A: NOVA TENTATIVA";
+            C2D_TextParse(&gHudText,gHudBuf,message); C2D_TextOptimize(&gHudText);
+            C2D_DrawText(&gHudText,C2D_WithColor,76.0f,116.0f,0.96f,0.55f,0.55f,C2D_Color32(255,255,255,255));
         }
         C3D_FrameEnd(0);
     }
     for(int a=0;a<ANIM_COUNT;a++)for(int i=0;i<gFrameCount[a];i++)
         if(gFrames[a][i].sheet)C2D_SpriteSheetFree(gFrames[a][i].sheet);
-    C2D_Fini(); C3D_Fini(); gfxExit(); return 0;
+    C2D_TextBufDelete(gHudBuf); C2D_Fini(); C3D_Fini(); gfxExit(); return 0;
 }
