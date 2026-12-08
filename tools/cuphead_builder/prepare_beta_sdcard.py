@@ -261,8 +261,8 @@ def prepare_input_png(source: Path, cache_dir: Path, width=None, height=None, ma
 
 
 
-def compact_wav_22050_mono16(source: Path, target: Path):
-    """Downmix and resample PCM WAV to 22.05 kHz mono PCM16 for NDSP."""
+def compact_wav_11025_mono8(source: Path, target: Path):
+    """Downmix and resample PCM WAV to compact 11.025 kHz mono unsigned PCM8 for 3DS NDSP."""
     with wave.open(str(source), "rb") as wav:
         channels = wav.getnchannels()
         sample_width = wav.getsampwidth()
@@ -275,8 +275,8 @@ def compact_wav_22050_mono16(source: Path, target: Path):
     frames = len(raw) // frame_bytes
     if frames <= 0 or rate <= 0:
         return False
-    step = max(1, int(round(rate / 22050.0)))
-    out = array.array("h")
+    step = max(1, int(round(rate / 11025.0)))
+    out = bytearray()
     if sample_width == 2:
         values = array.array("h")
         values.frombytes(raw)
@@ -289,7 +289,8 @@ def compact_wav_22050_mono16(source: Path, target: Path):
                 offset = frame_index * channels
                 total += sum(values[offset:offset + channels])
                 count += channels
-            out.append(max(-32768, min(32767, int(total / max(1, count)))))
+            sample = int(total / max(1, count))
+            out.append(max(0, min(255, (sample >> 8) + 128)))
     else:
         for start in range(0, frames, step):
             total = 0
@@ -299,16 +300,15 @@ def compact_wav_22050_mono16(source: Path, target: Path):
                 total += sum(raw[offset:offset + channels]) - 128 * channels
                 count += channels
             sample = int(total / max(1, count))
-            out.append(max(-32768, min(32767, sample << 8)))
-    if sys.byteorder != "little":
-        out.byteswap()
+            out.append(max(0, min(255, sample + 128)))
     target.parent.mkdir(parents=True, exist_ok=True)
     with wave.open(str(target), "wb") as wav:
         wav.setnchannels(1)
-        wav.setsampwidth(2)
-        wav.setframerate(22050)
-        wav.writeframes(out.tobytes())
+        wav.setsampwidth(1)
+        wav.setframerate(11025)
+        wav.writeframes(bytes(out))
     return True
+
 
 def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__)
@@ -479,7 +479,7 @@ def main(argv=None):
             _, _, source, sample = candidates[0]
             target_name = key + ".wav"
             target = staged_audio_dir / target_name
-            if not compact_wav_22050_mono16(source, target):
+            if not compact_wav_11025_mono8(source, target):
                 shutil.copy2(source, target)
             audio_map.append(f"{key}|audio/{target_name}")
             audio_selected.append({"key": key, "name": sample.get("name"),
