@@ -86,12 +86,15 @@ void beta_sprites_draw_enemy(const BetaSprites* s, const EnemyState* e, int tick
     int id = ((tick / 10) & 1) ? BETA_SPR_ENEMY_1 : BETA_SPR_ENEMY_0;
     if (!s->available[id]) id = s->available[BETA_SPR_ENEMY_0] ? BETA_SPR_ENEMY_0 : BETA_SPR_ENEMY_1;
     if (!s->available[id]) return;
-    C2D_Image image = s->images[id];
-    float sx = e->w / (float)image.subtex->width;
-    float sy = e->h / (float)image.subtex->height;
+    C2D_Sprite sprite;
+    C2D_SpriteFromSheet(&sprite, s->sheets[id], 0);
+    C2D_SpriteSetCenter(&sprite, 0.5f, 1.0f);
+    C2D_SpriteSetPos(&sprite, e->x + e->w * 0.5f, e->y + e->h);
+    float sx = e->w / (float)s->images[id].subtex->width;
+    float sy = e->h / (float)s->images[id].subtex->height;
     if (e->vx > 0) sx = -sx;
-    float draw_x = e->vx > 0 ? e->x + e->w : e->x;
-    C2D_DrawImageAt(image, draw_x, e->y, 0.55f, NULL, sx, sy);
+    C2D_SpriteSetScale(&sprite, sx, sy);
+    C2D_DrawSprite(&sprite);
 }
 
 void beta_sprites_draw_projectile(const BetaSprites* s, const Projectile* p) {
