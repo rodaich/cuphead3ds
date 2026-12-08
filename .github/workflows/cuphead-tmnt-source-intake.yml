@@ -200,10 +200,12 @@ jobs:
         if: always()
         run: rm -rf intake/private
 
-      - name: Upload metadata-only diagnostic
+      - name: Upload source intake and TMNT builder review
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: cuphead-tmnt-source-intake-diagnostic
-          path: reports/CUPHEAD-TMNT-SOURCE-INTAKE.json
+          name: cuphead-tmnt-source-intake-and-builder-review
+          path: |
+            reports/CUPHEAD-TMNT-SOURCE-INTAKE.json
+            reports/TMNT-BUILDER-SOURCE-REVIEW.md
           if-no-files-found: warn
