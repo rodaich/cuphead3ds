@@ -41,6 +41,15 @@ GROUND = token_pattern("ground", "floor", "platform", "terrain", "tile", "grass"
 PROJECTILE = re.compile(r"weapon_peashot_main_[0-9]+", re.I)
 HP_FULL = token_pattern("heart_full", "health_full", "hp_full", "life_full")
 UNRELATED_STAGE = re.compile(r"baroness|bee|devil|casino|cowgirl|pirate|dragon|carnival|cala|sally|saltbaker|moonshine|cagney|hilda|grim|dr.?kahl", re.I)
+TITLE_BUNDLE = re.compile(r"^atlas_(?:title|title_assets|mdhr_logo)$", re.I)
+AUDIO_CHOICES = {
+    "menu_bgm": (re.compile(r"^bgm_map_world_1$", re.I), re.compile(r"bgm_map_world_1", re.I)),
+    "stage_bgm": (re.compile(r"^bgm_level_veggies$", re.I), re.compile(r"bgm_level_veggies", re.I)),
+    "shoot": (re.compile(r"player.*shoot|shoot.*player|weapon.*shoot", re.I),),
+    "jump": (re.compile(r"player.*jump|jump.*player", re.I),),
+    "hit": (re.compile(r"player.*(?:hit|hurt|damage)|(?:hit|hurt|damage).*player", re.I),),
+    "menu_select": (re.compile(r"(?:ui|menu).*(?:select|confirm)|(?:select|confirm).*(?:ui|menu)", re.I),),
+}
 
 def load_entries(manifest_path: Path):
     doc = json.loads(manifest_path.read_text(encoding="utf-8"))
@@ -250,6 +259,8 @@ def main(argv=None):
     ap.add_argument("--output", required=True, type=Path,
                     help="Root of the generated sdmc/3ds/Cuphead3DS directory")
     ap.add_argument("--tex3ds", default="tex3ds")
+    ap.add_argument("--audio-manifest", type=Path)
+    ap.add_argument("--audio-source-dir", type=Path)
     args = ap.parse_args(argv)
     manifest_path = args.manifest.resolve()
     source_dir = args.source_dir.resolve()
@@ -309,8 +320,19 @@ def main(argv=None):
         if choice:
             add("player_idle_00", choice)
 
-    add("stage_bg", best([e for e in entries if ROOTPACK.search(label(e))], BACKGROUND, source_dir, largest=True,
-                         reject=re.compile(r"cutscene|cinema|ending|intro|menu|map|" + UNRELATED_STAGE.pattern, re.I)))
+    stage_backgrounds = [e for e in entries
+                         if str(e.get("source_bundle", "")).lower() == "atlas_veggieslevel_bg"]
+    add("stage_bg", best(stage_backgrounds, BACKGROUND, source_dir, largest=True,
+                         reject=re.compile(r"cutscene|cinema|ending|intro|menu|map|" + UNRELATED_STAGE.pattern, re.I))
+        or best([e for e in entries if ROOTPACK.search(label(e))], BACKGROUND, source_dir, largest=True,
+                reject=re.compile(r"cutscene|cinema|ending|intro|menu|map|" + UNRELATED_STAGE.pattern, re.I)))
+    title_entries = [e for e in entries if TITLE_BUNDLE.search(str(e.get("source_bundle", "")))]
+    add("menu_bg", best([e for e in title_entries if str(e.get("source_bundle", "")).lower() == "atlas_title"],
+                        token_pattern("background", "title", "bg"), source_dir, largest=True)
+        or best(title_entries, token_pattern("background", "title", "bg"), source_dir, largest=True))
+    logo_entries = [e for e in entries if str(e.get("source_bundle", "")).lower() == "atlas_mdhr_logo"]
+    add("menu_logo", best(logo_entries, token_pattern("mdhr", "logo", "cuphead"), source_dir, largest=True)
+        or best(title_entries, token_pattern("mdhr", "logo", "cuphead"), source_dir, largest=True))
     add("ground", best([e for e in entries if ROOTPACK.search(label(e))], GROUND, source_dir,
                        exclude=used, reject=re.compile(UNRELATED_STAGE.pattern + r"|burst|effect|fx|smoke|shot|death|enemy", re.I)))
     add("shot", best([e for e in entries
@@ -363,11 +385,45 @@ def main(argv=None):
     (output / "cuphead-preview-animations.txt").write_text(
         "\n".join(anim_lines) + ("\n" if anim_lines else ""), encoding="utf-8")
 
-    map_keys = {"stage_bg", "ground", "shot", "enemy_0", "enemy_1", "hp_full", "hp_empty"}
+    map_keys = {"stage_bg", "ground", "shot", "enemy_0", "enemy_1", "hp_full", "hp_empty", "menu_bg", "menu_logo"}
     map_lines = [f"{x['key']}|{x['key']}.t3x" for x in selected if x["key"] in map_keys]
     (output / "beta-sprite-map.txt").write_text(
         "# Generated only from verified exported Cuphead sprites\n" +
         "\n".join(map_lines) + ("\n" if map_lines else ""), encoding="utf-8")
+
+    audio_selected = []
+    audio_map = []
+    if args.audio_manifest and args.audio_source_dir:
+        audio_doc = json.loads(args.audio_manifest.read_text(encoding="utf-8"))
+        audio_dir = args.audio_source_dir.resolve()
+        staged_audio_dir = output / "audio"
+        staged_audio_dir.mkdir(parents=True, exist_ok=True)
+        audio_samples = audio_doc.get("samples", [])
+        for key, patterns in AUDIO_CHOICES.items():
+            candidates = []
+            for sample in audio_samples:
+                if str(sample.get("format", "")).lower() != "wav":
+                    continue
+                source = audio_dir / Path(str(sample.get("file", ""))).name
+                if not source.is_file():
+                    continue
+                name = str(sample.get("name", ""))
+                rank = next((i for i, pattern in enumerate(patterns) if pattern.search(name)), None)
+                if rank is not None:
+                    candidates.append((rank, name.lower(), source, sample))
+            if not candidates:
+                continue
+            candidates.sort(key=lambda item: (item[0], item[1]))
+            _, _, source, sample = candidates[0]
+            target_name = key + ".wav"
+            shutil.copy2(source, staged_audio_dir / target_name)
+            audio_map.append(f"{key}|audio/{target_name}")
+            audio_selected.append({"key": key, "name": sample.get("name"),
+                                   "source_file": source.name, "staged_file": "audio/" + target_name,
+                                   "bytes": source.stat().st_size})
+        (output / "cuphead-audio-map.txt").write_text(
+            "# Selected original WAV clips; unsupported/missing clips remain silent\\n" +
+            "\\n".join(audio_map) + ("\\n" if audio_map else ""), encoding="utf-8")
 
     report = {
         "schema": 1,
@@ -375,6 +431,7 @@ def main(argv=None):
         "source_png_directory": str(source_dir),
         "output_directory": str(output),
         "selected_count": len(selected),
+        "audio_selected": audio_selected,
         "converted_count": len(converted),
         "resized_count": len(resized),
         "resized": resized,
@@ -382,7 +439,7 @@ def main(argv=None):
         "animation_frames": {a: sum(1 for x in selected if x["key"].startswith("player_" + a + "_"))
                              for a in ANIMATIONS},
         "missing": [k for k in ("stage_bg", "ground", "shot", "enemy_0", "enemy_1",
-                                "hp_full", "hp_empty") if not any(x["key"] == k for x in selected)],
+                                "hp_full", "hp_empty", "menu_bg", "menu_logo") if not any(x["key"] == k for x in selected)],
         "note": "Name-based selection; inspect the report and replace ambiguous matches. Missing assets use runtime fallbacks."
     }
     (output / "cuphead-beta-sprite-selection.json").write_text(
