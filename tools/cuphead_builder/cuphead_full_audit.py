@@ -153,10 +153,15 @@ def build(game,out):
     managed = scan_managed_assemblies(data/"Managed", out)
     # Link MonoBehaviour instances to MonoScript records within each bundle.
     script_map={(x["bundle_path"],x["path_id"]):x["fields"] for x in objects if x["type"]=="MonoScript"}
+    script_candidates=defaultdict(list)
+    for script in objects:
+        if script["type"]=="MonoScript": script_candidates[script["path_id"]].append(script["fields"])
     links=[]
     for x in objects:
         if x["type"]=="MonoBehaviour":
-            sf=script_map.get((x["bundle_path"],int(x["fields"].get("script_path_id") or 0)),{})
+            script_id=int(x["fields"].get("script_path_id") or 0)
+            sf=script_map.get((x["bundle_path"],script_id),{})
+            if not sf and len(script_candidates.get(script_id,[]))==1: sf=script_candidates[script_id][0]
             x["fields"].update({"script_class":sf.get("m_ClassName",""),"script_namespace":sf.get("m_Namespace",""),"script_assembly":sf.get("m_AssemblyName","")})
             if sf.get("m_ClassName"): links.append({"bundle":x["bundle"],"path_id":x["path_id"],"class":sf.get("m_ClassName"),"namespace":sf.get("m_Namespace"),"assembly":sf.get("m_AssemblyName")})
     groups=defaultdict(list)
