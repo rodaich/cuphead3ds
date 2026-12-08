@@ -33,7 +33,7 @@ jobs:
       - name: Run Sprite exporter regression tests
         run: python -m unittest discover -s tools/cuphead_builder -p "test_*.py" -v
       - name: Verify standalone renderer source
-        run: python -c "from pathlib import Path; s=Path('cuphead_preview/source/main.c').read_text(); assert 'C2D_SpriteSheetLoad' in s and 'C2D_DrawImageAt' in s and 'C2D_SpriteSheetFree' in s; assert 'C2D_ImageSize' not in s"
+        run: python -c "from pathlib import Path; m=Path('cuphead_preview/source/main.c').read_text(); b=Path('cuphead_preview/source/beta_sprites.c').read_text(); assert 'C2D_SpriteSheetLoad' in m and 'C2D_DrawSprite' in m and 'C2D_SpriteSheetFree' in m; assert 'C2D_DrawImageAt' in b; assert 'C2D_ImageSize' not in m+b"
 
   windows-azahar-helper:
     runs-on: windows-latest
