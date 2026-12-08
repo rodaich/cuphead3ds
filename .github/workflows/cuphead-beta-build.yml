@@ -12,20 +12,23 @@ on:
 jobs:
   build-3dsx:
     runs-on: ubuntu-latest
+    container:
+      image: devkitpro/devkitarm:latest
+    env:
+      DEVKITPRO: /opt/devkitpro
+      DEVKITARM: /opt/devkitpro/devkitARM
     steps:
       - name: Checkout
         uses: actions/checkout@v4
-      - name: Install devkitPro 3DS toolchain
-        uses: devkitPro/setup-devkitpro@v1
-        with:
-          devkitARM: true
-          install: 3ds-dev
-      - name: Compile native Cuphead beta
-        shell: bash
+      - name: Verify toolchain
         run: |
-          set -euxo pipefail
-          test -n "$DEVKITPRO"
-          test -n "$DEVKITARM"
+          set -eux
+          test -f "$DEVKITARM/3ds_rules"
+          command -v arm-none-eabi-gcc
+          command -v make
+      - name: Compile native Cuphead beta
+        run: |
+          set -eux
           make -C cuphead_preview clean
           make -C cuphead_preview
           test -s cuphead_preview/cuphead_preview.3dsx
