@@ -1,0 +1,53 @@
+name: Publish audit reports to files branch
+description: Copy metadata-only audit outputs into the repository files branch for later inspection.
+inputs:
+  source:
+    description: Directory containing generated reports (not game assets).
+    required: true
+  report-name:
+    description: Stable report folder name.
+    required: true
+runs:
+  using: composite
+  steps:
+    - name: Checkout report storage branch
+      uses: actions/checkout@v4
+      with:
+        ref: files
+        path: report-store
+        fetch-depth: 0
+    - name: Publish metadata reports
+      shell: bash
+      env:
+        SOURCE_DIR: ${{ inputs.source }}
+        REPORT_NAME: ${{ inputs.report-name }}
+      run: |
+        set -euo pipefail
+        test -d "$SOURCE_DIR" || { echo "No report directory: $SOURCE_DIR"; exit 0; }
+        DEST="report-store/audits/$REPORT_NAME/${GITHUB_RUN_ID}"
+        mkdir -p "$DEST"
+        find "$SOURCE_DIR" -type f \( -iname '*.json' -o -iname '*.txt' -o -iname '*.md' -o -iname '*.csv' -o -iname '*.log' -o -iname '*.xml' \) -print0 | while IFS= read -r -d '' file; do
+          rel="${file#"$SOURCE_DIR"/}"
+          mkdir -p "$DEST/$(dirname "$rel")"
+          cp "$file" "$DEST/$rel"
+        done
+        if ! find "$DEST" -type f -print -quit | grep -q .; then
+          echo "No metadata report files found; nothing to publish."
+          exit 0
+        fi
+        cd report-store
+        git config user.name "github-actions[bot]"
+        git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+        git add "audits/$REPORT_NAME/${GITHUB_RUN_ID}"
+        if git diff --cached --quiet; then
+          echo "Reports unchanged."
+          exit 0
+        fi
+        git commit -m "Store $REPORT_NAME audit reports [skip ci]"
+        for attempt in 1 2 3; do
+          git pull --rebase origin files
+          if git push origin HEAD:files; then exit 0; fi
+          sleep 2
+        done
+        echo "::error::Could not push audit reports to files branch after 3 attempts."
+        exit 1
