@@ -1,0 +1,138 @@
+name: Cuphead uploaded archive inspection
+
+on:
+  push:
+    branches: [files]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  inspect:
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Checkout uploaded archives
+        uses: actions/checkout@v4
+        with:
+          ref: files
+          path: archive-input
+      - name: Checkout Cuphead builder source
+        uses: actions/checkout@v4
+        with:
+          ref: feat/cuphead-diagnostic-driven-builder
+          path: builder-source
+      - name: Install RAR extraction tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y p7zip-full
+      - name: Extract and inspect uploaded archives
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p extracted reports
+          shopt -s nullglob
+          archives=(archive-input/*.rar)
+          if [ ${#archives[@]} -eq 0 ]; then
+            echo "No .rar files found in branch files" >&2
+            exit 2
+          fi
+          for archive in "${archives[@]}"; do
+            name="$(basename "$archive" .rar)"
+            mkdir -p "extracted/$name"
+            7z x -y "$archive" "-oextracted/$name"
+          done
+          python - <<'PY'
+          import collections, hashlib, json, os, pathlib, re, subprocess
+          root = pathlib.Path("extracted")
+          files = []
+          ext_counts = collections.Counter()
+          candidates = []
+          duplicate_ids = collections.defaultdict(list)
+          errors = []
+          for p in sorted(root.rglob("*")):
+              if not p.is_file():
+                  continue
+              rel = p.as_posix()
+              size = p.stat().st_size
+              h = hashlib.sha256()
+              with p.open("rb") as f:
+                  for block in iter(lambda: f.read(1024 * 1024), b""):
+                      h.update(block)
+              ext = p.suffix.lower() or "[no extension]"
+              ext_counts[ext] += 1
+              rec = {"path": rel, "size": size, "sha256": h.hexdigest()}
+              files.append(rec)
+              if ext in {".json", ".jsonl", ".csv", ".txt", ".md", ".xml"}:
+                  candidates.append(p)
+          # Inspect JSON/JSONL/CSV/text for path-ID and MonoScript clues without assuming a fixed schema.
+          id_re = re.compile(r'(?i)(?:path[_ ]?id|m_pathid|pathid)["\\s:=,]+(-?\\d+)')
+          mono_re = re.compile(r'(?i)MonoScript|MonoBehaviour|m_Script')
+          for p in candidates:
+              try:
+                  if p.stat().st_size > 256 * 1024 * 1024:
+                      continue
+                  with p.open("r", encoding="utf-8-sig", errors="replace") as f:
+                      for line_no, line in enumerate(f, 1):
+                          if not mono_re.search(line):
+                              continue
+                          for match in id_re.finditer(line):
+                              duplicate_ids[match.group(1)].append({"file": p.as_posix(), "line": line_no, "sample": line[:500]})
+              except Exception as e:
+                  errors.append({"file": p.as_posix(), "error": str(e)})
+          dupes = {k:v for k,v in duplicate_ids.items() if len(v) > 1}
+          report = {
+              "schema": 1,
+              "source_branch": "files",
+              "builder_branch": "feat/cuphead-diagnostic-driven-builder",
+              "extracted_file_count": len(files),
+              "total_bytes": sum(x["size"] for x in files),
+              "extensions": dict(sorted(ext_counts.items())),
+              "files": files,
+              "text_candidates": [p.as_posix() for p in candidates],
+              "path_id_duplicate_candidates": dupes,
+              "parse_errors": errors,
+              "notes": [
+                  "This is a structural archive inventory, not proof that the game is playable.",
+                  "Duplicate path-ID candidates are heuristic line matches and must be resolved against the original schema."
+              ]
+          }
+          pathlib.Path("reports/CUPHEAD-UPLOADED-ARCHIVE-REPORT.json").write_text(json.dumps(report, indent=2, ensure_ascii=False), encoding="utf-8")
+          lines = [
+              "CUPHEAD UPLOADED ARCHIVE REPORT",
+              f"Extracted files: {len(files)}",
+              f"Total bytes: {report['total_bytes']}",
+              "Extensions: " + ", ".join(f"{k}={v}" for k,v in sorted(ext_counts.items())),
+              f"Text candidates: {len(candidates)}",
+              f"Potential duplicate path IDs: {len(dupes)}",
+              f"Parse errors: {len(errors)}",
+              "",
+              "FILES:"
+          ]
+          lines += [f"{x['size']:>12}  {x['sha256']}  {x['path']}" for x in files]
+          pathlib.Path("reports/CUPHEAD-UPLOADED-ARCHIVE-REPORT.txt").write_text("\n".join(lines)+"\n", encoding="utf-8")
+          print("\n".join(lines[:30]))
+          PY
+      - name: Publish reports to files branch
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          cd archive-input
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          cp ../reports/CUPHEAD-UPLOADED-ARCHIVE-REPORT.* .
+          git add CUPHEAD-UPLOADED-ARCHIVE-REPORT.json CUPHEAD-UPLOADED-ARCHIVE-REPORT.txt
+          if git diff --cached --quiet; then
+            echo "Reports unchanged"
+          else
+            git commit -m "Publish Cuphead uploaded archive inspection [skip ci]"
+            git push origin HEAD:files
+          fi
+      - name: Upload full inspection artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: cuphead-uploaded-archive-inspection
+          path: |
+            reports/
+            extracted/
+          if-no-files-found: error
