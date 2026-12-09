@@ -81,6 +81,16 @@ jobs:
             tools/cuphead_builder/native/cuphead_delegate.c \
             tools/cuphead_builder/native/cuphead_object_arena.c -o /tmp/cuphead-delegate-slot-test
           /tmp/cuphead-delegate-slot-test
+      - name: Check damage event transactions and retry
+        run: |
+          gcc -std=c11 -O2 -Wall -Wextra -Werror -fsanitize=undefined \
+            -DCUP_DAMAGE_EVENT_WRAP_CAS -Wl,--wrap=cup_delegate_slot_compare_exchange \
+            tools/cuphead_builder/native/cuphead_damage_event_test.c \
+            tools/cuphead_builder/native/cuphead_damage_event.c \
+            tools/cuphead_builder/native/cuphead_delegate_slot.c \
+            tools/cuphead_builder/native/cuphead_delegate.c \
+            tools/cuphead_builder/native/cuphead_object_arena.c -o /tmp/cuphead-damage-event-test
+          /tmp/cuphead-damage-event-test
       - name: Cross-compile and execute the generated ARM11 code
         run: python -m unittest tools.cuphead_builder.test_cuphead_arm11_aot tools.cuphead_builder.test_collision_layout -v
 
