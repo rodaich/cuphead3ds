@@ -140,7 +140,7 @@ jobs:
           print(matches[0]["build_index"])
           PY
           )"
-          python tools/cuphead_builder/cuphead_stage_graph.py "$GAME" --scene "$SELECTOR" --summary-only \
+          python tools/cuphead_builder/cuphead_stage_graph.py "$GAME" --scene "$SELECTOR" --summary-only --resolve-externals \
             > "$RUNNER_TEMP/cuphead-original-stage-summary.json"
           cat "$RUNNER_TEMP/cuphead-original-stage-summary.json"
 

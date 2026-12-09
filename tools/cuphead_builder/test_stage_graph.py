@@ -5,6 +5,7 @@ import subprocess
 import sys
 import tempfile
 import unittest
+from unittest.mock import patch
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -142,6 +143,56 @@ class StageGraphTests(unittest.TestCase):
         self.assertEqual(graph["summary"]["reference_status"]["invalid_file_id"], 1)
         self.assertFalse(graph["summary"]["local_closed"])
         self.assertIn("/bad~1key~0", [r["field"] for r in graph["objects"][2]["references"]])
+
+    def test_opt_in_exact_external_file_and_namespace(self):
+        external_path = self.data / "sharedassets1.assets"
+        external_path.write_bytes(b"fixture")
+        base_loader = fixture_loader(tiny_objects(), external=external_path.name)
+        level = base_loader(str(self.data / "level1"))
+        level.objects[0].assets_file.externals[0].guid = bytes(16)
+        external_file = SimpleNamespace(name=external_path.name)
+        ext = SimpleNamespace(path_id=2, assets_file=external_file,
+                              type=SimpleNamespace(name="PhysicsMaterial2D"))
+        opens = []
+
+        def load(path):
+            if Path(path) == external_path:
+                opens.append(path)
+                return SimpleNamespace(file=external_file, objects=[ext])
+            return base_loader(path)
+
+        default = stage_graph(self.root, "1", loader=load)
+        self.assertEqual(default["summary"]["unresolved_references"], 1)
+        self.assertEqual(opens, [])
+        enabled = stage_graph(self.root, "1", loader=load, resolve_externals=True)
+        self.assertEqual(enabled["summary"]["reference_status"]["resolved_external"], 1)
+        self.assertEqual(enabled["external_targets"], [{"path_id": 2, "target_file": external_path.name,
+                                                         "target_type": "PhysicsMaterial2D"}])
+        self.assertFalse(enabled["summary"]["fully_closed"], enabled)
+        self.assertEqual(len(opens), 1)
+        level.objects[0].assets_file.externals[0].guid = b"x" * 16
+        reject = stage_graph(self.root, "1", loader=load, resolve_externals=True)
+        edge = next(x for x in reject["objects"][2]["references"] if x["field"] == "/m_Material")
+        self.assertEqual(edge["reason"], "unverified_external_guid_or_type")
+        self.assertEqual(len(opens), 1)
+
+    def test_mono_script_header_keeps_link_but_does_not_claim_full_graph(self):
+        loader = fixture_loader(tiny_objects() + [(4, "MonoBehaviour", {})])
+        level = loader(str(self.data / "level1"))
+        mono = level.objects[-1]
+        def stripped():
+            raise ValueError("script-specific tree stripped")
+        mono.parse_as_dict = stripped
+        def fixed_loader(path):
+            return level if Path(path).name == "level1" else loader(path)
+        with patch(stage_graph.__module__ + ".script_header",
+                   return_value={"m_Script": ptr(812, 1), "m_GameObject": ptr(1), "m_Enabled": 1}):
+            result = stage_graph(self.root, "1", loader=fixed_loader)
+        self.assertEqual(result["summary"]["script_header_only"], 1)
+        self.assertFalse(result["summary"]["fully_closed"], result)
+        script = result["objects"][-1]
+        self.assertEqual(script["status"], "script_header")
+        self.assertEqual(script["references"][0]["path_id"], 812)
 
     def test_error_and_duplicate_object(self):
         items = tiny_objects()

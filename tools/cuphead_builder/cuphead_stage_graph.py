@@ -2,14 +2,15 @@
 """Export one original Unity level's object graph, not a playable stage.
 
 Unity path IDs are scoped to a serialized file. The graph resolves only local
-PPtrs in the selected levelN and preserves every external identity as an
-explicit dependency. No external paths are opened or guessed from basenames.
+PPtrs in the selected levelN and preserves external identities. Opt-in
+first-hop resolution opens only exact, local player .assets declarations.
 """
 from __future__ import annotations
 
 import argparse
 import json
 import math
+import re
 import sys
 from collections import Counter
 from pathlib import Path
@@ -95,7 +96,68 @@ def external_table(serialized):
     return result
 
 
-def resolve_reference(field, file_id, path_id, objects, externals):
+class LocalExternalResolver:
+    def __init__(self, data, loader):
+        self.data, self.loader = data.resolve(strict=True), loader
+        self.entries = {}
+        for item in data.iterdir():
+            self.entries.setdefault(item.name.casefold(), []).append(item)
+        self.cache, self.targets = {}, {}
+
+    def _load(self, path):
+        if path not in self.cache:
+            objects = None
+            try:
+                env = self.loader(str(path))
+                candidate = list(env.objects)
+                serialized = candidate[0].assets_file if candidate else None
+                if (serialized is not None and getattr(env, "file", None) is serialized
+                        and serialized.name.casefold() == path.name.casefold()
+                        and all(obj.assets_file is serialized for obj in candidate)):
+                    index = {}
+                    for obj in candidate:
+                        pid = obj.path_id
+                        if type(pid) is not int or not pid or pid in index:
+                            break
+                        index[pid] = obj.type.name
+                    else:
+                        objects = index
+            except Exception:
+                pass  # Unreadable or unsupported file; never assume identity.
+            self.cache[path] = objects
+        return self.cache[path]
+
+    def resolve(self, record, path_id):
+        declared = record["path"]
+
+        def unsupported(reason):
+            return {"status": "unresolved_external", "reason": reason}
+        if (not isinstance(declared, str)
+                or not re.fullmatch(r"[A-Za-z0-9_][A-Za-z0-9_.-]*\.assets", declared, re.I)
+                or ".." in declared):
+            return unsupported("unsupported_external_path")
+        if record["type"] != 0 or record["guid"] != "0" * 32:
+            return unsupported("unverified_external_guid_or_type")
+        matches = self.entries.get(declared.casefold(), [])
+        if len(matches) != 1:
+            return unsupported("ambiguous_external_file" if matches else "missing_external_file")
+        path = matches[0]
+        try:
+            if path.is_symlink() or not path.is_file() or path.resolve(strict=True).parent != self.data:
+                return unsupported("unsafe_external_file")
+        except OSError:
+            return unsupported("unsafe_external_file")
+        objects = self._load(path)
+        if objects is None:
+            return unsupported("unverified_serialized_file")
+        if path_id not in objects:
+            return unsupported("missing_external_path_id")
+        hit = {"target_file": path.name, "target_type": objects[path_id]}
+        self.targets[(path.name, path_id)] = {"path_id": path_id, **hit}
+        return {"status": "resolved_external", **hit}
+
+
+def resolve_reference(field, file_id, path_id, objects, externals, resolver=None):
     result = {"field": field, "file_id": file_id if type(file_id) is int else None,
               "path_id": path_id if type(path_id) is int else None}
     if type(file_id) is not int or type(path_id) is not int:
@@ -106,6 +168,8 @@ def resolve_reference(field, file_id, path_id, objects, externals):
         result["status"] = "null"
     elif file_id != 0:
         result["status"] = "unresolved_external"
+        if resolver is not None:
+            result.update(resolver.resolve(externals[file_id - 1], path_id))
     elif path_id in objects:
         result.update(status="resolved_local", target_type=objects[path_id])
     else:
@@ -188,7 +252,26 @@ def graph_relations(nodes):
     return roots, issues
 
 
-def stage_graph(install: Path, selector: str, *, loader=None) -> dict:
+def script_header(obj):
+    """Decode only a Unity 2017 native MonoBehaviour header, not script fields."""
+    from UnityPy.enums import ClassIDType
+    from UnityPy.helpers.Tpk import get_typetree_node
+
+    if not str(obj.version).startswith("2017."):
+        raise ValueError("MonoBehaviour header ABI not audited")
+    builtin = get_typetree_node(ClassIDType.MonoBehaviour, obj.version)
+    head = obj.read_typetree(nodes=builtin, check_read=False)
+    if not isinstance(head, dict):
+        raise ValueError("invalid MonoBehaviour header")
+    for name in ("m_GameObject", "m_Script"):
+        pointer = head.get(name)
+        if not isinstance(pointer, dict) or any(type(pointer.get(k)) is not int
+                                               for k in ("m_FileID", "m_PathID")):
+            raise ValueError("MonoBehaviour header pointer could not be proved")
+    return {k: head[k] for k in ("m_GameObject", "m_Script", "m_Enabled") if k in head}
+
+
+def stage_graph(install: Path, selector: str, *, loader=None, resolve_externals=False) -> dict:
     if loader is None:
         try:
             import UnityPy
@@ -219,15 +302,22 @@ def stage_graph(install: Path, selector: str, *, loader=None) -> dict:
         raise StageIndexError(f"cannot read selected Unity scene: {type(exc).__name__}") from exc
 
     result, edge_status = [], Counter()
+    resolver = LocalExternalResolver(data, loader) if resolve_externals else None
     for obj in sorted(objects, key=lambda item: item.path_id):
         kind = object_types[obj.path_id]
         node = {"path_id": obj.path_id, "type": kind, "status": "decoded", "fields": {}, "references": []}
         try:
             parser = getattr(obj, "parse_as_dict", None) or obj.read_typetree
-            tree = parser()
+            try:
+                tree = parser()
+            except Exception:
+                if kind != "MonoBehaviour":
+                    raise
+                tree = script_header(obj)
+                node["status"] = "script_header"
             if not isinstance(tree, dict):
                 raise ValueError("typetree did not return a dictionary")
-            refs = [resolve_reference(field, file_id, pid, object_types, externals)
+            refs = [resolve_reference(field, file_id, pid, object_types, externals, resolver)
                     for field, file_id, pid in pptrs(tree)]
             node["references"] = refs
             edge_status.update(ref["status"] for ref in refs)
@@ -240,18 +330,22 @@ def stage_graph(install: Path, selector: str, *, loader=None) -> dict:
         result.append(node)
 
     roots, issues = graph_relations(result)
-    unresolved = sum(n for status, n in edge_status.items() if status not in {"null", "resolved_local"})
-    failures = sum(node["status"] != "decoded" for node in result)
+    unresolved = sum(n for status, n in edge_status.items() if status not in {"null", "resolved_local", "resolved_external"})
+    failures = sum(node["status"] == "typetree_error" for node in result)
+    headers = sum(node["status"] == "script_header" for node in result)
     return {
         "schema": 1, "scene": selection, "serialized_file": level_path.name,
         "external_files": externals, "objects": result, "transform_roots": roots,
+        "external_targets": [resolver.targets[key] for key in sorted(resolver.targets)] if resolver else [],
         "graph_issues": issues,
         "summary": {"object_count": len(result), "types": dict(sorted(Counter(object_types.values()).items())),
                     "reference_status": dict(sorted(edge_status.items())), "unresolved_references": unresolved,
-                    "typetree_errors": failures, "local_closed": (
-                        failures == 0 and not issues and
-                        all(status in {"null", "resolved_local", "unresolved_external"} for status in edge_status)
-                    ), "fully_closed": unresolved == 0 and failures == 0 and not issues},
+                    "unexpanded_external_targets": len(resolver.targets) if resolver else 0,
+                    "typetree_errors": failures, "script_header_only": headers, "local_closed": (
+                        failures == 0 and headers == 0 and not issues and
+                        all(status in {"null", "resolved_local", "unresolved_external", "resolved_external"} for status in edge_status)
+                    ), "fully_closed": (unresolved == 0 and failures == 0 and headers == 0 and not issues
+                                        and not (resolver and resolver.targets))},
     }
 
 
@@ -261,11 +355,13 @@ def main(argv=None) -> int:
     parser.add_argument("--scene", required=True, help="exact Unity scene path or build index")
     parser.add_argument("--summary-only", action="store_true",
                         help="omit object details and external paths for CI reporting")
+    parser.add_argument("--resolve-externals", action="store_true",
+                        help="check exact local .assets file references without expanding their graph")
     parser.add_argument("--require-closed", action="store_true",
                         help="fail if any dependency, object or hierarchy is unproven")
     args = parser.parse_args(argv)
     try:
-        graph = stage_graph(args.installation, args.scene)
+        graph = stage_graph(args.installation, args.scene, resolve_externals=args.resolve_externals)
     except (OSError, StageIndexError) as exc:
         print(f"stage graph: {exc}", file=sys.stderr)
         return 1
