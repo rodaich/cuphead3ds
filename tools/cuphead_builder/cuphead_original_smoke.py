@@ -781,6 +781,27 @@ def run(dll, compiler, with_component=False, with_directions=False, with_propert
                                         hierarchy_types[target] = local_rows[target]["full_name"]
 
 
+                            # Bind local cast targets and their actual inheritance chains.
+                            for ins in methods[token].get("instructions") or []:
+                                operand = ins.get("operand")
+                                if ins.get("opcode") != "isinst" or not isinstance(operand, dict):
+                                    continue
+                                rid = operand.get("rid")
+                                if not isinstance(rid, int):
+                                    continue
+                                target = f"0x{(0x02000000 if operand.get('table') == 'TypeDef' else 0x01000000) | rid:08x}"
+                                row = local_rows.get(target) or refs.get(target)
+                                if row:
+                                    print("Bounds cast target:", target, row.get("full_name"), row.get("scope_assembly"))
+                                while target in local_rows:
+                                    row = local_rows[target]
+                                    hierarchy_types[target] = row["full_name"]
+                                    parent = by_name.get(row.get("base_type"))
+                                    if not parent or parent == target:
+                                        break
+                                    hierarchy_prefixes[target] = parent
+                                    target = parent
+                            check_prefixes(hierarchy_prefixes, index, ASSEMBLY, hierarchy_types)
                             try:
                                 emit_c(methods, [token], {**hierarchy_fields, **candidate},
                                        ref_types={**hierarchy_types, bounds_token: bounds_types[0]["full_name"],
