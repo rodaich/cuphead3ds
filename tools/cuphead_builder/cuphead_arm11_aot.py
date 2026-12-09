@@ -224,9 +224,9 @@ def check_prefixes(prefixes, index, assembly, ref_types):
 def check_external_types(externals, index, assembly):
     refs = {x["metadata_token"]: x for x in index.get("type_references", []) if x["assembly"] == assembly}
     for token, name in externals.items():
-        require(name in ("UnityEngine.Vector2", "UnityEngine.GameObject", "UnityEngine.Transform", "UnityEngine.Collider2D")
+        require(name in ("UnityEngine.Vector2", "UnityEngine.GameObject", "UnityEngine.Transform", "UnityEngine.Collider2D", "UnityEngine.BoxCollider2D")
                 and token in refs and refs[token].get("full_name") == name
-                and refs[token].get("scope_assembly") == ("UnityEngine.Physics2DModule" if name == "UnityEngine.Collider2D" else "UnityEngine.CoreModule"),
+                and refs[token].get("scope_assembly") == ("UnityEngine.Physics2DModule" if name in {"UnityEngine.Collider2D", "UnityEngine.BoxCollider2D"} else "UnityEngine.CoreModule"),
                 "external TypeRef is not an audited supported UnityCore type")
 
 
@@ -706,7 +706,7 @@ def lower_method(token, record, get_sig, methods, fields, enum32, ref_types, met
                 drops = adds = 1
                 required, pushed = (old,), (kind,)
                 if operand["table"] == "TypeRef":
-                    tag = {"UnityEngine.Transform": "0x02fffffeu", "UnityEngine.Collider2D": "0x02fffffdu"}.get(externals.get(target_type))
+                    tag = {"UnityEngine.Transform": "0x02fffffeu", "UnityEngine.Collider2D": "0x02fffffdu", "UnityEngine.BoxCollider2D": "0x02fffffcu"}.get(externals.get(target_type))
                     require(tag is not None, "unsupported external isinst class")
                     statement = f"{stack(1, kind)} = ({obj} && cup_rt_typeof({obj}) == {tag}) ? {obj} : 0;"
                 else:
@@ -953,7 +953,7 @@ def field_layout(owner_name, owner_token, operand, fields, enum32, ref_types, th
     elif blob[1] == 0x12:  # ELEMENT_TYPE_CLASS
         target, end = class_token_at(blob, 2, allow_external=True)
         require(end == len(blob), "trailing reference field signature")
-        require(not target.startswith("0x01") or externals.get(target) in {"UnityEngine.GameObject", "UnityEngine.Transform", "UnityEngine.Collider2D"},
+        require(not target.startswith("0x01") or externals.get(target) in {"UnityEngine.GameObject", "UnityEngine.Transform", "UnityEngine.Collider2D", "UnityEngine.BoxCollider2D"},
                 "unsupported external reference field type")
         require(owner_token in ref_types and ref_types[owner_token] == owner_name,
                 "unbound declaring TypeDef for reference field")
@@ -1005,11 +1005,11 @@ def emit_c(methods, roots, fields=None, enum32=None, ref_types=None, method_owne
                 and not binding["reference_offset"] % 4, "invalid proven collision-array ABI")
     array_types = array_types | proven_collision_arrays
     require(len({v["tag"] for v in array_types.values()}) == len(array_types), "duplicate native array tags")
-    require(all(token.startswith("0x01") and name in ("UnityEngine.GameObject", "UnityEngine.Vector2", "UnityEngine.Transform", "UnityEngine.Collider2D")
+    require(all(token.startswith("0x01") and name in ("UnityEngine.GameObject", "UnityEngine.Vector2", "UnityEngine.Transform", "UnityEngine.Collider2D", "UnityEngine.BoxCollider2D")
                 for token,name in externals.items()), "unsupported Unity external type")
     require(all(not token.startswith("0x01") or externals.get(token) == "UnityEngine.Vector2"
                 for token in value_types), "unverified external value type")
-    require(all(not token.startswith("0x01") or externals.get(token) in ("UnityEngine.GameObject", "UnityEngine.Transform", "UnityEngine.Collider2D")
+    require(all(not token.startswith("0x01") or externals.get(token) in ("UnityEngine.GameObject", "UnityEngine.Transform", "UnityEngine.Collider2D", "UnityEngine.BoxCollider2D")
                 for token in ref_types), "unverified external reference type")
     for spec, bound in closed_lists.items():
         element = list_element(spec)
