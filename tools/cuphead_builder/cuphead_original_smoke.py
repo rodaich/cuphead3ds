@@ -633,6 +633,40 @@ def run(dll, compiler, with_component=False, with_directions=False, with_propert
                   "reachable methods:", report["visited_methods"],
                   "boundary sites:", json.dumps(categories, sort_keys=True),
                   "service families:", json.dumps(services, sort_keys=True))
+        # Resolve BoundsManager through the actual owning field rather than
+        # assuming a globally unique nested class name or constructor layout.
+        motor_types = [row for row in index["classes"]
+                       if row["assembly"] == ASSEMBLY and row["full_name"] == "LevelPlayerMotor"]
+        if len(motor_types) != 1:
+            raise ValueError("original motor type missing or ambiguous")
+        bounds_fields = [field for field in motor_types[0]["field_metadata"]
+                         if field["name"] == "boundsManager"]
+        if len(bounds_fields) == 1:
+            signature = bytes.fromhex(bounds_fields[0]["signature_hex"])
+            if signature[:2] == b"\x06\x12":
+                bounds_token = local_class_token(signature)
+                bounds_types = [row for row in index["classes"]
+                                if row["assembly"] == ASSEMBLY and row["metadata_token"] == bounds_token]
+                if len(bounds_types) == 1:
+                    constructors = [(token, method) for token, method in methods.items()
+                                    if method.get("declaring_type_token") == bounds_token
+                                    and method["name"] == ".ctor"]
+                    for token, method in constructors:
+                        report = trace(methods, [token])
+                        print("Bounds constructor audit:",
+                              "signature:", method["signature_hex"],
+                              "instance fields:", sum(f.get("static") is False for f in bounds_types[0]["field_metadata"]),
+                              "reachable methods:", report["visited_methods"],
+                              "boundary sites:", sum(x["sites"] for x in report["boundaries"]),
+                              "opcodes:", json.dumps(report["opcodes"], sort_keys=True))
+                    if not constructors:
+                        print("Bounds constructor audit: no constructor found")
+                else:
+                    print("Bounds constructor audit: unresolved type")
+            else:
+                print("Bounds constructor audit: unsupported field signature")
+        else:
+            print("Bounds constructor audit: missing or ambiguous owning field")
         fields, types, sizes, cases = plan(index, methods)
         roots, prefixes, component = [], {}, None
         if with_component:
