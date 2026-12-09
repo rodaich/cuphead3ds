@@ -418,6 +418,20 @@ def unity_equality(operand):
             and operand.get("signature_hex") == "000202128205128205")
 
 
+def unity_transform_type(operand, externals):
+    if not (isinstance(operand, dict) and operand.get("kind") == "metadata_token"
+            and operand.get("table") == "MemberRef"
+            and operand.get("symbol") == "UnityEngine.Component::get_transform"
+            and operand.get("scope_assembly") == "UnityEngine.CoreModule"):
+        return None
+    blob = bytes.fromhex(operand.get("signature_hex") or "")
+    require(blob[:3] == b"\x20\x00\x12", "unexpected Component.get_transform signature")
+    token, end = class_token_at(blob, 3, allow_external=True)
+    require(end == len(blob) and externals.get(token) == "UnityEngine.Transform",
+            "unverified Transform reference ABI")
+    return token
+
+
 def unity_component_type(operand, ref_types):
     if not (isinstance(operand, dict) and operand.get("kind") == "metadata_token"
             and operand.get("table") == "MethodSpec"
@@ -749,6 +763,13 @@ def lower_method(token, record, get_sig, methods, fields, enum32, ref_types, met
                 required = types[-2:]
                 drops, adds = 2, 1
                 statement = f"{stack(2)} = cup_u_equal({stack(2, required[0])}, {stack(1, required[1])});"
+            elif unity_registry and op in {"call", "callvirt"} and (transform_type := unity_transform_type(operand, externals)):
+                require(height and (types[-1] == "self" or is_ref(types[-1])), "get_transform requires an object")
+                required = (types[-1],)
+                result_kind = "ref:" + transform_type
+                drops = adds = 1
+                pushed = (result_kind,)
+                statement = f"{stack(1, result_kind)} = cup_u_get_transform({stack(1, types[-1])}, {transform_type}u);"
             elif unity_registry and op == "call" and (component_type := unity_component_type(operand, ref_types)):
                 require(height and (types[-1] == "self" or is_ref(types[-1])), "GetComponent requires an object")
                 required = (types[-1],)
@@ -1020,6 +1041,8 @@ def emit_c(methods, roots, fields=None, enum32=None, ref_types=None, method_owne
         header.append("extern u32 cup_rt_typeof(const unsigned char *object);")
     if any("cup_u_equal(" in x for x in bodies):
         header.append("extern u32 cup_u_equal(unsigned char *left, unsigned char *right);")
+    if any("cup_u_get_transform(" in x for x in bodies):
+        header.append("extern unsigned char *cup_u_get_transform(unsigned char *self, u32 transform_type);")
     if lookup_types:
         header.append("extern unsigned char *cup_u_get_component(unsigned char *self, int (*accept)(u32));")
     for k in sorted(test_types | lookup_types | store_types):
