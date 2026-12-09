@@ -15,7 +15,7 @@ except ImportError:
     from cuphead_arm11_aot import Unsupported, emit_c, enums_from_type_index
 
 
-ROOT, CALLEE, GETTER, SETTER, SHIFT, FLOAT_ORD, FLOAT_UNORD, FLOAT_STORE, NESTED, NESTED_CALL, LOCAL_CALLEE = range(0x06000001, 0x0600000c)
+ROOT, CALLEE, GETTER, SETTER, SHIFT, FLOAT_ORD, FLOAT_UNORD, FLOAT_STORE, NESTED, NESTED_CALL, LOCAL_CALLEE, CONSTRUCTOR = range(0x06000001, 0x0600000d)
 FIELD = {"kind": "metadata_token", "table": "Field", "rid": 5, "symbol": "Fixture::value"}
 FLOAT_FIELD = {"kind": "metadata_token", "table": "Field", "rid": 6, "symbol": "Fixture::timer"}
 LAYOUT = {"0x04000005": {"owner": "Fixture", "symbol": "Fixture::value",
@@ -32,6 +32,10 @@ NESTED_FIELDS = {
 }
 NESTED_OWNERS = {"0x06000009": "0x02000002"}
 
+
+ROOT_CTOR = {"kind": "metadata_token", "table": "MemberRef", "rid": 9,
+             "symbol": "System.Object::.ctor", "signature_hex": "200001",
+             "scope_assembly": "mscorlib", "scope_public_key_token": "b77a5c561934e089"}
 
 def nested_field(rid, owner):
     slot = NESTED_FIELDS[f"0x{0x04000000 + rid:08x}"]
@@ -73,8 +77,13 @@ def methods():
                   (7, "stloc.0"), (8, "ldloc.0"), (9, "ret"))
     callee.update(type="State", declaring_type_token="0x02000003", is_virtual=False,
                   is_static=False, local_signature_hex="070108")
+    ctor = body("20010108", (1, "ldarg.0"), (2, "ldarg.1"),
+                (3, "stfld", nested_field(8, "0x02000003")), (8, "ldarg.0"),
+                (9, "call", ROOT_CTOR), (14, "ret"))
+    ctor.update(name=".ctor", type="State", declaring_type_token="0x02000003",
+                is_virtual=False, is_static=False)
     return {
-        NESTED: nested, NESTED_CALL: call, LOCAL_CALLEE: callee,
+        CONSTRUCTOR: ctor, NESTED: nested, NESTED_CALL: call, LOCAL_CALLEE: callee,
         FLOAT_ORD: float_body("clt"),
         FLOAT_UNORD: float_body("clt.un"),
         FLOAT_STORE: store,
@@ -198,6 +207,35 @@ class AotTests(unittest.TestCase):
         row["init_locals"] = True
         self.assertIn("local_0 = 0", emit_c({ROOT: row}, [ROOT]))
 
+    def test_factory_requires_verified_base_constructor_and_consistent_payload(self):
+        rows = methods()
+        src = emit_c(rows, [], NESTED_FIELDS, ref_types=REF_TYPES, factories=[CONSTRUCTOR],
+                     object_sizes={"0x02000003": 8})
+        self.assertIn("cup_rt_new(0x02000003u, 8u)", src)
+        self.assertIn("cup_aot_0600000c(obj, arg0);", src)
+        with self.assertRaisesRegex(Unsupported, "payload size disagree"):
+            emit_c(rows, [], NESTED_FIELDS, ref_types=REF_TYPES, factories=[CONSTRUCTOR],
+                   object_sizes={"0x02000003": 4})
+        rows[CONSTRUCTOR]["instructions"][-2]["operand"] = dict(ROOT_CTOR, scope_assembly="NotCore")
+        with self.assertRaisesRegex(Unsupported, "same-module MethodDef"):
+            emit_c(rows, [], NESTED_FIELDS, ref_types=REF_TYPES, factories=[CONSTRUCTOR],
+                   object_sizes={"0x02000003": 8})
+
+    def test_member_ref_extraction_keeps_constructor_scope_and_signature(self):
+        from types import SimpleNamespace as NS
+        try:
+            from .cuphead_deep_scan import _resolve_il_operand
+        except ImportError:
+            from cuphead_deep_scan import _resolve_il_operand
+        mod = NS(Name="mscorlib", PublicKey=NS(value=bytes.fromhex("b77a5c561934e089")))
+        parent = NS(TypeNamespace="System", TypeName="Object",
+                    ResolutionScope=NS(table=NS(name="AssemblyRef"), row=mod))
+        member = NS(Class=NS(table=NS(name="TypeRef"), row=parent), Name=".ctor",
+                    Signature=NS(value=bytes.fromhex("200001")))
+        pe = NS(net=NS(mdtables=NS(MemberRef=NS(rows=[member]))))
+        found = _resolve_il_operand(pe, NS(table=10, rid=1))
+        self.assertEqual(found, dict(ROOT_CTOR, rid=1))
+
     def test_real_decoded_cil_offsets(self):
         try:
             from dncil.cil.body.reader import read_method_body_from_bytes
@@ -224,11 +262,20 @@ class AotTests(unittest.TestCase):
             path = Path(temp)
             rows = [dict(v, assembly="Assembly-CSharp.dll", metadata_token=hex(k)) for k, v in methods().items()]
             (path / "methods.jsonl").write_text("".join(json.dumps(x)+"\n" for x in rows), encoding="utf-8")
-            (path / "layout.json").write_text(json.dumps({"assembly": "Assembly-CSharp.dll", "fields": LAYOUT | NESTED_FIELDS, "enum32": ENUM32, "ref_types": REF_TYPES, "method_owners": NESTED_OWNERS}), encoding="utf-8")
+            (path / "layout.json").write_text(json.dumps({"assembly": "Assembly-CSharp.dll", "fields": LAYOUT | NESTED_FIELDS, "enum32": ENUM32, "ref_types": REF_TYPES, "method_owners": NESTED_OWNERS,
+                                                          "object_sizes":{"0x02000003": 8}}), encoding="utf-8")
+            entries = [{"assembly": "Assembly-CSharp.dll", "metadata_token": k,
+                        "base_type": "System.Object", "full_name": v} for k, v in REF_TYPES.items()]
+            entries.append({"assembly": "Assembly-CSharp.dll", "metadata_token": "0x02000022",
+                            "base_type": "System.Enum", "field_metadata": [
+                                {"name": "value__", "static": False, "runtime_special_name": True, "signature_hex": "0608"}]})
+            audited_types = path / "types.json"
+            audited_types.write_text(json.dumps({"classes": entries}), encoding="utf-8")
             obj, elf = path / "out.o", path / "out.elf"
             cli = Path(__file__).resolve().parents[1] / "builder_cli.py"
             subprocess.run([sys.executable, str(cli), "cuphead", "arm11-aot", str(path / "methods.jsonl"), "--layout", str(path / "layout.json"),
-                            "--output", str(obj), "--cc", shlex.join(compiler),
+                            "--output", str(obj), "--cc", shlex.join(compiler), "--type-index", str(audited_types),
+                            "--factory", hex(CONSTRUCTOR),
                             *[arg for root in (ROOT, GETTER, SETTER, SHIFT, FLOAT_ORD, FLOAT_UNORD, FLOAT_STORE, NESTED, NESTED_CALL) for arg in ("--method", hex(root))]], check=True)
             with obj.open("rb") as stream:
                 header = ELFFile(stream)
@@ -236,10 +283,11 @@ class AotTests(unittest.TestCase):
                 self.assertEqual(header.header.e_type, "ET_REL")
                 self.assertTrue(header.little_endian)
             script = path / "test.ld"
-            script.write_text("ENTRY(cup_aot_06000001)\nSECTIONS { . = 0x10000; .text : { *(.text*) } }\n", encoding="utf-8")
+            script.write_text("ENTRY(cup_aot_06000001)\nSECTIONS { . = 0x10000; .text : { KEEP(*(.text*)) } }\n", encoding="utf-8")
             subprocess.run([*compiler, "-march=armv6k", "-marm", "-mfloat-abi=hard", "-mfpu=vfp",
-                            "-nostdlib", "-T", str(script),
-                            str(obj), "-o", str(elf)], check=True)
+                            "-nostdlib", "-ffreestanding", "-O2", "-fno-sanitize=all", "-T", str(script),
+                            str(obj), str(Path(__file__).with_name("native") / "cuphead_object_arena.c"),
+                            "-o", str(elf)], check=True)
             uc = Uc(UC_ARCH_ARM, UC_MODE_ARM)
             uc.ctl_set_cpu_model(UC_CPU_ARM_11MPCORE)
             uc.reg_write(UC_ARM_REG_FPEXC, 1 << 30)
@@ -256,15 +304,18 @@ class AotTests(unittest.TestCase):
             stop = 0x401000
             receiver = 0x400000
 
-            def run(token, arg0, arg1=0):
+            def invoke(symbol, arg0, arg1=0):
                 uc.reg_write(UC_ARM_REG_SP, 0x402000)
                 uc.reg_write(UC_ARM_REG_LR, stop)
                 uc.reg_write(UC_ARM_REG_R0, arg0)
                 uc.reg_write(UC_ARM_REG_R1, arg1)
-                uc.emu_start(symbols[f"cup_aot_{token:08x}"], stop, count=1000)
+                uc.emu_start(symbols[symbol], stop, count=1000)
                 from unicorn.arm_const import UC_ARM_REG_PC
                 self.assertEqual(uc.reg_read(UC_ARM_REG_PC), stop)
                 return uc.reg_read(UC_ARM_REG_R0)
+
+            def run(token, arg0, arg1=0):
+                return invoke(f"cup_aot_{token:08x}", arg0, arg1)
 
             self.assertEqual(run(ROOT, 0), 0xffffffff)
             self.assertEqual(run(ROOT, 7), 21)
@@ -294,6 +345,24 @@ class AotTests(unittest.TestCase):
             uc.mem_write(receiver, b"\x00" * 4)
             with self.assertRaises(UcError):
                 run(NESTED, receiver)
+
+            arena = receiver + 0x100
+            uc.mem_write(arena, b"q" * 40)
+            self.assertEqual(invoke("cup_rt_bind_arena", arena + 1, 32), 0)
+            self.assertEqual(invoke("cup_rt_bind_arena", arena, 32), 1)
+            child = invoke("cup_new_0600000c", 0x03040506)
+            other = invoke("cup_new_0600000c", 0xa1b2c3d4)
+            self.assertEqual((child, other), (arena+8, arena+24))
+            self.assertEqual(bytes(uc.mem_read(arena, 16)),
+                             struct.pack("<4I", 0x02000003, 8, 0, 0x03040506))
+            self.assertEqual(bytes(uc.mem_read(arena+32, 8)), b"q"*8)
+            uc.mem_write(receiver, struct.pack("<I", child) + b"root")
+            self.assertEqual(run(NESTED_CALL, receiver), 0x03040506)
+            self.assertEqual(invoke("cup_rt_new", 0x02000003, 8), 0)
+            self.assertEqual(invoke("cup_rt_new", 0x06000003, 8), 0)
+            self.assertEqual(invoke("cup_rt_new", 0x02000003, 0xffffffff), 0)
+            with self.assertRaises(UcError):
+                invoke("cup_new_0600000c", 99)
 
 
 if __name__ == "__main__":

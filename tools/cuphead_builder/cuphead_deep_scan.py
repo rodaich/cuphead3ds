@@ -337,6 +337,20 @@ def _resolve_il_operand(pe, operand, method_owners=None, field_owners=None, fiel
                 signature = getattr(getattr(row, "Signature", None), "value", b"")
                 symbol = "typespec:" + (bytes(signature).hex() if signature else "")
             record = {"kind": "metadata_token", "table": table_name, "rid": int(rid), "symbol": symbol}
+            if table_name == "MemberRef":
+                member_sig = getattr(getattr(row, "Signature", None), "value", None)
+                if member_sig is not None:
+                    record["signature_hex"] = bytes(member_sig).hex()
+                parent = getattr(row, "Class", None)
+                parent_row = getattr(parent, "row", None)
+                if getattr(getattr(parent, "table", None), "name", None) == "TypeRef":
+                    scope = getattr(parent_row, "ResolutionScope", None)
+                    if getattr(getattr(scope, "table", None), "name", None) == "AssemblyRef":
+                        scope_row = getattr(scope, "row", None)
+                        record["scope_assembly"] = _row_name(getattr(scope_row, "Name", ""))
+                        key = getattr(getattr(scope_row, "PublicKey", None), "value", None)
+                        if key is not None:
+                            record["scope_public_key_token"] = bytes(key).hex()
             if table_name == "Field" and int(rid) in (field_type_tokens or {}):
                 record["declaring_type_token"] = field_type_tokens[int(rid)]
             return record

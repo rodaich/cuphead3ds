@@ -267,6 +267,40 @@ def verify_local_reads(edges, reads, writes, count, initialized):
             "load of a local that is not definitely initialized")
 
 
+def verified_object_base_call(operand):
+    return (isinstance(operand, dict) and operand.get("kind") == "metadata_token"
+            and operand.get("table") == "MemberRef"
+            and operand.get("symbol") == "System.Object::.ctor"
+            and operand.get("signature_hex") == "200001"
+            and operand.get("scope_assembly") == "mscorlib"
+            and operand.get("scope_public_key_token") == "b77a5c561934e089")
+
+
+def ctor_factory(token, record, sig, fields, ref_types, method_owners, object_sizes):
+    args, result, instance = sig
+    owner = declaring_type(token, record, method_owners)
+    require(record.get("name") == ".ctor" and result == 1 and instance
+            and nonvirtual_instance(record), "factory requires a nonvirtual instance .ctor")
+    require(owner in ref_types and ref_types[owner] == record.get("type") and owner in object_sizes,
+            "factory requires a bound class TypeDef and payload size")
+    size = object_sizes[owner]
+    require(type(size) is int and 0 < size <= 0x7fffffff, "invalid native payload size")
+    for bound in fields.values():
+        if bound.get("owner_token") == owner or (bound.get("owner_token") is None and bound.get("owner") == record.get("type")):
+            require(bound.get("object_size") == size, "field binding and factory payload size disagree")
+    instructions = record.get("instructions") or []
+    require(len(instructions) >= 3 and [i["opcode"] for i in instructions[-3:]] == ["ldarg.0", "call", "ret"]
+            and verified_object_base_call(instructions[-2].get("operand"))
+            and all(normalize(i["opcode"]) not in BRANCH | {"ret"} for i in instructions[:-1]),
+            "factory requires a straight-line constructor with a verified System.Object base call")
+    params = ", ".join(f"{ctype(marker)} arg{i}" for i, marker in enumerate(args)) or "void"
+    arguments = "".join(f", arg{i}" for i in range(len(args)))
+    return "\n".join([f"unsigned char *cup_new_{token:08x}({params}) {{",
+        f"    unsigned char *obj = cup_rt_new({owner}u, {size}u);",
+        "    if (!obj) __builtin_trap();",
+        f"    {export_name(token)}(obj{arguments});", "    return obj;", "}"])
+
+
 def lower_method(token, record, get_sig, methods, fields, enum32, ref_types, method_owners, local_signatures):
     require(record.get("body_status") == "decoded", "method body was not decoded")
     require(record.get("exception_handlers") == [], "exception handlers or unknown exception metadata")
@@ -436,6 +470,9 @@ def lower_method(token, record, get_sig, methods, fields, enum32, ref_types, met
                         drops = 2
                         required, expr = predicate()
                     statement = f"if ({expr}) goto L{dest};"
+            elif op == "call" and verified_object_base_call(operand):
+                require(instance and record.get("name") == ".ctor", "base Object constructor requires a .ctor receiver")
+                drops, required = 1, ("self",)
             elif op in {"call", "callvirt"}:
                 require(isinstance(operand, dict) and operand.get("kind") == "metadata_token"
                         and operand.get("table") == "MethodDef", "call requires a same-module MethodDef")
@@ -566,7 +603,7 @@ def field_layout(owner_name, owner_token, operand, fields, enum32, ref_types, th
     return offset, width, marker
 
 
-def emit_c(methods, roots, fields=None, enum32=None, ref_types=None, method_owners=None, local_signatures=None):
+def emit_c(methods, roots, fields=None, enum32=None, ref_types=None, method_owners=None, local_signatures=None, factories=(), object_sizes=None):
     """Lower selected methods and their same-module call closure."""
     signatures = {}
     definitions = {}
@@ -583,7 +620,8 @@ def emit_c(methods, roots, fields=None, enum32=None, ref_types=None, method_owne
                 raise Unsupported(f"MethodDef {token:#010x}: {exc}") from exc
         return signatures[token]
 
-    pending = deque(roots)
+    all_factories = sorted(set(factories))
+    pending = deque([*roots, *all_factories])
     while pending:
         token = pending.popleft()
         if token in definitions:
@@ -608,8 +646,12 @@ def emit_c(methods, roots, fields=None, enum32=None, ref_types=None, method_owne
     if any("cup_ref(" in x for x in bodies):
         header += ['_Static_assert(sizeof(void *) == 4, "32-bit native object references required");',
                    "static inline unsigned char *cup_ref(u32 v) { return (unsigned char *)(__UINTPTR_TYPE__)v; }"]
+    wrappers = [ctor_factory(t, methods[t], get_sig(t), fields or {}, ref_types, method_owners, object_sizes or {})
+                for t in all_factories]
+    if wrappers:
+        header += ["extern unsigned char *cup_rt_new(u32 type_token, u32 payload_bytes);"]
     decls = [declaration(t, get_sig(t)) + ";" for t in sorted(definitions)]
-    return "\n\n".join(["\n".join(header + decls), *(definitions[t] for t in sorted(definitions))]) + "\n"
+    return "\n\n".join(["\n".join(header + decls), *(definitions[t] for t in sorted(definitions)), *wrappers]) + "\n"
 
 
 def compile_object(source, output, compiler):
@@ -631,7 +673,9 @@ def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("methods_jsonl")
     parser.add_argument("--assembly", default="Assembly-CSharp.dll")
-    parser.add_argument("--method", type=method_id, action="append", required=True)
+    parser.add_argument("--method", type=method_id, action="append", default=[])
+    parser.add_argument("--factory", type=method_id, action="append", default=[],
+                        help="emit a native factory for an audited, bound class constructor")
     parser.add_argument("--output", type=Path, required=True)
     parser.add_argument("--layout", type=Path, help="optional field binding JSON for the selected assembly")
     parser.add_argument("--type-index", type=Path, help="managed type index from a fresh local audit")
@@ -640,7 +684,7 @@ def main(argv=None):
     try:
         fields = None
         enum32 = None
-        ref_types, method_owners, local_signatures = {}, {}, {}
+        ref_types, method_owners, local_signatures, object_sizes = {}, {}, {}, {}
         if args.layout:
             layout = json.loads(args.layout.read_text(encoding="utf-8"))
             require(isinstance(layout, dict) and layout.get("assembly") == args.assembly
@@ -650,6 +694,9 @@ def main(argv=None):
             require(isinstance(enum32, dict) and all(v in ("08", "09") for v in enum32.values()),
                     "enum32 must map local TypeDef tokens to verified int32/uint32 element types")
             ref_types = layout.get("ref_types", {})
+            object_sizes = layout.get("object_sizes", {})
+            require(isinstance(object_sizes, dict) and all(k in ref_types and type(n) is int and
+                    0 < n <= 0x7fffffff for k, n in object_sizes.items()), "invalid object_sizes binding")
             local_signatures = layout.get("local_signatures", {})
             require(isinstance(local_signatures, dict) and all(method_id(k) and isinstance(v, str)
                     for k, v in local_signatures.items()), "local_signatures must map MethodDef tokens to CLI signatures")
@@ -668,8 +715,13 @@ def main(argv=None):
                     "reference bindings disagree with the managed type index")
             require(all(verified.get(k) == v for k, v in (enum32 or {}).items()),
                     "explicit enum bindings disagree with the managed type index")
+            plain = {x.get("metadata_token") for x in index["classes"]
+                     if x.get("assembly") == args.assembly and x.get("base_type") == "System.Object"}
+            require(not args.factory or object_sizes.keys() <= plain, "only audited direct System.Object subclasses support factories")
             enum32 = verified
-        source = emit_c(read_methods(args.methods_jsonl, args.assembly), args.method, fields, enum32, ref_types, method_owners, local_signatures)
+        require(not args.factory or args.type_index is not None, "factories require a fresh audited type index")
+        source = emit_c(read_methods(args.methods_jsonl, args.assembly), args.method, fields, enum32, ref_types,
+                        method_owners, local_signatures, args.factory, object_sizes)
         compile_object(source, args.output, shlex.split(args.cc))
     except (ValueError, OSError, KeyError, subprocess.CalledProcessError) as exc:
         parser.exit(1, f"ARM11 AOT: {exc}\n")
