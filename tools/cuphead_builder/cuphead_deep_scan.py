@@ -609,7 +609,7 @@ def scan_managed_assemblies(folder: pathlib.Path, output_dir: pathlib.Path):
                                         "offset": int(insn.offset),
                                         "opcode": str(getattr(insn, "mnemonic", getattr(insn, "opcode", ""))),
                                         "operand": _resolve_il_operand(pe, getattr(insn, "operand", None), method_owners, field_owner_rids, field_type_rids),
-                                        "bytes": bytes(insn.get_bytes()).hex(),
+                                        "bytes": (bytes(insn.opcode_bytes) + bytes(insn.operand_bytes)).hex() if hasattr(insn, "opcode_bytes") and hasattr(insn, "operand_bytes") else bytes(insn.get_bytes()).hex(),
                                     }
                                     for insn in body.instructions
                                 ]
