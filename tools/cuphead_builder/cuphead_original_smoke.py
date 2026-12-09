@@ -718,14 +718,30 @@ def run(dll, compiler, with_component=False, with_directions=False, with_propert
                                     "signature_hex": field["signature_hex"],
                                     "offset": offset * 4, "object_size": 12}
                             print("Bounds candidate ARM32 layout: 12 bytes, 3 reference slots")
+                            # Bind external class references only when the DLL
+                            # metadata independently identifies Unity Transform.
+                            external_refs = {}
+                            for method_record in methods.values():
+                                for ins in method_record.get("instructions") or []:
+                                    operand = ins.get("operand")
+                                    if not isinstance(operand, dict) or operand.get("symbol") != "UnityEngine.Component::get_transform":
+                                        continue
+                                    sig = bytes.fromhex(operand.get("signature_hex") or "")
+                                    if sig[:3] == bytes((32, 0, 18)):
+                                        from cuphead_arm11_aot import class_token_at
+                                        tref, end = class_token_at(sig, 3, allow_external=True)
+                                        if end == len(sig):
+                                            external_refs[tref] = "UnityEngine.Transform"
+                            check_external_types(external_refs, index, ASSEMBLY)
+
                             try:
                                 emit_c(methods, [token], candidate,
                                        ref_types={bounds_token: bounds_types[0]["full_name"],
                                                   motor_types[0]["metadata_token"]: "LevelPlayerMotor"},
                                        object_sizes={bounds_token: 12},
-                                       unity_registry=True, arena_ref_writes=True)
+                                       unity_registry=True, arena_ref_writes=True, external_types=external_refs)
                             except (ValueError, KeyError, NotImplementedError) as exc:
-                                print("Bounds layout lowering blocked:", type(exc).__name__, str(exc).split(":")[0][:160])
+                                print("Bounds layout lowering blocked:", type(exc).__name__, str(exc).rsplit(": ", 1)[-1][:160])
                             else:
                                 print("Bounds layout lowering emitted C; not executed")
 
