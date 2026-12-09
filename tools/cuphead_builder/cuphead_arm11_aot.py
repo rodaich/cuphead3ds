@@ -442,7 +442,7 @@ def unity_component_type(operand, ref_types, externals=None):
     signature = bytes.fromhex(operand.get("instantiation_hex") or "")
     require(signature[:3] == b"\x0a\x01\x12", "GetComponent requires one local class argument")
     token, end = class_token_at(signature, 3, allow_external=True)
-    require(end == len(signature) and token in ref_types, "unbound GetComponent class TypeDef")
+    require(end == len(signature) and token in ref_types, f"unbound GetComponent class TypeDef {token}")
     require(not token.startswith("0x01") or (externals or {}).get(token) == "UnityEngine.Transform",
             "unsupported external GetComponent type")
     return token
