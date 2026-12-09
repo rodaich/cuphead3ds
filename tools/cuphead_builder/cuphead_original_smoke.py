@@ -732,6 +732,24 @@ def run(dll, compiler, with_component=False, with_directions=False, with_propert
                                         tref, end = class_token_at(sig, 3, allow_external=True)
                                         if end == len(sig):
                                             external_refs[tref] = "UnityEngine.Transform"
+                            # Resolve generic component arguments against the original TypeRef table.
+                            refs = {row["metadata_token"]: row for row in index.get("type_references", [])
+                                    if row.get("assembly") == ASSEMBLY}
+                            from cuphead_arm11_aot import class_token_at
+                            for method_record in methods.values():
+                                for ins in method_record.get("instructions") or []:
+                                    operand = ins.get("operand")
+                                    if not isinstance(operand, dict) or operand.get("declaring_symbol") != "UnityEngine.Component::GetComponent":
+                                        continue
+                                    sig = bytes.fromhex(operand.get("instantiation_hex") or "")
+                                    if sig[:3] != b"\x0a\x01\x12":
+                                        continue
+                                    target, end = class_token_at(sig, 3, allow_external=True)
+                                    row = refs.get(target)
+                                    if end == len(sig) and row:
+                                        print("Generic component TypeRef:", target, row.get("full_name"), row.get("scope_assembly"))
+                                        if row.get("full_name") == "UnityEngine.Transform" and row.get("scope_assembly") == "UnityEngine.CoreModule":
+                                            external_refs[target] = row["full_name"]
                             check_external_types(external_refs, index, ASSEMBLY)
 
                             hierarchy_fields, hierarchy_types, hierarchy_prefixes, _, _ = plan_component(index, methods)
