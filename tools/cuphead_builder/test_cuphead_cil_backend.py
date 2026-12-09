@@ -1,5 +1,8 @@
 import json, pathlib, tempfile, unittest
-from cuphead_cil_backend import analyze, is_simple_accessor
+try:
+    from .cuphead_cil_backend import analyze, is_simple_accessor
+except ImportError:
+    from cuphead_cil_backend import analyze, is_simple_accessor
 
 class CilBackendProfileTests(unittest.TestCase):
     def test_field_getter_recognized(self):
