@@ -91,6 +91,12 @@ jobs:
             tools/cuphead_builder/native/cuphead_delegate.c \
             tools/cuphead_builder/native/cuphead_object_arena.c -o /tmp/cuphead-damage-event-test
           /tmp/cuphead-damage-event-test
+      - name: Check exact fixed-tick playback
+        run: |
+          gcc -std=c11 -O2 -Wall -Wextra -Werror -fsanitize=undefined \
+            tools/cuphead_builder/native/cuphead_fixed_replay_test.c \
+            tools/cuphead_builder/native/cuphead_fixed_replay.c -o /tmp/cuphead-fixed-replay-test
+          /tmp/cuphead-fixed-replay-test
       - name: Cross-compile and execute the generated ARM11 code
         run: python -m unittest tools.cuphead_builder.test_cuphead_arm11_aot tools.cuphead_builder.test_collision_layout -v
 

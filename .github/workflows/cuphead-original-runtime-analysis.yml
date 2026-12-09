@@ -10,6 +10,7 @@ on:
       - .github/actions/publish-audit-reports/action.yml
       - tools/cuphead_builder/cuphead_deep_scan.py
       - tools/cuphead_builder/cuphead_stage_index.py
+      - tools/cuphead_builder/cuphead_stage_timing.py
       - tools/cuphead_builder/cuphead_cil_backend.py
       - tools/cuphead_builder/test_cuphead_cil_backend.py
 
@@ -116,6 +117,11 @@ jobs:
               if any(term in name.casefold() for term in ("veggies", "tutorial", "forest")):
                   print("Original candidate:", scene["build_index"], name, scene["serialized_level"])
           PY
+
+      - name: Read original Unity TimeManager fixed step
+        continue-on-error: true
+        run: |
+          python tools/cuphead_builder/cuphead_stage_timing.py "$(cat /tmp/cuphead-game-path.txt)"
 
       - name: Audit Unity assets, managed assemblies and CIL method bodies
         run: |
