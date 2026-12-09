@@ -6,15 +6,19 @@ execute a physics query, or emit game IL or binary assets.
 """
 import argparse
 import hashlib
+import os
 import pathlib
 import re
+import shlex
+import subprocess
+import tempfile
 
 try:
-    from .cuphead_arm11_aot import compressed_uint
-    from .cuphead_deep_scan import CilMethodBody, _DnfileMethodBodyReader, dnfile
+    from .cuphead_arm11_aot import compile_object, compressed_uint, emit_c
+    from .cuphead_deep_scan import CilMethodBody, _DnfileMethodBodyReader, _resolve_il_operand, dnfile
 except ImportError:
-    from cuphead_arm11_aot import compressed_uint
-    from cuphead_deep_scan import CilMethodBody, _DnfileMethodBodyReader, dnfile
+    from cuphead_arm11_aot import compile_object, compressed_uint, emit_c
+    from cuphead_deep_scan import CilMethodBody, _DnfileMethodBodyReader, _resolve_il_operand, dnfile
 
 
 def require(condition, message):
@@ -165,7 +169,7 @@ class Metadata:
         instructions = body.instructions
         index = one((n for n, i in enumerate(instructions) if i.opcode.name == "newarr"),
                     "motor constructor did not have a unique allocation")
-        require(index >= 2 and index + 1 < len(instructions)
+        require(index == 2 and index + 1 < len(instructions) and not body.exception_handlers
                 and instructions[index - 2].opcode.name == "ldarg.0"
                 and instructions[index - 1].opcode.name in ("ldc.i4", "ldc.i4.s")
                 and instructions[index - 1].operand == 25
@@ -192,12 +196,112 @@ class Metadata:
                 "motor hit buffer and allocation disagree on element type")
         scope, definition, assembly = self.resolve_ref(tables, ref)
         width, alignment, gc_slots, offsets = self.value_layout(scope, definition)
+        require(alignment == 4 and len(gc_slots) == 1, "named collision buffer needs one aligned reference slot")
+        require(len(rows(tables, "TypeDef")) < 0xd00001, "reserved array tag overlaps a real TypeDef")
+        self.binding = (f"0x{token:08x}", {
+            "name": type_name(ref), "tag": "0x02d00001",
+            "stride": width, "reference_offset": gc_slots[0],
+        })
+        owner_token = f"0x{0x02000000 | one((i for i, r in enumerate(rows(tables, 'TypeDef'), 1) if r is motor), 'unindexed motor'):08x}"
+        ctor_token = 0x06000000 | one(
+            (i for i, r in enumerate(rows(tables, "MethodDef"), 1) if r is ctor), "unindexed constructor")
+        # Stop immediately after the original stfld. The synthetic ret is a
+        # smoke-test boundary, not a replacement or successful full constructor.
+        self.prefix = (ctor_token, {"name": ".ctor", "type": "LevelPlayerMotor",
+            "signature_hex": blob(ctor.Signature).hex(), "body_status": "decoded", "exception_handlers": [], "local_signature_hex": "",
+            "declaring_type_token": owner_token, "instructions": [
+                {"offset": i.offset, "opcode": i.opcode.name,
+                 "operand": _resolve_il_operand(self.game, i.operand,
+                            field_owners={field_rid: "LevelPlayerMotor"},
+                            field_type_tokens={field_rid: owner_token})}
+                for i in instructions[:index + 2]
+            ] + [{"offset": instructions[index + 1].offset + instructions[index + 1].size,
+                  "opcode": "ret", "operand": None}]})
+        self.receiver = (owner_token, {f"0x{field_token:08x}": {
+            "owner": "LevelPlayerMotor", "owner_token": owner_token,
+            "symbol": "LevelPlayerMotor::hitBuffer", "signature_hex": signature.hex(),
+            "offset": 4, "object_size": 12,  # sentinel-wrapped test receiver only
+        }})
         return assembly, width, alignment, gc_slots, offsets
+
+
+
+def run_arm11(metadata, compiler):
+    import struct
+    from elftools.elf.elffile import ELFFile
+    from unicorn import Uc, UC_ARCH_ARM, UC_MODE_ARM
+    from unicorn.arm_const import (UC_ARM_REG_LR, UC_ARM_REG_PC, UC_ARM_REG_R0,
+                                   UC_ARM_REG_R1, UC_ARM_REG_R2, UC_ARM_REG_R3,
+                                   UC_ARM_REG_SP, UC_CPU_ARM_11MPCORE)
+
+    element, binding = metadata.binding
+    root, record = metadata.prefix
+    receiver, fields = metadata.receiver
+    source = emit_c({root: record}, [root], fields=fields, ref_types={receiver: "LevelPlayerMotor"},
+                    arena_ref_writes=True, proven_collision_arrays={element: binding})
+    arena_source = pathlib.Path(__file__).with_name("native") / "cuphead_object_arena.c"
+    with tempfile.TemporaryDirectory(prefix="cuphead-collision-arm11-") as directory:
+        directory = pathlib.Path(directory)
+        obj, elf, script = (directory / n for n in ("prefix.o", "smoke.elf", "arm.ld"))
+        compile_object(source, obj, compiler)
+        script.write_text("ENTRY(cup_rt_bind_arena)\nSECTIONS { . = 0x10000; .text : { KEEP(*(.text*)) } }\n",
+                          encoding="ascii")
+        subprocess.run([*compiler, "-march=armv6k", "-marm", "-mfloat-abi=hard", "-mfpu=vfp",
+                        "-nostdlib", "-ffreestanding", "-O2", "-fno-sanitize=all", "-T", str(script),
+                        str(obj), str(arena_source), "-o", str(elf)], check=True)
+        cpu = Uc(UC_ARCH_ARM, UC_MODE_ARM)
+        cpu.ctl_set_cpu_model(UC_CPU_ARM_11MPCORE)
+        with elf.open("rb") as stream:
+            image = ELFFile(stream)
+            require(image.header.e_machine == "EM_ARM" and image.little_endian, "expected ARM11 ELF")
+            segments = list(image.iter_segments(type="PT_LOAD"))
+            low = min(s["p_vaddr"] for s in segments) & ~4095
+            high = (max(s["p_vaddr"] + s["p_memsz"] for s in segments) + 4095) & ~4095
+            cpu.mem_map(low, high - low)
+            for seg in segments:
+                if seg.data():
+                    cpu.mem_write(seg["p_vaddr"], seg.data())
+            symbols = {s.name: s["st_value"] for s in image.get_section_by_name(".symtab").iter_symbols()}
+        arena, stop = 0x400000, 0x401000
+        cpu.mem_map(arena, 0x2000)
+
+        def invoke(symbol, a0=0, a1=0, a2=0, a3=0):
+            for reg, value in ((UC_ARM_REG_R0, a0), (UC_ARM_REG_R1, a1), (UC_ARM_REG_R2, a2),
+                               (UC_ARM_REG_R3, a3), (UC_ARM_REG_SP, 0x402000), (UC_ARM_REG_LR, stop)):
+                cpu.reg_write(reg, value)
+            cpu.emu_start(symbols[symbol], stop, count=25000)
+            require(cpu.reg_read(UC_ARM_REG_PC) == stop, "ARM11 proof exceeded instruction budget")
+            return cpu.reg_read(UC_ARM_REG_R0)
+
+        cpu.mem_write(arena, b"X" * 2048)
+        require(invoke("cup_rt_bind_arena", arena, 2048) == 1, "cannot initialize arena")
+        obj = invoke("cup_rt_new", int(receiver, 16), 12)
+        require(obj != 0, "cannot allocate test receiver")
+        cpu.mem_write(obj, b"LEAD" + bytes(4) + b"TAIL")
+        invoke(f"cup_aot_{root:08x}", obj)
+        payload = bytes(cpu.mem_read(obj, 12))
+        array = struct.unpack("<I", payload[4:8])[0]
+        tag, stride, offset = int(binding["tag"], 16), binding["stride"], binding["reference_offset"]
+        require(payload[:4] == b"LEAD" and payload[8:] == b"TAIL" and array,
+                "original store did not preserve adjacent receiver slots")
+        require(invoke("cup_rt_typeof", array) == tag, "native array type mismatch")
+        first = invoke("cup_rt_array_element", array, tag, 0)
+        require(first and bytes(cpu.mem_read(first, 25 * stride)) == bytes(25 * stride),
+                "original array payload was not zeroed")
+        require(invoke("cup_rt_array_reference_slot", array, tag, 0) == first + offset
+                and invoke("cup_rt_array_reference_slot", array, tag, 24) == first + 24 * stride + offset
+                and invoke("cup_rt_array_reference_slot", array, tag, 25) == 0
+                and invoke("cup_rt_array_reference_slot", array, tag + 1, 0) == 0,
+                "array reference slots do not match the verified layout")
+        require(invoke("cup_rt_new_mapped_array", tag, 25, stride, stride) == 0,
+                "invalid reference offset was accepted")
 
 
 def main(argv=None):
     cli = argparse.ArgumentParser(description=__doc__)
     cli.add_argument("dll", type=pathlib.Path, help="Original Assembly-CSharp.dll beside Unity modules")
+    cli.add_argument("--execute-arm11-prefix", action="store_true")
+    cli.add_argument("--cc", default=os.environ.get("ARM11_CC", "arm-none-eabi-gcc"))
     args = cli.parse_args(argv)
     metadata = None
     try:
@@ -211,6 +315,10 @@ def main(argv=None):
     print(f"PASS: original collision array element {scope}.RaycastHit2D "
           f"stride={width} alignment={align_bytes} reference_offsets={list(slots)} "
           f"field_widths={list(fields)} (metadata only)")
+    if args.execute_arm11_prefix:
+        run_arm11(metadata, shlex.split(args.cc))
+        print("PASS: original motor allocation prefix zeroes and stores 25 RaycastHit2D elements on ARM11")
+        print("Scope: first field initialization only; later constructor operations and physics are not executed.")
 
 
 if __name__ == "__main__":

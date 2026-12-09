@@ -715,8 +715,12 @@ def lower_method(token, record, get_sig, methods, fields, enum32, ref_types, met
                 drops = adds = 1
                 required, pushed = ("value",), (kind,)
                 dest = stack(1, kind)
-                statement = (f"{dest} = cup_rt_new_array({tag}u, {stack(1)}, {value_types[element]}u); "
-                             f"if (!{dest}) {{ __builtin_trap(); }}")
+                if "reference_offset" in binding:
+                    alloc = (f"cup_rt_new_mapped_array({tag}u, {stack(1)}, {binding['stride']}u, "
+                             f"{binding['reference_offset']}u)")
+                else:
+                    alloc = f"cup_rt_new_array({tag}u, {stack(1)}, {value_types[element]}u)"
+                statement = f"{dest} = {alloc}; if (!{dest}) {{ __builtin_trap(); }}"
             elif op == "newobj" and (list_binding := closed_list_ctor(operand, closed_lists)):
                 token_ = list_binding["tag"]
                 kind = "ref:" + token_
@@ -950,7 +954,7 @@ def field_layout(owner_name, owner_token, operand, fields, enum32, ref_types, th
     return offset, width, marker
 
 
-def emit_c(methods, roots, fields=None, enum32=None, ref_types=None, method_owners=None, local_signatures=None, factories=(), object_sizes=None, arena_ref_writes=False, base_prefixes=None, unity_registry=False, value_types=None, closed_lists=None, external_types=None, array_types=None):
+def emit_c(methods, roots, fields=None, enum32=None, ref_types=None, method_owners=None, local_signatures=None, factories=(), object_sizes=None, arena_ref_writes=False, base_prefixes=None, unity_registry=False, value_types=None, closed_lists=None, external_types=None, array_types=None, proven_collision_arrays=None):
     """Lower selected methods and their same-module call closure."""
     signatures = {}
     definitions = {}
@@ -964,10 +968,25 @@ def emit_c(methods, roots, fields=None, enum32=None, ref_types=None, method_owne
     array_types = array_types or {}
     for element, binding in array_types.items():
         require(re.fullmatch(r"0x02[0-9a-f]{6}", element) and element in value_types
-                and isinstance(binding, dict) and isinstance(binding.get("name"), str)
+                and isinstance(binding, dict) and set(binding) == {"name", "tag"}
+                and isinstance(binding.get("name"), str)
                 and isinstance(binding.get("tag"), str) and re.fullmatch(r"0x02e[0-9a-f]{5}", binding["tag"])
                 and binding["tag"] not in ref_types and binding["tag"] not in value_types,
                 f"array element {element} has no verified array ABI")
+    # This binding is only supplied by the direct original-DLL proof, never a
+    # user-supplied layout file or a fabricated size for a Unity TypeRef.
+    proven_collision_arrays = proven_collision_arrays or {}
+    require(len(proven_collision_arrays) <= 1, "expected one proven collision buffer")
+    for element, binding in proven_collision_arrays.items():
+        require(re.fullmatch(r"0x01[0-9a-f]{6}", element) and element != "0x01000000"
+                and isinstance(binding, dict) and binding.get("name") == "UnityEngine.RaycastHit2D"
+                and binding.get("tag") == "0x02d00001" and binding["tag"] not in ref_types
+                and binding["tag"] not in value_types
+                and type(binding.get("stride")) is int and type(binding.get("reference_offset")) is int
+                and 4 <= binding["stride"] < 4096 and not binding["stride"] % 4
+                and 0 <= binding["reference_offset"] <= binding["stride"] - 4
+                and not binding["reference_offset"] % 4, "invalid proven collision-array ABI")
+    array_types = array_types | proven_collision_arrays
     require(len({v["tag"] for v in array_types.values()}) == len(array_types), "duplicate native array tags")
     require(all(token.startswith("0x01") and name in ("UnityEngine.GameObject", "UnityEngine.Vector2", "UnityEngine.Transform")
                 for token,name in externals.items()), "unsupported Unity external type")
@@ -1033,6 +1052,8 @@ def emit_c(methods, roots, fields=None, enum32=None, ref_types=None, method_owne
         header.append("extern unsigned char *cup_ref_list_create(u32 native_type, u32 capacity);")
     if any("cup_rt_new_array(" in x for x in bodies):
         header.append("extern unsigned char *cup_rt_new_array(u32 type_token, u32 count, u32 element_bytes);")
+    if any("cup_rt_new_mapped_array(" in x for x in bodies):
+        header.append("extern unsigned char *cup_rt_new_mapped_array(u32 type_token, u32 count, u32 stride, u32 ref_offset);")
     if wrappers:
         header += ["extern unsigned char *cup_rt_new(u32 type_token, u32 payload_bytes);"]
     if store_types or any("cup_rt_store_ref(" in x for x in bodies):

@@ -15,6 +15,10 @@ int cup_rt_store_ref(unsigned char *slot, unsigned char *object, uint32_t type_t
 
 /* Zero-initialized word-aligned value arrays; tags in 0x02e00000..0x02efffff. */
 unsigned char *cup_rt_new_array(uint32_t type_token, uint32_t count, uint32_t element_bytes);
+/* One audited 32-bit reference slot per value. No GC or write barrier yet. */
+unsigned char *cup_rt_new_mapped_array(uint32_t type_token, uint32_t count, uint32_t element_bytes,
+                                      uint32_t reference_offset);
+unsigned char *cup_rt_array_reference_slot(unsigned char *array, uint32_t type_token, uint32_t index);
 /* The array pointer must be live in the same arena generation. */
 unsigned char *cup_rt_array_element(unsigned char *array, uint32_t type_token, uint32_t index);
 

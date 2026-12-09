@@ -87,15 +87,18 @@ int cup_rt_store_ref(unsigned char *slot, unsigned char *object, uint32_t type_t
 }
 
 #define ARRAY_HEADER_BYTES 8u
+#define MAPPED_ARRAY_HEADER_BYTES 16u
+#define ARRAY_TAG_MASK 0xfff00000u
+#define VALUE_ARRAY_TAG 0x02e00000u
+#define MAPPED_ARRAY_TAG 0x02d00000u
 
-unsigned char *cup_rt_new_array(uint32_t type_token, uint32_t count, uint32_t element_bytes)
+static unsigned char *new_array(uint32_t type_token, uint32_t count,
+                                uint32_t element_bytes, uint32_t header_bytes)
 {
-    // The high bit denotes a negative managed int32 array length.
-    if ((type_token & 0xfff00000u) != 0x02e00000u || count > INT32_MAX ||
-        !element_bytes || (element_bytes & 3u) ||
-        (uint64_t)count * element_bytes > UINT32_MAX - ARRAY_HEADER_BYTES)
+    if (count > INT32_MAX || !element_bytes || (element_bytes & 3u) ||
+        (uint64_t)count * element_bytes > UINT32_MAX - header_bytes)
         return 0;
-    unsigned char *array = cup_rt_new(type_token, ARRAY_HEADER_BYTES + count * element_bytes);
+    unsigned char *array = cup_rt_new(type_token, header_bytes + count * element_bytes);
     if (array) {
         put_u32(array, count);
         put_u32(array + 4, element_bytes);
@@ -103,16 +106,56 @@ unsigned char *cup_rt_new_array(uint32_t type_token, uint32_t count, uint32_t el
     return array;
 }
 
-unsigned char *cup_rt_array_element(unsigned char *array, uint32_t type_token, uint32_t index)
+unsigned char *cup_rt_new_array(uint32_t type_token, uint32_t count, uint32_t element_bytes)
 {
-    if ((type_token & 0xfff00000u) != 0x02e00000u || cup_rt_typeof(array) != type_token)
+    if ((type_token & ARRAY_TAG_MASK) != VALUE_ARRAY_TAG)
+        return 0;
+    return new_array(type_token, count, element_bytes, ARRAY_HEADER_BYTES);
+}
+
+unsigned char *cup_rt_new_mapped_array(uint32_t type_token, uint32_t count, uint32_t element_bytes,
+                                      uint32_t reference_offset)
+{
+    if ((type_token & ARRAY_TAG_MASK) != MAPPED_ARRAY_TAG || element_bytes < 4 ||
+        (reference_offset & 3u) || reference_offset > element_bytes - 4)
+        return 0;
+    unsigned char *array = new_array(type_token, count, element_bytes, MAPPED_ARRAY_HEADER_BYTES);
+    if (array)
+        put_u32(array + 8, reference_offset);
+    return array;
+}
+
+static unsigned char *array_element(unsigned char *array, uint32_t type_token,
+                                    uint32_t index, uint32_t header_bytes)
+{
+    if (cup_rt_typeof(array) != type_token)
         return 0;
     uint32_t size = get_u32(array - 4);
-    if (size < ARRAY_HEADER_BYTES)
+    if (size < header_bytes)
         return 0;
     uint32_t count = get_u32(array), width = get_u32(array + 4);
     if (index >= count || !width || (width & 3u) ||
-        (uint64_t)count * width != size - ARRAY_HEADER_BYTES)
+        (uint64_t)count * width != size - header_bytes)
         return 0;
-    return array + ARRAY_HEADER_BYTES + index * width;
+    return array + header_bytes + index * width;
+}
+
+unsigned char *cup_rt_array_element(unsigned char *array, uint32_t type_token, uint32_t index)
+{
+    switch (type_token & ARRAY_TAG_MASK) {
+    case VALUE_ARRAY_TAG: return array_element(array, type_token, index, ARRAY_HEADER_BYTES);
+    case MAPPED_ARRAY_TAG: return array_element(array, type_token, index, MAPPED_ARRAY_HEADER_BYTES);
+    default: return 0;
+    }
+}
+
+unsigned char *cup_rt_array_reference_slot(unsigned char *array, uint32_t type_token, uint32_t index)
+{
+    if ((type_token & ARRAY_TAG_MASK) != MAPPED_ARRAY_TAG)
+        return 0;
+    unsigned char *element = array_element(array, type_token, index, MAPPED_ARRAY_HEADER_BYTES);
+    if (!element)
+        return 0;
+    uint32_t offset = get_u32(array + 8), width = get_u32(array + 4);
+    return width >= 4 && !(offset & 3u) && offset <= width - 4 ? element + offset : 0;
 }

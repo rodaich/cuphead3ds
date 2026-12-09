@@ -1,11 +1,15 @@
 """Regression tests for the conservative managed element layout proof."""
+import importlib.util
+import os
+import shlex
+import shutil
 import unittest
 from types import SimpleNamespace as NS
 
 try:
-    from .cuphead_collision_layout import Metadata, field_shape, identity
+    from .cuphead_collision_layout import Metadata, field_shape, identity, run_arm11
 except ImportError:
-    from cuphead_collision_layout import Metadata, field_shape, identity
+    from cuphead_collision_layout import Metadata, field_shape, identity, run_arm11
 
 
 def table(name, row):
@@ -62,3 +66,29 @@ class CollisionLayoutTests(unittest.TestCase):
 
         self.assertNotEqual(identity(assembly()), identity(assembly(MajorVersion=1)))
         self.assertNotEqual(identity(assembly()), identity(assembly(PublicKey=b"not-the-same")))
+
+
+    def test_native_mapped_array_preserves_reference_map(self):
+        compiler = shlex.split(os.environ.get("ARM11_CC", "arm-none-eabi-gcc"))
+        if not compiler or not shutil.which(compiler[0]) or any(
+                importlib.util.find_spec(m) is None for m in ("elftools", "unicorn")):
+            self.skipTest("ARM11 compiler, elftools and unicorn required")
+        owner = "0x02000002"
+        field = {"kind": "metadata_token", "table": "Field", "symbol": "LevelPlayerMotor::hitBuffer",
+                 "rid": 17, "declaring_type_token": owner}
+        element = {"kind": "metadata_token", "table": "TypeRef", "rid": 9,
+                   "symbol": "UnityEngine.RaycastHit2D"}
+        fixture = NS(
+            binding=("0x01000009", {"name": "UnityEngine.RaycastHit2D", "tag": "0x02d00001",
+                                   "stride": 36, "reference_offset": 32}),
+            receiver=(owner, {"0x04000011": {"owner": "LevelPlayerMotor", "owner_token": owner,
+                                             "symbol": field["symbol"], "signature_hex": "061d1125",
+                                             "offset": 4, "object_size": 12}}),
+            prefix=(0x06000001, {"name": ".ctor", "type": "LevelPlayerMotor", "body_status": "decoded", "exception_handlers": [], "local_signature_hex": "",
+                               "declaring_type_token": owner, "signature_hex": "200001", "instructions": [
+                {"offset": i, "opcode": opcode, "operand": operand} for i, (opcode, operand) in enumerate([
+                    ("ldarg.0", None), ("ldc.i4.s", 25), ("newarr", element), ("stfld", field), ("ret", None),
+                ])
+            ]}),
+        )
+        run_arm11(fixture, compiler)
