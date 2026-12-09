@@ -15,7 +15,7 @@ except ImportError:
     from cuphead_arm11_aot import Unsupported, emit_c, enums_from_type_index
 
 
-ROOT, CALLEE, GETTER, SETTER, SHIFT, FLOAT_ORD, FLOAT_UNORD, FLOAT_STORE, NESTED = range(0x06000001, 0x0600000a)
+ROOT, CALLEE, GETTER, SETTER, SHIFT, FLOAT_ORD, FLOAT_UNORD, FLOAT_STORE, NESTED, NESTED_CALL, LOCAL_CALLEE = range(0x06000001, 0x0600000c)
 FIELD = {"kind": "metadata_token", "table": "Field", "rid": 5, "symbol": "Fixture::value"}
 FLOAT_FIELD = {"kind": "metadata_token", "table": "Field", "rid": 6, "symbol": "Fixture::timer"}
 LAYOUT = {"0x04000005": {"owner": "Fixture", "symbol": "Fixture::value",
@@ -66,8 +66,15 @@ def methods():
     nested = body("200008", (1, "ldarg.0"), (2, "ldfld", nested_field(7, "0x02000002")),
                   (7, "ldfld", nested_field(8, "0x02000003")), (12, "ret"))
     nested["declaring_type_token"] = "0x02000002"
+    call = body("200008", (1, "ldarg.0"), (2, "ldfld", nested_field(7, "0x02000002")),
+                (7, "callvirt", {"kind": "metadata_token", "table": "MethodDef", "rid": 11}), (12, "ret"))
+    call["declaring_type_token"] = "0x02000002"
+    callee = body("200008", (1, "ldarg.0"), (2, "ldfld", nested_field(8, "0x02000003")),
+                  (7, "stloc.0"), (8, "ldloc.0"), (9, "ret"))
+    callee.update(type="State", declaring_type_token="0x02000003", is_virtual=False,
+                  is_static=False, local_signature_hex="070108")
     return {
-        NESTED: nested,
+        NESTED: nested, NESTED_CALL: call, LOCAL_CALLEE: callee,
         FLOAT_ORD: float_body("clt"),
         FLOAT_UNORD: float_body("clt.un"),
         FLOAT_STORE: store,
@@ -100,7 +107,7 @@ class AotTests(unittest.TestCase):
 
     def test_rejects_unsafe_semantic_gaps(self):
         suite = [
-            (body("000008", (1, "callvirt"), (2, "ret")), "opcode not implemented"),
+            (body("000008", (1, "callvirt"), (2, "ret")), "requires a same-module MethodDef"),
             (body("00000d", (1, "ret")), "signature"),
             ({**methods()[ROOT], "exception_handlers": [{"try_start": 1}]}, "exception handlers"),
             (methods()[ROOT], "unresolved MethodDef"),
@@ -169,6 +176,28 @@ class AotTests(unittest.TestCase):
         with self.assertRaisesRegex(Unsupported, "write barrier"):
             emit_c({NESTED: overwrite}, [NESTED], NESTED_FIELDS, ENUM32, REF_TYPES)
 
+    def test_callvirt_requires_nonvirtual_metadata_and_exact_type(self):
+        rows = methods()
+        src = emit_c(rows, [NESTED_CALL], NESTED_FIELDS, ENUM32, REF_TYPES)
+        self.assertIn("cup_aot_0600000b(p_0)", src)
+        row = rows[LOCAL_CALLEE]
+        row["is_virtual"] = True
+        with self.assertRaisesRegex(Unsupported, "verified nonvirtual"):
+            emit_c(rows, [NESTED_CALL], NESTED_FIELDS, ENUM32, REF_TYPES)
+        row["is_virtual"] = False
+        row["declaring_type_token"] = "0x02000004"
+        with self.assertRaisesRegex(Unsupported, "declaring TypeDef"):
+            emit_c(rows, [NESTED_CALL], NESTED_FIELDS, ENUM32, REF_TYPES)
+
+    def test_uninitialized_local_on_one_branch_is_rejected(self):
+        row = body("00010808", (1, "ldarg.0"), (2, "brfalse.s", 6), (4, "ldc.i4.1"),
+                   (5, "stloc.0"), (6, "ldloc.0"), (7, "ret"))
+        row["local_signature_hex"] = "070108"
+        with self.assertRaisesRegex(Unsupported, "not definitely initialized"):
+            emit_c({ROOT: row}, [ROOT])
+        row["init_locals"] = True
+        self.assertIn("local_0 = 0", emit_c({ROOT: row}, [ROOT]))
+
     def test_real_decoded_cil_offsets(self):
         try:
             from dncil.cil.body.reader import read_method_body_from_bytes
@@ -200,7 +229,7 @@ class AotTests(unittest.TestCase):
             cli = Path(__file__).resolve().parents[1] / "builder_cli.py"
             subprocess.run([sys.executable, str(cli), "cuphead", "arm11-aot", str(path / "methods.jsonl"), "--layout", str(path / "layout.json"),
                             "--output", str(obj), "--cc", shlex.join(compiler),
-                            *[arg for root in (ROOT, GETTER, SETTER, SHIFT, FLOAT_ORD, FLOAT_UNORD, FLOAT_STORE, NESTED) for arg in ("--method", hex(root))]], check=True)
+                            *[arg for root in (ROOT, GETTER, SETTER, SHIFT, FLOAT_ORD, FLOAT_UNORD, FLOAT_STORE, NESTED, NESTED_CALL) for arg in ("--method", hex(root))]], check=True)
             with obj.open("rb") as stream:
                 header = ELFFile(stream)
                 self.assertEqual(header.header.e_machine, "EM_ARM")
@@ -261,6 +290,7 @@ class AotTests(unittest.TestCase):
             uc.mem_write(receiver, struct.pack("<I", child) + b"root")
             uc.mem_write(child, b"next" + struct.pack("<I", 0x11223344))
             self.assertEqual(run(NESTED, receiver), 0x11223344)
+            self.assertEqual(run(NESTED_CALL, receiver), 0x11223344)
             uc.mem_write(receiver, b"\x00" * 4)
             with self.assertRaises(UcError):
                 run(NESTED, receiver)

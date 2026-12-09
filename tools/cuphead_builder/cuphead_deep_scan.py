@@ -458,6 +458,8 @@ def scan_managed_assemblies(folder: pathlib.Path, output_dir: pathlib.Path):
                         "metadata_rid": method_rid,
                         "rva": rva, "signature_hex": "",
                         "method_flags": str(method_flags or ""),
+                        "is_virtual": getattr(method_flags, "mdVirtual", None),
+                        "is_static": getattr(method_flags, "mdStatic", None),
                         "implementation_flags": str(method_impl_flags or ""),
                         "instructions": [], "exception_handlers": [],
                         "body_status": "no_body",
@@ -479,6 +481,17 @@ def scan_managed_assemblies(folder: pathlib.Path, output_dir: pathlib.Path):
                                 method_record["body_status"] = "native_or_abstract"
                             else:
                                 body = CilMethodBody(_DnfileMethodBodyReader(pe, method_row))
+                                method_record["init_locals"] = bool(body.flags.InitLocals)
+                                local_token = body.local_var_sig_tok
+                                if local_token is None:
+                                    method_record["local_signature_hex"] = ""
+                                elif local_token.table == 0x11:
+                                    table = getattr(net.mdtables, "StandAloneSig", None)
+                                    if table is not None and 0 < local_token.rid <= len(table.rows):
+                                        local_row = table.rows[local_token.rid - 1]
+                                        blob = getattr(getattr(local_row, "Signature", None), "value", None)
+                                        if blob is not None:
+                                            method_record["local_signature_hex"] = bytes(blob).hex()
                                 method_record["body_status"] = "decoded" if body.instructions else "empty"
                                 method_record["instructions"] = [
                                     {

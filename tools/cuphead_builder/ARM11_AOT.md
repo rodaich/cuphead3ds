@@ -67,14 +67,24 @@ the object's fields may be read only with bindings owned by that TypeDef.
 Fresh audits record declaring TypeDef tokens on methods and field operands;
 older local fixtures can supply root MethodDef-to-TypeDef bindings in
 `method_owners`. Matching names alone cannot make different TypeDefs compatible.
-Reference stores, virtual methods, inheritance casts and CLR exceptions are
-not supported by this path. Null dereferences trap; the current compiler does
+Reference stores, true virtual dispatch, inheritance casts and CLR exceptions
+are not supported by this path. The original `callvirt` instruction can call an
+exact, verified nonvirtual instance MethodDef directly, preserving its null
+check; it is never used to guess at a virtual target. Null dereferences trap; the current compiler does
 not allocate, retain, or relocate managed objects.
+
+Int32, enum32, and binary32 local slots are supported when the local signature
+is available. Fresh audits extract the StandAloneSig blob and the method's
+InitLocals flag. The compiler rejects any read that is not definitely
+initialized. Older test fixtures may provide `local_signatures` in the layout
+as MethodDef-to-signature-hex bindings; for example, `070108` describes one
+Int32 local. This fixture override is not a substitute for an installation's
+actual metadata.
 
 The native caller must supply an object of the correct type and size. A null
 receiver traps rather than throwing a managed exception, which is not yet
 implemented. This path does not resolve cross-assembly calls or MemberRefs and
-does not implement CLR locals, allocation, GC, delegates, virtual dispatch,
+does not implement all CLR local types, allocation, GC, delegates, virtual dispatch,
 Unity services, inheritance-aware layouts, or console packaging. It cannot boot Cuphead.
 
 For a compiler and ARM11 MPCore instruction execution test without game

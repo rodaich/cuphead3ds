@@ -201,7 +201,73 @@ def compare(op, lhs, rhs):
     return f"{lhs} {cmp} {rhs}"
 
 
-def lower_method(token, record, get_sig, methods, fields, enum32, ref_types, method_owners):
+def declaring_type(token, record, method_owners):
+    audited = record.get("declaring_type_token")
+    supplied = method_owners.get(f"0x{token:08x}")
+    require(not audited or not supplied or audited == supplied,
+            "method owner token disagrees with managed metadata")
+    return audited or supplied
+
+
+def nonvirtual_instance(record):
+    """Only a proven nonvirtual instance MethodDef may lower callvirt directly."""
+    flags = record.get("method_flags") or ""
+    if not isinstance(flags, str):
+        return False
+    for key, flag in (("is_virtual", "mdVirtual"), ("is_static", "mdStatic")):
+        value = record.get(key)
+        legacy = re.findall(rf"^\s*{flag}[ \t]+(True|False)[ \t]*$", flags, re.MULTILINE)
+        if value is not None:
+            if value is not False or (legacy and legacy != ["False"]):
+                return False
+        elif legacy != ["False"]:
+            return False
+    return True
+
+
+def locals_signature(token, record, enum32, overrides):
+    audited = record.get("local_signature_hex")
+    supplied = overrides.get(f"0x{token:08x}")
+    require(audited is None or supplied is None or audited == supplied,
+            "local signature conflicts with managed metadata")
+    data = audited if audited is not None else supplied
+    if not data:
+        return ()
+    blob = bytes.fromhex(data)
+    require(blob and blob[0] == 7, "expected a CLI local signature")
+    count, index = compressed_uint(blob, 1)
+    require(count <= 256, "too many local slots for this backend")
+    slots = []
+    for _ in range(count):
+        marker, index = scalar_type(blob, index, enum32)
+        require(marker in {0x08, 0x09, 0x0c}, "requires int32, enum32, or single local slots")
+        slots.append(marker)
+    require(index == len(blob), "trailing bytes in local signature")
+    return tuple(slots)
+
+
+def verify_local_reads(edges, reads, writes, count, initialized):
+    """Reject uninitialized loads, including loads on just one branch."""
+    if not reads or initialized:
+        return
+    incoming = {i: (1 << count) - 1 for i in edges}
+    incoming[0] = 0
+    todo = deque([0])
+    visited = set()
+    while todo:
+        i = todo.popleft()
+        visited.add(i)
+        assigned = incoming[i] | ((1 << writes[i]) if i in writes else 0)
+        for j in edges[i]:
+            known = incoming[j] & assigned
+            if known != incoming[j] or j not in visited:
+                incoming[j] = known
+                todo.append(j)
+    require(all(incoming[i] & (1 << slot) for i, slot in reads.items()),
+            "load of a local that is not definitely initialized")
+
+
+def lower_method(token, record, get_sig, methods, fields, enum32, ref_types, method_owners, local_signatures):
     require(record.get("body_status") == "decoded", "method body was not decoded")
     require(record.get("exception_handlers") == [], "exception handlers or unknown exception metadata")
     markers, result, instance = get_sig(token)
@@ -212,15 +278,15 @@ def lower_method(token, record, get_sig, methods, fields, enum32, ref_types, met
     require(all(type(x) is int and x >= 0 for x in offsets)
             and all(a < b for a, b in zip(offsets, offsets[1:])), "invalid instruction offsets")
     positions = {offset: i for i, offset in enumerate(offsets)}
+    locals_ = locals_signature(token, record, enum32, local_signatures)
+    edges, reads, writes = {}, {}, {}
     states = {0: ()}
     pending = deque([0])
     code = {}
     max_height = 0
     float_slots = set()
     ref_slots = set()
-    own_token = method_owners.get(f"0x{token:08x}") or record.get("declaring_type_token")
-    if own_token and record.get("declaring_type_token"):
-        require(own_token == record["declaring_type_token"], "method owner token disagrees with managed metadata")
+    own_token = declaring_type(token, record, method_owners)
     dependencies = set()
 
     while pending:
@@ -273,6 +339,24 @@ def lower_method(token, record, get_sig, methods, fields, enum32, ref_types, met
                 low, high = (-128, 127) if op.endswith(".s") else (-(1 << 31), (1 << 31) - 1)
                 require(type(number) is int and low <= number <= high, "invalid int32 literal")
                 adds, statement = 1, f"{stack(0)} = 0x{number & 0xffffffff:08x}u;"
+            elif re.fullmatch(r"(?:ldloc|stloc)(?:\.[0-3s])?", op):
+                require(locals_, "local operation requires the method's CLR local signature")
+                if op.endswith((".0", ".1", ".2", ".3")):
+                    index = int(op[-1])
+                elif isinstance(operand, str) and re.fullmatch(r"local\(0x[0-9a-fA-F]+\)", operand):
+                    index = int(operand[6:-1], 16)
+                else:
+                    index = operand
+                require(type(index) is int and 0 <= index < len(locals_), "invalid local index")
+                kind = value_kind(locals_[index])
+                if op.startswith("ldloc"):
+                    reads[i] = index
+                    adds, pushed = 1, (kind,)
+                    statement = f"{stack(0, kind)} = local_{index};"
+                else:
+                    writes[i] = index
+                    drops, required = 1, (kind,)
+                    statement = f"local_{index} = {stack(1, kind)};"
             elif op == "ldc.r4":
                 encoded = bytes.fromhex(ins.get("bytes") or "")
                 require(len(encoded) == 5 and encoded[0] == 0x22, "ldc.r4 requires the original binary32 literal")
@@ -352,7 +436,7 @@ def lower_method(token, record, get_sig, methods, fields, enum32, ref_types, met
                         drops = 2
                         required, expr = predicate()
                     statement = f"if ({expr}) goto L{dest};"
-            elif op == "call":
+            elif op in {"call", "callvirt"}:
                 require(isinstance(operand, dict) and operand.get("kind") == "metadata_token"
                         and operand.get("table") == "MethodDef", "call requires a same-module MethodDef")
                 rid = operand.get("rid")
@@ -362,17 +446,38 @@ def lower_method(token, record, get_sig, methods, fields, enum32, ref_types, met
                 callee_args = len(callee_params)
                 callee_kinds = tuple(map(value_kind, callee_params))
                 callee_return = value_kind(callee_result)
-                if receiver:
-                    require(instance and record.get("type") == methods[callee].get("type"),
-                            "instance calls require a same-type receiver")
                 drops = callee_args + int(receiver)
-                required = ("self",) * int(receiver) + callee_kinds
+                require(height >= drops, "evaluation stack underflow")
+                receivers = ()
+                native_args = []
+                guard = ""
+                if op == "callvirt":
+                    require(receiver and nonvirtual_instance(methods[callee]),
+                            "callvirt requires a verified nonvirtual instance MethodDef")
+                    kind = types[-drops]
+                    require(kind == "self" or is_ref(kind), "callvirt requires a typed object receiver")
+                    obj_type = own_token if kind == "self" else kind[4:]
+                    target_type = declaring_type(callee, methods[callee], method_owners)
+                    obj_name = record.get("type") if kind == "self" else ref_types.get(obj_type)
+                    require(obj_type is not None and obj_type == target_type and obj_name is not None
+                            and obj_name == methods[callee].get("type"),
+                            "callvirt declaring TypeDef does not match receiver")
+                    obj = "self" if kind == "self" else stack(drops, kind)
+                    receivers, native_args = (kind,), [obj]
+                    if kind != "self":
+                        guard = f"if (!{obj}) __builtin_trap();\n    "
+                elif receiver:
+                    target_type = declaring_type(callee, methods[callee], method_owners)
+                    require(instance and record.get("type") == methods[callee].get("type") and own_token == target_type,
+                            "instance calls require a same-type receiver")
+                    receivers, native_args = ("self",), ["self"]
+                required = receivers + callee_kinds
                 adds = int(callee_result != 1)
                 pushed = (callee_return,) if adds else ()
                 dependencies.add(callee)
-                args = (["self"] if receiver else []) + [stack(callee_args-i, kind)
-                                                          for i, kind in enumerate(callee_kinds)]
-                statement = f"{stack(drops, callee_return) + ' = ' if adds else ''}{export_name(callee)}({', '.join(args)});"
+                native_args += [stack(callee_args-i, kind) for i, kind in enumerate(callee_kinds)]
+                assignment = stack(drops, callee_return) + " = " if adds else ""
+                statement = f"{guard}{assignment}{export_name(callee)}({', '.join(native_args)});"
             elif op == "ret":
                 drops = int(returns)
                 require(height == drops, "incorrect stack height at return")
@@ -400,13 +505,16 @@ def lower_method(token, record, get_sig, methods, fields, enum32, ref_types, met
         except Unsupported as exc:
             raise Unsupported(f"IL_{offsets[i]:04x} {raw}: {exc}") from exc
         code[i] = statement
+        edges[i] = successors
 
+    verify_local_reads(edges, reads, writes, len(locals_), record.get("init_locals") is True)
     require(len(code) == len(items), "unreachable instructions are not supported")
     labels = {positions[x["operand"]] for x in items if normalize(x["opcode"]) in BRANCH}
     lines = [declaration(token, get_sig(token)) + " {"]
     if instance:
         lines.append("    if (!self) __builtin_trap();")
     lines.extend(f"    (void)arg{i};" for i in range(nargs))
+    lines.extend(f"    {ctype(m)} local_{i} = 0; (void)local_{i};" for i, m in enumerate(locals_))
     lines.extend(f"    u32 s_{i} = 0; (void)s_{i};" for i in range(max_height))
     lines.extend(f"    float f_{i} = 0; (void)f_{i};" for i in sorted(float_slots))
     lines.extend(f"    unsigned char *p_{i} = 0; (void)p_{i};" for i in sorted(ref_slots))
@@ -458,12 +566,13 @@ def field_layout(owner_name, owner_token, operand, fields, enum32, ref_types, th
     return offset, width, marker
 
 
-def emit_c(methods, roots, fields=None, enum32=None, ref_types=None, method_owners=None):
+def emit_c(methods, roots, fields=None, enum32=None, ref_types=None, method_owners=None, local_signatures=None):
     """Lower selected methods and their same-module call closure."""
     signatures = {}
     definitions = {}
     enum32 = enum32 or {}
     ref_types, method_owners = ref_types or {}, method_owners or {}
+    local_signatures = local_signatures or {}
 
     def get_sig(token):
         require(token in methods, f"unresolved MethodDef {token:#010x}")
@@ -481,7 +590,7 @@ def emit_c(methods, roots, fields=None, enum32=None, ref_types=None, method_owne
             continue
         try:
             get_sig(token)
-            definitions[token], deps = lower_method(token, methods[token], get_sig, methods, fields or {}, enum32, ref_types, method_owners)
+            definitions[token], deps = lower_method(token, methods[token], get_sig, methods, fields or {}, enum32, ref_types, method_owners, local_signatures)
         except Unsupported as exc:
             record = methods.get(token, {})
             raise Unsupported(f"{token:#010x} {record.get('type', '')}::{record.get('name', '')}: {exc}") from exc
@@ -531,7 +640,7 @@ def main(argv=None):
     try:
         fields = None
         enum32 = None
-        ref_types, method_owners = {}, {}
+        ref_types, method_owners, local_signatures = {}, {}, {}
         if args.layout:
             layout = json.loads(args.layout.read_text(encoding="utf-8"))
             require(isinstance(layout, dict) and layout.get("assembly") == args.assembly
@@ -541,6 +650,9 @@ def main(argv=None):
             require(isinstance(enum32, dict) and all(v in ("08", "09") for v in enum32.values()),
                     "enum32 must map local TypeDef tokens to verified int32/uint32 element types")
             ref_types = layout.get("ref_types", {})
+            local_signatures = layout.get("local_signatures", {})
+            require(isinstance(local_signatures, dict) and all(method_id(k) and isinstance(v, str)
+                    for k, v in local_signatures.items()), "local_signatures must map MethodDef tokens to CLI signatures")
             method_owners = layout.get("method_owners", {})
             require(isinstance(ref_types, dict) and all(re.fullmatch(r"0x02[0-9a-f]{6}", k)
                     and k != "0x02000000" and isinstance(n, str) and n for k, n in ref_types.items()),
@@ -557,7 +669,7 @@ def main(argv=None):
             require(all(verified.get(k) == v for k, v in (enum32 or {}).items()),
                     "explicit enum bindings disagree with the managed type index")
             enum32 = verified
-        source = emit_c(read_methods(args.methods_jsonl, args.assembly), args.method, fields, enum32, ref_types, method_owners)
+        source = emit_c(read_methods(args.methods_jsonl, args.assembly), args.method, fields, enum32, ref_types, method_owners, local_signatures)
         compile_object(source, args.output, shlex.split(args.cc))
     except (ValueError, OSError, KeyError, subprocess.CalledProcessError) as exc:
         parser.exit(1, f"ARM11 AOT: {exc}\n")
