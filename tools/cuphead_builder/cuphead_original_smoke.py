@@ -735,6 +735,24 @@ def run(dll, compiler, with_component=False, with_directions=False, with_propert
                             check_external_types(external_refs, index, ASSEMBLY)
 
                             hierarchy_fields, hierarchy_types, hierarchy_prefixes, _, _ = plan_component(index, methods)
+                            local_rows = {row["metadata_token"]: row for row in index["classes"]
+                                          if row.get("assembly") == ASSEMBLY}
+                            by_name = {row["full_name"]: key for key, row in local_rows.items()}
+                            # Follow actual metadata ancestry of the constructor receiver.
+                            current = motor_types[0]["metadata_token"]
+                            seen = set()
+                            while current in local_rows and current not in seen:
+                                seen.add(current)
+                                row = local_rows[current]
+                                hierarchy_types[current] = row["full_name"]
+                                parent = by_name.get(row.get("base_type"))
+                                if parent is None:
+                                    break
+                                hierarchy_types[parent] = local_rows[parent]["full_name"]
+                                hierarchy_prefixes[current] = parent
+                                current = parent
+                            check_prefixes(hierarchy_prefixes, index, ASSEMBLY, hierarchy_types)
+
                             try:
                                 emit_c(methods, [token], {**hierarchy_fields, **candidate},
                                        ref_types={**hierarchy_types, bounds_token: bounds_types[0]["full_name"],
