@@ -380,8 +380,11 @@ def ctor_factory(token, record, sig, fields, ref_types, method_owners, object_si
         if bound.get("owner_token") == owner or (bound.get("owner_token") is None and bound.get("owner") == record.get("type")):
             require(bound.get("object_size") == size, "field binding and factory payload size disagree")
     instructions = record.get("instructions") or []
-    require(len(instructions) >= 3 and [i["opcode"] for i in instructions[-3:]] == ["ldarg.0", "call", "ret"]
-            and verified_object_base_call(instructions[-2].get("operand"))
+    base_calls = [i for i, op in enumerate(instructions)
+                  if op["opcode"] == "call" and verified_object_base_call(op.get("operand"))]
+    require(len(instructions) >= 3 and instructions[-1]["opcode"] == "ret"
+            and len(base_calls) == 1 and base_calls[0] > 0
+            and instructions[base_calls[0]-1]["opcode"] == "ldarg.0"
             and all(normalize(i["opcode"]) not in BRANCH | {"ret"} for i in instructions[:-1]),
             "factory requires a straight-line constructor with a verified System.Object base call")
     arguments = "".join(f", arg{i}" for i in range(len(args)))

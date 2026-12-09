@@ -306,6 +306,43 @@ def member_identity(row):
     return data
 
 
+def closed_generic_owner(pe, row):
+    parent = getattr(row, "Class", None)
+    if getattr(getattr(parent, "table", None), "name", None) != "TypeSpec":
+        return {}
+    spec = getattr(getattr(getattr(parent, "row", None), "Signature", None), "value", None)
+    if spec is None:
+        return {}
+    blob = bytes(spec)
+    if len(blob) < 5 or blob[:2] != b"\x15\x12":
+        return {}
+    value = blob[2]
+    if value < 0x80:
+        coded = value
+    elif value < 0xC0:
+        coded = ((value & 0x3F) << 8) | blob[3]
+    elif value < 0xE0 and len(blob) >= 7:
+        coded = ((value & 0x1F) << 24) | int.from_bytes(blob[3:6], "big")
+    else:
+        return {}
+    typeref = getattr(pe.net.mdtables, "TypeRef", None)
+    index = coded >> 2
+    if coded & 3 != 1 or typeref is None or index <= 0 or index > len(typeref.rows):
+        return {}
+    generic = typeref.rows[index - 1]
+    scope = getattr(generic, "ResolutionScope", None)
+    if getattr(getattr(scope, "table", None), "name", None) != "AssemblyRef":
+        return {}
+    lib = getattr(scope, "row", None)
+    key = getattr(getattr(lib, "PublicKey", None), "value", None)
+    ns = _row_name(getattr(generic, "TypeNamespace", ""))
+    name = _row_name(getattr(generic, "TypeName", ""))
+    return {"scope_assembly": _row_name(getattr(lib, "Name", "")),
+            "scope_public_key_token": bytes(key).hex() if key is not None else "",
+            "declaring_symbol": (ns + "." + name).strip(".") + "::" + _row_name(getattr(row, "Name", "")),
+            "owner_type_spec_hex": blob.hex()}
+
+
 def _resolve_il_operand(pe, operand, method_owners=None, field_owners=None, field_type_tokens=None):
     if StringToken and isinstance(operand, StringToken):
         try:
@@ -358,6 +395,7 @@ def _resolve_il_operand(pe, operand, method_owners=None, field_owners=None, fiel
                 member_sig = getattr(getattr(row, "Signature", None), "value", None)
                 if member_sig is not None:
                     record["signature_hex"] = bytes(member_sig).hex()
+                record.update(closed_generic_owner(pe, row))
                 parent = getattr(row, "Class", None)
                 parent_row = getattr(parent, "row", None)
                 if getattr(getattr(parent, "table", None), "name", None) == "TypeRef":

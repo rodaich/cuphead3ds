@@ -349,6 +349,24 @@ class AotTests(unittest.TestCase):
         with self.assertRaisesRegex(Unsupported, "bound direct System.Object constructor"):
             emit_c(methods(), [DIRECTION_INIT], VALUE_FIELDS)
 
+    def test_closed_generic_member_keeps_typeref_identity(self):
+        from types import SimpleNamespace as NS
+        try:
+            from .cuphead_deep_scan import _resolve_il_operand
+        except ImportError:
+            from cuphead_deep_scan import _resolve_il_operand
+        assembly = NS(Name="mscorlib", PublicKey=NS(value=bytes.fromhex("b77a5c561934e089")))
+        scope = NS(table=NS(name="AssemblyRef"), row=assembly)
+        typeref = NS(TypeNamespace="System.Collections.Generic", TypeName="List`1", ResolutionScope=scope)
+        typespec = NS(Signature=NS(value=bytes.fromhex("15120501120c")))
+        member = NS(Class=NS(table=NS(name="TypeSpec"), row=typespec), Name=".ctor",
+                    Signature=NS(value=bytes.fromhex("200001")))
+        pe = NS(net=NS(mdtables=NS(MemberRef=NS(rows=[member]), TypeRef=NS(rows=[typeref]))))
+        record = _resolve_il_operand(pe, NS(table=10, rid=1))
+        self.assertEqual(record["declaring_symbol"], "System.Collections.Generic.List`1::.ctor")
+        self.assertEqual(record["owner_type_spec_hex"], "15120501120c")
+        self.assertEqual(record["scope_assembly"], "mscorlib")
+
     def test_real_decoded_cil_offsets(self):
         try:
             from dncil.cil.body.reader import read_method_body_from_bytes

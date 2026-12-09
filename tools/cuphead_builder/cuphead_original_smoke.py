@@ -16,10 +16,10 @@ import subprocess
 import tempfile
 
 try:
-    from .cuphead_arm11_aot import (check_prefixes, check_value_types, compile_object, emit_c, local_class_token, read_methods)
+    from .cuphead_arm11_aot import (check_prefixes, check_value_types, compile_object, emit_c, enums_from_type_index, local_class_token, read_methods, scalar_type, verified_object_base_call)
     from .cuphead_deep_scan import scan_managed_assemblies
 except ImportError:
-    from cuphead_arm11_aot import (check_prefixes, check_value_types, compile_object, emit_c, local_class_token, read_methods)
+    from cuphead_arm11_aot import (check_prefixes, check_value_types, compile_object, emit_c, enums_from_type_index, local_class_token, read_methods, scalar_type, verified_object_base_call)
     from cuphead_deep_scan import scan_managed_assemblies
 
 ASSEMBLY = "Assembly-CSharp.dll"
@@ -141,7 +141,94 @@ def plan_directions(index, methods):
     return fields, value_types, test_token, tokens["LevelPlayerMotor"]
 
 
-def execute_arm(path, compiler, obj, cases, component=None, directions=None):
+def plan_properties(index, methods):
+    classes = {x["metadata_token"]: x for x in index["classes"] if x["assembly"] == ASSEMBLY}
+    motor = [x for x in classes.values() if x["full_name"] == "LevelPlayerMotor"]
+    if len(motor) != 1:
+        raise ValueError("original motor TypeDef is missing or ambiguous")
+    owner = motor[0]["metadata_token"]
+    property_ref = next(x for x in motor[0]["field_metadata"] if x["name"] == "properties")
+    ref_sig = bytes.fromhex(property_ref["signature_hex"])
+    if ref_sig[:2] != b"\x06\x12":
+        raise ValueError("original properties field is not a local class reference")
+    ptype = local_class_token(ref_sig)
+    info = classes[ptype]
+    if info["full_name"] != "Properties" or info["base_type"] != "System.Object":
+        raise ValueError("unexpected original Properties class")
+    ctors = [(k,m) for k,m in methods.items() if m.get("declaring_type_token") == ptype
+             and m["name"] == ".ctor" and m["signature_hex"] == "200001"]
+    if len(ctors) != 1:
+        raise ValueError("original Properties constructor is missing or ambiguous")
+    ctor, method = ctors[0]
+    scalar_fields = [f for f in info["field_metadata"] if f.get("static") is False]
+    size = 4 * len(scalar_fields)
+    if not size:
+        raise ValueError("original Properties metadata omitted field storage")
+    fields = {}
+    enum32 = enums_from_type_index(index, ASSEMBLY)
+    for i, f in enumerate(scalar_fields):
+        sig = bytes.fromhex(f["signature_hex"])
+        marker, end = scalar_type(sig, 1, enum32)
+        if sig[:1] != b"\x06" or end != len(sig) or marker not in (0x08, 0x09, 0x0c):
+            raise ValueError("unsupported original Properties field representation")
+        fields[f["metadata_token"]] = {"owner": "Properties", "owner_token": ptype,
+            "symbol": "Properties::" + f["name"], "signature_hex": f["signature_hex"], "offset": 4*i,
+            "object_size": size, "marker": marker}
+    instructions = method["instructions"]
+    tail = instructions[-3:]
+    if [i["opcode"] for i in tail] != ["ldarg.0", "call", "ret"] or not verified_object_base_call(tail[1]["operand"]):
+        raise ValueError("original Properties constructor has an unsupported base invocation")
+    payload = bytearray(size)
+    assigned = set()
+    init = instructions[:-3]
+    if len(init) % 3:
+        raise ValueError("original Properties is not a sequence of scalar initializer stores")
+    for i in range(0, len(init), 3):
+        load, const, store = init[i:i+3]
+        if load["opcode"] != "ldarg.0" or store["opcode"] != "stfld":
+            raise ValueError("unexpected original Properties initialization operation")
+        dest = store["operand"]
+        key = f"0x{0x04000000|dest['rid']:08x}"
+        if key not in fields or key in assigned or dest.get("declaring_type_token") != ptype:
+            raise ValueError("unexpected original Properties initializer field")
+        f = fields[key]
+        if const["opcode"] == "ldc.r4" and f["marker"] == 0x0c:
+            value = bytes.fromhex(const["bytes"])
+            if len(value) != 5 or value[0] != 0x22:
+                raise ValueError("invalid original floating-point literal")
+            bits = value[1:]
+        elif const["opcode"] in ("ldc.i4", "ldc.i4.s") and f["marker"] != 0x0c:
+            bits = struct.pack("<i", const["operand"])
+        else:
+            raise ValueError("unsupported original Properties scalar initialization")
+        payload[f["offset"]:f["offset"]+4] = bits
+        assigned.add(key)
+    if len(assigned) != len(fields):
+        raise ValueError("original Properties test requires an initializer for every selected field")
+    for f in fields.values():
+        f.pop("marker")
+
+    # Invoke the exact newobj/stfld prefix of the original OnAwake. The
+    # surrounding engine state and the payload offsets are a native fixture.
+    fields[property_ref["metadata_token"]] = {"owner": "LevelPlayerMotor", "owner_token": owner,
+        "symbol": "LevelPlayerMotor::properties", "signature_hex": property_ref["signature_hex"],
+        "offset": 4, "object_size": 12}
+    root = 0x06fffffe
+    if root in methods:
+        raise ValueError("Properties test harness token already exists")
+    methods[root] = {"type": "LevelPlayerMotor", "name": "properties_fixture", "declaring_type_token": owner,
+        "body_status": "decoded", "signature_hex": "200001", "exception_handlers": [], "instructions": [
+            {"offset": 1, "opcode": "ldarg.0", "operand": None},
+            {"offset": 2, "opcode": "newobj", "operand": {"kind": "metadata_token", "table": "MethodDef", "rid": ctor & 0xffffff}},
+            {"offset": 7, "opcode": "stfld", "operand": {"kind": "metadata_token", "table": "Field",
+                "rid": int(property_ref["metadata_token"],16) & 0xffffff, "symbol": "LevelPlayerMotor::properties",
+                "declaring_type_token": owner}},
+            {"offset": 12, "opcode": "ret", "operand": None},
+        ]}
+    return fields, {ptype: "Properties", owner: "LevelPlayerMotor"}, {ptype: size}, enum32, (root, owner, ptype, bytes(payload))
+
+
+def execute_arm(path, compiler, obj, cases, component=None, directions=None, properties=None):
     from elftools.elf.elffile import ELFFile
     from unicorn import Uc, UC_ARCH_ARM, UC_MODE_ARM
     from unicorn.arm_const import (
@@ -234,8 +321,25 @@ def execute_arm(path, compiler, obj, cases, component=None, directions=None):
             raise ValueError("original direction setters did not preserve the expected inline values")
         print("PASS: original LevelPlayerMotor direction setters and Trilean2 constructors on ARM11")
 
+    if properties is not None:
+        method, owner, ptype, payload = properties
+        if invoke("cup_rt_bind_arena", arena, 512) != 1:
+            raise ValueError("could not initialize original Properties fixture arena")
+        root = invoke("cup_rt_new", int(owner, 16), 12)
+        if not root:
+            raise ValueError("could not allocate Properties fixture")
+        cpu.mem_write(root, b"LEAD" + bytes(4) + b"TAIL")
+        invoke(f"cup_aot_{method:08x}", root)
+        original_pointer = struct.unpack("<I", bytes(cpu.mem_read(root+4, 4)))[0]
+        if (not original_pointer or bytes(cpu.mem_read(original_pointer-8, len(payload)+8))
+                != struct.pack("<II", int(ptype,16),len(payload)) + payload):
+            raise ValueError("original Properties defaults did not match the audited CLR literals")
+        if bytes(cpu.mem_read(root, 12)) != b"LEAD" + struct.pack("<I", original_pointer) + b"TAIL":
+            raise ValueError("original Properties association modified adjacent fields")
+        print("PASS: original LevelPlayerMotor Properties constructor and reference store on ARM11")
 
-def run(dll, compiler, with_component=False, with_directions=False):
+
+def run(dll, compiler, with_component=False, with_directions=False, with_properties=False):
     with tempfile.TemporaryDirectory(prefix="cuphead-private-") as tmp:
         work = pathlib.Path(tmp)
         managed = work / "Managed"
@@ -257,11 +361,18 @@ def run(dll, compiler, with_component=False, with_directions=False):
             fields.update(other)
             roots.append(root)
             directions = (root, owner)
-        code = emit_c(methods, roots, fields, ref_types=types, factories=[c[0] for c in cases], object_sizes=sizes,
-                      base_prefixes=prefixes, arena_ref_writes=with_component, unity_registry=with_component, value_types=value_types)
+        enum32, properties = {}, None
+        if with_properties:
+            other, new_types, new_sizes, enum32, properties = plan_properties(index, methods)
+            fields.update(other)
+            types.update(new_types)
+            sizes.update(new_sizes)
+            roots.append(properties[0])
+        code = emit_c(methods, roots, fields, enum32=enum32, ref_types=types, factories=[c[0] for c in cases], object_sizes=sizes,
+                      base_prefixes=prefixes, arena_ref_writes=with_component or with_properties, unity_registry=with_component, value_types=value_types)
         obj = work / "original.o"
         compile_object(code, obj, compiler)
-        execute_arm(work, compiler, obj, cases, component, directions)
+        execute_arm(work, compiler, obj, cases, component, directions, properties)
 
 
 def main(argv=None):
@@ -272,13 +383,15 @@ def main(argv=None):
                         help="also execute original base OnAwake with a registered controller fixture")
     parser.add_argument("--directions", action="store_true",
                         help="execute the original direction setters and inline value constructors")
+    parser.add_argument("--properties", action="store_true",
+                        help="also test all original Properties defaults and the owning reference store")
     args = parser.parse_args(argv)
     dll = (args.installation / "Cuphead_Data/Managed" / ASSEMBLY
            if args.installation.is_dir() else args.installation)
     if not dll.is_file() or dll.name != ASSEMBLY:
         parser.error("expected the original Cuphead_Data/Managed/Assembly-CSharp.dll")
     try:
-        run(dll, shlex.split(args.cc), args.player_component, args.directions)
+        run(dll, shlex.split(args.cc), args.player_component, args.directions, args.properties)
     except (ValueError, KeyError, OSError, subprocess.CalledProcessError) as exc:
         parser.exit(1, f"Original constructor check: {exc}\n")
 
