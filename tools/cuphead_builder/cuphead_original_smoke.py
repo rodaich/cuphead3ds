@@ -722,9 +722,10 @@ def run(dll, compiler, with_component=False, with_directions=False, with_propert
                                 emit_c(methods, [token], candidate,
                                        ref_types={bounds_token: bounds_types[0]["full_name"],
                                                   motor_types[0]["metadata_token"]: "LevelPlayerMotor"},
-                                       object_sizes={bounds_token: 12})
+                                       object_sizes={bounds_token: 12},
+                                       unity_registry=True, arena_ref_writes=True)
                             except (ValueError, KeyError, NotImplementedError) as exc:
-                                print("Bounds layout lowering blocked:", type(exc).__name__)
+                                print("Bounds layout lowering blocked:", type(exc).__name__, str(exc).split(":")[0][:160])
                             else:
                                 print("Bounds layout lowering emitted C; not executed")
 
