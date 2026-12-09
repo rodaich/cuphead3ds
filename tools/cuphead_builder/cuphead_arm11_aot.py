@@ -932,7 +932,7 @@ def field_layout(owner_name, owner_token, operand, fields, enum32, ref_types, th
     elif blob[1] == 0x12:  # ELEMENT_TYPE_CLASS
         target, end = class_token_at(blob, 2, allow_external=True)
         require(end == len(blob), "trailing reference field signature")
-        require(not target.startswith("0x01") or externals.get(target) == "UnityEngine.GameObject",
+        require(not target.startswith("0x01") or externals.get(target) in {"UnityEngine.GameObject", "UnityEngine.Transform"},
                 "unsupported external reference field type")
         require(owner_token in ref_types and ref_types[owner_token] == owner_name,
                 "unbound declaring TypeDef for reference field")
