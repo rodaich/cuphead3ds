@@ -108,5 +108,5 @@ jobs:
           PY
           python tools/cuphead_builder/cuphead_original_smoke.py "$workspace/Assembly-CSharp.dll" ${{ matrix.flags }}
           if [[ "$CHECK_COLLISION_LAYOUT" == true ]]; then
-            python tools/cuphead_builder/cuphead_collision_layout.py "$workspace/Assembly-CSharp.dll" --execute-arm11-prefix
+            python tools/cuphead_builder/cuphead_collision_layout.py "$workspace/Assembly-CSharp.dll" --execute-arm11-prefix --local-base-chain
           fi

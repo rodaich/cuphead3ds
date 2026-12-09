@@ -15,10 +15,10 @@ import subprocess
 import tempfile
 
 try:
-    from .cuphead_arm11_aot import compile_object, compressed_uint, emit_c
+    from .cuphead_arm11_aot import closed_list_ctor, compile_object, compressed_uint, emit_c, list_element
     from .cuphead_deep_scan import CilMethodBody, _DnfileMethodBodyReader, _resolve_il_operand, dnfile
 except ImportError:
-    from cuphead_arm11_aot import compile_object, compressed_uint, emit_c
+    from cuphead_arm11_aot import closed_list_ctor, compile_object, compressed_uint, emit_c, list_element
     from cuphead_deep_scan import CilMethodBody, _DnfileMethodBodyReader, _resolve_il_operand, dnfile
 
 
@@ -194,7 +194,97 @@ class Metadata:
         require(end and (size_floor == 0 or size_floor >= end), "invalid explicit class size")
         return align(max(end, size_floor), maximum), maximum, tuple(slots), tuple(offsets)
 
-    def prove(self):
+    def bind_local_base_chain(self, tables, motor, base_instructions, fixture_bytes):
+        """Bind original local constructor bodies, stopping before the external engine."""
+        types = rows(tables, "TypeDef")
+        methods = rows(tables, "MethodDef")
+        fields = rows(tables, "Field")
+        owner = motor
+        owners, native_methods, prefixes, closed_lists, layout = {}, {}, {}, {}, {}
+        current_token = self.receiver[0]
+        native_list_tag = "0x02f00007"
+        require(len(types) < int(native_list_tag, 16) - 0x02000000, "list tag overlaps game metadata")
+
+        def noarg_ctor(row):
+            return one((e.row for e in row.MethodList if str(e.row.Name) == ".ctor"
+                        and blob(e.row.Signature) == b"\x20\x00\x01"), "missing base constructor")
+
+        for name in ("AbstractLevelPlayerComponent", "AbstractPlayerComponent",
+                     "AbstractCollidableObject", "AbstractPausableComponent", "AbstractMonoBehaviour"):
+            parent = owner.Extends
+            rid = parent.row_index
+            require(table_name(parent) == "TypeDef" and 1 <= rid <= len(types), "unexpected local base class")
+            base_type = types[rid - 1]
+            require(type_name(base_type) == name, "original motor base hierarchy changed")
+            parent_token = f"0x{0x02000000 | rid:08x}"
+            ctor = noarg_ctor(base_type)
+            method_rid = one((n for n, r in enumerate(methods, 1) if r is ctor), "unindexed base ctor")
+            method_token = 0x06000000 | method_rid
+            base_call = base_instructions[-2]
+            require(base_call.opcode.name == "call" and base_call.operand.value == method_token,
+                    "local constructor does not call its audited direct base")
+            owners[parent_token] = name
+            prefixes[current_token] = parent_token
+            body = CilMethodBody(_DnfileMethodBodyReader(self.game, ctor))
+            base_instructions = body.instructions
+            require(not body.exception_handlers, "base ctor exception handlers not supported")
+            expected = (["ldarg.0", "newobj", "stfld", "ldarg.0", "call", "ret"]
+                        if name == "AbstractCollidableObject" else ["ldarg.0", "call", "ret"])
+            require([i.opcode.name for i in base_instructions] == expected, "base constructor body changed")
+            field_owners, field_types = {}, {}
+            if name == "AbstractCollidableObject":
+                field_id = base_instructions[2].operand.value
+                field_rid = field_id & 0xffffff
+                field = one((e.row for e in base_type.FieldList if str(e.row.Name) == "collisionChildren"),
+                            "missing original collisionChildren field")
+                require(field_id >> 24 == 4 and 1 <= field_rid <= len(fields) and fields[field_rid - 1] is field
+                        and not field.Flags.fdStatic, "base constructor stores an unexpected field")
+                sig = blob(field.Signature)
+                require(sig[:2] == b"\x06\x15", "collisionChildren not an audited List field")
+                spec = sig[1:].hex()
+                element = list_element(spec)
+                element_rid = int(element, 16) & 0xffffff
+                require(element.startswith("0x02") and 1 <= element_rid <= len(types),
+                        "collisionChildren has no game-local element TypeDef")
+                child = types[element_rid - 1]
+                require(type_name(child) == "CollisionChild" and table_name(child.Extends) == "TypeDef"
+                        and child.Extends.row is base_type, "collisionChildren list has unexpected element")
+                owners[element] = "CollisionChild"
+                prefixes[element] = parent_token
+                closed_lists[spec] = {"tag": native_list_tag, "capacity": 4}
+                ctor_operand = _resolve_il_operand(self.game, base_instructions[1].operand)
+                require(closed_list_ctor(ctor_operand, closed_lists) is not None,
+                        "collisionChildren list constructor is not the scoped CLR List")
+                field_owners[field_rid], field_types[field_rid] = name, parent_token
+                layout[f"0x{field_id:08x}"] = {"owner": name, "owner_token": parent_token,
+                    "symbol": name + "::collisionChildren", "signature_hex": sig.hex(),
+                    "offset": fixture_bytes - 4, "object_size": fixture_bytes + 4}
+            if name == "AbstractMonoBehaviour":
+                # Cut the verification run before the actual engine call. Check
+                # the exact edge rather than providing a fake Unity constructor.
+                external = _resolve_il_operand(self.game, base_instructions[1].operand)
+                require(external.get("table") == "MemberRef"
+                        and external.get("symbol") == "UnityEngine.MonoBehaviour::.ctor"
+                        and external.get("scope_assembly") == "UnityEngine.CoreModule"
+                        and external.get("signature_hex") == "200001", "Unity base constructor edge changed")
+                insns = [original_instruction(self.game, base_instructions[-1])]
+            else:
+                next_base = base_type.Extends
+                require(table_name(next_base) == "TypeDef", "unexpected base constructor scope")
+                next_name = type_name(next_base.row)
+                next_rid = base_instructions[-2].operand.rid
+                insns = [dict(original_instruction(self.game, i, field_owners=field_owners,
+                                                   field_types=field_types))
+                         for i in base_instructions]
+                insns[-2]["operand"] = _resolve_il_operand(
+                    self.game, base_instructions[-2].operand, method_owners={next_rid: next_name})
+            native_methods[method_token] = {"name": ".ctor", "type": name,
+                "signature_hex": "200001", "body_status": "decoded", "exception_handlers": [],
+                "local_signature_hex": "", "declaring_type_token": parent_token, "instructions": insns}
+            current_token, owner = parent_token, base_type
+        return native_methods, owners, prefixes, layout, closed_lists, native_list_tag
+
+    def prove(self, with_base=False):
         tables = self.game.net.mdtables
         motor = one((t for t in rows(tables, "TypeDef") if type_name(t) == "LevelPlayerMotor"),
                     "no unique LevelPlayerMotor")
@@ -264,6 +354,18 @@ class Metadata:
                 "offset": slot * 4, "object_size": 12 + len(self.expected_scalars),
             }
         self.receiver = owner_token, layout
+        if with_base:
+            self.base = self.bind_local_base_chain(tables, motor, instructions,
+                                                   12 + len(self.expected_scalars))
+            first_rid = instructions[-2].operand.rid
+            self.prefix[1]["instructions"][-1:] = [
+                original_instruction(self.game, instructions[-3]),
+                {**original_instruction(self.game, instructions[-2]), "operand": _resolve_il_operand(
+                    self.game, instructions[-2].operand, method_owners={first_rid: "AbstractLevelPlayerComponent"})},
+                original_instruction(self.game, instructions[-1]),
+            ]
+            for field in self.receiver[1].values():
+                field["object_size"] += 4
         return assembly, width, alignment, gc_slots, offsets
 
 
@@ -278,8 +380,12 @@ def run_arm11(metadata, compiler):
     element, binding = metadata.binding
     root, record = metadata.prefix
     receiver, fields = metadata.receiver
-    source = emit_c({root: record}, [root], fields=fields, ref_types={receiver: "LevelPlayerMotor"},
-                    arena_ref_writes=True, proven_collision_arrays={element: binding})
+    states, owners, prefixes, base_fields, closed_lists, list_tag = getattr(
+        metadata, "base", ({}, {}, {}, {}, {}, None))
+    source = emit_c({root: record} | states, [root], fields=fields | base_fields,
+                    ref_types={receiver: "LevelPlayerMotor"} | owners, base_prefixes=prefixes,
+                    closed_lists=closed_lists, arena_ref_writes=True,
+                    proven_collision_arrays={element: binding})
     arena_source = pathlib.Path(__file__).with_name("native") / "cuphead_object_arena.c"
     with tempfile.TemporaryDirectory(prefix="cuphead-collision-arm11-") as directory:
         directory = pathlib.Path(directory)
@@ -289,7 +395,7 @@ def run_arm11(metadata, compiler):
                           encoding="ascii")
         subprocess.run([*compiler, "-march=armv6k", "-marm", "-mfloat-abi=hard", "-mfpu=vfp",
                         "-nostdlib", "-ffreestanding", "-O2", "-fno-sanitize=all", "-T", str(script),
-                        str(obj), str(arena_source), "-o", str(elf)], check=True)
+                        str(obj), str(arena_source), str(arena_source.with_name("cuphead_ref_list.c")), "-o", str(elf)], check=True)
         cpu = Uc(UC_ARCH_ARM, UC_MODE_ARM)
         cpu.ctl_set_cpu_model(UC_CPU_ARM_11MPCORE)
         cpu.reg_write(UC_ARM_REG_FPEXC, 1 << 30)
@@ -318,16 +424,24 @@ def run_arm11(metadata, compiler):
         cpu.mem_write(arena, b"X" * 2048)
         require(invoke("cup_rt_bind_arena", arena, 2048) == 1, "cannot initialize arena")
         expected_scalars = getattr(metadata, "expected_scalars", b"")
-        obj = invoke("cup_rt_new", int(receiver, 16), 12 + len(expected_scalars))
+        reference_bytes = 4 if list_tag else 0
+        payload_bytes = 12 + len(expected_scalars) + reference_bytes
+        obj = invoke("cup_rt_new", int(receiver, 16), payload_bytes)
         require(obj != 0, "cannot allocate test receiver")
-        cpu.mem_write(obj, b"LEAD" + bytes(4) + b"X" * len(expected_scalars) + b"TAIL")
+        cpu.mem_write(obj, b"LEAD" + bytes(4) + b"X" * len(expected_scalars) + bytes(reference_bytes) + b"TAIL")
         invoke(f"cup_aot_{root:08x}", obj)
-        payload = bytes(cpu.mem_read(obj, 12 + len(expected_scalars)))
+        payload = bytes(cpu.mem_read(obj, payload_bytes))
         array = struct.unpack("<I", payload[4:8])[0]
         tag, stride, offset = int(binding["tag"], 16), binding["stride"], binding["reference_offset"]
         require(payload[:4] == b"LEAD" and payload[-4:] == b"TAIL" and array,
                 "original store did not preserve adjacent receiver slots")
-        require(payload[8:-4] == expected_scalars, "recompiled motor scalar fields differ from original CLR literals")
+        require(payload[8:8 + len(expected_scalars)] == expected_scalars,
+                "recompiled motor scalar fields differ from original CLR literals")
+        if list_tag:
+            child_list = struct.unpack("<I", payload[-8:-4])[0]
+            require(child_list and invoke("cup_rt_typeof", child_list) == int(list_tag, 16)
+                    and invoke("cup_ref_list_count", child_list) == 0,
+                    "base chain did not initialize the native empty collisionChildren list")
         require(invoke("cup_rt_typeof", array) == tag, "native array type mismatch")
         first = invoke("cup_rt_array_element", array, tag, 0)
         require(first and bytes(cpu.mem_read(first, 25 * stride)) == bytes(25 * stride),
@@ -345,12 +459,13 @@ def main(argv=None):
     cli = argparse.ArgumentParser(description=__doc__)
     cli.add_argument("dll", type=pathlib.Path, help="Original Assembly-CSharp.dll beside Unity modules")
     cli.add_argument("--execute-arm11-prefix", action="store_true")
+    cli.add_argument("--local-base-chain", action="store_true", help="execute game-local base constructors only")
     cli.add_argument("--cc", default=os.environ.get("ARM11_CC", "arm-none-eabi-gcc"))
     args = cli.parse_args(argv)
     metadata = None
     try:
         metadata = Metadata(args.dll)
-        scope, width, align_bytes, slots, fields = metadata.prove()
+        scope, width, align_bytes, slots, fields = metadata.prove(with_base=args.local_base_chain)
     except (ValueError, OSError, AttributeError, TypeError) as exc:
         cli.exit(1, f"ARM32 collision layout wasn't verified: {exc}\n")
     finally:
@@ -363,7 +478,11 @@ def main(argv=None):
         run_arm11(metadata, shlex.split(args.cc))
         print("PASS: original motor allocation prefix zeroes and stores 25 RaycastHit2D elements on ARM11")
         print("PASS: original wall, ceiling and ground masks plus input-buffer timer match CLR literals on ARM11")
-        print("Scope: local field initialization only; the base constructor and physics are not executed.")
+        if args.local_base_chain:
+            print("PASS: original local base constructors initialized List<CollisionChild> on ARM11")
+            print("Scope: stops before UnityEngine.MonoBehaviour construction; no physics or gameplay.")
+        else:
+            print("Scope: local field initialization only; the base constructor and physics are not executed.")
 
 
 if __name__ == "__main__":
