@@ -808,7 +808,7 @@ def lower_method(token, record, get_sig, methods, fields, enum32, ref_types, met
                             and reachable_base(obj_type, target_type, base_prefixes)
                             and obj_name == ref_types.get(obj_type)
                             and ref_types.get(target_type) == methods[callee].get("type"),
-                            "callvirt declaring TypeDef does not match receiver")
+                            f"callvirt declaring TypeDef does not match receiver (receiver={obj_type!r}, target={target_type!r}, callee={callee:#x}, receiver_bound={obj_type in ref_types}, target_bound={target_type in ref_types})")
                     obj = "self" if kind == "self" else stack(drops, kind)
                     receivers, native_args = (kind,), [obj]
                     if kind != "self":
