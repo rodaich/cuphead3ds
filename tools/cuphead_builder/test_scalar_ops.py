@@ -1,0 +1,89 @@
+"""Synthetic arithmetic tests for the generic scalar CIL backend."""
+import importlib
+import os
+from pathlib import Path
+import subprocess
+import tempfile
+import unittest
+
+aot = importlib.import_module(os.environ.get("AOT_MODULE", "cuphead_arm11_aot"))
+TOKEN = 0x06000001
+
+
+def fixture(op, signature, nargs):
+    ops = [f"ldarg.{i}" for i in range(nargs)] + [op, "ret"]
+    return {"signature_hex": signature, "body_status": "decoded",
+            "exception_handlers": [], "instructions": [
+                {"offset": i, "opcode": opcode} for i, opcode in enumerate(ops)]}
+
+
+class ScalarOps(unittest.TestCase):
+    def check(self, op, signature, nargs, program, trap=False):
+        source = aot.emit_c({TOKEN: fixture(op, signature, nargs)}, [TOKEN])
+        with tempfile.TemporaryDirectory() as tmp:
+            c, exe = Path(tmp)/"fixture.c", Path(tmp)/"fixture"
+            c.write_text(source + "\nint main(void) { " + program + " }\n")
+            subprocess.run(["cc", "-std=c11", "-O2", "-Wall", "-Wextra", "-Werror",
+                            "-fno-fast-math", str(c), "-o", str(exe)], check=True)
+            result = subprocess.run([str(exe)])
+            if trap:
+                self.assertLess(result.returncode, 0)
+            else:
+                self.assertEqual(result.returncode, 0)
+
+    def test_narrowing_conversions(self):
+        for op, expected in (("conv.i1", "0xffffff80u"), ("conv.u1", "0x80u"),
+                             ("conv.i2", "0xffff8180u"), ("conv.u2", "0x8180u"),
+                             ("conv.i4", "0x12348180u"), ("conv.u4", "0x12348180u")):
+            with self.subTest(op=op):
+                self.check(op, "00010808", 1,
+                           f"return cup_aot_06000001(0x12348180u) != {expected};")
+
+    def test_float_binary(self):
+        for op, expected in (("add", "3.5f"), ("sub", "-0.5f"), ("mul", "3.0f")):
+            with self.subTest(op=op):
+                self.check(op, "00020c0c0c", 2,
+                           f"return cup_aot_06000001(1.5f, 2.0f) != {expected};")
+
+    def test_float_negation(self):
+        self.check("neg", "00010c0c", 1,
+                   "union {float f; u32 bits;} v = {.f = cup_aot_06000001(0.0f)}; "
+                   "return v.bits != 0x80000000u || cup_aot_06000001(2.5f) != -2.5f;")
+
+    def test_signed_division_and_remainder(self):
+        for op, results in (("div", ["0xfffffffeu", "0xfffffffeu", "2u", "0x80000000u"]),
+                            ("rem", ["0xffffffffu", "1u", "0xffffffffu", "0u"])):
+            with self.subTest(op=op):
+                args = [("0xfffffff9u", "3u"), ("7u", "0xfffffffdu"),
+                        ("0xfffffff9u", "0xfffffffdu"), ("0x80000000u", "1u")]
+                checks = [f"cup_aot_06000001({a}, {b}) != {expected}"
+                          for (a, b), expected in zip(args, results)]
+                self.check(op, "0002080808", 2, "return " + " || ".join(checks) + ";")
+
+    def test_unsigned_division_and_remainder(self):
+        for op, expected in (("div.un", "0x55555555u"), ("rem.un", "0u")):
+            with self.subTest(op=op):
+                self.check(op, "0002080808", 2,
+                           f"return cup_aot_06000001(0xffffffffu, 3u) != {expected};")
+
+    def test_division_by_zero_traps(self):
+        for op in ("div", "div.un", "rem", "rem.un"):
+            with self.subTest(op=op):
+                self.check(op, "0002080808", 2, "return cup_aot_06000001(7, 0);", trap=True)
+
+    def test_signed_overflow_traps(self):
+        for op in ("div", "rem"):
+            with self.subTest(op=op):
+                self.check(op, "0002080808", 2,
+                           "return cup_aot_06000001(0x80000000u, 0xffffffffu);", trap=True)
+
+    def test_reject_invalid_types(self):
+        for op, signature, nargs in (("and", "00020c0c0c", 2), ("add", "000208080c", 2),
+                                     ("conv.i1", "0001080c", 1), ("div", "00020c0c0c", 2)):
+            with self.subTest(op=op, signature=signature):
+                with self.assertRaises(aot.Unsupported):
+                    aot.emit_c({TOKEN: fixture(op, signature, nargs)}, [TOKEN])
+
+
+if __name__ == "__main__":
+    unittest.main()
