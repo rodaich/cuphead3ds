@@ -590,6 +590,26 @@ def execute_arm(path, compiler, obj, cases, component=None, directions=None, pro
                 or invoke("cup_ref_list_count",exclusions)!=0):
             raise ValueError("original PlatformManager did not initialize its motor and empty Transform list")
         print("PASS: original PlatformManager constructor and List<UnityEngine.Transform> creation on ARM11")
+        # Exercise the same native Transform lookup targeted by AOT lowering.
+        if "cup_u_get_transform" in symbols:
+            if invoke("cup_rt_bind_arena", arena, 512) != 1:
+                raise ValueError("could not reset Transform fixture")
+            owner_tag, transform_tag = int(owner, 16), 0x01fffffe
+            first = invoke("cup_rt_new", owner_tag, 8)
+            second = invoke("cup_rt_new", owner_tag, 8)
+            component_ref = invoke("cup_rt_new", owner_tag, 8)
+            first_transform = invoke("cup_rt_new", transform_tag, 8)
+            second_transform = invoke("cup_rt_new", transform_tag, 8)
+            for obj_ref, owner_ref in ((first, first), (second, second),
+                                       (component_ref, first), (second_transform, second),
+                                       (first_transform, first)):
+                if not invoke("cup_u_register", obj_ref, owner_ref):
+                    raise ValueError("Transform fixture registration failed")
+            if (invoke("cup_u_get_transform", component_ref, transform_tag) != first_transform
+                    or invoke("cup_u_get_transform", second, transform_tag) != second_transform):
+                raise ValueError("Transform lookup crossed scene owners")
+            print("PASS: native Transform lookup preserves scene ownership on ARM11")
+
 
 
 def run(dll, compiler, with_component=False, with_directions=False, with_properties=False, with_velocity=False, with_axes=False, with_platform=False):
