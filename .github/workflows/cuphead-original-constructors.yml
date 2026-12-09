@@ -1,0 +1,70 @@
+name: Cuphead original ARM11 constructors
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [feat/cuphead-diagnostic-driven-builder]
+    paths:
+      - '.github/workflows/cuphead-original-constructors.yml'
+      - 'tools/cuphead_builder/cuphead_original_smoke.py'
+
+permissions:
+  contents: read
+
+jobs:
+  original-constructors:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Install ARM compiler and test tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends gcc-arm-none-eabi p7zip-full
+          python -m pip install dnfile dncil pyelftools unicorn
+      - name: Run original constructors without publishing game files
+        env:
+          CUPHEAD_INSTALLATION_URL: ${{ secrets.CUPHEAD_INSTALLATION_URL }}
+        run: |
+          set -euo pipefail
+          umask 077
+          workspace=$(mktemp -d)
+          trap 'rm -rf "$workspace"' EXIT
+          python - "$workspace" <<'PY'
+          import os, pathlib, subprocess, sys, urllib.parse, urllib.request
+          url = os.environ.get("CUPHEAD_INSTALLATION_URL", "").strip()
+          if urllib.parse.urlsplit(url).scheme != "https":
+              raise SystemExit("An HTTPS installation archive secret is required.")
+          target = pathlib.Path(sys.argv[1])
+          archive = target / "installation"
+          try:
+              request = urllib.request.Request(url, headers={"User-Agent": "Cuphead3DS-source-smoke/1.0"})
+              with urllib.request.urlopen(request, timeout=120) as src, archive.open("wb") as dst:
+                  total = 0
+                  while chunk := src.read(1024 * 1024):
+                      total += len(chunk)
+                      if total > 8 * 1024 ** 3:
+                          raise ValueError("installation archive exceeded 8 GiB")
+                      dst.write(chunk)
+          except Exception as exc:
+              raise SystemExit(f"Installation download failed: {type(exc).__name__}.") from None
+          print("Installation archive downloaded without exposing its URL.")
+          listing = subprocess.run(["7z", "l", "-slt", "--", str(archive)], check=True,
+                                   capture_output=True, text=True, errors="replace")
+          candidates = []
+          for line in listing.stdout.splitlines():
+              if line.startswith("Path = "):
+                  entry = line[len("Path = "):]
+                  normalized = entry.replace("\\", "/").lower()
+                  if ("/" + normalized.lstrip("/")).endswith("/cuphead_data/managed/assembly-csharp.dll"):
+                      candidates.append(entry)
+          if len(candidates) != 1:
+              raise SystemExit("Archive must contain one original Cuphead_Data/Managed/Assembly-CSharp.dll.")
+          with (target / "Assembly-CSharp.dll").open("wb") as dll:
+              subprocess.run(["7z", "x", "-so", "-spd", "--", str(archive), candidates[0]],
+                             stdout=dll, stderr=subprocess.DEVNULL, check=True)
+          PY
+          python tools/cuphead_builder/cuphead_original_smoke.py "$workspace/Assembly-CSharp.dll"
