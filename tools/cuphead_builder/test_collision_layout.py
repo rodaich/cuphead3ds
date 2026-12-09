@@ -8,9 +8,9 @@ import unittest
 from types import SimpleNamespace as NS
 
 try:
-    from .cuphead_collision_layout import Metadata, field_shape, identity, motor_scalar_stores, run_arm11
+    from .cuphead_collision_layout import Metadata, field_shape, identity, motor_scalar_stores, original_instruction, run_arm11
 except ImportError:
-    from cuphead_collision_layout import Metadata, field_shape, identity, motor_scalar_stores, run_arm11
+    from cuphead_collision_layout import Metadata, field_shape, identity, motor_scalar_stores, original_instruction, run_arm11
 
 
 def table(name, row):
@@ -121,3 +121,23 @@ class CollisionLayoutTests(unittest.TestCase):
         instructions[17].opcode.name = "callvirt"
         with self.assertRaisesRegex(ValueError, "boundary"):
             motor_scalar_stores(instructions, motor, fields)
+
+
+    def test_prefix_ir_carries_original_binary32_operand_bytes(self):
+        try:
+            from dncil.cil.body.reader import read_method_body_from_bytes
+        except ImportError:
+            self.skipTest("dncil required")
+        try:
+            from .cuphead_arm11_aot import emit_c
+        except ImportError:
+            from cuphead_arm11_aot import emit_c
+        # Tiny CLR body: ldc.r4 of a negative zero, then ret.
+        # The compiler must preserve its bits instead of re-encoding JSON.
+        body = read_method_body_from_bytes(bytes.fromhex("1a22000000802a"))
+        instructions = [original_instruction(None, i) for i in body.instructions]
+        self.assertEqual(instructions[0]["bytes"], "2200000080")
+        method = {"name": "NegativeZero", "type": "Fixture", "signature_hex": "00000c",
+                  "body_status": "decoded", "exception_handlers": [], "local_signature_hex": "",
+                  "instructions": instructions}
+        self.assertIn("cup_f32(0x80000000u)", emit_c({0x06000001: method}, [0x06000001]))

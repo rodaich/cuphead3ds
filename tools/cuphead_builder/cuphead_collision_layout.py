@@ -79,6 +79,14 @@ def field_shape(signature, resolve_value):
     raise ValueError("unsupported field kind for ARM32 collision value")
 
 
+def original_instruction(pe, insn, *, field_owners=None, field_types=None):
+    """Carry exact CIL bytes, including the binary32 operand, to the AOT compiler."""
+    return {"offset": int(insn.offset), "opcode": insn.opcode.name,
+            "bytes": bytes(insn.get_bytes()).hex(),
+            "operand": _resolve_il_operand(pe, insn.operand,
+                                           field_owners=field_owners, field_type_tokens=field_types)}
+
+
 def motor_scalar_stores(instructions, motor, fields):
     """Validate the named original field stores before the unexecuted base call."""
     expected = (("wallMask", "ldc.i4", b"\x06\x08", "<i"),
@@ -241,9 +249,7 @@ class Metadata:
             "signature_hex": blob(ctor.Signature).hex(), "body_status": "decoded",
             "exception_handlers": [], "local_signature_hex": "",
             "declaring_type_token": owner_token, "instructions": [
-                {"offset": i.offset, "opcode": i.opcode.name,
-                 "operand": _resolve_il_operand(self.game, i.operand,
-                                                field_owners=owner_by_rid, field_type_tokens=type_by_rid)}
+                original_instruction(self.game, i, field_owners=owner_by_rid, field_types=type_by_rid)
                 for i in instructions[:stop]
             ] + [{"offset": instructions[stop].offset, "opcode": "ret", "operand": None}]})
         layout = {}
