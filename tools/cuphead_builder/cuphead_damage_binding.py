@@ -2,7 +2,11 @@
 import argparse
 import hashlib
 import json
+import os
 import re
+import shlex
+import subprocess
+import tempfile
 import sys
 from pathlib import Path
 
@@ -83,7 +87,54 @@ def identify_cas(pe, method_token, spec_token):
             "instantiation_hex": bytes(spec.Instantiation.value).hex()}
 
 
-def accessor(row, owner, field_tok, delegate, closed_arg, name, pe):
+def exact_accessor_loop(instructions, owner, field_tok):
+    """Freeze the full straight-line load/Combine/CAS/retry semantic pattern."""
+    expected = ("ldarg.0", "ldfld", "stloc.0", "ldloc.0", "stloc.1",
+                "ldarg.0", "ldflda", "ldloc.1", "ldarg.1", "call",
+                "castclass", "ldloc.0", "call", "stloc.0", "ldloc.0",
+                "ldloc.1", "bne.un", "ret")
+    got = tuple("bne.un" if row["opcode"] == "bne.un.s" else row["opcode"]
+                for row in instructions)
+    check(got == expected, "event accessor does not have the exact audited publication loop")
+    initial = instructions[1]["operand"]
+    check(operand_token(initial, "Field", 4) == field_tok
+          and initial.get("declaring_type_token") == owner, "event initial load uses a different field")
+    check(instructions[-2]["operand"] == instructions[3]["offset"], "event retries from the wrong stack state")
+    check(len({i["offset"] for i in instructions}) == len(instructions)
+          and all(a["offset"] < b["offset"] for a, b in zip(instructions, instructions[1:])),
+          "event accessor has invalid instruction boundaries")
+
+
+def confirm_exact_original_accessor(pe, method_token, instructions):
+    try:
+        from .cuphead_deep_scan import CilMethodBody, _DnfileMethodBodyReader
+    except ImportError:
+        from cuphead_deep_scan import CilMethodBody, _DnfileMethodBodyReader
+    methods = pe.net.mdtables.MethodDef.rows
+    rid = int(method_token, 16) & 0xffffff
+    check(1 <= rid <= len(methods), "invalid original event method RID")
+    body = CilMethodBody(_DnfileMethodBodyReader(pe, methods[rid - 1]))
+    check(not body.exception_handlers
+          and [(i.offset, bytes(i.get_bytes()).hex()) for i in body.instructions]
+          == [(i["offset"], i.get("bytes")) for i in instructions],
+          "event accessor instruction bytes do not match the original installed DLL")
+
+
+def emit_accessors(binding):
+    """Produce native adapters that use declared atomic sidecar storage."""
+    delegate_type = token(binding["delegate_type"], 2)
+    return '\n'.join([
+        '#include "cuphead_damage_event.h"',
+        'int cup_original_damage_add(CupDamageEvent *event, unsigned char *handler) {',
+        f'    if (!event || event->slot.tag != {delegate_type}u) return 0;',
+        '    return cup_damage_event_add(event, handler);', '}',
+        'int cup_original_damage_remove(CupDamageEvent *event, unsigned char *handler) {',
+        f'    if (!event || event->slot.tag != {delegate_type}u) return 0;',
+        '    return cup_damage_event_remove(event, handler);', '}', '',
+    ])
+
+
+def accessor(row, owner, field_tok, delegate, closed_arg, name, pe, exact=False):
     check(row.get("declaring_type_token") == owner and row.get("is_static") is False
           and row.get("is_virtual") is False and row.get("body_status") == "decoded"
           and row.get("exception_handlers") == [], f"unexpected metadata for event {name} accessor")
@@ -116,12 +167,16 @@ def accessor(row, owner, field_tok, delegate, closed_arg, name, pe):
     check(type(retry["operand"]) is int and retry["operand"] in {i["offset"] for i in instructions}
           and retry["operand"] <= addr["offset"] < calls[0]["offset"] < cast["offset"]
           < calls[1]["offset"] < retry["offset"], "event CAS retry ordering disagrees")
+    if exact:
+        check(pe is not None, "original assembly is required for accessor lowering")
+        exact_accessor_loop(instructions, owner, field_tok)
+        confirm_exact_original_accessor(pe, method, instructions)
     return {"method": method, "delegate_operation": member,
             "compare_exchange_methodspec": spec,
             "compare_exchange_instantiation": cas["instantiation_hex"]}
 
 
-def plan(index, methods, pe=None):
+def plan(index, methods, pe=None, exact=False):
     types = [c for c in index["classes"] if c["assembly"] == ASSEMBLY]
     receiver = one((c for c in types if c["full_name"] == "DamageReceiver"), "DamageReceiver TypeDef")
     owner = token(receiver["metadata_token"], 2)
@@ -146,8 +201,8 @@ def plan(index, methods, pe=None):
     damage_info = ref(invoke["signature_hex"], "20010112")
     check(one((c for c in types if c["metadata_token"] == damage_info), "damage argument TypeDef")["full_name"]
           == "DamageInfo", "unexpected damage argument type")
-    add = accessor(method(owner, "add_OnDamageTaken"), owner, field_tok, delegate, arg, "Combine", pe)
-    remove = accessor(method(owner, "remove_OnDamageTaken"), owner, field_tok, delegate, arg, "Remove", pe)
+    add = accessor(method(owner, "add_OnDamageTaken"), owner, field_tok, delegate, arg, "Combine", pe, exact=exact)
+    remove = accessor(method(owner, "remove_OnDamageTaken"), owner, field_tok, delegate, arg, "Remove", pe, exact=exact)
     check(add["compare_exchange_methodspec"] == remove["compare_exchange_methodspec"],
           "accessors disagree on CompareExchange MethodSpec")
     motor = one((c for c in types if c["full_name"] == "LevelPlayerMotor"), "LevelPlayerMotor TypeDef")
@@ -179,12 +234,63 @@ def plan(index, methods, pe=None):
             "add": add, "remove": remove}
 
 
+def execute_native_accessors(source, delegate_type, compiler):
+    """Execute proven add/remove in an emulated ARM11 sidecar fixture."""
+    from elftools.elf.elffile import ELFFile
+    from unicorn import Uc, UC_ARCH_ARM, UC_MODE_ARM
+    from unicorn.arm_const import (UC_ARM_REG_LR, UC_ARM_REG_PC, UC_ARM_REG_R0,
+                                   UC_ARM_REG_SP, UC_CPU_ARM_11MPCORE)
+
+    native = Path(__file__).with_name("native")
+    with tempfile.TemporaryDirectory(prefix="cuphead-damage-arm11-") as directory:
+        root = Path(directory)
+        elf, ld = root / "check.elf", root / "check.ld"
+        ld.write_text("ENTRY(main)\nSECTIONS { . = 0x10000; .text : { KEEP(*(.text*)) } }\n",
+                      encoding="ascii")
+        files = ["cuphead_damage_accessor_test.c", "cuphead_damage_event.c", "cuphead_delegate_slot.c",
+                 "cuphead_delegate.c", "cuphead_object_arena.c"]
+        subprocess.run([*compiler, "-march=armv6k", "-marm", "-mfloat-abi=hard", "-mfpu=vfp",
+                        "-std=c11", "-ffreestanding", "-O2", "-nostdlib", "-fno-sanitize=all",
+                        "-I", str(native), f"-DCUP_CHECKED_DELEGATE_TAG={delegate_type}u",
+                        "-T", str(ld), str(source), *(str(native / file) for file in files),
+                        "-o", str(elf)], check=True)
+        cpu = Uc(UC_ARCH_ARM, UC_MODE_ARM)
+        cpu.ctl_set_cpu_model(UC_CPU_ARM_11MPCORE)
+        with elf.open("rb") as stream:
+            program = ELFFile(stream)
+            check(program.header.e_machine == "EM_ARM" and program.little_endian, "expected ARM11 ELF")
+            segments = list(program.iter_segments(type="PT_LOAD"))
+            start = min(s["p_vaddr"] for s in segments) & ~4095
+            end = (max(s["p_vaddr"] + s["p_memsz"] for s in segments) + 4095) & ~4095
+            cpu.mem_map(start, end - start)
+            for seg in segments:
+                if seg.data():
+                    cpu.mem_write(seg["p_vaddr"], seg.data())
+            main_addr = one((s["st_value"] for s in program.get_section_by_name(".symtab").iter_symbols()
+                             if s.name == "main"), "ARM11 test entry point")
+        stop = 0x400000
+        cpu.mem_map(stop, 0x4000)
+        cpu.reg_write(UC_ARM_REG_SP, stop + 0x4000)
+        cpu.reg_write(UC_ARM_REG_LR, stop)
+        cpu.emu_start(main_addr, stop, count=100000)
+        check(cpu.reg_read(UC_ARM_REG_PC) == stop and cpu.reg_read(UC_ARM_REG_R0) == 0,
+              f"ARM11 accessor test failed (result={cpu.reg_read(UC_ARM_REG_R0)})")
+
+
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("type_index", type=Path)
     parser.add_argument("methods_jsonl", type=Path)
     parser.add_argument("--assembly-dll", type=Path, help="locally authorized original Assembly-CSharp.dll")
+    parser.add_argument("--emit-accessors", type=Path,
+                        help="emit checked native add/remove adapters using atomic sidecar storage")
+    parser.add_argument("--execute-arm11-accessors", action="store_true")
+    parser.add_argument("--cc", default=os.environ.get("ARM11_CC", "arm-none-eabi-gcc"))
     args = parser.parse_args(argv)
+    if args.execute_arm11_accessors and not args.emit_accessors:
+        parser.error("--execute-arm11-accessors requires --emit-accessors")
+    if args.emit_accessors and not args.assembly_dll:
+        parser.error("--emit-accessors requires the original --assembly-dll")
     pe = None
     try:
         if args.assembly_dll:
@@ -195,7 +301,13 @@ def main(argv=None):
                   "unexpected input assembly name")
         index = json.loads(args.type_index.read_text(encoding="utf-8"))
         with args.methods_jsonl.open(encoding="utf-8") as source:
-            summary = plan(index, (json.loads(row) for row in source), pe)
+            summary = plan(index, (json.loads(row) for row in source), pe, exact=args.emit_accessors is not None)
+        if args.emit_accessors:
+            args.emit_accessors.write_text(emit_accessors(summary), encoding="utf-8")
+        if args.execute_arm11_accessors:
+            execute_native_accessors(args.emit_accessors, summary["delegate_type"], shlex.split(args.cc))
+            print("PASS: exact original damage add/remove operations lowered and tested on emulated ARM11")
+            print("Scope: atomic sidecar fixture with a test callback; no LevelPlayerMotor.OnAwake execution.")
         if pe is not None:
             summary["assembly_sha256"] = hashlib.sha256(args.assembly_dll.read_bytes()).hexdigest()
     except (ValueError, KeyError, TypeError, AttributeError, OSError, ImportError, IndexError) as exc:

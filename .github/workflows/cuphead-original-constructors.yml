@@ -125,5 +125,6 @@ jobs:
           PY
             python tools/cuphead_builder/cuphead_damage_binding.py \
               "$workspace/damage-proof/types.json" "$workspace/damage-proof/CUPHEAD-MANAGED-METHODS.jsonl" \
-              --assembly-dll "$workspace/Assembly-CSharp.dll"
+              --assembly-dll "$workspace/Assembly-CSharp.dll" \
+              --emit-accessors "$workspace/damage-accessors.c" --execute-arm11-accessors
           fi

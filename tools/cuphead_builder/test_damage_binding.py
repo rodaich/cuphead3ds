@@ -114,5 +114,26 @@ class BindingTests(unittest.TestCase):
         self.assertIn("ambiguous", result.stderr)
 
 
+    def test_exact_accessor_loop_rejects_load_and_retry_changes(self):
+        names = ("ldarg.0 ldfld stloc.0 ldloc.0 stloc.1 ldarg.0 ldflda ldloc.1 ldarg.1 "
+                 "call castclass ldloc.0 call stloc.0 ldloc.0 ldloc.1 bne.un ret").split()
+        records = [dict(opcode=op, offset=n, operand=None) for n, op in enumerate(names)]
+        records[1]["operand"] = dict(kind="metadata_token", table="Field", rid=2, declaring_type_token=OWNER)
+        records[-2]["operand"] = 3
+        b.exact_accessor_loop(records, OWNER, FIELD)
+        records[-2]["operand"] = 0
+        with self.assertRaisesRegex(ValueError, "stack state"):
+            b.exact_accessor_loop(records, OWNER, FIELD)
+        records[-2]["operand"] = 3
+        records[1]["operand"]["rid"] = 10
+        with self.assertRaisesRegex(ValueError, "different field"):
+            b.exact_accessor_loop(records, OWNER, FIELD)
+
+    def test_emitter_requires_a_native_delegate_typedef(self):
+        self.assertIn("cup_damage_event_remove(event, handler)", b.emit_accessors({"delegate_type": DELEGATE}))
+        with self.assertRaises(ValueError):
+            b.emit_accessors({"delegate_type": "wrong"})
+
+
 if __name__ == "__main__":
     unittest.main()
