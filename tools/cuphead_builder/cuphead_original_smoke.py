@@ -608,6 +608,13 @@ def execute_arm(path, compiler, obj, cases, component=None, directions=None, pro
             if (invoke("cup_u_get_transform", component_ref, transform_tag) != first_transform
                     or invoke("cup_u_get_transform", second, transform_tag) != second_transform):
                 raise ValueError("Transform lookup crossed scene owners")
+            if not invoke("cup_u_finalize_destroy", first):
+                raise ValueError("could not destroy first scene owner")
+            if invoke("cup_u_equal", first_transform, 0) != 1:
+                raise ValueError("destroyed owner's Transform remained alive")
+            if invoke("cup_u_get_transform", second, transform_tag) != second_transform:
+                raise ValueError("destroying one owner affected another Transform")
+            print("PASS: native Transform destruction isolates scene owners on ARM11")
             print("PASS: native Transform lookup preserves scene ownership on ARM11")
 
 
