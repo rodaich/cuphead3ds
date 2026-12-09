@@ -695,18 +695,23 @@ def lower_method(token, record, get_sig, methods, fields, enum32, ref_types, met
             elif op == "isinst":
                 require(height and (types[-1] == "self" or is_ref(types[-1])), "isinst requires an object")
                 require(isinstance(operand, dict) and operand.get("kind") == "metadata_token"
-                        and operand.get("table") == "TypeDef", "isinst requires a local class TypeDef")
+                        and operand.get("table") in {"TypeDef", "TypeRef"}, "isinst requires an audited class token")
                 rid = operand.get("rid")
                 require(type(rid) is int and 0 < rid <= 0xffffff, "invalid isinst TypeDef RID")
-                target_type = f"0x{0x02000000 | rid:08x}"
+                target_type = f"0x{(0x02000000 if operand['table'] == 'TypeDef' else 0x01000000) | rid:08x}"
                 require(target_type in ref_types and ref_types[target_type] == operand.get("symbol"),
                         "unbound isinst class TypeDef")
                 old, kind = types[-1], "ref:" + target_type
                 obj = "self" if old == "self" else stack(1, old)
                 drops = adds = 1
                 required, pushed = (old,), (kind,)
-                test_types.add(target_type)
-                statement = f"{stack(1, kind)} = cup_is_{target_type[2:]}({obj});"
+                if operand["table"] == "TypeRef":
+                    tag = {"UnityEngine.Transform": "0x02fffffeu", "UnityEngine.Collider2D": "0x02fffffdu"}.get(externals.get(target_type))
+                    require(tag is not None, "unsupported external isinst class")
+                    statement = f"{stack(1, kind)} = ({obj} && cup_rt_typeof({obj}) == {tag}) ? {obj} : 0;"
+                else:
+                    test_types.add(target_type)
+                    statement = f"{stack(1, kind)} = cup_is_{target_type[2:]}({obj});"
             elif op == "newarr":
                 require(isinstance(operand, dict) and operand.get("kind") == "metadata_token"
                         and operand.get("table") in ("TypeDef", "TypeRef"), "newarr requires an audited value-type token")
