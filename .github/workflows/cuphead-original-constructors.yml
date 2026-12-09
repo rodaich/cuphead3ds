@@ -15,6 +15,19 @@ permissions:
 
 jobs:
   original-constructors:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - suite: base-player
+            flags: '--player-component --directions'
+          - suite: properties-velocity
+            flags: '--properties --velocity'
+          - suite: scene-managers
+            flags: '--player-component --axes --platform'
+          - suite: integrated
+            flags: '--player-component --directions --properties --velocity --axes --platform'
+    name: Original ARM11 (${{ matrix.suite }})
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     steps:
@@ -69,4 +82,4 @@ jobs:
               subprocess.run(["7z", "x", "-so", "-spd", "--", str(archive), candidates[0]],
                              stdout=dll, stderr=subprocess.DEVNULL, check=True)
           PY
-          python tools/cuphead_builder/cuphead_original_smoke.py "$workspace/Assembly-CSharp.dll" --player-component --directions --properties --velocity --axes --platform
+          python tools/cuphead_builder/cuphead_original_smoke.py "$workspace/Assembly-CSharp.dll" ${{ matrix.flags }}
