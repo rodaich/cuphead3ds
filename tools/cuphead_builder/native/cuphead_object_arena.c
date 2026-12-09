@@ -85,3 +85,34 @@ int cup_rt_store_ref(unsigned char *slot, unsigned char *object, uint32_t type_t
     put_u32(slot, (uint32_t)(uintptr_t)object);
     return 1;
 }
+
+#define ARRAY_HEADER_BYTES 8u
+
+unsigned char *cup_rt_new_array(uint32_t type_token, uint32_t count, uint32_t element_bytes)
+{
+    // The high bit denotes a negative managed int32 array length.
+    if ((type_token & 0xfff00000u) != 0x02e00000u || count > INT32_MAX ||
+        !element_bytes || (element_bytes & 3u) ||
+        (uint64_t)count * element_bytes > UINT32_MAX - ARRAY_HEADER_BYTES)
+        return 0;
+    unsigned char *array = cup_rt_new(type_token, ARRAY_HEADER_BYTES + count * element_bytes);
+    if (array) {
+        put_u32(array, count);
+        put_u32(array + 4, element_bytes);
+    }
+    return array;
+}
+
+unsigned char *cup_rt_array_element(unsigned char *array, uint32_t type_token, uint32_t index)
+{
+    if ((type_token & 0xfff00000u) != 0x02e00000u || cup_rt_typeof(array) != type_token)
+        return 0;
+    uint32_t size = get_u32(array - 4);
+    if (size < ARRAY_HEADER_BYTES)
+        return 0;
+    uint32_t count = get_u32(array), width = get_u32(array + 4);
+    if (index >= count || !width || (width & 3u) ||
+        (uint64_t)count * width != size - ARRAY_HEADER_BYTES)
+        return 0;
+    return array + ARRAY_HEADER_BYTES + index * width;
+}

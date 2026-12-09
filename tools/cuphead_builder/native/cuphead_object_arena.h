@@ -13,4 +13,9 @@ uint32_t cup_rt_typeof(const unsigned char *object);
 /* Stores a typed native arena reference (or null); caller supplies a valid field slot. */
 int cup_rt_store_ref(unsigned char *slot, unsigned char *object, uint32_t type_token);
 
+/* Zero-initialized word-aligned value arrays; tags in 0x02e00000..0x02efffff. */
+unsigned char *cup_rt_new_array(uint32_t type_token, uint32_t count, uint32_t element_bytes);
+/* The array pointer must be live in the same arena generation. */
+unsigned char *cup_rt_array_element(unsigned char *array, uint32_t type_token, uint32_t index);
+
 #endif

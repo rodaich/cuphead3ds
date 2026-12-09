@@ -49,6 +49,24 @@ VALUE_FIELDS = {
                    "signature_hex": "061180c4", "offset": 8, "object_size": 16},
 }
 
+ARRAY_INIT = 0x06000015
+ARRAY_TAG = 0x02e00001
+ARRAY_TYPES = {"0x02000031": {"name": "Pair", "tag": f"0x{ARRAY_TAG:08x}"}}
+ARRAY_FIELDS = {"0x04000050": {"owner": "Fixture", "owner_token": "0x02000002", "symbol": "Fixture::buffer",
+                                "signature_hex": "061d1180c4", "offset": 0, "object_size": 8}}
+
+
+def array_initializer(element):
+    row = body("200001", (1, "ldarg.0"), (2, "ldc.i4.s", 25), (4, "newarr", element),
+               (9, "stfld", {"kind": "metadata_token", "table": "Field", "rid": 0x50,
+                             "symbol": "Fixture::buffer", "declaring_type_token": "0x02000002"}),
+               (14, "ret"))
+    row["declaring_type_token"] = "0x02000002"
+    return row
+
+
+PAIR_ELEMENT = {"kind": "metadata_token", "table": "TypeDef", "rid": 0x31, "symbol": "Pair"}
+
 
 def value_field(rid):
     r = VALUE_FIELDS[f"0x{0x04000000 | rid:08x}"]
@@ -389,6 +407,17 @@ class AotTests(unittest.TestCase):
         row["instructions"] = [instruction(x.offset, x.mnemonic, x.operand) for x in decoded.instructions]
         self.assertIn("if (!s_0) goto L4;", emit_c({ROOT: row}, [ROOT]))
 
+    def test_array_requires_audited_element_type(self):
+        exact = array_initializer(PAIR_ELEMENT)
+        options = dict(fields=ARRAY_FIELDS, ref_types=REF_TYPES, arena_ref_writes=True,
+                       value_types=VALUES, array_types=ARRAY_TYPES)
+        source = emit_c({ARRAY_INIT: exact}, [ARRAY_INIT], **options)
+        self.assertIn("cup_rt_new_array(0x02e00001u, s_1, 8u)", source)
+        original = array_initializer({"kind": "metadata_token", "table": "TypeRef", "rid": 0x40,
+                                      "symbol": "UnityEngine.RaycastHit2D"})
+        with self.assertRaisesRegex(Unsupported, "newarr element 0x01000040 has no verified array ABI"):
+            emit_c({ARRAY_INIT: original}, [ARRAY_INIT], **options)
+
     def test_command_line_arm11_execution(self):
         compiler = shlex.split(os.environ.get("ARM11_CC", "arm-none-eabi-gcc"))
         if "ARM11_CC" not in os.environ:
@@ -402,9 +431,9 @@ class AotTests(unittest.TestCase):
 
         with tempfile.TemporaryDirectory() as temp:
             path = Path(temp)
-            rows = [dict(v, assembly="Assembly-CSharp.dll", metadata_token=hex(k)) for k, v in methods().items()]
+            rows = [dict(v, assembly="Assembly-CSharp.dll", metadata_token=hex(k)) for k, v in (methods() | {ARRAY_INIT: array_initializer(PAIR_ELEMENT)}).items()]
             (path / "methods.jsonl").write_text("".join(json.dumps(x)+"\n" for x in rows), encoding="utf-8")
-            (path / "layout.json").write_text(json.dumps({"assembly": "Assembly-CSharp.dll", "fields": LAYOUT | NESTED_FIELDS | VALUE_FIELDS, "enum32": ENUM32, "ref_types": REF_TYPES, "method_owners": NESTED_OWNERS,
+            (path / "layout.json").write_text(json.dumps({"assembly": "Assembly-CSharp.dll", "fields": LAYOUT | NESTED_FIELDS | VALUE_FIELDS | ARRAY_FIELDS, "array_types": ARRAY_TYPES, "enum32": ENUM32, "ref_types": REF_TYPES, "method_owners": NESTED_OWNERS,
                                                           "object_sizes":{"0x02000003": 8}, "arena_ref_writes": True,
                                                           "base_prefixes":{"0x02000002":"0x02000003"}, "unity_registry": True, "value_types": VALUES}), encoding="utf-8")
             entries = [{"assembly": "Assembly-CSharp.dll", "metadata_token": k,
@@ -424,7 +453,7 @@ class AotTests(unittest.TestCase):
             cli = Path(__file__).resolve().parents[1] / "builder_cli.py"
             subprocess.run([sys.executable, str(cli), "cuphead", "arm11-aot", str(path / "methods.jsonl"), "--layout", str(path / "layout.json"),
                             "--output", str(obj), "--cc", shlex.join(compiler), "--type-index", str(audited_types),
-                            *[arg for root in (ROOT, GETTER, SETTER, SHIFT, FLOAT_ORD, FLOAT_UNORD, FLOAT_STORE, NESTED, NESTED_CALL, INIT, BASE_CALL, REF_CAST, LOOKUP, EQUAL_NULL, DIRECTION_INIT) for arg in ("--method", hex(root))]], check=True)
+                            *[arg for root in (ROOT, GETTER, SETTER, SHIFT, FLOAT_ORD, FLOAT_UNORD, FLOAT_STORE, NESTED, NESTED_CALL, INIT, BASE_CALL, REF_CAST, LOOKUP, EQUAL_NULL, DIRECTION_INIT, ARRAY_INIT) for arg in ("--method", hex(root))]], check=True)
             with obj.open("rb") as stream:
                 header = ELFFile(stream)
                 self.assertEqual(header.header.e_machine, "EM_ARM")
@@ -458,7 +487,7 @@ class AotTests(unittest.TestCase):
                 uc.reg_write(UC_ARM_REG_R0, arg0)
                 uc.reg_write(UC_ARM_REG_R1, arg1)
                 uc.reg_write(UC_ARM_REG_R2, arg2)
-                uc.emu_start(symbols[symbol], stop, count=1000)
+                uc.emu_start(symbols[symbol], stop, count=4000)
                 from unicorn.arm_const import UC_ARM_REG_PC
                 self.assertEqual(uc.reg_read(UC_ARM_REG_PC), stop)
                 return uc.reg_read(UC_ARM_REG_R0)
@@ -531,6 +560,24 @@ class AotTests(unittest.TestCase):
             self.assertEqual(invoke("cup_rt_new", 0x02000003, 0xffffffff), 0)
             with self.assertRaises(UcError):
                 invoke("cup_new_0600000c", 99)
+
+            array_arena = receiver + 0x800
+            self.assertEqual(invoke("cup_rt_bind_arena", array_arena, 256), 1)
+            uc.mem_write(array_arena, b"?" * 256)
+            uc.mem_write(receiver, b"?" * 4 + b"keep")
+            run(ARRAY_INIT, receiver)
+            array = array_arena + 8
+            self.assertEqual(bytes(uc.mem_read(receiver, 8)), struct.pack("<I", array) + b"keep")
+            self.assertEqual(bytes(uc.mem_read(array, 208)), struct.pack("<II", 25, 8) + bytes(200))
+            self.assertEqual(invoke("cup_rt_array_element", array, ARRAY_TAG, 0), array + 8)
+            self.assertEqual(invoke("cup_rt_array_element", array, ARRAY_TAG, 24), array + 8 + 24*8)
+            self.assertEqual(invoke("cup_rt_array_element", array, ARRAY_TAG, 25), 0)
+            self.assertEqual(invoke("cup_rt_array_element", array, ARRAY_TAG + 1, 0), 0)
+            for length, size in ((0xffffffff, 8), (0x7fffffff, 8), (25, 0), (25, 3), (25, 8)):
+                self.assertEqual(invoke("cup_rt_new_array", ARRAY_TAG, length, size), 0)
+            empty = invoke("cup_rt_new_array", ARRAY_TAG, 0, 8)
+            self.assertEqual(empty, array + 216)
+            self.assertEqual(invoke("cup_rt_array_element", empty, ARRAY_TAG, 0), 0)
 
             direction_payload = receiver + 0x280
             uc.mem_write(direction_payload, b"prefix!!" + b"?"*8 + b"suffix!!")

@@ -470,7 +470,7 @@ def unity_vector2_zero(operand, externals, value_types):
 
 def lower_method(token, record, get_sig, methods, fields, enum32, ref_types, method_owners,
                  local_signatures, factories, object_sizes, arena_ref_writes, base_prefixes, test_types,
-                 unity_registry, lookup_types, store_types, value_types, closed_lists, externals):
+                 unity_registry, lookup_types, store_types, value_types, closed_lists, externals, array_types):
     require(record.get("body_status") == "decoded", "method body was not decoded")
     require(record.get("exception_handlers") == [], "exception handlers or unknown exception metadata")
     markers, result, instance = get_sig(token)
@@ -591,7 +591,7 @@ def lower_method(token, record, get_sig, methods, fields, enum32, ref_types, met
                 require(objkind == "self" or is_ref(objkind), "field access requires a typed object receiver")
                 owner_token = own_token if objkind == "self" else objkind[4:]
                 owner_name = record.get("type") if objkind == "self" else ref_types[owner_token]
-                offset, width, marker = field_layout(owner_name, owner_token, operand, fields, enum32, ref_types, is_ref(objkind), value_types, closed_lists, externals)
+                offset, width, marker = field_layout(owner_name, owner_token, operand, fields, enum32, ref_types, is_ref(objkind), value_types, closed_lists, externals, array_types)
                 kind = marker if is_ref(marker) else value_kind(marker)
                 obj = "self" if objkind == "self" else stack(obj_depth, objkind)
                 guard = "" if objkind == "self" else f"if (!{obj}) __builtin_trap();\n    "
@@ -686,6 +686,23 @@ def lower_method(token, record, get_sig, methods, fields, enum32, ref_types, met
                 required, pushed = (old,), (kind,)
                 test_types.add(target_type)
                 statement = f"{stack(1, kind)} = cup_is_{target_type[2:]}({obj});"
+            elif op == "newarr":
+                require(isinstance(operand, dict) and operand.get("kind") == "metadata_token"
+                        and operand.get("table") in ("TypeDef", "TypeRef"), "newarr requires an audited value-type token")
+                rid = operand.get("rid")
+                require(type(rid) is int and 0 < rid <= 0xffffff, "invalid newarr element RID")
+                table = 0x02000000 if operand["table"] == "TypeDef" else 0x01000000
+                element = f"0x{table | rid:08x}"
+                binding = array_types.get(element)
+                require(binding is not None and binding["name"] == operand.get("symbol"),
+                        f"newarr element {element} has no verified array ABI")
+                tag = binding["tag"]
+                kind = "ref:" + tag
+                drops = adds = 1
+                required, pushed = ("value",), (kind,)
+                dest = stack(1, kind)
+                statement = (f"{dest} = cup_rt_new_array({tag}u, {stack(1)}, {value_types[element]}u); "
+                             f"if (!{dest}) {{ __builtin_trap(); }}")
             elif op == "newobj" and (list_binding := closed_list_ctor(operand, closed_lists)):
                 token_ = list_binding["tag"]
                 kind = "ref:" + token_
@@ -854,7 +871,7 @@ def lower_method(token, record, get_sig, methods, fields, enum32, ref_types, met
     return "\n".join([*lines, "}"]), dependencies
 
 
-def field_layout(owner_name, owner_token, operand, fields, enum32, ref_types, through_reference, value_types, closed_lists, externals):
+def field_layout(owner_name, owner_token, operand, fields, enum32, ref_types, through_reference, value_types, closed_lists, externals, array_types):
     """Validate explicit byte layout and the identity of the field's receiver."""
     require(isinstance(operand, dict) and operand.get("kind") == "metadata_token"
             and operand.get("table") == "Field", "requires a local FieldDef")
@@ -873,12 +890,21 @@ def field_layout(owner_name, owner_token, operand, fields, enum32, ref_types, th
     require(len(blob) >= 2 and blob[0] == 0x06, "invalid field signature")
     field_owner = binding.get("owner_token")
     metadata_owner = operand.get("declaring_type_token")
-    if through_reference or blob[1] == 0x12 or field_owner is not None:
+    if through_reference or blob[1] in (0x12, 0x1d) or field_owner is not None:
         require(owner_token is not None and field_owner == owner_token,
                 "field declaring TypeDef does not match receiver")
     if metadata_owner is not None:
         require(metadata_owner == owner_token, "field owner token disagrees with managed metadata")
-    if blob[1] == 0x15:  # GENERICINST, closed verified reference-list binding only.
+    if blob[1:3] == b"\x1d\x11":  # SZARRAY VALUETYPE
+        coded, end = compressed_uint(blob, 3)
+        table = {0: 0x02000000, 1: 0x01000000}.get(coded & 3)
+        require(table is not None and 0 < coded >> 2 <= 0xffffff and end == len(blob),
+                "invalid single-dimensional value-array field signature")
+        elem = f"0x{table | (coded >> 2):08x}"
+        require(elem in array_types, f"array field element {elem} has no verified array ABI")
+        require(owner_token in ref_types and ref_types[owner_token] == owner_name, "unbound array field receiver")
+        marker = "ref:" + array_types[elem]["tag"]
+    elif blob[1] == 0x15:  # GENERICINST, closed verified reference-list binding only.
         spec = blob[1:].hex()
         require(spec in closed_lists, "unbound closed generic field")
         marker = "ref:" + closed_lists[spec]["tag"]
@@ -903,7 +929,7 @@ def field_layout(owner_name, owner_token, operand, fields, enum32, ref_types, th
     return offset, width, marker
 
 
-def emit_c(methods, roots, fields=None, enum32=None, ref_types=None, method_owners=None, local_signatures=None, factories=(), object_sizes=None, arena_ref_writes=False, base_prefixes=None, unity_registry=False, value_types=None, closed_lists=None, external_types=None):
+def emit_c(methods, roots, fields=None, enum32=None, ref_types=None, method_owners=None, local_signatures=None, factories=(), object_sizes=None, arena_ref_writes=False, base_prefixes=None, unity_registry=False, value_types=None, closed_lists=None, external_types=None, array_types=None):
     """Lower selected methods and their same-module call closure."""
     signatures = {}
     definitions = {}
@@ -914,6 +940,14 @@ def emit_c(methods, roots, fields=None, enum32=None, ref_types=None, method_owne
     value_types = value_types or {}
     closed_lists = closed_lists or {}
     externals = external_types or {}
+    array_types = array_types or {}
+    for element, binding in array_types.items():
+        require(re.fullmatch(r"0x02[0-9a-f]{6}", element) and element in value_types
+                and isinstance(binding, dict) and isinstance(binding.get("name"), str)
+                and isinstance(binding.get("tag"), str) and re.fullmatch(r"0x02e[0-9a-f]{5}", binding["tag"])
+                and binding["tag"] not in ref_types and binding["tag"] not in value_types,
+                f"array element {element} has no verified array ABI")
+    require(len({v["tag"] for v in array_types.values()}) == len(array_types), "duplicate native array tags")
     require(all(token.startswith("0x01") and name in ("UnityEngine.GameObject", "UnityEngine.Vector2", "UnityEngine.Transform")
                 for token,name in externals.items()), "unsupported Unity external type")
     require(all(not token.startswith("0x01") or externals.get(token) == "UnityEngine.Vector2"
@@ -949,7 +983,7 @@ def emit_c(methods, roots, fields=None, enum32=None, ref_types=None, method_owne
             get_sig(token)
             definitions[token], deps = lower_method(token, methods[token], get_sig, methods, fields or {}, enum32,
                                                       ref_types, method_owners, local_signatures, all_factories,
-                                                      object_sizes or {}, arena_ref_writes, base_prefixes, test_types, unity_registry, lookup_types, store_types, value_types, closed_lists, externals)
+                                                      object_sizes or {}, arena_ref_writes, base_prefixes, test_types, unity_registry, lookup_types, store_types, value_types, closed_lists, externals, array_types)
         except Unsupported as exc:
             record = methods.get(token, {})
             raise Unsupported(f"{token:#010x} {record.get('type', '')}::{record.get('name', '')}: {exc}") from exc
@@ -976,6 +1010,8 @@ def emit_c(methods, roots, fields=None, enum32=None, ref_types=None, method_owne
                    f'_Static_assert(sizeof({label}) == {size}, "value-type ABI");']
     if any("cup_ref_list_create(" in x for x in bodies):
         header.append("extern unsigned char *cup_ref_list_create(u32 native_type, u32 capacity);")
+    if any("cup_rt_new_array(" in x for x in bodies):
+        header.append("extern unsigned char *cup_rt_new_array(u32 type_token, u32 count, u32 element_bytes);")
     if wrappers:
         header += ["extern unsigned char *cup_rt_new(u32 type_token, u32 payload_bytes);"]
     if store_types or any("cup_rt_store_ref(" in x for x in bodies):
@@ -987,7 +1023,7 @@ def emit_c(methods, roots, fields=None, enum32=None, ref_types=None, method_owne
     if lookup_types:
         header.append("extern unsigned char *cup_u_get_component(unsigned char *self, int (*accept)(u32));")
     for k in sorted(test_types | lookup_types | store_types):
-        accepted = [p for p in sorted(set(ref_types) | {v["tag"] for v in closed_lists.values()}) if reachable_base(p, k, base_prefixes)]
+        accepted = [p for p in sorted(set(ref_types) | {v["tag"] for v in closed_lists.values()} | {v["tag"] for v in array_types.values()}) if reachable_base(p, k, base_prefixes)]
         condition = " || ".join(f"tag == {p}u" for p in accepted)
         header.append(f"static inline int cup_match_{k[2:]}(u32 tag) {{ return {condition}; }}")
         if k in test_types:
@@ -1040,6 +1076,7 @@ def main(argv=None):
         value_types = {}
         closed_lists = {}
         externals = {}
+        array_types = {}
         if args.layout:
             layout = json.loads(args.layout.read_text(encoding="utf-8"))
             require(isinstance(layout, dict) and layout.get("assembly") == args.assembly
@@ -1051,6 +1088,8 @@ def main(argv=None):
             ref_types = layout.get("ref_types", {})
             externals = layout.get("external_types", {})
             require(isinstance(externals, dict), "external_types must be a TypeRef map")
+            array_types = layout.get("array_types", {})
+            require(isinstance(array_types, dict), "array_types must be a TypeDef map")
             closed_lists = layout.get("closed_lists", {})
             require(isinstance(closed_lists, dict), "closed_lists must be a TypeSpec map")
             value_types = layout.get("value_types", {})
@@ -1092,14 +1131,19 @@ def main(argv=None):
             type_defs = {c.get("metadata_token") for c in index["classes"] if c["assembly"] == args.assembly}
             require(all(isinstance(v, dict) and v.get("tag") not in type_defs for v in closed_lists.values()),
                     "native list tag collides with an audited TypeDef")
+            audited_names = {c.get("metadata_token"): c.get("full_name") for c in index["classes"]
+                             if c["assembly"] == args.assembly}
+            require(all(isinstance(v, dict) and k in value_types and audited_names.get(k) == v.get("name")
+                        and isinstance(v.get("tag"), str) and v["tag"] not in type_defs
+                        for k, v in array_types.items()), "array binding disagrees with audited value type or collides with a TypeDef")
             plain = {x.get("metadata_token") for x in index["classes"]
                      if x.get("assembly") == args.assembly and x.get("base_type") == "System.Object"}
             require(object_sizes.keys() <= plain, "only audited direct System.Object subclasses support factories")
             enum32 = verified
-        require(not (args.factory or object_sizes or arena_ref_writes or base_prefixes or unity_registry or value_types or closed_lists or externals) or args.type_index is not None,
+        require(not (args.factory or object_sizes or arena_ref_writes or base_prefixes or unity_registry or value_types or closed_lists or externals or array_types) or args.type_index is not None,
                 "allocation or inheritance requires a fresh audited type index")
         source = emit_c(read_methods(args.methods_jsonl, args.assembly), args.method, fields, enum32, ref_types,
-                        method_owners, local_signatures, args.factory, object_sizes, arena_ref_writes, base_prefixes, unity_registry, value_types, closed_lists, externals)
+                        method_owners, local_signatures, args.factory, object_sizes, arena_ref_writes, base_prefixes, unity_registry, value_types, closed_lists, externals, array_types)
         compile_object(source, args.output, shlex.split(args.cc))
     except (ValueError, OSError, KeyError, subprocess.CalledProcessError) as exc:
         parser.exit(1, f"ARM11 AOT: {exc}\n")

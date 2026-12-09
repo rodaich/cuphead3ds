@@ -7,6 +7,8 @@ on:
     paths:
       - '.github/workflows/cuphead-original-constructors.yml'
       - 'tools/cuphead_builder/cuphead_original_smoke.py'
+      - 'tools/cuphead_builder/cuphead_arm11_aot.py'
+      - 'tools/cuphead_builder/native/**'
 
 permissions:
   contents: read
