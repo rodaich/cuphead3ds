@@ -224,9 +224,9 @@ def check_prefixes(prefixes, index, assembly, ref_types):
 def check_external_types(externals, index, assembly):
     refs = {x["metadata_token"]: x for x in index.get("type_references", []) if x["assembly"] == assembly}
     for token, name in externals.items():
-        require(name in ("UnityEngine.Vector2", "UnityEngine.GameObject", "UnityEngine.Transform")
+        require(name in ("UnityEngine.Vector2", "UnityEngine.GameObject", "UnityEngine.Transform", "UnityEngine.Collider2D")
                 and token in refs and refs[token].get("full_name") == name
-                and refs[token].get("scope_assembly") == "UnityEngine.CoreModule",
+                and refs[token].get("scope_assembly") == ("UnityEngine.Physics2DModule" if name == "UnityEngine.Collider2D" else "UnityEngine.CoreModule"),
                 "external TypeRef is not an audited supported UnityCore type")
 
 
@@ -443,7 +443,7 @@ def unity_component_type(operand, ref_types, externals=None):
     require(signature[:3] == b"\x0a\x01\x12", "GetComponent requires one local class argument")
     token, end = class_token_at(signature, 3, allow_external=True)
     require(end == len(signature) and token in ref_types, f"unbound GetComponent class TypeDef {token}")
-    require(not token.startswith("0x01") or (externals or {}).get(token) == "UnityEngine.Transform",
+    require(not token.startswith("0x01") or (externals or {}).get(token) in {"UnityEngine.Transform", "UnityEngine.Collider2D"},
             "unsupported external GetComponent type")
     return token
 
@@ -628,10 +628,11 @@ def lower_method(token, record, get_sig, methods, fields, enum32, ref_types, met
                         statement = f"{guard}{stack(1, kind)} = {expr};"
                 else:
                     drops, required = 2, (objkind, kind)
-                    if is_ref(kind) and externals.get(kind[4:]) == "UnityEngine.Transform":
+                    if is_ref(kind) and externals.get(kind[4:]) in {"UnityEngine.Transform", "UnityEngine.Collider2D"}:
                         require(arena_ref_writes and unity_registry, "Transform stores require native runtime")
                         ref_expr = stack(1, types[-1])
-                        statement = f"{guard}if (!cup_rt_store_ref({slot}, {ref_expr}, 0x02fffffeu)) __builtin_trap();"
+                        tag = "0x02fffffdu" if externals.get(kind[4:]) == "UnityEngine.Collider2D" else "0x02fffffeu"
+                        statement = f"{guard}if (!cup_rt_store_ref({slot}, {ref_expr}, {tag})) __builtin_trap();"
                     elif is_ref(kind) and kind[4:].startswith("0x01"):
                         require(externals.get(kind[4:]) == "UnityEngine.GameObject" and height >= 2,
                                 "only nullable opaque GameObject fields are supported")
@@ -786,7 +787,9 @@ def lower_method(token, record, get_sig, methods, fields, enum32, ref_types, met
                 result_kind = "ref:" + component_type
                 drops = adds = 1
                 pushed = (result_kind,)
-                if externals.get(component_type) == "UnityEngine.Transform":
+                if externals.get(component_type) == "UnityEngine.Collider2D":
+                    statement = f"{stack(1, result_kind)} = cup_u_get_transform({stack(1, types[-1])}, 0x02fffffdu);"
+                elif externals.get(component_type) == "UnityEngine.Transform":
                     statement = f"{stack(1, result_kind)} = cup_u_get_transform({stack(1, types[-1])}, 0x02fffffeu);"
                 else:
                     lookup_types.add(component_type)
@@ -945,7 +948,7 @@ def field_layout(owner_name, owner_token, operand, fields, enum32, ref_types, th
     elif blob[1] == 0x12:  # ELEMENT_TYPE_CLASS
         target, end = class_token_at(blob, 2, allow_external=True)
         require(end == len(blob), "trailing reference field signature")
-        require(not target.startswith("0x01") or externals.get(target) in {"UnityEngine.GameObject", "UnityEngine.Transform"},
+        require(not target.startswith("0x01") or externals.get(target) in {"UnityEngine.GameObject", "UnityEngine.Transform", "UnityEngine.Collider2D"},
                 "unsupported external reference field type")
         require(owner_token in ref_types and ref_types[owner_token] == owner_name,
                 "unbound declaring TypeDef for reference field")
@@ -997,11 +1000,11 @@ def emit_c(methods, roots, fields=None, enum32=None, ref_types=None, method_owne
                 and not binding["reference_offset"] % 4, "invalid proven collision-array ABI")
     array_types = array_types | proven_collision_arrays
     require(len({v["tag"] for v in array_types.values()}) == len(array_types), "duplicate native array tags")
-    require(all(token.startswith("0x01") and name in ("UnityEngine.GameObject", "UnityEngine.Vector2", "UnityEngine.Transform")
+    require(all(token.startswith("0x01") and name in ("UnityEngine.GameObject", "UnityEngine.Vector2", "UnityEngine.Transform", "UnityEngine.Collider2D")
                 for token,name in externals.items()), "unsupported Unity external type")
     require(all(not token.startswith("0x01") or externals.get(token) == "UnityEngine.Vector2"
                 for token in value_types), "unverified external value type")
-    require(all(not token.startswith("0x01") or externals.get(token) in ("UnityEngine.GameObject", "UnityEngine.Transform")
+    require(all(not token.startswith("0x01") or externals.get(token) in ("UnityEngine.GameObject", "UnityEngine.Transform", "UnityEngine.Collider2D")
                 for token in ref_types), "unverified external reference type")
     for spec, bound in closed_lists.items():
         element = list_element(spec)
