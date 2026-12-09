@@ -382,6 +382,8 @@ def scan_managed_assemblies(folder: pathlib.Path, output_dir: pathlib.Path):
                     continue
                 owners = {}
                 field_owners = {}
+                field_table = getattr(net.mdtables, "Field", None)
+                field_row_rids = {id(row): index for index, row in enumerate(field_table.rows, 1)} if field_table is not None else {}
                 for type_row in typedef_table.rows:
                     namespace = _row_name(getattr(type_row, "TypeNamespace", ""))
                     type_name = _row_name(getattr(type_row, "TypeName", ""))
@@ -403,8 +405,10 @@ def scan_managed_assemblies(folder: pathlib.Path, output_dir: pathlib.Path):
                             field_name = _row_name(getattr(field_row, "Name", ""))
                             field_names.append(field_name)
                             field_signature = getattr(getattr(field_row, "Signature", None), "value", b"")
+                            field_rid = field_row_rids.get(id(field_row))
                             field_metadata.append({
                                 "name": field_name,
+                                "metadata_token": f"0x{0x04000000 | field_rid:08x}" if field_rid else None,
                                 "signature_hex": bytes(field_signature).hex() if field_signature is not None else "",
                                 "flags": str(getattr(field_row, "Flags", "")),
                             })
@@ -420,8 +424,6 @@ def scan_managed_assemblies(folder: pathlib.Path, output_dir: pathlib.Path):
                     item["types"] += 1
                 method_row_rids = {id(row): index for index, row in enumerate(method_table.rows, 1)}
                 method_owners = {method_row_rids[key]: value for key, value in owners.items() if key in method_row_rids}
-                field_table = getattr(net.mdtables, "Field", None)
-                field_row_rids = {id(row): index for index, row in enumerate(field_table.rows, 1)} if field_table is not None else {}
                 field_owner_rids = {field_row_rids[key]: value for key, value in field_owners.items() if key in field_row_rids}
                 for method_row in method_table.rows:
                     method_name = _row_name(getattr(method_row, "Name", ""))

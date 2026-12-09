@@ -1,0 +1,173 @@
+import json
+import os
+from pathlib import Path
+import shlex
+import shutil
+import subprocess
+import tempfile
+import sys
+import unittest
+
+try:
+    from .cuphead_arm11_aot import Unsupported, emit_c
+except ImportError:
+    from cuphead_arm11_aot import Unsupported, emit_c
+
+
+ROOT, CALLEE, GETTER, SETTER, SHIFT = range(0x06000001, 0x06000006)
+FIELD = {"kind": "metadata_token", "table": "Field", "rid": 5, "symbol": "Fixture::value"}
+LAYOUT = {"0x04000005": {"owner": "Fixture", "symbol": "Fixture::value",
+                         "signature_hex": "0608", "offset": 4, "object_size": 8}}
+
+
+def instruction(offset, opcode, operand=None):
+    return {"offset": offset, "opcode": opcode, "operand": operand}
+
+
+def body(sig, *items):
+    return {"body_status": "decoded", "signature_hex": sig, "type": "Fixture",
+            "exception_handlers": [], "instructions": [instruction(*item) for item in items]}
+
+
+def methods():
+    return {
+        ROOT: body("00010808", (1, "ldarg.0"), (2, "brfalse.s", 11), (4, "ldarg.0"),
+                   (5, "call", {"kind": "metadata_token", "table": "MethodDef", "rid": 2}),
+                   (10, "ret"), (11, "ldc.i4.m1"), (12, "ret")),
+        CALLEE: body("00010808", (1, "ldarg.0"), (2, "ldc.i4.3"), (3, "mul"), (4, "ret")),
+        GETTER: body("200008", (1, "ldarg.0"), (2, "ldfld", FIELD), (7, "ret")),
+        SETTER: body("20010108", (1, "ldarg.0"), (2, "ldarg.s", "argument(0x0001)"),
+                     (4, "stfld", FIELD), (9, "ret")),
+        SHIFT: body("0002080808", (1, "ldarg.0"), (2, "ldarg.1"), (3, "shr"), (4, "ret")),
+    }
+
+
+class AotTests(unittest.TestCase):
+    def test_resolves_calls_and_uses_checked_layout(self):
+        src = emit_c(methods(), [ROOT, GETTER, SETTER], LAYOUT)
+        self.assertIn("s_0 = cup_aot_06000002(s_0);", src)
+        self.assertIn("self + 4u", src)
+        self.assertNotIn("cup_aot_06000005", src)
+
+    def test_rejects_bad_stack_and_targets(self):
+        bad = body("000008", (1, "br", 42), (2, "ret"))
+        with self.assertRaisesRegex(Unsupported, "invalid branch target"):
+            emit_c({ROOT: bad}, [ROOT])
+        bad = body("000008", (1, "ldc.i4.1"), (2, "dup"), (3, "brtrue", 6),
+                   (4, "pop"), (5, "br", 6), (6, "ret"))
+        with self.assertRaisesRegex(Unsupported, "inconsistent stack height"):
+            emit_c({ROOT: bad}, [ROOT])
+
+    def test_rejects_unsafe_semantic_gaps(self):
+        suite = [
+            (body("000008", (1, "callvirt"), (2, "ret")), "opcode not implemented"),
+            (body("00000d", (1, "ret")), "signature"),
+            ({**methods()[ROOT], "exception_handlers": [{"try_start": 1}]}, "exception handlers"),
+            (methods()[ROOT], "unresolved MethodDef"),
+            (methods()[GETTER], "no runtime binding"),
+        ]
+        for record, message in suite:
+            with self.subTest(message=message), self.assertRaisesRegex(Unsupported, message):
+                # Put the record under ROOT, which still calls missing CALLEE.
+                emit_c({ROOT: record}, [ROOT])
+
+    def test_rejects_incorrect_field_owner_narrowing_or_offset(self):
+        for changed in ({"owner": "Other"}, {"signature_hex": "0607"}, {"offset": 8}):
+            layout = {k: {**v, **changed} for k, v in LAYOUT.items()}
+            with self.subTest(changed=changed), self.assertRaises(Unsupported):
+                emit_c(methods(), [GETTER], layout)
+
+    def test_same_receiver_call_and_boolean_field(self):
+        field = dict(FIELD, rid=6, symbol="Fixture::enabled")
+        layout = {"0x04000006": {"owner": "Fixture", "symbol": "Fixture::enabled",
+                                  "signature_hex": "0602", "offset": 1, "object_size": 4}}
+        target = {"kind": "metadata_token", "table": "MethodDef", "rid": 2}
+        caller = body("200001", (1, "ldarg.0"), (2, "ldc.i4.1"), (3, "call", target), (8, "ret"))
+        callee = body("20010102", (1, "ldarg.0"), (2, "ldarg.1"), (3, "stfld", field), (8, "ret"))
+        src = emit_c({ROOT: caller, CALLEE: callee}, [ROOT], layout)
+        self.assertIn("cup_aot_06000002(self, s_1);", src)
+        self.assertIn("(self + 1u)[0] = (s_1 != 0);", src)
+        caller["instructions"][0]["opcode"] = "ldc.i4.0"
+        with self.assertRaisesRegex(Unsupported, "evaluation stack type mismatch"):
+            emit_c({ROOT: caller, CALLEE: callee}, [ROOT], layout)
+
+    def test_real_decoded_cil_offsets(self):
+        try:
+            from dncil.cil.body.reader import read_method_body_from_bytes
+        except ImportError:
+            self.skipTest("optional dependency dncil")
+        # Tiny CLR method body: argument ? 1 : 0.
+        decoded = read_method_body_from_bytes(bytes.fromhex("1e022c02172a162a"))
+        row = body("00010808")
+        row["instructions"] = [instruction(x.offset, x.mnemonic, x.operand) for x in decoded.instructions]
+        self.assertIn("if (!s_0) goto L4;", emit_c({ROOT: row}, [ROOT]))
+
+    def test_command_line_arm11_execution(self):
+        compiler = shlex.split(os.environ.get("ARM11_CC", "arm-none-eabi-gcc"))
+        if "ARM11_CC" not in os.environ:
+            self.skipTest("set ARM11_CC to run the ARM11 execution test")
+        if not compiler or not shutil.which(compiler[0]):
+            self.fail("ARM11_CC is configured but unavailable")
+        from elftools.elf.elffile import ELFFile
+        from unicorn import Uc, UC_ARCH_ARM, UC_MODE_ARM
+        from unicorn.arm_const import (UC_ARM_REG_LR, UC_ARM_REG_R0, UC_ARM_REG_R1, UC_ARM_REG_SP,
+                                       UC_CPU_ARM_11MPCORE)
+
+        with tempfile.TemporaryDirectory() as temp:
+            path = Path(temp)
+            rows = [dict(v, assembly="Assembly-CSharp.dll", metadata_token=hex(k)) for k, v in methods().items()]
+            (path / "methods.jsonl").write_text("".join(json.dumps(x)+"\n" for x in rows), encoding="utf-8")
+            (path / "layout.json").write_text(json.dumps({"assembly": "Assembly-CSharp.dll", "fields": LAYOUT}), encoding="utf-8")
+            obj, elf = path / "out.o", path / "out.elf"
+            cli = Path(__file__).resolve().parents[1] / "builder_cli.py"
+            subprocess.run([sys.executable, str(cli), "cuphead", "arm11-aot", str(path / "methods.jsonl"), "--layout", str(path / "layout.json"),
+                            "--output", str(obj), "--cc", shlex.join(compiler),
+                            *[arg for root in (ROOT, GETTER, SETTER, SHIFT) for arg in ("--method", hex(root))]], check=True)
+            with obj.open("rb") as stream:
+                header = ELFFile(stream)
+                self.assertEqual(header.header.e_machine, "EM_ARM")
+                self.assertEqual(header.header.e_type, "ET_REL")
+                self.assertTrue(header.little_endian)
+            script = path / "test.ld"
+            script.write_text("ENTRY(cup_aot_06000001)\nSECTIONS { . = 0x10000; .text : { *(.text*) } }\n", encoding="utf-8")
+            subprocess.run([*compiler, "-march=armv6k", "-marm", "-mfloat-abi=hard", "-mfpu=vfp",
+                            "-nostdlib", "-T", str(script),
+                            str(obj), "-o", str(elf)], check=True)
+            uc = Uc(UC_ARCH_ARM, UC_MODE_ARM)
+            uc.ctl_set_cpu_model(UC_CPU_ARM_11MPCORE)
+            with elf.open("rb") as stream:
+                image = ELFFile(stream)
+                segments = list(image.iter_segments(type="PT_LOAD"))
+                low = min(s["p_vaddr"] for s in segments) & ~4095
+                high = (max(s["p_vaddr"] + s["p_memsz"] for s in segments) + 4095) & ~4095
+                uc.mem_map(low, high-low)
+                for s in segments:
+                    uc.mem_write(s["p_vaddr"], s.data())
+                symbols = {s.name: s["st_value"] for s in image.get_section_by_name(".symtab").iter_symbols()}
+            uc.mem_map(0x400000, 0x2000)
+            stop = 0x401000
+            receiver = 0x400000
+
+            def run(token, arg0, arg1=0):
+                uc.reg_write(UC_ARM_REG_SP, 0x402000)
+                uc.reg_write(UC_ARM_REG_LR, stop)
+                uc.reg_write(UC_ARM_REG_R0, arg0)
+                uc.reg_write(UC_ARM_REG_R1, arg1)
+                uc.emu_start(symbols[f"cup_aot_{token:08x}"], stop, count=1000)
+                from unicorn.arm_const import UC_ARM_REG_PC
+                self.assertEqual(uc.reg_read(UC_ARM_REG_PC), stop)
+                return uc.reg_read(UC_ARM_REG_R0)
+
+            self.assertEqual(run(ROOT, 0), 0xffffffff)
+            self.assertEqual(run(ROOT, 7), 21)
+            self.assertEqual(run(ROOT, 0x80000000), 0x80000000)
+            self.assertEqual(run(SHIFT, 0x80000000, 33), 0xc0000000)
+            self.assertEqual(run(SHIFT, 0x80000000, 32), 0x80000000)
+            uc.mem_write(receiver, b"head\x11\x22\x33\x44")
+            self.assertEqual(run(GETTER, receiver), 0x44332211)
+            run(SETTER, receiver, 0x89abcdef)
+            self.assertEqual(bytes(uc.mem_read(receiver, 8)), b"head\xef\xcd\xab\x89")
+
+
+if __name__ == "__main__":
+    unittest.main()

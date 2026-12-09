@@ -26,10 +26,13 @@ def classify(ins):
 def is_simple_accessor(method):
     ins = method.get("instructions", [])
     ops = [x.get("opcode") for x in ins]
-    if len(ops) == 3 and ops[0] in {"ldarg.0"} and ops[1] in {"ldfld","ldsfld"} and ops[2] == "ret":
+    if ops == ["ldarg.0", "ldfld", "ret"] or ops == ["ldsfld", "ret"]:
         return "field_getter"
-    if len(ops) == 3 and ops[0] in {"ldarg.0"} and ops[1] in {"ldarg.1","ldarg.1.s"} and ops[2] in {"stfld","stsfld"}:
-        return "field_setter_no_ret" if method.get("instructions", [])[-1].get("opcode") != "ret" else "field_setter"
+    if ops in (["ldarg.0", "ldarg.1", "stfld", "ret"], ["ldarg.0", "stsfld", "ret"]):
+        return "field_setter"
+    if ops == ["ldarg.0", "ldarg.s", "stfld", "ret"]:
+        if ins[1].get("operand") in (1, "argument(0x0001)"):
+            return "field_setter"
     return None
 
 def analyze(path):
@@ -77,7 +80,7 @@ def analyze(path):
       "simple_accessor_samples":dict(samples),
       "external_and_internal_call_targets":dict(symbols.most_common()),
       "unresolved_call_tokens":unresolved[:1000],
-      "top_call_targets":symbols.most_common(200),
+      "top_call_targets":[list(item) for item in symbols.most_common(200)],
       "backend_notes":[
         "The CIL dump contains decoded instructions and symbolic metadata tokens, not a runnable CLR runtime.",
         "Method bodies with exception handlers, generics, virtual dispatch, delegates, iterators and managed object semantics require explicit runtime support.",

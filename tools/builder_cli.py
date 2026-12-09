@@ -24,7 +24,7 @@ for everything that needs the pack scripts. Its output is lines of tab-separated
             log <line>
             done <seconds>  |  failed <message>  |  cancelled
         A line "cancel" on its input stops it (every running job killed).
-    builder_cli.py cuphead check | probe [game] | build [game] [options] | dependencies <auditDir> [--output dir] | unity-bindings <auditDir> [--output dir]
+    builder_cli.py cuphead check | probe [game] | build [game] [options] | dependencies <auditDir> [--output dir] | unity-bindings <auditDir> [--output dir] | arm11-aot <methods.jsonl> --method TOKEN --output FILE
         Cuphead UnityPy asset preparation and optional native renderer preview build.
     builder_cli.py --run-script <script> [args]   (one of the build's jobs: how a release runs the pack scripts)
 """
@@ -268,6 +268,9 @@ def main():
         if len(sys.argv) > 2 and sys.argv[2] == "catalog":
             from cuphead_builder.cuphead_content_catalog import main as cuphead_catalog
             return cuphead_catalog(sys.argv[3:])
+        if len(sys.argv) > 2 and sys.argv[2] == "arm11-aot":
+            from cuphead_builder.cuphead_arm11_aot import main as cuphead_arm11_aot
+            return cuphead_arm11_aot(sys.argv[3:])
         if len(sys.argv) > 2 and sys.argv[2] == "full-audit":
             from cuphead_builder.cuphead_full_audit import main as cuphead_full_audit
             return cuphead_full_audit(sys.argv[3:])

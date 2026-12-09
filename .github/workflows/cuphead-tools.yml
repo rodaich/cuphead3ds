@@ -35,6 +35,25 @@ jobs:
       - name: Verify standalone renderer source
         run: python -c "from pathlib import Path; m=Path('cuphead_preview/source/main.c').read_text(); b=Path('cuphead_preview/source/beta_sprites.c').read_text(); assert 'C2D_SpriteSheetLoad' in m and 'C2D_DrawSprite' in m and 'C2D_SpriteSheetFree' in m; assert 'C2D_DrawImageAt' in b; assert 'C2D_ImageSize' not in m+b"
 
+  arm11-aot:
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+    env:
+      ARM11_CC: arm-none-eabi-gcc
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Install cross compiler and emulator test dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends gcc-arm-none-eabi
+          python -m pip install dncil pyelftools unicorn
+      - name: Cross-compile and execute the generated ARM11 code
+        run: python -m unittest tools.cuphead_builder.test_cuphead_arm11_aot -v
+
   windows-azahar-helper:
     runs-on: windows-latest
     steps:

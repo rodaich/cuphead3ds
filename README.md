@@ -123,6 +123,14 @@ To select a non-Steam installation, append its folder path after probe or build.
 - [ ] Package a .cia and validate in Azahar.
 - [ ] Validate performance and compatibility on physical 3DS hardware.
 
+## ARM11 ahead-of-time compiler
+
+The builder can now compile a limited subset of the original managed CIL to
+relocatable ARM11 machine code. Use the
+[ARM11 AOT guide](tools/cuphead_builder/ARM11_AOT.md) to select local audited
+methods, supply verified field bindings when needed, and run the emulator
+regression suite. This is a compiler component, not a playable port.
+
 ## Technical direction
 
 - **CPU/runtime:** native C/C++ targeting ARM11, with a CIL-to-native backend and a deliberately scoped managed-runtime compatibility layer. Original C# game methods remain the source of gameplay behavior; they are not to be replaced with hand-written sprite-demo logic.
