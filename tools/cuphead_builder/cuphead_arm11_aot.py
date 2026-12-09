@@ -626,7 +626,11 @@ def lower_method(token, record, get_sig, methods, fields, enum32, ref_types, met
                         statement = f"{guard}{stack(1, kind)} = {expr};"
                 else:
                     drops, required = 2, (objkind, kind)
-                    if is_ref(kind) and kind[4:].startswith("0x01"):
+                    if is_ref(kind) and externals.get(kind[4:]) == "UnityEngine.Transform":
+                        require(arena_ref_writes and unity_registry, "Transform stores require native runtime")
+                        ref_expr = stack(1, types[-1])
+                        statement = f"{guard}if (!cup_rt_store_ref({slot}, {ref_expr}, 0x02fffffeu)) __builtin_trap();"
+                    elif is_ref(kind) and kind[4:].startswith("0x01"):
                         require(externals.get(kind[4:]) == "UnityEngine.GameObject" and height >= 2,
                                 "only nullable opaque GameObject fields are supported")
                         expr = stack(1, types[-1])
@@ -773,7 +777,7 @@ def lower_method(token, record, get_sig, methods, fields, enum32, ref_types, met
                 result_kind = "ref:" + transform_type
                 drops = adds = 1
                 pushed = (result_kind,)
-                statement = f"{stack(1, result_kind)} = cup_u_get_transform({stack(1, types[-1])}, {transform_type}u);"
+                statement = f"{stack(1, result_kind)} = cup_u_get_transform({stack(1, types[-1])}, 0x02fffffeu);"
             elif unity_registry and op == "call" and (component_type := unity_component_type(operand, ref_types)):
                 require(height and (types[-1] == "self" or is_ref(types[-1])), "GetComponent requires an object")
                 required = (types[-1],)
