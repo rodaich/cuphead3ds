@@ -734,11 +734,12 @@ def run(dll, compiler, with_component=False, with_directions=False, with_propert
                                             external_refs[tref] = "UnityEngine.Transform"
                             check_external_types(external_refs, index, ASSEMBLY)
 
+                            hierarchy_fields, hierarchy_types, hierarchy_prefixes, _, _ = plan_component(index, methods)
                             try:
-                                emit_c(methods, [token], candidate,
-                                       ref_types={bounds_token: bounds_types[0]["full_name"],
+                                emit_c(methods, [token], {**hierarchy_fields, **candidate},
+                                       ref_types={**hierarchy_types, bounds_token: bounds_types[0]["full_name"],
                                                   motor_types[0]["metadata_token"]: "LevelPlayerMotor", **external_refs},
-                                       object_sizes={bounds_token: 12},
+                                       object_sizes={bounds_token: 12}, base_prefixes=hierarchy_prefixes,
                                        unity_registry=True, arena_ref_writes=True, external_types=external_refs)
                             except (ValueError, KeyError, NotImplementedError) as exc:
                                 print("Bounds layout lowering blocked:", type(exc).__name__, str(exc).rsplit(": ", 1)[-1][:160])
