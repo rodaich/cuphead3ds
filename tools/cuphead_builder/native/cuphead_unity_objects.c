@@ -85,3 +85,26 @@ unsigned char *cup_u_get_component(unsigned char *self, int (*accept)(uint32_t t
             return entries[i].object;
     return 0;
 }
+
+/* Transform identity is supplied by scene bootstrap via the registered
+ * component's actual managed type. No synthetic transform is allocated. */
+unsigned char *cup_u_get_transform(unsigned char *self, uint32_t transform_type)
+{
+    sync();
+    unsigned idx = find(self);
+    if (idx == count || !entries[idx].alive || !transform_type)
+        __builtin_trap();
+    unsigned owner = entries[idx].owner;
+    unsigned char *result = 0;
+    for (unsigned i = 0; i < count; ++i) {
+        if (i == owner || entries[i].owner != owner || !entries[i].alive ||
+            entries[i].type != transform_type)
+            continue;
+        if (result)
+            __builtin_trap(); /* ambiguous scene registration */
+        result = entries[i].object;
+    }
+    if (!result)
+        __builtin_trap(); /* incomplete scene, not a successful null result */
+    return result;
+}
