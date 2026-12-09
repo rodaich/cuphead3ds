@@ -791,7 +791,7 @@ def lower_method(token, record, get_sig, methods, fields, enum32, ref_types, met
                 drops, required = 1, ("self",)
             elif op in {"call", "callvirt"}:
                 require(isinstance(operand, dict) and operand.get("kind") == "metadata_token"
-                        and operand.get("table") == "MethodDef", "call requires a same-module MethodDef")
+                        and operand.get("table") == "MethodDef", f"call requires a same-module MethodDef (symbol={operand.get('symbol') if isinstance(operand, dict) else None}, table={operand.get('table') if isinstance(operand, dict) else None})")
                 rid = operand.get("rid")
                 require(type(rid) is int and 0 < rid <= 0xffffff, "invalid call RID")
                 callee = 0x06000000 | rid
