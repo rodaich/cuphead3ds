@@ -10,4 +10,6 @@ int cup_u_finalize_destroy(unsigned char *object);
 unsigned cup_u_equal(unsigned char *left, unsigned char *right);
 unsigned char *cup_u_get_component(unsigned char *self, int (*accept)(uint32_t type));
 
+unsigned char *cup_u_get_transform(unsigned char *self, uint32_t transform_type);
+
 #endif
