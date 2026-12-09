@@ -778,7 +778,7 @@ def lower_method(token, record, get_sig, methods, fields, enum32, ref_types, met
                 drops = adds = 1
                 pushed = (result_kind,)
                 statement = f"{stack(1, result_kind)} = cup_u_get_transform({stack(1, types[-1])}, 0x02fffffeu);"
-            elif unity_registry and op == "call" and (component_type := unity_component_type(operand, ref_types)):
+            elif unity_registry and op in {"call", "callvirt"} and (component_type := unity_component_type(operand, ref_types)):
                 require(height and (types[-1] == "self" or is_ref(types[-1])), "GetComponent requires an object")
                 required = (types[-1],)
                 result_kind = "ref:" + component_type
