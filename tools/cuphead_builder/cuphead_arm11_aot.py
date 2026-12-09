@@ -674,11 +674,43 @@ def lower_method(token, record, get_sig, methods, fields, enum32, ref_types, met
                         statement = guard + " ".join(f"{slot}[{byte}] = (unsigned char)({source} >> {8*byte});"
                                                      for byte in range(4))
             elif op in BIN:
+                require(height >= 2, "evaluation stack underflow")
+                kind = types[-1]
+                require(kind == "value" or (kind == "float" and op in {"add", "sub", "mul"}),
+                        "unsupported arithmetic operand type")
                 drops, adds = 2, 1
-                statement = f"{stack(2)} = {stack(2)} {BIN[op]} {stack(1)};"
+                required, pushed = (kind, kind), (kind,)
+                statement = f"{stack(2, kind)} = {stack(2, kind)} {BIN[op]} {stack(1, kind)};"
             elif op in {"neg", "not"}:
+                require(height >= 1, "evaluation stack underflow")
+                kind = types[-1]
+                require(kind == "value" or (kind == "float" and op == "neg"),
+                        "unsupported unary arithmetic operand type")
                 drops = adds = 1
-                statement = f"{stack(1)} = {'0u - ' if op == 'neg' else '~'}{stack(1)};"
+                required = pushed = (kind,)
+                prefix = "-" if kind == "float" else "0u - " if op == "neg" else "~"
+                statement = f"{stack(1, kind)} = {prefix}{stack(1, kind)};"
+            elif op in {"conv.i1", "conv.u1", "conv.i2", "conv.u2", "conv.i4", "conv.u4"}:
+                require(height >= 1 and types[-1] == "value", "integer conversion requires an int32 operand")
+                drops = adds = 1
+                width = 8 * int(op[-1])
+                slot = stack(1)
+                if width < 32:
+                    mask, sign = (1 << width) - 1, 1 << (width - 1)
+                    narrowed = f"({slot} & 0x{mask:x}u)"
+                    if op.startswith("conv.i"):
+                        narrowed = f"(({narrowed} ^ 0x{sign:x}u) - 0x{sign:x}u)"
+                    statement = f"{slot} = {narrowed};"
+            elif op in {"div", "div.un", "rem", "rem.un"}:
+                require(height >= 2 and types[-2:] == ("value", "value"),
+                        "integer division requires two int32 operands")
+                drops, adds = 2, 1
+                left, right = stack(2), stack(1)
+                if op.endswith(".un"):
+                    operator = "/" if op == "div.un" else "%"
+                    statement = f"if (!{right}) {{ __builtin_trap(); }} {left} = {left} {operator} {right};"
+                else:
+                    statement = f"{left} = cup_signed_{op}({left}, {right});"
             elif op in {"shl", "shr.un", "shr"}:
                 drops, adds = 2, 1
                 shift, value = f"({stack(1)} & 31u)", stack(2)
@@ -1066,12 +1098,21 @@ def emit_c(methods, roots, fields=None, enum32=None, ref_types=None, method_owne
     header = ["/* Generated from local managed CIL. */", "typedef unsigned int u32;",
               '_Static_assert(sizeof(u32) == 4, "32-bit stack slots required");']
     bodies = [definitions[t] for t in sorted(definitions)]
-    if any("cup_f32(" in x or "cup_u32(" in x for x in bodies):
+    if any("float " in x or "cup_f32(" in x or "cup_u32(" in x for x in bodies):
         header += ['_Static_assert(sizeof(float) == 4 && __FLT_RADIX__ == 2 && __FLT_MANT_DIG__ == 24 && __FLT_MAX_EXP__ == 128, "IEEE binary32 required");']
     if any("cup_f32(" in x for x in bodies):
         header += ["static inline float cup_f32(u32 b) { union { u32 bits; float f; } v = { .bits = b }; return v.f; }"]
     if any("cup_u32(" in x for x in bodies):
         header += ["static inline u32 cup_u32(float f) { union { u32 bits; float f; } v = { .f = f }; return v.bits; }"]
+    for op, operator, sign in (("div", "/", "(a ^ b)"), ("rem", "%", "a")):
+        if any(f"cup_signed_{op}(" in body for body in bodies):
+            # Perform signed arithmetic through unsigned magnitudes; avoid
+            # implementation-defined casts and signed overflow in generated C.
+            header.append(f"static inline u32 cup_signed_{op}(u32 a, u32 b) {{ "
+                          "if (!b || (a == 0x80000000u && b == 0xffffffffu)) __builtin_trap(); "
+                          "u32 x = (a >> 31) ? 0u - a : a; "
+                          "u32 y = (b >> 31) ? 0u - b : b; "
+                          f"u32 r = x {operator} y; return ({sign} >> 31) ? 0u - r : r; }}")
     if any("cup_ref(" in x for x in bodies):
         header += ['_Static_assert(sizeof(void *) == 4, "32-bit native object references required");',
                    "static inline unsigned char *cup_ref(u32 v) { return (unsigned char *)(__UINTPTR_TYPE__)v; }"]
