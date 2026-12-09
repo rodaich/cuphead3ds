@@ -659,6 +659,22 @@ def run(dll, compiler, with_component=False, with_directions=False, with_propert
                               "reachable methods:", report["visited_methods"],
                               "boundary sites:", sum(x["sites"] for x in report["boundaries"]),
                               "opcodes:", json.dumps(report["opcodes"], sort_keys=True))
+                    # Report only public framework API names, not game IL.
+                    for token, method in constructors:
+                        report = trace(methods, [token])
+                        for edge in report["boundaries"]:
+                            symbol = edge["symbol"]
+                            if symbol.startswith(("UnityEngine.", "System.")):
+                                print("Bounds framework dependency:", edge["kind"], symbol,
+                                      "sites:", edge["sites"])
+                        # Determine whether the existing compiler can lower the
+                        # original constructor without invented runtime bindings.
+                        try:
+                            emit_c(methods, [token], {})
+                        except (ValueError, KeyError, NotImplementedError) as exc:
+                            print("Bounds lowering probe blocked:", type(exc).__name__)
+                        else:
+                            print("Bounds lowering probe: emitted C; execution not verified")
                     if not constructors:
                         print("Bounds constructor audit: no constructor found")
                 else:
