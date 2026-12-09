@@ -594,7 +594,7 @@ def execute_arm(path, compiler, obj, cases, component=None, directions=None, pro
         if "cup_u_get_transform" in symbols:
             if invoke("cup_rt_bind_arena", arena, 512) != 1:
                 raise ValueError("could not reset Transform fixture")
-            owner_tag, transform_tag = int(owner, 16), 0x01fffffe
+            owner_tag, transform_tag = int(owner, 16), 0x02fffffe
             first = invoke("cup_rt_new", owner_tag, 8)
             second = invoke("cup_rt_new", owner_tag, 8)
             component_ref = invoke("cup_rt_new", owner_tag, 8)
