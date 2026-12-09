@@ -689,6 +689,14 @@ def run(dll, compiler, with_component=False, with_directions=False, with_propert
                                       "sites:", edge["sites"])
                         # Determine whether the existing compiler can lower the
                         # original constructor without invented runtime bindings.
+                        # Inventory layout and call shapes locally; publish only
+                        # aggregate metadata to guide the next native bindings.
+                        from collections import Counter
+                        field_shapes = Counter(
+                            f["signature_hex"][2:4]
+                            for f in bounds_types[0]["field_metadata"]
+                            if f.get("static") is False)
+                        print("Bounds field signature kinds:", json.dumps(field_shapes, sort_keys=True))
                         try:
                             emit_c(methods, [token], {})
                         except (ValueError, KeyError, NotImplementedError) as exc:
