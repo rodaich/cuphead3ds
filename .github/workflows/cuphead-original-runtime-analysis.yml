@@ -8,6 +8,9 @@ on:
     paths:
       - .github/workflows/cuphead-original-runtime-analysis.yml
       - .github/actions/publish-audit-reports/action.yml
+      - tools/cuphead_builder/cuphead_deep_scan.py
+      - tools/cuphead_builder/cuphead_cil_backend.py
+      - tools/cuphead_builder/test_cuphead_cil_backend.py
 
 permissions:
   contents: write
