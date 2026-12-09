@@ -51,22 +51,30 @@ static uint32_t get_u32(const unsigned char *p)
     return value;
 }
 
+uint32_t cup_rt_typeof(const unsigned char *object)
+{
+    if (!arena || !object)
+        return 0;
+    uintptr_t start = (uintptr_t)arena;
+    uintptr_t ptr = (uintptr_t)object;
+    if ((ptr & (ALIGNMENT - 1u)) || ptr < start || ptr - start < HEADER_BYTES
+        || ptr - start >= used)
+        return 0;
+    const unsigned char *header = arena + (ptr - start - HEADER_BYTES);
+    uint32_t token = get_u32(header);
+    uint32_t size = get_u32(header + 4);
+    if (token <= 0x02000000u || token > 0x02ffffffu || !size || size > used - (ptr - start))
+        return 0;
+    return token;
+}
+
 int cup_rt_store_ref(unsigned char *slot, unsigned char *object, uint32_t type_token)
 {
     if (!slot || ((uintptr_t)slot & 3u) || !arena
         || type_token <= 0x02000000u || type_token > 0x02ffffffu)
         return 0;
-    if (object) {
-        uintptr_t start = (uintptr_t)arena;
-        uintptr_t ptr = (uintptr_t)object;
-        if ((ptr & (ALIGNMENT - 1u)) || ptr < start || ptr - start < HEADER_BYTES
-            || ptr - start >= used || ptr > UINT32_MAX)
-            return 0;
-        const unsigned char *header = arena + (ptr - start - HEADER_BYTES);
-        uint32_t size = get_u32(header + 4);
-        if (get_u32(header) != type_token || !size || size > used - (ptr - start))
-            return 0;
-    }
+    if (object && ((uintptr_t)object > UINT32_MAX || cup_rt_typeof(object) != type_token))
+        return 0;
     put_u32(slot, (uint32_t)(uintptr_t)object);
     return 1;
 }

@@ -15,7 +15,7 @@ except ImportError:
     from cuphead_arm11_aot import Unsupported, emit_c, enums_from_type_index
 
 
-ROOT, CALLEE, GETTER, SETTER, SHIFT, FLOAT_ORD, FLOAT_UNORD, FLOAT_STORE, NESTED, NESTED_CALL, LOCAL_CALLEE, CONSTRUCTOR, INIT = range(0x06000001, 0x0600000e)
+ROOT, CALLEE, GETTER, SETTER, SHIFT, FLOAT_ORD, FLOAT_UNORD, FLOAT_STORE, NESTED, NESTED_CALL, LOCAL_CALLEE, CONSTRUCTOR, INIT, BASE_CALL, REF_CAST = range(0x06000001, 0x06000010)
 FIELD = {"kind": "metadata_token", "table": "Field", "rid": 5, "symbol": "Fixture::value"}
 FLOAT_FIELD = {"kind": "metadata_token", "table": "Field", "rid": 6, "symbol": "Fixture::timer"}
 LAYOUT = {"0x04000005": {"owner": "Fixture", "symbol": "Fixture::value",
@@ -86,7 +86,14 @@ def methods():
                       (3, "newobj", {"kind": "metadata_token", "table": "MethodDef", "rid": 12}),
                       (8, "stfld", nested_field(7, "0x02000002")), (13, "ret"))
     initialize["declaring_type_token"] = "0x02000002"
+    base_call = body("200008", (1, "ldarg.0"),
+                     (2, "call", {"kind": "metadata_token", "table": "MethodDef", "rid": 11}), (7, "ret"))
+    base_call["declaring_type_token"] = "0x02000002"
+    cast = body("0001120c120c", (1, "ldarg.0"), (2, "isinst",
+                {"kind": "metadata_token", "table": "TypeDef", "rid": 3, "symbol": "State"}),
+                (7, "ret"))
     return {
+        BASE_CALL: base_call, REF_CAST: cast,
         INIT: initialize, CONSTRUCTOR: ctor, NESTED: nested, NESTED_CALL: call, LOCAL_CALLEE: callee,
         FLOAT_ORD: float_body("clt"),
         FLOAT_UNORD: float_body("clt.un"),
@@ -252,6 +259,18 @@ class AotTests(unittest.TestCase):
         self.assertIn("p_1 = cup_new_0600000c(s_1);", src)
         self.assertIn("cup_rt_store_ref((self + 0u), p_1, 0x02000003u)", src)
 
+    def test_inherited_receiver_requires_bound_base_and_reference_signature_is_checked(self):
+        rows = methods()
+        with self.assertRaisesRegex(Unsupported, "audited base prefix"):
+            emit_c(rows, [BASE_CALL], NESTED_FIELDS, ref_types=REF_TYPES)
+        src = emit_c(rows, [BASE_CALL, REF_CAST], NESTED_FIELDS, ref_types=REF_TYPES,
+                     base_prefixes={"0x02000002":"0x02000003"})
+        self.assertIn("cup_aot_0600000b(self)", src)
+        self.assertIn("tag == 0x02000002u || tag == 0x02000003u", src)
+        self.assertNotIn("tag == 0x02000004u", src)
+        with self.assertRaisesRegex(Unsupported, "unbound class signature"):
+            emit_c(rows, [REF_CAST])
+
     def test_real_decoded_cil_offsets(self):
         try:
             from dncil.cil.body.reader import read_method_body_from_bytes
@@ -279,9 +298,11 @@ class AotTests(unittest.TestCase):
             rows = [dict(v, assembly="Assembly-CSharp.dll", metadata_token=hex(k)) for k, v in methods().items()]
             (path / "methods.jsonl").write_text("".join(json.dumps(x)+"\n" for x in rows), encoding="utf-8")
             (path / "layout.json").write_text(json.dumps({"assembly": "Assembly-CSharp.dll", "fields": LAYOUT | NESTED_FIELDS, "enum32": ENUM32, "ref_types": REF_TYPES, "method_owners": NESTED_OWNERS,
-                                                          "object_sizes":{"0x02000003": 8}, "arena_ref_writes": True}), encoding="utf-8")
+                                                          "object_sizes":{"0x02000003": 8}, "arena_ref_writes": True,
+                                                          "base_prefixes":{"0x02000002":"0x02000003"}}), encoding="utf-8")
             entries = [{"assembly": "Assembly-CSharp.dll", "metadata_token": k,
                         "base_type": "System.Object", "full_name": v} for k, v in REF_TYPES.items()]
+            entries[0].update(base_type="State", base_type_token="0x02000003")
             entries.append({"assembly": "Assembly-CSharp.dll", "metadata_token": "0x02000022",
                             "base_type": "System.Enum", "field_metadata": [
                                 {"name": "value__", "static": False, "runtime_special_name": True, "signature_hex": "0608"}]})
@@ -291,7 +312,7 @@ class AotTests(unittest.TestCase):
             cli = Path(__file__).resolve().parents[1] / "builder_cli.py"
             subprocess.run([sys.executable, str(cli), "cuphead", "arm11-aot", str(path / "methods.jsonl"), "--layout", str(path / "layout.json"),
                             "--output", str(obj), "--cc", shlex.join(compiler), "--type-index", str(audited_types),
-                            *[arg for root in (ROOT, GETTER, SETTER, SHIFT, FLOAT_ORD, FLOAT_UNORD, FLOAT_STORE, NESTED, NESTED_CALL, INIT) for arg in ("--method", hex(root))]], check=True)
+                            *[arg for root in (ROOT, GETTER, SETTER, SHIFT, FLOAT_ORD, FLOAT_UNORD, FLOAT_STORE, NESTED, NESTED_CALL, INIT, BASE_CALL, REF_CAST) for arg in ("--method", hex(root))]], check=True)
             with obj.open("rb") as stream:
                 header = ELFFile(stream)
                 self.assertEqual(header.header.e_machine, "EM_ARM")
@@ -370,6 +391,16 @@ class AotTests(unittest.TestCase):
             self.assertEqual(run(NESTED_CALL, receiver), 0x0708090a)
             self.assertEqual(invoke("cup_rt_store_ref", receiver, live+8, 0x02000004), 0)
             self.assertEqual(run(NESTED_CALL, receiver), 0x0708090a)
+
+            cast_arena = receiver + 0x300
+            self.assertEqual(invoke("cup_rt_bind_arena", cast_arena, 96), 1)
+            subtype = invoke("cup_rt_new", 0x02000002, 8)
+            same_name = invoke("cup_rt_new", 0x02000004, 8)
+            self.assertEqual(run(REF_CAST, subtype), subtype)
+            self.assertEqual(run(REF_CAST, same_name), 0)
+            self.assertEqual(run(REF_CAST, 0), 0)
+            uc.mem_write(subtype+4, struct.pack("<I", 1234))
+            self.assertEqual(run(BASE_CALL, subtype), 1234)
 
             arena = receiver + 0x100
             uc.mem_write(arena, b"q" * 40)

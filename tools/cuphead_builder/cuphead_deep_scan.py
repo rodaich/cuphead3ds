@@ -439,13 +439,19 @@ def scan_managed_assemblies(folder: pathlib.Path, output_dir: pathlib.Path):
                             })
                     except Exception:
                         pass
-                    base_row = getattr(getattr(type_row, "Extends", None), "row", None)
+                    extends = getattr(type_row, "Extends", None)
+                    base_row = getattr(extends, "row", None)
+                    base_rid = getattr(extends, "row_index", None)
+                    base_token = None
+                    if getattr(getattr(extends, "table", None), "name", None) == "TypeDef" and base_rid:
+                        base_token = f"0x{0x02000000 | base_rid:08x}"
                     base_name = _row_name(getattr(base_row, "TypeName", ""))
                     base_namespace = _row_name(getattr(base_row, "TypeNamespace", ""))
                     type_record = {
                         "assembly": item["file"], "namespace": namespace,
                         "metadata_token": type_token,
                         "base_type": (base_namespace + "." + base_name).strip(".") if base_name else None,
+                        "base_type_token": base_token,
                         "name": type_name, "full_name": full_name,
                         "fields": field_names, "field_metadata": field_metadata,
                         "methods": [_row_name(getattr(m, "Name", "")) for m in method_rows],

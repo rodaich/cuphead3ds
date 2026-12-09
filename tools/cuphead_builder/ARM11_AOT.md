@@ -67,11 +67,21 @@ the object's fields may be read only with bindings owned by that TypeDef.
 Fresh audits record declaring TypeDef tokens on methods and field operands;
 older local fixtures can supply root MethodDef-to-TypeDef bindings in
 `method_owners`. Matching names alone cannot make different TypeDefs compatible.
-True virtual dispatch, inheritance casts and CLR exceptions are not supported
-by this path. Optional arena reference stores are covered below. The original `callvirt` instruction can call an
+Bound same-module class references can also occur in method arguments and
+returns. Unsupplied class bindings and remote TypeRefs are rejected. True
+virtual dispatch, arbitrary casts and CLR exceptions are not supported. Optional arena reference stores are covered below. The original `callvirt` instruction can call an
 exact, verified nonvirtual instance MethodDef directly, preserving its null
 check; it is never used to guess at a virtual target. Null dereferences trap; the ordinary field-access path does
 not allocate, retain, or relocate managed objects.
+
+An explicit `base_prefixes` layout map (child TypeDef to direct base TypeDef)
+enables direct inherited calls on the same receiver and qualified nonvirtual
+calls. The compiler checks each mapping against the original type index. The
+runtime ABI must place base fields at the same offsets in the derived payload;
+metadata identifies the base but does not supply that memory layout. A bound
+local `isinst` checks the arena object's runtime tag against these verified
+prefixes, returning null for a non-matching type. It does not provide CLR
+interface tests, boxing, or casting arbitrary Unity engine objects.
 
 Int32, enum32, and binary32 local slots are supported when the local signature
 is available. Fresh audits extract the StandAloneSig blob and the method's
