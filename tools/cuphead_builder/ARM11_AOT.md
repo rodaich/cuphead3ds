@@ -149,3 +149,15 @@ ARM11_CC=arm-none-eabi-gcc python -m unittest tools.cuphead_builder.test_cuphead
 The test compares observable return values and object bytes in an ARM CPU
 emulator. It is not a test of the 3DS operating system, Azahar, or physical
 hardware. Keep original CIL dumps, generated objects, and game assets local.
+
+### Small inline value types
+
+A fresh type index records sequential layout. An explicit `value_types` map
+binds 4- or 8-byte sequential word-only structs by TypeDef. The compiler
+checks the field types, order and configured size, passes these structs by
+value, and executes their original `newobj` constructors on zeroed inline
+storage instead of creating an object header or arena reference. Explicit
+layout, mixed-width fields, boxing, generics and arbitrary managed structs
+remain unsupported. The direct-installation smoke's `--directions` option
+checks the original `Trilean`/`Trilean2` constructors and the original setters
+for initial move, look and true-look direction with a fixture receiver.

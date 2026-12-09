@@ -16,10 +16,10 @@ import subprocess
 import tempfile
 
 try:
-    from .cuphead_arm11_aot import (check_prefixes, compile_object, emit_c, local_class_token, read_methods)
+    from .cuphead_arm11_aot import (check_prefixes, check_value_types, compile_object, emit_c, local_class_token, read_methods)
     from .cuphead_deep_scan import scan_managed_assemblies
 except ImportError:
-    from cuphead_arm11_aot import (check_prefixes, compile_object, emit_c, local_class_token, read_methods)
+    from cuphead_arm11_aot import (check_prefixes, check_value_types, compile_object, emit_c, local_class_token, read_methods)
     from cuphead_deep_scan import scan_managed_assemblies
 
 ASSEMBLY = "Assembly-CSharp.dll"
@@ -90,7 +90,58 @@ def plan_component(index, methods):
     return fields, types, prefixes, roots[0], tokens
 
 
-def execute_arm(path, compiler, obj, cases, component=None):
+def plan_directions(index, methods):
+    names = {"Trilean", "Trilean2", "LevelPlayerMotor"}
+    rows = [x for x in index["classes"] if x["assembly"] == ASSEMBLY and x["full_name"] in names]
+    classes = {x["full_name"]: x for x in rows}
+    if len(rows) != len(names):
+        raise ValueError("original direction classes are missing or ambiguous")
+    tokens = {name: row["metadata_token"] for name, row in classes.items()}
+    value_types = {tokens["Trilean"]: 4, tokens["Trilean2"]: 8}
+    layouts = {
+        "Trilean": (4, {"value": 0}),
+        "Trilean2": (8, {"x": 0, "y": 4}),
+        "LevelPlayerMotor": (32, {"<MoveDirection>k__BackingField": 8,
+                                   "<LookDirection>k__BackingField": 16, "<TrueLookDirection>k__BackingField": 24}),
+    }
+    fields = {}
+    for name, (nbytes, offsets) in layouts.items():
+        for k, offset in offsets.items():
+            matches = [f for f in classes[name]["field_metadata"] if f["name"] == k]
+            if len(matches) != 1:
+                raise ValueError("original direction field is missing or ambiguous")
+            f = matches[0]
+            fields[f["metadata_token"]] = {"owner": name, "owner_token": tokens[name], "symbol": name + "::" + k,
+                "signature_hex": f["signature_hex"], "offset": offset, "object_size": nbytes}
+    check_value_types(value_types, index, ASSEMBLY, {}, fields)
+
+    def select(owner, name, sig=None):
+        matches = [t for t, m in methods.items() if m.get("declaring_type_token") == tokens[owner]
+                   and m["name"] == name and (sig is None or sig == m["signature_hex"])]
+        if len(matches) != 1:
+            raise ValueError(f"original direction target {owner}::{name} is ambiguous")
+        return {"kind": "metadata_token", "table": "MethodDef", "rid": matches[0] & 0xffffff}
+
+    constructor = select("Trilean2", ".ctor", "2002010808")
+    # Harness reproduces only the original direction calls and invokes the
+    # actual value constructors and setters from the original assembly.
+    sequence = []
+    for name, initial_x in (("set_MoveDirection", "ldc.i4.0"), ("set_LookDirection", "ldc.i4.1"),
+                            ("set_TrueLookDirection", "ldc.i4.1")):
+        sequence += [("ldarg.0", None), (initial_x, None), ("ldc.i4.0", None),
+                     ("newobj", constructor), ("call", select("LevelPlayerMotor", name))]
+    sequence.append(("ret", None))
+    test_token = 0x06ffffff
+    if test_token in methods:
+        raise ValueError("direction test harness token already exists")
+    methods[test_token] = {"type": "LevelPlayerMotor", "name": "direction_fixture",
+                           "declaring_type_token": tokens["LevelPlayerMotor"], "body_status": "decoded",
+                           "signature_hex": "200001", "exception_handlers": [], "instructions":
+                           [{"offset": i, "opcode": op, "operand": arg} for i, (op, arg) in enumerate(sequence)]}
+    return fields, value_types, test_token, tokens["LevelPlayerMotor"]
+
+
+def execute_arm(path, compiler, obj, cases, component=None, directions=None):
     from elftools.elf.elffile import ELFFile
     from unicorn import Uc, UC_ARCH_ARM, UC_MODE_ARM
     from unicorn.arm_const import (
@@ -170,8 +221,21 @@ def execute_arm(path, compiler, obj, cases, component=None):
             raise ValueError("original OnAwake did not refresh a destroyed controller")
         print("PASS: original AbstractLevelPlayerComponent::OnAwake on ARM11")
 
+    if directions is not None:
+        method, owner = directions
+        if invoke("cup_rt_bind_arena", arena, 512) != 1:
+            raise ValueError("could not initialize direction fixture arena")
+        root = invoke("cup_rt_new", int(owner, 16), 32)
+        if not root:
+            raise ValueError("could not allocate direction fixture")
+        cpu.mem_write(root, b"prefix!!" + b"?"*24)
+        invoke(f"cup_aot_{method:08x}", root)
+        if bytes(cpu.mem_read(root, 32)) != b"prefix!!" + struct.pack("<6I", 0, 0, 1, 0, 1, 0):
+            raise ValueError("original direction setters did not preserve the expected inline values")
+        print("PASS: original LevelPlayerMotor direction setters and Trilean2 constructors on ARM11")
 
-def run(dll, compiler, with_component=False):
+
+def run(dll, compiler, with_component=False, with_directions=False):
     with tempfile.TemporaryDirectory(prefix="cuphead-private-") as tmp:
         work = pathlib.Path(tmp)
         managed = work / "Managed"
@@ -187,11 +251,17 @@ def run(dll, compiler, with_component=False):
             types.update(extra_types)
             roots = [root]
             component = (root, tokens)
+        value_types, directions = {}, None
+        if with_directions:
+            other, value_types, root, owner = plan_directions(index, methods)
+            fields.update(other)
+            roots.append(root)
+            directions = (root, owner)
         code = emit_c(methods, roots, fields, ref_types=types, factories=[c[0] for c in cases], object_sizes=sizes,
-                      base_prefixes=prefixes, arena_ref_writes=with_component, unity_registry=with_component)
+                      base_prefixes=prefixes, arena_ref_writes=with_component, unity_registry=with_component, value_types=value_types)
         obj = work / "original.o"
         compile_object(code, obj, compiler)
-        execute_arm(work, compiler, obj, cases, component)
+        execute_arm(work, compiler, obj, cases, component, directions)
 
 
 def main(argv=None):
@@ -200,13 +270,15 @@ def main(argv=None):
     parser.add_argument("--cc", default="arm-none-eabi-gcc")
     parser.add_argument("--player-component", action="store_true",
                         help="also execute original base OnAwake with a registered controller fixture")
+    parser.add_argument("--directions", action="store_true",
+                        help="execute the original direction setters and inline value constructors")
     args = parser.parse_args(argv)
     dll = (args.installation / "Cuphead_Data/Managed" / ASSEMBLY
            if args.installation.is_dir() else args.installation)
     if not dll.is_file() or dll.name != ASSEMBLY:
         parser.error("expected the original Cuphead_Data/Managed/Assembly-CSharp.dll")
     try:
-        run(dll, shlex.split(args.cc), args.player_component)
+        run(dll, shlex.split(args.cc), args.player_component, args.directions)
     except (ValueError, KeyError, OSError, subprocess.CalledProcessError) as exc:
         parser.exit(1, f"Original constructor check: {exc}\n")
 

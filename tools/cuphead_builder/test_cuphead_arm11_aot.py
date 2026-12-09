@@ -15,7 +15,7 @@ except ImportError:
     from cuphead_arm11_aot import Unsupported, emit_c, enums_from_type_index
 
 
-ROOT, CALLEE, GETTER, SETTER, SHIFT, FLOAT_ORD, FLOAT_UNORD, FLOAT_STORE, NESTED, NESTED_CALL, LOCAL_CALLEE, CONSTRUCTOR, INIT, BASE_CALL, REF_CAST, LOOKUP, EQUAL_NULL = range(0x06000001, 0x06000012)
+ROOT, CALLEE, GETTER, SETTER, SHIFT, FLOAT_ORD, FLOAT_UNORD, FLOAT_STORE, NESTED, NESTED_CALL, LOCAL_CALLEE, CONSTRUCTOR, INIT, BASE_CALL, REF_CAST, LOOKUP, EQUAL_NULL, WORD_CTOR, PAIR_CTOR, DIRECTION_INIT = range(0x06000001, 0x06000015)
 FIELD = {"kind": "metadata_token", "table": "Field", "rid": 5, "symbol": "Fixture::value"}
 FLOAT_FIELD = {"kind": "metadata_token", "table": "Field", "rid": 6, "symbol": "Fixture::timer"}
 LAYOUT = {"0x04000005": {"owner": "Fixture", "symbol": "Fixture::value",
@@ -36,6 +36,25 @@ NESTED_OWNERS = {"0x06000009": "0x02000002"}
 ROOT_CTOR = {"kind": "metadata_token", "table": "MemberRef", "rid": 9,
              "symbol": "System.Object::.ctor", "signature_hex": "200001",
              "scope_assembly": "mscorlib", "scope_public_key_token": "b77a5c561934e089"}
+
+VALUES = {"0x02000030": 4, "0x02000031": 8}
+VALUE_FIELDS = {
+    "0x04000020": {"owner": "Word", "owner_token": "0x02000030", "symbol": "Word::value",
+                   "signature_hex": "0608", "offset": 0, "object_size": 4},
+    "0x04000021": {"owner": "Pair", "owner_token": "0x02000031", "symbol": "Pair::x",
+                   "signature_hex": "061180c0", "offset": 0, "object_size": 8},
+    "0x04000022": {"owner": "Pair", "owner_token": "0x02000031", "symbol": "Pair::y",
+                   "signature_hex": "061180c0", "offset": 4, "object_size": 8},
+    "0x04000023": {"owner": "Fixture", "owner_token": "0x02000002", "symbol": "Fixture::direction",
+                   "signature_hex": "061180c4", "offset": 8, "object_size": 16},
+}
+
+
+def value_field(rid):
+    r = VALUE_FIELDS[f"0x{0x04000000 | rid:08x}"]
+    return {"kind": "metadata_token", "table": "Field", "rid": rid, "symbol": r["symbol"],
+            "declaring_type_token": r["owner_token"]}
+
 
 def nested_field(rid, owner):
     slot = NESTED_FIELDS[f"0x{0x04000000 + rid:08x}"]
@@ -102,8 +121,21 @@ def methods():
     eql = body("000102120c", (1, "ldarg.0"), (2, "ldnull"), (3, "call",
                {"kind": "metadata_token", "table": "MemberRef", "symbol": "UnityEngine.Object::op_Equality",
                 "scope_assembly": unity_scope, "signature_hex": "000202128205128205"}), (8, "ret"))
+    def constructor(rid):
+        return {"kind": "metadata_token", "table": "MethodDef", "rid": rid}
+
+    word = body("20010108", (1, "ldarg.0"), (2, "ldarg.1"), (3, "stfld", value_field(0x20)), (8, "ret"))
+    word.update(name=".ctor", declaring_type_token="0x02000030", type="Word", is_virtual=False, is_static=False)
+    pair = body("2002010808", (1, "ldarg.0"), (2, "ldarg.1"), (3, "newobj", constructor(18)),
+                (8, "stfld", value_field(0x21)), (13, "ldarg.0"), (14, "ldarg.2"),
+                (15, "newobj", constructor(18)), (20, "stfld", value_field(0x22)), (25, "ret"))
+    pair.update(name=".ctor", declaring_type_token="0x02000031", type="Pair", is_virtual=False, is_static=False)
+    directions = body("2002010808", (1, "ldarg.0"), (2, "ldarg.1"), (3, "ldarg.2"),
+                     (4, "newobj", constructor(19)), (9, "stfld", value_field(0x23)), (14, "ret"))
+    directions["declaring_type_token"] = "0x02000002"
     return {
         BASE_CALL: base_call, REF_CAST: cast, LOOKUP: lookup, EQUAL_NULL: eql,
+        WORD_CTOR: word, PAIR_CTOR: pair, DIRECTION_INIT: directions,
         INIT: initialize, CONSTRUCTOR: ctor, NESTED: nested, NESTED_CALL: call, LOCAL_CALLEE: callee,
         FLOAT_ORD: float_body("clt"),
         FLOAT_UNORD: float_body("clt.un"),
@@ -310,6 +342,13 @@ class AotTests(unittest.TestCase):
         self.assertEqual(data["signature_hex"], "3001001e00")
         self.assertEqual(data["scope_assembly"], "UnityEngine.CoreModule")
 
+    def test_inline_value_newobj_emits_no_heap_factory(self):
+        src = emit_c(methods(), [DIRECTION_INIT], VALUE_FIELDS, value_types=VALUES)
+        self.assertIn("sizeof(cup_v_02000031) == 8", src)
+        self.assertNotIn("cup_rt_new(", src)
+        with self.assertRaisesRegex(Unsupported, "bound direct System.Object constructor"):
+            emit_c(methods(), [DIRECTION_INIT], VALUE_FIELDS)
+
     def test_real_decoded_cil_offsets(self):
         try:
             from dncil.cil.body.reader import read_method_body_from_bytes
@@ -336,22 +375,27 @@ class AotTests(unittest.TestCase):
             path = Path(temp)
             rows = [dict(v, assembly="Assembly-CSharp.dll", metadata_token=hex(k)) for k, v in methods().items()]
             (path / "methods.jsonl").write_text("".join(json.dumps(x)+"\n" for x in rows), encoding="utf-8")
-            (path / "layout.json").write_text(json.dumps({"assembly": "Assembly-CSharp.dll", "fields": LAYOUT | NESTED_FIELDS, "enum32": ENUM32, "ref_types": REF_TYPES, "method_owners": NESTED_OWNERS,
+            (path / "layout.json").write_text(json.dumps({"assembly": "Assembly-CSharp.dll", "fields": LAYOUT | NESTED_FIELDS | VALUE_FIELDS, "enum32": ENUM32, "ref_types": REF_TYPES, "method_owners": NESTED_OWNERS,
                                                           "object_sizes":{"0x02000003": 8}, "arena_ref_writes": True,
-                                                          "base_prefixes":{"0x02000002":"0x02000003"}, "unity_registry": True}), encoding="utf-8")
+                                                          "base_prefixes":{"0x02000002":"0x02000003"}, "unity_registry": True, "value_types": VALUES}), encoding="utf-8")
             entries = [{"assembly": "Assembly-CSharp.dll", "metadata_token": k,
                         "base_type": "System.Object", "full_name": v} for k, v in REF_TYPES.items()]
             entries[0].update(base_type="State", base_type_token="0x02000003")
             entries.append({"assembly": "Assembly-CSharp.dll", "metadata_token": "0x02000022",
                             "base_type": "System.Enum", "field_metadata": [
                                 {"name": "value__", "static": False, "runtime_special_name": True, "signature_hex": "0608"}]})
+            for token, name in (("0x02000030", "Word"), ("0x02000031", "Pair")):
+                entries.append({"assembly": "Assembly-CSharp.dll", "metadata_token": token, "full_name": name,
+                                "base_type": "System.ValueType", "layout_kind": "sequential",
+                                "field_metadata": [dict(f, metadata_token=k, static=False)
+                                                   for k, f in VALUE_FIELDS.items() if f["owner_token"] == token]})
             audited_types = path / "types.json"
             audited_types.write_text(json.dumps({"classes": entries}), encoding="utf-8")
             obj, elf = path / "out.o", path / "out.elf"
             cli = Path(__file__).resolve().parents[1] / "builder_cli.py"
             subprocess.run([sys.executable, str(cli), "cuphead", "arm11-aot", str(path / "methods.jsonl"), "--layout", str(path / "layout.json"),
                             "--output", str(obj), "--cc", shlex.join(compiler), "--type-index", str(audited_types),
-                            *[arg for root in (ROOT, GETTER, SETTER, SHIFT, FLOAT_ORD, FLOAT_UNORD, FLOAT_STORE, NESTED, NESTED_CALL, INIT, BASE_CALL, REF_CAST, LOOKUP, EQUAL_NULL) for arg in ("--method", hex(root))]], check=True)
+                            *[arg for root in (ROOT, GETTER, SETTER, SHIFT, FLOAT_ORD, FLOAT_UNORD, FLOAT_STORE, NESTED, NESTED_CALL, INIT, BASE_CALL, REF_CAST, LOOKUP, EQUAL_NULL, DIRECTION_INIT) for arg in ("--method", hex(root))]], check=True)
             with obj.open("rb") as stream:
                 header = ELFFile(stream)
                 self.assertEqual(header.header.e_machine, "EM_ARM")
@@ -458,6 +502,12 @@ class AotTests(unittest.TestCase):
             self.assertEqual(invoke("cup_rt_new", 0x02000003, 0xffffffff), 0)
             with self.assertRaises(UcError):
                 invoke("cup_new_0600000c", 99)
+
+            direction_payload = receiver + 0x280
+            uc.mem_write(direction_payload, b"prefix!!" + b"?"*8 + b"suffix!!")
+            invoke(f"cup_aot_{DIRECTION_INIT:08x}", direction_payload, 0xffffffff, 0x12345678)
+            self.assertEqual(bytes(uc.mem_read(direction_payload, 24)),
+                             b"prefix!!" + struct.pack("<II", 0xffffffff, 0x12345678) + b"suffix!!")
 
             unity_arena = receiver + 0x400
             self.assertEqual(invoke("cup_rt_bind_arena", unity_arena, 176), 1)

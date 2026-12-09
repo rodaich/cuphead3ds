@@ -471,7 +471,12 @@ def scan_managed_assemblies(folder: pathlib.Path, output_dir: pathlib.Path):
                         base_token = f"0x{0x02000000 | base_rid:08x}"
                     base_name = _row_name(getattr(base_row, "TypeName", ""))
                     base_namespace = _row_name(getattr(base_row, "TypeNamespace", ""))
+                    type_flags = getattr(type_row, "Flags", None)
+                    layout_kind = ("sequential" if getattr(type_flags, "tdSequentialLayout", False)
+                                   else "explicit" if getattr(type_flags, "tdExplicitLayout", False)
+                                   else "auto")
                     type_record = {
+                        "layout_kind": layout_kind,
                         "assembly": item["file"], "namespace": namespace,
                         "metadata_token": type_token,
                         "base_type": (base_namespace + "." + base_name).strip(".") if base_name else None,
