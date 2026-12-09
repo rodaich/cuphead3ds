@@ -20,15 +20,16 @@
 
 ## Project goal
 
-Create a native Nintendo 3DS implementation of Cuphead rather than attempting to transplant the original desktop executable or Unity runtime. The target platform uses an ARM11 CPU and the PICA200 GPU through devkitPro, libctru and Citro3D.
+Create a native Nintendo 3DS port that preserves Cuphead's original managed game logic. The target is to decode and recompile the original CIL methods for ARM11, route Unity 2017 APIs through a native compatibility layer, and load the original serialized game data. This is not a sprite-based remake and does not transplant the Windows executable or desktop Mono/Unity runtime. The target platform uses ARM11 and PICA200 through devkitPro, libctru and Citro3D.
 
 The intended development path is:
 
-1. Inspect the user's local Cuphead installation and identify the original resources needed by the port.
-2. Convert selected sprites, animation data, audio and other resources into formats suitable for Nintendo 3DS.
-3. Implement runtime systems natively: rendering, animation, input, physics, collision, gameplay, audio, menus and stage logic.
-4. Produce a testable .3dsx, then package a .cia after the runtime and data pipeline are stable.
-5. Validate in Azahar and, when available, on physical 3DS hardware.
+1. Inspect the original installation, managed assemblies, metadata, CIL bodies, serialized scenes and resource dependencies.
+2. Build an ARM11 CIL backend with explicit metadata, object layout, dispatch, exceptions and managed-runtime services.
+3. Implement the Unity 2017 compatibility surface used by the original assemblies (Transform, GameObject, Animator, physics, audio, UI, coroutines, scene management and input).
+4. Load original Unity serialized resources, prefabs, scene graphs, animation data, textures and audio without replacing the game's rules or content.
+5. Implement the PICA200 renderer and 3DS platform services, then produce a gameplay-capable .3dsx and installable .cia.
+6. Validate startup, menus, world map and gameplay in Azahar and on physical 3DS hardware.
 
 ## Current progress
 
@@ -124,10 +125,10 @@ To select a non-Steam installation, append its folder path after probe or build.
 
 ## Technical direction
 
-- **CPU/runtime:** native C/C++ targeting ARM11. The original Windows executable and its Unity/Mono runtime are not expected to run as-is on 3DS.
+- **CPU/runtime:** native C/C++ targeting ARM11, with a CIL-to-native backend and a deliberately scoped managed-runtime compatibility layer. Original C# game methods remain the source of gameplay behavior; they are not to be replaced with hand-written sprite-demo logic.
 - **GPU:** PICA200 through Citro3D. Desktop/Android texture and shader outputs must be converted or replaced for the 3DS graphics pipeline.
 - **Platform SDK:** devkitPro, devkitARM and libctru.
-- **Asset preparation:** Python and UnityPy for local inspection and selective extraction. Additional conversion stages will be added as required formats are verified.
+- **Asset preparation:** Python and UnityPy for inspection, metadata extraction and conversion of original Unity serialized resources. The runtime must preserve object references, component relationships and original animation/audio data.
 - **Testing:** desktop-side unit tests and asset validation first, followed by Azahar and physical hardware tests.
 
 ## Repository hygiene
