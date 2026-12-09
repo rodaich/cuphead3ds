@@ -704,6 +704,30 @@ def run(dll, compiler, with_component=False, with_directions=False, with_propert
                             for f in bounds_types[0]["field_metadata"]
                             if f.get("static") is False)
                         print("Bounds field signature kinds:", json.dumps(field_shapes, sort_keys=True))
+                        # Build an isolated layout from metadata order, not guessed
+                        # field names. This is a candidate 32-bit fixture layout.
+                        instance_fields = [f for f in bounds_types[0]["field_metadata"]
+                                           if f.get("static") is False]
+                        if len(instance_fields) == 3 and field_shapes == {"12": 3}:
+                            candidate = {}
+                            for offset, field in enumerate(instance_fields):
+                                candidate[field["metadata_token"]] = {
+                                    "owner": bounds_types[0]["full_name"],
+                                    "owner_token": bounds_token,
+                                    "symbol": bounds_types[0]["full_name"] + "::" + field["name"],
+                                    "signature_hex": field["signature_hex"],
+                                    "offset": offset * 4, "object_size": 12}
+                            print("Bounds candidate ARM32 layout: 12 bytes, 3 reference slots")
+                            try:
+                                emit_c(methods, [token], candidate,
+                                       ref_types={bounds_token: bounds_types[0]["full_name"],
+                                                  motor_types[0]["metadata_token"]: "LevelPlayerMotor"},
+                                       object_sizes={bounds_token: 12})
+                            except (ValueError, KeyError, NotImplementedError) as exc:
+                                print("Bounds layout lowering blocked:", type(exc).__name__)
+                            else:
+                                print("Bounds layout lowering emitted C; not executed")
+
                         try:
                             emit_c(methods, [token], {})
                         except (ValueError, KeyError, NotImplementedError) as exc:
