@@ -326,7 +326,7 @@ def nonvirtual_instance(record):
     return True
 
 
-def locals_signature(token, record, enum32, overrides):
+def locals_signature(token, record, enum32, overrides, ref_types=None):
     audited = record.get("local_signature_hex")
     supplied = overrides.get(f"0x{token:08x}")
     require(audited is None or supplied is None or audited == supplied,
@@ -340,8 +340,13 @@ def locals_signature(token, record, enum32, overrides):
     require(count <= 256, "too many local slots for this backend")
     slots = []
     for _ in range(count):
-        marker, index = scalar_type(blob, index, enum32)
-        require(marker in {0x08, 0x09, 0x0c}, "requires int32, enum32, or single local slots")
+        if index < len(blob) and blob[index] == 0x12:
+            class_token, index = class_token_at(blob, index + 1, allow_external=True)
+            require(class_token in (ref_types or {}), f"unbound local reference type {class_token}")
+            marker = "ref:" + class_token
+        else:
+            marker, index = scalar_type(blob, index, enum32)
+            require(marker in {0x08, 0x09, 0x0c}, "requires int32, enum32, single, or a bound class local")
         slots.append(marker)
     require(index == len(blob), "trailing bytes in local signature")
     return tuple(slots)
@@ -497,7 +502,7 @@ def lower_method(token, record, get_sig, methods, fields, enum32, ref_types, met
     require(all(type(x) is int and x >= 0 for x in offsets)
             and all(a < b for a, b in zip(offsets, offsets[1:])), "invalid instruction offsets")
     positions = {offset: i for i, offset in enumerate(offsets)}
-    locals_ = locals_signature(token, record, enum32, local_signatures)
+    locals_ = locals_signature(token, record, enum32, local_signatures, ref_types)
     edges, reads, writes = {}, {}, {}
     states = {0: ()}
     pending = deque([0])
@@ -534,9 +539,16 @@ def lower_method(token, record, get_sig, methods, fields, enum32, ref_types, met
             return f"{prefix}_{height - depth}"
 
         def predicate():
-            kind = types[-1] if height >= 2 else "value"
-            require(kind in {"value", "float"}, "unsupported operand type for comparison")
-            return (kind, kind), (compare_float if kind == "float" else compare)(op, stack(2, kind), stack(1, kind))
+            require(height >= 2, "evaluation stack underflow")
+            left, right = types[-2:]
+            def object_reference(kind):
+                return kind in {"null", "self"} or is_ref(kind)
+            if object_reference(left) and object_reference(right):
+                require(op in {"ceq", "beq", "bne.un"}, "unsupported ordered reference comparison")
+                return (left, right), compare(op, stack(2, left), stack(1, right))
+            require(left == right and right in {"value", "float"},
+                    "unsupported operand types for comparison")
+            return (right, right), (compare_float if right == "float" else compare)(op, stack(2, right), stack(1, right))
 
         def target():
             require(type(operand) is int and operand in positions, "invalid branch target")
@@ -581,8 +593,9 @@ def lower_method(token, record, get_sig, methods, fields, enum32, ref_types, met
                     statement = f"{stack(0, kind)} = local_{index};"
                 else:
                     writes[i] = index
+                    require(height >= 1, "evaluation stack underflow")
                     drops, required = 1, (kind,)
-                    statement = f"local_{index} = {stack(1, kind)};"
+                    statement = f"local_{index} = {stack(1, types[-1])};"
             elif op == "ldc.r4":
                 encoded = bytes.fromhex(ins.get("bytes") or "")
                 require(len(encoded) == 5 and encoded[0] == 0x22, "ldc.r4 requires the original binary32 literal")
