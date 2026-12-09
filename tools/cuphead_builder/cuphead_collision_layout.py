@@ -10,6 +10,7 @@ import os
 import pathlib
 import re
 import shlex
+import struct
 import subprocess
 import tempfile
 
@@ -76,6 +77,32 @@ def field_shape(signature, resolve_value):
             return 4, 4, (0,)
         return resolve_value(coded)
     raise ValueError("unsupported field kind for ARM32 collision value")
+
+
+def motor_scalar_stores(instructions, motor, fields):
+    """Validate the named original field stores before the unexecuted base call."""
+    expected = (("wallMask", "ldc.i4", b"\x06\x08", "<i"),
+                ("ceilingMask", "ldc.i4", b"\x06\x08", "<i"),
+                ("groundMask", "ldc.i4", b"\x06\x08", "<i"),
+                ("timeSinceInputBuffered", "ldc.r4", b"\x06\x0c", "<f"))
+    start = 4
+    stop = start + 3 * len(expected)
+    require(len(instructions) == stop + 3 and
+            [i.opcode.name for i in instructions[stop:]] == ["ldarg.0", "call", "ret"],
+            "motor scalar initialization boundary changed")
+    slots = {}
+    for i, (name, tag, signature, encoding) in enumerate(expected):
+        receiver, value, store = instructions[start + i * 3:start + i * 3 + 3]
+        require((receiver.opcode.name, value.opcode.name, store.opcode.name)
+                == ("ldarg.0", tag, "stfld"), "motor scalar store no longer uses an inline CLR literal")
+        token = store.operand.value
+        rid = token & 0xffffff
+        target = one((row.row for row in motor.FieldList if str(row.row.Name) == name), "missing scalar field")
+        require(token >> 24 == 4 and 1 <= rid <= len(fields) and fields[rid - 1] is target
+                and not target.Flags.fdStatic and blob(target.Signature) == signature and rid not in slots,
+                "motor scalar store identity or field signature changed")
+        slots[rid] = (name, signature.hex(), struct.pack(encoding, value.operand))
+    return stop, slots
 
 
 class Metadata:
@@ -205,32 +232,40 @@ class Metadata:
         owner_token = f"0x{0x02000000 | one((i for i, r in enumerate(rows(tables, 'TypeDef'), 1) if r is motor), 'unindexed motor'):08x}"
         ctor_token = 0x06000000 | one(
             (i for i, r in enumerate(rows(tables, "MethodDef"), 1) if r is ctor), "unindexed constructor")
-        # Stop immediately after the original stfld. The synthetic ret is a
-        # smoke-test boundary, not a replacement or successful full constructor.
+        stop, scalars = motor_scalar_stores(instructions, motor, fields)
+        owner_by_rid = {rid: "LevelPlayerMotor" for rid in [field_rid, *scalars]}
+        type_by_rid = dict.fromkeys(owner_by_rid, owner_token)
+        # A synthetic ret ends the smoke test before the original base call.
+        # Receiver offsets are test-only, not the production motor layout.
         self.prefix = (ctor_token, {"name": ".ctor", "type": "LevelPlayerMotor",
-            "signature_hex": blob(ctor.Signature).hex(), "body_status": "decoded", "exception_handlers": [], "local_signature_hex": "",
+            "signature_hex": blob(ctor.Signature).hex(), "body_status": "decoded",
+            "exception_handlers": [], "local_signature_hex": "",
             "declaring_type_token": owner_token, "instructions": [
                 {"offset": i.offset, "opcode": i.opcode.name,
                  "operand": _resolve_il_operand(self.game, i.operand,
-                            field_owners={field_rid: "LevelPlayerMotor"},
-                            field_type_tokens={field_rid: owner_token})}
-                for i in instructions[:index + 2]
-            ] + [{"offset": instructions[index + 1].offset + instructions[index + 1].size,
-                  "opcode": "ret", "operand": None}]})
-        self.receiver = (owner_token, {f"0x{field_token:08x}": {
-            "owner": "LevelPlayerMotor", "owner_token": owner_token,
-            "symbol": "LevelPlayerMotor::hitBuffer", "signature_hex": signature.hex(),
-            "offset": 4, "object_size": 12,  # sentinel-wrapped test receiver only
-        }})
+                                                field_owners=owner_by_rid, field_type_tokens=type_by_rid)}
+                for i in instructions[:stop]
+            ] + [{"offset": instructions[stop].offset, "opcode": "ret", "operand": None}]})
+        layout = {}
+        self.expected_scalars = b"".join(bits for _, _, bits in scalars.values())
+        for slot, (rid, name, field_sig) in enumerate([
+            (field_rid, "hitBuffer", signature.hex()),
+            *((rid, name, field_sig) for rid, (name, field_sig, _) in scalars.items()),
+        ], start=1):
+            layout[f"0x{0x04000000 | rid:08x}"] = {
+                "owner": "LevelPlayerMotor", "owner_token": owner_token,
+                "symbol": f"LevelPlayerMotor::{name}", "signature_hex": field_sig,
+                "offset": slot * 4, "object_size": 12 + len(self.expected_scalars),
+            }
+        self.receiver = owner_token, layout
         return assembly, width, alignment, gc_slots, offsets
 
 
 
 def run_arm11(metadata, compiler):
-    import struct
     from elftools.elf.elffile import ELFFile
     from unicorn import Uc, UC_ARCH_ARM, UC_MODE_ARM
-    from unicorn.arm_const import (UC_ARM_REG_LR, UC_ARM_REG_PC, UC_ARM_REG_R0,
+    from unicorn.arm_const import (UC_ARM_REG_FPEXC, UC_ARM_REG_LR, UC_ARM_REG_PC, UC_ARM_REG_R0,
                                    UC_ARM_REG_R1, UC_ARM_REG_R2, UC_ARM_REG_R3,
                                    UC_ARM_REG_SP, UC_CPU_ARM_11MPCORE)
 
@@ -251,6 +286,7 @@ def run_arm11(metadata, compiler):
                         str(obj), str(arena_source), "-o", str(elf)], check=True)
         cpu = Uc(UC_ARCH_ARM, UC_MODE_ARM)
         cpu.ctl_set_cpu_model(UC_CPU_ARM_11MPCORE)
+        cpu.reg_write(UC_ARM_REG_FPEXC, 1 << 30)
         with elf.open("rb") as stream:
             image = ELFFile(stream)
             require(image.header.e_machine == "EM_ARM" and image.little_endian, "expected ARM11 ELF")
@@ -275,15 +311,17 @@ def run_arm11(metadata, compiler):
 
         cpu.mem_write(arena, b"X" * 2048)
         require(invoke("cup_rt_bind_arena", arena, 2048) == 1, "cannot initialize arena")
-        obj = invoke("cup_rt_new", int(receiver, 16), 12)
+        expected_scalars = getattr(metadata, "expected_scalars", b"")
+        obj = invoke("cup_rt_new", int(receiver, 16), 12 + len(expected_scalars))
         require(obj != 0, "cannot allocate test receiver")
-        cpu.mem_write(obj, b"LEAD" + bytes(4) + b"TAIL")
+        cpu.mem_write(obj, b"LEAD" + bytes(4) + b"X" * len(expected_scalars) + b"TAIL")
         invoke(f"cup_aot_{root:08x}", obj)
-        payload = bytes(cpu.mem_read(obj, 12))
+        payload = bytes(cpu.mem_read(obj, 12 + len(expected_scalars)))
         array = struct.unpack("<I", payload[4:8])[0]
         tag, stride, offset = int(binding["tag"], 16), binding["stride"], binding["reference_offset"]
-        require(payload[:4] == b"LEAD" and payload[8:] == b"TAIL" and array,
+        require(payload[:4] == b"LEAD" and payload[-4:] == b"TAIL" and array,
                 "original store did not preserve adjacent receiver slots")
+        require(payload[8:-4] == expected_scalars, "recompiled motor scalar fields differ from original CLR literals")
         require(invoke("cup_rt_typeof", array) == tag, "native array type mismatch")
         first = invoke("cup_rt_array_element", array, tag, 0)
         require(first and bytes(cpu.mem_read(first, 25 * stride)) == bytes(25 * stride),
@@ -318,7 +356,8 @@ def main(argv=None):
     if args.execute_arm11_prefix:
         run_arm11(metadata, shlex.split(args.cc))
         print("PASS: original motor allocation prefix zeroes and stores 25 RaycastHit2D elements on ARM11")
-        print("Scope: first field initialization only; later constructor operations and physics are not executed.")
+        print("PASS: original wall, ceiling and ground masks plus input-buffer timer match CLR literals on ARM11")
+        print("Scope: local field initialization only; the base constructor and physics are not executed.")
 
 
 if __name__ == "__main__":

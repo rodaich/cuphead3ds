@@ -3,13 +3,14 @@ import importlib.util
 import os
 import shlex
 import shutil
+import struct
 import unittest
 from types import SimpleNamespace as NS
 
 try:
-    from .cuphead_collision_layout import Metadata, field_shape, identity, run_arm11
+    from .cuphead_collision_layout import Metadata, field_shape, identity, motor_scalar_stores, run_arm11
 except ImportError:
-    from cuphead_collision_layout import Metadata, field_shape, identity, run_arm11
+    from cuphead_collision_layout import Metadata, field_shape, identity, motor_scalar_stores, run_arm11
 
 
 def table(name, row):
@@ -92,3 +93,31 @@ class CollisionLayoutTests(unittest.TestCase):
             ]}),
         )
         run_arm11(fixture, compiler)
+
+
+    def test_scalar_prefix_rejects_wrong_owner_and_boundary(self):
+        def ins(name, operand=None):
+            return NS(opcode=NS(name=name), operand=operand)
+
+        fields = []
+        instructions = [None] * 4
+        for idx, (name, sig, op, value) in enumerate([
+            ("wallMask", "0608", "ldc.i4", 1),
+            ("ceilingMask", "0608", "ldc.i4", 2),
+            ("groundMask", "0608", "ldc.i4", 4),
+            ("timeSinceInputBuffered", "060c", "ldc.r4", 0.125),
+        ], 1):
+            fields.append(NS(Name=name, Signature=bytes.fromhex(sig), Flags=NS(fdStatic=False)))
+            instructions.extend([ins("ldarg.0"), ins(op, value), ins("stfld", NS(value=0x04000000 | idx))])
+        instructions.extend([ins("ldarg.0"), ins("call"), ins("ret")])
+        motor = NS(FieldList=[NS(row=f) for f in fields])
+        stop, slots = motor_scalar_stores(instructions, motor, fields)
+        self.assertEqual(stop, 16)
+        self.assertEqual(b"".join(v[2] for v in slots.values()), struct.pack("<iiif", 1, 2, 4, 0.125))
+        instructions[6].operand.value = 0x04000002
+        with self.assertRaisesRegex(ValueError, "identity"):
+            motor_scalar_stores(instructions, motor, fields)
+        instructions[6].operand.value = 0x04000001
+        instructions[17].opcode.name = "callvirt"
+        with self.assertRaisesRegex(ValueError, "boundary"):
+            motor_scalar_stores(instructions, motor, fields)
