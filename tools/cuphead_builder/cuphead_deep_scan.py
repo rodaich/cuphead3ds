@@ -384,7 +384,7 @@ def scan_managed_assemblies(folder: pathlib.Path, output_dir: pathlib.Path):
                 field_owners = {}
                 field_table = getattr(net.mdtables, "Field", None)
                 field_row_rids = {id(row): index for index, row in enumerate(field_table.rows, 1)} if field_table is not None else {}
-                for type_row in typedef_table.rows:
+                for type_rid, type_row in enumerate(typedef_table.rows, 1):
                     namespace = _row_name(getattr(type_row, "TypeNamespace", ""))
                     type_name = _row_name(getattr(type_row, "TypeName", ""))
                     if not type_name or type_name == "<Module>":
@@ -406,16 +406,24 @@ def scan_managed_assemblies(folder: pathlib.Path, output_dir: pathlib.Path):
                             field_names.append(field_name)
                             field_signature = getattr(getattr(field_row, "Signature", None), "value", b"")
                             field_rid = field_row_rids.get(id(field_row))
+                            flags = getattr(field_row, "Flags", None)
                             field_metadata.append({
                                 "name": field_name,
+                                "static": bool(getattr(flags, "fdStatic", False)),
+                                "runtime_special_name": bool(getattr(flags, "fdRTSpecialName", False)),
                                 "metadata_token": f"0x{0x04000000 | field_rid:08x}" if field_rid else None,
                                 "signature_hex": bytes(field_signature).hex() if field_signature is not None else "",
                                 "flags": str(getattr(field_row, "Flags", "")),
                             })
                     except Exception:
                         pass
+                    base_row = getattr(getattr(type_row, "Extends", None), "row", None)
+                    base_name = _row_name(getattr(base_row, "TypeName", ""))
+                    base_namespace = _row_name(getattr(base_row, "TypeNamespace", ""))
                     type_record = {
                         "assembly": item["file"], "namespace": namespace,
+                        "metadata_token": f"0x{0x02000000 | type_rid:08x}",
+                        "base_type": (base_namespace + "." + base_name).strip(".") if base_name else None,
                         "name": type_name, "full_name": full_name,
                         "fields": field_names, "field_metadata": field_metadata,
                         "methods": [_row_name(getattr(m, "Name", "")) for m in method_rows],

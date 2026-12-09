@@ -6,18 +6,35 @@ import shutil
 import subprocess
 import tempfile
 import sys
+import struct
 import unittest
 
 try:
-    from .cuphead_arm11_aot import Unsupported, emit_c
+    from .cuphead_arm11_aot import Unsupported, emit_c, enums_from_type_index
 except ImportError:
-    from cuphead_arm11_aot import Unsupported, emit_c
+    from cuphead_arm11_aot import Unsupported, emit_c, enums_from_type_index
 
 
-ROOT, CALLEE, GETTER, SETTER, SHIFT = range(0x06000001, 0x06000006)
+ROOT, CALLEE, GETTER, SETTER, SHIFT, FLOAT_ORD, FLOAT_UNORD, FLOAT_STORE = range(0x06000001, 0x06000009)
 FIELD = {"kind": "metadata_token", "table": "Field", "rid": 5, "symbol": "Fixture::value"}
+FLOAT_FIELD = {"kind": "metadata_token", "table": "Field", "rid": 6, "symbol": "Fixture::timer"}
 LAYOUT = {"0x04000005": {"owner": "Fixture", "symbol": "Fixture::value",
-                         "signature_hex": "0608", "offset": 4, "object_size": 8}}
+                         "signature_hex": "0608", "offset": 4, "object_size": 8},
+          "0x04000006": {"owner": "Fixture", "symbol": "Fixture::timer",
+                         "signature_hex": "060c", "offset": 4, "object_size": 8}}
+ENUM32 = {"0x02000022": "08"}
+
+
+def float_instruction(offset, value):
+    return dict(instruction(offset, "ldc.r4"), bytes="22" + struct.pack("<f", value).hex())
+
+
+def float_body(op):
+    row = body("200102118088", (1, "ldarg.1"), (2, "brfalse.s", 18), (4, "ldarg.0"),
+               (5, "ldfld", FLOAT_FIELD), (10, "ldc.r4"), (15, op), (17, "ret"),
+               (18, "ldc.i4.0"), (19, "ret"))
+    row["instructions"][4] = float_instruction(10, 1.0)
+    return row
 
 
 def instruction(offset, opcode, operand=None):
@@ -30,7 +47,12 @@ def body(sig, *items):
 
 
 def methods():
+    store = body("200001", (1, "ldarg.0"), (2, "ldc.r4"), (7, "stfld", FLOAT_FIELD), (12, "ret"))
+    store["instructions"][1] = float_instruction(2, -0.0)
     return {
+        FLOAT_ORD: float_body("clt"),
+        FLOAT_UNORD: float_body("clt.un"),
+        FLOAT_STORE: store,
         ROOT: body("00010808", (1, "ldarg.0"), (2, "brfalse.s", 11), (4, "ldarg.0"),
                    (5, "call", {"kind": "metadata_token", "table": "MethodDef", "rid": 2}),
                    (10, "ret"), (11, "ldc.i4.m1"), (12, "ret")),
@@ -91,6 +113,28 @@ class AotTests(unittest.TestCase):
         with self.assertRaisesRegex(Unsupported, "evaluation stack type mismatch"):
             emit_c({ROOT: caller, CALLEE: callee}, [ROOT], layout)
 
+    def test_float_requires_enum_binding_and_rejects_mixed_stack_types(self):
+        rows = methods()
+        with self.assertRaisesRegex(Unsupported, "no verified int32 enum binding"):
+            emit_c(rows, [FLOAT_ORD], LAYOUT)
+        src = emit_c(rows, [FLOAT_ORD, FLOAT_UNORD], LAYOUT, ENUM32)
+        self.assertIn("cup_f32(0x3f800000u)", src)
+        self.assertIn("!(f_0 >= f_1)", src)
+        rows[FLOAT_ORD]["instructions"][4] = instruction(10, "ldc.i4.1")
+        with self.assertRaisesRegex(Unsupported, "evaluation stack type mismatch"):
+            emit_c(rows, [FLOAT_ORD], LAYOUT, ENUM32)
+
+    def test_type_index_only_accepts_verified_same_module_enum(self):
+        value = {"name": "value__", "static": False, "runtime_special_name": True, "signature_hex": "0608"}
+        item = {"assembly": "Game.dll", "base_type": "System.Enum",
+                "metadata_token": "0x02000022", "field_metadata": [value]}
+        self.assertEqual(enums_from_type_index({"classes": [item]}, "Game.dll"), ENUM32)
+        self.assertEqual(enums_from_type_index({"classes": [item]}, "Other.dll"), {})
+        wrong = dict(item, base_type="System.ValueType")
+        self.assertEqual(enums_from_type_index({"classes": [wrong]}, "Game.dll"), {})
+        with self.assertRaisesRegex(Unsupported, "ambiguous TypeDef"):
+            enums_from_type_index({"classes": [item, wrong]}, "Game.dll")
+
     def test_real_decoded_cil_offsets(self):
         try:
             from dncil.cil.body.reader import read_method_body_from_bytes
@@ -110,19 +154,19 @@ class AotTests(unittest.TestCase):
             self.fail("ARM11_CC is configured but unavailable")
         from elftools.elf.elffile import ELFFile
         from unicorn import Uc, UC_ARCH_ARM, UC_MODE_ARM
-        from unicorn.arm_const import (UC_ARM_REG_LR, UC_ARM_REG_R0, UC_ARM_REG_R1, UC_ARM_REG_SP,
+        from unicorn.arm_const import (UC_ARM_REG_FPEXC, UC_ARM_REG_LR, UC_ARM_REG_R0, UC_ARM_REG_R1, UC_ARM_REG_SP,
                                        UC_CPU_ARM_11MPCORE)
 
         with tempfile.TemporaryDirectory() as temp:
             path = Path(temp)
             rows = [dict(v, assembly="Assembly-CSharp.dll", metadata_token=hex(k)) for k, v in methods().items()]
             (path / "methods.jsonl").write_text("".join(json.dumps(x)+"\n" for x in rows), encoding="utf-8")
-            (path / "layout.json").write_text(json.dumps({"assembly": "Assembly-CSharp.dll", "fields": LAYOUT}), encoding="utf-8")
+            (path / "layout.json").write_text(json.dumps({"assembly": "Assembly-CSharp.dll", "fields": LAYOUT, "enum32": ENUM32}), encoding="utf-8")
             obj, elf = path / "out.o", path / "out.elf"
             cli = Path(__file__).resolve().parents[1] / "builder_cli.py"
             subprocess.run([sys.executable, str(cli), "cuphead", "arm11-aot", str(path / "methods.jsonl"), "--layout", str(path / "layout.json"),
                             "--output", str(obj), "--cc", shlex.join(compiler),
-                            *[arg for root in (ROOT, GETTER, SETTER, SHIFT) for arg in ("--method", hex(root))]], check=True)
+                            *[arg for root in (ROOT, GETTER, SETTER, SHIFT, FLOAT_ORD, FLOAT_UNORD, FLOAT_STORE) for arg in ("--method", hex(root))]], check=True)
             with obj.open("rb") as stream:
                 header = ELFFile(stream)
                 self.assertEqual(header.header.e_machine, "EM_ARM")
@@ -135,6 +179,7 @@ class AotTests(unittest.TestCase):
                             str(obj), "-o", str(elf)], check=True)
             uc = Uc(UC_ARCH_ARM, UC_MODE_ARM)
             uc.ctl_set_cpu_model(UC_CPU_ARM_11MPCORE)
+            uc.reg_write(UC_ARM_REG_FPEXC, 1 << 30)
             with elf.open("rb") as stream:
                 image = ELFFile(stream)
                 segments = list(image.iter_segments(type="PT_LOAD"))
@@ -167,6 +212,16 @@ class AotTests(unittest.TestCase):
             self.assertEqual(run(GETTER, receiver), 0x44332211)
             run(SETTER, receiver, 0x89abcdef)
             self.assertEqual(bytes(uc.mem_read(receiver, 8)), b"head\xef\xcd\xab\x89")
+
+            for f, expected, unordered in ((0.5, 1, 1), (1.0, 0, 0), (2.0, 0, 0),
+                                          (float("nan"), 0, 1), (float("-inf"), 1, 1)):
+                with self.subTest(timer=f):
+                    uc.mem_write(receiver+4, struct.pack("<f", f))
+                    self.assertEqual(run(FLOAT_ORD, receiver, 1), expected)
+                    self.assertEqual(run(FLOAT_UNORD, receiver, 1), unordered)
+                    self.assertEqual(run(FLOAT_ORD, receiver, 0), 0)
+            run(FLOAT_STORE, receiver)
+            self.assertEqual(bytes(uc.mem_read(receiver+4, 4)), b"\x00\x00\x00\x80")
 
 
 if __name__ == "__main__":
