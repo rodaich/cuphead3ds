@@ -67,8 +67,8 @@ the object's fields may be read only with bindings owned by that TypeDef.
 Fresh audits record declaring TypeDef tokens on methods and field operands;
 older local fixtures can supply root MethodDef-to-TypeDef bindings in
 `method_owners`. Matching names alone cannot make different TypeDefs compatible.
-Reference stores, true virtual dispatch, inheritance casts and CLR exceptions
-are not supported by this path. The original `callvirt` instruction can call an
+True virtual dispatch, inheritance casts and CLR exceptions are not supported
+by this path. Optional arena reference stores are covered below. The original `callvirt` instruction can call an
 exact, verified nonvirtual instance MethodDef directly, preserving its null
 check; it is never used to guess at a virtual target. Null dereferences trap; the ordinary field-access path does
 not allocate, retain, or relocate managed objects.
@@ -84,7 +84,7 @@ actual metadata.
 The native caller must supply an object of the correct type and size. A null
 receiver traps rather than throwing a managed exception, which is not yet
 implemented. This path does not resolve cross-assembly calls or MemberRefs and
-does not implement all CLR local types, automatic CIL newobj, GC, delegates, virtual dispatch,
+does not implement all CLR local types, GC, delegates, virtual dispatch,
 Unity services, inheritance-aware layouts, or console packaging. It cannot boot Cuphead.
 
 ## Constructing bound objects
@@ -101,8 +101,13 @@ Link the object with `native/cuphead_object_arena.c`, then bind an aligned,
 caller-owned memory region via `cup_rt_bind_arena` before invoking a factory.
 Allocations are aligned and zero-initialized, with a type/size header.
 Exhaustion traps in the factory. Rebinding invalidates all existing references.
-This single-threaded arena is not a garbage collector, does not lower CIL
-`newobj` yet, and does not construct Unity-derived components.
+A supported same-module CIL `newobj` can also invoke a factory directly;
+the compiler finds the constructor and emits its factory as part of the call
+closure. Opt in with `"arena_ref_writes": true` in the verified layout to store
+typed arena references into object fields. The runtime verifies the pointer is
+in the bound arena and its allocation header matches the field's type. These
+stores do not keep objects alive across rebinding. This single-threaded arena
+is not a garbage collector and does not construct Unity-derived components.
 
 For a compiler and ARM11 MPCore instruction execution test without game
 files or GitHub secrets:

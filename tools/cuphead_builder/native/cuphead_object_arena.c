@@ -42,3 +42,31 @@ unsigned char *cup_rt_new(uint32_t type_token, uint32_t payload_bytes)
         payload[i] = 0;
     return object + HEADER_BYTES;
 }
+
+static uint32_t get_u32(const unsigned char *p)
+{
+    uint32_t value = 0;
+    for (unsigned i = 0; i < 4; ++i)
+        value |= (uint32_t)p[i] << (8u * i);
+    return value;
+}
+
+int cup_rt_store_ref(unsigned char *slot, unsigned char *object, uint32_t type_token)
+{
+    if (!slot || ((uintptr_t)slot & 3u) || !arena
+        || type_token <= 0x02000000u || type_token > 0x02ffffffu)
+        return 0;
+    if (object) {
+        uintptr_t start = (uintptr_t)arena;
+        uintptr_t ptr = (uintptr_t)object;
+        if ((ptr & (ALIGNMENT - 1u)) || ptr < start || ptr - start < HEADER_BYTES
+            || ptr - start >= used || ptr > UINT32_MAX)
+            return 0;
+        const unsigned char *header = arena + (ptr - start - HEADER_BYTES);
+        uint32_t size = get_u32(header + 4);
+        if (get_u32(header) != type_token || !size || size > used - (ptr - start))
+            return 0;
+    }
+    put_u32(slot, (uint32_t)(uintptr_t)object);
+    return 1;
+}

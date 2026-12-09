@@ -276,6 +276,12 @@ def verified_object_base_call(operand):
             and operand.get("scope_public_key_token") == "b77a5c561934e089")
 
 
+def ctor_declaration(token, sig):
+    args = sig[0]
+    params = ", ".join(f"{ctype(marker)} arg{i}" for i, marker in enumerate(args)) or "void"
+    return f"unsigned char *cup_new_{token:08x}({params})"
+
+
 def ctor_factory(token, record, sig, fields, ref_types, method_owners, object_sizes):
     args, result, instance = sig
     owner = declaring_type(token, record, method_owners)
@@ -293,15 +299,15 @@ def ctor_factory(token, record, sig, fields, ref_types, method_owners, object_si
             and verified_object_base_call(instructions[-2].get("operand"))
             and all(normalize(i["opcode"]) not in BRANCH | {"ret"} for i in instructions[:-1]),
             "factory requires a straight-line constructor with a verified System.Object base call")
-    params = ", ".join(f"{ctype(marker)} arg{i}" for i, marker in enumerate(args)) or "void"
     arguments = "".join(f", arg{i}" for i in range(len(args)))
-    return "\n".join([f"unsigned char *cup_new_{token:08x}({params}) {{",
+    return "\n".join([ctor_declaration(token, sig) + " {",
         f"    unsigned char *obj = cup_rt_new({owner}u, {size}u);",
         "    if (!obj) __builtin_trap();",
         f"    {export_name(token)}(obj{arguments});", "    return obj;", "}"])
 
 
-def lower_method(token, record, get_sig, methods, fields, enum32, ref_types, method_owners, local_signatures):
+def lower_method(token, record, get_sig, methods, fields, enum32, ref_types, method_owners,
+                 local_signatures, factories, object_sizes, arena_ref_writes):
     require(record.get("body_status") == "decoded", "method body was not decoded")
     require(record.get("exception_handlers") == [], "exception handlers or unknown exception metadata")
     markers, result, instance = get_sig(token)
@@ -428,9 +434,11 @@ def lower_method(token, record, get_sig, methods, fields, enum32, ref_types, met
                         expr = f"cup_ref({expr})"
                     statement = f"{guard}{stack(1, kind)} = {expr};"
                 else:
-                    require(not is_ref(kind), "managed reference stores require the runtime write barrier")
                     drops, required = 2, (objkind, kind)
-                    if width == 1:
+                    if is_ref(kind):
+                        require(arena_ref_writes, "managed reference stores require the runtime write barrier")
+                        statement = f"{guard}if (!cup_rt_store_ref({slot}, {stack(1, kind)}, {kind[4:]}u)) __builtin_trap();"
+                    elif width == 1:
                         statement = f"{guard}{slot}[0] = ({stack(1)} != 0);"
                     else:
                         source = stack(1, kind)
@@ -470,6 +478,25 @@ def lower_method(token, record, get_sig, methods, fields, enum32, ref_types, met
                         drops = 2
                         required, expr = predicate()
                     statement = f"if ({expr}) goto L{dest};"
+            elif op == "newobj":
+                require(isinstance(operand, dict) and operand.get("kind") == "metadata_token"
+                        and operand.get("table") == "MethodDef", "newobj requires a same-module constructor")
+                rid = operand.get("rid")
+                require(type(rid) is int and 0 < rid <= 0xffffff, "invalid constructor RID")
+                ctor = 0x06000000 | rid
+                ctor_params, ctor_result, instance_ctor = get_sig(ctor)
+                callee = methods[ctor]
+                ctype_token = declaring_type(ctor, callee, method_owners)
+                require(callee.get("name") == ".ctor" and instance_ctor and ctor_result == 1
+                        and ctype_token in ref_types and ctype_token in object_sizes,
+                        "newobj requires a bound direct System.Object constructor")
+                kind = "ref:" + ctype_token
+                drops, adds = len(ctor_params), 1
+                required, pushed = tuple(map(value_kind, ctor_params)), (kind,)
+                args = [stack(drops-i, k) for i, k in enumerate(required)]
+                statement = f"{stack(drops, kind)} = cup_new_{ctor:08x}({', '.join(args)});"
+                factories.add(ctor)
+                dependencies.add(ctor)
             elif op == "call" and verified_object_base_call(operand):
                 require(instance and record.get("name") == ".ctor", "base Object constructor requires a .ctor receiver")
                 drops, required = 1, ("self",)
@@ -603,7 +630,7 @@ def field_layout(owner_name, owner_token, operand, fields, enum32, ref_types, th
     return offset, width, marker
 
 
-def emit_c(methods, roots, fields=None, enum32=None, ref_types=None, method_owners=None, local_signatures=None, factories=(), object_sizes=None):
+def emit_c(methods, roots, fields=None, enum32=None, ref_types=None, method_owners=None, local_signatures=None, factories=(), object_sizes=None, arena_ref_writes=False):
     """Lower selected methods and their same-module call closure."""
     signatures = {}
     definitions = {}
@@ -620,15 +647,17 @@ def emit_c(methods, roots, fields=None, enum32=None, ref_types=None, method_owne
                 raise Unsupported(f"MethodDef {token:#010x}: {exc}") from exc
         return signatures[token]
 
-    all_factories = sorted(set(factories))
-    pending = deque([*roots, *all_factories])
+    all_factories = set(factories)
+    pending = deque([*roots, *sorted(all_factories)])
     while pending:
         token = pending.popleft()
         if token in definitions:
             continue
         try:
             get_sig(token)
-            definitions[token], deps = lower_method(token, methods[token], get_sig, methods, fields or {}, enum32, ref_types, method_owners, local_signatures)
+            definitions[token], deps = lower_method(token, methods[token], get_sig, methods, fields or {}, enum32,
+                                                      ref_types, method_owners, local_signatures, all_factories,
+                                                      object_sizes or {}, arena_ref_writes)
         except Unsupported as exc:
             record = methods.get(token, {})
             raise Unsupported(f"{token:#010x} {record.get('type', '')}::{record.get('name', '')}: {exc}") from exc
@@ -647,10 +676,13 @@ def emit_c(methods, roots, fields=None, enum32=None, ref_types=None, method_owne
         header += ['_Static_assert(sizeof(void *) == 4, "32-bit native object references required");',
                    "static inline unsigned char *cup_ref(u32 v) { return (unsigned char *)(__UINTPTR_TYPE__)v; }"]
     wrappers = [ctor_factory(t, methods[t], get_sig(t), fields or {}, ref_types, method_owners, object_sizes or {})
-                for t in all_factories]
+                for t in sorted(all_factories)]
     if wrappers:
         header += ["extern unsigned char *cup_rt_new(u32 type_token, u32 payload_bytes);"]
+    if any("cup_rt_store_ref(" in x for x in bodies):
+        header += ["extern int cup_rt_store_ref(unsigned char *slot, unsigned char *object, u32 type_token);"]
     decls = [declaration(t, get_sig(t)) + ";" for t in sorted(definitions)]
+    decls += [ctor_declaration(t, get_sig(t)) + ";" for t in sorted(all_factories)]
     return "\n\n".join(["\n".join(header + decls), *(definitions[t] for t in sorted(definitions)), *wrappers]) + "\n"
 
 
@@ -685,6 +717,7 @@ def main(argv=None):
         fields = None
         enum32 = None
         ref_types, method_owners, local_signatures, object_sizes = {}, {}, {}, {}
+        arena_ref_writes = False
         if args.layout:
             layout = json.loads(args.layout.read_text(encoding="utf-8"))
             require(isinstance(layout, dict) and layout.get("assembly") == args.assembly
@@ -694,6 +727,8 @@ def main(argv=None):
             require(isinstance(enum32, dict) and all(v in ("08", "09") for v in enum32.values()),
                     "enum32 must map local TypeDef tokens to verified int32/uint32 element types")
             ref_types = layout.get("ref_types", {})
+            arena_ref_writes = layout.get("arena_ref_writes", False)
+            require(type(arena_ref_writes) is bool, "arena_ref_writes must be Boolean")
             object_sizes = layout.get("object_sizes", {})
             require(isinstance(object_sizes, dict) and all(k in ref_types and type(n) is int and
                     0 < n <= 0x7fffffff for k, n in object_sizes.items()), "invalid object_sizes binding")
@@ -717,11 +752,11 @@ def main(argv=None):
                     "explicit enum bindings disagree with the managed type index")
             plain = {x.get("metadata_token") for x in index["classes"]
                      if x.get("assembly") == args.assembly and x.get("base_type") == "System.Object"}
-            require(not args.factory or object_sizes.keys() <= plain, "only audited direct System.Object subclasses support factories")
+            require(object_sizes.keys() <= plain, "only audited direct System.Object subclasses support factories")
             enum32 = verified
-        require(not args.factory or args.type_index is not None, "factories require a fresh audited type index")
+        require(not (args.factory or object_sizes or arena_ref_writes) or args.type_index is not None, "allocation requires a fresh audited type index")
         source = emit_c(read_methods(args.methods_jsonl, args.assembly), args.method, fields, enum32, ref_types,
-                        method_owners, local_signatures, args.factory, object_sizes)
+                        method_owners, local_signatures, args.factory, object_sizes, arena_ref_writes)
         compile_object(source, args.output, shlex.split(args.cc))
     except (ValueError, OSError, KeyError, subprocess.CalledProcessError) as exc:
         parser.exit(1, f"ARM11 AOT: {exc}\n")
