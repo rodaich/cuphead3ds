@@ -609,15 +609,30 @@ def run(dll, compiler, with_component=False, with_directions=False, with_propert
         motor_roots = [(token, method) for token, method in methods.items()
                        if method.get("type") == "LevelPlayerMotor"
                        and method.get("name") in {"OnAwake", "Start", "FixedUpdate"}]
+        expected = {"OnAwake", "Start", "FixedUpdate"}
+        found = [method["name"] for _, method in motor_roots]
+        if set(found) != expected or len(found) != len(expected):
+            raise ValueError("original lifecycle roots missing or ambiguous")
         for token, method in sorted(motor_roots):
             report = trace(methods, [token])
             categories = {}
+            services = {}
             for boundary in report["boundaries"]:
                 kind = boundary["kind"]
-                categories[kind] = categories.get(kind, 0) + boundary["sites"]
+                count = boundary["sites"]
+                categories[kind] = categories.get(kind, 0) + count
+                symbol = boundary["symbol"]
+                # Only publish coarse API families, not original game symbols.
+                family = "other"
+                for prefix in ("UnityEngine", "System", "FMOD", "mscorlib"):
+                    if symbol.startswith(prefix + ".") or symbol.startswith(prefix + "::"):
+                        family = prefix
+                        break
+                services[family] = services.get(family, 0) + count
             print("Lifecycle audit:", method["name"],
                   "reachable methods:", report["visited_methods"],
-                  "boundary sites:", json.dumps(categories, sort_keys=True))
+                  "boundary sites:", json.dumps(categories, sort_keys=True),
+                  "service families:", json.dumps(services, sort_keys=True))
         fields, types, sizes, cases = plan(index, methods)
         roots, prefixes, component = [], {}, None
         if with_component:
