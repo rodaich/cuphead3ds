@@ -388,7 +388,7 @@ def scan_managed_assemblies(folder: pathlib.Path, output_dir: pathlib.Path):
                     if not type_name or type_name == "<Module>":
                         continue
                     full_name = (namespace + "." + type_name).strip(".")
-                    method_rows, field_names = [], []
+                    method_rows, field_names, field_metadata = [], [], []
                     try:
                         for entry in type_row.MethodList:
                             method_row = getattr(entry, "row", entry)
@@ -400,15 +400,21 @@ def scan_managed_assemblies(folder: pathlib.Path, output_dir: pathlib.Path):
                         for entry in type_row.FieldList:
                             field_row = getattr(entry, "row", entry)
                             field_owners[id(field_row)] = full_name
-                            field_names.append(_row_name(getattr(field_row, "Name", "")))
+                            field_name = _row_name(getattr(field_row, "Name", ""))
+                            field_names.append(field_name)
+                            field_signature = getattr(getattr(field_row, "Signature", None), "value", b"")
+                            field_metadata.append({
+                                "name": field_name,
+                                "signature_hex": bytes(field_signature).hex() if field_signature is not None else "",
+                                "flags": str(getattr(field_row, "Flags", "")),
+                            })
                     except Exception:
                         pass
                     type_record = {
                         "assembly": item["file"], "namespace": namespace,
                         "name": type_name, "full_name": full_name,
-                        "fields": field_names, "methods": [
-                            _row_name(getattr(m, "Name", "")) for m in method_rows
-                        ],
+                        "fields": field_names, "field_metadata": field_metadata,
+                        "methods": [_row_name(getattr(m, "Name", "")) for m in method_rows],
                     }
                     result["classes"].append(type_record)
                     item["types"] += 1
@@ -423,9 +429,16 @@ def scan_managed_assemblies(folder: pathlib.Path, output_dir: pathlib.Path):
                     rva = int(getattr(method_row, "Rva", 0) or 0)
                     result["method_count"] += 1
                     item["methods"] += 1
+                    method_rid = method_row_rids.get(id(method_row), 0)
+                    method_flags = getattr(method_row, "Flags", None)
+                    method_impl_flags = getattr(method_row, "ImplFlags", None)
                     method_record = {
                         "assembly": item["file"], "type": owner, "name": method_name,
+                        "metadata_token": "0x06000000" + format(method_rid, "x").zfill(0),
+                        "metadata_rid": method_rid,
                         "rva": rva, "signature_hex": "",
+                        "method_flags": str(method_flags or ""),
+                        "implementation_flags": str(method_impl_flags or ""),
                         "instructions": [], "exception_handlers": [],
                         "body_status": "no_body",
                     }
