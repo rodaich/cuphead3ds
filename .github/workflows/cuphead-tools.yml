@@ -58,6 +58,13 @@ jobs:
             tools/cuphead_builder/native/cuphead_ref_list.c \
             tools/cuphead_builder/native/cuphead_object_arena.c -o /tmp/cuphead-ref-list-test
           /tmp/cuphead-ref-list-test
+      - name: Check same-GameObject Unity registry semantics
+        run: |
+          gcc -std=c11 -O2 -Wall -Wextra -Werror -fsanitize=undefined \
+            tools/cuphead_builder/native/cuphead_unity_objects_test.c \
+            tools/cuphead_builder/native/cuphead_unity_objects.c \
+            tools/cuphead_builder/native/cuphead_object_arena.c -o /tmp/cuphead-unity-objects-test
+          /tmp/cuphead-unity-objects-test
       - name: Cross-compile and execute the generated ARM11 code
         run: python -m unittest tools.cuphead_builder.test_cuphead_arm11_aot -v
 

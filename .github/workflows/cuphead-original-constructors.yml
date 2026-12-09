@@ -8,6 +8,7 @@ on:
       - '.github/workflows/cuphead-original-constructors.yml'
       - 'tools/cuphead_builder/cuphead_original_smoke.py'
       - 'tools/cuphead_builder/cuphead_arm11_aot.py'
+      - 'tools/cuphead_builder/cuphead_collision_layout.py'
       - 'tools/cuphead_builder/native/**'
 
 permissions:
@@ -42,6 +43,7 @@ jobs:
           python -m pip install dnfile dncil pyelftools unicorn
       - name: Run original constructors without publishing game files
         env:
+          CHECK_COLLISION_LAYOUT: ${{ matrix.suite == 'integrated' }}
           CUPHEAD_INSTALLATION_URL: ${{ secrets.CUPHEAD_INSTALLATION_URL }}
         run: |
           set -euo pipefail
@@ -78,8 +80,33 @@ jobs:
                       candidates.append(entry)
           if len(candidates) != 1:
               raise SystemExit("Archive must contain one original Cuphead_Data/Managed/Assembly-CSharp.dll.")
-          with (target / "Assembly-CSharp.dll").open("wb") as dll:
-              subprocess.run(["7z", "x", "-so", "-spd", "--", str(archive), candidates[0]],
-                             stdout=dll, stderr=subprocess.DEVNULL, check=True)
+          def extract(entry, filename):
+              with (target / filename).open("wb") as dll:
+                  subprocess.run(["7z", "x", "-so", "-spd", "--", str(archive), entry],
+                                 stdout=dll, stderr=subprocess.DEVNULL, check=True)
+          extract(candidates[0], "Assembly-CSharp.dll")
+          if os.environ.get("CHECK_COLLISION_LAYOUT") == "true":
+              managed_dir = candidates[0].replace("\\", "/").rpartition("/")[0]
+              # Direct assembly references of the audited Unity 2017 build.
+              # The proof checks AssemblyRef against the actual Assembly identity.
+              exact_modules = {"UnityEngine.Physics2DModule.dll", "UnityEngine.CoreModule.dll"}
+              engine_modules = {}
+              for line in listing.stdout.splitlines():
+                  if not line.startswith("Path = "):
+                      continue
+                  entry = line[len("Path = "):]
+                  parent, _, leaf = entry.replace("\\", "/").rpartition("/")
+                  if parent != managed_dir or leaf not in exact_modules:
+                      continue
+                  if leaf.casefold() in engine_modules:
+                      raise SystemExit("Duplicate Unity Engine module in the original managed directory.")
+                  engine_modules[leaf.casefold()] = (entry, leaf)
+              if {leaf for _, leaf in engine_modules.values()} != exact_modules:
+                  raise SystemExit("Missing original Unity Physics2D/Core assembly.")
+              for entry, leaf in engine_modules.values():
+                  extract(entry, leaf)
           PY
           python tools/cuphead_builder/cuphead_original_smoke.py "$workspace/Assembly-CSharp.dll" ${{ matrix.flags }}
+          if [[ "$CHECK_COLLISION_LAYOUT" == true ]]; then
+            python tools/cuphead_builder/cuphead_collision_layout.py "$workspace/Assembly-CSharp.dll"
+          fi
