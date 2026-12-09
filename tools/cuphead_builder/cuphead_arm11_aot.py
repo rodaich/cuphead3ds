@@ -71,8 +71,9 @@ def scalar_type(blob, index, enum32, value_types=None):
     if marker == 0x11:  # ELEMENT_TYPE_VALUETYPE, TypeDefOrRefEncoded follows.
         coded, end = compressed_uint(blob, index + 1)
         rid = coded >> 2
-        require(coded & 3 == 0 and 0 < rid <= 0xffffff, "enum must be a local TypeDef")
-        token = f"0x{0x02000000 | rid:08x}"
+        require(coded & 3 in (0, 1) and 0 < rid <= 0xffffff, "expected a local TypeDef or bound TypeRef")
+        tag = 0x02000000 if coded & 3 == 0 else 0x01000000
+        token = f"0x{tag | rid:08x}"
         if enum32.get(token) in {"08", "09"}:
             return int(enum32[token], 16), end
         if token in (value_types or {}):
@@ -81,11 +82,13 @@ def scalar_type(blob, index, enum32, value_types=None):
     raise Unsupported("signature must use bool, int32, uint32, single, a bound int32 enum, or a void return")
 
 
-def class_token_at(blob, index):
+def class_token_at(blob, index, allow_external=False):
     coded, end = compressed_uint(blob, index)
     rid = coded >> 2
-    require(coded & 3 == 0 and 0 < rid <= 0xffffff, "expected a local class TypeDef")
-    return f"0x{0x02000000 | rid:08x}", end
+    require((coded & 3 == 0 or (allow_external and coded & 3 == 1))
+            and 0 < rid <= 0xffffff, "expected a local class TypeDef or bound TypeRef")
+    tag = 0x02000000 if coded & 3 == 0 else 0x01000000
+    return f"0x{tag | rid:08x}", end
 
 
 def local_class_token(blob):
@@ -107,7 +110,7 @@ def signature(record, enum32=None, ref_types=None, value_types=None):
 
     def abi_type(index):
         if index < len(blob) and blob[index] == 0x12:
-            token, end = class_token_at(blob, index + 1)
+            token, end = class_token_at(blob, index + 1, allow_external=True)
             require(token in ref_types, f"unbound class signature TypeDef {token}")
             return "ref:" + token, end
         return scalar_type(blob, index, enum32, value_types)
@@ -218,9 +221,22 @@ def check_prefixes(prefixes, index, assembly, ref_types):
                 "class prefix relationship disagrees with audited base TypeDef")
 
 
-def check_value_types(bindings, index, assembly, enum32, fields):
+def check_external_types(externals, index, assembly):
+    refs = {x["metadata_token"]: x for x in index.get("type_references", []) if x["assembly"] == assembly}
+    for token, name in externals.items():
+        require(name in ("UnityEngine.Vector2", "UnityEngine.GameObject", "UnityEngine.Transform")
+                and token in refs and refs[token].get("full_name") == name
+                and refs[token].get("scope_assembly") == "UnityEngine.CoreModule",
+                "external TypeRef is not an audited supported UnityCore type")
+
+
+def check_value_types(bindings, index, assembly, enum32, fields, externals=None):
     classes = {x.get("metadata_token"): x for x in index["classes"] if x.get("assembly") == assembly}
     for token, size in bindings.items():
+        if token.startswith("0x01"):
+            require((externals or {}).get(token) == "UnityEngine.Vector2" and size == 8,
+                    "only a verified 8-byte Unity Vector2 is supported externally")
+            continue
         row = classes.get(token)
         require(row is not None and row.get("base_type") == "System.ValueType"
                 and row.get("layout_kind") == "sequential",
@@ -421,8 +437,8 @@ def list_element(type_spec):
     ref, at = compressed_uint(blob, 2)
     count, at = compressed_uint(blob, at)
     require(ref & 3 == 1 and ref >> 2 > 0 and count == 1 and at < len(blob) and blob[at] == 0x12,
-            "requires a generic TypeRef with one local class argument")
-    token, at = class_token_at(blob, at + 1)
+            "requires a generic TypeRef with one class argument")
+    token, at = class_token_at(blob, at + 1, allow_external=True)
     require(at == len(blob), "trailing closed reference list signature data")
     return token
 
@@ -440,9 +456,21 @@ def closed_list_ctor(operand, lists):
     return lists[spec]
 
 
+def unity_vector2_zero(operand, externals, value_types):
+    if not (isinstance(operand, dict) and operand.get("kind") == "metadata_token"
+            and operand.get("table") == "MemberRef" and operand.get("symbol") == "UnityEngine.Vector2::get_zero"
+            and operand.get("scope_assembly") == "UnityEngine.CoreModule"):
+        return None
+    blob = bytes.fromhex(operand.get("signature_hex") or "")
+    require(blob[:3] == b"\x00\x00\x11", "unexpected UnityEngine.Vector2::get_zero signature")
+    token, end = class_token_at(blob, 3, allow_external=True)
+    require(end == len(blob) and externals.get(token) == "UnityEngine.Vector2" and value_types.get(token) == 8,
+            "unverified external Unity Vector2 ABI")
+    return token
+
 def lower_method(token, record, get_sig, methods, fields, enum32, ref_types, method_owners,
                  local_signatures, factories, object_sizes, arena_ref_writes, base_prefixes, test_types,
-                 unity_registry, lookup_types, store_types, value_types, closed_lists):
+                 unity_registry, lookup_types, store_types, value_types, closed_lists, externals):
     require(record.get("body_status") == "decoded", "method body was not decoded")
     require(record.get("exception_handlers") == [], "exception handlers or unknown exception metadata")
     markers, result, instance = get_sig(token)
@@ -563,7 +591,7 @@ def lower_method(token, record, get_sig, methods, fields, enum32, ref_types, met
                 require(objkind == "self" or is_ref(objkind), "field access requires a typed object receiver")
                 owner_token = own_token if objkind == "self" else objkind[4:]
                 owner_name = record.get("type") if objkind == "self" else ref_types[owner_token]
-                offset, width, marker = field_layout(owner_name, owner_token, operand, fields, enum32, ref_types, is_ref(objkind), value_types, closed_lists)
+                offset, width, marker = field_layout(owner_name, owner_token, operand, fields, enum32, ref_types, is_ref(objkind), value_types, closed_lists, externals)
                 kind = marker if is_ref(marker) else value_kind(marker)
                 obj = "self" if objkind == "self" else stack(obj_depth, objkind)
                 guard = "" if objkind == "self" else f"if (!{obj}) __builtin_trap();\n    "
@@ -584,7 +612,13 @@ def lower_method(token, record, get_sig, methods, fields, enum32, ref_types, met
                         statement = f"{guard}{stack(1, kind)} = {expr};"
                 else:
                     drops, required = 2, (objkind, kind)
-                    if is_ref(kind):
+                    if is_ref(kind) and kind[4:].startswith("0x01"):
+                        require(externals.get(kind[4:]) == "UnityEngine.GameObject" and height >= 2,
+                                "only nullable opaque GameObject fields are supported")
+                        expr = stack(1, types[-1])
+                        guard += f"if ({expr}) {{ __builtin_trap(); }} "
+                        statement = guard + " ".join(f"{slot}[{i}] = 0;" for i in range(4))
+                    elif is_ref(kind):
                         require(arena_ref_writes, "managed reference stores require the runtime write barrier")
                         require(height >= 2, "reference store requires its value")
                         ref_expr = stack(1, types[-1])
@@ -688,6 +722,10 @@ def lower_method(token, record, get_sig, methods, fields, enum32, ref_types, met
                     factories.add(ctor)
                 pushed = (kind,)
                 dependencies.add(ctor)
+            elif op == "call" and (zero_type := unity_vector2_zero(operand, externals, value_types)):
+                kind = "val:" + zero_type
+                adds, pushed = 1, (kind,)
+                statement = f"{stack(0, kind)} = ({ctype(kind)}){{0}};"
             elif unity_registry and op == "call" and unity_equality(operand):
                 require(height >= 2 and all(is_ref(x) or x in ("self", "null") for x in types[-2:]),
                         "Unity Object equality requires two references")
@@ -816,7 +854,7 @@ def lower_method(token, record, get_sig, methods, fields, enum32, ref_types, met
     return "\n".join([*lines, "}"]), dependencies
 
 
-def field_layout(owner_name, owner_token, operand, fields, enum32, ref_types, through_reference, value_types, closed_lists):
+def field_layout(owner_name, owner_token, operand, fields, enum32, ref_types, through_reference, value_types, closed_lists, externals):
     """Validate explicit byte layout and the identity of the field's receiver."""
     require(isinstance(operand, dict) and operand.get("kind") == "metadata_token"
             and operand.get("table") == "Field", "requires a local FieldDef")
@@ -845,7 +883,10 @@ def field_layout(owner_name, owner_token, operand, fields, enum32, ref_types, th
         require(spec in closed_lists, "unbound closed generic field")
         marker = "ref:" + closed_lists[spec]["tag"]
     elif blob[1] == 0x12:  # ELEMENT_TYPE_CLASS
-        target = local_class_token(blob)
+        target, end = class_token_at(blob, 2, allow_external=True)
+        require(end == len(blob), "trailing reference field signature")
+        require(not target.startswith("0x01") or externals.get(target) == "UnityEngine.GameObject",
+                "unsupported external reference field type")
         require(owner_token in ref_types and ref_types[owner_token] == owner_name,
                 "unbound declaring TypeDef for reference field")
         require(target in ref_types, "unbound referenced class TypeDef")
@@ -862,7 +903,7 @@ def field_layout(owner_name, owner_token, operand, fields, enum32, ref_types, th
     return offset, width, marker
 
 
-def emit_c(methods, roots, fields=None, enum32=None, ref_types=None, method_owners=None, local_signatures=None, factories=(), object_sizes=None, arena_ref_writes=False, base_prefixes=None, unity_registry=False, value_types=None, closed_lists=None):
+def emit_c(methods, roots, fields=None, enum32=None, ref_types=None, method_owners=None, local_signatures=None, factories=(), object_sizes=None, arena_ref_writes=False, base_prefixes=None, unity_registry=False, value_types=None, closed_lists=None, external_types=None):
     """Lower selected methods and their same-module call closure."""
     signatures = {}
     definitions = {}
@@ -872,8 +913,17 @@ def emit_c(methods, roots, fields=None, enum32=None, ref_types=None, method_owne
     base_prefixes = base_prefixes or {}
     value_types = value_types or {}
     closed_lists = closed_lists or {}
+    externals = external_types or {}
+    require(all(token.startswith("0x01") and name in ("UnityEngine.GameObject", "UnityEngine.Vector2", "UnityEngine.Transform")
+                for token,name in externals.items()), "unsupported Unity external type")
+    require(all(not token.startswith("0x01") or externals.get(token) == "UnityEngine.Vector2"
+                for token in value_types), "unverified external value type")
+    require(all(not token.startswith("0x01") or externals.get(token) in ("UnityEngine.GameObject", "UnityEngine.Transform")
+                for token in ref_types), "unverified external reference type")
     for spec, bound in closed_lists.items():
-        require(isinstance(bound, dict) and list_element(spec) in ref_types
+        element = list_element(spec)
+        require(isinstance(bound, dict) and element in ref_types
+                and (not element.startswith("0x01") or externals.get(element) == "UnityEngine.Transform")
                 and isinstance(bound.get("tag"), str) and re.fullmatch(r"0x02f[0-9a-f]{5}", bound["tag"])
                 and bound["tag"] not in ref_types and type(bound.get("capacity")) is int
                 and 0 < bound["capacity"] <= 1024, "invalid closed list binding")
@@ -899,7 +949,7 @@ def emit_c(methods, roots, fields=None, enum32=None, ref_types=None, method_owne
             get_sig(token)
             definitions[token], deps = lower_method(token, methods[token], get_sig, methods, fields or {}, enum32,
                                                       ref_types, method_owners, local_signatures, all_factories,
-                                                      object_sizes or {}, arena_ref_writes, base_prefixes, test_types, unity_registry, lookup_types, store_types, value_types, closed_lists)
+                                                      object_sizes or {}, arena_ref_writes, base_prefixes, test_types, unity_registry, lookup_types, store_types, value_types, closed_lists, externals)
         except Unsupported as exc:
             record = methods.get(token, {})
             raise Unsupported(f"{token:#010x} {record.get('type', '')}::{record.get('name', '')}: {exc}") from exc
@@ -989,6 +1039,7 @@ def main(argv=None):
         unity_registry = False
         value_types = {}
         closed_lists = {}
+        externals = {}
         if args.layout:
             layout = json.loads(args.layout.read_text(encoding="utf-8"))
             require(isinstance(layout, dict) and layout.get("assembly") == args.assembly
@@ -998,10 +1049,12 @@ def main(argv=None):
             require(isinstance(enum32, dict) and all(v in ("08", "09") for v in enum32.values()),
                     "enum32 must map local TypeDef tokens to verified int32/uint32 element types")
             ref_types = layout.get("ref_types", {})
+            externals = layout.get("external_types", {})
+            require(isinstance(externals, dict), "external_types must be a TypeRef map")
             closed_lists = layout.get("closed_lists", {})
             require(isinstance(closed_lists, dict), "closed_lists must be a TypeSpec map")
             value_types = layout.get("value_types", {})
-            require(isinstance(value_types, dict) and all(re.fullmatch(r"0x02[0-9a-f]{6}", k)
+            require(isinstance(value_types, dict) and all(re.fullmatch(r"0x0[12][0-9a-f]{6}", k)
                     and k != "0x02000000" and type(n) is int and n in (4, 8)
                     for k, n in value_types.items()), "invalid value_types binding")
             unity_registry = layout.get("unity_registry", False)
@@ -1018,8 +1071,8 @@ def main(argv=None):
             require(isinstance(local_signatures, dict) and all(method_id(k) and isinstance(v, str)
                     for k, v in local_signatures.items()), "local_signatures must map MethodDef tokens to CLI signatures")
             method_owners = layout.get("method_owners", {})
-            require(isinstance(ref_types, dict) and all(re.fullmatch(r"0x02[0-9a-f]{6}", k)
-                    and k != "0x02000000" and isinstance(n, str) and n for k, n in ref_types.items()),
+            require(isinstance(ref_types, dict) and all(re.fullmatch(r"0x0[12][0-9a-f]{6}", k)
+                    and k not in ("0x02000000", "0x01000000") and isinstance(n, str) and n for k, n in ref_types.items()),
                     "ref_types must bind local class TypeDef tokens to their names")
             require(isinstance(method_owners, dict) and all(method_id(k) and v in ref_types for k, v in method_owners.items()),
                     "method_owners must map MethodDef tokens to bound class TypeDefs")
@@ -1028,12 +1081,14 @@ def main(argv=None):
             verified = enums_from_type_index(index, args.assembly)
             reference_classes = {x.get("metadata_token"): x.get("full_name") for x in index["classes"]
                 if x.get("assembly") == args.assembly and x.get("base_type") not in (None, "System.ValueType", "System.Enum")}
-            require(all(reference_classes.get(k) == n for k, n in ref_types.items()),
+            check_external_types(externals, index, args.assembly)
+            require(all((externals.get(k) if k.startswith("0x01") else reference_classes.get(k)) == n
+                        for k, n in ref_types.items()),
                     "reference bindings disagree with the managed type index")
             require(all(verified.get(k) == v for k, v in (enum32 or {}).items()),
                     "explicit enum bindings disagree with the managed type index")
             check_prefixes(base_prefixes, index, args.assembly, ref_types)
-            check_value_types(value_types, index, args.assembly, verified, fields or {})
+            check_value_types(value_types, index, args.assembly, verified, fields or {}, externals)
             type_defs = {c.get("metadata_token") for c in index["classes"] if c["assembly"] == args.assembly}
             require(all(isinstance(v, dict) and v.get("tag") not in type_defs for v in closed_lists.values()),
                     "native list tag collides with an audited TypeDef")
@@ -1041,10 +1096,10 @@ def main(argv=None):
                      if x.get("assembly") == args.assembly and x.get("base_type") == "System.Object"}
             require(object_sizes.keys() <= plain, "only audited direct System.Object subclasses support factories")
             enum32 = verified
-        require(not (args.factory or object_sizes or arena_ref_writes or base_prefixes or unity_registry or value_types or closed_lists) or args.type_index is not None,
+        require(not (args.factory or object_sizes or arena_ref_writes or base_prefixes or unity_registry or value_types or closed_lists or externals) or args.type_index is not None,
                 "allocation or inheritance requires a fresh audited type index")
         source = emit_c(read_methods(args.methods_jsonl, args.assembly), args.method, fields, enum32, ref_types,
-                        method_owners, local_signatures, args.factory, object_sizes, arena_ref_writes, base_prefixes, unity_registry, value_types, closed_lists)
+                        method_owners, local_signatures, args.factory, object_sizes, arena_ref_writes, base_prefixes, unity_registry, value_types, closed_lists, externals)
         compile_object(source, args.output, shlex.split(args.cc))
     except (ValueError, OSError, KeyError, subprocess.CalledProcessError) as exc:
         parser.exit(1, f"ARM11 AOT: {exc}\n")

@@ -367,6 +367,17 @@ class AotTests(unittest.TestCase):
         self.assertEqual(record["owner_type_spec_hex"], "15120501120c")
         self.assertEqual(record["scope_assembly"], "mscorlib")
 
+    def test_vector_zero_checks_external_engine_identity(self):
+        row = body("0000112d", (1, "call", {"kind": "metadata_token", "table": "MemberRef",
+                   "symbol": "UnityEngine.Vector2::get_zero", "scope_assembly": "UnityEngine.CoreModule",
+                   "signature_hex": "0000112d"}), (6, "ret"))
+        token = "0x0100000b"
+        out = emit_c({ROOT: row}, [ROOT], value_types={token: 8}, external_types={token: "UnityEngine.Vector2"})
+        self.assertIn("(cup_v_0100000b){0}", out)
+        row["instructions"][0]["operand"]["scope_assembly"] = "Other"
+        with self.assertRaisesRegex(Unsupported, "same-module MethodDef"):
+            emit_c({ROOT: row}, [ROOT], value_types={token: 8}, external_types={token: "UnityEngine.Vector2"})
+
     def test_real_decoded_cil_offsets(self):
         try:
             from dncil.cil.body.reader import read_method_body_from_bytes

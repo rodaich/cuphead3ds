@@ -178,3 +178,19 @@ installation smoke's `--properties` and `--velocity` options run the original
 scalar defaults and their transfer into the actual VelocityManager
 constructor, including an initially empty List<Force>. The fixture does not
 execute a full physics update.
+
+### First Unity movement types
+
+A TypeRef is named and scoped using the local managed audit. Only the verified
+UnityCore `Vector2` value (two binary32 words), opaque nullable `GameObject`
+field handling, and `Transform` as the element of an initially empty bound
+reference list are supported in this path. The only new Vector2 operation is
+its original parameterless `get_zero` member. Non-null external GameObject
+field stores trap; there is no Unity object materialization or collider
+simulation here. For `List<UnityEngine.Transform>`, only construction is
+bound, not membership/removal, which need Unity object equality rather than
+raw native pointer semantics.
+
+The direct-installation test's `--axes` and `--platform` verify original
+DirectionManager/Hit initial state and the original PlatformManager's motor
+assignment and empty list on ARM11, with controlled native layouts.

@@ -428,7 +428,7 @@ def scan_managed_assemblies(folder: pathlib.Path, output_dir: pathlib.Path):
     result = {
         "dnfile_available": dnfile is not None,
         "dncil_available": CilMethodBody is not None,
-        "assemblies": [], "classes": [], "method_count": 0,
+        "assemblies": [], "classes": [], "type_references": [], "method_count": 0,
         "methods_with_il": 0, "methods_without_body": 0,
         "method_body_errors": [], "errors": [],
         "il_dump": "CUPHEAD-MANAGED-METHODS.jsonl",
@@ -455,6 +455,19 @@ def scan_managed_assemblies(folder: pathlib.Path, output_dir: pathlib.Path):
                 if net is None or getattr(net, "mdtables", None) is None:
                     continue
                 item["is_dotnet"] = True
+                refs = getattr(net.mdtables, "TypeRef", None)
+                if refs is not None:
+                    for rid, ref in enumerate(refs.rows, 1):
+                        scope = getattr(ref, "ResolutionScope", None)
+                        if getattr(getattr(scope, "table", None), "name", None) != "AssemblyRef":
+                            continue
+                        ns = _row_name(getattr(ref, "TypeNamespace", ""))
+                        name = _row_name(getattr(ref, "TypeName", ""))
+                        result["type_references"].append({
+                            "assembly": item["file"], "metadata_token": f"0x{0x01000000|rid:08x}",
+                            "full_name": (ns + "." + name).strip("."),
+                            "scope_assembly": _row_name(getattr(getattr(scope,"row",None),"Name","")),
+                        })
                 typedef_table = getattr(net.mdtables, "TypeDef", None)
                 method_table = getattr(net.mdtables, "MethodDef", None)
                 if typedef_table is None or method_table is None:

@@ -264,6 +264,7 @@ def build(game,out):
     managed_index = {
         "assemblies": managed["assemblies"],
         "classes": managed["classes"],
+        "type_references": managed.get("type_references", []),
         "method_count": managed.get("method_count", 0),
         "methods_with_il": managed.get("methods_with_il", 0),
         "il_dump": managed.get("il_dump"),

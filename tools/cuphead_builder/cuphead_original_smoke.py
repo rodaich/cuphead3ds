@@ -16,10 +16,10 @@ import subprocess
 import tempfile
 
 try:
-    from .cuphead_arm11_aot import (check_prefixes, check_value_types, compile_object, emit_c, enums_from_type_index, list_element, local_class_token, read_methods, scalar_type, verified_object_base_call)
+    from .cuphead_arm11_aot import (check_external_types, check_prefixes, check_value_types, class_token_at, compile_object, emit_c, enums_from_type_index, list_element, local_class_token, read_methods, scalar_type, verified_object_base_call)
     from .cuphead_deep_scan import scan_managed_assemblies
 except ImportError:
-    from cuphead_arm11_aot import (check_prefixes, check_value_types, compile_object, emit_c, enums_from_type_index, list_element, local_class_token, read_methods, scalar_type, verified_object_base_call)
+    from cuphead_arm11_aot import (check_external_types, check_prefixes, check_value_types, class_token_at, compile_object, emit_c, enums_from_type_index, list_element, local_class_token, read_methods, scalar_type, verified_object_base_call)
     from cuphead_deep_scan import scan_managed_assemblies
 
 ASSEMBLY = "Assembly-CSharp.dll"
@@ -295,7 +295,134 @@ def plan_velocity(index, methods, property_fields, properties):
         root, motor_type, velocity_type, tag, b"".join(prop_bits))
 
 
-def execute_arm(path, compiler, obj, cases, component=None, directions=None, properties=None, velocity=None):
+def plan_axes(index, methods):
+    local = {x["metadata_token"]: x for x in index["classes"] if x["assembly"] == ASSEMBLY}
+    motor = [x for x in local.values() if x["full_name"] == "LevelPlayerMotor"]
+    if len(motor) != 1:
+        raise ValueError("original motor TypeDef is missing or ambiguous")
+
+    def field(owner, name):
+        matches = [x for x in local[owner]["field_metadata"] if x["name"] == name]
+        if len(matches) != 1:
+            raise ValueError("axis manager metadata is missing or ambiguous")
+        return matches[0]
+
+    def local_class(f):
+        sig = bytes.fromhex(f["signature_hex"])
+        if sig[:2] != b"\x06\x12":
+            raise ValueError("expected an original local class reference")
+        return local_class_token(sig)
+
+    root_owner = motor[0]["metadata_token"]
+    manager_field = field(root_owner, "directionManager")
+    direction = local_class(manager_field)
+    hit = local_class(field(direction, "up"))
+    if any(local_class(field(direction, side)) != hit for side in ("down", "left", "right")):
+        raise ValueError("original directional contacts do not share the same Hit type")
+    if any(local[token]["full_name"] != name or local[token]["base_type"] != "System.Object"
+           for token, name in ((direction,"DirectionManager"),(hit,"Hit"))):
+        raise ValueError("unexpected DirectionManager or Hit class")
+    scoped = {x["full_name"]: x["metadata_token"] for x in index.get("type_references", [])
+              if x["assembly"] == ASSEMBLY and x["scope_assembly"] == "UnityEngine.CoreModule"
+              and x["full_name"] in ("UnityEngine.Vector2", "UnityEngine.GameObject")}
+    if set(scoped) != {"UnityEngine.Vector2", "UnityEngine.GameObject"}:
+        raise ValueError("original Unity TypeRefs are not available")
+    external = {v: k for k, v in scoped.items()}
+    check_external_types(external,index,ASSEMBLY)
+    for field_name, prefix, type_name in (("pos", b"\x06\x11", "UnityEngine.Vector2"),
+                                          ("gameObject", b"\x06\x12", "UnityEngine.GameObject")):
+        sig = bytes.fromhex(field(hit, field_name)["signature_hex"])
+        token, end = class_token_at(sig, 2, allow_external=True)
+        if sig[:2] != prefix or end != len(sig) or token != scoped[type_name]:
+            raise ValueError("original Hit field does not match its UnityCore TypeRef")
+    types = {direction: "DirectionManager", hit: "Hit", root_owner: "LevelPlayerMotor",
+             scoped["UnityEngine.GameObject"]: "UnityEngine.GameObject"}
+    values = {scoped["UnityEngine.Vector2"]: 8}
+    sizes = {direction: 16, hit: 20}
+    bindings = {}
+    for owner, size, offsets in (
+        (root_owner,12,{"directionManager":4}), (direction,16,{"up":0,"down":4,"left":8,"right":12}),
+        (hit,20,{"able":0,"pos":4,"gameObject":12,"distance":16}),
+    ):
+        name = types[owner]
+        for f_name, off in offsets.items():
+            f = field(owner,f_name)
+            bindings[f["metadata_token"]] = {"owner":name,"owner_token":owner,"symbol":name+"::"+f_name,
+                "signature_hex":f["signature_hex"],"offset":off,"object_size":size}
+    ctors = [k for k,m in methods.items() if m.get("declaring_type_token")==direction
+             and m["name"]==".ctor" and m["signature_hex"]=="200001"]
+    if len(ctors) != 1:
+        raise ValueError("original DirectionManager constructor is missing or ambiguous")
+    root = 0x06fffffc
+    if root in methods:
+        raise ValueError("axis test harness token already exists")
+    methods[root] = {"type":"LevelPlayerMotor","name":"axes_fixture","declaring_type_token":root_owner,
+        "body_status":"decoded","signature_hex":"200001","exception_handlers":[],"instructions":[
+            {"offset":1,"opcode":"ldarg.0","operand":None},
+            {"offset":2,"opcode":"newobj","operand":{"kind":"metadata_token","table":"MethodDef","rid":ctors[0]&0xffffff}},
+            {"offset":7,"opcode":"stfld","operand":{"kind":"metadata_token","table":"Field",
+             "rid":int(manager_field["metadata_token"],16)&0xffffff,"symbol":"LevelPlayerMotor::directionManager",
+             "declaring_type_token":root_owner}},
+            {"offset":12,"opcode":"ret","operand":None},
+        ]}
+    return bindings, types, sizes, external, values, (root,root_owner,direction,hit)
+
+
+def plan_platform(index, methods):
+    local = {x["metadata_token"]:x for x in index["classes"] if x["assembly"]==ASSEMBLY}
+    motors = [x for x in local.values() if x["full_name"]=="LevelPlayerMotor"]
+    if len(motors)!=1:
+        raise ValueError("original motor TypeDef is missing or ambiguous")
+    motor = motors[0]
+    mt = motor["metadata_token"]
+    manager_ref = next(x for x in motor["field_metadata"] if x["name"]=="platformManager")
+    sig = bytes.fromhex(manager_ref["signature_hex"])
+    if sig[:2] != b"\x06\x12":
+        raise ValueError("expected original platform manager reference")
+    manager = local_class_token(sig)
+    if local[manager]["full_name"]!="PlatformManager" or local[manager]["base_type"]!="System.Object":
+        raise ValueError("unexpected original platform manager type")
+    candidates=[(t,m) for t,m in methods.items() if m.get("declaring_type_token")==manager and m["name"]==".ctor"]
+    if len(candidates)!=1:
+        raise ValueError("original PlatformManager constructor is missing or ambiguous")
+    ctor,record=candidates[0]
+    calls=[x["operand"] for x in record["instructions"] if x["opcode"]=="newobj"]
+    if len(calls)!=1 or calls[0].get("declaring_symbol")!="System.Collections.Generic.List`1::.ctor":
+        raise ValueError("missing verified IList constructor for platform exclusions")
+    spec=calls[0]["owner_type_spec_hex"]
+    tref=list_element(spec)
+    external={tref:"UnityEngine.Transform"}
+    check_external_types(external,index,ASSEMBLY)
+    tag="0x02f00002"
+    if tag in local:
+        raise ValueError("platform list tag collides with original class")
+    fields={}
+    for name,offset in (("ignoredPlatforms",0),("motor",4)):
+        f=next(x for x in local[manager]["field_metadata"] if x["name"]==name)
+        if name=="ignoredPlatforms" and f["signature_hex"]!="06"+spec:
+            raise ValueError("original platform list identity conflicts with its field")
+        fields[f["metadata_token"]]={"owner":"PlatformManager","owner_token":manager,
+           "symbol":"PlatformManager::"+name,"signature_hex":f["signature_hex"],"offset":offset,"object_size":12}
+    rid=manager_ref["metadata_token"]
+    fields[rid]={"owner":"LevelPlayerMotor","owner_token":mt,"symbol":"LevelPlayerMotor::platformManager",
+                 "signature_hex":manager_ref["signature_hex"],"offset":4,"object_size":12}
+    root=0x06fffffb
+    if root in methods:
+        raise ValueError("platform test harness token already exists")
+    methods[root]={"type":"LevelPlayerMotor","name":"platform_fixture","declaring_type_token":mt,
+       "body_status":"decoded","signature_hex":"200001","exception_handlers":[],"instructions":[
+           {"offset":1,"opcode":"ldarg.0","operand":None},
+           {"offset":2,"opcode":"ldarg.0","operand":None},
+           {"offset":3,"opcode":"newobj","operand":{"kind":"metadata_token","table":"MethodDef","rid":ctor&0xffffff}},
+           {"offset":8,"opcode":"stfld","operand":{"kind":"metadata_token","table":"Field",
+            "rid":int(rid,16)&0xffffff,"symbol":"LevelPlayerMotor::platformManager","declaring_type_token":mt}},
+           {"offset":13,"opcode":"ret","operand":None},
+       ]}
+    return fields,{manager:"PlatformManager",mt:"LevelPlayerMotor",tref:"UnityEngine.Transform"},{manager:12},external, {
+       spec:{"tag":tag,"capacity":32}},(root,mt,manager,tag)
+
+
+def execute_arm(path, compiler, obj, cases, component=None, directions=None, properties=None, velocity=None, axes=None, platform=None):
     from elftools.elf.elffile import ELFFile
     from unicorn import Uc, UC_ARCH_ARM, UC_MODE_ARM
     from unicorn.arm_const import (
@@ -427,8 +554,45 @@ def execute_arm(path, compiler, obj, cases, component=None, directions=None, pro
             raise ValueError("original velocity constructor must start with an empty list")
         print("PASS: original Properties-to-VelocityManager constructor chain and List<Force> creation on ARM11")
 
+    if axes is not None:
+        method, owner, direction, hit = axes
+        if invoke("cup_rt_bind_arena",arena,512) != 1:
+            raise ValueError("could not initialize direction manager fixture")
+        root = invoke("cup_rt_new",int(owner,16),12)
+        cpu.mem_write(root,b"LEFT"+bytes(4)+b"RGHT")
+        invoke(f"cup_aot_{method:08x}",root)
+        payload = bytes(cpu.mem_read(root,12))
+        manager = struct.unpack("<I",payload[4:8])[0]
+        if payload[:4] != b"LEFT" or payload[8:] != b"RGHT" or invoke("cup_rt_typeof",manager) != int(direction,16):
+            raise ValueError("original DirectionManager association did not preserve adjacent fields")
+        contacts = struct.unpack("<4I",bytes(cpu.mem_read(manager,16)))
+        if not all(contacts) or len(set(contacts)) != 4:
+            raise ValueError("original DirectionManager did not allocate four independent contacts")
+        for contact in contacts:
+            if (invoke("cup_rt_typeof",contact) != int(hit,16)
+                    or bytes(cpu.mem_read(contact,20)) != struct.pack("<IffIf",1,0.0,0.0,0,-1.0)):
+                raise ValueError("original DirectionManager contact did not reset to its expected state")
+        print("PASS: original DirectionManager constructor and four Hit.Reset paths on ARM11")
 
-def run(dll, compiler, with_component=False, with_directions=False, with_properties=False, with_velocity=False):
+    if platform is not None:
+        method, owner, mgr_type, list_tag = platform
+        if invoke("cup_rt_bind_arena",arena,512)!=1:
+            raise ValueError("could not initialize platform-manager fixture")
+        root=invoke("cup_rt_new",int(owner,16),12)
+        cpu.mem_write(root,b"LEFT"+bytes(4)+b"RGHT")
+        invoke(f"cup_aot_{method:08x}",root)
+        payload=bytes(cpu.mem_read(root,12))
+        manager=struct.unpack("<I",payload[4:8])[0]
+        if payload[:4]!=b"LEFT" or payload[8:]!=b"RGHT" or invoke("cup_rt_typeof",manager)!=int(mgr_type,16):
+            raise ValueError("original platform manager association is incorrect")
+        exclusions,motor,coroutine=struct.unpack("<III",bytes(cpu.mem_read(manager,12)))
+        if (motor!=root or coroutine or not exclusions or invoke("cup_rt_typeof",exclusions)!=int(list_tag,16)
+                or invoke("cup_ref_list_count",exclusions)!=0):
+            raise ValueError("original PlatformManager did not initialize its motor and empty Transform list")
+        print("PASS: original PlatformManager constructor and List<UnityEngine.Transform> creation on ARM11")
+
+
+def run(dll, compiler, with_component=False, with_directions=False, with_properties=False, with_velocity=False, with_axes=False, with_platform=False):
     with tempfile.TemporaryDirectory(prefix="cuphead-private-") as tmp:
         work = pathlib.Path(tmp)
         managed = work / "Managed"
@@ -464,11 +628,28 @@ def run(dll, compiler, with_component=False, with_directions=False, with_propert
             types.update(new_types)
             sizes.update(new_sizes)
             roots.append(velocity[0])
+        externals, axes = {}, None
+        if with_axes:
+            other, axis_types, axis_sizes, externals, axis_values, axes = plan_axes(index, methods)
+            fields.update(other)
+            types.update(axis_types)
+            sizes.update(axis_sizes)
+            value_types.update(axis_values)
+            roots.append(axes[0])
+        platform = None
+        if with_platform:
+            other, ptypes, psizes, pexternals, plists, platform = plan_platform(index, methods)
+            fields.update(other)
+            types.update(ptypes)
+            sizes.update(psizes)
+            externals.update(pexternals)
+            closed_lists.update(plists)
+            roots.append(platform[0])
         code = emit_c(methods, roots, fields, enum32=enum32, ref_types=types, factories=[c[0] for c in cases], object_sizes=sizes,
-                      base_prefixes=prefixes, arena_ref_writes=with_component or with_properties or with_velocity, unity_registry=with_component, value_types=value_types, closed_lists=closed_lists)
+                      base_prefixes=prefixes, arena_ref_writes=with_component or with_properties or with_velocity or with_axes or with_platform, unity_registry=with_component, value_types=value_types, closed_lists=closed_lists, external_types=externals)
         obj = work / "original.o"
         compile_object(code, obj, compiler)
-        execute_arm(work, compiler, obj, cases, component, directions, properties, velocity)
+        execute_arm(work, compiler, obj, cases, component, directions, properties, velocity, axes, platform)
 
 
 def main(argv=None):
@@ -483,13 +664,17 @@ def main(argv=None):
                         help="also test all original Properties defaults and the owning reference store")
     parser.add_argument("--velocity", action="store_true",
                         help="also exercise original velocity initialization and its generic reference list")
+    parser.add_argument("--axes", action="store_true",
+                        help="also verify original DirectionManager and its four Hit initializers")
+    parser.add_argument("--platform", action="store_true",
+                        help="also initialize the original platform manager and its empty Transform list")
     args = parser.parse_args(argv)
     dll = (args.installation / "Cuphead_Data/Managed" / ASSEMBLY
            if args.installation.is_dir() else args.installation)
     if not dll.is_file() or dll.name != ASSEMBLY:
         parser.error("expected the original Cuphead_Data/Managed/Assembly-CSharp.dll")
     try:
-        run(dll, shlex.split(args.cc), args.player_component, args.directions, args.properties, args.velocity)
+        run(dll, shlex.split(args.cc), args.player_component, args.directions, args.properties, args.velocity, args.axes, args.platform)
     except (ValueError, KeyError, OSError, subprocess.CalledProcessError) as exc:
         parser.exit(1, f"Original constructor check: {exc}\n")
 
