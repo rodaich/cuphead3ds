@@ -600,6 +600,24 @@ def run(dll, compiler, with_component=False, with_directions=False, with_propert
         shutil.copy2(dll, managed / ASSEMBLY)
         index = scan_managed_assemblies(managed, work)
         methods = read_methods(work / index["il_dump"], ASSEMBLY)
+        # Inspect the actual lifecycle roots before synthetic fixtures are added.
+        # Emit only aggregate boundary categories, never original IL or symbols.
+        try:
+            from .cuphead_boot_edges import trace
+        except ImportError:
+            from cuphead_boot_edges import trace
+        motor_roots = [(token, method) for token, method in methods.items()
+                       if method.get("type") == "LevelPlayerMotor"
+                       and method.get("name") in {"OnAwake", "Start", "FixedUpdate"}]
+        for token, method in sorted(motor_roots):
+            report = trace(methods, [token])
+            categories = {}
+            for boundary in report["boundaries"]:
+                kind = boundary["kind"]
+                categories[kind] = categories.get(kind, 0) + boundary["sites"]
+            print("Lifecycle audit:", method["name"],
+                  "reachable methods:", report["visited_methods"],
+                  "boundary sites:", json.dumps(categories, sort_keys=True))
         fields, types, sizes, cases = plan(index, methods)
         roots, prefixes, component = [], {}, None
         if with_component:
