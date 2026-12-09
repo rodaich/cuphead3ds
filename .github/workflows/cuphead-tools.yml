@@ -51,6 +51,13 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends gcc-arm-none-eabi
           python -m pip install dncil pyelftools unicorn
+      - name: Check native reference list semantics
+        run: |
+          gcc -std=c11 -O2 -Wall -Wextra -Werror -fsanitize=undefined \
+            tools/cuphead_builder/native/cuphead_ref_list_test.c \
+            tools/cuphead_builder/native/cuphead_ref_list.c \
+            tools/cuphead_builder/native/cuphead_object_arena.c -o /tmp/cuphead-ref-list-test
+          /tmp/cuphead-ref-list-test
       - name: Cross-compile and execute the generated ARM11 code
         run: python -m unittest tools.cuphead_builder.test_cuphead_arm11_aot -v
 

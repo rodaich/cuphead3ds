@@ -16,10 +16,10 @@ import subprocess
 import tempfile
 
 try:
-    from .cuphead_arm11_aot import (check_prefixes, check_value_types, compile_object, emit_c, enums_from_type_index, local_class_token, read_methods, scalar_type, verified_object_base_call)
+    from .cuphead_arm11_aot import (check_prefixes, check_value_types, compile_object, emit_c, enums_from_type_index, list_element, local_class_token, read_methods, scalar_type, verified_object_base_call)
     from .cuphead_deep_scan import scan_managed_assemblies
 except ImportError:
-    from cuphead_arm11_aot import (check_prefixes, check_value_types, compile_object, emit_c, enums_from_type_index, local_class_token, read_methods, scalar_type, verified_object_base_call)
+    from cuphead_arm11_aot import (check_prefixes, check_value_types, compile_object, emit_c, enums_from_type_index, list_element, local_class_token, read_methods, scalar_type, verified_object_base_call)
     from cuphead_deep_scan import scan_managed_assemblies
 
 ASSEMBLY = "Assembly-CSharp.dll"
@@ -228,7 +228,74 @@ def plan_properties(index, methods):
     return fields, {ptype: "Properties", owner: "LevelPlayerMotor"}, {ptype: size}, enum32, (root, owner, ptype, bytes(payload))
 
 
-def execute_arm(path, compiler, obj, cases, component=None, directions=None, properties=None):
+def plan_velocity(index, methods, property_fields, properties):
+    classes = {x["metadata_token"]: x for x in index["classes"] if x["assembly"] == ASSEMBLY}
+    prop_method, motor_type, prop_type, payload = properties
+    motor = classes[motor_type]
+    fields = {f["name"]: f for f in motor["field_metadata"]}
+    velocity_field, property_field = fields["velocityManager"], fields["properties"]
+    sig = bytes.fromhex(velocity_field["signature_hex"])
+    if sig[:2] != b"\x06\x12":
+        raise ValueError("original velocity manager field is not a local class reference")
+    velocity_type = local_class_token(sig)
+    velocity = classes[velocity_type]
+    if velocity["full_name"] != "VelocityManager" or velocity["base_type"] != "System.Object":
+        raise ValueError("unexpected original VelocityManager TypeDef")
+    constructors = [(k, m) for k, m in methods.items() if m.get("declaring_type_token") == velocity_type
+                    and m["name"] == ".ctor"]
+    if len(constructors) != 1:
+        raise ValueError("original VelocityManager constructor is missing or ambiguous")
+    ctor, record = constructors[0]
+    generic_ctors = [i["operand"] for i in record["instructions"] if i["opcode"] == "newobj"]
+    if len(generic_ctors) != 1 or generic_ctors[0].get("declaring_symbol") != "System.Collections.Generic.List`1::.ctor":
+        raise ValueError("original VelocityManager does not contain a verified reference-list constructor")
+    spec = generic_ctors[0]["owner_type_spec_hex"]
+    element = list_element(spec)
+    if classes[element]["full_name"] != "Force":
+        raise ValueError("original velocity list does not contain Force references")
+    tag = "0x02f00001"
+    if tag in classes:
+        raise ValueError("native reference list tag collides with an original TypeDef")
+    allocated = {spec: {"tag": tag, "capacity": 32}}
+    selected = {f["name"]: f for f in velocity["field_metadata"]}
+    if selected["forces"]["signature_hex"] != "06" + spec or selected["maxY"]["signature_hex"] != "060c":
+        raise ValueError("original velocity field signatures disagree with the constructor")
+    bindings = {}
+    for name, offset in (("maxY", 0), ("yEase", 4), ("forces", 8)):
+        field = selected[name]
+        bindings[field["metadata_token"]] = {"owner": "VelocityManager", "owner_token": velocity_type,
+            "symbol": "VelocityManager::"+name, "signature_hex": field["signature_hex"], "offset": offset, "object_size": 12}
+    bindings[velocity_field["metadata_token"]] = {"owner": "LevelPlayerMotor", "owner_token": motor_type,
+        "symbol": "LevelPlayerMotor::velocityManager", "signature_hex": velocity_field["signature_hex"],
+        "offset": 8, "object_size": 12}
+
+    def field_op(key, binding):
+        return {"kind": "metadata_token", "table": "Field", "rid": int(key,16) & 0xffffff,
+                "symbol": binding["symbol"], "declaring_type_token": binding["owner_token"]}
+
+    prop_load = field_op(property_field["metadata_token"], property_fields[property_field["metadata_token"]])
+    prop_bits = []
+    loads = []
+    for name in ("maxSpeedY", "yEase"):
+        key, field = next((k,v) for k,v in property_fields.items() if v["symbol"] == "Properties::"+name)
+        loads += [("ldarg.0", None), ("ldfld", prop_load), ("ldfld", field_op(key, field))]
+        prop_bits.append(payload[field["offset"]:field["offset"]+4])
+    sequence = [("ldarg.0", None), ("call", {"kind": "metadata_token", "table": "MethodDef", "rid": prop_method & 0xffffff}),
+                ("ldarg.0", None), ("ldarg.0", None), *loads,
+                ("newobj", {"kind": "metadata_token", "table": "MethodDef", "rid": ctor & 0xffffff}),
+                ("stfld", field_op(velocity_field["metadata_token"], bindings[velocity_field["metadata_token"]])),
+                ("ret", None)]
+    root = 0x06fffffd
+    if root in methods:
+        raise ValueError("velocity test harness token already exists")
+    methods[root] = {"type": "LevelPlayerMotor", "name": "velocity_fixture", "declaring_type_token": motor_type,
+        "body_status": "decoded", "signature_hex": "200001", "exception_handlers": [], "instructions":
+        [{"offset": i, "opcode": op, "operand": operand} for i,(op,operand) in enumerate(sequence)]}
+    return bindings, {velocity_type: "VelocityManager", element: "Force"}, {velocity_type: 12}, allocated, (
+        root, motor_type, velocity_type, tag, b"".join(prop_bits))
+
+
+def execute_arm(path, compiler, obj, cases, component=None, directions=None, properties=None, velocity=None):
     from elftools.elf.elffile import ELFFile
     from unicorn import Uc, UC_ARCH_ARM, UC_MODE_ARM
     from unicorn.arm_const import (
@@ -241,7 +308,8 @@ def execute_arm(path, compiler, obj, cases, component=None, directions=None, pro
     arena_source = pathlib.Path(__file__).with_name("native") / "cuphead_object_arena.c"
     subprocess.run([*compiler, "-march=armv6k", "-marm", "-mfloat-abi=hard", "-mfpu=vfp", "-nostdlib",
                     "-ffreestanding", "-O2", "-fno-sanitize=all", "-T", str(script), str(obj),
-                    str(arena_source), str(arena_source.with_name("cuphead_unity_objects.c")), "-o", str(elf)], check=True)
+                    str(arena_source), str(arena_source.with_name("cuphead_unity_objects.c")),
+                    str(arena_source.with_name("cuphead_ref_list.c")), "-o", str(elf)], check=True)
     cpu = Uc(UC_ARCH_ARM, UC_MODE_ARM)
     cpu.ctl_set_cpu_model(UC_CPU_ARM_11MPCORE)
     cpu.reg_write(UC_ARM_REG_FPEXC, 1 << 30)
@@ -338,8 +406,29 @@ def execute_arm(path, compiler, obj, cases, component=None, directions=None, pro
             raise ValueError("original Properties association modified adjacent fields")
         print("PASS: original LevelPlayerMotor Properties constructor and reference store on ARM11")
 
+    if velocity is not None:
+        method, owner, velocity_type, list_tag, bits = velocity
+        if invoke("cup_rt_bind_arena", arena, 1024) != 1:
+            raise ValueError("could not initialize original velocity fixture arena")
+        root = invoke("cup_rt_new", int(owner, 16), 12)
+        cpu.mem_write(root, b"LEAD" + bytes(8))
+        invoke(f"cup_aot_{method:08x}", root)
+        contents = bytes(cpu.mem_read(root,12))
+        properties_ptr, velocity_ptr = struct.unpack("<II", contents[4:12])
+        if contents[:4] != b"LEAD" or not properties_ptr or not velocity_ptr:
+            raise ValueError("original velocity association did not preserve the owning fields")
+        if invoke("cup_rt_typeof", velocity_ptr) != int(velocity_type,16):
+            raise ValueError("original velocity manager has the wrong runtime type")
+        manager = bytes(cpu.mem_read(velocity_ptr,12))
+        list_ptr = struct.unpack("<I",manager[8:])[0]
+        if manager[:8] != bits or not list_ptr or invoke("cup_rt_typeof",list_ptr) != int(list_tag,16):
+            raise ValueError("original velocity constructor lost its scalar or list initialization")
+        if invoke("cup_ref_list_count",list_ptr) != 0:
+            raise ValueError("original velocity constructor must start with an empty list")
+        print("PASS: original Properties-to-VelocityManager constructor chain and List<Force> creation on ARM11")
 
-def run(dll, compiler, with_component=False, with_directions=False, with_properties=False):
+
+def run(dll, compiler, with_component=False, with_directions=False, with_properties=False, with_velocity=False):
     with tempfile.TemporaryDirectory(prefix="cuphead-private-") as tmp:
         work = pathlib.Path(tmp)
         managed = work / "Managed"
@@ -362,17 +451,24 @@ def run(dll, compiler, with_component=False, with_directions=False, with_propert
             roots.append(root)
             directions = (root, owner)
         enum32, properties = {}, None
-        if with_properties:
+        if with_properties or with_velocity:
             other, new_types, new_sizes, enum32, properties = plan_properties(index, methods)
             fields.update(other)
             types.update(new_types)
             sizes.update(new_sizes)
             roots.append(properties[0])
+        closed_lists, velocity = {}, None
+        if with_velocity:
+            other, new_types, new_sizes, closed_lists, velocity = plan_velocity(index, methods, fields, properties)
+            fields.update(other)
+            types.update(new_types)
+            sizes.update(new_sizes)
+            roots.append(velocity[0])
         code = emit_c(methods, roots, fields, enum32=enum32, ref_types=types, factories=[c[0] for c in cases], object_sizes=sizes,
-                      base_prefixes=prefixes, arena_ref_writes=with_component or with_properties, unity_registry=with_component, value_types=value_types)
+                      base_prefixes=prefixes, arena_ref_writes=with_component or with_properties or with_velocity, unity_registry=with_component, value_types=value_types, closed_lists=closed_lists)
         obj = work / "original.o"
         compile_object(code, obj, compiler)
-        execute_arm(work, compiler, obj, cases, component, directions, properties)
+        execute_arm(work, compiler, obj, cases, component, directions, properties, velocity)
 
 
 def main(argv=None):
@@ -385,13 +481,15 @@ def main(argv=None):
                         help="execute the original direction setters and inline value constructors")
     parser.add_argument("--properties", action="store_true",
                         help="also test all original Properties defaults and the owning reference store")
+    parser.add_argument("--velocity", action="store_true",
+                        help="also exercise original velocity initialization and its generic reference list")
     args = parser.parse_args(argv)
     dll = (args.installation / "Cuphead_Data/Managed" / ASSEMBLY
            if args.installation.is_dir() else args.installation)
     if not dll.is_file() or dll.name != ASSEMBLY:
         parser.error("expected the original Cuphead_Data/Managed/Assembly-CSharp.dll")
     try:
-        run(dll, shlex.split(args.cc), args.player_component, args.directions, args.properties)
+        run(dll, shlex.split(args.cc), args.player_component, args.directions, args.properties, args.velocity)
     except (ValueError, KeyError, OSError, subprocess.CalledProcessError) as exc:
         parser.exit(1, f"Original constructor check: {exc}\n")
 

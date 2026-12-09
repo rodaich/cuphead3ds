@@ -67,4 +67,4 @@ jobs:
               subprocess.run(["7z", "x", "-so", "-spd", "--", str(archive), candidates[0]],
                              stdout=dll, stderr=subprocess.DEVNULL, check=True)
           PY
-          python tools/cuphead_builder/cuphead_original_smoke.py "$workspace/Assembly-CSharp.dll" --player-component --directions --properties
+          python tools/cuphead_builder/cuphead_original_smoke.py "$workspace/Assembly-CSharp.dll" --player-component --directions --properties --velocity

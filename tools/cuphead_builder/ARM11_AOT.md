@@ -161,3 +161,20 @@ layout, mixed-width fields, boxing, generics and arbitrary managed structs
 remain unsupported. The direct-installation smoke's `--directions` option
 checks the original `Trilean`/`Trilean2` constructors and the original setters
 for initial move, look and true-look direction with a fixture receiver.
+
+### Closed reference lists in original velocity setup
+
+A `closed_lists` binding maps a verified closed `List<T>` TypeSpec blob to
+a reserved native tag and a fixed capacity. The supported constructor is the
+original parameterless mscorlib member; the compiler verifies assembly scope,
+public key token, exact TypeSpec, element TypeDef, and signature. The builder
+rejects tag collisions with original TypeDefs. Other generic constructors and
+CIL list operations remain unsupported until explicitly integrated.
+
+The arena runtime supplies list storage plus separately tested identity-based
+count, add, remove, contains and enumeration APIs for Force references. Those
+operations do not claim generic CLR equality or growing capacity. The direct
+installation smoke's `--properties` and `--velocity` options run the original
+scalar defaults and their transfer into the actual VelocityManager
+constructor, including an initially empty List<Force>. The fixture does not
+execute a full physics update.
