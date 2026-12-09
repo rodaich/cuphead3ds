@@ -9,6 +9,7 @@ on:
       - 'tools/cuphead_builder/cuphead_original_smoke.py'
       - 'tools/cuphead_builder/cuphead_arm11_aot.py'
       - 'tools/cuphead_builder/cuphead_collision_layout.py'
+      - 'tools/cuphead_builder/cuphead_damage_binding.py'
       - 'tools/cuphead_builder/native/**'
 
 permissions:
@@ -109,4 +110,20 @@ jobs:
           python tools/cuphead_builder/cuphead_original_smoke.py "$workspace/Assembly-CSharp.dll" ${{ matrix.flags }}
           if [[ "$CHECK_COLLISION_LAYOUT" == true ]]; then
             python tools/cuphead_builder/cuphead_collision_layout.py "$workspace/Assembly-CSharp.dll" --execute-arm11-prefix --engine-base-chain
+          fi
+          if [[ "$CHECK_COLLISION_LAYOUT" == true ]]; then
+            PYTHONPATH=tools/cuphead_builder python - "$workspace" <<'PY'
+          import json, pathlib, shutil, sys
+          from cuphead_deep_scan import scan_managed_assemblies
+          target = pathlib.Path(sys.argv[1])
+          dll_dir, proof_dir = target / "damage-input", target / "damage-proof"
+          dll_dir.mkdir()
+          proof_dir.mkdir()
+          shutil.copyfile(target / "Assembly-CSharp.dll", dll_dir / "Assembly-CSharp.dll")
+          index = scan_managed_assemblies(dll_dir, proof_dir)
+          (proof_dir / "types.json").write_text(json.dumps(index), encoding="utf-8")
+          PY
+            python tools/cuphead_builder/cuphead_damage_binding.py \
+              "$workspace/damage-proof/types.json" "$workspace/damage-proof/CUPHEAD-MANAGED-METHODS.jsonl" \
+              --assembly-dll "$workspace/Assembly-CSharp.dll"
           fi
