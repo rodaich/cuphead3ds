@@ -432,7 +432,7 @@ def unity_transform_type(operand, externals):
     return token
 
 
-def unity_component_type(operand, ref_types):
+def unity_component_type(operand, ref_types, externals=None):
     if not (isinstance(operand, dict) and operand.get("kind") == "metadata_token"
             and operand.get("table") == "MethodSpec"
             and operand.get("declaring_symbol") == "UnityEngine.Component::GetComponent"
@@ -441,8 +441,10 @@ def unity_component_type(operand, ref_types):
         return None
     signature = bytes.fromhex(operand.get("instantiation_hex") or "")
     require(signature[:3] == b"\x0a\x01\x12", "GetComponent requires one local class argument")
-    token, end = class_token_at(signature, 3)
+    token, end = class_token_at(signature, 3, allow_external=True)
     require(end == len(signature) and token in ref_types, "unbound GetComponent class TypeDef")
+    require(not token.startswith("0x01") or (externals or {}).get(token) == "UnityEngine.Transform",
+            "unsupported external GetComponent type")
     return token
 
 def list_element(type_spec):
@@ -778,14 +780,17 @@ def lower_method(token, record, get_sig, methods, fields, enum32, ref_types, met
                 drops = adds = 1
                 pushed = (result_kind,)
                 statement = f"{stack(1, result_kind)} = cup_u_get_transform({stack(1, types[-1])}, 0x02fffffeu);"
-            elif unity_registry and op in {"call", "callvirt"} and (component_type := unity_component_type(operand, ref_types)):
+            elif unity_registry and op in {"call", "callvirt"} and (component_type := unity_component_type(operand, ref_types, externals)):
                 require(height and (types[-1] == "self" or is_ref(types[-1])), "GetComponent requires an object")
                 required = (types[-1],)
                 result_kind = "ref:" + component_type
                 drops = adds = 1
                 pushed = (result_kind,)
-                lookup_types.add(component_type)
-                statement = f"{stack(1, result_kind)} = cup_u_get_component({stack(1, types[-1])}, cup_match_{component_type[2:]});"
+                if externals.get(component_type) == "UnityEngine.Transform":
+                    statement = f"{stack(1, result_kind)} = cup_u_get_transform({stack(1, types[-1])}, 0x02fffffeu);"
+                else:
+                    lookup_types.add(component_type)
+                    statement = f"{stack(1, result_kind)} = cup_u_get_component({stack(1, types[-1])}, cup_match_{component_type[2:]});"
             elif op == "call" and verified_object_base_call(operand):
                 require(instance and record.get("name") == ".ctor", "base Object constructor requires a .ctor receiver")
                 drops, required = 1, ("self",)
