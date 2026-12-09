@@ -686,14 +686,18 @@ def lower_method(token, record, get_sig, methods, fields, enum32, ref_types, met
                 else:
                     successors = [i + 1, dest]
                     if op in {"brtrue", "brfalse"}:
-                        drops = 1
-                        expr = f"{'!' if op == 'brfalse' else ''}{stack(1)}"
+                        require(height >= 1, "evaluation stack underflow")
+                        kind = types[-1]
+                        require(kind in {"value", "null", "self"} or is_ref(kind),
+                                "conditional branch requires an integer or object reference")
+                        drops, required = 1, (kind,)
+                        expr = f"{'!' if op == 'brfalse' else ''}{stack(1, kind)}"
                     else:
                         drops = 2
                         required, expr = predicate()
                     statement = f"if ({expr}) goto L{dest};"
             elif op == "isinst":
-                require(height and (types[-1] == "self" or is_ref(types[-1])), "isinst requires an object")
+                require(height and (types[-1] in {"self", "null"} or is_ref(types[-1])), "isinst requires an object")
                 require(isinstance(operand, dict) and operand.get("kind") == "metadata_token"
                         and operand.get("table") in {"TypeDef", "TypeRef"}, "isinst requires an audited class token")
                 rid = operand.get("rid")
@@ -1075,7 +1079,7 @@ def emit_c(methods, roots, fields=None, enum32=None, ref_types=None, method_owne
         header += ["extern unsigned char *cup_rt_new(u32 type_token, u32 payload_bytes);"]
     if store_types or any("cup_rt_store_ref(" in x for x in bodies):
         header += ["extern int cup_rt_store_ref(unsigned char *slot, unsigned char *object, u32 type_token);"]
-    if test_types or store_types:
+    if test_types or store_types or any("cup_rt_typeof(" in body for body in bodies):
         header.append("extern u32 cup_rt_typeof(const unsigned char *object);")
     if any("cup_u_equal(" in x for x in bodies):
         header.append("extern u32 cup_u_equal(unsigned char *left, unsigned char *right);")
