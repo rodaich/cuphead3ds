@@ -298,7 +298,7 @@ def lower_method(token, record, get_sig, methods, fields, enum32, ref_types, met
                 offset, width, marker = field_layout(owner_name, owner_token, operand, fields, enum32, ref_types, is_ref(objkind))
                 kind = marker if is_ref(marker) else value_kind(marker)
                 obj = "self" if objkind == "self" else stack(obj_depth, objkind)
-                guard = "" if objkind == "self" else f"if (!{obj}) __builtin_trap(); "
+                guard = "" if objkind == "self" else f"if (!{obj}) __builtin_trap();\n    "
                 slot = f"({obj} + {offset}u)"
                 if op == "ldfld":
                     drops, adds, required, pushed = 1, 1, (objkind,), (kind,)
