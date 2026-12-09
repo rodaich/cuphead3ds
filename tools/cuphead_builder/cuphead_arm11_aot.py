@@ -793,7 +793,7 @@ def lower_method(token, record, get_sig, methods, fields, enum32, ref_types, met
                 drops = adds = 1
                 pushed = (result_kind,)
                 if externals.get(component_type) == "UnityEngine.Collider2D":
-                    statement = f"{stack(1, result_kind)} = cup_u_get_transform({stack(1, types[-1])}, 0x02fffffdu);"
+                    statement = f"{stack(1, result_kind)} = cup_u_get_component({stack(1, types[-1])}, cup_match_collider2d);"
                 elif externals.get(component_type) == "UnityEngine.Transform":
                     statement = f"{stack(1, result_kind)} = cup_u_get_transform({stack(1, types[-1])}, 0x02fffffeu);"
                 else:
@@ -1079,6 +1079,9 @@ def emit_c(methods, roots, fields=None, enum32=None, ref_types=None, method_owne
         header.append("extern u32 cup_rt_typeof(const unsigned char *object);")
     if any("cup_u_equal(" in x for x in bodies):
         header.append("extern u32 cup_u_equal(unsigned char *left, unsigned char *right);")
+    if any("cup_match_collider2d" in x for x in bodies):
+        header.append("static int cup_match_collider2d(u32 tag) { return tag == 0x02fffffdu || tag == 0x02fffffcu; }")
+        header.append("extern unsigned char *cup_u_get_component(unsigned char *self, int (*accept)(u32));")
     if any("cup_u_get_transform(" in x for x in bodies):
         header.append("extern unsigned char *cup_u_get_transform(unsigned char *self, u32 transform_type);")
     if lookup_types:
