@@ -752,6 +752,16 @@ def run(dll, compiler, with_component=False, with_directions=False, with_propert
                                 hierarchy_prefixes[current] = parent
                                 current = parent
                             check_prefixes(hierarchy_prefixes, index, ASSEMBLY, hierarchy_types)
+                            # Resolve generic GetComponent targets from the actual
+                            # reference fields of BoundsManager, not arbitrary types.
+                            for field in instance_fields:
+                                sig = bytes.fromhex(field["signature_hex"])
+                                if sig[:2] == b"\x06\x12":
+                                    from cuphead_arm11_aot import class_token_at
+                                    target, end = class_token_at(sig, 2, allow_external=True)
+                                    if end == len(sig) and target in local_rows:
+                                        hierarchy_types[target] = local_rows[target]["full_name"]
+
 
                             try:
                                 emit_c(methods, [token], {**hierarchy_fields, **candidate},
