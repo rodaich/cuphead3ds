@@ -289,7 +289,7 @@ def _row_name(value):
         return ""
 
 
-def _resolve_il_operand(pe, operand, method_owners=None, field_owners=None):
+def _resolve_il_operand(pe, operand, method_owners=None, field_owners=None, field_type_tokens=None):
     if StringToken and isinstance(operand, StringToken):
         try:
             item = pe.net.user_strings.get(operand.rid)
@@ -336,7 +336,10 @@ def _resolve_il_operand(pe, operand, method_owners=None, field_owners=None):
             elif table_name == "TypeSpec":
                 signature = getattr(getattr(row, "Signature", None), "value", b"")
                 symbol = "typespec:" + (bytes(signature).hex() if signature else "")
-            return {"kind": "metadata_token", "table": table_name, "rid": int(rid), "symbol": symbol}
+            record = {"kind": "metadata_token", "table": table_name, "rid": int(rid), "symbol": symbol}
+            if table_name == "Field" and int(rid) in (field_type_tokens or {}):
+                record["declaring_type_token"] = field_type_tokens[int(rid)]
+            return record
     if operand is None or isinstance(operand, (int, float, bool)):
         return operand
     if isinstance(operand, (list, tuple)):
@@ -382,6 +385,8 @@ def scan_managed_assemblies(folder: pathlib.Path, output_dir: pathlib.Path):
                     continue
                 owners = {}
                 field_owners = {}
+                method_type_tokens = {}
+                field_type_tokens = {}
                 field_table = getattr(net.mdtables, "Field", None)
                 field_row_rids = {id(row): index for index, row in enumerate(field_table.rows, 1)} if field_table is not None else {}
                 for type_rid, type_row in enumerate(typedef_table.rows, 1):
@@ -390,11 +395,13 @@ def scan_managed_assemblies(folder: pathlib.Path, output_dir: pathlib.Path):
                     if not type_name or type_name == "<Module>":
                         continue
                     full_name = (namespace + "." + type_name).strip(".")
+                    type_token = f"0x{0x02000000 | type_rid:08x}"
                     method_rows, field_names, field_metadata = [], [], []
                     try:
                         for entry in type_row.MethodList:
                             method_row = getattr(entry, "row", entry)
                             owners[id(method_row)] = full_name
+                            method_type_tokens[id(method_row)] = type_token
                             method_rows.append(method_row)
                     except Exception:
                         pass
@@ -402,6 +409,7 @@ def scan_managed_assemblies(folder: pathlib.Path, output_dir: pathlib.Path):
                         for entry in type_row.FieldList:
                             field_row = getattr(entry, "row", entry)
                             field_owners[id(field_row)] = full_name
+                            field_type_tokens[id(field_row)] = type_token
                             field_name = _row_name(getattr(field_row, "Name", ""))
                             field_names.append(field_name)
                             field_signature = getattr(getattr(field_row, "Signature", None), "value", b"")
@@ -422,7 +430,7 @@ def scan_managed_assemblies(folder: pathlib.Path, output_dir: pathlib.Path):
                     base_namespace = _row_name(getattr(base_row, "TypeNamespace", ""))
                     type_record = {
                         "assembly": item["file"], "namespace": namespace,
-                        "metadata_token": f"0x{0x02000000 | type_rid:08x}",
+                        "metadata_token": type_token,
                         "base_type": (base_namespace + "." + base_name).strip(".") if base_name else None,
                         "name": type_name, "full_name": full_name,
                         "fields": field_names, "field_metadata": field_metadata,
@@ -433,6 +441,7 @@ def scan_managed_assemblies(folder: pathlib.Path, output_dir: pathlib.Path):
                 method_row_rids = {id(row): index for index, row in enumerate(method_table.rows, 1)}
                 method_owners = {method_row_rids[key]: value for key, value in owners.items() if key in method_row_rids}
                 field_owner_rids = {field_row_rids[key]: value for key, value in field_owners.items() if key in field_row_rids}
+                field_type_rids = {field_row_rids[key]: value for key, value in field_type_tokens.items() if key in field_row_rids}
                 for method_row in method_table.rows:
                     method_name = _row_name(getattr(method_row, "Name", ""))
                     owner = owners.get(id(method_row), "<unresolved-type>")
@@ -444,6 +453,7 @@ def scan_managed_assemblies(folder: pathlib.Path, output_dir: pathlib.Path):
                     method_impl_flags = getattr(method_row, "ImplFlags", None)
                     method_record = {
                         "assembly": item["file"], "type": owner, "name": method_name,
+                        "declaring_type_token": method_type_tokens.get(id(method_row)),
                         "metadata_token": "0x{:08x}".format(0x06000000 | method_rid),
                         "metadata_rid": method_rid,
                         "rva": rva, "signature_hex": "",
@@ -474,7 +484,7 @@ def scan_managed_assemblies(folder: pathlib.Path, output_dir: pathlib.Path):
                                     {
                                         "offset": int(insn.offset),
                                         "opcode": str(getattr(insn, "mnemonic", getattr(insn, "opcode", ""))),
-                                        "operand": _resolve_il_operand(pe, getattr(insn, "operand", None), method_owners, field_owner_rids),
+                                        "operand": _resolve_il_operand(pe, getattr(insn, "operand", None), method_owners, field_owner_rids, field_type_rids),
                                         "bytes": bytes(insn.get_bytes()).hex(),
                                     }
                                     for insn in body.instructions

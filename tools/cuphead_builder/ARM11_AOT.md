@@ -59,6 +59,18 @@ explicitly specify `"enum32": {"0x02000005": "08"}`, where the key is the TypeDe
 token and the value is the verified signed (`08`) or unsigned (`09`) storage
 type. Neither option guesses an object's offsets.
 
+For nested object fields, bind the class TypeDef tokens by name in `ref_types`
+and supply `owner_token` in each field binding. The original field signature
+selects the referenced TypeDef. For example, a field with signature `06120c`
+stores a native 32-bit reference to TypeDef `0x02000003` (not an inline struct);
+the object's fields may be read only with bindings owned by that TypeDef.
+Fresh audits record declaring TypeDef tokens on methods and field operands;
+older local fixtures can supply root MethodDef-to-TypeDef bindings in
+`method_owners`. Matching names alone cannot make different TypeDefs compatible.
+Reference stores, virtual methods, inheritance casts and CLR exceptions are
+not supported by this path. Null dereferences trap; the current compiler does
+not allocate, retain, or relocate managed objects.
+
 The native caller must supply an object of the correct type and size. A null
 receiver traps rather than throwing a managed exception, which is not yet
 implemented. This path does not resolve cross-assembly calls or MemberRefs and

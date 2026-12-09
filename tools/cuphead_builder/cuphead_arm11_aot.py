@@ -78,6 +78,18 @@ def scalar_type(blob, index, enum32):
     raise Unsupported("signature must use bool, int32, uint32, single, a bound int32 enum, or a void return")
 
 
+def local_class_token(blob):
+    coded, end = compressed_uint(blob, 2)
+    rid = coded >> 2
+    require(end == len(blob) and coded & 3 == 0 and 0 < rid <= 0xffffff,
+            "field requires a local class TypeDef")
+    return f"0x{0x02000000 | rid:08x}"
+
+
+def is_ref(kind):
+    return isinstance(kind, str) and kind.startswith("ref:")
+
+
 def signature(record, enum32=None):
     blob = bytes.fromhex(record.get("signature_hex") or "")
     require(len(blob) >= 3 and blob[0] in {0, 0x20} and blob[1] <= 32,
@@ -189,7 +201,7 @@ def compare(op, lhs, rhs):
     return f"{lhs} {cmp} {rhs}"
 
 
-def lower_method(token, record, get_sig, methods, fields, enum32):
+def lower_method(token, record, get_sig, methods, fields, enum32, ref_types, method_owners):
     require(record.get("body_status") == "decoded", "method body was not decoded")
     require(record.get("exception_handlers") == [], "exception handlers or unknown exception metadata")
     markers, result, instance = get_sig(token)
@@ -205,6 +217,10 @@ def lower_method(token, record, get_sig, methods, fields, enum32):
     code = {}
     max_height = 0
     float_slots = set()
+    ref_slots = set()
+    own_token = method_owners.get(f"0x{token:08x}") or record.get("declaring_type_token")
+    if own_token and record.get("declaring_type_token"):
+        require(own_token == record["declaring_type_token"], "method owner token disagrees with managed metadata")
     dependencies = set()
 
     while pending:
@@ -222,7 +238,8 @@ def lower_method(token, record, get_sig, methods, fields, enum32):
         successors = [i + 1]
 
         def stack(depth, kind="value"):
-            return f"{'f' if kind == 'float' else 's'}_{height - depth}"
+            prefix = "p" if is_ref(kind) else "f" if kind == "float" else "s"
+            return f"{prefix}_{height - depth}"
 
         def predicate():
             kind = types[-1] if height >= 2 else "value"
@@ -272,27 +289,37 @@ def lower_method(token, record, get_sig, methods, fields, enum32):
                 require(height >= 1, "evaluation stack underflow")
                 drops, required = 1, (types[-1],)
             elif op in {"ldfld", "stfld"}:
-                require(instance, "field access requires a known instance receiver")
-                offset, width, marker = field_layout(record, operand, fields, enum32)
-                kind = value_kind(marker)
-                slot = f"(self + {offset}u)"
+                obj_depth = 1 if op == "ldfld" else 2
+                require(height >= obj_depth, "evaluation stack underflow")
+                objkind = types[-obj_depth]
+                require(objkind == "self" or is_ref(objkind), "field access requires a typed object receiver")
+                owner_token = own_token if objkind == "self" else objkind[4:]
+                owner_name = record.get("type") if objkind == "self" else ref_types[owner_token]
+                offset, width, marker = field_layout(owner_name, owner_token, operand, fields, enum32, ref_types, is_ref(objkind))
+                kind = marker if is_ref(marker) else value_kind(marker)
+                obj = "self" if objkind == "self" else stack(obj_depth, objkind)
+                guard = "" if objkind == "self" else f"if (!{obj}) __builtin_trap(); "
+                slot = f"({obj} + {offset}u)"
                 if op == "ldfld":
-                    drops, adds, required, pushed = 1, 1, ("self",), (kind,)
+                    drops, adds, required, pushed = 1, 1, (objkind,), (kind,)
                     expr = f"({slot}[0] != 0)" if width == 1 else " | ".join(
                         f"((u32){slot}[{byte}] << {8*byte})" for byte in range(4))
                     if kind == "float":
                         expr = f"cup_f32({expr})"
-                    statement = f"{stack(1, kind)} = {expr};"
+                    elif is_ref(kind):
+                        expr = f"cup_ref({expr})"
+                    statement = f"{guard}{stack(1, kind)} = {expr};"
                 else:
-                    drops, required = 2, ("self", kind)
+                    require(not is_ref(kind), "managed reference stores require the runtime write barrier")
+                    drops, required = 2, (objkind, kind)
                     if width == 1:
-                        statement = f"{slot}[0] = ({stack(1)} != 0);"
+                        statement = f"{guard}{slot}[0] = ({stack(1)} != 0);"
                     else:
                         source = stack(1, kind)
                         if kind == "float":
                             source = f"cup_u32({source})"
-                        statement = " ".join(f"{slot}[{byte}] = (unsigned char)({source} >> {8*byte});"
-                                             for byte in range(4))
+                        statement = guard + " ".join(f"{slot}[{byte}] = (unsigned char)({source} >> {8*byte});"
+                                                     for byte in range(4))
             elif op in BIN:
                 drops, adds = 2, 1
                 statement = f"{stack(2)} = {stack(2)} {BIN[op]} {stack(1)};"
@@ -361,6 +388,7 @@ def lower_method(token, record, get_sig, methods, fields, enum32):
             require(len(next_types) <= 1024, "evaluation stack exceeds supported bound")
             max_height = max(max_height, len(next_types))
             float_slots.update(i for i, kind in enumerate(next_types) if kind == "float")
+            ref_slots.update(i for i, kind in enumerate(next_types) if is_ref(kind))
             for dest in successors:
                 require(0 <= dest < len(items), "control falls off method body")
                 previous = states.get(dest, next_types)
@@ -381,6 +409,7 @@ def lower_method(token, record, get_sig, methods, fields, enum32):
     lines.extend(f"    (void)arg{i};" for i in range(nargs))
     lines.extend(f"    u32 s_{i} = 0; (void)s_{i};" for i in range(max_height))
     lines.extend(f"    float f_{i} = 0; (void)f_{i};" for i in sorted(float_slots))
+    lines.extend(f"    unsigned char *p_{i} = 0; (void)p_{i};" for i in sorted(ref_slots))
     for i, statement in sorted(code.items()):
         if i in labels:
             lines.append(f"L{i}: ;")
@@ -389,15 +418,15 @@ def lower_method(token, record, get_sig, methods, fields, enum32):
     return "\n".join([*lines, "}"]), dependencies
 
 
-def field_layout(record, operand, fields, enum32):
-    """Validate explicit byte layout for a scalar field of this receiver type."""
+def field_layout(owner_name, owner_token, operand, fields, enum32, ref_types, through_reference):
+    """Validate explicit byte layout and the identity of the field's receiver."""
     require(isinstance(operand, dict) and operand.get("kind") == "metadata_token"
             and operand.get("table") == "Field", "requires a local FieldDef")
     rid = operand.get("rid")
     require(type(rid) is int and 0 < rid <= 0xffffff, "invalid FieldDef RID")
     binding = fields.get(f"0x{0x04000000 | rid:08x}")
     require(isinstance(binding, dict), "no runtime binding for this field")
-    require(binding.get("owner") == record.get("type") and
+    require(binding.get("owner") == owner_name and
             binding.get("symbol") == operand.get("symbol") and
             isinstance(binding.get("owner"), str) and
             isinstance(binding.get("symbol"), str) and
@@ -406,8 +435,22 @@ def field_layout(record, operand, fields, enum32):
             "field identity or representation mismatch")
     blob = bytes.fromhex(binding["signature_hex"])
     require(len(blob) >= 2 and blob[0] == 0x06, "invalid field signature")
-    marker, end = scalar_type(blob, 1, enum32)
-    require(end == len(blob) and marker != 1, "invalid field type")
+    field_owner = binding.get("owner_token")
+    metadata_owner = operand.get("declaring_type_token")
+    if through_reference or blob[1] == 0x12 or field_owner is not None:
+        require(owner_token is not None and field_owner == owner_token,
+                "field declaring TypeDef does not match receiver")
+    if metadata_owner is not None:
+        require(metadata_owner == owner_token, "field owner token disagrees with managed metadata")
+    if blob[1] == 0x12:  # ELEMENT_TYPE_CLASS
+        target = local_class_token(blob)
+        require(owner_token in ref_types and ref_types[owner_token] == owner_name,
+                "unbound declaring TypeDef for reference field")
+        require(target in ref_types, "unbound referenced class TypeDef")
+        marker = "ref:" + target
+    else:
+        marker, end = scalar_type(blob, 1, enum32)
+        require(end == len(blob) and marker != 1, "invalid field type")
     offset, size = binding.get("offset"), binding.get("object_size")
     width = 1 if marker == 0x02 else 4
     require(type(offset) is int and type(size) is int and 0 <= offset <= size - width
@@ -415,11 +458,12 @@ def field_layout(record, operand, fields, enum32):
     return offset, width, marker
 
 
-def emit_c(methods, roots, fields=None, enum32=None):
+def emit_c(methods, roots, fields=None, enum32=None, ref_types=None, method_owners=None):
     """Lower selected methods and their same-module call closure."""
     signatures = {}
     definitions = {}
     enum32 = enum32 or {}
+    ref_types, method_owners = ref_types or {}, method_owners or {}
 
     def get_sig(token):
         require(token in methods, f"unresolved MethodDef {token:#010x}")
@@ -437,7 +481,7 @@ def emit_c(methods, roots, fields=None, enum32=None):
             continue
         try:
             get_sig(token)
-            definitions[token], deps = lower_method(token, methods[token], get_sig, methods, fields or {}, enum32)
+            definitions[token], deps = lower_method(token, methods[token], get_sig, methods, fields or {}, enum32, ref_types, method_owners)
         except Unsupported as exc:
             record = methods.get(token, {})
             raise Unsupported(f"{token:#010x} {record.get('type', '')}::{record.get('name', '')}: {exc}") from exc
@@ -452,6 +496,9 @@ def emit_c(methods, roots, fields=None, enum32=None):
         header += ["static inline float cup_f32(u32 b) { union { u32 bits; float f; } v = { .bits = b }; return v.f; }"]
     if any("cup_u32(" in x for x in bodies):
         header += ["static inline u32 cup_u32(float f) { union { u32 bits; float f; } v = { .f = f }; return v.bits; }"]
+    if any("cup_ref(" in x for x in bodies):
+        header += ['_Static_assert(sizeof(void *) == 4, "32-bit native object references required");',
+                   "static inline unsigned char *cup_ref(u32 v) { return (unsigned char *)(__UINTPTR_TYPE__)v; }"]
     decls = [declaration(t, get_sig(t)) + ";" for t in sorted(definitions)]
     return "\n\n".join(["\n".join(header + decls), *(definitions[t] for t in sorted(definitions))]) + "\n"
 
@@ -484,6 +531,7 @@ def main(argv=None):
     try:
         fields = None
         enum32 = None
+        ref_types, method_owners = {}, {}
         if args.layout:
             layout = json.loads(args.layout.read_text(encoding="utf-8"))
             require(isinstance(layout, dict) and layout.get("assembly") == args.assembly
@@ -492,12 +540,24 @@ def main(argv=None):
             enum32 = layout.get("enum32", {})
             require(isinstance(enum32, dict) and all(v in ("08", "09") for v in enum32.values()),
                     "enum32 must map local TypeDef tokens to verified int32/uint32 element types")
+            ref_types = layout.get("ref_types", {})
+            method_owners = layout.get("method_owners", {})
+            require(isinstance(ref_types, dict) and all(re.fullmatch(r"0x02[0-9a-f]{6}", k)
+                    and k != "0x02000000" and isinstance(n, str) and n for k, n in ref_types.items()),
+                    "ref_types must bind local class TypeDef tokens to their names")
+            require(isinstance(method_owners, dict) and all(method_id(k) and v in ref_types for k, v in method_owners.items()),
+                    "method_owners must map MethodDef tokens to bound class TypeDefs")
         if args.type_index:
-            verified = enums_from_type_index(json.loads(args.type_index.read_text(encoding="utf-8")), args.assembly)
+            index = json.loads(args.type_index.read_text(encoding="utf-8"))
+            verified = enums_from_type_index(index, args.assembly)
+            reference_classes = {x.get("metadata_token"): x.get("full_name") for x in index["classes"]
+                if x.get("assembly") == args.assembly and x.get("base_type") not in (None, "System.ValueType", "System.Enum")}
+            require(all(reference_classes.get(k) == n for k, n in ref_types.items()),
+                    "reference bindings disagree with the managed type index")
             require(all(verified.get(k) == v for k, v in (enum32 or {}).items()),
                     "explicit enum bindings disagree with the managed type index")
             enum32 = verified
-        source = emit_c(read_methods(args.methods_jsonl, args.assembly), args.method, fields, enum32)
+        source = emit_c(read_methods(args.methods_jsonl, args.assembly), args.method, fields, enum32, ref_types, method_owners)
         compile_object(source, args.output, shlex.split(args.cc))
     except (ValueError, OSError, KeyError, subprocess.CalledProcessError) as exc:
         parser.exit(1, f"ARM11 AOT: {exc}\n")

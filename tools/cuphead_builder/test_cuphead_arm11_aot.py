@@ -15,7 +15,7 @@ except ImportError:
     from cuphead_arm11_aot import Unsupported, emit_c, enums_from_type_index
 
 
-ROOT, CALLEE, GETTER, SETTER, SHIFT, FLOAT_ORD, FLOAT_UNORD, FLOAT_STORE = range(0x06000001, 0x06000009)
+ROOT, CALLEE, GETTER, SETTER, SHIFT, FLOAT_ORD, FLOAT_UNORD, FLOAT_STORE, NESTED = range(0x06000001, 0x0600000a)
 FIELD = {"kind": "metadata_token", "table": "Field", "rid": 5, "symbol": "Fixture::value"}
 FLOAT_FIELD = {"kind": "metadata_token", "table": "Field", "rid": 6, "symbol": "Fixture::timer"}
 LAYOUT = {"0x04000005": {"owner": "Fixture", "symbol": "Fixture::value",
@@ -23,6 +23,20 @@ LAYOUT = {"0x04000005": {"owner": "Fixture", "symbol": "Fixture::value",
           "0x04000006": {"owner": "Fixture", "symbol": "Fixture::timer",
                          "signature_hex": "060c", "offset": 4, "object_size": 8}}
 ENUM32 = {"0x02000022": "08"}
+REF_TYPES = {"0x02000002": "Fixture", "0x02000003": "State", "0x02000004": "State"}
+NESTED_FIELDS = {
+    "0x04000007": {"owner": "Fixture", "owner_token": "0x02000002", "symbol": "Fixture::child",
+                   "signature_hex": "06120c", "offset": 0, "object_size": 8},
+    "0x04000008": {"owner": "State", "owner_token": "0x02000003", "symbol": "State::value",
+                   "signature_hex": "0608", "offset": 4, "object_size": 8},
+}
+NESTED_OWNERS = {"0x06000009": "0x02000002"}
+
+
+def nested_field(rid, owner):
+    slot = NESTED_FIELDS[f"0x{0x04000000 + rid:08x}"]
+    return {"kind": "metadata_token", "table": "Field", "rid": rid,
+            "symbol": slot["symbol"], "declaring_type_token": owner}
 
 
 def float_instruction(offset, value):
@@ -49,7 +63,11 @@ def body(sig, *items):
 def methods():
     store = body("200001", (1, "ldarg.0"), (2, "ldc.r4"), (7, "stfld", FLOAT_FIELD), (12, "ret"))
     store["instructions"][1] = float_instruction(2, -0.0)
+    nested = body("200008", (1, "ldarg.0"), (2, "ldfld", nested_field(7, "0x02000002")),
+                  (7, "ldfld", nested_field(8, "0x02000003")), (12, "ret"))
+    nested["declaring_type_token"] = "0x02000002"
     return {
+        NESTED: nested,
         FLOAT_ORD: float_body("clt"),
         FLOAT_UNORD: float_body("clt.un"),
         FLOAT_STORE: store,
@@ -135,6 +153,22 @@ class AotTests(unittest.TestCase):
         with self.assertRaisesRegex(Unsupported, "ambiguous TypeDef"):
             enums_from_type_index({"classes": [item, wrong]}, "Game.dll")
 
+    def test_typed_nested_fields_reject_wrong_declaring_token_and_reference_stores(self):
+        rows = methods()
+        src = emit_c(rows, [NESTED], NESTED_FIELDS, ENUM32, REF_TYPES)
+        self.assertIn("if (!p_0) __builtin_trap();", src)
+        fields = {k: dict(v) for k, v in NESTED_FIELDS.items()}
+        # Another nested TypeDef has the same printed name. It must not alias.
+        fields["0x04000008"]["owner_token"] = "0x02000004"
+        with self.assertRaisesRegex(Unsupported, "does not match receiver"):
+            emit_c(rows, [NESTED], fields, ENUM32, REF_TYPES)
+        overwrite = body("200001", (1, "ldarg.0"), (2, "ldarg.0"),
+                         (3, "ldfld", nested_field(7, "0x02000002")),
+                         (8, "stfld", nested_field(7, "0x02000002")), (13, "ret"))
+        overwrite["declaring_type_token"] = "0x02000002"
+        with self.assertRaisesRegex(Unsupported, "write barrier"):
+            emit_c({NESTED: overwrite}, [NESTED], NESTED_FIELDS, ENUM32, REF_TYPES)
+
     def test_real_decoded_cil_offsets(self):
         try:
             from dncil.cil.body.reader import read_method_body_from_bytes
@@ -153,7 +187,7 @@ class AotTests(unittest.TestCase):
         if not compiler or not shutil.which(compiler[0]):
             self.fail("ARM11_CC is configured but unavailable")
         from elftools.elf.elffile import ELFFile
-        from unicorn import Uc, UC_ARCH_ARM, UC_MODE_ARM
+        from unicorn import Uc, UcError, UC_ARCH_ARM, UC_MODE_ARM
         from unicorn.arm_const import (UC_ARM_REG_FPEXC, UC_ARM_REG_LR, UC_ARM_REG_R0, UC_ARM_REG_R1, UC_ARM_REG_SP,
                                        UC_CPU_ARM_11MPCORE)
 
@@ -161,12 +195,12 @@ class AotTests(unittest.TestCase):
             path = Path(temp)
             rows = [dict(v, assembly="Assembly-CSharp.dll", metadata_token=hex(k)) for k, v in methods().items()]
             (path / "methods.jsonl").write_text("".join(json.dumps(x)+"\n" for x in rows), encoding="utf-8")
-            (path / "layout.json").write_text(json.dumps({"assembly": "Assembly-CSharp.dll", "fields": LAYOUT, "enum32": ENUM32}), encoding="utf-8")
+            (path / "layout.json").write_text(json.dumps({"assembly": "Assembly-CSharp.dll", "fields": LAYOUT | NESTED_FIELDS, "enum32": ENUM32, "ref_types": REF_TYPES, "method_owners": NESTED_OWNERS}), encoding="utf-8")
             obj, elf = path / "out.o", path / "out.elf"
             cli = Path(__file__).resolve().parents[1] / "builder_cli.py"
             subprocess.run([sys.executable, str(cli), "cuphead", "arm11-aot", str(path / "methods.jsonl"), "--layout", str(path / "layout.json"),
                             "--output", str(obj), "--cc", shlex.join(compiler),
-                            *[arg for root in (ROOT, GETTER, SETTER, SHIFT, FLOAT_ORD, FLOAT_UNORD, FLOAT_STORE) for arg in ("--method", hex(root))]], check=True)
+                            *[arg for root in (ROOT, GETTER, SETTER, SHIFT, FLOAT_ORD, FLOAT_UNORD, FLOAT_STORE, NESTED) for arg in ("--method", hex(root))]], check=True)
             with obj.open("rb") as stream:
                 header = ELFFile(stream)
                 self.assertEqual(header.header.e_machine, "EM_ARM")
@@ -222,6 +256,14 @@ class AotTests(unittest.TestCase):
                     self.assertEqual(run(FLOAT_ORD, receiver, 0), 0)
             run(FLOAT_STORE, receiver)
             self.assertEqual(bytes(uc.mem_read(receiver+4, 4)), b"\x00\x00\x00\x80")
+
+            child = receiver + 0x80
+            uc.mem_write(receiver, struct.pack("<I", child) + b"root")
+            uc.mem_write(child, b"next" + struct.pack("<I", 0x11223344))
+            self.assertEqual(run(NESTED, receiver), 0x11223344)
+            uc.mem_write(receiver, b"\x00" * 4)
+            with self.assertRaises(UcError):
+                run(NESTED, receiver)
 
 
 if __name__ == "__main__":
