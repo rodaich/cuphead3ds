@@ -16,10 +16,10 @@ import subprocess
 import tempfile
 
 try:
-    from .cuphead_arm11_aot import (compile_object, emit_c, local_class_token, read_methods)
+    from .cuphead_arm11_aot import (check_prefixes, compile_object, emit_c, local_class_token, read_methods)
     from .cuphead_deep_scan import scan_managed_assemblies
 except ImportError:
-    from cuphead_arm11_aot import (compile_object, emit_c, local_class_token, read_methods)
+    from cuphead_arm11_aot import (check_prefixes, compile_object, emit_c, local_class_token, read_methods)
     from cuphead_deep_scan import scan_managed_assemblies
 
 ASSEMBLY = "Assembly-CSharp.dll"
@@ -63,7 +63,34 @@ def plan(index, methods):
     return bindings, types, sizes, cases
 
 
-def execute_arm(path, compiler, obj, cases):
+def plan_component(index, methods):
+    names = {"AbstractPlayerComponent", "AbstractLevelPlayerComponent", "LevelPlayerMotor",
+             "AbstractPlayerController", "LevelPlayerController"}
+    rows = [x for x in index["classes"] if x.get("assembly") == ASSEMBLY and x["full_name"] in names]
+    classes = {x["full_name"]: x for x in rows}
+    if len(rows) != len(names) or classes.keys() != names:
+        raise ValueError("original controller hierarchy is missing or ambiguous")
+    tokens = {k: row["metadata_token"] for k, row in classes.items()}
+    types = {v: k for k, v in tokens.items()}
+    prefixes = {tokens[k]: tokens[row["base_type"]] for k, row in classes.items() if row["base_type"] in tokens}
+    check_prefixes(prefixes, index, ASSEMBLY, types)
+    fields = {}
+    for slot, name, field in ((0, "AbstractPlayerComponent", "_basePlayer"),
+                              (4, "AbstractLevelPlayerComponent", "<player>k__BackingField")):
+        matches = [x for x in classes[name]["field_metadata"] if x["name"] == field]
+        if len(matches) != 1:
+            raise ValueError("original player backing field is missing or ambiguous")
+        f = matches[0]
+        fields[f["metadata_token"]] = {"owner": name, "owner_token": tokens[name], "symbol": name + "::" + field,
+                                       "signature_hex": f["signature_hex"], "offset": slot, "object_size": 8}
+    roots = [t for t, m in methods.items() if m.get("declaring_type_token") == tokens["AbstractLevelPlayerComponent"]
+             and m["name"] == "OnAwake" and m["signature_hex"] == "200001"]
+    if len(roots) != 1:
+        raise ValueError("original base OnAwake is missing or ambiguous")
+    return fields, types, prefixes, roots[0], tokens
+
+
+def execute_arm(path, compiler, obj, cases, component=None):
     from elftools.elf.elffile import ELFFile
     from unicorn import Uc, UC_ARCH_ARM, UC_MODE_ARM
     from unicorn.arm_const import (
@@ -76,7 +103,7 @@ def execute_arm(path, compiler, obj, cases):
     arena_source = pathlib.Path(__file__).with_name("native") / "cuphead_object_arena.c"
     subprocess.run([*compiler, "-march=armv6k", "-marm", "-mfloat-abi=hard", "-mfpu=vfp", "-nostdlib",
                     "-ffreestanding", "-O2", "-fno-sanitize=all", "-T", str(script), str(obj),
-                    str(arena_source), "-o", str(elf)], check=True)
+                    str(arena_source), str(arena_source.with_name("cuphead_unity_objects.c")), "-o", str(elf)], check=True)
     cpu = Uc(UC_ARCH_ARM, UC_MODE_ARM)
     cpu.ctl_set_cpu_model(UC_CPU_ARM_11MPCORE)
     cpu.reg_write(UC_ARM_REG_FPEXC, 1 << 30)
@@ -113,8 +140,38 @@ def execute_arm(path, compiler, obj, cases):
             raise ValueError(f"original {name} constructor did not initialize the expected result")
         print(f"PASS: original {name}::.ctor on ARM11")
 
+    if component is not None:
+        root, tokens = component
+        if invoke("cup_rt_bind_arena", arena, 512) != 1:
+            raise ValueError("could not reset the component fixture arena")
+        # The registry anchor represents the host GameObject; these arena objects
+        # provide identity/layout only, not a playable scene or Unity scheduler.
+        anchor = invoke("cup_rt_new", int(tokens["AbstractPlayerComponent"], 16), 8)
+        motor = invoke("cup_rt_new", int(tokens["LevelPlayerMotor"], 16), 8)
+        controller = invoke("cup_rt_new", int(tokens["LevelPlayerController"], 16), 8)
+        replacement = invoke("cup_rt_new", int(tokens["LevelPlayerController"], 16), 8)
+        if not all((anchor, motor, controller, replacement)):
+            raise ValueError("component fixture allocation failed")
+        if not (invoke("cup_u_register", anchor, anchor) and invoke("cup_u_register", motor, anchor)):
+            raise ValueError("could not register the initial component fixture")
+        name = f"cup_aot_{root:08x}"
+        invoke(name, motor)
+        if bytes(cpu.mem_read(motor, 8)) != bytes(8):
+            raise ValueError("absent controller must remain null")
+        if not invoke("cup_u_register", controller, anchor):
+            raise ValueError("could not attach the original controller type")
+        invoke(name, motor)
+        if bytes(cpu.mem_read(motor, 8)) != struct.pack("<II", controller, controller):
+            raise ValueError("original OnAwake did not cache or cast the controller")
+        if not (invoke("cup_u_finalize_destroy", controller) and invoke("cup_u_register", replacement, anchor)):
+            raise ValueError("could not replace the destroyed fixture controller")
+        invoke(name, motor)
+        if bytes(cpu.mem_read(motor, 8)) != struct.pack("<II", replacement, replacement):
+            raise ValueError("original OnAwake did not refresh a destroyed controller")
+        print("PASS: original AbstractLevelPlayerComponent::OnAwake on ARM11")
 
-def run(dll, compiler):
+
+def run(dll, compiler, with_component=False):
     with tempfile.TemporaryDirectory(prefix="cuphead-private-") as tmp:
         work = pathlib.Path(tmp)
         managed = work / "Managed"
@@ -123,23 +180,33 @@ def run(dll, compiler):
         index = scan_managed_assemblies(managed, work)
         methods = read_methods(work / index["il_dump"], ASSEMBLY)
         fields, types, sizes, cases = plan(index, methods)
-        code = emit_c(methods, [], fields, ref_types=types, factories=[c[0] for c in cases], object_sizes=sizes)
+        roots, prefixes, component = [], {}, None
+        if with_component:
+            other, extra_types, prefixes, root, tokens = plan_component(index, methods)
+            fields.update(other)
+            types.update(extra_types)
+            roots = [root]
+            component = (root, tokens)
+        code = emit_c(methods, roots, fields, ref_types=types, factories=[c[0] for c in cases], object_sizes=sizes,
+                      base_prefixes=prefixes, arena_ref_writes=with_component, unity_registry=with_component)
         obj = work / "original.o"
         compile_object(code, obj, compiler)
-        execute_arm(work, compiler, obj, cases)
+        execute_arm(work, compiler, obj, cases, component)
 
 
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("installation", type=pathlib.Path, help="Cuphead install directory or its Assembly-CSharp.dll")
     parser.add_argument("--cc", default="arm-none-eabi-gcc")
+    parser.add_argument("--player-component", action="store_true",
+                        help="also execute original base OnAwake with a registered controller fixture")
     args = parser.parse_args(argv)
     dll = (args.installation / "Cuphead_Data/Managed" / ASSEMBLY
            if args.installation.is_dir() else args.installation)
     if not dll.is_file() or dll.name != ASSEMBLY:
         parser.error("expected the original Cuphead_Data/Managed/Assembly-CSharp.dll")
     try:
-        run(dll, shlex.split(args.cc))
+        run(dll, shlex.split(args.cc), args.player_component)
     except (ValueError, KeyError, OSError, subprocess.CalledProcessError) as exc:
         parser.exit(1, f"Original constructor check: {exc}\n")
 

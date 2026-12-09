@@ -289,6 +289,23 @@ def _row_name(value):
         return ""
 
 
+def member_identity(row):
+    parent = getattr(row, "Class", None)
+    parent_row = getattr(parent, "row", None)
+    sig = getattr(getattr(row, "Signature", None), "value", None)
+    scope = getattr(parent_row, "ResolutionScope", None)
+    data = {}
+    if sig is not None:
+        data["signature_hex"] = bytes(sig).hex()
+    if (getattr(getattr(parent, "table", None), "name", None) == "TypeRef"
+            and getattr(getattr(scope, "table", None), "name", None) == "AssemblyRef"):
+        ns = _row_name(getattr(parent_row, "TypeNamespace", ""))
+        name = _row_name(getattr(parent_row, "TypeName", ""))
+        data["scope_assembly"] = _row_name(getattr(getattr(scope, "row", None), "Name", ""))
+        data["declaring_symbol"] = (ns + "." + name).strip(".") + "::" + _row_name(getattr(row, "Name", ""))
+    return data
+
+
 def _resolve_il_operand(pe, operand, method_owners=None, field_owners=None, field_type_tokens=None):
     if StringToken and isinstance(operand, StringToken):
         try:
@@ -351,6 +368,13 @@ def _resolve_il_operand(pe, operand, method_owners=None, field_owners=None, fiel
                         key = getattr(getattr(scope_row, "PublicKey", None), "value", None)
                         if key is not None:
                             record["scope_public_key_token"] = bytes(key).hex()
+            if table_name == "MethodSpec":
+                link = getattr(row, "Method", None)
+                inst = getattr(getattr(row, "Instantiation", None), "value", None)
+                if inst is not None:
+                    record["instantiation_hex"] = bytes(inst).hex()
+                if getattr(getattr(link, "table", None), "name", None) == "MemberRef":
+                    record.update(member_identity(getattr(link, "row", None)))
             if table_name == "Field" and int(rid) in (field_type_tokens or {}):
                 record["declaring_type_token"] = field_type_tokens[int(rid)]
             return record

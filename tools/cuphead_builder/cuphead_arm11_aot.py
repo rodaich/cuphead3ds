@@ -349,8 +349,30 @@ def ctor_factory(token, record, sig, fields, ref_types, method_owners, object_si
         f"    {export_name(token)}(obj{arguments});", "    return obj;", "}"])
 
 
+
+def unity_equality(operand):
+    return (isinstance(operand, dict) and operand.get("kind") == "metadata_token"
+            and operand.get("table") == "MemberRef" and operand.get("symbol") == "UnityEngine.Object::op_Equality"
+            and operand.get("scope_assembly") == "UnityEngine.CoreModule"
+            and operand.get("signature_hex") == "000202128205128205")
+
+
+def unity_component_type(operand, ref_types):
+    if not (isinstance(operand, dict) and operand.get("kind") == "metadata_token"
+            and operand.get("table") == "MethodSpec"
+            and operand.get("declaring_symbol") == "UnityEngine.Component::GetComponent"
+            and operand.get("scope_assembly") == "UnityEngine.CoreModule"
+            and operand.get("signature_hex") == "3001001e00"):
+        return None
+    signature = bytes.fromhex(operand.get("instantiation_hex") or "")
+    require(signature[:3] == b"\x0a\x01\x12", "GetComponent requires one local class argument")
+    token, end = class_token_at(signature, 3)
+    require(end == len(signature) and token in ref_types, "unbound GetComponent class TypeDef")
+    return token
+
 def lower_method(token, record, get_sig, methods, fields, enum32, ref_types, method_owners,
-                 local_signatures, factories, object_sizes, arena_ref_writes, base_prefixes, test_types):
+                 local_signatures, factories, object_sizes, arena_ref_writes, base_prefixes, test_types,
+                 unity_registry, lookup_types, store_types):
     require(record.get("body_status") == "decoded", "method body was not decoded")
     require(record.get("exception_handlers") == [], "exception handlers or unknown exception metadata")
     markers, result, instance = get_sig(token)
@@ -387,6 +409,10 @@ def lower_method(token, record, get_sig, methods, fields, enum32, ref_types, met
         successors = [i + 1]
 
         def stack(depth, kind="value"):
+            if kind == "null":
+                return "0"
+            if kind == "self":
+                return "self"
             prefix = "p" if is_ref(kind) else "f" if kind == "float" else "s"
             return f"{prefix}_{height - depth}"
 
@@ -446,11 +472,13 @@ def lower_method(token, record, get_sig, methods, fields, enum32, ref_types, met
                 bits = int.from_bytes(encoded[1:], "little")
                 adds, pushed = 1, ("float",)
                 statement = f"{stack(0, 'float')} = cup_f32(0x{bits:08x}u);"
+            elif op == "ldnull":
+                adds, pushed = 1, ("null",)
             elif op == "dup":
                 require(height >= 1, "evaluation stack underflow")
                 drops, adds = 1, 2
                 required, pushed = (types[-1],), (types[-1], types[-1])
-                if types[-1] != "self":
+                if types[-1] not in {"self", "null"}:
                     statement = f"{stack(0, types[-1])} = {stack(1, types[-1])};"
             elif op == "pop":
                 require(height >= 1, "evaluation stack underflow")
@@ -480,7 +508,11 @@ def lower_method(token, record, get_sig, methods, fields, enum32, ref_types, met
                     drops, required = 2, (objkind, kind)
                     if is_ref(kind):
                         require(arena_ref_writes, "managed reference stores require the runtime write barrier")
-                        statement = f"{guard}if (!cup_rt_store_ref({slot}, {stack(1, kind)}, {kind[4:]}u)) __builtin_trap();"
+                        if base_prefixes:
+                            store_types.add(kind[4:])
+                            statement = f"{guard}cup_store_{kind[6:]}({slot}, {stack(1, kind)});"
+                        else:
+                            statement = f"{guard}if (!cup_rt_store_ref({slot}, {stack(1, kind)}, {kind[4:]}u)) __builtin_trap();"
                     elif width == 1:
                         statement = f"{guard}{slot}[0] = ({stack(1)} != 0);"
                     else:
@@ -555,6 +587,20 @@ def lower_method(token, record, get_sig, methods, fields, enum32, ref_types, met
                 statement = f"{stack(drops, kind)} = cup_new_{ctor:08x}({', '.join(args)});"
                 factories.add(ctor)
                 dependencies.add(ctor)
+            elif unity_registry and op == "call" and unity_equality(operand):
+                require(height >= 2 and all(is_ref(x) or x in ("self", "null") for x in types[-2:]),
+                        "Unity Object equality requires two references")
+                required = types[-2:]
+                drops, adds = 2, 1
+                statement = f"{stack(2)} = cup_u_equal({stack(2, required[0])}, {stack(1, required[1])});"
+            elif unity_registry and op == "call" and (component_type := unity_component_type(operand, ref_types)):
+                require(height and (types[-1] == "self" or is_ref(types[-1])), "GetComponent requires an object")
+                required = (types[-1],)
+                result_kind = "ref:" + component_type
+                drops = adds = 1
+                pushed = (result_kind,)
+                lookup_types.add(component_type)
+                statement = f"{stack(1, result_kind)} = cup_u_get_component({stack(1, types[-1])}, cup_match_{component_type[2:]});"
             elif op == "call" and verified_object_base_call(operand):
                 require(instance and record.get("name") == ".ctor", "base Object constructor requires a .ctor receiver")
                 drops, required = 1, ("self",)
@@ -694,7 +740,7 @@ def field_layout(owner_name, owner_token, operand, fields, enum32, ref_types, th
     return offset, width, marker
 
 
-def emit_c(methods, roots, fields=None, enum32=None, ref_types=None, method_owners=None, local_signatures=None, factories=(), object_sizes=None, arena_ref_writes=False, base_prefixes=None):
+def emit_c(methods, roots, fields=None, enum32=None, ref_types=None, method_owners=None, local_signatures=None, factories=(), object_sizes=None, arena_ref_writes=False, base_prefixes=None, unity_registry=False):
     """Lower selected methods and their same-module call closure."""
     signatures = {}
     definitions = {}
@@ -713,7 +759,7 @@ def emit_c(methods, roots, fields=None, enum32=None, ref_types=None, method_owne
         return signatures[token]
 
     all_factories = set(factories)
-    test_types = set()
+    test_types, lookup_types, store_types = set(), set(), set()
     pending = deque([*roots, *sorted(all_factories)])
     while pending:
         token = pending.popleft()
@@ -723,7 +769,7 @@ def emit_c(methods, roots, fields=None, enum32=None, ref_types=None, method_owne
             get_sig(token)
             definitions[token], deps = lower_method(token, methods[token], get_sig, methods, fields or {}, enum32,
                                                       ref_types, method_owners, local_signatures, all_factories,
-                                                      object_sizes or {}, arena_ref_writes, base_prefixes, test_types)
+                                                      object_sizes or {}, arena_ref_writes, base_prefixes, test_types, unity_registry, lookup_types, store_types)
         except Unsupported as exc:
             record = methods.get(token, {})
             raise Unsupported(f"{token:#010x} {record.get('type', '')}::{record.get('name', '')}: {exc}") from exc
@@ -745,16 +791,26 @@ def emit_c(methods, roots, fields=None, enum32=None, ref_types=None, method_owne
                 for t in sorted(all_factories)]
     if wrappers:
         header += ["extern unsigned char *cup_rt_new(u32 type_token, u32 payload_bytes);"]
-    if any("cup_rt_store_ref(" in x for x in bodies):
+    if store_types or any("cup_rt_store_ref(" in x for x in bodies):
         header += ["extern int cup_rt_store_ref(unsigned char *slot, unsigned char *object, u32 type_token);"]
-    if test_types:
+    if test_types or store_types:
         header.append("extern u32 cup_rt_typeof(const unsigned char *object);")
-        for k in sorted(test_types):
-            accepted = [p for p in sorted(ref_types) if reachable_base(p, k, base_prefixes)]
-            condition = " || ".join(f"tag == {p}u" for p in accepted)
+    if any("cup_u_equal(" in x for x in bodies):
+        header.append("extern u32 cup_u_equal(unsigned char *left, unsigned char *right);")
+    if lookup_types:
+        header.append("extern unsigned char *cup_u_get_component(unsigned char *self, int (*accept)(u32));")
+    for k in sorted(test_types | lookup_types | store_types):
+        accepted = [p for p in sorted(ref_types) if reachable_base(p, k, base_prefixes)]
+        condition = " || ".join(f"tag == {p}u" for p in accepted)
+        header.append(f"static inline int cup_match_{k[2:]}(u32 tag) {{ return {condition}; }}")
+        if k in test_types:
             header.append(f"static unsigned char *cup_is_{k[2:]}(unsigned char *obj) {{ "
                           f"if (!obj) {{ return 0; }} u32 tag = cup_rt_typeof(obj); "
-                          f"if (!tag) {{ __builtin_trap(); }} return ({condition}) ? obj : 0; }}")
+                          f"if (!tag) {{ __builtin_trap(); }} return cup_match_{k[2:]}(tag) ? obj : 0; }}")
+        if k in store_types:
+            header.append(f"static void cup_store_{k[2:]}(unsigned char *slot, unsigned char *obj) {{ "
+                          f"u32 tag = obj ? cup_rt_typeof(obj) : {k}u; "
+                          f"if (!cup_match_{k[2:]}(tag) || !cup_rt_store_ref(slot, obj, tag)) {{ __builtin_trap(); }} }}")
     decls = [declaration(t, get_sig(t)) + ";" for t in sorted(definitions)]
     decls += [ctor_declaration(t, get_sig(t)) + ";" for t in sorted(all_factories)]
     return "\n\n".join(["\n".join(header + decls), *(definitions[t] for t in sorted(definitions)), *wrappers]) + "\n"
@@ -793,6 +849,7 @@ def main(argv=None):
         ref_types, method_owners, local_signatures, object_sizes = {}, {}, {}, {}
         arena_ref_writes = False
         base_prefixes = {}
+        unity_registry = False
         if args.layout:
             layout = json.loads(args.layout.read_text(encoding="utf-8"))
             require(isinstance(layout, dict) and layout.get("assembly") == args.assembly
@@ -802,6 +859,8 @@ def main(argv=None):
             require(isinstance(enum32, dict) and all(v in ("08", "09") for v in enum32.values()),
                     "enum32 must map local TypeDef tokens to verified int32/uint32 element types")
             ref_types = layout.get("ref_types", {})
+            unity_registry = layout.get("unity_registry", False)
+            require(type(unity_registry) is bool, "unity_registry must be Boolean")
             base_prefixes = layout.get("base_prefixes", {})
             require(isinstance(base_prefixes, dict) and all(k in ref_types and isinstance(v, str) and v in ref_types
                     for k, v in base_prefixes.items()), "invalid base_prefixes binding")
@@ -833,10 +892,10 @@ def main(argv=None):
                      if x.get("assembly") == args.assembly and x.get("base_type") == "System.Object"}
             require(object_sizes.keys() <= plain, "only audited direct System.Object subclasses support factories")
             enum32 = verified
-        require(not (args.factory or object_sizes or arena_ref_writes or base_prefixes) or args.type_index is not None,
+        require(not (args.factory or object_sizes or arena_ref_writes or base_prefixes or unity_registry) or args.type_index is not None,
                 "allocation or inheritance requires a fresh audited type index")
         source = emit_c(read_methods(args.methods_jsonl, args.assembly), args.method, fields, enum32, ref_types,
-                        method_owners, local_signatures, args.factory, object_sizes, arena_ref_writes, base_prefixes)
+                        method_owners, local_signatures, args.factory, object_sizes, arena_ref_writes, base_prefixes, unity_registry)
         compile_object(source, args.output, shlex.split(args.cc))
     except (ValueError, OSError, KeyError, subprocess.CalledProcessError) as exc:
         parser.exit(1, f"ARM11 AOT: {exc}\n")

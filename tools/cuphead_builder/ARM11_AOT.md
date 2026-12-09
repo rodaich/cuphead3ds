@@ -119,6 +119,25 @@ in the bound arena and its allocation header matches the field's type. These
 stores do not keep objects alive across rebinding. This single-threaded arena
 is not a garbage collector and does not construct Unity-derived components.
 
+## First Unity component services
+
+With `"unity_registry": true` and an audited type index, the compiler can bind
+the original Unity Object equality and zero-argument generic
+`Component.GetComponent<T>()` calls with verified metadata. Build
+`native/cuphead_unity_objects.c` alongside the arena. The host registers each
+GameObject anchor and its owned components after arena allocation. Lookup
+returns the first live assignable registered component on the same owner, or
+null if there is no match. A finalized destroyed wrapper compares equal to
+literal null, but two distinct non-null wrappers do not become equal just
+because they are destroyed. Unregistered wrappers, invalid receivers and
+unsupported overloads are not silently emulated.
+
+The direct-installation smoke accepts `--player-component` to run the
+original `AbstractLevelPlayerComponent.OnAwake` with a controlled registry and
+fixture layout. This tests initial missing, present and replaced-controller
+cases. It does not construct a serialized Unity scene or run the full
+`LevelPlayerMotor.OnAwake`.
+
 For a compiler and ARM11 MPCore instruction execution test without game
 files or GitHub secrets:
 

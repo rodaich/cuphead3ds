@@ -5,6 +5,7 @@
 static unsigned char *arena;
 static uint32_t capacity;
 static uint32_t used;
+static uint32_t generation;
 
 static void put_u32(unsigned char *p, uint32_t v)
 {
@@ -21,6 +22,7 @@ int cup_rt_bind_arena(void *storage, uint32_t bytes)
     arena = storage;
     capacity = bytes;
     used = 0;
+    ++generation;
     return 1;
 }
 
@@ -49,6 +51,11 @@ static uint32_t get_u32(const unsigned char *p)
     for (unsigned i = 0; i < 4; ++i)
         value |= (uint32_t)p[i] << (8u * i);
     return value;
+}
+
+uint32_t cup_rt_generation(void)
+{
+    return generation;
 }
 
 uint32_t cup_rt_typeof(const unsigned char *object)

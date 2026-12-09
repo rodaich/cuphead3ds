@@ -15,7 +15,7 @@ except ImportError:
     from cuphead_arm11_aot import Unsupported, emit_c, enums_from_type_index
 
 
-ROOT, CALLEE, GETTER, SETTER, SHIFT, FLOAT_ORD, FLOAT_UNORD, FLOAT_STORE, NESTED, NESTED_CALL, LOCAL_CALLEE, CONSTRUCTOR, INIT, BASE_CALL, REF_CAST = range(0x06000001, 0x06000010)
+ROOT, CALLEE, GETTER, SETTER, SHIFT, FLOAT_ORD, FLOAT_UNORD, FLOAT_STORE, NESTED, NESTED_CALL, LOCAL_CALLEE, CONSTRUCTOR, INIT, BASE_CALL, REF_CAST, LOOKUP, EQUAL_NULL = range(0x06000001, 0x06000012)
 FIELD = {"kind": "metadata_token", "table": "Field", "rid": 5, "symbol": "Fixture::value"}
 FLOAT_FIELD = {"kind": "metadata_token", "table": "Field", "rid": 6, "symbol": "Fixture::timer"}
 LAYOUT = {"0x04000005": {"owner": "Fixture", "symbol": "Fixture::value",
@@ -92,8 +92,18 @@ def methods():
     cast = body("0001120c120c", (1, "ldarg.0"), (2, "isinst",
                 {"kind": "metadata_token", "table": "TypeDef", "rid": 3, "symbol": "State"}),
                 (7, "ret"))
+    unity_scope = "UnityEngine.CoreModule"
+    lookup = body("2000120c", (1, "ldarg.0"), (2, "call",
+                  {"kind": "metadata_token", "table": "MethodSpec", "rid": 700, "symbol": "GetComponent",
+                   "declaring_symbol": "UnityEngine.Component::GetComponent", "scope_assembly": unity_scope,
+                   "signature_hex": "3001001e00", "instantiation_hex": "0a01120c"}),
+                  (7, "ret"))
+    lookup["declaring_type_token"] = "0x02000002"
+    eql = body("000102120c", (1, "ldarg.0"), (2, "ldnull"), (3, "call",
+               {"kind": "metadata_token", "table": "MemberRef", "symbol": "UnityEngine.Object::op_Equality",
+                "scope_assembly": unity_scope, "signature_hex": "000202128205128205"}), (8, "ret"))
     return {
-        BASE_CALL: base_call, REF_CAST: cast,
+        BASE_CALL: base_call, REF_CAST: cast, LOOKUP: lookup, EQUAL_NULL: eql,
         INIT: initialize, CONSTRUCTOR: ctor, NESTED: nested, NESTED_CALL: call, LOCAL_CALLEE: callee,
         FLOAT_ORD: float_body("clt"),
         FLOAT_UNORD: float_body("clt.un"),
@@ -271,6 +281,35 @@ class AotTests(unittest.TestCase):
         with self.assertRaisesRegex(Unsupported, "unbound class signature"):
             emit_c(rows, [REF_CAST])
 
+    def test_unity_call_is_gated_by_assembly_signature_and_explicit_registry(self):
+        rows = methods()
+        with self.assertRaisesRegex(Unsupported, "same-module MethodDef"):
+            emit_c(rows, [LOOKUP], ref_types=REF_TYPES)
+        src = emit_c(rows, [LOOKUP, EQUAL_NULL], ref_types=REF_TYPES, unity_registry=True)
+        self.assertIn("cup_u_get_component(self, cup_match_02000003)", src)
+        self.assertIn("cup_u_equal(p_0, 0)", src)
+        rows[LOOKUP]["instructions"][1]["operand"]["scope_assembly"] = "Other"
+        with self.assertRaisesRegex(Unsupported, "same-module MethodDef"):
+            emit_c(rows, [LOOKUP], ref_types=REF_TYPES, unity_registry=True)
+
+    def test_method_spec_extraction_keeps_generic_method_and_instantiation(self):
+        from types import SimpleNamespace as NS
+        try:
+            from .cuphead_deep_scan import _resolve_il_operand
+        except ImportError:
+            from cuphead_deep_scan import _resolve_il_operand
+        scope = NS(table=NS(name="AssemblyRef"), row=NS(Name="UnityEngine.CoreModule"))
+        parent = NS(row=NS(TypeNamespace="UnityEngine", TypeName="Component", ResolutionScope=scope),
+                    table=NS(name="TypeRef"))
+        member = NS(Class=parent, Name="GetComponent", Signature=NS(value=bytes.fromhex("3001001e00")))
+        spec = NS(Method=NS(table=NS(name="MemberRef"), row=member), Instantiation=NS(value=bytes.fromhex("0a01120c")))
+        pe = NS(net=NS(mdtables=NS(MethodSpec=NS(rows=[spec]))))
+        data = _resolve_il_operand(pe, NS(table=43, rid=1))
+        self.assertEqual(data["declaring_symbol"], "UnityEngine.Component::GetComponent")
+        self.assertEqual(data["instantiation_hex"], "0a01120c")
+        self.assertEqual(data["signature_hex"], "3001001e00")
+        self.assertEqual(data["scope_assembly"], "UnityEngine.CoreModule")
+
     def test_real_decoded_cil_offsets(self):
         try:
             from dncil.cil.body.reader import read_method_body_from_bytes
@@ -299,7 +338,7 @@ class AotTests(unittest.TestCase):
             (path / "methods.jsonl").write_text("".join(json.dumps(x)+"\n" for x in rows), encoding="utf-8")
             (path / "layout.json").write_text(json.dumps({"assembly": "Assembly-CSharp.dll", "fields": LAYOUT | NESTED_FIELDS, "enum32": ENUM32, "ref_types": REF_TYPES, "method_owners": NESTED_OWNERS,
                                                           "object_sizes":{"0x02000003": 8}, "arena_ref_writes": True,
-                                                          "base_prefixes":{"0x02000002":"0x02000003"}}), encoding="utf-8")
+                                                          "base_prefixes":{"0x02000002":"0x02000003"}, "unity_registry": True}), encoding="utf-8")
             entries = [{"assembly": "Assembly-CSharp.dll", "metadata_token": k,
                         "base_type": "System.Object", "full_name": v} for k, v in REF_TYPES.items()]
             entries[0].update(base_type="State", base_type_token="0x02000003")
@@ -312,7 +351,7 @@ class AotTests(unittest.TestCase):
             cli = Path(__file__).resolve().parents[1] / "builder_cli.py"
             subprocess.run([sys.executable, str(cli), "cuphead", "arm11-aot", str(path / "methods.jsonl"), "--layout", str(path / "layout.json"),
                             "--output", str(obj), "--cc", shlex.join(compiler), "--type-index", str(audited_types),
-                            *[arg for root in (ROOT, GETTER, SETTER, SHIFT, FLOAT_ORD, FLOAT_UNORD, FLOAT_STORE, NESTED, NESTED_CALL, INIT, BASE_CALL, REF_CAST) for arg in ("--method", hex(root))]], check=True)
+                            *[arg for root in (ROOT, GETTER, SETTER, SHIFT, FLOAT_ORD, FLOAT_UNORD, FLOAT_STORE, NESTED, NESTED_CALL, INIT, BASE_CALL, REF_CAST, LOOKUP, EQUAL_NULL) for arg in ("--method", hex(root))]], check=True)
             with obj.open("rb") as stream:
                 header = ELFFile(stream)
                 self.assertEqual(header.header.e_machine, "EM_ARM")
@@ -323,7 +362,7 @@ class AotTests(unittest.TestCase):
             subprocess.run([*compiler, "-march=armv6k", "-marm", "-mfloat-abi=hard", "-mfpu=vfp",
                             "-nostdlib", "-ffreestanding", "-O2", "-fno-sanitize=all", "-T", str(script),
                             str(obj), str(Path(__file__).with_name("native") / "cuphead_object_arena.c"),
-                            "-o", str(elf)], check=True)
+                            str(Path(__file__).with_name("native") / "cuphead_unity_objects.c"), "-o", str(elf)], check=True)
             uc = Uc(UC_ARCH_ARM, UC_MODE_ARM)
             uc.ctl_set_cpu_model(UC_CPU_ARM_11MPCORE)
             uc.reg_write(UC_ARM_REG_FPEXC, 1 << 30)
@@ -419,6 +458,31 @@ class AotTests(unittest.TestCase):
             self.assertEqual(invoke("cup_rt_new", 0x02000003, 0xffffffff), 0)
             with self.assertRaises(UcError):
                 invoke("cup_new_0600000c", 99)
+
+            unity_arena = receiver + 0x400
+            self.assertEqual(invoke("cup_rt_bind_arena", unity_arena, 176), 1)
+            anchor = invoke("cup_rt_new", 0x02000004, 8)
+            motor = invoke("cup_rt_new", 0x02000002, 8)
+            controller = invoke("cup_rt_new", 0x02000003, 8)
+            unrelated_anchor = invoke("cup_rt_new", 0x02000004, 8)
+            other_controller = invoke("cup_rt_new", 0x02000003, 8)
+            self.assertEqual(invoke("cup_u_register", anchor, anchor), 1)
+            self.assertEqual(invoke("cup_u_register", unrelated_anchor, unrelated_anchor), 1)
+            self.assertEqual(invoke("cup_u_register", other_controller, unrelated_anchor), 1)
+            self.assertEqual(invoke("cup_u_register", motor, anchor), 1)
+            # The requester is also an assignable component, so attachment order
+            # determines which match is returned. A different owner never matches.
+            self.assertEqual(run(LOOKUP, motor), motor)
+            self.assertEqual(invoke("cup_u_register", controller, anchor), 1)
+            self.assertEqual(run(EQUAL_NULL, controller), 0)
+            self.assertEqual(invoke("cup_u_finalize_destroy", controller), 1)
+            self.assertEqual(run(EQUAL_NULL, controller), 1)
+            self.assertEqual(run(EQUAL_NULL, 0), 1)
+            self.assertEqual(invoke("cup_u_equal", controller, other_controller), 0)
+            self.assertEqual(invoke("cup_u_finalize_destroy", anchor), 1)
+            self.assertEqual(run(EQUAL_NULL, motor), 1)
+            with self.assertRaises(UcError):
+                run(LOOKUP, motor)
 
 
 if __name__ == "__main__":
