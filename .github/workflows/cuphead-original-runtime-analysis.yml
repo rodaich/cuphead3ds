@@ -9,6 +9,7 @@ on:
       - .github/workflows/cuphead-original-runtime-analysis.yml
       - .github/actions/publish-audit-reports/action.yml
       - tools/cuphead_builder/cuphead_deep_scan.py
+      - tools/cuphead_builder/cuphead_stage_index.py
       - tools/cuphead_builder/cuphead_cil_backend.py
       - tools/cuphead_builder/test_cuphead_cil_backend.py
 
@@ -97,6 +98,23 @@ jobs:
           print("Managed directory exists:", (data / "Managed").is_dir())
           print("AssetBundles files:", sum(1 for p in bundles.rglob("*") if p.is_file()))
           pathlib.Path("/tmp/cuphead-game-path.txt").write_text(str(game), encoding="utf-8")
+          PY
+
+      - name: Read original player BuildSettings scene order
+        continue-on-error: true
+        run: |
+          set -euo pipefail
+          GAME="$(cat /tmp/cuphead-game-path.txt)"
+          python tools/cuphead_builder/cuphead_stage_index.py "$GAME" > /tmp/cuphead-original-stage-index.json
+          python - <<'PY'
+          import json
+          from pathlib import Path
+          result = json.loads(Path("/tmp/cuphead-original-stage-index.json").read_text(encoding="utf-8"))
+          print("BuildSettings:", result["build_settings_file"], "scene count:", len(result["scenes"]))
+          for scene in result["scenes"]:
+              name = Path(scene["scene_path"]).stem
+              if any(term in name.casefold() for term in ("veggies", "tutorial", "forest")):
+                  print("Original candidate:", scene["build_index"], name, scene["serialized_level"])
           PY
 
       - name: Audit Unity assets, managed assemblies and CIL method bodies
