@@ -40,5 +40,46 @@ class UnityBindingsTests(unittest.TestCase):
             self.assertEqual(report["managed_class_details"][0]["full_name"],"LevelPlayerMotor")
             self.assertTrue((root/"out"/"CUPHEAD-UNITY-SCRIPT-BINDINGS.csv").is_file())
 
+    def test_file_table_beats_wrong_local_path_id_and_rejects_ambiguous_external(self):
+        with tempfile.TemporaryDirectory() as td:
+            root = pathlib.Path(td)
+            scene = "Cuphead_Data/level0"
+            def obj(container, serialized, path_id, kind, cls=""):
+                return {"container_path": container, "serialized_file": serialized,
+                        "path_id": path_id, "type": kind, "typetree": {"m_ClassName": cls}}
+
+            records = [
+                obj(scene, "level0", 44, "MonoScript", "WrongLocal"),
+                obj("Cuphead_Data/sharedassets0.assets", "sharedassets0.assets", 44,
+                    "MonoScript", "LevelPlayerMotor"),
+                obj("Cuphead_Data/other/sharedassets0.assets", "sharedassets0.assets", 44,
+                    "MonoScript", "WrongOther"),
+                obj("bundles/a", "CAB-duplicate", 44, "MonoScript", "WrongArchive"),
+                obj("bundles/b", "CAB-duplicate", 12, "GameObject"),
+            ]
+            (root / "CUPHEAD-UNITY-TYPETREES.jsonl").write_text(
+                "\n".join(map(json.dumps, records)), encoding="utf-8")
+
+            def component(path, file_id, external=None):
+                return {"container_path": scene, "serialized_file": "level0", "path_id": path,
+                        "script_file_id": file_id, "script_path_id": 44,
+                        "script_external_path": external}
+
+            graph = {"script_components": [
+                component(1, 1, "sharedassets0.assets"),
+                component(2, 2, "archive:/CAB-duplicate/CAB-duplicate"),
+                component(3, 0),
+                component(4, 3),
+            ]}
+            (root / "CUPHEAD-SCENE-GRAPH.json").write_text(json.dumps(graph), encoding="utf-8")
+            report = analyze(root, root / "out")
+            bindings = {row["component_path_id"]: row for row in report["script_bindings"]}
+            self.assertEqual(bindings[1]["class_name"], "LevelPlayerMotor")
+            self.assertEqual(bindings[1]["resolution"], "exact_external")
+            self.assertEqual(bindings[3]["class_name"], "WrongLocal")
+            self.assertEqual(bindings[3]["resolution"], "exact_local")
+            self.assertEqual({row["resolution_status"] for row in report["unresolved_components"]},
+                             {"ambiguous_external_file", "missing_external_file"})
+
 if __name__=="__main__":
     unittest.main()

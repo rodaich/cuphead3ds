@@ -156,6 +156,8 @@ def scan_unity_containers(data_root: pathlib.Path, asset_root: pathlib.Path, out
         for obj in environment.objects:
             typ = getattr(getattr(obj, "type", None), "name", "Unknown")
             path_id = int(getattr(obj, "path_id", 0) or 0)
+            assets_file = getattr(obj, "assets_file", None)
+            serialized_name = str(getattr(assets_file, "name", "") or "")
             read_error = None
             try:
                 data = obj.read()
@@ -187,10 +189,16 @@ def scan_unity_containers(data_root: pathlib.Path, asset_root: pathlib.Path, out
                     if isinstance(script, dict):
                         fields["script_path_id"] = script.get("m_PathID", 0)
                         fields["script_file_id"] = script.get("m_FileID", 0)
+                        file_id = fields["script_file_id"]
+                        externals = getattr(assets_file, "externals", ()) or ()
+                        if type(file_id) is int and 1 <= file_id <= len(externals):
+                            fields["script_external_path"] = str(
+                                getattr(externals[file_id - 1], "path", "") or "")
                 record = {
                     "container": path.name,
                     "container_path": relative,
                     "source_kind": source_kind,
+                    "serialized_file": serialized_name,
                     "path_id": path_id,
                     "type": typ,
                     "name": name,
@@ -203,8 +211,8 @@ def scan_unity_containers(data_root: pathlib.Path, asset_root: pathlib.Path, out
                 records.append(record)
                 if typetree_stream is not None:
                     typetree_stream.write(json.dumps({
-                        "container_path": relative, "path_id": path_id,
-                        "type": typ, "name": name, "typetree": _json_safe(tree),
+                        "container_path": relative, "serialized_file": serialized_name,
+                        "path_id": path_id, "type": typ, "name": name, "typetree": _json_safe(tree),
                     }, ensure_ascii=False, default=str) + "\n")
                 if read_error:
                     errors.append({"file": relative, "path_id": path_id, "type": typ, "stage": "object_read", "error": read_error})
@@ -214,7 +222,8 @@ def scan_unity_containers(data_root: pathlib.Path, asset_root: pathlib.Path, out
                 source_counts[source_kind] += 1
                 if typ == "GameObject":
                     scene_graph["gameobjects"].append({
-                        "container_path": relative, "path_id": path_id, "name": name,
+                        "container_path": relative, "serialized_file": serialized_name,
+                        "path_id": path_id, "name": name,
                         "active": fields.get("m_IsActive"), "references": refs[:500],
                     })
                 elif typ in ("Transform", "RectTransform"):
@@ -228,6 +237,8 @@ def scan_unity_containers(data_root: pathlib.Path, asset_root: pathlib.Path, out
                 elif typ == "MonoBehaviour":
                     scene_graph["script_components"].append({
                         "container_path": relative, "path_id": path_id,
+                        "serialized_file": serialized_name,
+                        "script_external_path": fields.get("script_external_path"),
                         "script_file_id": fields.get("script_file_id"),
                         "script_path_id": fields.get("script_path_id"),
                         "references": refs[:500],

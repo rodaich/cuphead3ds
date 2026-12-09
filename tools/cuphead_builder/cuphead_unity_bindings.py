@@ -14,6 +14,53 @@ PRIORITY = {
     "MapPlayerLadderManager", "LevelAudio", "LevelHUDPlayerHealth",
 }
 
+def _normalized_name(value):
+    return str(value or "").replace("\\", "/").casefold().rstrip("/")
+
+
+class SerializedFileIndex:
+    """Resolve PPtr file IDs without treating equal path IDs as equal assets."""
+
+    def __init__(self):
+        self.by_filename = collections.defaultdict(set)
+
+    def add(self, container, serialized_file):
+        if serialized_file:
+            name = _normalized_name(serialized_file).rsplit("/", 1)[-1]
+            self.by_filename[name].add((container, serialized_file))
+
+    def target(self, component):
+        container = component.get("container_path", "")
+        source = (container, component.get("serialized_file") or "")
+        file_id = component.get("script_file_id")
+        if type(file_id) is not int or file_id < 0:
+            return None, "invalid_file_id"
+        if file_id == 0:
+            return source, "exact_local"
+        external = _normalized_name(component.get("script_external_path"))
+        if not external:
+            return None, "missing_external_file"
+        basename = external.rsplit("/", 1)[-1]
+        matches = self.by_filename.get(basename, set())
+        same_container = {entry for entry in matches if entry[0] == container}
+        # An archive pointer refers to another entry in its own or an
+        # external archive. Never prefer a loose asset with the same name.
+        if external.startswith("archive:/"):
+            matches = same_container or {
+                entry for entry in matches
+                if _normalized_name(entry[0]).rsplit("/", 1)[-1] != basename
+            }
+        elif not external.startswith(("/", "assets/")):
+            parent = _normalized_name(container).rpartition("/")[0]
+            exact_path = (parent + "/" + external).lstrip("/")
+            loose = {entry for entry in matches
+                     if _normalized_name(entry[0]) == exact_path}
+            matches = loose or matches
+        if len(matches) == 1:
+            return next(iter(matches)), "exact_external"
+        return None, "ambiguous_external_file" if matches else "missing_external_file"
+
+
 def analyze(audit_dir, output_dir):
     root = pathlib.Path(audit_dir)
     out = pathlib.Path(output_dir)
@@ -28,6 +75,7 @@ def analyze(audit_dir, output_dir):
     # Keep every candidate and collapse only candidates with identical managed
     # identity (class, namespace, assembly); never let bundle traversal order win.
     scripts_by_path_id = collections.defaultdict(list)
+    file_index = SerializedFileIndex()
     typetree_lines = 0
     typetree_errors = 0
     with typetrees.open("r", encoding="utf-8") as stream:
@@ -38,6 +86,7 @@ def analyze(audit_dir, output_dir):
             except (ValueError, TypeError):
                 typetree_errors += 1
                 continue
+            file_index.add(obj.get("container_path", ""), obj.get("serialized_file"))
             if obj.get("type") != "MonoScript":
                 continue
             tree = obj.get("typetree") or {}
@@ -49,33 +98,42 @@ def analyze(audit_dir, output_dir):
                     "namespace": tree.get("m_Namespace", ""),
                     "assembly": tree.get("m_AssemblyName", ""),
                     "mono_script_container": obj.get("container_path", ""),
+                    "mono_script_serialized_file": obj.get("serialized_file", ""),
                 }
                 scripts_by_path_id[path_id].append(value)
 
     graph = json.loads(graph_path.read_text(encoding="utf-8"))
     gameobjects = {
-        (obj.get("container_path"), obj.get("path_id")): obj
+        (obj.get("container_path"), obj.get("serialized_file") or "", obj.get("path_id")): obj
         for obj in graph.get("gameobjects", [])
     }
     links = []
     unresolved = []
     by_class = collections.Counter()
     by_container = collections.Counter()
+    resolution_counts = collections.Counter()
     for component in graph.get("script_components", []):
         container = component.get("container_path", "")
         component_path_id = component.get("path_id")
         script_path_id = component.get("script_path_id")
         candidates = scripts_by_path_id.get(script_path_id, [])
-        # Prefer a MonoScript in the same serialized container. If it is not
-        # present there (common for AssetBundle external references), accept
-        # multiple copies only when their managed identity is identical.
-        local = [x for x in candidates if x["mono_script_container"] == container]
-        pool = local or candidates
+        serialized = component.get("serialized_file") or ""
+        if serialized:
+            target, resolution = file_index.target(component)
+            pool = [candidate for candidate in candidates if (
+                candidate["mono_script_container"], candidate["mono_script_serialized_file"]
+            ) == target] if target is not None else []
+        else:
+            # Pre-file-table audits remain useful for triage, not for loading
+            # runtime objects. Tag these explicitly as legacy evidence.
+            local = [x for x in candidates if x["mono_script_container"] == container]
+            pool = (local if component.get("script_file_id") == 0 else candidates)
+            resolution = "legacy_identity_only"
         identities = {
             (x["class_name"], x["namespace"], x["assembly"])
             for x in pool
         }
-        if len(identities) == 1 and pool:
+        if len(identities) == 1 and (not serialized or len(pool) == 1):
             script = dict(sorted(pool, key=lambda x: x["mono_script_container"])[0])
             script["mono_script_containers"] = sorted({
                 x["mono_script_container"] for x in pool
@@ -88,16 +146,22 @@ def analyze(audit_dir, output_dir):
                 "component_path_id": component_path_id,
                 "script_file_id": component.get("script_file_id"),
                 "script_path_id": script_path_id,
-                "resolution_status": "missing" if not candidates else "ambiguous",
+                "resolution_status": ("missing_script_in_target" if resolution.startswith("exact")
+                                      else resolution) if not pool else "ambiguous_script",
                 "candidate_scripts": candidates,
             })
             continue
         go_ref = next((ref for ref in component.get("references", [])
                        if ref.get("field") == "$.m_GameObject"), None)
-        go = gameobjects.get((container, go_ref.get("path_id"))) if go_ref else None
+        go = (gameobjects.get((container, serialized, go_ref.get("path_id")))
+              if go_ref and go_ref.get("file_id") == 0 else None)
+        resolution_counts[resolution] += 1
         record = {
             "container_path": container,
             "component_path_id": component_path_id,
+            "serialized_file": serialized,
+            "script_file_id": component.get("script_file_id"),
+            "resolution": resolution,
             "script_path_id": script_path_id,
             **script,
             "gameobject_path_id": go_ref.get("path_id") if go_ref else None,
@@ -143,6 +207,7 @@ def analyze(audit_dir, output_dir):
         ),
         "scene_graph_script_components": len(graph.get("script_components", [])),
         "resolved_script_bindings": len(links),
+        "bindings_by_resolution": dict(resolution_counts),
         "unresolved_script_components": len(unresolved),
         "distinct_bound_classes": len(linked_names),
         "classes_with_instance_counts": dict(by_class.most_common()),
@@ -153,7 +218,7 @@ def analyze(audit_dir, output_dir):
         "limitations": [
             "Only links with a script_path_id exposed by the scene graph can be resolved.",
             "Unresolved MonoBehaviour entries are retained with their path IDs; no class name is guessed.",
-            "MonoScript path IDs are indexed with all container candidates; identical managed identities are safely deduplicated, while conflicting identities remain unresolved.",
+            "Exact binding requires a matching serialized file and path ID; legacy identity-only matches are not runtime bindings.",
             "The output is static evidence from serialized Unity data; it does not execute C# or prove native runtime compatibility.",
         ],
     }
@@ -170,8 +235,10 @@ def analyze(audit_dir, output_dir):
         json.dumps(report, ensure_ascii=False, indent=2), encoding="utf-8"
     )
     with (out / "CUPHEAD-UNITY-SCRIPT-BINDINGS.csv").open("w", encoding="utf-8", newline="") as stream:
-        fields = ["container_path", "class_name", "namespace", "assembly", "gameobject_name",
-                  "gameobject_active", "gameobject_path_id", "component_path_id", "script_path_id"]
+        fields = ["container_path", "serialized_file", "resolution", "class_name", "namespace",
+                  "assembly", "gameobject_name", "gameobject_active", "gameobject_path_id",
+                  "component_path_id", "script_file_id", "script_path_id",
+                  "mono_script_container", "mono_script_serialized_file"]
         writer = csv.DictWriter(stream, fieldnames=fields)
         writer.writeheader()
         for item in report["script_bindings"]:

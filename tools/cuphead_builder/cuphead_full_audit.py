@@ -13,8 +13,10 @@ except ImportError:
     dnfile = None
 try:
     from .cuphead_deep_scan import scan_unity_containers, scan_managed_assemblies
+    from .cuphead_unity_bindings import SerializedFileIndex
 except ImportError:
     from cuphead_deep_scan import scan_unity_containers, scan_managed_assemblies
+    from cuphead_unity_bindings import SerializedFileIndex
 
 ALLOW={"AssetBundle","AssetBundleManifest","GameObject","Transform","RectTransform","MonoBehaviour","MonoScript","AnimationClip","Animator","AnimatorController","AnimatorOverrideController","Sprite","SpriteAtlas","Texture2D","AudioClip","TextAsset","Font","Material","Mesh","Shader","PrefabInstance","SceneAsset","VideoClip","Animation","RuntimeAnimatorController"}
 RULES={
@@ -207,19 +209,38 @@ def build(game,out):
         record["category"] = classify(record["container"], record["name"], record["type"])
         cats[record["category"]] = cats.get(record["category"], 0) + 1
     managed = scan_managed_assemblies(data/"Managed", out)
-    # Link MonoBehaviour instances to MonoScript records within each bundle.
-    script_map={(x["bundle_path"],x["path_id"]):x["fields"] for x in objects if x["type"]=="MonoScript"}
-    script_candidates=defaultdict(list)
-    for script in objects:
-        if script["type"]=="MonoScript": script_candidates[script["path_id"]].append(script["fields"])
-    links=[]
-    for x in objects:
-        if x["type"]=="MonoBehaviour":
-            script_id=int(x["fields"].get("script_path_id") or 0)
-            sf=script_map.get((x["bundle_path"],script_id),{})
-            if not sf and len(script_candidates.get(script_id,[]))==1: sf=script_candidates[script_id][0]
-            x["fields"].update({"script_class":sf.get("m_ClassName",""),"script_namespace":sf.get("m_Namespace",""),"script_assembly":sf.get("m_AssemblyName","")})
-            if sf.get("m_ClassName"): links.append({"bundle":x["bundle"],"path_id":x["path_id"],"class":sf.get("m_ClassName"),"namespace":sf.get("m_Namespace"),"assembly":sf.get("m_AssemblyName")})
+    # Bind only against the serialized file named by each MonoBehaviour PPtr.
+    file_index = SerializedFileIndex()
+    scripts = defaultdict(list)
+    for obj in objects:
+        container = obj["container_path"]
+        serialized = obj.get("serialized_file", "")
+        file_index.add(container, serialized)
+        if obj["type"] == "MonoScript":
+            scripts[(container, serialized, obj["path_id"])].append(obj["fields"])
+    links = []
+    for component in deep_scan["scene_graph"]["script_components"]:
+        target, resolution = file_index.target(component)
+        if not component.get("serialized_file") or target is None:
+            continue
+        candidates = scripts.get((*target, component.get("script_path_id")), [])
+        if len(candidates) != 1:
+            continue
+        sf = candidates[0]
+        if sf.get("m_ClassName"):
+            links.append({"bundle": pathlib.Path(component["container_path"]).name,
+                          "container_path": component["container_path"],
+                          "serialized_file": component["serialized_file"],
+                          "path_id": component["path_id"], "class": sf["m_ClassName"],
+                          "namespace": sf.get("m_Namespace"), "assembly": sf.get("m_AssemblyName"),
+                          "resolution": resolution})
+    bindings = {(x["container_path"], x["serialized_file"], x["path_id"]): x for x in links}
+    for obj in objects:
+        if obj["type"] == "MonoBehaviour":
+            link = bindings.get((obj["container_path"], obj.get("serialized_file", ""), obj["path_id"]), {})
+            obj["fields"].update(script_class=link.get("class", ""),
+                                 script_namespace=link.get("namespace", ""),
+                                 script_assembly=link.get("assembly", ""))
     groups=defaultdict(list)
     for x in objects:
         if x["category"] in ("menu_ui","menu_ui_candidate","player","enemy","boss","level_environment","audio","animation_vfx"):

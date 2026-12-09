@@ -78,5 +78,37 @@ class DeepUnityDiscoveryTests(unittest.TestCase):
             self.assertEqual(len(record["typetree"]["m_Raw"]["__sha256__"]), 64)
 
 
+    def test_exports_script_pointer_external_table_entry(self):
+        class ScriptComponent:
+            type = SimpleNamespace(name="MonoBehaviour")
+            path_id = 91
+            assets_file = SimpleNamespace(
+                name="CAB-player",
+                externals=[SimpleNamespace(path="wrong.assets"),
+                           SimpleNamespace(path="archive:/CAB-scripts/CAB-scripts")],
+            )
+
+            def read(self):
+                return SimpleNamespace(m_Name="")
+
+            def read_typetree(self):
+                return {"m_Script": {"m_FileID": 2, "m_PathID": 5}}
+
+        with tempfile.TemporaryDirectory() as tmp:
+            data = pathlib.Path(tmp) / "Cuphead_Data"
+            bundles = data / "StreamingAssets" / "AssetBundles"
+            bundles.mkdir(parents=True)
+            (bundles / "atlas_player").write_bytes(b"bundle")
+            out = pathlib.Path(tmp) / "audit"
+            out.mkdir()
+            with patch("cuphead_deep_scan.UnityPy.load",
+                       return_value=SimpleNamespace(objects=[ScriptComponent()])):
+                result = scan_unity_containers(data, bundles, out)
+            component = result["scene_graph"]["script_components"][0]
+            self.assertEqual(component["serialized_file"], "CAB-player")
+            self.assertEqual(component["script_external_path"], "archive:/CAB-scripts/CAB-scripts")
+            self.assertEqual(component["script_path_id"], 5)
+
+
 if __name__ == "__main__":
     unittest.main()
