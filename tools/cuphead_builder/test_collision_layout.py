@@ -93,6 +93,20 @@ class CollisionLayoutTests(unittest.TestCase):
             ]}),
         )
         run_arm11(fixture, compiler)
+        # Relocate one synthetic base body, preserving the same receiver in
+        # the native scene registry. The original chain runs in source CI.
+        base_method = 0x06e10001
+        base_owner = "0x02e10001"
+        fixture.prefix[1]["instructions"][-1:] = [
+            {"offset": 4, "opcode": "ldarg.0", "operand": None},
+            {"offset": 5, "opcode": "call", "operand": Metadata.engine_call_operand(base_method, "FixtureBase")},
+            {"offset": 6, "opcode": "ret", "operand": None},
+        ]
+        base = dict(fixture.prefix[1], type="FixtureBase", declaring_type_token=base_owner,
+                    instructions=[{"offset": 1, "opcode": "ret", "operand": None}])
+        fixture.base = ({base_method: base}, {base_owner: "FixtureBase"}, {owner: base_owner}, {}, {}, None)
+        fixture.engine_base = True
+        run_arm11(fixture, compiler)
 
 
     def test_scalar_prefix_rejects_wrong_owner_and_boundary(self):

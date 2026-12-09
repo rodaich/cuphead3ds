@@ -89,7 +89,7 @@ jobs:
               managed_dir = candidates[0].replace("\\", "/").rpartition("/")[0]
               # Direct assembly references of the audited Unity 2017 build.
               # The proof checks AssemblyRef against the actual Assembly identity.
-              exact_modules = {"UnityEngine.Physics2DModule.dll", "UnityEngine.CoreModule.dll"}
+              exact_modules = {"UnityEngine.Physics2DModule.dll", "UnityEngine.CoreModule.dll", "mscorlib.dll"}
               engine_modules = {}
               for line in listing.stdout.splitlines():
                   if not line.startswith("Path = "):
@@ -102,11 +102,11 @@ jobs:
                       raise SystemExit("Duplicate Unity Engine module in the original managed directory.")
                   engine_modules[leaf.casefold()] = (entry, leaf)
               if {leaf for _, leaf in engine_modules.values()} != exact_modules:
-                  raise SystemExit("Missing original Unity Physics2D/Core assembly.")
+                  raise SystemExit("Missing original Unity Physics2D, Core, or CLR assembly.")
               for entry, leaf in engine_modules.values():
                   extract(entry, leaf)
           PY
           python tools/cuphead_builder/cuphead_original_smoke.py "$workspace/Assembly-CSharp.dll" ${{ matrix.flags }}
           if [[ "$CHECK_COLLISION_LAYOUT" == true ]]; then
-            python tools/cuphead_builder/cuphead_collision_layout.py "$workspace/Assembly-CSharp.dll" --execute-arm11-prefix --local-base-chain
+            python tools/cuphead_builder/cuphead_collision_layout.py "$workspace/Assembly-CSharp.dll" --execute-arm11-prefix --engine-base-chain
           fi

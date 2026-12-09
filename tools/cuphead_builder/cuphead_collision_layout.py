@@ -194,7 +194,86 @@ class Metadata:
         require(end and (size_floor == 0 or size_floor >= end), "invalid explicit class size")
         return align(max(end, size_floor), maximum), maximum, tuple(slots), tuple(offsets)
 
-    def bind_local_base_chain(self, tables, motor, base_instructions, fixture_bytes):
+    def link_engine_base_chain(self, entry_member, game_tables, native_methods, owners, prefixes,
+                               local_owner, local_base):
+        """Relocate original engine/CLR MethodDefs for this specific constructor smoke."""
+        game_refs = rows(game_tables, "MemberRef")
+        rid = entry_member.rid
+        require(entry_member.table == 0x0a and 1 <= rid <= len(game_refs), "invalid game engine MemberRef")
+        entry = game_refs[rid - 1]
+        require(table_name(entry.Class) == "TypeRef" and blob(entry.Signature) == b"\x20\x00\x01"
+                and str(entry.Name) == ".ctor", "invalid Unity entry signature")
+        engine_tables, engine_type, module = self.resolve_ref(game_tables, entry.Class.row)
+        require(module == "UnityEngine.CoreModule" and type_name(engine_type) == "UnityEngine.MonoBehaviour",
+                "motor's engine base identity changed")
+        engine = self.load(self.directory / (module + ".dll"))
+        engine_types, engine_methods = rows(engine_tables, "TypeDef"), rows(engine_tables, "MethodDef")
+
+        def ctor(type_def):
+            return one((n.row for n in type_def.MethodList if str(n.row.Name) == ".ctor"
+                        and blob(n.row.Signature) == b"\x20\x00\x01"), "ambiguous base constructor")
+
+        order = ("UnityEngine.MonoBehaviour", "UnityEngine.Behaviour", "UnityEngine.Component",
+                 "UnityEngine.Object", "System.Object")
+        method_ids = {name: 0x06e10001 + i for i, name in enumerate(order)}
+        type_ids = {name: f"0x{0x02e10001 + i:08x}" for i, name in enumerate(order)}
+        require(len(rows(game_tables, "MethodDef")) < 0xe10001
+                and len(rows(game_tables, "TypeDef")) < 0xe10001, "engine relocation conflicts with game metadata")
+        previous = local_owner
+        for i, name in enumerate(order):
+            require(type_name(engine_type) == name, "unexpected engine constructor hierarchy")
+            owner = type_ids[name]
+            owners[owner], prefixes[previous] = name, owner
+            previous = owner
+            unrelocated = ctor(engine_type)
+            body = CilMethodBody(_DnfileMethodBodyReader(engine, unrelocated))
+            expected = ["ret"] if name == "System.Object" else ["ldarg.0", "call", "ret"]
+            require(not body.exception_handlers and [x.opcode.name for x in body.instructions] == expected,
+                    "engine base constructor body differs from the required simple chain")
+            insns = [original_instruction(engine, x) for x in body.instructions]
+            native_methods[method_ids[name]] = {"name": ".ctor", "type": name,
+                "signature_hex": "200001", "body_status": "decoded", "exception_handlers": [],
+                "local_signature_hex": "", "declaring_type_token": owner, "instructions": insns}
+            if name == "System.Object":
+                break
+            call = body.instructions[1].operand
+            next_base = engine_type.Extends
+            if name != "UnityEngine.Object":
+                require(table_name(next_base) == "TypeDef" and next_base.row in engine_types
+                        and call.table == 0x06 and 1 <= call.rid <= len(engine_methods)
+                        and engine_methods[call.rid - 1] is ctor(next_base.row),
+                        "Unity base constructor does not call the declared parent")
+                engine_type = next_base.row
+            else:
+                refs = rows(engine_tables, "MemberRef")
+                require(call.table == 0x0a and 1 <= call.rid <= len(refs) and table_name(next_base) == "TypeRef",
+                        "UnityEngine.Object does not call the CLR base")
+                member = refs[call.rid - 1]
+                require(table_name(member.Class) == "TypeRef" and member.Class.row is next_base.row
+                        and str(member.Name) == ".ctor" and blob(member.Signature) == b"\x20\x00\x01",
+                        "CLR Object constructor identity changed")
+                scope = next_base.row.ResolutionScope
+                require(table_name(scope) == "AssemblyRef" and str(scope.row.Name) == "mscorlib",
+                        "unexpected CLR base scope")
+                engine = self.load(self.directory / "mscorlib.dll")
+                core = engine.net.mdtables
+                require(identity(one(rows(core, "Assembly"), "missing CLR assembly identity")) == identity(scope.row),
+                        "CLR assembly identity mismatch")
+                engine_type = one((row for row in rows(core, "TypeDef")
+                                   if type_name(row) == "System.Object"), "missing CLR Object type")
+            next_name = order[i + 1]
+            insns[1]["operand"] = self.engine_call_operand(method_ids[next_name], next_name)
+
+        # Repoint the verified external call to the relocated original body.
+        local_base[1]["operand"] = self.engine_call_operand(method_ids[order[0]], order[0])
+        return local_base
+
+    @staticmethod
+    def engine_call_operand(method, owner):
+        return {"kind": "metadata_token", "table": "MethodDef",
+                "rid": method & 0xffffff, "symbol": owner + "::.ctor"}
+
+    def bind_local_base_chain(self, tables, motor, base_instructions, fixture_bytes, with_engine=False):
         """Bind original local constructor bodies, stopping before the external engine."""
         types = rows(tables, "TypeDef")
         methods = rows(tables, "MethodDef")
@@ -267,7 +346,12 @@ class Metadata:
                         and external.get("symbol") == "UnityEngine.MonoBehaviour::.ctor"
                         and external.get("scope_assembly") == "UnityEngine.CoreModule"
                         and external.get("signature_hex") == "200001", "Unity base constructor edge changed")
-                insns = [original_instruction(self.game, base_instructions[-1])]
+                if with_engine:
+                    insns = self.link_engine_base_chain(
+                        base_instructions[1].operand, tables, native_methods, owners, prefixes,
+                        parent_token, [original_instruction(self.game, i) for i in base_instructions])
+                else:
+                    insns = [original_instruction(self.game, base_instructions[-1])]
             else:
                 next_base = base_type.Extends
                 require(table_name(next_base) == "TypeDef", "unexpected base constructor scope")
@@ -284,7 +368,7 @@ class Metadata:
             current_token, owner = parent_token, base_type
         return native_methods, owners, prefixes, layout, closed_lists, native_list_tag
 
-    def prove(self, with_base=False):
+    def prove(self, with_base=False, with_engine=False):
         tables = self.game.net.mdtables
         motor = one((t for t in rows(tables, "TypeDef") if type_name(t) == "LevelPlayerMotor"),
                     "no unique LevelPlayerMotor")
@@ -354,9 +438,10 @@ class Metadata:
                 "offset": slot * 4, "object_size": 12 + len(self.expected_scalars),
             }
         self.receiver = owner_token, layout
-        if with_base:
+        self.engine_base = with_engine
+        if with_base or with_engine:
             self.base = self.bind_local_base_chain(tables, motor, instructions,
-                                                   12 + len(self.expected_scalars))
+                                                   12 + len(self.expected_scalars), with_engine=with_engine)
             first_rid = instructions[-2].operand.rid
             self.prefix[1]["instructions"][-1:] = [
                 original_instruction(self.game, instructions[-3]),
@@ -395,7 +480,8 @@ def run_arm11(metadata, compiler):
                           encoding="ascii")
         subprocess.run([*compiler, "-march=armv6k", "-marm", "-mfloat-abi=hard", "-mfpu=vfp",
                         "-nostdlib", "-ffreestanding", "-O2", "-fno-sanitize=all", "-T", str(script),
-                        str(obj), str(arena_source), str(arena_source.with_name("cuphead_ref_list.c")), "-o", str(elf)], check=True)
+                        str(obj), str(arena_source), str(arena_source.with_name("cuphead_ref_list.c")),
+                        str(arena_source.with_name("cuphead_unity_objects.c")), "-o", str(elf)], check=True)
         cpu = Uc(UC_ARCH_ARM, UC_MODE_ARM)
         cpu.ctl_set_cpu_model(UC_CPU_ARM_11MPCORE)
         cpu.reg_write(UC_ARM_REG_FPEXC, 1 << 30)
@@ -428,8 +514,21 @@ def run_arm11(metadata, compiler):
         payload_bytes = 12 + len(expected_scalars) + reference_bytes
         obj = invoke("cup_rt_new", int(receiver, 16), payload_bytes)
         require(obj != 0, "cannot allocate test receiver")
+        with_engine = getattr(metadata, "engine_base", False)
+        if with_engine:
+            # The scene creates/registers the native wrappers. The managed
+            # constructor must not replace object identity or Transform owner.
+            game_object = invoke("cup_rt_new", 0x02fffffc, 4)
+            transform = invoke("cup_rt_new", 0x02fffffe, 4)
+            require(game_object and transform
+                    and invoke("cup_u_register", game_object, game_object) == 1
+                    and invoke("cup_u_register", transform, game_object) == 1
+                    and invoke("cup_u_register", obj, game_object) == 1, "failed to register scene fixture")
         cpu.mem_write(obj, b"LEAD" + bytes(4) + b"X" * len(expected_scalars) + bytes(reference_bytes) + b"TAIL")
         invoke(f"cup_aot_{root:08x}", obj)
+        if with_engine:
+            require(invoke("cup_u_get_transform", obj, 0x02fffffe) == transform,
+                    "engine constructor chain changed the scene Transform association")
         payload = bytes(cpu.mem_read(obj, payload_bytes))
         array = struct.unpack("<I", payload[4:8])[0]
         tag, stride, offset = int(binding["tag"], 16), binding["stride"], binding["reference_offset"]
@@ -460,12 +559,13 @@ def main(argv=None):
     cli.add_argument("dll", type=pathlib.Path, help="Original Assembly-CSharp.dll beside Unity modules")
     cli.add_argument("--execute-arm11-prefix", action="store_true")
     cli.add_argument("--local-base-chain", action="store_true", help="execute game-local base constructors only")
+    cli.add_argument("--engine-base-chain", action="store_true", help="also execute verified original Unity and CLR constructor bodies")
     cli.add_argument("--cc", default=os.environ.get("ARM11_CC", "arm-none-eabi-gcc"))
     args = cli.parse_args(argv)
     metadata = None
     try:
         metadata = Metadata(args.dll)
-        scope, width, align_bytes, slots, fields = metadata.prove(with_base=args.local_base_chain)
+        scope, width, align_bytes, slots, fields = metadata.prove(with_base=args.local_base_chain, with_engine=args.engine_base_chain)
     except (ValueError, OSError, AttributeError, TypeError) as exc:
         cli.exit(1, f"ARM32 collision layout wasn't verified: {exc}\n")
     finally:
@@ -478,7 +578,10 @@ def main(argv=None):
         run_arm11(metadata, shlex.split(args.cc))
         print("PASS: original motor allocation prefix zeroes and stores 25 RaycastHit2D elements on ARM11")
         print("PASS: original wall, ceiling and ground masks plus input-buffer timer match CLR literals on ARM11")
-        if args.local_base_chain:
+        if args.engine_base_chain:
+            print("PASS: original LevelPlayerMotor constructor including verified Unity and CLR base bodies on ARM11")
+            print("Scope: registered scene fixture and verified constructor state; no OnAwake, physics, or gameplay.")
+        elif args.local_base_chain:
             print("PASS: original local base constructors initialized List<CollisionChild> on ARM11")
             print("Scope: stops before UnityEngine.MonoBehaviour construction; no physics or gameplay.")
         else:
