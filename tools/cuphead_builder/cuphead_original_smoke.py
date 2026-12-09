@@ -748,7 +748,7 @@ def run(dll, compiler, with_component=False, with_directions=False, with_propert
                                     row = refs.get(target)
                                     if end == len(sig) and row:
                                         print("Generic component TypeRef:", target, row.get("full_name"), row.get("scope_assembly"))
-                                        if row.get("full_name") == "UnityEngine.Transform" and row.get("scope_assembly") == "UnityEngine.CoreModule":
+                                        if (row.get("full_name"), row.get("scope_assembly")) in {("UnityEngine.Transform", "UnityEngine.CoreModule"), ("UnityEngine.Collider2D", "UnityEngine.Physics2DModule")}:
                                             external_refs[target] = row["full_name"]
                             check_external_types(external_refs, index, ASSEMBLY)
 
