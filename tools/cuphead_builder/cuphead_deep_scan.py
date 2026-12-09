@@ -434,7 +434,7 @@ def scan_managed_assemblies(folder: pathlib.Path, output_dir: pathlib.Path):
                     method_impl_flags = getattr(method_row, "ImplFlags", None)
                     method_record = {
                         "assembly": item["file"], "type": owner, "name": method_name,
-                        "metadata_token": "0x06000000" + format(method_rid, "x").zfill(0),
+                        "metadata_token": "0x{:08x}".format(0x06000000 | method_rid),
                         "metadata_rid": method_rid,
                         "rva": rva, "signature_hex": "",
                         "method_flags": str(method_flags or ""),
