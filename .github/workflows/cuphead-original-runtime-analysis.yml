@@ -103,6 +103,8 @@ jobs:
           python tools/cuphead_builder/cuphead_full_audit.py "$GAME" --output build/cuphead-full-runtime-audit
           python tools/cuphead_builder/cuphead_unity_bindings.py build/cuphead-full-runtime-audit --output build/cuphead-unity-bindings
           python tools/cuphead_builder/cuphead_dependency_map.py build/cuphead-full-runtime-audit --output build/cuphead-dependency-map
+          python tools/cuphead_builder/cuphead_cil_backend.py build/cuphead-full-runtime-audit/CUPHEAD-MANAGED-METHODS.jsonl --output build/cuphead-cil-arm11-backend
+          python -m unittest tools.cuphead_builder.test_cuphead_cil_backend -v
 
       - name: Create a compact analysis summary
         if: always()
