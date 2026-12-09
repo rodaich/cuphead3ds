@@ -1,0 +1,177 @@
+"""Stage graph regressions, with a real synthetic Unity 2017 binary path."""
+import json
+import struct
+import subprocess
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+from types import SimpleNamespace
+
+try:
+    from .cuphead_stage_graph import StageIndexError, stage_graph
+    from .test_stage_index import make_serialized_settings
+except ImportError:
+    from cuphead_stage_graph import StageIndexError, stage_graph
+    from test_stage_index import make_serialized_settings
+
+
+def ptr(path_id, file_id=0):
+    return {"m_FileID": file_id, "m_PathID": path_id}
+
+
+def tiny_objects():
+    return [
+        (1, "GameObject", {"m_Name": "Fixture", "m_Component": [
+            {"component": ptr(2)}, {"component": ptr(3)}
+        ]}),
+        (2, "Transform", {"m_GameObject": ptr(1), "m_Father": ptr(0), "m_Children": [],
+                          "m_LocalPosition": {"x": 3.5, "y": 2.0, "z": 0.0}}),
+        (3, "BoxCollider2D", {"m_GameObject": ptr(1), "m_Material": ptr(2, file_id=1),
+                              "m_IsTrigger": False, "m_Size": {"x": 2.0, "y": 3.0},
+                              "never_emit_a_blob": b"not exportable"}),
+    ]
+
+
+def fixture_loader(rows, *, external="archive:/CAB-demo/sharedassets1.assets"):
+    serialized = SimpleNamespace(name="level1",
+                                 externals=[SimpleNamespace(path=external, guid=bytes(range(16)), type=0)])
+    level = []
+    for pid, kind, tree in rows:
+        level.append(SimpleNamespace(path_id=pid, type=SimpleNamespace(name=kind), assets_file=serialized,
+                                     parse_as_dict=lambda t=tree: t))
+    settings = SimpleNamespace(type=SimpleNamespace(name="BuildSettings"),
+                               parse_as_dict=lambda: {"scenes": ["Assets/Z.unity", "Assets/A.unity"]})
+
+    def loader(path):
+        return SimpleNamespace(objects=[settings] if Path(path).name == "globalgamemanagers" else level)
+
+    return loader
+
+
+def make_level(path):
+    from UnityPy.helpers.Tpk import get_typetree_node
+    from UnityPy.helpers.TypeTreeHelper import write_typetree
+    from UnityPy.helpers.UnityVersion import UnityVersion
+    from UnityPy.streams import EndianBinaryWriter
+
+    def default(node):
+        if node.m_Type == "string":
+            return ""
+        if node.m_Type == "bool":
+            return False
+        if node.m_Children and node.m_Children[0].m_Type == "Array":
+            return []
+        if node.m_Children:
+            return {child.m_Name: default(child) for child in node.m_Children}
+        return 0
+
+    version = "2017.4.40f1"
+    data = EndianBinaryWriter(endian="<")
+    meta = EndianBinaryWriter(endian="<")
+    classes = (1, 4, 61)
+    meta.write_string_to_null(version)
+    meta.write_int(19)
+    meta.write_boolean(False)
+    meta.write_int(len(classes))
+    for cid in classes:
+        meta.write_int(cid)
+        meta.write_boolean(False)
+        meta.write_short(-1)
+        meta.write(bytes(16))
+    meta.write_int(len(classes))
+    for idx, (cid, (pid, _, tree)) in enumerate(zip(classes, tiny_objects())):
+        data.align_stream(16)
+        offset = data.Position
+        node = get_typetree_node(cid, UnityVersion.from_str(version))
+        values = default(node) | tree
+        write_typetree(values, node, data)
+        meta.align_stream()
+        meta.write_long(pid)
+        meta.write_u_int(offset)
+        meta.write_u_int(data.Position - offset)
+        meta.write_int(idx)
+    meta.write_int(0)  # Script count.
+    meta.write_int(1)  # External table.
+    meta.write_string_to_null("")
+    meta.write(bytes(range(16)))
+    meta.write_int(0)
+    meta.write_string_to_null("archive:/CAB-demo/sharedassets1.assets")
+    meta.write_string_to_null("")
+    metadata, payload = meta.bytes, data.bytes
+    offset = (20 + len(metadata) + 15) & ~15
+    path.write_bytes(struct.pack(">4I", len(metadata), offset + len(payload), 17, offset)
+                     + bytes(4) + metadata + bytes(offset - 20 - len(metadata)) + payload)
+
+
+class StageGraphTests(unittest.TestCase):
+    def setUp(self):
+        temp = tempfile.TemporaryDirectory()
+        self.addCleanup(temp.cleanup)
+        self.root = Path(temp.name)
+        self.data = self.root / "Cuphead_Data"
+        self.data.mkdir()
+        (self.data / "globalgamemanagers").write_bytes(b"fixture")
+        (self.data / "level1").write_bytes(b"fixture")
+
+    def test_pointer_namespaces_and_fields(self):
+        result = stage_graph(self.root, "1", loader=fixture_loader(tiny_objects()))
+        self.assertEqual(result["transform_roots"], [2])
+        self.assertTrue(result["summary"]["local_closed"])
+        self.assertFalse(result["summary"]["fully_closed"])
+        self.assertEqual(result["summary"]["reference_status"],
+                         {"null": 1, "resolved_local": 4, "unresolved_external": 1})
+        collider = result["objects"][2]
+        self.assertEqual(collider["fields"]["m_Size"], {"x": 2.0, "y": 3.0})
+        self.assertNotIn("never_emit_a_blob", collider["fields"])
+        edge = next(r for r in collider["references"] if r["field"] == "/m_Material")
+        self.assertEqual(edge["status"], "unresolved_external")
+        self.assertNotIn("target_type", edge)  # path 2 exists only in the local namespace!
+        self.assertEqual(result["external_files"][0]["guid"], bytes(range(16)).hex())
+
+    def test_cycle_missing_and_malformed_refs_are_not_closed(self):
+        items = tiny_objects()
+        items[1][2]["m_Father"] = ptr(2)
+        items[1][2]["m_Children"] = [ptr(2), ptr(123)]
+        items[2][2]["other"] = ptr(3, file_id=9)
+        items[2][2]["bad/key~"] = ptr("3")
+        graph = stage_graph(self.root, "Assets/A.unity", loader=fixture_loader(items))
+        self.assertEqual(graph["transform_roots"], [])
+        self.assertIn("transform_parent_cycle", {issue["issue"] for issue in graph["graph_issues"]})
+        self.assertEqual(graph["summary"]["reference_status"]["unresolved_local"], 1)
+        self.assertEqual(graph["summary"]["reference_status"]["invalid_file_id"], 1)
+        self.assertFalse(graph["summary"]["local_closed"])
+        self.assertIn("/bad~1key~0", [r["field"] for r in graph["objects"][2]["references"]])
+
+    def test_error_and_duplicate_object(self):
+        items = tiny_objects()
+        with self.assertRaisesRegex(StageIndexError, "duplicate local Unity path ID"):
+            stage_graph(self.root, "1", loader=fixture_loader([*items, items[0]]))
+        items[1][2]["m_LocalPosition"]["x"] = float("nan")
+        graph = stage_graph(self.root, "1", loader=fixture_loader(items))
+        self.assertEqual(graph["summary"]["typetree_errors"], 1)
+        self.assertFalse(graph["summary"]["fully_closed"])
+        json.dumps(graph, allow_nan=False)
+
+    def test_cli_real_unitypy_file_and_strict_mode(self):
+        try:
+            import UnityPy  # noqa: F401
+        except ImportError:
+            self.skipTest("UnityPy optional for this binary fixture")
+        make_serialized_settings(self.data / "globalgamemanagers",
+                                 ["Assets/Z.unity", "Assets/A.unity"])
+        make_level(self.data / "level1")
+        cmd = [sys.executable, str(Path(__file__).with_name("cuphead_stage_graph.py")),
+               str(self.root), "--scene", "assets/a.unity"]
+        valid = subprocess.run(cmd, text=True, capture_output=True, timeout=20)
+        self.assertEqual(valid.returncode, 0, valid.stderr)
+        report = json.loads(valid.stdout)
+        self.assertEqual(report["summary"]["types"], {"BoxCollider2D": 1, "GameObject": 1, "Transform": 1})
+        self.assertEqual(report["transform_roots"], [2])
+        self.assertEqual(report["objects"][2]["fields"]["m_Size"], {"x": 2.0, "y": 3.0})
+        self.assertTrue(report["summary"]["local_closed"], report)
+        strict = subprocess.run([*cmd, "--require-closed", "--summary-only"],
+                                text=True, capture_output=True, timeout=20)
+        self.assertEqual(strict.returncode, 2, strict.stderr)
+        self.assertNotIn("external_files", json.loads(strict.stdout))
+        self.assertIn("unresolved", strict.stderr)

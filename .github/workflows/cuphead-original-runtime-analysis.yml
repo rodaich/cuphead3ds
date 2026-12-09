@@ -11,6 +11,7 @@ on:
       - tools/cuphead_builder/cuphead_deep_scan.py
       - tools/cuphead_builder/cuphead_stage_index.py
       - tools/cuphead_builder/cuphead_stage_timing.py
+      - tools/cuphead_builder/cuphead_stage_graph.py
       - tools/cuphead_builder/cuphead_cil_backend.py
       - tools/cuphead_builder/test_cuphead_cil_backend.py
 
@@ -122,6 +123,33 @@ jobs:
         continue-on-error: true
         run: |
           python tools/cuphead_builder/cuphead_stage_timing.py "$(cat /tmp/cuphead-game-path.txt)"
+
+      - name: Load original Veggies graph and report missing links
+        continue-on-error: true
+        run: |
+          set -euo pipefail
+          GAME="$(cat /tmp/cuphead-game-path.txt)"
+          SELECTOR="$(python - <<'PY'
+          import json
+          from pathlib import Path
+          scenes = json.loads(Path("/tmp/cuphead-original-stage-index.json").read_text(encoding="utf-8"))["scenes"]
+          matches = [s for s in scenes if "veggies" in Path(s["scene_path"]).stem.casefold()
+                     and s["serialized_level"]]
+          if len(matches) != 1:
+              raise SystemExit("The installed scene order did not identify one exact Veggies level.")
+          print(matches[0]["build_index"])
+          PY
+          )"
+          python tools/cuphead_builder/cuphead_stage_graph.py "$GAME" --scene "$SELECTOR" --summary-only \
+            > "$RUNNER_TEMP/cuphead-original-stage-summary.json"
+          cat "$RUNNER_TEMP/cuphead-original-stage-summary.json"
+
+      - name: Upload stage index and graph counts only
+        uses: actions/upload-artifact@v4
+        with:
+          name: cuphead-veggies-graph-counts
+          path: ${{ runner.temp }}/cuphead-original-stage-summary.json
+          if-no-files-found: ignore
 
       - name: Audit Unity assets, managed assemblies and CIL method bodies
         run: |
