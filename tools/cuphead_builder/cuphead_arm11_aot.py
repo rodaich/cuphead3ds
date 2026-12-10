@@ -1450,7 +1450,7 @@ def scoped_string_accessor(operand):
 
 def lower_method(token, record, get_sig, methods, fields, enum32, ref_types, method_owners,
                  local_signatures, factories, object_sizes, arena_ref_writes, base_prefixes, test_types,
-                 unity_registry, lookup_types, store_types, value_types, closed_lists, externals, array_types, fixed_time, vector2_math, camera_values, core_quat, boxcast_replay, hit_access, managed_ascii_casing, core_rect, bounds_positions, bounds_slots_setup, nullable_float, setup_layer_names, transform_helpers, transform_parent_property, level_bounds_insert, level_world_activation, raycast_geometry, single_boxcast_proof):
+                 unity_registry, lookup_types, store_types, value_types, closed_lists, externals, array_types, fixed_time, vector2_math, camera_values, core_quat, boxcast_replay, hit_access, managed_ascii_casing, core_rect, bounds_positions, bounds_slots_setup, nullable_float, setup_layer_names, transform_helpers, transform_parent_property, level_bounds_insert, level_world_activation, raycast_geometry, single_boxcast_proof, raycast_world_position_proof):
     require(record.get("body_status") == "decoded", "method body was not decoded")
     require(record.get("exception_handlers") == [], "exception handlers or unknown exception metadata")
     markers, result, instance = get_sig(token)
@@ -1571,6 +1571,12 @@ def lower_method(token, record, get_sig, methods, fields, enum32, ref_types, met
             pos_api = nullable_world_position_member(operand) if position_helper else None
             if not transform_helper and pos_api not in {"get_position", "set_position", "field_0", "field_1", "field_2"}:
                 pos_api = None
+            if (raycast_world_position_proof and record.get("assembly")=="Assembly-CSharp.dll"
+                    and (token,own_token,record.get("type"),record.get("name")) in
+                    {(0x06003dae,"0x02000a1f","LevelPlayerMotor","HandleRaycasts"),
+                     (0x06003d4c,"0x02000a19","LevelPlayerColliderManager","get_DefaultCenter")}
+                    and nullable_world_position_member(operand)=="get_position"):
+                pos_api = "get_position"
             member = unity_vector2_member(operand) if vector2_math else None
             camera = unity_camera_member(operand, camera_values, vector2_math, value_types)
             borrows = [kind for kind in types if is_borrow(kind)]
@@ -2852,7 +2858,7 @@ def field_layout(owner_name, owner_token, operand, fields, enum32, ref_types, th
     return offset, width, marker
 
 
-def emit_c(methods, roots, fields=None, enum32=None, ref_types=None, method_owners=None, local_signatures=None, factories=(), object_sizes=None, arena_ref_writes=False, base_prefixes=None, unity_registry=False, value_types=None, closed_lists=None, external_types=None, array_types=None, proven_collision_arrays=None, fixed_time=None, vector2_math=None, camera_values=None, core_quat=None, settings_hot=None, boxcast_replay=False, hit_access=None, managed_strings=False, managed_ascii_casing=False, core_rect=None, bounds_positions=False, bounds_slots_setup=False, nullable_float=False, setup_layer_names=None, transform_helpers=None, transform_parent_property=False, level_bounds_insert=False, level_world_activation=False, raycast_geometry=None, single_boxcast_proof=None):
+def emit_c(methods, roots, fields=None, enum32=None, ref_types=None, method_owners=None, local_signatures=None, factories=(), object_sizes=None, arena_ref_writes=False, base_prefixes=None, unity_registry=False, value_types=None, closed_lists=None, external_types=None, array_types=None, proven_collision_arrays=None, fixed_time=None, vector2_math=None, camera_values=None, core_quat=None, settings_hot=None, boxcast_replay=False, hit_access=None, managed_strings=False, managed_ascii_casing=False, core_rect=None, bounds_positions=False, bounds_slots_setup=False, nullable_float=False, setup_layer_names=None, transform_helpers=None, transform_parent_property=False, level_bounds_insert=False, level_world_activation=False, raycast_geometry=None, single_boxcast_proof=None, raycast_world_position_proof=None):
     """Lower selected methods and their same-module call closure."""
     signatures = {}
     definitions = {}
@@ -2899,6 +2905,11 @@ def emit_c(methods, roots, fields=None, enum32=None, ref_types=None, method_owne
     require(vector2_math is None or (externals.get(vector2_math) == "UnityEngine.Vector2"
                                      and value_types.get(vector2_math) == 8),
             "invalid verified Vector2 math ABI")
+    if raycast_world_position_proof is not None:
+        require(raycast_world_position_proof == (0x0600113a,0x0600113c) and unity_registry
+                and externals.get(BOUNDS_ABI["transform"]) == ref_types.get(BOUNDS_ABI["transform"]) == "UnityEngine.Transform"
+                and externals.get(BOUNDS_ABI["vec3"]) == "UnityEngine.Vector3" and value_types.get(BOUNDS_ABI["vec3"]) == 12,
+                "raycast world snapshot requires exact registered Transform, original wrapper and Vector3 ABI")
     if raycast_geometry is not None:
         require(vector2_math == "0x0100000b" and isinstance(raycast_geometry,dict)
                 and set(raycast_geometry) == (RAYCAST_DIRECTIONS.keys() | {"addition"})
@@ -3047,7 +3058,7 @@ def emit_c(methods, roots, fields=None, enum32=None, ref_types=None, method_owne
                 or (externals.get(token) == "UnityEngine.Vector2" and size == 8)
                 or (token in camera_values.values() and size in (12, 16))
                 or token in core_quat.values() or (bounds_positions and token in (BOUNDS_ABI["rect"], BOUNDS_ABI["vec3"]))
-                or ((nullable_float or transform_helpers) and token == BOUNDS_ABI["vec3"]) or (core_rect and token == core_rect['rect'])
+                or ((nullable_float or transform_helpers or raycast_world_position_proof) and token == BOUNDS_ABI["vec3"]) or (core_rect and token == core_rect['rect'])
                 or (hit_access and token == hit_access["hit"] and size == 36)
                 for token, size in value_types.items()), "unverified external value type or aggregate ABI")
     require(all(not token.startswith("0x01") or externals.get(token) in EXTERNAL_REF_NAMES
@@ -3085,7 +3096,7 @@ def emit_c(methods, roots, fields=None, enum32=None, ref_types=None, method_owne
                 continue
             definitions[token], deps = lower_method(token, methods[token], get_sig, methods, fields or {}, enum32,
                                                       ref_types, method_owners, local_signatures, all_factories,
-                                                      object_sizes or {}, arena_ref_writes, base_prefixes, test_types, unity_registry, lookup_types, store_types, value_types, closed_lists, externals, array_types, fixed_time, vector2_math, camera_values, core_quat, boxcast_replay, hit_access, managed_ascii_casing, core_rect, bounds_positions, bounds_slots_setup, nullable_float, setup_layer_names, transform_helpers, transform_parent_property, level_bounds_insert, level_world_activation, raycast_geometry, single_boxcast_proof)
+                                                      object_sizes or {}, arena_ref_writes, base_prefixes, test_types, unity_registry, lookup_types, store_types, value_types, closed_lists, externals, array_types, fixed_time, vector2_math, camera_values, core_quat, boxcast_replay, hit_access, managed_ascii_casing, core_rect, bounds_positions, bounds_slots_setup, nullable_float, setup_layer_names, transform_helpers, transform_parent_property, level_bounds_insert, level_world_activation, raycast_geometry, single_boxcast_proof, raycast_world_position_proof)
         except Unsupported as exc:
             record = methods.get(token, {})
             raise Unsupported(f"{token:#010x} {record.get('type', '')}::{record.get('name', '')}: {exc}") from exc
@@ -3255,7 +3266,7 @@ def emit_c(methods, roots, fields=None, enum32=None, ref_types=None, method_owne
     for writer in TRANSFORM_WRITES.values():
         if any(writer + "(" in body for body in bodies):
             header.append(f"extern int {writer}(unsigned char *, const u32 *);")
-    if nullable_float and any("cup_u_read_transform_world_position(" in body for body in bodies):
+    if any("cup_u_read_transform_world_position(" in body for body in bodies):
         header.append("extern int cup_u_read_transform_world_position(const unsigned char *, u32, u32 *);")
     if not bounds_positions and any("cup_u_set_transform_position(" in body for body in bodies):
         header.append("extern int cup_u_set_transform_position(unsigned char *, const u32 *);")
@@ -3295,6 +3306,45 @@ def core_camera_layout(index):
             fields[f["metadata_token"]] = dict(owner=name, owner_token=token,
                 symbol=f"{name}::{f['name']}", signature_hex=f["signature_hex"], offset=4*i, object_size=size)
     return tokens, values, fields
+
+
+def audit_raycast_world_position(index, methods):
+    """Prove original CoreModule Transform.get_position's opaque Vector3 out call."""
+    core, owner, vector = "UnityEngine.CoreModule.dll", "0x020000e9", "0x02000070"
+    classes = {r.get("metadata_token"):r for r in index["classes"] if r.get("assembly")==core}
+    require(classes.get(owner,{}).get("full_name")=="UnityEngine.Transform"
+            and classes.get(vector,{}).get("full_name")=="UnityEngine.Vector3"
+            and classes[vector].get("layout_kind")=="sequential" and classes[vector].get("base_type")=="System.ValueType",
+            "raycast world pose requires exact CoreModule Transform and sequential Vector3")
+    fields = classes[vector].get("field_metadata") or []
+    require(all(type(f.get("static")) is bool for f in fields)
+            and [(f.get("name"),f.get("signature_hex")) for f in fields if not f["static"]]
+            == [("x","060c"),("y","060c"),("z","060c")], "raycast pose needs three ordered binary32 words")
+    def method(token,name,sig,internal):
+        row = methods.get(token,{})
+        require(row.get("assembly")==core and row.get("declaring_type_token")==owner
+                and row.get("type")=="UnityEngine.Transform" and row.get("name")==name
+                and row.get("signature_hex")==sig and row.get("is_static") is False and row.get("is_virtual") is False
+                and re.search(r"(?m)^miInternalCall\s+"+("True" if internal else "False")+r"\s*$",
+                              row.get("implementation_flags") or ""), "unverified exact CoreModule Transform::"+name)
+        return row
+    wrapper = method(0x0600113a,"get_position","20001181c0",False)
+    target = method(0x0600113c,"INTERNAL_get_position","200101101181c0",True)
+    require(target.get("body_status") in {"no_body","native_or_abstract"} and not target.get("instructions"),
+            "native world-position snapshot is not the original opaque engine call")
+    ops = wrapper.get("instructions") or []
+    require(wrapper.get("body_status")=="decoded" and wrapper.get("exception_handlers")==[]
+            and wrapper.get("local_signature_hex")=="07021181c01181c0"
+            and [normalize(i["opcode"]) for i in ops]==["nop","ldarg.0","ldloca.s","call",
+                                                          "ldloc.0","stloc.1","br","ldloc.1","ret"]
+            and (ops[2].get("operand")==0 or str(ops[2].get("operand")).lower()=="local(0x0000)")
+            and ops[6].get("operand")==ops[7].get("offset"),
+            "original world-position wrapper must return the exact Vector3 out snapshot")
+    call = ops[3].get("operand")
+    require(isinstance(call,dict) and (call.get("kind"),call.get("table"),call.get("rid"),call.get("symbol"))
+            == ("metadata_token","MethodDef",0x113c,"UnityEngine.Transform::INTERNAL_get_position"),
+            "unknown CoreModule world-position native call site")
+    return (0x0600113a,0x0600113c)
 
 
 def audit_transform_parent_property(index, methods):
@@ -3699,7 +3749,8 @@ def main(argv=None):
         bounds_positions = bounds_slots_setup = nullable_float = transform_reset = False
         transform_parent_property = parent_property_proven = level_bounds_insert = False
         level_world_activation = activation_proven = raycast_geometry = False
-        raycast_geometry_proof = None
+        raycast_geometry_proof = raycast_world_position_proof = None
+        raycast_world_position = False
         transform_helpers = None
         unity_vector2_math = False
         unity_camera_values = False
@@ -3725,6 +3776,8 @@ def main(argv=None):
                     for k, n in value_types.items()), "invalid value_types binding")
             unity_camera_values = layout.get("unity_camera_values", False)
             require(type(unity_camera_values) is bool, "unity_camera_values must be Boolean")
+            raycast_world_position = layout.get("raycast_world_position", False)
+            require(type(raycast_world_position) is bool, "raycast_world_position must be Boolean")
             raycast_geometry = layout.get("raycast_geometry", False)
             require(type(raycast_geometry) is bool, "raycast_geometry must be Boolean")
             level_world_activation = layout.get("level_world_activation", False)
@@ -3792,12 +3845,16 @@ def main(argv=None):
             if unity_camera_values:
                 require(vector2_math is not None, "camera values require audited Vector2 math")
                 camera_values = audit_camera_values(index, externals, value_types)
-            check_value_types(value_types, index, args.assembly, verified, fields or {}, externals, camera_values, bounds_positions, nullable_float or transform_reset)
+            check_value_types(value_types, index, args.assembly, verified, fields or {}, externals, camera_values, bounds_positions, nullable_float or transform_reset or raycast_world_position)
             type_defs = {c.get("metadata_token") for c in index["classes"] if c["assembly"] == args.assembly}
             require(not managed_strings or MANAGED_STRING_TAG not in type_defs,
                     "native string tag collides with an audited TypeDef")
             require(all(isinstance(v, dict) and v.get("tag") not in type_defs for v in closed_lists.values()),
                     "native list tag collides with an audited TypeDef")
+            if raycast_world_position:
+                require(args.assembly == "Assembly-CSharp.dll", "raycast world pose requires original game scope")
+                raycast_world_position_proof = audit_raycast_world_position(
+                    index,read_methods(args.methods_jsonl,"UnityEngine.CoreModule.dll"))
             if raycast_geometry:
                 require(args.assembly == "Assembly-CSharp.dll", "raycast geometry requires the original game assembly")
                 raycast_geometry_proof = audit_raycast_directions(
@@ -3886,6 +3943,8 @@ def main(argv=None):
         require(not unity_vector2_math or vector2_math is not None, "Vector2 math requires an audited type index")
         require(not unity_camera_values or camera_values is not None, "camera values require an audited type index")
         require(not settings_hot_path or settings_hot is not None, "settings hot path requires an audited type index")
+        require(not raycast_world_position or raycast_world_position_proof is not None,
+                "raycast world position requires original scoped CoreModule metadata")
         require(not raycast_geometry or raycast_geometry_proof is not None, "raycast geometry requires original scoped CoreModule metadata")
         require(not transform_parent_property or parent_property_proven, "Transform parent property needs original CoreModule proof")
         require(not transform_reset or transform_helpers is not None, "Transform helpers require original CoreModule metadata")
@@ -3906,7 +3965,7 @@ def main(argv=None):
             prove_setup_activation(args.original_game_assembly,methods[SETUP_COLLIDER])
         source = emit_c(methods, args.method, fields, enum32, ref_types,
                         method_owners, local_signatures, args.factory, object_sizes, arena_ref_writes, base_prefixes, unity_registry, value_types, closed_lists, externals, array_types, fixed_time=fixed_time, vector2_math=vector2_math, camera_values=camera_values, settings_hot=settings_hot,
-                        managed_strings=managed_strings, managed_ascii_casing=managed_ascii_casing, bounds_positions=bounds_positions, bounds_slots_setup=bounds_slots_setup, nullable_float=nullable_float, setup_layer_names=setup_layer_names, transform_helpers=transform_helpers, transform_parent_property=parent_property_proven, level_bounds_insert=level_bounds_insert, level_world_activation=activation_proven, raycast_geometry=raycast_geometry_proof)
+                        managed_strings=managed_strings, managed_ascii_casing=managed_ascii_casing, bounds_positions=bounds_positions, bounds_slots_setup=bounds_slots_setup, nullable_float=nullable_float, setup_layer_names=setup_layer_names, transform_helpers=transform_helpers, transform_parent_property=parent_property_proven, level_bounds_insert=level_bounds_insert, level_world_activation=activation_proven, raycast_geometry=raycast_geometry_proof, raycast_world_position_proof=raycast_world_position_proof)
         compile_object(source, args.output, shlex.split(args.cc))
     except (ValueError, OSError, KeyError, subprocess.CalledProcessError) as exc:
         parser.exit(1, f"ARM11 AOT: {exc}\n")
