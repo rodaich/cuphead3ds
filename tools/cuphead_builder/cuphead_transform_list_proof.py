@@ -160,7 +160,8 @@ def prove_transform_list(original, canonical_audit_dir):
                  and operand.get("owner_type_spec_hex")==LIST_SIGNATURE,"transform_list_wrong_canonical_scope")
         verify_mono(mp,mono)
         verify_unity(cp,core,mt)
-        return {"original_transform_list_comparer_verified":True,"list_growth_bound":False}
+        return {"original_transform_list_comparer_verified":True,"list_growth_bound":False,
+                "contains_offsets":{0x06000ff2:int(add[3]["offset"]),0x06003e03:int(ignored[3]["offset"])}}
     finally:
         md.close()
 

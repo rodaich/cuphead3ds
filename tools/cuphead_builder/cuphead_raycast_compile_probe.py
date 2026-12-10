@@ -21,12 +21,16 @@ try:
     from .cuphead_raycast_debug import WRAPPER, prove_debug_draw_line
     from .cuphead_platform_virtual_slot import prove_original_platform_addchild
     from .cuphead_ground_action_proof import prove_ground_action
+    from .cuphead_deep_scan import CilMethodBody, _DnfileMethodBodyReader
+    from .cuphead_transform_list_proof import LIST_SIGNATURE, prove_transform_list
 except ImportError:
     import cuphead_arm11_aot as aot
     from cuphead_collision_layout import Metadata, blob, rows, table_name, type_name
     from cuphead_raycast_debug import WRAPPER, prove_debug_draw_line
     from cuphead_platform_virtual_slot import prove_original_platform_addchild
     from cuphead_ground_action_proof import prove_ground_action
+    from cuphead_deep_scan import CilMethodBody, _DnfileMethodBodyReader
+    from cuphead_transform_list_proof import LIST_SIGNATURE, prove_transform_list
 
 GAME = "Assembly-CSharp.dll"
 CORE = "UnityEngine.CoreModule.dll"
@@ -112,6 +116,43 @@ def safe_frontier(exc):
     return "unsupported managed closure or ABI (no instruction locator)"
 
 
+def prove_grounded_probe_string(pe, record):
+    """Bind only this original dry probe to the raw original #US string."""
+    methods = rows(pe.net.mdtables, "MethodDef")
+    owners = rows(pe.net.mdtables, "TypeDef")
+    aot.require(len(methods) >= 0x3db0 and len(owners) >= 0xa1f,
+                "grounded managed string needs original metadata")
+    method, owner = methods[0x3db0-1], owners[0xa1f-1]
+    aot.require(record.get("metadata_token")=="0x06003db0" and record.get("assembly")==GAME
+                and record.get("declaring_type_token")=="0x02000a1f"
+                and record.get("name")=="OnGrounded" and record.get("type")=="LevelPlayerMotor"
+                and record.get("signature_hex")=="200001" and record.get("exception_handlers")==[]
+                and type_name(owner)=="LevelPlayerMotor" and any(e.row is method for e in owner.MethodList)
+                and str(method.Name)=="OnGrounded" and int(method.Rva)==record.get("rva")
+                and blob(method.Signature).hex()=="200001",
+                "grounded managed string caller differs from original")
+    body = CilMethodBody(_DnfileMethodBodyReader(pe, method))
+    raw = [ins for ins in body.instructions if ins.opcode.name=="ldstr"]
+    decoded = [ins for ins in record.get("instructions", []) if ins.get("opcode")=="ldstr"]
+    aot.require(not body.exception_handlers and len(raw)==len(decoded)==1,
+                "grounded managed string site differs from original")
+    original, entry = raw[0], decoded[0]
+    token = getattr(original.operand, "value", None)
+    encoded = original.get_bytes()
+    aot.require(type(token) is int and token>>24==0x70 and token&0xffffff
+                and len(encoded)==5 and encoded[0]==0x72
+                and int.from_bytes(encoded[1:],"little")==token
+                and original.offset==entry.get("offset")==0x21e6ab and encoded.hex()==entry.get("bytes"),
+                "grounded managed string token differs from original")
+    text = pe.net.user_strings.get(token&0xffffff)
+    value = getattr(text, "value", None)
+    operand = entry.get("operand")
+    aot.require(value=="HangTime" and isinstance(operand,dict) and operand.get("kind")=="string"
+                and operand.get("value")==value,
+                "grounded managed string differs from exact original heap")
+    return True
+
+
 def probe(folder, dll, compiler):
     log = folder / "CUPHEAD-MANAGED-METHODS.jsonl"
     types = folder / "CUPHEAD-MANAGED-TYPE-INDEX.json"
@@ -123,16 +164,23 @@ def probe(folder, dll, compiler):
     md = Metadata(dll)
     try:
         md.prove()
+        managed_strings = prove_grounded_probe_string(md.game, game[0x06003db0])
         hit_access = md.prove_hit_access()
         fields, refs, prefixes = dry_slots(index, md.game.net.mdtables)
         element, array = md.binding
     finally:
         md.close()
+    action=prove_ground_action(dll,game[0x06003db0])
     allowed = aot.EXTERNAL_SCOPES
     externals = {r["metadata_token"]:r["full_name"] for r in index["type_references"]
                  if r["assembly"] == GAME and r["full_name"] in allowed
                  and r.get("scope_assembly") == allowed[r["full_name"]]}
     aot.check_external_types(externals, index, GAME)
+    if not any(r["assembly"]==GAME and r["metadata_token"]==action["reference"]
+               and r["full_name"]=="System.Action" and r.get("scope_assembly")==action["scope"]
+               for r in index["type_references"]):
+        raise ValueError("parameterless Action reference not in canonical audit")
+    externals[action["reference"]]="System.Action"
     refs.update({token: name for token, name in externals.items() if name in aot.EXTERNAL_REF_NAMES})
     widths = {"UnityEngine.Vector2": 8, "UnityEngine.Vector3": 12, "UnityEngine.Quaternion": 16}
     values = {token: widths[name] for token, name in externals.items() if name in widths}
@@ -147,13 +195,17 @@ def probe(folder, dll, compiler):
                   raycast_color_proof=aot.audit_raycast_color(index,core),
                   raycast_debug_proof=prove_debug_draw_line(dll,game[WRAPPER]),
                   platform_addchild_dispatch=prove_original_platform_addchild(dll,game[0x06003db0]),
-                  ground_action_proof=prove_ground_action(dll,game[0x06003db0]),
+                  ground_action_proof=action,
+                  transform_contains_proof=prove_transform_list(dll,folder),
                   single_boxcast_proof=aot.audit_single_boxcast_overload(physics))
     try:
         source = aot.emit_c(game, [ROOT], fields=fields, enum32=enum32, ref_types=refs,
                             base_prefixes=prefixes, arena_ref_writes=True, unity_registry=True,
+                            managed_strings=managed_strings,
                             external_types=externals, value_types=values, vector2_math=v2, camera_values=camera,
                             hit_access=hit_access, boxcast_replay=True, proven_collision_arrays={element:array},
+                            # Compile-only capacity: this object is never linked or used for live lists.
+                            closed_lists={LIST_SIGNATURE:{"tag":"0x02f00133","capacity":4}},
                             **proofs)
     except aot.Unsupported as exc:
         return safe_frontier(exc)

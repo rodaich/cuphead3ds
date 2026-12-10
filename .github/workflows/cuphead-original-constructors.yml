@@ -15,6 +15,7 @@ on:
       - 'tools/cuphead_builder/cuphead_player_find_binding.py'
       - 'tools/cuphead_builder/cuphead_player_startup_probe.py'
       - 'tools/cuphead_builder/cuphead_transform_list_proof.py'
+      - 'tools/cuphead_builder/cuphead_transform_list_growth_probe.py'
       - 'tools/cuphead_builder/cuphead_collision_layout.py'
       - 'tools/cuphead_builder/cuphead_damage_binding.py'
       - 'tools/cuphead_builder/cuphead_motion_smoke.py'
@@ -106,18 +107,19 @@ jobs:
               # Direct assembly references of the audited Unity 2017 build.
               # The proof checks AssemblyRef against the actual Assembly identity.
               exact_modules = {"UnityEngine.Physics2DModule.dll", "UnityEngine.CoreModule.dll", "mscorlib.dll"}
+              allowed_modules = exact_modules | {"System.Core.dll"}
               engine_modules = {}
               for line in listing.stdout.splitlines():
                   if not line.startswith("Path = "):
                       continue
                   entry = line[len("Path = "):]
                   parent, _, leaf = entry.replace("\\", "/").rpartition("/")
-                  if parent != managed_dir or leaf not in exact_modules:
+                  if parent != managed_dir or leaf not in allowed_modules:
                       continue
                   if leaf.casefold() in engine_modules:
                       raise SystemExit("Duplicate Unity Engine module in the original managed directory.")
                   engine_modules[leaf.casefold()] = (entry, leaf)
-              if {leaf for _, leaf in engine_modules.values()} != exact_modules:
+              if not exact_modules.issubset({leaf for _, leaf in engine_modules.values()}):
                   raise SystemExit("Missing original Unity Physics2D, Core, or CLR assembly.")
               for entry, leaf in engine_modules.values():
                   extract(entry, leaf)
@@ -138,6 +140,8 @@ jobs:
           # directory above. Reuse them; no AssetBundle download or publish.
           for name in ("Assembly-CSharp.dll", "UnityEngine.CoreModule.dll", "UnityEngine.Physics2DModule.dll", "mscorlib.dll"):
               shutil.copyfile(target / name, dll_dir / name)
+          if (target / "System.Core.dll").is_file():
+              shutil.copyfile(target / "System.Core.dll", dll_dir / "System.Core.dll")
           index = scan_managed_assemblies(dll_dir, proof_dir)
           canonical = json.dumps(index)
           for name in ("types.json", "CUPHEAD-MANAGED-TYPE-INDEX.json"):
@@ -161,23 +165,50 @@ jobs:
           prove_raycast_platform_getcomponent(target / "Assembly-CSharp.dll", methods[0x06003dae])
           print("PASS: original raycast platform MethodSpec verified using only the managed installation")
           PY
-            CUPHEAD_PRIVATE_AUDIT="$workspace/damage-proof" CUPHEAD_REQUIRE_FULL_DEFAULT_CENTER=1 \
-              CUPHEAD_ORIGINAL_GAME_ASSEMBLY="$workspace/Assembly-CSharp.dll" ARM11_CC=arm-none-eabi-gcc \
-              python -m unittest tools.cuphead_builder.test_cuphead_raycast_world_position \
-                tools.cuphead_builder.test_cuphead_raycast_mathf_abs \
-                tools.cuphead_builder.test_cuphead_raycast_color \
-                tools.cuphead_builder.test_cuphead_ongrounded_platform \
-                tools.cuphead_builder.test_cuphead_grounded_action \
-                tools.cuphead_builder.test_cuphead_platform_dispatch \
-                tools.cuphead_builder.test_cuphead_platform_virtual_slot \
-                tools.cuphead_builder.test_cuphead_raycast_debug -v
-            python -m tools.cuphead_builder.cuphead_raycast_compile_probe "$workspace/damage-proof" \
-              "$workspace/Assembly-CSharp.dll" --cc arm-none-eabi-gcc
-            CUPHEAD_PRIVATE_AUDIT="$workspace/damage-proof" \
-              CUPHEAD_ORIGINAL_GAME_ASSEMBLY="$workspace/Assembly-CSharp.dll" ARM11_CC=arm-none-eabi-gcc \
-              python -m unittest tools.cuphead_builder.test_cuphead_player_input_awake \
-                tools.cuphead_builder.test_cuphead_player_find_binding \
-                tools.cuphead_builder.test_cuphead_transform_list_proof -v
-            python -m tools.cuphead_builder.cuphead_player_startup_probe "$workspace/damage-proof" \
-              "$workspace/Assembly-CSharp.dll" --cc arm-none-eabi-gcc
+            # All four checks use the same read-only private audit and isolated scratch.
+            # Run independently and retain every outcome, including on failure.
+            export CUPHEAD_PRIVATE_AUDIT="$workspace/damage-proof" CUPHEAD_REQUIRE_FULL_DEFAULT_CENTER=1
+            export CUPHEAD_ORIGINAL_GAME_ASSEMBLY="$workspace/Assembly-CSharp.dll" ARM11_CC=arm-none-eabi-gcc
+            names=()
+            pids=()
+            start_check() {
+              local name="$1"
+              shift
+              "$@" > "$workspace/$name.check.log" 2>&1 &
+              names+=("$name")
+              pids+=("$!")
+            }
+            start_check raycast-fixtures python -m unittest \
+              tools.cuphead_builder.test_cuphead_raycast_world_position \
+              tools.cuphead_builder.test_cuphead_raycast_mathf_abs \
+              tools.cuphead_builder.test_cuphead_raycast_color \
+              tools.cuphead_builder.test_cuphead_ongrounded_platform \
+              tools.cuphead_builder.test_cuphead_grounded_action \
+              tools.cuphead_builder.test_cuphead_transform_contains_aot \
+              tools.cuphead_builder.test_cuphead_platform_dispatch \
+              tools.cuphead_builder.test_cuphead_platform_virtual_slot \
+              tools.cuphead_builder.test_cuphead_raycast_debug -v
+            start_check raycast-closure python -m tools.cuphead_builder.cuphead_raycast_compile_probe \
+              "$CUPHEAD_PRIVATE_AUDIT" "$CUPHEAD_ORIGINAL_GAME_ASSEMBLY" --cc "$ARM11_CC"
+            start_check startup-fixtures python -m unittest \
+              tools.cuphead_builder.test_cuphead_player_input_awake \
+              tools.cuphead_builder.test_cuphead_player_find_binding \
+              tools.cuphead_builder.test_cuphead_player_deferred_destroy_proof \
+              tools.cuphead_builder.test_cuphead_transform_list_proof -v
+            start_check startup-closure python -m tools.cuphead_builder.cuphead_player_startup_probe \
+              "$CUPHEAD_PRIVATE_AUDIT" "$CUPHEAD_ORIGINAL_GAME_ASSEMBLY" --cc "$ARM11_CC"
+            start_check growth-evidence python -m tools.cuphead_builder.cuphead_transform_list_growth_probe \
+              "$CUPHEAD_PRIVATE_AUDIT" "$CUPHEAD_ORIGINAL_GAME_ASSEMBLY"
+            all_checks=0
+            for i in "${!names[@]}"; do
+              if wait "${pids[i]}"; then
+                outcome=0
+              else
+                outcome=$?
+                all_checks=1
+              fi
+              printf 'Original managed validation %s: exit %s\n' "${names[i]}" "$outcome"
+              cat "$workspace/${names[i]}.check.log"
+            done
+            test "$all_checks" -eq 0
           fi

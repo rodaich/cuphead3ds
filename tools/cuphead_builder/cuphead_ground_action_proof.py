@@ -67,16 +67,31 @@ def prove_ground_action(dll,record):
         ref=peek(t,"TypeRef",int(key,16)&0xffffff)
         member=peek(t,"MemberRef",INVOKE&0xffffff)
         scope=ref.ResolutionScope
-        need(type_name(ref)=="System.Action" and table_name(member.Class)=="TypeRef" and member.Class.row is ref
-             and str(member.Name)=="Invoke" and blob(member.Signature).hex()=="200001"
-             and table_name(scope)=="AssemblyRef" and str(scope.row.Name)=="mscorlib"
-             and blob(scope.row.PublicKey).hex()=="b77a5c561934e089","ground_action_wrong_external_identity")
-        msc=md.load(md.directory/"mscorlib.dll").net.mdtables
-        asm=peek(msc,"Assembly",1)
-        need(identity(asm)==identity(scope.row),"ground_action_mscorlib_link_mismatch")
-        found=[obj for obj in rows(msc,"TypeDef") if type_name(obj)=="System.Action"]
+        need(type_name(ref)=="System.Action" and table_name(member.Class)=="TypeRef"
+             and type_name(member.Class.row)=="System.Action"
+             and str(member.Name)=="Invoke" and blob(member.Signature).hex()=="200001",
+             "ground_action_wrong_member_or_field_type")
+        owner_scope=member.Class.row.ResolutionScope
+        need(table_name(scope)==table_name(owner_scope)=="AssemblyRef"
+             and identity(scope.row)==identity(owner_scope.row),"ground_action_field_and_call_scope_differ")
+        module=str(scope.row.Name)
+        key_token=identity(scope.row)[-1].hex()
+        need(module in ("mscorlib","System.Core") and key_token in ("b77a5c561934e089","7cec85d7bea7798e"),
+             "ground_action_wrong_signed_reference")
+        actual=md.load(md.directory/(module+".dll")).net.mdtables
+        need(identity(peek(actual,"Assembly",1))==identity(scope.row),"ground_action_linked_assembly_mismatch")
+        found=[obj for obj in rows(actual,"TypeDef") if type_name(obj)=="System.Action"]
         need(len(found)==1 and type_name(found[0].Extends.row)=="System.MulticastDelegate",
              "ground_action_wrong_delegate_definition")
+        base=found[0].Extends
+        if module=="System.Core":
+            msc=md.load(md.directory/"mscorlib.dll").net.mdtables
+            need(table_name(base)=="TypeRef" and table_name(base.row.ResolutionScope)=="AssemblyRef"
+                 and identity(base.row.ResolutionScope.row)==identity(peek(msc,"Assembly",1)),
+                 "ground_action_unproved_multicast_base")
+        else:
+            need(table_name(base)=="TypeDef" and any(obj is base.row for obj in rows(actual,"TypeDef")),
+                 "ground_action_unproved_multicast_base")
         invoke=[b.row for b in found[0].MethodList if str(b.row.Name)=="Invoke"]
         need(len(invoke)==1 and not invoke[0].Flags.mdStatic and blob(invoke[0].Signature).hex()=="200001"
              and int(invoke[0].Rva)==0 and invoke[0].ImplFlags.miRuntime,"ground_action_wrong_delegate_invoke")
@@ -85,8 +100,9 @@ def prove_ground_action(dll,record):
         loads,site,operand=raw_site(body.instructions,record.get("instructions") or [])
         need(isinstance(operand,dict) and (operand.get("table"),operand.get("rid"),operand.get("symbol"),
               operand.get("signature_hex"),operand.get("scope_assembly"),operand.get("scope_public_key_token"))==
-             ("MemberRef",INVOKE&0xffffff,"System.Action::Invoke","200001","mscorlib","b77a5c561934e089"),
+             ("MemberRef",INVOKE&0xffffff,"System.Action::Invoke","200001",module,key_token),
              "ground_action_canonical_invoke_scope_mismatch")
-        return {"reference":key,"field_signature":sig.hex(),"invoke_offset":site,"field_offsets":loads}
+        return {"reference":key,"field_signature":sig.hex(),"invoke_offset":site,"field_offsets":loads,
+                "scope":module,"public_key_token":key_token}
     finally:
         md.close()

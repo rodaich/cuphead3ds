@@ -4,11 +4,11 @@ from pathlib import Path
 
 try:
     from . import cuphead_arm11_aot as aot
-    from .cuphead_collision_layout import Metadata, rows, blob, table_name, type_name
+    from .cuphead_collision_layout import Metadata, rows, blob, table_name, type_name, identity
     from .cuphead_deep_scan import CilMethodBody, _DnfileMethodBodyReader
 except ImportError:
     import cuphead_arm11_aot as aot
-    from cuphead_collision_layout import Metadata, rows, blob, table_name, type_name
+    from cuphead_collision_layout import Metadata, rows, blob, table_name, type_name, identity
     from cuphead_deep_scan import CilMethodBody, _DnfileMethodBodyReader
 
 GAME, CORE = "Assembly-CSharp.dll", "UnityEngine.CoreModule.dll"
@@ -50,7 +50,7 @@ def checked_method(tables, owner, token, typename, name, signature, static):
     return method
 
 
-def checked_body(pe, method, record, signature, name, scope, locals_hex, owners):
+def checked_body(pe, method, record, signature, name, scope, locals_hex, owners, keep_raw=False):
     need(record.get("assembly")==scope and record.get("name")==name and record.get("signature_hex")==signature
          and record.get("rva")==int(method.Rva) and record.get("body_status")=="decoded"
          and record.get("exception_handlers")==[] and record.get("local_signature_hex")==locals_hex,
@@ -69,7 +69,7 @@ def checked_body(pe, method, record, signature, name, scope, locals_hex, owners)
             need(i.operand==a.get("operand"),"player_find_decoded_branch_or_constant_mismatch")
     for index,token in owners.items():
         need(getattr(value.instructions[index].operand,"value",None)==token,"player_find_raw_operand_mismatch")
-    return decoded
+    return (decoded,value.instructions) if keep_raw else decoded
 
 
 def check_shapes(game, wrapper, convert):
@@ -83,7 +83,44 @@ def check_shapes(game, wrapper, convert):
          "player_find_array_conversion_changed")
 
 
-def prove_player_find_binding(original, canonical_audit_dir):
+def array_sites(tables, clr_tables, raw, decoded):
+    """Keep only exact original controller and Boolean array operation sites."""
+    controller=set()
+    byte=set()
+    for ins,row in zip(raw,decoded):
+        if ins.opcode.name!="newarr":
+            continue
+        tok=getattr(ins.operand,"value",None)
+        need(type(tok) is int,"player_arrays_newarr_operand_unavailable")
+        op=row.get("operand") or {}
+        if tok==CONTROLLER:
+            need((op.get("table"),op.get("rid"))==("TypeDef",CONTROLLER&0xffffff),
+                 "player_arrays_controller_operand_mismatch")
+            controller.add(int(ins.offset))
+        else:
+            need(tok>>24==1 and (op.get("table"),op.get("rid"))==("TypeRef",tok&0xffffff),
+                 "player_arrays_newarr_typeref_unverified")
+            ref=get(rows(tables,"TypeRef"),tok)
+            scope=ref.ResolutionScope
+            clr_asm=rows(clr_tables,"Assembly")
+            need(type_name(ref)=="System.Boolean" and table_name(scope)=="AssemblyRef"
+                 and str(scope.row.Name)=="mscorlib" and blob(scope.row.PublicKey).hex()=="b77a5c561934e089"
+                 and len(clr_asm)==1 and identity(scope.row)==identity(clr_asm[0]),
+                 "player_arrays_bool_scope_unverified")
+            byte.add(int(ins.offset))
+    need(bool(controller) and bool(byte),"player_arrays_original_allocations_missing")
+    level=get(rows(tables,"TypeDef"),0x02000491)
+    fields=[edge for edge in level.FieldList if str(edge.row.Name)=="players"]
+    need(len(fields)==1 and not fields[0].row.Flags.fdStatic
+         and blob(fields[0].row.Signature).hex()=="061d12a748",
+         "player_arrays_exact_level_field_missing")
+    recorded={name:tuple(int(ins.offset) for ins in raw if ins.opcode.name==name)
+              for name in ("stelem.ref","stelem.i1","ldelem.i1","ldelem.u1")}
+    return {"new_controller":tuple(sorted(controller)),"new_bool":tuple(sorted(byte)),
+            "controller_field":fields[0].row_index,**recorded}
+
+
+def prove_player_find_binding(original, canonical_audit_dir, verify_arrays=False):
     folder=Path(canonical_audit_dir)
     log=folder/"CUPHEAD-MANAGED-METHODS.jsonl"
     need(log.is_file(),"player_find_needs_fresh_canonical_audit")
@@ -96,8 +133,8 @@ def prove_player_find_binding(original, canonical_audit_dir):
              and type_name(get(rows(tables,"TypeDef"),CONTROLLER))=="AbstractPlayerController",
              "player_find_wrong_original_module")
         caller=checked_method(tables,0x02000491,ROOT,"Level","CreatePlayers","200001",False)
-        gc=checked_body(md.game,caller,game[ROOT],"200001","CreatePlayers",GAME,GAME_LOCALS,
-                        {3:GAME_SPEC,13:0x0a00015c,14:0x0a00016e})
+        gc,raw=checked_body(md.game,caller,game[ROOT],"200001","CreatePlayers",GAME,GAME_LOCALS,
+                             {3:GAME_SPEC,13:0x0a00015c,14:0x0a00016e},keep_raw=True)
         spec=get(rows(tables,"MethodSpec"),GAME_SPEC)
         arg=blob(spec.Instantiation)
         need(arg==b"\x0a\x01\x12\xa7\x48" and table_name(spec.Method)=="MemberRef",
@@ -141,9 +178,30 @@ def prove_player_find_binding(original, canonical_audit_dir):
              and operand.get("signature_hex")==FIND_SIGNATURE and operand.get("instantiation_hex")==arg.hex()
              and operand.get("scope_assembly")=="UnityEngine.CoreModule" and operand.get("scope_public_key_token")=="",
              "player_find_canonical_scope_mismatch")
-        return {"original_find_player_controllers_verified": True,"call_offset":int(gc[3]["offset"]),
+        owner_member=get(rows(tables,"MemberRef"),0x0a00015c)
+        need(str(owner_member.Name)=="get_gameObject" and blob(owner_member.Signature).hex()=="20001249"
+             and table_name(owner_member.Class)=="TypeRef" and type_name(owner_member.Class.row)=="UnityEngine.Component",
+             "player_find_wrong_original_owner_read")
+        core_owner,comp,linked_scope=md.resolve_ref(tables,owner_member.Class.row)
+        need(linked_scope=="UnityEngine.CoreModule" and type_name(comp)=="UnityEngine.Component"
+             and sum(str(edge.row.Name)=="get_gameObject" and not edge.row.Flags.mdStatic
+                     for edge in comp.MethodList)==1,"player_find_wrong_core_owner_read")
+        go=get(rows(tables,"TypeRef"),0x01000012)
+        core_go,go_def,go_scope=md.resolve_ref(tables,go)
+        need(go_scope==linked_scope and type_name(go_def)=="UnityEngine.GameObject","player_find_wrong_gameobject_type")
+        owner=gc[13].get("operand") or {}
+        need((owner.get("table"),owner.get("rid"),owner.get("symbol"),owner.get("signature_hex"),
+               owner.get("scope_assembly"),owner.get("scope_public_key_token"))==
+             ("MemberRef",0x15c,"UnityEngine.Component::get_gameObject","20001249","UnityEngine.CoreModule",""),
+             "player_find_owner_read_not_canonical")
+        result={"original_find_player_controllers_verified": True,"call_offset":int(gc[3]["offset"]),
+                "owner_read_offset":int(gc[13]["offset"]),
                 "controller_type":CONTROLLER,
                 "opaque_world_query_bound": False, "covers_runtime_instantiation": False}
+        if verify_arrays:
+            clr=md.load(md.directory/"mscorlib.dll").net.mdtables
+            result["arrays"]=array_sites(tables,clr,raw,gc)
+        return result
     finally:
         md.close()
 

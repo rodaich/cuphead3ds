@@ -14,4 +14,8 @@
 int cup_transform_default_equals(unsigned char *stored, unsigned char *query, uint32_t *equal);
 int cup_transform_list_contains(const CupRefList *list, unsigned char *query, uint32_t *found);
 
+/* Adapter for the checked arena-backed closed-list ABI; no mutation/growth. */
+int cup_transform_list_managed_contains(unsigned char *object, uint32_t tag, uint32_t capacity,
+                                        unsigned char *query, uint32_t *found);
+
 #endif
