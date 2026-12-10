@@ -833,3 +833,16 @@ int cup_u_is_registered_component(const unsigned char *object, uint32_t type)
     sync();
     return live_component(object, type) != count;
 }
+
+int cup_u_is_known_component(const unsigned char *object, uint32_t type)
+{
+    sync();
+    unsigned i = find(object);
+    uint32_t payload;
+    if (i == count || entries[i].type != type || entries[i].owner == i
+        || entries[i].owner >= count || !cup_rt_read_payload_size(object, type, &payload))
+        return 0;
+    unsigned owner = entries[i].owner;
+    return entries[owner].owner == owner && entries[owner].type == CUP_NATIVE_GAMEOBJECT
+        && cup_rt_read_payload_size(entries[owner].object, CUP_NATIVE_GAMEOBJECT, &payload);
+}

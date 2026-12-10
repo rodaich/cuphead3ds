@@ -130,7 +130,9 @@ jobs:
             tools.cuphead_builder.test_cuphead_transform_contains_aot \
             tools.cuphead_builder.test_cuphead_player_new_arrays \
             tools.cuphead_builder.test_cuphead_unity_destroy \
-            tools.cuphead_builder.test_cuphead_player_deferred_cleanup_aot -v
+            tools.cuphead_builder.test_cuphead_player_deferred_cleanup_aot \
+            tools.cuphead_builder.test_cuphead_prefab_reference_boot \
+            tools.cuphead_builder.test_cuphead_transform_list_growth -v
 
   windows-azahar-helper:
     runs-on: windows-latest

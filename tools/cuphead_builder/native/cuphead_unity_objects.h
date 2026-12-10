@@ -135,4 +135,7 @@ int cup_u_plan_active_self(const unsigned char *owner, uint32_t transform_type, 
 
 int cup_u_is_registered_gameobject(const unsigned char *object, uint32_t type);
 int cup_u_is_registered_component(const unsigned char *object, uint32_t type);
+/* Exact registered component or tombstone from the current arena generation.
+ * Requires its original canonical GameObject owner; neither entry need be live. */
+int cup_u_is_known_component(const unsigned char *object, uint32_t type);
 #endif
