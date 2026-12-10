@@ -1,0 +1,28 @@
+name: Synthetic 3DS homebrew
+on:
+  push:
+    branches: [fix/cil-reference-ops]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  homebrew:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    container: devkitpro/devkitarm:latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build asset-free synthetic smoke-test application
+        working-directory: tools/cuphead_builder
+        run: |
+          if ! command -v python3 >/dev/null; then
+            apt-get update
+            apt-get install -y python3
+          fi
+          python3 build_synthetic_3ds.py synthetic-output
+      - name: Upload test-only 3DSX
+        uses: actions/upload-artifact@v4
+        with:
+          name: synthetic-arm11-smoke
+          path: tools/cuphead_builder/synthetic-output/synthetic-smoke.3dsx
+          if-no-files-found: error
