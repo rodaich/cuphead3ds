@@ -668,6 +668,66 @@ def unity_transform_rotation(operand, quaternion):
         return False
 
 
+def audit_settings_hot_path(index, assembly):
+    require(assembly == "Assembly-CSharp.dll", "settings hot path is only for the original game assembly")
+    owners = [c for c in index["classes"] if c.get("assembly") == assembly and c.get("full_name") == "SettingsData"]
+    require(len(owners) == 1, "settings hot path requires an audited SettingsData TypeDef")
+    owner = owners[0]["metadata_token"]
+    require(re.fullmatch(r"0x02[0-9a-f]{6}", owner) and owner != "0x02000000", "invalid SettingsData TypeDef")
+    fields = [f for f in owners[0]["field_metadata"] if f.get("name") == "_data"]
+    require(len(fields) == 1 and fields[0].get("static") is True, "settings hot path requires the audited static cache")
+    blob = bytes.fromhex(fields[0]["signature_hex"])
+    require(blob[:2] == b"\x06\x12", "settings cache must be a class reference")
+    target, end = class_token_at(blob, 2)
+    require(target == owner and end == len(blob), "settings cache does not point at the exact audited SettingsData")
+    field = fields[0]["metadata_token"]
+    require(re.fullmatch(r"0x04[0-9a-f]{6}", field) and field != "0x04000000", "invalid SettingsData cache FieldDef")
+    return owner, field
+
+
+def lower_settings_hot_path(token, record, get_sig, binding):
+    owner, field = binding
+    args, result, instance = get_sig(token)
+    require(record.get("assembly") == "Assembly-CSharp.dll" and record.get("type") == "SettingsData"
+            and record.get("name") == "get_Data" and record.get("declaring_type_token") == owner
+            and record.get("is_static") is True and not instance and not args and result == "ref:" + owner
+            and record.get("body_status") == "decoded", "unexpected original SettingsData getter identity")
+    rows = record.get("instructions") or []
+    require(len(rows) >= 5 and all(type(r.get("offset")) is int for r in rows)
+            and all(a["offset"] < b["offset"] for a, b in zip(rows, rows[1:])),
+            "missing or unordered SettingsData instructions")
+
+    def cache_load(ins):
+        operand = ins.get("operand")
+        return (ins["opcode"] == "ldsfld" and isinstance(operand, dict)
+                and operand.get("kind") == "metadata_token" and operand.get("table") == "Field"
+                and operand.get("symbol") == "SettingsData::_data"
+                and operand.get("declaring_type_token") == owner
+                and type(operand.get("rid")) is int and operand["rid"] == int(field, 16) & 0xffffff)
+
+    require(cache_load(rows[0]) and cache_load(rows[-2]) and rows[-1]["opcode"] == "ret"
+            and rows[1]["opcode"] in ("brtrue", "brtrue.s") and type(rows[1].get("operand")) is int
+            and rows[1]["operand"] == rows[-2]["offset"],
+            "settings warm path must be the exact non-null cache branch directly to cache return")
+    handlers = record.get("exception_handlers")
+    require(isinstance(handlers, list) and bool(handlers), "settings getter lacks expected cold-path handlers")
+    first, last = rows[2]["offset"] - rows[0]["offset"], rows[-2]["offset"] - rows[0]["offset"]
+    for h in handlers:
+        require(h.get("handler_type") in ("0", 0) and
+                all(type(h.get(k)) is int for k in ("try_start", "try_end", "handler_start", "handler_end"))
+                and first <= h["try_start"] < h["try_end"] <= last
+                and first <= h["handler_start"] < h["handler_end"] <= last,
+                "settings cold-path handlers overlap the verified warm path or are unsupported")
+    # Contract: the single-threaded scene bootstrap supplies the already
+    # initialized original cache object. With no such object the cold CLR
+    # path is NOT implemented; never manufacture defaults or write settings.
+    return (declaration(token, get_sig(token)) + " {\n"
+            "    unsigned char *cached = 0; u32 generation = 0;\n"
+            f"    if (!cup_rt_try_read_initialized_settings(&cached, &generation) || !cached || "
+            f"generation != cup_rt_generation() || cup_rt_typeof(cached) != {owner}u) __builtin_trap();\n"
+            "    return cached;\n}"), set()
+
+
 def lower_method(token, record, get_sig, methods, fields, enum32, ref_types, method_owners,
                  local_signatures, factories, object_sizes, arena_ref_writes, base_prefixes, test_types,
                  unity_registry, lookup_types, store_types, value_types, closed_lists, externals, array_types, fixed_time, vector2_math, camera_values, core_quat):
@@ -683,6 +743,7 @@ def lower_method(token, record, get_sig, methods, fields, enum32, ref_types, met
     positions = {offset: i for i, offset in enumerate(offsets)}
     locals_ = locals_signature(token, record, enum32, local_signatures, ref_types, value_types)
     edges, reads, writes = {}, {}, {}
+    switch_labels = set()
     states = {0: ()}
     pending = deque([0])
     code = {}
@@ -1079,6 +1140,20 @@ def lower_method(token, record, get_sig, methods, fields, enum32, ref_types, met
                         drops = 2
                         required, expr = predicate()
                     statement = f"if ({expr}) goto L{dest};"
+            elif op == "switch":
+                require(height and types[-1] == "value", "switch requires an int32 selector")
+                require(isinstance(operand, list) and len(operand) <= 4096, "invalid switch target table")
+                destinations = []
+                for entry in operand:
+                    if isinstance(entry, str) and re.fullmatch(r"(?:0|[1-9][0-9]{0,9})", entry):
+                        entry = int(entry)
+                    require(type(entry) is int and entry in positions, "invalid switch target")
+                    destinations.append(positions[entry])
+                drops, required = 1, ("value",)
+                successors = [i + 1, *destinations]
+                switch_labels.update(destinations)
+                cases = " ".join(f"case {case}u: goto L{dest};" for case, dest in enumerate(destinations))
+                statement = f"switch ({stack(1)}) {{ {cases} default: break; }}"
             elif op == "isinst":
                 require(height and (types[-1] in {"self", "null"} or is_ref(types[-1])), "isinst requires an object")
                 require(isinstance(operand, dict) and operand.get("kind") == "metadata_token"
@@ -1401,7 +1476,7 @@ def lower_method(token, record, get_sig, methods, fields, enum32, ref_types, met
 
     verify_local_reads(edges, reads, writes, len(locals_), record.get("init_locals") is True)
     require(len(code) == len(items), "unreachable instructions are not supported")
-    labels = {positions[x["operand"]] for x in items if normalize(x["opcode"]) in BRANCH}
+    labels = switch_labels | {positions[x["operand"]] for x in items if normalize(x["opcode"]) in BRANCH}
     lines = [declaration(token, get_sig(token)) + " {"]
     if instance:
         lines.append("    if (!self) __builtin_trap();")
@@ -1491,7 +1566,7 @@ def field_layout(owner_name, owner_token, operand, fields, enum32, ref_types, th
     return offset, width, marker
 
 
-def emit_c(methods, roots, fields=None, enum32=None, ref_types=None, method_owners=None, local_signatures=None, factories=(), object_sizes=None, arena_ref_writes=False, base_prefixes=None, unity_registry=False, value_types=None, closed_lists=None, external_types=None, array_types=None, proven_collision_arrays=None, fixed_time=None, vector2_math=None, camera_values=None, core_quat=None):
+def emit_c(methods, roots, fields=None, enum32=None, ref_types=None, method_owners=None, local_signatures=None, factories=(), object_sizes=None, arena_ref_writes=False, base_prefixes=None, unity_registry=False, value_types=None, closed_lists=None, external_types=None, array_types=None, proven_collision_arrays=None, fixed_time=None, vector2_math=None, camera_values=None, core_quat=None, settings_hot=None):
     """Lower selected methods and their same-module call closure."""
     signatures = {}
     definitions = {}
@@ -1574,6 +1649,10 @@ def emit_c(methods, roots, fields=None, enum32=None, ref_types=None, method_owne
             continue
         try:
             get_sig(token)
+            rec = methods[token]
+            if settings_hot and rec.get("declaring_type_token") == settings_hot[0] and rec.get("name") == "get_Data":
+                definitions[token], deps = lower_settings_hot_path(token, rec, get_sig, settings_hot)
+                continue
             definitions[token], deps = lower_method(token, methods[token], get_sig, methods, fields or {}, enum32,
                                                       ref_types, method_owners, local_signatures, all_factories,
                                                       object_sizes or {}, arena_ref_writes, base_prefixes, test_types, unity_registry, lookup_types, store_types, value_types, closed_lists, externals, array_types, fixed_time, vector2_math, camera_values, core_quat)
@@ -1622,6 +1701,9 @@ def emit_c(methods, roots, fields=None, enum32=None, ref_types=None, method_owne
     if any("cup_ref(" in x for x in bodies):
         header += ['_Static_assert(sizeof(void *) == 4, "32-bit native object references required");',
                    "static inline unsigned char *cup_ref(u32 v) { return (unsigned char *)(__UINTPTR_TYPE__)v; }"]
+    if any("cup_rt_try_read_initialized_settings(" in x for x in bodies):
+        header.append("extern int cup_rt_try_read_initialized_settings(unsigned char **cached, u32 *generation);")
+        header.append("extern u32 cup_rt_generation(void);")
     if any("cup_u_quaternion_get_euler_angles(" in x for x in bodies):
         header.append("extern void cup_u_quaternion_get_euler_angles(u32 *out, const u32 *quat);")
     if any("cup_u_quaternion_to_euler_rad(" in x for x in bodies):
@@ -1870,6 +1952,8 @@ def main(argv=None):
         externals = {}
         array_types = {}
         unity_fixed_time = False
+        settings_hot_path = False
+        settings_hot = None
         unity_vector2_math = False
         unity_camera_values = False
         fixed_time = vector2_math = camera_values = None
@@ -1896,6 +1980,8 @@ def main(argv=None):
             require(type(unity_camera_values) is bool, "unity_camera_values must be Boolean")
             unity_vector2_math = layout.get("unity_vector2_math", False)
             require(type(unity_vector2_math) is bool, "unity_vector2_math must be Boolean")
+            settings_hot_path = layout.get("settings_hot_path", False)
+            require(type(settings_hot_path) is bool, "settings_hot_path must be Boolean")
             unity_fixed_time = layout.get("unity_fixed_time", False)
             require(type(unity_fixed_time) is bool, "unity_fixed_time must be Boolean")
             unity_registry = layout.get("unity_registry", False)
@@ -1920,6 +2006,9 @@ def main(argv=None):
         if args.type_index:
             index = json.loads(args.type_index.read_text(encoding="utf-8"))
             verified = enums_from_type_index(index, args.assembly)
+            if settings_hot_path:
+                settings_hot = audit_settings_hot_path(index, args.assembly)
+                require(ref_types.get(settings_hot[0]) == "SettingsData", "settings hot path needs the typed arena SettingsData binding")
             if unity_fixed_time:
                 fixed_time = audit_fixed_time(index, args.assembly)
             reference_classes = {x.get("metadata_token"): x.get("full_name") for x in index["classes"]
@@ -1957,8 +2046,9 @@ def main(argv=None):
         require(not unity_fixed_time or fixed_time is not None, "fixed time requires a fresh audited type index")
         require(not unity_vector2_math or vector2_math is not None, "Vector2 math requires an audited type index")
         require(not unity_camera_values or camera_values is not None, "camera values require an audited type index")
+        require(not settings_hot_path or settings_hot is not None, "settings hot path requires an audited type index")
         source = emit_c(read_methods(args.methods_jsonl, args.assembly), args.method, fields, enum32, ref_types,
-                        method_owners, local_signatures, args.factory, object_sizes, arena_ref_writes, base_prefixes, unity_registry, value_types, closed_lists, externals, array_types, fixed_time=fixed_time, vector2_math=vector2_math, camera_values=camera_values)
+                        method_owners, local_signatures, args.factory, object_sizes, arena_ref_writes, base_prefixes, unity_registry, value_types, closed_lists, externals, array_types, fixed_time=fixed_time, vector2_math=vector2_math, camera_values=camera_values, settings_hot=settings_hot)
         compile_object(source, args.output, shlex.split(args.cc))
     except (ValueError, OSError, KeyError, subprocess.CalledProcessError) as exc:
         parser.exit(1, f"ARM11 AOT: {exc}\n")

@@ -33,6 +33,23 @@ def assembly_class(node, index):
     return fields.get("m_ClassName")
 
 
+def serialized_boundary_flags(level):
+    data = level.get("fields", {}).get("bounds")
+    edges = ("left", "right", "top", "bottom")
+    flags = ("leftEnabled", "rightEnabled", "topEnabled", "bottomEnabled")
+    if not isinstance(data, dict) or any(type(data.get(k)) is not int for k in edges):
+        return {"status": "original_serialized_bounds_unverified"}
+    if any(type(data.get(k)) is not bool for k in flags):
+        return {"status": "original_serialized_bounds_flags_unverified"}
+    if data["left"] >= data["right"] or data["bottom"] >= data["top"]:
+        return {"status": "invalid_original_serialized_bounds_extents"}
+    # The original SetupCollider uses the bottomEnabled flag to activate
+    # the generated Level_Ground. No per-tick runtime activation is inferred.
+    return {"status": "original_serialized_bounds_verified",
+            "boot_enabled": {name: data[name + "Enabled"] for name in edges},
+            "covers_runtime_activation": False}
+
+
 def prove_veggies_boot_contract(serialized_file, local_nodes, closure):
     index = {}
     for node in [*({**n, "file": serialized_file} for n in local_nodes), *closure["nodes"]]:
@@ -80,6 +97,7 @@ def prove_veggies_boot_contract(serialized_file, local_nodes, closure):
     return {"status": "original_level_player_template_verified",
             "owner_verified_script_counts": dict(sorted(classes.items())),
             "owner_verified_collider_counts": dict(sorted(collisions.items())),
+            "boundary_flags": serialized_boundary_flags(level),
             "covers_runtime_instantiation": False}
 
 

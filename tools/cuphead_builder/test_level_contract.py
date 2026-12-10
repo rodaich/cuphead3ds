@@ -1,9 +1,9 @@
 import unittest
 
 try:
-    from .cuphead_level_contract import collision_owner_summary, prove_veggies_boot_contract
+    from .cuphead_level_contract import collision_owner_summary, prove_veggies_boot_contract, serialized_boundary_flags
 except ImportError:
-    from cuphead_level_contract import collision_owner_summary, prove_veggies_boot_contract
+    from cuphead_level_contract import collision_owner_summary, prove_veggies_boot_contract, serialized_boundary_flags
 
 
 def ref(field, pid, kind, file=None):
@@ -80,3 +80,15 @@ class LevelContractTests(unittest.TestCase):
         self.assertEqual(out["ground_mask_definition_trigger_counts"], {"nontrigger": 1})
         self.assertEqual(out["owner_or_layer_unverified"], 1)
         self.assertFalse(out["covers_runtime_instances"])
+
+
+    def test_serialized_boundary_flag_is_not_runtime_activation(self):
+        level = {"fields": {"bounds": {"left": -5, "right": 5, "top": 4, "bottom": -1,
+                                         "leftEnabled": True, "rightEnabled": False,
+                                         "topEnabled": True, "bottomEnabled": True}}}
+        result = serialized_boundary_flags(level)
+        self.assertEqual(result["status"], "original_serialized_bounds_verified")
+        self.assertTrue(result["boot_enabled"]["bottom"])
+        self.assertFalse(result["covers_runtime_activation"])
+        level["fields"]["bounds"]["bottomEnabled"] = 1
+        self.assertEqual(serialized_boundary_flags(level)["status"], "original_serialized_bounds_flags_unverified")
