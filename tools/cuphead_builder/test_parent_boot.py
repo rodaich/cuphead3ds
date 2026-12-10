@@ -67,5 +67,6 @@ class ParentBootTests(unittest.TestCase):
         if not cc:
             self.skipTest("set ARM11_CC")
         self.assertEqual(check_parent_boot(plan_parents(scene()), cc, [0, 1]),
-                         {"verified_native_parent_rows": 2, "verified_native_activity_rows": 2,
+                         {"verified_native_parent_rows": 2, "verified_native_plain_transforms": 2,
+                          "verified_native_activity_rows": 2,
                           "covers_runtime_instantiation": False, "covers_setactive_lifecycle": False})

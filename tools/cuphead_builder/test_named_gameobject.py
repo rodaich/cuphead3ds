@@ -64,10 +64,12 @@ int main(void) {
     unsigned char *a=cup_aot_06000002(first),*b=cup_aot_06000002(other);
     CHECK(a!=b && cup_rt_typeof(a)==CUP_NATIVE_TRANSFORM && cup_rt_typeof(b)==CUP_NATIVE_TRANSFORM);
     CHECK(cup_u_get_transform_parent(a,CUP_NATIVE_TRANSFORM)==0);
+    CHECK(cup_u_transform_is_plain(a) && cup_u_transform_is_plain(b));
     CHECK(!cup_u_register_named_gameobject(first,b,name));
     const unsigned char *actual=0;
     CHECK(cup_u_read_named_gameobject(first,&actual) && actual==name);
     CHECK(cup_u_finalize_destroy(first) && cup_u_equal(a,0) && !cup_u_equal(b,0));
+    CHECK(!cup_u_transform_is_plain(a) && cup_u_transform_is_plain(b));
     CHECK(!cup_u_read_named_gameobject(first,&actual));
     CHECK(cup_u_read_named_gameobject(other,&actual) && actual==name);
     return 0;

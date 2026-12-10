@@ -20,6 +20,13 @@ int cup_u_publish_transform_rotation(const unsigned char *transform, uint32_t tr
 int cup_u_read_transform_rotation(const unsigned char *transform, uint32_t transform_type,
                                   uint32_t world_xyzw[4]);
 
+/* The generic native Transform reference tag does not prove its subtype.
+ * Accept exact subtype evidence only from a verified Unity object loader or
+ * constructor. Provenance is immutable for the lifetime of that wrapper. */
+enum { CUP_U_TRANSFORM_PLAIN = 1, CUP_U_TRANSFORM_RECT = 2 };
+int cup_u_publish_transform_kind(const unsigned char *transform, uint32_t kind);
+int cup_u_transform_is_plain(const unsigned char *transform);
+
 /* Parent is known only after an authoritative scene or runtime update.
  * NULL parent means a verified root. Unpublished/inconsistent data is rejected. */
 int cup_u_publish_transform_parent(const unsigned char *child, const unsigned char *parent,

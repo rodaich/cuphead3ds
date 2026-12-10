@@ -13,6 +13,7 @@ typedef struct {
     unsigned alive;
     unsigned has_world_rotation;
     unsigned has_parent, parent;
+    unsigned transform_kind;
     unsigned has_world_position;
     unsigned has_layer, layer;
     unsigned has_active_self, active_self;
@@ -58,6 +59,7 @@ int cup_u_register(unsigned char *object, unsigned char *game_object)
     entry->alive = 1;
     entry->has_world_rotation = 0;
     entry->has_parent = 0;
+    entry->transform_kind = 0;
     entry->has_world_position = 0;
     entry->has_layer = 0;
     entry->has_active_self = 0;
@@ -179,6 +181,24 @@ static unsigned live_component(const unsigned char *obj, uint32_t transform_type
         || entries[entries[i].owner].owner != entries[i].owner || cup_rt_typeof(obj) != transform_type)
         return count;
     return i;
+}
+
+int cup_u_publish_transform_kind(const unsigned char *transform, uint32_t kind)
+{
+    sync();
+    unsigned i = live_component(transform, CUP_NATIVE_TRANSFORM);
+    if (i == count || (kind != CUP_U_TRANSFORM_PLAIN && kind != CUP_U_TRANSFORM_RECT) ||
+        (entries[i].transform_kind && entries[i].transform_kind != kind))
+        return 0;
+    entries[i].transform_kind = kind;
+    return 1;
+}
+
+int cup_u_transform_is_plain(const unsigned char *transform)
+{
+    sync();
+    unsigned i = live_component(transform, CUP_NATIVE_TRANSFORM);
+    return i != count && entries[i].transform_kind == CUP_U_TRANSFORM_PLAIN;
 }
 
 static int parent_path_valid(unsigned i, unsigned forbidden, uint32_t transform_type)
@@ -430,6 +450,7 @@ int cup_u_register_named_gameobject(unsigned char *owner, unsigned char *transfo
     if (!cup_u_register(owner, owner) || !cup_u_register(transform, owner))
         __builtin_trap(); /* Single-threaded preflight proved both inserts. */
     entries[i].name = name;
+    entries[i + 1].transform_kind = CUP_U_TRANSFORM_PLAIN;
     entries[i + 1].parent = MAX_OBJECTS;
     entries[i + 1].has_parent = 1;
     return 1;

@@ -96,7 +96,6 @@ static _Alignas(8) unsigned char arena[512];
 static unsigned char *child, *parent, *rect;
 static unsigned calls;
 extern void cup_aot_060012cb(unsigned char *);
-int cup_u_transform_is_plain(const unsigned char *tr) { return tr==child || tr==parent; }
 int cup_u_set_transform_parent_world(unsigned char *tr,unsigned char *p,uint32_t keep_world) {
     /* Observe exact ABI only. Do not publish a fake reparent or invent Unity TRS. */
     if (tr!=child || p!=(calls?0:parent) || keep_world!=1u) return 0;
@@ -111,6 +110,14 @@ int main(void) {
     CHECK(level && child && parent && rect && cup_u_register(go1,go1) && cup_u_register(go2,go2)
           && cup_u_register(go3,go3) && cup_u_register(child,go1) && cup_u_register(parent,go2)
           && cup_u_register(rect,go3));
+    CHECK(!cup_u_transform_is_plain(child) && !cup_u_transform_is_plain(parent) && !cup_u_transform_is_plain(rect));
+    CHECK(cup_u_publish_transform_kind(child,CUP_U_TRANSFORM_PLAIN));
+    CHECK(cup_u_publish_transform_kind(parent,CUP_U_TRANSFORM_PLAIN));
+    CHECK(cup_u_publish_transform_kind(rect,CUP_U_TRANSFORM_RECT));
+    CHECK(!cup_u_publish_transform_kind(rect,CUP_U_TRANSFORM_PLAIN));
+    CHECK(!cup_u_publish_transform_kind(child,CUP_U_TRANSFORM_RECT));
+    CHECK(!cup_u_publish_transform_kind(go3,CUP_U_TRANSFORM_PLAIN));
+    CHECK(cup_u_transform_is_plain(child) && cup_u_transform_is_plain(parent) && !cup_u_transform_is_plain(rect));
     CHECK(cup_rt_store_ref(level,child,TRANSFORM) && cup_rt_store_ref(level+4,parent,TRANSFORM));
     cup_aot_060012cb(level);
     CHECK(calls==1 && cup_rt_store_ref(level+4,0,TRANSFORM));

@@ -59,6 +59,9 @@ int main(void) {
         uint32_t active;
         if (!cup_u_read_gameobject_active_self(owner,&active) || active != self_flags[i]) return 6;
 #endif
+        // plan_parents admitted only exact serialized Unity Transform objects.
+        if (!cup_u_publish_transform_kind(t,CUP_U_TRANSFORM_PLAIN) ||
+            !cup_u_transform_is_plain(t)) return 8;
         plan[i].transform = t;
         plan[i].parent_index = parents[i];
     }
@@ -110,7 +113,8 @@ int main(void) {
         result = uc.reg_read(UC_ARM_REG_R0)
         if uc.reg_read(UC_ARM_REG_PC) != stop or result != 0:
             raise ParentBootError("arm11_parent_registry_test_failed")
-    result = {"verified_native_parent_rows": len(rows), "covers_runtime_instantiation": False}
+    result = {"verified_native_parent_rows": len(rows), "verified_native_plain_transforms": len(rows),
+              "covers_runtime_instantiation": False}
     if active_self is not None:
         result["verified_native_activity_rows"] = len(states)
         result["covers_setactive_lifecycle"] = False
