@@ -10,12 +10,14 @@ try:
     from . import cuphead_arm11_aot as aot, cuphead_player_camera_levelinit_proof as p
     from . import test_cuphead_fixed_time as arm, test_cuphead_plane_player_startdead as shared
     from .cuphead_collision_layout import Metadata
+    from .cuphead_player_startup_probe import enroll_camera_layout
 except ImportError:
     import cuphead_arm11_aot as aot
     import cuphead_player_camera_levelinit_proof as p
     import test_cuphead_fixed_time as arm
     import test_cuphead_plane_player_startdead as shared
     from cuphead_collision_layout import Metadata
+    from cuphead_player_startup_probe import enroll_camera_layout
 
 
 def audit():
@@ -27,7 +29,6 @@ def audit():
 
 class CameraLevelInitTests(TestCase):
     def test_camera_startup_enrolls_local_layout_without_enabling_opaque_engine_wrappers(self):
-        from tools.cuphead_builder.cuphead_player_startup_probe import enroll_camera_layout
         camera="0x02000ac3"
         transform="0x01000003"
         fields,refs,sizes,prefixes={},{transform:"UnityEngine.Transform"},{},{}
