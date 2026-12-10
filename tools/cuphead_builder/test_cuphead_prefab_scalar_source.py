@@ -1,5 +1,6 @@
 """Strict source fields remain private and only matching raw ABI gets writes."""
 from types import SimpleNamespace
+import os
 import unittest
 try:
     from . import cuphead_prefab_scalar_source as src
@@ -19,7 +20,7 @@ class PrefabScalarSourceTests(unittest.TestCase):
                                              "c":field("third","0608",16),"d":field("no","061c",20)})
         layouts=[fake(t,n) for t,n in zip(src.IDENTITIES,src.NAMES)]
         proof=SimpleNamespace(assembly_sha256="A",controller=layouts[0],motor=layouts[1],
-                              player_input=layouts[2],animation=layouts[3])
+                              player_input=layouts[2],animation=layouts[3],layouts=tuple(layouts))
         comp=dict(identity=original,metadata_status="script_generated",
                   script=("Assembly-CSharp","",src.NAMES[0],("local",3,"MonoScript")))
         words=src.source_scalars({"first":-0.0,"flag":True,"third":-2,"no":7,"ptr":{}},
@@ -27,6 +28,12 @@ class PrefabScalarSourceTests(unittest.TestCase):
         plan=dict(owners=[dict(owner=owner,components=[comp])],
                   private_strict_scalar_sources=[dict(identity=original,words=words)])
         return plan,proof
+
+    @unittest.skipUnless(os.getenv("ARM11_CC"),"set ARM11_CC")
+    def test_verified_scalar_words_reach_arm11_payload(self):
+        plan,proof=self.fixture()
+        rows=src.bind_scalar_rows(plan,proof)
+        self.assertEqual(src.execute_scalar_writes_arm11(rows,os.environ["ARM11_CC"]),3)
 
     def test_exact_types_preserve_raw_bits_and_ignore_unsupported_fields(self):
         plan,proof=self.fixture()
@@ -52,3 +59,20 @@ class PrefabScalarSourceTests(unittest.TestCase):
         plan["private_strict_scalar_sources"][0]["words"]["flag"]=(2,1)
         self.assertEqual(src.bind_scalar_rows(plan,proof).writes,((1,0,0xfffffffe),))
         self.assertEqual(src.source_scalars(dict(a=0.1,b=float("inf"),c=1<<32),("a","b","c")),{})
+
+
+    def test_both_managers_use_exact_scope_and_raw_slot(self):
+        for token,name in zip(src.IDENTITIES[-2:],src.NAMES[-2:]):
+            plan,proof=self.fixture()
+            comp=plan["owners"][0]["components"][0]
+            comp["script"]=("Assembly-CSharp","",name,comp["script"][3])
+            found=src.bind_scalar_rows(plan,proof)
+            self.assertEqual(tuple(row[0] for row in found.slots),(int(token,16),)*3)
+            comp["script"]=("DifferentAssembly","",name,comp["script"][3])
+            self.assertEqual(src.bind_scalar_rows(plan,proof).writes,())
+
+    def test_incomplete_composition_is_refused(self):
+        plan,proof=self.fixture()
+        proof.layouts=proof.layouts[:-1]
+        with self.assertRaisesRegex(PrefabBindingError,"prefab_scalar_layout_scope"):
+            src.bind_scalar_rows(plan,proof)

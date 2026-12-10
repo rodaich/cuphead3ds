@@ -30,10 +30,10 @@ def proof(token, name):
 
 class LinkedOriginalRegistryTests(unittest.TestCase):
     @unittest.skipUnless(os.getenv("CUPHEAD_ORIGINAL_GAME_ASSEMBLY"), "requires linked original DLLs")
-    def test_combine_the_four_original_components(self):
+    def test_combine_the_six_original_components(self):
         path = Path(os.environ["CUPHEAD_ORIGINAL_GAME_ASSEMBLY"])
         registry = reg.compose_player_registry(path,sha256(path.read_bytes()).hexdigest())
-        for layout, token, name in zip((registry.controller,registry.motor,registry.player_input,registry.animation),
+        for layout, token, name in zip(registry.layouts,
                                        reg.IDENTITIES,reg.NAMES):
             self.assertEqual(layout["ref_types"][token],name)
 
@@ -47,6 +47,8 @@ class OriginalPlayerRegistryTests(unittest.TestCase):
         self.proofs = [proof(token,name) for token,name in zip(reg.IDENTITIES,reg.NAMES)]
         self.layout_fn = [self.mock(api,return_value=row) for api,row in
                           zip(("controller_layout","motor_layout","input_layout","animation_layout"),self.proofs)]
+        self.manager_layout=self.mock("manager_layout",side_effect=lambda _md,_digest,which:
+                                      self.proofs[reg.IDENTITIES.index(which)])
 
     def mock(self, name, **kwargs):
         p = patch.object(reg,name,**kwargs)
@@ -63,6 +65,8 @@ class OriginalPlayerRegistryTests(unittest.TestCase):
             authoritative_components=tuple(p["authoritative_component"] for i,p in enumerate(self.proofs) if i!=2))
         for fn in self.layout_fn:
             fn.assert_called_once_with(self.metadata,DIGEST)
+        self.assertEqual([call.args for call in self.manager_layout.call_args_list],
+                         [(self.metadata,DIGEST,reg.COLLIDER),(self.metadata,DIGEST,reg.WEAPON)])
         self.metadata.close.assert_called_once_with()
 
     def test_refuses_disagreeing_shared_prefix(self):
@@ -91,6 +95,18 @@ class OriginalPlayerRegistryTests(unittest.TestCase):
             fn.side_effect = None
         binder.assert_not_called()
         self.assertEqual(self.metadata.close.call_count,4)
+
+    def test_manager_failure_does_not_leak_or_enroll_partially(self):
+        binder=self.mock("bind_player_prefab")
+        for which,label in ((reg.COLLIDER,"collider_manager"),(reg.WEAPON,"weapon_manager")):
+            def fail_selectively(_md,_digest,current):
+                if current==which:
+                    raise ValueError("private source")
+                return self.proofs[reg.IDENTITIES.index(current)]
+            self.manager_layout.side_effect=fail_selectively
+            with self.assertRaisesRegex(reg.PrefabBindingError,f"^prefab_registry_original_{label}_abi_unverified$"):
+                reg.bind_with_original_player_registry({},self.dll,DIGEST,engine_sizes={})
+        binder.assert_not_called()
 
     def test_missing_metadata_error_is_fixed(self):
         with patch.object(reg, "Metadata", side_effect=ValueError("private source")):

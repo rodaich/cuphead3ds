@@ -1,0 +1,74 @@
+"""Original linked-list checks and synthetic forged-callsite guards."""
+import os
+from pathlib import Path
+from types import SimpleNamespace as Row
+import unittest
+
+try:
+    from . import cuphead_playerdata_list_proof as p
+    from .cuphead_arm11_aot import read_methods
+    from .cuphead_collision_layout import Metadata
+except ImportError:
+    import cuphead_playerdata_list_proof as p
+    from cuphead_arm11_aot import read_methods
+    from cuphead_collision_layout import Metadata
+
+
+def puzzle():
+    code=[Row(opcode=Row(name="nop"),operand=None,offset=0x926ac+i) for i in range(66)]
+    for key,(rid,_,_,positions) in p.INT32_SITES.items():
+        for pos in positions:
+            code[pos].opcode.name="newobj" if key=="ctor" else "callvirt"
+            code[pos].operand=Row(value=0x0a000000|rid)
+    for i in range(8):
+        code[3+3*i].opcode.name=f"ldc.i4.{i}"
+    return code
+
+
+class PlayerDataListProofTests(unittest.TestCase):
+    def test_puzzle_closed_list_mutations_are_authentic_order(self):
+        raw=puzzle()
+        sites=p.prove_puzzle_sites(raw)
+        self.assertEqual(sites["ctor"], (0x926ac,))
+        self.assertEqual(len(sites["add"]),8)
+        self.assertEqual(len(sites["count"]),1)
+        self.assertEqual(len(sites["item"]),2)
+        self.assertLess(sites["item"][-1],sites["remove"][0])
+
+    def test_forged_ctor_item_and_reordered_add_are_rejected(self):
+        for i in (0,39,47,53):
+            raw=puzzle()
+            raw[i].operand.value ^= 1
+            with self.subTest(site=i),self.assertRaisesRegex(p.PlayerDataListProofError,"site_changed"):
+                p.prove_puzzle_sites(raw)
+        raw=puzzle()
+        raw[3].opcode.name="ldc.i4.1"
+        with self.assertRaisesRegex(p.PlayerDataListProofError,"add_order"):
+            p.prove_puzzle_sites(raw)
+
+    @unittest.skipUnless(os.getenv("CUPHEAD_PRIVATE_AUDIT") and os.getenv("CUPHEAD_ORIGINAL_GAME_ASSEMBLY"),
+                         "needs untouched linked original assemblies")
+    def test_exact_original_playerdata_lists(self):
+        md=None
+        try:
+            log=Path(os.environ["CUPHEAD_PRIVATE_AUDIT"])/"CUPHEAD-MANAGED-METHODS.jsonl"
+            game,mono=(read_methods(log,name) for name in (p.GAME,p.CLR))
+            md=Metadata(Path(os.environ["CUPHEAD_ORIGINAL_GAME_ASSEMBLY"]))
+            result=p.prove_playerdata_lists(md,md.game.net.mdtables,game,mono)
+        except p.PlayerDataListProofError as exc:
+            self.fail(str(exc))
+        except Exception:
+            self.fail("playerdata_list_original_fixture_unavailable")
+        finally:
+            if md is not None:
+                md.close()
+        self.assertTrue(result["original_playerdata_lists_verified"])
+        self.assertEqual(result["zone_ctor_site"],0x92525)
+        self.assertEqual(tuple(result[k] for k in ("initial_count","initial_capacity","initial_version")),(0,0,0))
+        self.assertEqual(result["puzzle_int32_sites"]["ctor"],(0x926ac,))
+        self.assertEqual(result["puzzle_int32_sites"]["remove"],(0x92725,))
+        self.assertFalse(result["covers_mutator_runtime"])
+
+
+if __name__=="__main__":
+    unittest.main()

@@ -24,6 +24,7 @@ on:
       - tools/cuphead_builder/cuphead_player_template.py
       - tools/cuphead_builder/cuphead_original_player_prefab_registry.py
       - tools/cuphead_builder/cuphead_player_animation_layout.py
+      - tools/cuphead_builder/cuphead_player_manager_layout.py
       - tools/cuphead_builder/cuphead_playerinput_source_probe.py
       - tools/cuphead_builder/cuphead_stage_closure.py
       - tools/cuphead_builder/cuphead_stage_sprites.py
@@ -376,7 +377,7 @@ jobs:
           python -m tools.cuphead_builder.cuphead_original_prefab_coverage \
             "$RUNNER_TEMP/private-veggies-player-template.json" \
             build/cuphead-full-runtime-audit/CUPHEAD-MANAGED-TYPE-INDEX.json \
-            "$GAME/Cuphead_Data/Managed/Assembly-CSharp.dll" --probe-native
+            "$GAME/Cuphead_Data/Managed/Assembly-CSharp.dll" --probe-native --verify-scalar-arm11 arm-none-eabi-gcc
 
       - name: Require fresh original fixture outcomes
         if: always()

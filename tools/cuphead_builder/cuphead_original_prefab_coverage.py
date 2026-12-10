@@ -99,6 +99,7 @@ def main(argv=None):
     parser.add_argument("managed_index",type=Path)
     parser.add_argument("game_dll",type=Path)
     parser.add_argument("--probe-native",action="store_true")
+    parser.add_argument("--verify-scalar-arm11",metavar="COMPILER")
     args=parser.parse_args(argv)
     try:
         aud=json.loads(args.managed_index.read_text(encoding="utf-8"))
@@ -119,13 +120,16 @@ def main(argv=None):
         summary=inventory(private["plan"],proof,engine_sizes=engine_sizes).safe_summary()
         # Separate import keeps the planner and public count report acyclic.
         try:
-            from .cuphead_prefab_scalar_source import bind_scalar_rows
+            from .cuphead_prefab_scalar_source import bind_scalar_rows, execute_scalar_writes_arm11
         except ImportError:
-            from cuphead_prefab_scalar_source import bind_scalar_rows
+            from cuphead_prefab_scalar_source import bind_scalar_rows, execute_scalar_writes_arm11
         scalars=bind_scalar_rows(private["plan"],proof)
         summary.update(strict_scalar_components=scalars.captured_component_count,
                        bound_scalar_writes=len(scalars.writes),
                        unbound_scalar_words=scalars.unbound_word_count)
+        if args.verify_scalar_arm11:
+            summary["arm11_verified_authored_scalar_writes"]=execute_scalar_writes_arm11(
+                scalars,args.verify_scalar_arm11)
     except Exception:
         print('{"status":"original_prefab_abi_inventory_unverified"}')
         return 1

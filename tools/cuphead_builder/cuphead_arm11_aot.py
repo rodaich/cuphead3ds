@@ -557,7 +557,8 @@ def ctor_declaration(token, sig):
     return f"unsigned char *cup_new_{token:08x}({params})"
 
 
-def ctor_factory(token, record, sig, fields, ref_types, method_owners, object_sizes):
+def ctor_factory(token, record, sig, fields, ref_types, method_owners, object_sizes,
+                 *, original_playerdata=False):
     args, result, instance = sig
     owner = declaring_type(token, record, method_owners)
     require(record.get("name") == ".ctor" and result == 1 and instance
@@ -572,11 +573,27 @@ def ctor_factory(token, record, sig, fields, ref_types, method_owners, object_si
     instructions = record.get("instructions") or []
     base_calls = [i for i, op in enumerate(instructions)
                   if op["opcode"] == "call" and verified_object_base_call(op.get("operand"))]
+    branches = [i for i,ins in enumerate(instructions[:-1])
+                if normalize(ins["opcode"]) in BRANCH | {"ret"}]
+    if original_playerdata:
+        # Exact raw-authenticated constructor has a single forward branch
+        # AFTER System.Object::.ctor. Every normal return still traverses it.
+        require(token==0x06000e82 and owner=="0x0200040b" and size==104 and
+                record.get("assembly")=="Assembly-CSharp.dll" and
+                record.get("type")=="PlayerData" and record.get("signature_hex")=="200001" and
+                record.get("exception_handlers")==[] and
+                len(branches)==len(base_calls)==1 and base_calls[0]<branches[0] and
+                instructions[base_calls[0]]["offset"]==0x92584 and
+                (instructions[branches[0]]["offset"],instructions[branches[0]]["opcode"],
+                 instructions[branches[0]].get("operand"))==(0x92593,"brfalse",0x925a7) and
+                any(ins["offset"]==0x925a7 for ins in instructions[branches[0]+1:]),
+                "factory PlayerData dialogue branch is not the authenticated forward branch")
+    else:
+        require(not branches,"factory requires a straight-line constructor with a verified System.Object base call")
     require(len(instructions) >= 3 and instructions[-1]["opcode"] == "ret"
             and len(base_calls) == 1 and base_calls[0] > 0
-            and instructions[base_calls[0]-1]["opcode"] == "ldarg.0"
-            and all(normalize(i["opcode"]) not in BRANCH | {"ret"} for i in instructions[:-1]),
-            "factory requires a straight-line constructor with a verified System.Object base call")
+            and instructions[base_calls[0]-1]["opcode"] == "ldarg.0",
+            "factory requires a verified System.Object base call")
     arguments = "".join(f", arg{i}" for i in range(len(args)))
     return "\n".join([ctor_declaration(token, sig) + " {",
         f"    unsigned char *obj = cup_rt_new({owner}u, {size}u);",
@@ -3981,7 +3998,10 @@ def emit_c(methods, roots, fields=None, enum32=None, ref_types=None, method_owne
         header.append("extern int cup_u_quaternion_to_euler_rad(const u32 *quat, u32 *out_radians);")
     if any("cup_u_quaternion_mul_vector3(" in x for x in bodies):
         header.append("extern void cup_u_quaternion_mul_vector3(u32 *out, const u32 *quat, const u32 *vec);")
-    wrappers = [ctor_factory(t, methods[t], get_sig(t), fields or {}, ref_types, method_owners, object_sizes or {})
+    wrappers = [ctor_factory(t, methods[t], get_sig(t), fields or {}, ref_types, method_owners, object_sizes or {},
+                             original_playerdata=t==0x06000e82 and bool(player_find_proof and
+                             player_find_proof.get("puzzle_layout") and
+                             player_find_proof.get("save_slot",{}).get("ctor")==t))
                 for t in sorted(all_factories)]
     for token, size in sorted(value_types.items()):
         require(size in (4, 8, 12, 16, 36), "unexpected audited value-type payload width")

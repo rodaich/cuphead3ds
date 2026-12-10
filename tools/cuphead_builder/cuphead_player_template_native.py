@@ -155,12 +155,18 @@ def source_for(plan):
 
 
 def check_player_template_native(plan, compiler, native=None):
+    source, counts = source_for(plan)
+    run_private_arm11(source,compiler,native=native)
+    return counts
+
+
+def run_private_arm11(source, compiler, *, native=None, extra_sources=()):
+    """Compile and execute a local fixture without surfacing authored bytes."""
     from elftools.elf.elffile import ELFFile
     from unicorn import Uc, UcError, UC_ARCH_ARM, UC_MODE_ARM
     from unicorn.arm_const import (UC_CPU_ARM_11MPCORE, UC_ARM_REG_LR, UC_ARM_REG_PC,
                                   UC_ARM_REG_R0, UC_ARM_REG_SP)
 
-    source, counts = source_for(plan)
     native = Path(native) if native is not None else Path(__file__).with_name("native")
     with tempfile.TemporaryDirectory(prefix="cuphead-private-player-") as temp:
         work = Path(temp)
@@ -174,7 +180,7 @@ def check_player_template_native(plan, compiler, native=None):
                 "-fno-builtin", "-O2", "-Wall", "-Wextra", "-Werror",
                 f"-Wl,-e,main,-T,{ld}", "-I", str(native), str(code),
                 str(native/"cuphead_unity_objects.c"), str(native/"cuphead_object_arena.c"),
-                "-o", str(elf)], cwd=work, capture_output=True, timeout=90)
+                *(str(native/name) for name in extra_sources), "-o", str(elf)], cwd=work, capture_output=True, timeout=90)
         except (OSError, subprocess.TimeoutExpired) as exc:
             raise PlayerTemplateNativeError("private_player_arm11_compile_unavailable") from None
         need(run.returncode == 0, "private_player_arm11_compile_failed")
@@ -204,4 +210,3 @@ def check_player_template_native(plan, compiler, native=None):
                  "private_player_arm11_execution_failed")
         except UcError:
             raise PlayerTemplateNativeError("private_player_arm11_execution_failed") from None
-    return counts

@@ -140,6 +140,8 @@ jobs:
             tools.cuphead_builder.test_cuphead_player_instantiate \
             tools.cuphead_builder.test_cuphead_player_prefab_provider \
             tools.cuphead_builder.test_cuphead_prefab_engine_abi \
+            tools.cuphead_builder.test_cuphead_prefab_scalar_source \
+            tools.cuphead_builder.test_cuphead_playerdata_factory \
             tools.cuphead_builder.test_cuphead_save_slot_array \
             tools.cuphead_builder.test_cuphead_scene_membership \
             tools.cuphead_builder.test_cuphead_save_index_aot \

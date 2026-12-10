@@ -206,7 +206,11 @@ def prove_playerdata_layout(md,tables,game):
 
 def prove_playerdata_puzzle_layout(md,tables,game):
     """Expose the exact proven puzzle field ABI to the caller-scoped backend."""
-    layout=prove_playerdata_layout(md,tables,game)
+    return puzzle_layout_receipt(prove_playerdata_layout(md,tables,game))
+
+
+def puzzle_layout_receipt(layout):
+    need(layout.get("original_playerdata_layout_verified") is True,"playerdata_layout_unverified_receipt")
     slot=layout["fields"][SLOT_KEY]
     return {"playerdata_puzzle_layout_verified":True,"owner":OWNER,"field":PUZZLE_ORDER,
             "offset":slot["offset"],"payload_bytes":slot["object_size"],

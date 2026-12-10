@@ -21,10 +21,10 @@ class OriginalPrefabCoverageTests(unittest.TestCase):
         layout=[proof(token,name) for token,name in zip(coverage.registry.IDENTITIES,coverage.registry.NAMES)]
         self.proof=coverage.registry.OriginalPlayerRegistry(DIGEST,*layout)
 
-    def test_four_exact_managed_proofs_and_explicit_native_sizes(self):
+    def test_six_exact_managed_proofs_and_explicit_native_sizes(self):
         result=coverage.inventory(self.plan,self.proof,engine_sizes={"GameObject":4,"Transform":8})
         report=result.safe_summary()
-        self.assertEqual(report["managed_verified_rows"],4)
+        self.assertEqual(report["managed_verified_rows"],6)
         self.assertEqual(report["native_verified_rows"],4)
         self.assertEqual(report["total_rows"],sum(len(o["components"])+1 for o in self.plan["owners"]))
         self.assertEqual(report["total_rows"],sum(report[k] for k in
@@ -38,7 +38,7 @@ class OriginalPrefabCoverageTests(unittest.TestCase):
         target=next(c for c in root["components"] if c.get("script") and c["script"][2]=="PlayerInput")
         target["script"]=("AnotherAssembly",*target["script"][1:])
         result=coverage.inventory(self.plan,self.proof)
-        self.assertEqual(result.managed_verified_rows,3)
+        self.assertEqual(result.managed_verified_rows,5)
         self.assertEqual(result.native_verified_rows,0)
         self.assertIn(("AnotherAssembly","","PlayerInput"),[k for k,_ in result.missing_managed])
         self.assertNotIn("AnotherAssembly",repr(result)+str(result.safe_summary()))

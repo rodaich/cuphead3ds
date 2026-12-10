@@ -18,7 +18,7 @@ try:
     from .cuphead_raycast_compile_probe import dry_slots, safe_frontier
     from .cuphead_playerdata_save_index_proof import SaveIndexProofError, prove_original_playerdata_save_index
     from .cuphead_playerdata_slot_proof import SaveSlotProofError, prove_save_slot
-    from .cuphead_playerdata_layout import PlayerDataLayoutError, prove_playerdata_puzzle_layout
+    from .cuphead_playerdata_layout import PlayerDataLayoutError, prove_playerdata_layout, puzzle_layout_receipt
 except ImportError:
     import cuphead_arm11_aot as aot
     from cuphead_collision_layout import Metadata
@@ -27,7 +27,7 @@ except ImportError:
     from cuphead_raycast_compile_probe import dry_slots, safe_frontier
     from cuphead_playerdata_save_index_proof import SaveIndexProofError, prove_original_playerdata_save_index
     from cuphead_playerdata_slot_proof import SaveSlotProofError, prove_save_slot
-    from cuphead_playerdata_layout import PlayerDataLayoutError, prove_playerdata_puzzle_layout
+    from cuphead_playerdata_layout import PlayerDataLayoutError, prove_playerdata_layout, puzzle_layout_receipt
 
 
 def probe(folder,dll,compiler):
@@ -45,6 +45,7 @@ def probe(folder,dll,compiler):
         # The independent original fixture reports the failure. Keep this
         # compile-only probe useful without substituting an immediate destroy.
         cleanup=None
+    object_sizes={}
     md=Metadata(dll)
     try:
         fields,refs,prefixes=dry_slots(index,md.game.net.mdtables)
@@ -55,7 +56,12 @@ def probe(folder,dll,compiler):
                 pass  # Separate private CI test identifies the refusal.
         if "save_slot" in binding:
             try:
-                binding["puzzle_layout"]=prove_playerdata_puzzle_layout(md,md.game.net.mdtables,methods)
+                layout=prove_playerdata_layout(md,md.game.net.mdtables,methods)
+                binding["puzzle_layout"]=puzzle_layout_receipt(layout)
+                # Only PlayerData has a production allocation layout in this probe.
+                # All other fields remain dry, and no executable is linked.
+                fields.update(layout["fields"])
+                object_sizes.update(layout["object_sizes"])
             except PlayerDataLayoutError:
                 pass  # Keep precise previous frontier; report from independent raw check.
     finally:
@@ -74,7 +80,7 @@ def probe(folder,dll,compiler):
     aot.check_value_types(values,index,GAME,enums,fields,external,camera)
     try:
         code=aot.emit_c(methods,[ROOT],fields=fields,enum32=enums,ref_types=refs,base_prefixes=prefixes,
-                        unity_registry=True,arena_ref_writes=True,external_types=external,
+                        unity_registry=True,arena_ref_writes=True,external_types=external,object_sizes=object_sizes,
                         value_types=values,vector2_math=vec2,camera_values=camera,player_find_proof=binding,
                         deferred_destroy_proof=cleanup)
     except aot.Unsupported as exc:

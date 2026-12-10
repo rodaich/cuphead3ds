@@ -1,6 +1,6 @@
 """Compose private, original-DLL player ABI evidence for prefab enrollment.
 
-Only the four proved managed types are supplied here. The native GameObject
+Only the six proved managed types are supplied here. The native GameObject
 and component service sizes must come from the runtime's explicit registry.
 No serialized row can add its own type or supply a managed allocation size.
 """
@@ -11,6 +11,7 @@ try:
     from .cuphead_collision_layout import Metadata
     from .cuphead_player_animation_layout import layout_from_metadata as animation_layout
     from .cuphead_player_controller_layout import layout_from_metadata as controller_layout
+    from .cuphead_player_manager_layout import COLLIDER, WEAPON, layout_from_metadata as manager_layout
     from .cuphead_player_motor_layout import layout_from_metadata as motor_layout
     from .cuphead_playerinput_layout import ABI as INPUT_ABI, playerinput_layout_from_metadata as input_layout
     from .cuphead_prefab_binding import bind_player_prefab, PrefabBindingError, register_authoritative_components
@@ -18,6 +19,7 @@ except ImportError:
     from cuphead_collision_layout import Metadata
     from cuphead_player_animation_layout import layout_from_metadata as animation_layout
     from cuphead_player_controller_layout import layout_from_metadata as controller_layout
+    from cuphead_player_manager_layout import COLLIDER, WEAPON, layout_from_metadata as manager_layout
     from cuphead_player_motor_layout import layout_from_metadata as motor_layout
     from cuphead_playerinput_layout import ABI as INPUT_ABI, playerinput_layout_from_metadata as input_layout
     from cuphead_prefab_binding import bind_player_prefab, PrefabBindingError, register_authoritative_components
@@ -25,8 +27,9 @@ from pathlib import Path
 
 
 ASSEMBLY = "Assembly-CSharp.dll"
-IDENTITIES = ("0x02000a1d", "0x02000a1f", "0x02000ac9", "0x02000a11")
-NAMES = ("LevelPlayerController", "LevelPlayerMotor", "PlayerInput", "LevelPlayerAnimationController")
+IDENTITIES = ("0x02000a1d", "0x02000a1f", "0x02000ac9", "0x02000a11", COLLIDER, WEAPON)
+NAMES = ("LevelPlayerController", "LevelPlayerMotor", "PlayerInput", "LevelPlayerAnimationController",
+         "LevelPlayerColliderManager", "LevelPlayerWeaponManager")
 MAPS = ("object_sizes", "inherited_prefixes", "fields", "reference_slot_shapes")
 
 
@@ -37,11 +40,18 @@ class OriginalPlayerRegistry:
     motor: dict = field(repr=False)
     player_input: dict = field(repr=False)
     animation: dict = field(repr=False)
+    collider_manager: dict = field(repr=False)
+    weapon_manager: dict = field(repr=False)
+
+    @property
+    def layouts(self):
+        return (self.controller, self.motor, self.player_input, self.animation,
+                self.collider_manager, self.weapon_manager)
 
     @property
     def capabilities(self):
         return tuple(layout["authoritative_component"]
-                     for layout in (self.controller, self.motor, self.animation))
+                     for token,layout in zip(IDENTITIES,self.layouts) if token != IDENTITIES[2])
 
 
 def require(ok, reason):
@@ -50,7 +60,7 @@ def require(ok, reason):
 
 
 def compose_player_registry(original_dll, digest):
-    """Authenticate all four payloads against a single raw Metadata handle."""
+    """Authenticate all six payloads against a single raw Metadata handle."""
     path = Path(original_dll)
     require(isinstance(digest, str) and re.fullmatch(r"[0-9a-f]{64}", digest),
             "prefab_registry_bad_digest")
@@ -68,6 +78,10 @@ def compose_player_registry(original_dll, digest):
             (motor_layout, "prefab_registry_original_motor_abi_unverified"),
             (input_layout, "prefab_registry_original_input_abi_unverified"),
             (animation_layout, "prefab_registry_original_animation_abi_unverified"),
+            (lambda md,digest: manager_layout(md,digest,COLLIDER),
+             "prefab_registry_original_collider_manager_abi_unverified"),
+            (lambda md,digest: manager_layout(md,digest,WEAPON),
+             "prefab_registry_original_weapon_manager_abi_unverified"),
         ):
             try:
                 layouts.append(prove(meta, digest))

@@ -46,7 +46,8 @@ def bind_scalar_rows(plan, proof):
     Supports original strict sources only. Unresolved fields never become zero
     writes or grants that an entire component/scene is materialized.
     """
-    layouts=(proof.controller,proof.motor,proof.player_input,proof.animation)
+    layouts=proof.layouts
+    need(len(layouts)==len(IDENTITIES),"prefab_scalar_layout_scope")
     known={}
     for token,name,layout in zip(IDENTITIES,NAMES,layouts):
         need(layout["assembly_sha256"]==proof.assembly_sha256 and layout["ref_types"][token]==name,
@@ -102,3 +103,54 @@ def bind_scalar_rows(plan, proof):
     need(not sources,"prefab_scalar_source_not_in_exact_plan")
     need(len(writes)<=1024 and len(slots)<=1024,"prefab_scalar_capacity")
     return VerifiedScalarRows(tuple(slots),tuple(writes),captured,unbound)
+
+
+def execute_scalar_writes_arm11(rows, compiler):
+    """Exercise real matched source writes, not original object lifecycle.
+
+    Use only authenticated payload sizes plus an isolated synthetic owner.
+    Never print/log the input values, per-field offsets or component identities.
+    """
+    try:
+        from .cuphead_player_template_native import run_private_arm11
+    except ImportError:
+        from cuphead_player_template_native import run_private_arm11
+    if not rows.writes:
+        return 0
+    expect=[]
+    items=[]
+    for _,ix,bits in rows.writes:
+        tag,size,offset,kind=rows.slots[ix]
+        items.append(f"{{0x{tag:08x}u,{size}u,{offset}u,{kind}u}}")
+        expect.append(f"0x{bits:08x}u")
+    source=r"""
+#include "cuphead_unity_create.h"
+#include "cuphead_prefab_materialize.h"
+#include "cuphead_object_arena.h"
+static _Alignas(8) unsigned char arena[65536+128];
+static const uint32_t words[]={ @values@ };
+static const CupPrefabScalarSlot scalar[]={ @slots@ };
+static const CupPrefabOwnerSpec owner={
+    4u, UINT32_MAX, 1u, CUP_U_TRANSFORM_PLAIN, 0u,
+    {{0,0,0},{0,0,0,0x3f800000u},{0x3f800000u,0x3f800000u,0x3f800000u}}
+};
+int main(void){
+    for(uint32_t i=0;i<sizeof words/sizeof words[0];++i){
+        if(!cup_rt_bind_arena(arena,sizeof arena)) return 1;
+        const CupPrefabScalarSlot *s=scalar+i;
+        const CupPrefabComponentSpec c[]={{0,CUP_NATIVE_TRANSFORM,4},{0,s->source_tag,s->source_payload_bytes}};
+        const CupPrefabScalarWrite w={2,0,words[i]};
+        unsigned char *owners[1],*components[2];
+        if(!cup_u_materialize_prefab_with_authored_state(cup_rt_generation(),&owner,1,c,2,
+               0,0,0,0,s,1,&w,1,owners,components)) return 2;
+        const unsigned char *verify=components[1]+s->offset;
+        uint32_t read=verify[0];
+        if(s->kind!=CUP_PREFAB_BOOL)
+            read|=(uint32_t)verify[1]<<8|(uint32_t)verify[2]<<16|(uint32_t)verify[3]<<24;
+        if(read!=words[i]) return 3;
+    }
+    return 0;
+}
+""".replace("@values@",", ".join(expect)).replace("@slots@",", ".join(items))
+    run_private_arm11(source,compiler,extra_sources=("cuphead_prefab_materialize.c","cuphead_prefab_reference_boot.c"))
+    return len(rows.writes)
