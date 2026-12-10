@@ -1,0 +1,206 @@
+"""Pack already-resolved original player Texture2D base levels for PICA200.
+
+Paths and packed bytes remain private. The optional CLI reports counts only.
+The builder API preserves serialized row order and does not establish Unity
+sampling orientation, atlas UV, material decoding or runtime GPU binding.
+"""
+from __future__ import annotations
+
+import argparse
+from collections import Counter
+import json
+import os
+from pathlib import Path
+import stat
+
+try:
+    from . import cuphead_prefab_sprite_links as links
+    from .cuphead_pica_texture import PicaTextureError, _byte_count, pack_decoded_rgba8
+    from .cuphead_prefab_texture_routes import texture_routes
+    from .cuphead_stage_graph import LocalExternalResolver
+    from .cuphead_stage_index import data_directory
+except ImportError:
+    import cuphead_prefab_sprite_links as links
+    from cuphead_pica_texture import PicaTextureError, _byte_count, pack_decoded_rgba8
+    from cuphead_prefab_texture_routes import texture_routes
+    from cuphead_stage_graph import LocalExternalResolver
+    from cuphead_stage_index import data_directory
+
+
+# Unity TextureFormat RGB24/RGBA32/ARGB32/DXT1/DXT5/BGRA32; these are linear
+# Windows payloads with known byte or fixed-block geometry. No Crunch, platform
+# swizzle, on-the-fly decompression of entire asset files, or unsupported masks.
+FORMATS = {3: (1, 3), 4: (1, 4), 5: (1, 4), 10: (4, 8), 12: (4, 16), 14: (1, 4)}
+MAX_TEXTURES = 256
+MAX_PAYLOAD = 6 << 20
+
+
+class PayloadError(ValueError):
+    """Fixed, non-sensitive stage label."""
+
+
+def require(test, status):
+    if not test:
+        raise PayloadError(status)
+
+
+def _level_bytes(width, height, layout):
+    block, byte_count = layout
+    return ((width+block-1)//block) * ((height+block-1)//block) * byte_count
+
+
+def _source_shape(tree, reader):
+    major = getattr(getattr(reader, "version", None), "major", None)
+    platform = getattr(reader, "platform", None)
+    require(major == 2017 and isinstance(platform, int) and int(platform) in (5, 19),
+            "unverified_unity_platform")
+    width, height = tree.get("m_Width"), tree.get("m_Height")
+    try:
+        _byte_count(width,height)
+    except PicaTextureError:
+        raise PayloadError("unsupported_pica_dimensions") from None
+    dimension, images, mip_count, fmt = (tree.get(k) for k in (
+        "m_TextureDimension", "m_ImageCount", "m_MipCount", "m_TextureFormat"))
+    require(type(dimension) is int and dimension == 2 and type(images) is int and images == 1,
+            "unsupported_texture_shape")
+    require(type(mip_count) is int and 1 <= mip_count <= max(width,height).bit_length(),
+            "unverified_mip_count")
+    require(not tree.get("m_MipsStripped") and not tree.get("m_PlatformBlob") and not tree.get("m_IsPreProcessed"),
+            "unsupported_texture_shape")
+    require(type(fmt) is int and fmt in FORMATS, "unsupported_unity_texture_format")
+    layout = FORMATS[fmt]
+    lengths = [_level_bytes(max(1,width>>level),max(1,height>>level),layout)
+               for level in range(mip_count)]
+    total = sum(lengths)
+    declared = tree.get("m_CompleteImageSize")
+    require(type(declared) is int and declared == total and total <= MAX_PAYLOAD,
+            "unverified_texture_byte_span")
+    return width,height,fmt,lengths[0],total
+
+
+def _bounded_companion(resolver, source, name, offset, size):
+    # A Windows install may serialize offsets into its own .resS companion.
+    # No archive URI, arbitrary siblings, path lookup or UnityPy ResourceReader.
+    expected = source.name + ".resS"
+    require(name == expected, "unverified_stream_namespace")
+    matches = resolver.entries.get(expected.casefold(), ())
+    require(len(matches) == 1 and matches[0].name == expected,
+            "unverified_stream_namespace")
+    candidate = matches[0]
+    try:
+        require(not candidate.is_symlink() and candidate.resolve(strict=True).parent == resolver.data,
+                "unverified_stream_namespace")
+        before = candidate.stat(follow_symlinks=False)
+        require(stat.S_ISREG(before.st_mode), "unverified_stream_namespace")
+        with os.fdopen(os.open(candidate, os.O_RDONLY | getattr(os,"O_BINARY",0)
+                              | getattr(os,"O_NOFOLLOW",0)), "rb") as stream:
+            now = os.fstat(stream.fileno())
+            require(stat.S_ISREG(now.st_mode) and os.path.samestat(before,now),
+                    "unverified_stream_namespace")
+            require(offset <= now.st_size and size <= now.st_size-offset,
+                    "unverified_texture_byte_span")
+            stream.seek(offset)
+            raw = stream.read(size)
+            after = os.fstat(stream.fileno())
+            require(len(raw) == size and after.st_size == now.st_size and after.st_mtime_ns == now.st_mtime_ns,
+                    "unverified_texture_byte_span")
+            return raw
+    except OSError:
+        raise PayloadError("unverified_stream_namespace") from None
+
+
+def _payload(source, tree, resolver, size):
+    inline = tree.get("image data") if "image data" in tree else tree.get("image_data")
+    require(not ("image_data" in tree and "image data" in tree) and type(inline) is bytes,
+            "unverified_inline_payload")
+    stream = tree.get("m_StreamData")
+    require(isinstance(stream,dict) and set(stream) == {"offset","size","path"},
+            "unverified_stream_metadata")
+    offset,length,name = (stream[k] for k in ("offset","size","path"))
+    require(type(offset) is int and 0 <= offset < 1 << 64 and type(length) is int and
+            0 <= length <= MAX_PAYLOAD and isinstance(name,str),
+            "unverified_stream_metadata")
+    if inline:
+        require((offset,length,name) == (0,0,"") and len(inline) == size,
+                "unverified_texture_byte_span")
+        return "inline",inline
+    require(length == size and name, "unverified_texture_byte_span")
+    return "companion",_bounded_companion(resolver,source,name,offset,length)
+
+
+def prepare_texture(identity,resolver):
+    """Return ('inline'|'companion', PicaRgba8) for an exact resolved identity."""
+    if isinstance(identity,(list,tuple)) and len(identity) == 4:
+        raise PayloadError("unsupported_bundle_texture_payload")
+    try:
+        identity = links.identity(identity,"Texture2D")
+        source,tree = links.read(identity,resolver)  # strict full typetree parse
+        row = resolver.readers[source][identity[1]]
+    except Exception:
+        raise PayloadError("unverified_texture_identity") from None
+    width,height,fmt,base_size,full_size = _source_shape(tree,row)
+    origin,encoded = _payload(source,tree,resolver,full_size)
+    try:
+        # Invoke UnityPy's decoder directly on validated bytes. The convenient
+        # Texture2D.image property would open ResourceReader paths on its own.
+        from UnityPy.export.Texture2DConverter import parse_image_data
+        image = parse_image_data(encoded[:base_size],width,height,fmt,row.version,
+                                 row.platform,flip=False)
+        if fmt == 3 and image.mode == "RGB":
+            image = image.convert("RGBA")  # RGB24 has no stored alpha.
+        return origin,pack_decoded_rgba8(image,authored_size=(width,height))
+    except Exception:
+        raise PayloadError("texture_rgba8_decode_unverified") from None
+
+
+def inspect(rows,resolver):
+    texture_ids = set()
+    for _,sprite,__,materials in rows:
+        if sprite is not None:
+            texture_ids.add(sprite["texture"])
+            if sprite.get("alpha_texture") is not None:
+                texture_ids.add(sprite["alpha_texture"])
+        for _,material in materials:
+            if material is not None:
+                texture_ids.update(t["texture"] for t in material["textures"].values()
+                                   if t["texture"] is not None)
+    require(len(texture_ids) <= MAX_TEXTURES, "texture_payload_budget_exceeded")
+    counts = Counter()
+    packed_bytes = 0
+    for identity in texture_ids:
+        try:
+            origin,native = prepare_texture(identity,resolver)
+        except PayloadError as exc:
+            counts[str(exc)] += 1
+        else:
+            counts["packed_" + origin] += 1
+            packed_bytes += len(native.payload)
+    return {"status":"original_player_pica_texture_inventory",
+            "distinct_resolved_textures":len(texture_ids),
+            "payload_result_counts":dict(sorted(counts.items())),
+            "packed_base_level_bytes":packed_bytes,"covers_native_uv":False,
+            "covers_runtime_rendering":False}
+
+
+def main(argv=None):
+    ap=argparse.ArgumentParser(description=__doc__)
+    ap.add_argument("installation",type=Path)
+    ap.add_argument("private_prefab_plan",type=Path)
+    ap.add_argument("--bundle-root",type=Path)
+    args=ap.parse_args(argv)
+    try:
+        import UnityPy
+        private=json.loads(args.private_prefab_plan.read_text(encoding="utf-8"))
+        require(type(private.get("schema")) is int and private["schema"] == 1,
+                "unverified_private_texture_plan")
+        resolver=LocalExternalResolver(data_directory(args.installation),UnityPy.load)
+        report=inspect(texture_routes(resolver,private["plan"],args.bundle_root),resolver)
+    except Exception:
+        print('{"status":"original_player_pica_texture_inventory_unverified"}')
+        return 1
+    print(json.dumps(report,sort_keys=True))
+    return 0
+
+
+if __name__=="__main__":
+    raise SystemExit(main())

@@ -25,6 +25,8 @@ on:
       - tools/cuphead_builder/cuphead_prefab_sprite_source.py
       - tools/cuphead_builder/cuphead_prefab_sprite_links.py
       - tools/cuphead_builder/cuphead_prefab_texture_routes.py
+      - tools/cuphead_builder/cuphead_prefab_pica_textures.py
+      - tools/cuphead_builder/cuphead_pica_texture.py
       - tools/cuphead_builder/cuphead_prefab_sprite_runtime.py
       - tools/cuphead_builder/cuphead_prefab_animator_source.py
       - tools/cuphead_builder/cuphead_prefab_animator_links.py
@@ -436,6 +438,15 @@ jobs:
           GAME="$(cat /tmp/cuphead-game-path.txt)"
           python -m tools.cuphead_builder.cuphead_animation_clip_channels "$GAME" \
             "$RUNNER_TEMP/private-veggies-player-template.json"
+
+      - name: Prepare the exact original player color textures for PICA200
+        continue-on-error: true
+        run: |
+          set -euo pipefail
+          GAME="$(cat /tmp/cuphead-game-path.txt)"
+          python -m tools.cuphead_builder.cuphead_prefab_pica_textures "$GAME" \
+            "$RUNNER_TEMP/private-veggies-player-template.json" \
+            --bundle-root "$GAME/Cuphead_Data/StreamingAssets/AssetBundles"
 
       - name: Require fresh original fixture outcomes
         if: always()
