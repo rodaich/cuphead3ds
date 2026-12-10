@@ -495,9 +495,33 @@ def unity_vector2_zero(operand, externals, value_types):
             "unverified external Unity Vector2 ABI")
     return token
 
+def audit_fixed_time(index, assembly):
+    require(assembly == "Assembly-CSharp.dll", "fixed time binding requires the original game assembly")
+    owners = [row for row in index["classes"]
+              if row.get("assembly") == assembly and row.get("full_name") == "CupheadTime"]
+    require(len(owners) == 1, "expected one audited CupheadTime TypeDef")
+    owner = owners[0]
+    fields = [field for field in owner.get("field_metadata", []) if field.get("name") == "globalSpeed"]
+    require(len(fields) == 1 and fields[0].get("static") is True and fields[0].get("signature_hex") == "060c",
+            "CupheadTime.globalSpeed must be an audited static float32")
+    token, field = owner.get("metadata_token"), fields[0].get("metadata_token")
+    require(isinstance(token, str) and re.fullmatch(r"0x02[0-9a-f]{6}", token) and token != "0x02000000"
+            and isinstance(field, str) and re.fullmatch(r"0x04[0-9a-f]{6}", field) and field != "0x04000000",
+            "invalid audited fixed-time owner or field token")
+    return token, field
+
+
+def unity_fixed_delta_time(operand):
+    return (isinstance(operand, dict) and operand.get("kind") == "metadata_token"
+            and operand.get("table") == "MemberRef" and operand.get("scope_assembly") == "UnityEngine.CoreModule"
+            and operand.get("scope_public_key_token") == ""
+            and operand.get("symbol") == "UnityEngine.Time::get_fixedDeltaTime"
+            and operand.get("signature_hex") == "00000c")
+
+
 def lower_method(token, record, get_sig, methods, fields, enum32, ref_types, method_owners,
                  local_signatures, factories, object_sizes, arena_ref_writes, base_prefixes, test_types,
-                 unity_registry, lookup_types, store_types, value_types, closed_lists, externals, array_types):
+                 unity_registry, lookup_types, store_types, value_types, closed_lists, externals, array_types, fixed_time):
     require(record.get("body_status") == "decoded", "method body was not decoded")
     require(record.get("exception_handlers") == [], "exception handlers or unknown exception metadata")
     markers, result, instance = get_sig(token)
@@ -628,6 +652,22 @@ def lower_method(token, record, get_sig, methods, fields, enum32, ref_types, met
             elif op == "pop":
                 require(height >= 1, "evaluation stack underflow")
                 drops, required = 1, (types[-1],)
+            elif fixed_time and op == "ldsfld":
+                owner, field = fixed_time
+                require(isinstance(operand, dict) and operand.get("kind") == "metadata_token"
+                        and operand.get("table") == "Field" and type(operand.get("rid")) is int
+                        and operand["rid"] == (int(field, 16) & 0xffffff)
+                        and operand.get("declaring_type_token") == owner and own_token == owner
+                        and record.get("type") == "CupheadTime" and record.get("name") == "get_GlobalSpeed",
+                        "unbound static field; only the audited CupheadTime.globalSpeed read is supported")
+                adds, pushed = 1, ("float",)
+                statement = f"{stack(0, 'float')} = cup_rt_read_global_speed();"
+            elif fixed_time and op == "call" and unity_fixed_delta_time(operand):
+                require(own_token == fixed_time[0] and record.get("type") == "CupheadTime"
+                        and record.get("name") == "get_FixedDelta",
+                        "Unity fixed timestep is only bound at the audited CupheadTime getter")
+                adds, pushed = 1, ("float",)
+                statement = f"{stack(0, 'float')} = cup_u_read_fixed_delta_time();"
             elif op in {"ldfld", "stfld"}:
                 obj_depth = 1 if op == "ldfld" else 2
                 require(height >= obj_depth, "evaluation stack underflow")
@@ -1044,7 +1084,7 @@ def field_layout(owner_name, owner_token, operand, fields, enum32, ref_types, th
     return offset, width, marker
 
 
-def emit_c(methods, roots, fields=None, enum32=None, ref_types=None, method_owners=None, local_signatures=None, factories=(), object_sizes=None, arena_ref_writes=False, base_prefixes=None, unity_registry=False, value_types=None, closed_lists=None, external_types=None, array_types=None, proven_collision_arrays=None):
+def emit_c(methods, roots, fields=None, enum32=None, ref_types=None, method_owners=None, local_signatures=None, factories=(), object_sizes=None, arena_ref_writes=False, base_prefixes=None, unity_registry=False, value_types=None, closed_lists=None, external_types=None, array_types=None, proven_collision_arrays=None, fixed_time=None):
     """Lower selected methods and their same-module call closure."""
     signatures = {}
     definitions = {}
@@ -1113,7 +1153,7 @@ def emit_c(methods, roots, fields=None, enum32=None, ref_types=None, method_owne
             get_sig(token)
             definitions[token], deps = lower_method(token, methods[token], get_sig, methods, fields or {}, enum32,
                                                       ref_types, method_owners, local_signatures, all_factories,
-                                                      object_sizes or {}, arena_ref_writes, base_prefixes, test_types, unity_registry, lookup_types, store_types, value_types, closed_lists, externals, array_types)
+                                                      object_sizes or {}, arena_ref_writes, base_prefixes, test_types, unity_registry, lookup_types, store_types, value_types, closed_lists, externals, array_types, fixed_time)
         except Unsupported as exc:
             record = methods.get(token, {})
             raise Unsupported(f"{token:#010x} {record.get('type', '')}::{record.get('name', '')}: {exc}") from exc
@@ -1147,6 +1187,10 @@ def emit_c(methods, roots, fields=None, enum32=None, ref_types=None, method_owne
         label = "cup_v_" + token[2:]
         header += [f"typedef struct {{ u32 w[{size // 4}]; }} {label};",
                    f'_Static_assert(sizeof({label}) == {size}, "value-type ABI");']
+    if any("cup_u_read_fixed_delta_time(" in x for x in bodies):
+        header.append("extern float cup_u_read_fixed_delta_time(void);")
+    if any("cup_rt_read_global_speed(" in x for x in bodies):
+        header.append("extern float cup_rt_read_global_speed(void);")
     if any("cup_ref_list_create(" in x for x in bodies):
         header.append("extern unsigned char *cup_ref_list_create(u32 native_type, u32 capacity);")
     if any("cup_rt_new_array(" in x for x in bodies):
@@ -1198,7 +1242,7 @@ def compile_object(source, output, compiler):
         c.write_text(source, encoding="utf-8")
         subprocess.run([*compiler, "-march=armv6k", "-marm", "-mfloat-abi=hard",
                         "-mfpu=vfp", "-ffreestanding", "-fno-stack-protector",
-                        "-fno-unwind-tables", "-fno-asynchronous-unwind-tables", "-O2", "-fno-fast-math",
+                        "-fno-unwind-tables", "-fno-asynchronous-unwind-tables", "-O2", "-fno-fast-math", "-ffp-contract=off",
                         "-std=c11", "-Wall", "-Wextra", "-Werror", "-c", str(c),
                         "-o", str(obj)], check=True)
         obj.replace(output)
@@ -1227,6 +1271,8 @@ def main(argv=None):
         closed_lists = {}
         externals = {}
         array_types = {}
+        unity_fixed_time = False
+        fixed_time = None
         if args.layout:
             layout = json.loads(args.layout.read_text(encoding="utf-8"))
             require(isinstance(layout, dict) and layout.get("assembly") == args.assembly
@@ -1246,6 +1292,8 @@ def main(argv=None):
             require(isinstance(value_types, dict) and all(re.fullmatch(r"0x0[12][0-9a-f]{6}", k)
                     and k != "0x02000000" and type(n) is int and n in (4, 8)
                     for k, n in value_types.items()), "invalid value_types binding")
+            unity_fixed_time = layout.get("unity_fixed_time", False)
+            require(type(unity_fixed_time) is bool, "unity_fixed_time must be Boolean")
             unity_registry = layout.get("unity_registry", False)
             require(type(unity_registry) is bool, "unity_registry must be Boolean")
             base_prefixes = layout.get("base_prefixes", {})
@@ -1268,6 +1316,8 @@ def main(argv=None):
         if args.type_index:
             index = json.loads(args.type_index.read_text(encoding="utf-8"))
             verified = enums_from_type_index(index, args.assembly)
+            if unity_fixed_time:
+                fixed_time = audit_fixed_time(index, args.assembly)
             reference_classes = {x.get("metadata_token"): x.get("full_name") for x in index["classes"]
                 if x.get("assembly") == args.assembly and x.get("base_type") not in (None, "System.ValueType", "System.Enum")}
             check_external_types(externals, index, args.assembly)
@@ -1292,8 +1342,9 @@ def main(argv=None):
             enum32 = verified
         require(not (args.factory or object_sizes or arena_ref_writes or base_prefixes or unity_registry or value_types or closed_lists or externals or array_types) or args.type_index is not None,
                 "allocation or inheritance requires a fresh audited type index")
+        require(not unity_fixed_time or fixed_time is not None, "fixed time requires a fresh audited type index")
         source = emit_c(read_methods(args.methods_jsonl, args.assembly), args.method, fields, enum32, ref_types,
-                        method_owners, local_signatures, args.factory, object_sizes, arena_ref_writes, base_prefixes, unity_registry, value_types, closed_lists, externals, array_types)
+                        method_owners, local_signatures, args.factory, object_sizes, arena_ref_writes, base_prefixes, unity_registry, value_types, closed_lists, externals, array_types, fixed_time=fixed_time)
         compile_object(source, args.output, shlex.split(args.cc))
     except (ValueError, OSError, KeyError, subprocess.CalledProcessError) as exc:
         parser.exit(1, f"ARM11 AOT: {exc}\n")
