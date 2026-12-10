@@ -268,6 +268,21 @@ jobs:
             tools.cuphead_builder.test_cuphead_boxcast_single tools.cuphead_builder.test_cuphead_hit_pos_projection \
             tools.cuphead_builder.test_cuphead_raycast_owner_math -v
 
+      - name: Verify exact original raycast platform GetComponent MethodSpec
+        continue-on-error: true
+        run: |
+          set -euo pipefail
+          export CUPHEAD_GAME_ROOT="$(cat /tmp/cuphead-game-path.txt)"
+          python - <<'PYTHON'
+          import os
+          from pathlib import Path
+          from tools.cuphead_builder.cuphead_arm11_aot import read_methods, prove_raycast_platform_getcomponent
+          methods = read_methods(Path("build/cuphead-full-runtime-audit/CUPHEAD-MANAGED-METHODS.jsonl"), "Assembly-CSharp.dll")
+          assembly = Path(os.environ["CUPHEAD_GAME_ROOT"]) / "Cuphead_Data/Managed/Assembly-CSharp.dll"
+          prove_raycast_platform_getcomponent(assembly, methods[0x06003dae])
+          print("PASS: exact original HandleRaycasts platform GetComponent MethodSpec")
+          PYTHON
+
       - name: Execute original player collider center on ARM11 world snapshots
         continue-on-error: true
         env:
