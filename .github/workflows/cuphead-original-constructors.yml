@@ -164,24 +164,47 @@ jobs:
           prove_raycast_platform_getcomponent(target / "Assembly-CSharp.dll", methods[0x06003dae])
           print("PASS: original raycast platform MethodSpec verified using only the managed installation")
           PY
-            CUPHEAD_PRIVATE_AUDIT="$workspace/damage-proof" CUPHEAD_REQUIRE_FULL_DEFAULT_CENTER=1 \
-              CUPHEAD_ORIGINAL_GAME_ASSEMBLY="$workspace/Assembly-CSharp.dll" ARM11_CC=arm-none-eabi-gcc \
-              python -m unittest tools.cuphead_builder.test_cuphead_raycast_world_position \
-                tools.cuphead_builder.test_cuphead_raycast_mathf_abs \
-                tools.cuphead_builder.test_cuphead_raycast_color \
-                tools.cuphead_builder.test_cuphead_ongrounded_platform \
-                tools.cuphead_builder.test_cuphead_grounded_action \
-                tools.cuphead_builder.test_cuphead_transform_contains_aot \
-                tools.cuphead_builder.test_cuphead_platform_dispatch \
-                tools.cuphead_builder.test_cuphead_platform_virtual_slot \
-                tools.cuphead_builder.test_cuphead_raycast_debug -v
-            python -m tools.cuphead_builder.cuphead_raycast_compile_probe "$workspace/damage-proof" \
-              "$workspace/Assembly-CSharp.dll" --cc arm-none-eabi-gcc
-            CUPHEAD_PRIVATE_AUDIT="$workspace/damage-proof" \
-              CUPHEAD_ORIGINAL_GAME_ASSEMBLY="$workspace/Assembly-CSharp.dll" ARM11_CC=arm-none-eabi-gcc \
-              python -m unittest tools.cuphead_builder.test_cuphead_player_input_awake \
-                tools.cuphead_builder.test_cuphead_player_find_binding \
-                tools.cuphead_builder.test_cuphead_transform_list_proof -v
-            python -m tools.cuphead_builder.cuphead_player_startup_probe "$workspace/damage-proof" \
-              "$workspace/Assembly-CSharp.dll" --cc arm-none-eabi-gcc
+            # All four checks use the same read-only private audit and isolated scratch.
+            # Run independently and retain every outcome, including on failure.
+            export CUPHEAD_PRIVATE_AUDIT="$workspace/damage-proof" CUPHEAD_REQUIRE_FULL_DEFAULT_CENTER=1
+            export CUPHEAD_ORIGINAL_GAME_ASSEMBLY="$workspace/Assembly-CSharp.dll" ARM11_CC=arm-none-eabi-gcc
+            names=()
+            pids=()
+            start_check() {
+              local name="$1"
+              shift
+              "$@" > "$workspace/$name.check.log" 2>&1 &
+              names+=("$name")
+              pids+=("$!")
+            }
+            start_check raycast-fixtures python -m unittest \
+              tools.cuphead_builder.test_cuphead_raycast_world_position \
+              tools.cuphead_builder.test_cuphead_raycast_mathf_abs \
+              tools.cuphead_builder.test_cuphead_raycast_color \
+              tools.cuphead_builder.test_cuphead_ongrounded_platform \
+              tools.cuphead_builder.test_cuphead_grounded_action \
+              tools.cuphead_builder.test_cuphead_transform_contains_aot \
+              tools.cuphead_builder.test_cuphead_platform_dispatch \
+              tools.cuphead_builder.test_cuphead_platform_virtual_slot \
+              tools.cuphead_builder.test_cuphead_raycast_debug -v
+            start_check raycast-closure python -m tools.cuphead_builder.cuphead_raycast_compile_probe \
+              "$CUPHEAD_PRIVATE_AUDIT" "$CUPHEAD_ORIGINAL_GAME_ASSEMBLY" --cc "$ARM11_CC"
+            start_check startup-fixtures python -m unittest \
+              tools.cuphead_builder.test_cuphead_player_input_awake \
+              tools.cuphead_builder.test_cuphead_player_find_binding \
+              tools.cuphead_builder.test_cuphead_transform_list_proof -v
+            start_check startup-closure python -m tools.cuphead_builder.cuphead_player_startup_probe \
+              "$CUPHEAD_PRIVATE_AUDIT" "$CUPHEAD_ORIGINAL_GAME_ASSEMBLY" --cc "$ARM11_CC"
+            all_checks=0
+            for i in "${!names[@]}"; do
+              if wait "${pids[i]}"; then
+                outcome=0
+              else
+                outcome=$?
+                all_checks=1
+              fi
+              printf 'Original managed validation %s: exit %s\n' "${names[i]}" "$outcome"
+              cat "$workspace/${names[i]}.check.log"
+            done
+            test "$all_checks" -eq 0
           fi
