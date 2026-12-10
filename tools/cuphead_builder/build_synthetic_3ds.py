@@ -22,14 +22,14 @@ int main(void) {
     int status = run();
     printf("Synthetic CIL / ARM11 smoke test\n\n");
     if (status == 0) {
-        static const char marker[] = "SYNTHETIC_ARM11_PASS_24";
+        static const char marker[] = "SYNTHETIC_ARM11_PASS_27";
         svcOutputDebugString(marker, sizeof(marker) - 1);
         FILE *proof = fopen("sdmc:/synthetic-arm11-pass.txt", "wb");
         if (proof) {
             fputs(marker, proof);
             fclose(proof);
         }
-        printf("PASS: all 24 functions\n");
+        printf("PASS: all 27 functions\n");
     } else {
         printf("FAIL: fixture %d\n", status);
     }
