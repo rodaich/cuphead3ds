@@ -166,6 +166,16 @@ jobs:
             > "$RUNNER_TEMP/cuphead-original-physics-links.json"
           cat "$RUNNER_TEMP/cuphead-original-physics-links.json"
 
+      - name: Verify original ground layer and project tag in ARM11 registry
+        continue-on-error: true
+        env:
+          ARM11_CC: arm-none-eabi-gcc
+        run: |
+          set -euo pipefail
+          export CUPHEAD_ORIGINAL_TAGMANAGER_INSTALL="$(cat /tmp/cuphead-game-path.txt)"
+          test -d "$CUPHEAD_ORIGINAL_TAGMANAGER_INSTALL"
+          python -m unittest tools.cuphead_builder.test_tagmanager_boot.TagManagerBootTests.test_original_install_tagmanager_on_arm11 -v
+
       - name: Verify original Veggies SpriteRenderer assets
         continue-on-error: true
         run: |
@@ -202,6 +212,21 @@ jobs:
           python tools/cuphead_builder/cuphead_dependency_map.py build/cuphead-full-runtime-audit --output build/cuphead-dependency-map
           python tools/cuphead_builder/cuphead_cil_backend.py build/cuphead-full-runtime-audit/CUPHEAD-MANAGED-METHODS.jsonl --output build/cuphead-cil-arm11-backend
           python -m unittest tools.cuphead_builder.test_cuphead_cil_backend -v
+
+      - name: Validate original collider enum lookup against CLR constants
+        continue-on-error: true
+        run: |
+          set -euo pipefail
+          export CUPHEAD_GAME_ROOT="$(cat /tmp/cuphead-game-path.txt)"
+          python - <<'PYTHON'
+          import os
+          from pathlib import Path
+          from tools.cuphead_builder.cuphead_arm11_aot import read_methods, prove_setup_layer_names, SETUP_COLLIDER
+          methods = read_methods(Path("build/cuphead-full-runtime-audit/CUPHEAD-MANAGED-METHODS.jsonl"), "Assembly-CSharp.dll")
+          assembly = Path(os.environ["CUPHEAD_GAME_ROOT"]) / "Cuphead_Data/Managed/Assembly-CSharp.dll"
+          names = prove_setup_layer_names(assembly, methods[SETUP_COLLIDER])
+          print(f"PASS: {len(names)} verified original Layers constants across four SetupCollider lookup sites")
+          PYTHON
 
       - name: Execute original Veggies ground placement on ARM11 fixture
         continue-on-error: true

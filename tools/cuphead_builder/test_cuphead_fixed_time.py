@@ -161,7 +161,7 @@ int main(void) {{
                             str(work / "game.o"), str(work / "main.c"), "-o", str(work / "test.elf")], check=True)
             self.run_elf(work / "test.elf")
 
-    def run_elf(self, path):
+    def run_elf(self, path, instruction_budget=100000):
         from elftools.elf.elffile import ELFFile
         from unicorn import Uc, UC_ARCH_ARM, UC_MODE_ARM
         from unicorn.arm_const import (UC_ARM_REG_FPEXC, UC_ARM_REG_LR, UC_ARM_REG_SP,
@@ -182,7 +182,7 @@ int main(void) {{
         uc.mem_map(0x200000, 0x10000)
         uc.reg_write(UC_ARM_REG_LR, 0x20fff0)
         uc.reg_write(UC_ARM_REG_SP, 0x20ffe0)
-        uc.emu_start(start, 0x20fff0, count=100000)
+        uc.emu_start(start, 0x20fff0, count=instruction_budget)
         self.assertEqual(uc.reg_read(UC_ARM_REG_PC), 0x20fff0)
         self.assertEqual(uc.reg_read(UC_ARM_REG_R0), 0)
 

@@ -35,7 +35,7 @@ def settings(physics, tags):
             "ground_layer_name": layers[20]}
 
 
-def read_settings(install, loader=None):
+def read_settings_roots(install, loader=None):
     data = data_directory(install)
     by_name = children_by_name(data)
     if loader is None:
@@ -55,7 +55,11 @@ def read_settings(install, loader=None):
                 item.append(parser())
     if any(len(v) != 1 for v in roots.values()):
         raise StageIndexError("original Physics2DSettings/TagManager not unique in settings containers")
-    return settings(roots["Physics2DSettings"][0], roots["TagManager"][0])
+    return roots["Physics2DSettings"][0], roots["TagManager"][0]
+
+
+def read_settings(install, loader=None):
+    return settings(*read_settings_roots(install, loader=loader))
 
 
 def main(argv=None):

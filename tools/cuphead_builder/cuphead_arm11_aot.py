@@ -769,6 +769,149 @@ def unity_vector2_member(operand):
     return None
 
 
+SETUP_COLLIDER = 0x060012cc
+LAYER_ENUM = "0x020002f7"
+LAYER_ENUM_FIELD_SIGNATURE = bytes.fromhex("06118bdc")
+
+
+def setup_layer_sites(record):
+    """Identify the exact straight-line enum-name calls in the original method."""
+    require(record.get("assembly") == "Assembly-CSharp.dll" and record.get("metadata_token") == "0x060012cc"
+            and record.get("declaring_type_token") == "0x02000491" and record.get("type") == "Level"
+            and record.get("name") == "SetupCollider" and record.get("signature_hex") == "2001120d119254",
+            "enum names are restricted to original Level.SetupCollider")
+    ops = record.get("instructions") or []
+    sites = {}
+    for i, current in enumerate(ops):
+        if current["opcode"] != "constrained.":
+            continue
+        require(i >= 3 and i+2 < len(ops), "incomplete Layers.ToString operation")
+        const, store, address, method, lookup = ops[i-3], ops[i-2], ops[i-1], ops[i+1], ops[i+2]
+        kinds = (const["opcode"], store["opcode"], address["opcode"], method["opcode"], lookup["opcode"])
+        require(kinds == ("ldc.i4.s", "stloc.s", "ldloca.s", "callvirt", "call")
+                and store.get("operand") == address.get("operand"), "Layers.ToString no longer borrows one assigned local")
+        raw = current.get("operand")
+        target = method.get("operand")
+        require(isinstance(raw, dict) and raw.get("kind") == "metadata_token" and raw.get("table") == "TypeDef"
+                and raw.get("rid") == (int(LAYER_ENUM, 16) & 0xffffff) and raw.get("symbol") == "Layers"
+                and scoped_mscorlib_member(target, "System.Object::ToString", "20000e")
+                and target.get("rid") == 0x427
+                and unity_layer_member(lookup.get("operand"), "UnityEngine.LayerMask::NameToLayer", "0001080e")
+                and lookup["operand"].get("rid") == 0x3e5,
+                "unverified constrained Layers.ToString/NameToLayer dispatch")
+        slot = address.get("operand")
+        if isinstance(slot, str) and re.fullmatch(r"local\(0x[0-9a-fA-F]+\)", slot):
+            slot = int(slot[6:-1], 16)
+        value = const.get("operand")
+        require(type(slot) is int and type(value) is int and -128 <= value <= 127 and slot not in sites,
+                "invalid or repeated scoped Layers local")
+        sites[slot] = (i-1, value)
+    require(len(sites) == 4, "expected four original Level layer-name lookups")
+    return sites
+
+
+def _layers_constant_map(tables):
+    """Read the unique Int32-valued enum literals from raw CLR tables."""
+    def rows(name):
+        return getattr(getattr(tables, name, None), "rows", ())
+    def blob(field):
+        return bytes(getattr(field, "value", field) or b"")
+    def table(index):
+        return getattr(getattr(index, "table", None), "name", None)
+    types = rows("TypeDef")
+    expected_rid = int(LAYER_ENUM, 16) & 0xffffff
+    require(expected_rid <= len(types), "missing original Layers TypeDef")
+    typ = types[expected_rid - 1]
+    require(str(typ.TypeName) == "Layers" and str(typ.TypeNamespace or "") == ""
+            and [row for row in types if str(row.TypeName) == "Layers"] == [typ],
+            "missing unique original Layers TypeDef")
+    base = typ.Extends
+    require(table(base) == "TypeRef" and str(base.row.TypeName) == "Enum"
+            and str(base.row.TypeNamespace) == "System", "Layers must extend the original System.Enum")
+    scope = base.row.ResolutionScope
+    require(table(scope) == "AssemblyRef" and str(scope.row.Name) == "mscorlib"
+            and blob(scope.row.PublicKey) == bytes.fromhex("b77a5c561934e089"), "Layers enum has wrong mscorlib scope")
+    fields = [idx.row for idx in typ.FieldList if table(idx) == "Field" and idx.row is not None]
+    require(len(fields) == len(typ.FieldList), "unresolved Layers FieldDef")
+    storage = [field for field in fields if not field.Flags.fdStatic]
+    require(len(storage) == 1 and str(storage[0].Name) == "value__" and storage[0].Flags.fdRTSpecialName
+            and not storage[0].Flags.fdLiteral and blob(storage[0].Signature) == b"\x06\x08",
+            "Layers enum storage is not signed int32")
+    constants, names = {}, set()
+    for field in (field for field in fields if field.Flags.fdStatic):
+        name = str(field.Name)
+        require(re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]*", name) and name not in names
+                and field.Flags.fdLiteral and field.Flags.fdHasDefault
+                and blob(field.Signature) == LAYER_ENUM_FIELD_SIGNATURE,
+                "unresolved Layers enum field identity")
+        found = [row for row in rows("Constant") if table(row.Parent) == "Field" and row.Parent.row is field]
+        require(len(found) == 1 and found[0].Type == 0x08 and found[0].Padding == 0
+                and len(blob(found[0].Value)) == 4, "missing unique signed int32 Layers metadata constant")
+        value = int.from_bytes(blob(found[0].Value), "little", signed=True)
+        require(value not in constants, "aliased Layers enum constants are unsupported")
+        constants[value] = name
+        names.add(name)
+    require(bool(constants), "missing Layers constants")
+    return constants
+
+
+def prove_setup_layer_names(path, record):
+    """Bind decoded call sites to the same fresh user's original game assembly."""
+    try:
+        from .cuphead_deep_scan import dnfile, CilMethodBody, _DnfileMethodBodyReader
+    except ImportError:
+        from cuphead_deep_scan import dnfile, CilMethodBody, _DnfileMethodBodyReader
+    require(dnfile is not None and CilMethodBody is not None, "Layers proof requires dnfile and dncil")
+    sites = setup_layer_sites(record)
+    with dnfile.dnPE(str(path)) as pe:
+        tables = getattr(getattr(pe, "net", None), "mdtables", None)
+        assemblies = getattr(getattr(tables, "Assembly", None), "rows", ())
+        require(len(assemblies) == 1 and str(assemblies[0].Name) == "Assembly-CSharp",
+                "expected original managed Assembly-CSharp.dll")
+        methods = getattr(getattr(tables, "MethodDef", None), "rows", ())
+        types = getattr(getattr(tables, "TypeDef", None), "rows", ())
+        method_rid, owner_rid = SETUP_COLLIDER & 0xffffff, 0x491
+        require(len(methods) >= method_rid and len(types) >= owner_rid, "missing exact original SetupCollider metadata")
+        raw, owner = methods[method_rid-1], types[owner_rid-1]
+        require(str(owner.TypeName) == "Level" and str(owner.TypeNamespace or "") == ""
+                and sum(entry.row is raw for entry in owner.MethodList) == 1
+                and str(raw.Name) == "SetupCollider" and int(raw.Rva) == record.get("rva")
+                and bytes(raw.Signature.value).hex() == record["signature_hex"],
+                "decoded SetupCollider disagrees with original assembly metadata")
+        members = getattr(getattr(tables, "MemberRef", None), "rows", ())
+        for rid, name, typ, namespace, lib, key, signature_bytes in (
+                (0x427, "ToString", "Object", "System", "mscorlib", "b77a5c561934e089", "20000e"),
+                (0x3e5, "NameToLayer", "LayerMask", "UnityEngine", "UnityEngine.CoreModule", "", "0001080e")):
+            require(rid <= len(members), "missing raw original Layers dispatch member")
+            member = members[rid - 1]
+            parent = getattr(member, "Class", None)
+            parent_row = getattr(parent, "row", None)
+            scope = getattr(parent_row, "ResolutionScope", None)
+            assembly = getattr(scope, "row", None)
+            require(getattr(getattr(parent, "table", None), "name", None) == "TypeRef"
+                    and getattr(getattr(scope, "table", None), "name", None) == "AssemblyRef"
+                    and str(member.Name) == name and bytes(member.Signature.value).hex() == signature_bytes
+                    and str(parent_row.TypeName) == typ and str(parent_row.TypeNamespace) == namespace
+                    and str(assembly.Name) == lib
+                    and bytes(getattr(getattr(assembly, "PublicKey", None), "value", None) or b"").hex() == key,
+                    "raw original Layers dispatch member disagrees with scoped identity")
+        body = CilMethodBody(_DnfileMethodBodyReader(pe, raw))
+        local = body.local_var_sig_tok
+        locals_rows = getattr(getattr(tables, "StandAloneSig", None), "rows", ())
+        require(local is not None and local.table == 0x11 and 0 < local.rid <= len(locals_rows)
+                and bytes(locals_rows[local.rid-1].Signature.value).hex() == record.get("local_signature_hex"),
+                "decoded SetupCollider local signature differs from original")
+        original, annotated = body.instructions, record["instructions"]
+        require(len(original) == len(annotated) and all(
+            int(op.offset) == item.get("offset") and op.opcode.name == item["opcode"]
+            and bytes(op.get_bytes()).hex() == item.get("bytes")
+            for op,item in zip(original, annotated)), "SetupCollider bytes differ from original assembly")
+        constants = _layers_constant_map(tables)
+    values = {value for _, value in sites.values()}
+    require(values <= constants.keys(), "original SetupCollider references unresolved Layers constant")
+    return {value:constants[value] for value in values}
+
+
 def unity_layer_member(operand, symbol, signature):
     return (isinstance(operand, dict) and operand.get("kind") == "metadata_token"
             and operand.get("table") == "MemberRef" and operand.get("symbol") == symbol
@@ -1003,13 +1146,15 @@ def scoped_string_accessor(operand):
 
 def lower_method(token, record, get_sig, methods, fields, enum32, ref_types, method_owners,
                  local_signatures, factories, object_sizes, arena_ref_writes, base_prefixes, test_types,
-                 unity_registry, lookup_types, store_types, value_types, closed_lists, externals, array_types, fixed_time, vector2_math, camera_values, core_quat, boxcast_replay, hit_access, managed_ascii_casing, core_rect, bounds_positions, bounds_slots_setup, nullable_float):
+                 unity_registry, lookup_types, store_types, value_types, closed_lists, externals, array_types, fixed_time, vector2_math, camera_values, core_quat, boxcast_replay, hit_access, managed_ascii_casing, core_rect, bounds_positions, bounds_slots_setup, nullable_float, setup_layer_names):
     require(record.get("body_status") == "decoded", "method body was not decoded")
     require(record.get("exception_handlers") == [], "exception handlers or unknown exception metadata")
     markers, result, instance = get_sig(token)
     nargs, returns = len(markers), result != 1
     items = record.get("instructions") or []
     require(bool(items), "missing method body")
+    layers_sites = setup_layer_sites(record) if setup_layer_names and token == SETUP_COLLIDER else {}
+    layers_at = {offset: (slot, value) for slot, (offset, value) in layers_sites.items()}
     offsets = [i["offset"] for i in items]
     require(all(type(x) is int and x >= 0 for x in offsets)
             and all(a < b for a, b in zip(offsets, offsets[1:])), "invalid instruction offsets")
@@ -1085,6 +1230,11 @@ def lower_method(token, record, get_sig, methods, fields, enum32, ref_types, met
             return positions[operand]
 
         try:
+            typed_top = types[-1] if height and isinstance(types[-1], str) else ""
+            if any(isinstance(k, str) and k.startswith("layer-") for k in types):
+                require((typed_top.startswith("layer-borrow:") and op == "constrained.")
+                        or (typed_top.startswith("layer-call:") and op == "callvirt"),
+                        "original Layers borrow escaped constrained enum-name dispatch")
             if "bounded_nullref" in types:
                 require(ascii_helper and op == "throw" and types == ("bounded_nullref",),
                         "unhandled null string exception cannot escape this bounded helper")
@@ -1157,7 +1307,32 @@ def lower_method(token, record, get_sig, methods, fields, enum32, ref_types, met
                     require(rect_borrow, "Rect address may not escape the original Bounds operations")
                 require(nullable_borrow or position_borrow or rect_borrow or direct_read or building_vector or component_store or core_store or native_args or euler_normalize,
                         "value address may only be consumed by an immediate field read or audited getter/Vector2 operation")
-            if op == "nop":
+            if i in layers_at:
+                slot, value = layers_at[i]
+                require(0 <= slot < len(locals_) and locals_[slot] == 0x08 and enum32.get(LAYER_ENUM) == "08",
+                        "Layers borrow requires signed enum storage")
+                reads[i] = slot
+                adds, pushed = 1, (f"layer-borrow:{slot}",)
+            elif op == "constrained." and typed_top.startswith("layer-borrow:"):
+                slot = int(types[-1].split(":")[1])
+                require(i == layers_sites[slot][0] + 1, "Layers constrained prefix is not adjacent to its enum borrow")
+                drops = adds = 1
+                required, pushed = (types[-1],), (f"layer-call:{slot}",)
+            elif op == "callvirt" and typed_top.startswith("layer-call:"):
+                slot = int(types[-1].split(":")[1])
+                require(i == layers_sites[slot][0] + 2, "Layers ToString is not adjacent to its constrained prefix")
+                value = layers_sites[slot][1]
+                title = setup_layer_names[value]
+                units = ", ".join(f"0x{ord(ch):04x}u" for ch in title)
+                kind = "ref:" + MANAGED_STRING_TAG
+                drops = adds = 1
+                required, pushed = (types[-1],), (kind,)
+                dest = stack(1,kind)
+                statement = (f"{{ static const unsigned short name_{i}[] = {{ {units} }}; "
+                             f"if (local_{slot} != 0x{value & 0xffffffff:08x}u) {{ __builtin_trap(); }} "
+                             f"{dest} = cup_rt_intern_string(name_{i}, {len(title)}u); "
+                             f"if (!{dest}) {{ __builtin_trap(); }} }}")
+            elif op == "nop":
                 pass
             elif op == "ldsfld" and ref_types.get(MANAGED_STRING_TAG) == "System.String" and scoped_mscorlib_member(
                     operand, "System.String::Empty", "060e"):
@@ -2235,7 +2410,7 @@ def field_layout(owner_name, owner_token, operand, fields, enum32, ref_types, th
     return offset, width, marker
 
 
-def emit_c(methods, roots, fields=None, enum32=None, ref_types=None, method_owners=None, local_signatures=None, factories=(), object_sizes=None, arena_ref_writes=False, base_prefixes=None, unity_registry=False, value_types=None, closed_lists=None, external_types=None, array_types=None, proven_collision_arrays=None, fixed_time=None, vector2_math=None, camera_values=None, core_quat=None, settings_hot=None, boxcast_replay=False, hit_access=None, managed_strings=False, managed_ascii_casing=False, core_rect=None, bounds_positions=False, bounds_slots_setup=False, nullable_float=False):
+def emit_c(methods, roots, fields=None, enum32=None, ref_types=None, method_owners=None, local_signatures=None, factories=(), object_sizes=None, arena_ref_writes=False, base_prefixes=None, unity_registry=False, value_types=None, closed_lists=None, external_types=None, array_types=None, proven_collision_arrays=None, fixed_time=None, vector2_math=None, camera_values=None, core_quat=None, settings_hot=None, boxcast_replay=False, hit_access=None, managed_strings=False, managed_ascii_casing=False, core_rect=None, bounds_positions=False, bounds_slots_setup=False, nullable_float=False, setup_layer_names=None):
     """Lower selected methods and their same-module call closure."""
     signatures = {}
     definitions = {}
@@ -2247,6 +2422,15 @@ def emit_c(methods, roots, fields=None, enum32=None, ref_types=None, method_owne
             "bounded ASCII casing requires the checked native string ABI")
     if managed_strings:
         ref_types = {**ref_types, MANAGED_STRING_TAG: "System.String"}
+    if setup_layer_names is not None:
+        require(managed_strings and unity_registry and enum32.get(LAYER_ENUM) == "08"
+                and SETUP_COLLIDER in methods and isinstance(setup_layer_names, dict),
+                "scoped original Layers names require managed strings and signed Layers enum")
+        sites = setup_layer_sites(methods[SETUP_COLLIDER])
+        require(set(setup_layer_names) == {value for _, value in sites.values()}
+                and all(type(v) is str and re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]*", v) for v in setup_layer_names.values())
+                and len(set(setup_layer_names.values())) == len(setup_layer_names),
+                "incomplete, aliased, or unresolved scoped Layers names")
     local_signatures = local_signatures or {}
     base_prefixes = base_prefixes or {}
     value_types = value_types or {}
@@ -2412,7 +2596,7 @@ def emit_c(methods, roots, fields=None, enum32=None, ref_types=None, method_owne
                 continue
             definitions[token], deps = lower_method(token, methods[token], get_sig, methods, fields or {}, enum32,
                                                       ref_types, method_owners, local_signatures, all_factories,
-                                                      object_sizes or {}, arena_ref_writes, base_prefixes, test_types, unity_registry, lookup_types, store_types, value_types, closed_lists, externals, array_types, fixed_time, vector2_math, camera_values, core_quat, boxcast_replay, hit_access, managed_ascii_casing, core_rect, bounds_positions, bounds_slots_setup, nullable_float)
+                                                      object_sizes or {}, arena_ref_writes, base_prefixes, test_types, unity_registry, lookup_types, store_types, value_types, closed_lists, externals, array_types, fixed_time, vector2_math, camera_values, core_quat, boxcast_replay, hit_access, managed_ascii_casing, core_rect, bounds_positions, bounds_slots_setup, nullable_float, setup_layer_names)
         except Unsupported as exc:
             record = methods.get(token, {})
             raise Unsupported(f"{token:#010x} {record.get('type', '')}::{record.get('name', '')}: {exc}") from exc
@@ -2875,6 +3059,8 @@ def main(argv=None):
     parser.add_argument("--output", type=Path, required=True)
     parser.add_argument("--layout", type=Path, help="optional field binding JSON for the selected assembly")
     parser.add_argument("--type-index", type=Path, help="managed type index from a fresh local audit")
+    parser.add_argument("--original-game-assembly", type=Path,
+                        help="read fresh raw original SetupCollider Layers enum metadata")
     parser.add_argument("--cc", default=os.environ.get("ARM11_CC", "arm-none-eabi-gcc"))
     args = parser.parse_args(argv)
     try:
@@ -3053,9 +3239,15 @@ def main(argv=None):
         require(not unity_camera_values or camera_values is not None, "camera values require an audited type index")
         require(not settings_hot_path or settings_hot is not None, "settings hot path requires an audited type index")
         require(not nullable_float or args.type_index is not None, "Nullable<Single> requires audited CoreLib metadata")
-        source = emit_c(read_methods(args.methods_jsonl, args.assembly), args.method, fields, enum32, ref_types,
+        methods = read_methods(args.methods_jsonl, args.assembly)
+        setup_layer_names = None
+        if args.original_game_assembly is not None:
+            require(args.assembly == "Assembly-CSharp.dll" and SETUP_COLLIDER in methods,
+                    "original game assembly requires decoded SetupCollider audit")
+            setup_layer_names = prove_setup_layer_names(args.original_game_assembly, methods[SETUP_COLLIDER])
+        source = emit_c(methods, args.method, fields, enum32, ref_types,
                         method_owners, local_signatures, args.factory, object_sizes, arena_ref_writes, base_prefixes, unity_registry, value_types, closed_lists, externals, array_types, fixed_time=fixed_time, vector2_math=vector2_math, camera_values=camera_values, settings_hot=settings_hot,
-                        managed_strings=managed_strings, managed_ascii_casing=managed_ascii_casing, bounds_positions=bounds_positions, bounds_slots_setup=bounds_slots_setup, nullable_float=nullable_float)
+                        managed_strings=managed_strings, managed_ascii_casing=managed_ascii_casing, bounds_positions=bounds_positions, bounds_slots_setup=bounds_slots_setup, nullable_float=nullable_float, setup_layer_names=setup_layer_names)
         compile_object(source, args.output, shlex.split(args.cc))
     except (ValueError, OSError, KeyError, subprocess.CalledProcessError) as exc:
         parser.exit(1, f"ARM11 AOT: {exc}\n")
