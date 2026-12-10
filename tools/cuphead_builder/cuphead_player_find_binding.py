@@ -120,6 +120,41 @@ def array_sites(tables, clr_tables, raw, decoded):
             "controller_field":fields[0].row_index,**recorded}
 
 
+def chalice_array_accessors(pe, tables, methods, root_ops):
+    """Authenticate both exact auto-property accessors and their Boolean[] field."""
+    level=get(rows(tables,"TypeDef"),0x02000491)
+    field=get(rows(tables,"Field"),0x04001c11)
+    need(str(field.Name)=="<BlockChaliceCharm>k__BackingField" and not field.Flags.fdStatic
+         and blob(field.Signature).hex()=="061d02" and any(e.row is field for e in level.FieldList),
+         "player_arrays_wrong_original_chalice_field")
+    for token,name,sig,opcodes,target in (
+        (0x0600129d,"get_BlockChaliceCharm","20001d02",("ldarg.0","ldfld","ret"),1),
+        (0x0600129e,"set_BlockChaliceCharm","2001011d02",("ldarg.0","ldarg.1","stfld","ret"),2),
+    ):
+        method=checked_method(tables,0x02000491,token,"Level",name,sig,False)
+        need(not method.Flags.mdVirtual,"player_arrays_chalice_accessor_virtual")
+        body=CilMethodBody(_DnfileMethodBodyReader(pe,method))
+        audit=methods[token]
+        inst=audit.get("instructions") or []
+        need(not body.exception_handlers and not body.local_var_sig_tok
+             and audit.get("assembly")==GAME and audit.get("name")==name
+             and audit.get("declaring_type_token")=="0x02000491" and audit.get("signature_hex")==sig
+             and audit.get("rva")==int(method.Rva)
+             and tuple(i.opcode.name for i in body.instructions)==opcodes
+             and len(body.instructions)==len(inst)
+             and all(i.opcode.name==a.get("opcode") and int(i.offset)==a.get("offset")
+                     and i.get_bytes().hex()==a.get("bytes") for i,a in zip(body.instructions,inst))
+             and getattr(body.instructions[target].operand,"value",None)==0x04001c11,
+             "player_arrays_chalice_accessor_body_changed")
+        field_op=inst[target].get("operand") or {}
+        need(field_op.get("table")=="Field" and field_op.get("rid")==0x1c11
+             and field_op.get("declaring_type_token")=="0x02000491"
+             and field_op.get("symbol")=="Level::<BlockChaliceCharm>k__BackingField"
+             and any(i.opcode.name=="call" and getattr(i.operand,"value",None)==token for i in root_ops),
+             "player_arrays_chalice_accessor_scope_missing")
+    return {"field":0x1c11,"getter":0x0600129d,"setter":0x0600129e}
+
+
 def prove_player_find_binding(original, canonical_audit_dir, verify_arrays=False):
     folder=Path(canonical_audit_dir)
     log=folder/"CUPHEAD-MANAGED-METHODS.jsonl"
@@ -201,6 +236,7 @@ def prove_player_find_binding(original, canonical_audit_dir, verify_arrays=False
         if verify_arrays:
             clr=md.load(md.directory/"mscorlib.dll").net.mdtables
             result["arrays"]=array_sites(tables,clr,raw,gc)
+            result["chalice_accessors"]=chalice_array_accessors(md.game,tables,game,raw)
         return result
     finally:
         md.close()

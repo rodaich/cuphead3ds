@@ -1488,6 +1488,8 @@ def lower_method(token, record, get_sig, methods, fields, enum32, ref_types, met
                        and record.get("signature_hex")=="200001")
     locals_ = locals_signature(token, record, enum32, local_signatures, ref_types, value_types, player_find_array)
     player_arrays=player_find_proof.get("arrays",{}) if player_find_array else {}
+    chalice=player_find_proof.get("chalice_accessors",{}) if player_find_proof else {}
+    chalice_field=chalice.get("field") if token in (chalice.get("getter"),chalice.get("setter")) else None
     edges, reads, writes = {}, {}, {}
     switch_labels = set()
     states = {0: ()}
@@ -2151,7 +2153,7 @@ def lower_method(token, record, get_sig, methods, fields, enum32, ref_types, met
                 if setup_dict_field:
                     require(objkind == "ref:" + BOUNDS_ABI["owner"],
                             "Bounds side map read requires a typed Bounds reference")
-                offset, width, marker = field_layout(owner_name, owner_token, operand, fields, enum32, ref_types, borrowed or is_ref(objkind), value_types, closed_lists, externals, array_types, bounds_dict=dict_field or setup_dict_field, ground_action_proof=ground_action_proof, player_arrays=player_arrays)
+                offset, width, marker = field_layout(owner_name, owner_token, operand, fields, enum32, ref_types, borrowed or is_ref(objkind), value_types, closed_lists, externals, array_types, bounds_dict=dict_field or setup_dict_field, ground_action_proof=ground_action_proof, player_arrays=player_arrays, chalice_field=chalice_field)
                 kind = marker if is_ref(marker) else value_kind(marker)
                 if borrowed:
                     require(kind in ("value", "float") or is_value(kind), "value borrow cannot read a reference field")
@@ -3079,7 +3081,7 @@ def lower_method(token, record, get_sig, methods, fields, enum32, ref_types, met
     return "\n".join([*lines, "}"]), dependencies
 
 
-def field_layout(owner_name, owner_token, operand, fields, enum32, ref_types, through_reference, value_types, closed_lists, externals, array_types, bounds_dict=False, ground_action_proof=None, player_arrays=None):
+def field_layout(owner_name, owner_token, operand, fields, enum32, ref_types, through_reference, value_types, closed_lists, externals, array_types, bounds_dict=False, ground_action_proof=None, player_arrays=None, chalice_field=None):
     """Validate explicit byte layout and the identity of the field's receiver."""
     require(isinstance(operand, dict) and operand.get("kind") == "metadata_token"
             and operand.get("table") == "Field", "requires a local FieldDef")
@@ -3103,7 +3105,12 @@ def field_layout(owner_name, owner_token, operand, fields, enum32, ref_types, th
                 "field declaring TypeDef does not match receiver")
     if metadata_owner is not None:
         require(metadata_owner == owner_token, "field owner token disagrees with managed metadata")
-    if blob[1:3] == b"\x1d\x11" or (player_arrays and blob[1:3]==b"\x1d\x12"):
+    if blob.hex()=="061d02" and chalice_field is not None and rid==chalice_field:
+        require(owner_token==metadata_owner=="0x02000491" and owner_name=="Level"
+                and binding.get("symbol")=="Level::<BlockChaliceCharm>k__BackingField",
+                "original Boolean array field requires the exact proved Level property")
+        marker="ref:"+PLAYER_BOOL_ARRAY
+    elif blob[1:3] == b"\x1d\x11" or (player_arrays and blob[1:3]==b"\x1d\x12"):
         coded, end = compressed_uint(blob, 3)
         table = {0: 0x02000000, 1: 0x01000000}.get(coded & 3)
         require(table is not None and 0 < coded >> 2 <= 0xffffff and end == len(blob),
@@ -3266,6 +3273,10 @@ def emit_c(methods, roots, fields=None, enum32=None, ref_types=None, method_owne
                         for k,v in shape.items() if k!="controller_field")
                 and not (set(shape["new_controller"])&set(shape["new_bool"])),
                 "invalid original player array site bindings")
+    if player_find_proof is not None and "chalice_accessors" in player_find_proof:
+        require(player_find_proof["chalice_accessors"]=={"field":0x1c11,"getter":0x0600129d,"setter":0x0600129e}
+                and "arrays" in player_find_proof and 0x0600129d in methods and 0x0600129e in methods,
+                "invalid original packed Boolean array accessors")
     if platform_addchild_dispatch is not None:
         require(unity_registry and isinstance(platform_addchild_dispatch,dict)
                 and set(platform_addchild_dispatch)=={"offset","declaration","targets","abstract_receiver_types"}
@@ -3527,7 +3538,18 @@ def emit_c(methods, roots, fields=None, enum32=None, ref_types=None, method_owne
         if token not in signatures:
             try:
                 row=methods[token]
-                if token==0x06000fee and transform_contains_proof is not None:
+                ch=player_find_proof.get("chalice_accessors",{}) if player_find_proof else {}
+                if token in (ch.get("setter"),ch.get("getter")):
+                    setter=token==ch["setter"]
+                    symbol="set_BlockChaliceCharm" if setter else "get_BlockChaliceCharm"
+                    expected="2001011d02" if setter else "20001d02"
+                    require((row.get("assembly"),row.get("type"),row.get("declaring_type_token"),
+                             row.get("name"),row.get("signature_hex"),row.get("is_static"))==
+                             ("Assembly-CSharp.dll","Level","0x02000491",symbol,expected,False),
+                             "original Boolean array property signature changed")
+                    kind="ref:"+PLAYER_BOOL_ARRAY
+                    signatures[token]=((kind,),1,True) if setter else ((),kind,True)
+                elif token==0x06000fee and transform_contains_proof is not None:
                     require((row.get("assembly"),row.get("declaring_type_token"),row.get("type"),
                              row.get("name"),row.get("signature_hex"),row.get("is_static"))==
                              ("Assembly-CSharp.dll","0x0200043c","LevelPlatform","get_players",

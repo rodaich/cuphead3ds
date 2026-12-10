@@ -41,3 +41,11 @@ class PlayerFindBindingTests(unittest.TestCase):
                                            os.environ["CUPHEAD_PRIVATE_AUDIT"])
         self.assertTrue(out["original_find_player_controllers_verified"])
         self.assertFalse(out["opaque_world_query_bound"])
+
+    @unittest.skipUnless(os.getenv("CUPHEAD_ORIGINAL_GAME_ASSEMBLY") and os.getenv("CUPHEAD_PRIVATE_AUDIT"),
+                         "requires original raw DLL and fresh canonical audit")
+    def test_original_startup_packed_boolean_property(self):
+        out=bind.prove_player_find_binding(os.environ["CUPHEAD_ORIGINAL_GAME_ASSEMBLY"],
+                                           os.environ["CUPHEAD_PRIVATE_AUDIT"],verify_arrays=True)
+        self.assertEqual(out["chalice_accessors"],{"field":0x1c11,"getter":0x0600129d,"setter":0x0600129e})
+        self.assertFalse(out["covers_runtime_instantiation"])
