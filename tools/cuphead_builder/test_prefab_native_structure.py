@@ -93,6 +93,23 @@ int main(void) {
     CHECK(cup_u_get_component(a2,role)==role2 && cup_u_get_component(a,role)==first);
     CHECK(cup_u_read_transform_parent(tb2,T,&parent) && parent==ta2);
     CHECK(cup_u_read_component_gameobject(role2,&owner) && owner==a2);
+    uint32_t xyz[3]={77,77,77};
+    const uint32_t flip_y[]={0x3f800000u,0xbf800000u,0x3f800000u};
+    const uint32_t bad[]={0x3f800000u,0x7fc12345u,0x3f800000u};
+    CHECK(!cup_u_read_transform_local_scale(tb,xyz) && xyz[0]==77);
+    CHECK(!cup_u_apply_known_transform_local_scale(tb,flip_y));
+    CHECK(cup_u_publish_complete_world_pose(ta,&pose));
+    CHECK(cup_u_publish_complete_world_pose(tb,&pose) && cup_u_publish_complete_world_pose(ta2,&pose));
+    CHECK(cup_u_read_transform_local_scale(ta,xyz) && xyz[1]==0x3f800000u);
+    CHECK(!cup_u_apply_known_transform_local_scale(ta,bad));
+    CHECK(cup_u_apply_known_transform_local_scale(ta,xyz)); /* unchanged, preserves world proof */
+    CHECK(cup_u_read_complete_world_pose(ta,&local) && cup_u_read_complete_world_pose(tb,&local));
+    CHECK(cup_u_apply_known_transform_local_scale(ta,flip_y));
+    CHECK(cup_u_read_verified_local_pose(ta,&local) && local.scale[1]==0xbf800000u
+        && local.position[0]==0x80000000u && local.rotation[3]==0x3f800000u);
+    CHECK(!cup_u_read_complete_world_pose(ta,&local) && !cup_u_read_complete_world_pose(tb,&local));
+    CHECK(cup_u_read_complete_world_pose(ta2,&local));
+    CHECK(cup_u_read_transform_world_position(ta,T,xyz) && xyz[0]==0x80000000u);
     return 0;
 }
 """)

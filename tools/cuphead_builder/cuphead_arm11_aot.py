@@ -2518,17 +2518,22 @@ def lower_method(token, record, get_sig, methods, fields, enum32, ref_types, met
                 drops = adds = 1
                 pushed = (result_kind,)
                 statement = f"{stack(1, result_kind)} = cup_u_get_transform({stack(1, types[-1])}, 0x02fffffeu);"
-            elif (token == 0x06003dae and isinstance(operand,dict)
+            elif (token in (0x06003dae,0x06003db0) and isinstance(operand,dict)
                   and operand.get("table") == "MethodSpec" and operand.get("rid") == RAYCAST_PLATFORM_SITE_RID):
-                require(op=="callvirt" and raycast_platform_proof and ins.get("offset")==raycast_platform_proof["offset"]
+                grounded = token==0x06003db0
+                method_name, key = ("OnGrounded","grounded_offset") if grounded else ("HandleRaycasts","offset")
+                require(op=="callvirt" and raycast_platform_proof and ins.get("offset")==raycast_platform_proof.get(key)
                         and record.get("assembly")=="Assembly-CSharp.dll" and own_token=="0x02000a1f"
-                        and record.get("type")=="LevelPlayerMotor" and record.get("name")=="HandleRaycasts"
+                        and record.get("type")=="LevelPlayerMotor" and record.get("name")==method_name
+                        and record.get("signature_hex")=="200001"
                         and raycast_platform_operand_matches(operand,raycast_platform_proof),
-                        "HandleRaycasts MethodSpec 0x88 requires exact fresh original raw metadata proof")
+                        f"{method_name} MethodSpec 0x88 requires exact fresh original raw metadata proof")
                 receiver,target = "ref:"+RAYCAST_PLATFORM_OWNER,raycast_platform_proof["target"]
                 result_kind = "ref:"+target
-                require(height and types[-1]==receiver and len(locals_)>21 and locals_[20]==receiver
-                        and locals_[21]==result_kind, "original platform lookup requires GameObject and LevelPlatform locals")
+                expected = (tuple(locals_)==(result_kind,) and grounded_platform_site(items,i)) if grounded else (
+                    len(locals_)>21 and locals_[20]==receiver and locals_[21]==result_kind)
+                require(height and types[-1]==receiver and expected,
+                        "original platform lookup requires exact GameObject receiver and LevelPlatform local")
                 lookup_types.add(target)
                 drops = adds = 1
                 required,pushed = (receiver,),(result_kind,)
@@ -3044,7 +3049,12 @@ def emit_c(methods, roots, fields=None, enum32=None, ref_types=None, method_owne
                 and binding.get("symbol")=="PlayerInput::player" and binding.get("signature_hex")=="0612a748",
                 "original PlayerInput.Awake requires exact managed player field")
     if raycast_platform_proof is not None:
-        require(isinstance(raycast_platform_proof,dict) and set(raycast_platform_proof)=={"offset","target","instantiation_hex"}
+        require(isinstance(raycast_platform_proof,dict)
+                and set(raycast_platform_proof) in ({"offset","target","instantiation_hex"},
+                                                    {"offset","target","instantiation_hex","grounded_offset"})
+                and ("grounded_offset" not in raycast_platform_proof
+                     or type(raycast_platform_proof["grounded_offset"]) is int
+                     and raycast_platform_proof["grounded_offset"]>=0)
                 and raycast_platform_proof["target"]==RAYCAST_PLATFORM_TARGET
                 and type(raycast_platform_proof["offset"]) is int and raycast_platform_proof["offset"]>=0
                 and isinstance(raycast_platform_proof["instantiation_hex"],str)
@@ -3711,7 +3721,23 @@ def raycast_platform_operand_matches(operand, proof):
             and operand.get("instantiation_hex") == proof["instantiation_hex"])
 
 
-def prove_raycast_platform_getcomponent(original_path, record):
+GROUNDED_PLATFORM_FIELDS = ((0x44c5,"LevelPlayerMotor::directionManager","0x02000a1f"),
+                            (0x4541,"DirectionManager::down","0x02000a2d"),
+                            (0x4546,"Hit::gameObject","0x02000a2e"))
+
+
+def grounded_platform_site(items, site):
+    if not 4 <= site < len(items)-1:
+        return False
+    window=items[site-4:site+2]
+    return ([i["opcode"] for i in window]==["ldarg.0","ldfld","ldfld","ldfld","callvirt","stloc.0"]
+            and all(isinstance(i.get("operand"),dict) and i["operand"].get("kind")=="metadata_token"
+                    and i["operand"].get("table")=="Field" and i["operand"].get("rid")==rid
+                    and i["operand"].get("symbol")==symbol and i["operand"].get("declaring_type_token")==owner
+                    for i,(rid,symbol,owner) in zip(window[1:4],GROUNDED_PLATFORM_FIELDS)))
+
+
+def prove_raycast_platform_getcomponent(original_path, record, grounded_record=None):
     """Resolve original raw call, generic argument and exact Unity owner. Never annotate legacy input."""
     require(record.get("assembly")=="Assembly-CSharp.dll" and record.get("metadata_token")=="0x06003dae"
             and record.get("declaring_type_token")=="0x02000a1f" and record.get("type")=="LevelPlayerMotor"
@@ -3777,6 +3803,35 @@ def prove_raycast_platform_getcomponent(original_path, record):
         proof = dict(offset=int(original[site].offset),target=platform,instantiation_hex=inst.hex())
         require(raycast_platform_operand_matches(annotated[site].get("operand"),proof),
                 "raycast MethodSpec decoded audit is not freshly and exactly scoped")
+        if grounded_record is not None:
+            r=grounded_record
+            require(len(definitions)>=0x3db0 and r.get("assembly")=="Assembly-CSharp.dll"
+                    and r.get("metadata_token")=="0x06003db0" and r.get("declaring_type_token")=="0x02000a1f"
+                    and r.get("type")=="LevelPlayerMotor" and r.get("name")=="OnGrounded"
+                    and r.get("signature_hex")=="200001" and r.get("body_status")=="decoded"
+                    and r.get("exception_handlers")==[] and r.get("local_signature_hex")=="07011290f0",
+                    "platform lookup needs untouched original OnGrounded")
+            ground=definitions[0x3db0-1]
+            require(any(m.row is ground for m in motor.MethodList) and str(ground.Name)=="OnGrounded"
+                    and blob(ground.Signature).hex()=="200001" and int(ground.Rva)==r.get("rva"),
+                    "raw OnGrounded method does not match audit")
+            raw=CilMethodBody(_DnfileMethodBodyReader(metadata.game,ground))
+            slot=raw.local_var_sig_tok
+            require(not raw.exception_handlers and slot is not None and slot.table==0x11
+                    and 0<slot.rid<=len(signatures)
+                    and blob(signatures[slot.rid-1].Signature).hex()=="07011290f0",
+                    "original OnGrounded needs one exact LevelPlatform local")
+            actual, decoded = raw.instructions,r.get("instructions") or []
+            require(len(actual)==len(decoded) and all(int(i.offset)==a.get("offset")
+                    and i.opcode.name==a.get("opcode") and i.get_bytes().hex()==a.get("bytes")
+                    for i,a in zip(actual,decoded)), "raw original OnGrounded body disagrees with audit")
+            sites=[i for i,op in enumerate(actual) if getattr(op.operand,"value",None)==0x2b000088]
+            require(len(sites)==1 and grounded_platform_site(decoded,sites[0])
+                    and all(getattr(actual[sites[0]-3+n].operand,"value",None)==(0x04000000|rid)
+                            for n,(rid,_,_) in enumerate(GROUNDED_PLATFORM_FIELDS))
+                    and raycast_platform_operand_matches(decoded[sites[0]].get("operand"),proof),
+                    "raw OnGrounded platform lookup isn't the scoped inline GameObject receiver")
+            proof["grounded_offset"]=int(actual[sites[0]].offset)
         return proof
     finally:
         metadata.close()
@@ -4471,7 +4526,7 @@ def main(argv=None):
             require(args.original_game_assembly is not None and args.type_index is not None
                     and args.assembly == "Assembly-CSharp.dll" and 0x06003dae in methods,
                     "raycast platform lookup needs original raw managed DLL and fresh canonical audit")
-            raycast_platform_proof = prove_raycast_platform_getcomponent(args.original_game_assembly,methods[0x06003dae])
+            raycast_platform_proof = prove_raycast_platform_getcomponent(args.original_game_assembly,methods[0x06003dae],methods.get(0x06003db0))
         if player_input_awake:
             require(args.original_game_assembly is not None and args.type_index is not None
                     and args.assembly == "Assembly-CSharp.dll", "PlayerInput.Awake needs original raw assembly and type index")

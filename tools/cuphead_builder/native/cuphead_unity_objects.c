@@ -593,6 +593,43 @@ int cup_u_read_verified_local_pose(const unsigned char *transform, CupTransformP
     return 1;
 }
 
+static Entry *verified_plain_local(const unsigned char *transform)
+{
+    sync();
+    unsigned i=live_component(transform,CUP_NATIVE_TRANSFORM);
+    if (i==count || entries[i].transform_kind!=CUP_U_TRANSFORM_PLAIN ||
+        !entries[i].has_verified_local_pose || !parent_path_valid(i,MAX_OBJECTS,CUP_NATIVE_TRANSFORM))
+        return 0;
+    return &entries[i];
+}
+
+int cup_u_read_transform_local_scale(const unsigned char *transform, uint32_t out_xyz[3])
+{
+    Entry *e=verified_plain_local(transform);
+    if (!e || !out_xyz)
+        return 0;
+    for (unsigned d=0; d<3; ++d)
+        out_xyz[d]=e->local_pose.scale[d];
+    return 1;
+}
+
+int cup_u_apply_known_transform_local_scale(const unsigned char *transform, const uint32_t xyz[3])
+{
+    Entry *e=verified_plain_local(transform);
+    if (!e || !xyz || !pose_vector_finite(xyz,3))
+        return 0;
+    unsigned changed=0;
+    for (unsigned d=0; d<3; ++d)
+        changed |= xyz[d]!=e->local_pose.scale[d];
+    if (!changed)
+        return 1;
+    for (unsigned d=0; d<3; ++d)
+        e->local_pose.scale[d]=xyz[d];
+    e->has_complete_world_pose=0;
+    invalidate_descendant_world((unsigned)(e-entries));
+    return 1;
+}
+
 static int exact_identity(const CupTransformPoseWords *pose)
 {
     for (unsigned n = 0; n < 3; ++n)

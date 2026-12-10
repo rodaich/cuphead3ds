@@ -160,6 +160,7 @@ jobs:
               python -m unittest tools.cuphead_builder.test_cuphead_raycast_world_position \
                 tools.cuphead_builder.test_cuphead_raycast_mathf_abs \
                 tools.cuphead_builder.test_cuphead_raycast_color \
+                tools.cuphead_builder.test_cuphead_ongrounded_platform \
                 tools.cuphead_builder.test_cuphead_raycast_debug -v
             python -m tools.cuphead_builder.cuphead_raycast_compile_probe "$workspace/damage-proof" \
               "$workspace/Assembly-CSharp.dll" --cc arm-none-eabi-gcc

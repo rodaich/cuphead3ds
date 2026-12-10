@@ -73,6 +73,12 @@ int cup_u_publish_complete_world_pose(const unsigned char *transform, const CupT
 int cup_u_read_complete_world_pose(const unsigned char *transform, CupTransformPoseWords *pose);
 int cup_u_read_verified_local_pose(const unsigned char *transform, CupTransformPoseWords *pose);
 
+/* Exact state handling for a plain Transform with already verified local TRS.
+ * Applying local scale preserves its local translation/rotation and expires
+ * dependent world snapshots; engine propagation and callbacks are separate. */
+int cup_u_read_transform_local_scale(const unsigned char *transform, uint32_t out_xyz[3]);
+int cup_u_apply_known_transform_local_scale(const unsigned char *transform, const uint32_t xyz[3]);
+
 /* Geometry-only worldPositionStays primitive for a verified plain, unparented leaf
  * and a destination whose entire current, authoritative basis is exact identity.
  * Commit hierarchy and local pose without altering any world pose bits. No

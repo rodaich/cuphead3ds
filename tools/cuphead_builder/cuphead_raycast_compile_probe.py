@@ -86,7 +86,9 @@ def dry_slots(index, tables):
 # mutable operand annotations, source paths, or decoded original values.
 SAFE_REJECTIONS = {
     "HandleRaycasts MethodSpec 0x88 requires exact fresh original raw metadata proof": "platform_call_identity",
+    "OnGrounded MethodSpec 0x88 requires exact fresh original raw metadata proof": "grounded_platform_call_identity",
     "original platform lookup requires GameObject and LevelPlatform locals": "platform_local_or_receiver_binding",
+    "original platform lookup requires exact GameObject receiver and LevelPlatform local": "platform_local_or_receiver_binding",
     "evaluation stack type mismatch": "evaluation_stack_type",
     "evaluation stack underflow": "evaluation_stack_underflow",
     "inconsistent stack type at merge": "control_flow_stack_merge",
@@ -111,7 +113,7 @@ def probe(folder, dll, compiler):
     index = json.loads(types.read_text(encoding="utf-8"))
     game, core, mono, physics = (aot.read_methods(log, name) for name in
                                   (GAME, CORE, "mscorlib.dll", "UnityEngine.Physics2DModule.dll"))
-    platform = aot.prove_raycast_platform_getcomponent(dll, game[ROOT])
+    platform = aot.prove_raycast_platform_getcomponent(dll, game[ROOT], game[0x06003db0])
     md = Metadata(dll)
     try:
         md.prove()
