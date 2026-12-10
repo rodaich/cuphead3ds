@@ -83,7 +83,7 @@ class LevelContractTests(unittest.TestCase):
 
 
     def test_serialized_boundary_flag_is_not_runtime_activation(self):
-        level = {"fields": {"bounds": {"left": -5, "right": 5, "top": 4, "bottom": -1,
+        level = {"fields": {"bounds": {"left": 5, "right": 5, "top": 4, "bottom": 4,
                                          "leftEnabled": True, "rightEnabled": False,
                                          "topEnabled": True, "bottomEnabled": True}}}
         result = serialized_boundary_flags(level)

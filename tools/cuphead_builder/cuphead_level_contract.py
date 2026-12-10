@@ -37,11 +37,14 @@ def serialized_boundary_flags(level):
     data = level.get("fields", {}).get("bounds")
     edges = ("left", "right", "top", "bottom")
     flags = ("leftEnabled", "rightEnabled", "topEnabled", "bottomEnabled")
-    if not isinstance(data, dict) or any(type(data.get(k)) is not int for k in edges):
+    if not isinstance(data, dict) or any(type(data.get(k)) is not int
+                                        or not -(2**31) < data[k] < 2**31 for k in edges):
         return {"status": "original_serialized_bounds_unverified"}
     if any(type(data.get(k)) is not bool for k in flags):
         return {"status": "original_serialized_bounds_flags_unverified"}
-    if data["left"] >= data["right"] or data["bottom"] >= data["top"]:
+    # Bounds.SetColliderPositions applies negation to the left and bottom
+    # extents before passing xMin/yMin to the original Unity Rect setters.
+    if -data["left"] >= data["right"] or -data["bottom"] >= data["top"]:
         return {"status": "invalid_original_serialized_bounds_extents"}
     # The original SetupCollider uses the bottomEnabled flag to activate
     # the generated Level_Ground. No per-tick runtime activation is inferred.
