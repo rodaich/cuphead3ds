@@ -213,7 +213,7 @@ jobs:
           python tools/cuphead_builder/cuphead_cil_backend.py build/cuphead-full-runtime-audit/CUPHEAD-MANAGED-METHODS.jsonl --output build/cuphead-cil-arm11-backend
           python -m unittest tools.cuphead_builder.test_cuphead_cil_backend -v
 
-      - name: Validate original collider enum lookup against CLR constants
+      - name: Validate original collider enum constants and Bounds insertion
         continue-on-error: true
         run: |
           set -euo pipefail
@@ -221,11 +221,13 @@ jobs:
           python - <<'PYTHON'
           import os
           from pathlib import Path
-          from tools.cuphead_builder.cuphead_arm11_aot import read_methods, prove_setup_layer_names, SETUP_COLLIDER
+          from tools.cuphead_builder.cuphead_arm11_aot import read_methods, prove_setup_layer_names, prove_setup_bounds_add, SETUP_COLLIDER
           methods = read_methods(Path("build/cuphead-full-runtime-audit/CUPHEAD-MANAGED-METHODS.jsonl"), "Assembly-CSharp.dll")
           assembly = Path(os.environ["CUPHEAD_GAME_ROOT"]) / "Cuphead_Data/Managed/Assembly-CSharp.dll"
           names = prove_setup_layer_names(assembly, methods[SETUP_COLLIDER])
           print(f"PASS: {len(names)} verified original Layers constants across four SetupCollider lookup sites")
+          prove_setup_bounds_add(assembly, methods[SETUP_COLLIDER])
+          print("PASS: exact original Level and Bounds fields and scoped dictionary Add call")
           PYTHON
 
       - name: Execute original collider pose helper methods on ARM11 fixture

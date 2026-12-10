@@ -114,7 +114,7 @@ BOUNDS_ACCESSORS = {0x06001313: ("GetValue", "200108119254"),
                     0x06001316: ("SetEnabled", "20020111925402")}
 BOUNDS_RECT_METHODS = {"set_xMin": 0x4fe, "set_xMax": 0x4ff, "set_yMin": 0x500, "set_yMax": 0x501,
                        "get_center": 0x4ae}
-BOUNDS_DICT_METHODS = {"ContainsKey": (0x7d9, "2001021300"), "get_Item": (0x7da, "200113011300"), ".ctor": (0x7d8, "200001")}
+BOUNDS_DICT_METHODS = {"ContainsKey": (0x7d9, "2001021300"), "get_Item": (0x7da, "200113011300"), ".ctor": (0x7d8, "200001"), "Add": (0x7d2, "20020113001301")}
 
 
 def bounds_member(operand):
@@ -843,6 +843,73 @@ def setup_layer_sites(record):
     return sites
 
 
+def setup_bounds_add_site(record):
+    """Bind the single original Add to the Level Bounds field and original Side argument."""
+    require(record.get("assembly") == "Assembly-CSharp.dll" and record.get("metadata_token") == "0x060012cc"
+            and record.get("declaring_type_token") == "0x02000491" and record.get("type") == "Level"
+            and record.get("name") == "SetupCollider" and record.get("signature_hex") == "2001120d119254",
+            "Bounds insertion is restricted to original Level.SetupCollider")
+    ops = record.get("instructions") or []
+    sites = [i for i,op in enumerate(ops) if op.get("opcode") == "callvirt"
+             and bounds_member(op.get("operand")) == "Add"]
+    require(len(sites) == 1 and sites[0] >= 5, "missing unique scoped Bounds dictionary Add")
+    i = sites[0]
+    require([op["opcode"] for op in ops[i-5:i]] == ["ldarg.0","ldfld","ldfld","ldarg.1","ldloc.s"]
+            and (ops[i-1].get("operand") == 11 or str(ops[i-1].get("operand")).lower() == "local(0x000b)"),
+            "Bounds Add must consume its original owner, Side argument and BoxCollider2D local")
+    for op,rid,symbol,owner in ((ops[i-4],0x1c00,"Level::bounds","0x02000491"),
+                                (ops[i-3],0x1c3c,"Bounds::colliders",BOUNDS_ABI["owner"])):
+        operand = op.get("operand")
+        require(isinstance(operand,dict) and operand.get("kind") == "metadata_token"
+                and (operand.get("table"),operand.get("rid"),operand.get("symbol"),operand.get("declaring_type_token"))
+                == ("Field",rid,symbol,owner), "original Bounds Add no longer reads the exact field chain")
+    return i
+
+
+def prove_setup_bounds_add(original_path, record):
+    """Confirm closed generic and nested enum identity from the original managed installation."""
+    site = setup_bounds_add_site(record)
+    # Resolve mscorlib and Physics2DModule siblings by full assembly
+    # identity, including the original nested Bounds.Side.
+    try:
+        from .cuphead_collision_layout import Metadata, rows, blob, table_name, CilMethodBody, _DnfileMethodBodyReader
+    except ImportError:
+        from cuphead_collision_layout import Metadata, rows, blob, table_name, CilMethodBody, _DnfileMethodBodyReader
+    metadata = Metadata(original_path)
+    try:
+        require(metadata.prove_bounds_slots(), "original Bounds dictionary proof failed")
+        tables = metadata.game.net.mdtables
+        members, fields, types, definitions = (rows(tables,t) for t in ("MemberRef","Field","TypeDef","MethodDef"))
+        require(len(members) >= 0x7d2 and len(fields) >= 0x1c3c and len(types) >= 0x494
+                and len(definitions) >= 0x12cc, "missing raw original Bounds Add metadata tokens")
+        add = members[0x7d2-1]
+        require(str(add.Name) == "Add" and blob(add.Signature).hex() == "20020113001301"
+                and table_name(add.Class) == "TypeSpec" and blob(add.Class.row.Signature).hex() == BOUNDS_ABI["spec"],
+                "raw MemberRef 0x0a0007d2 is not the exact Bounds dictionary Add")
+        owner, bounds_type = types[0x491-1], types[0x494-1]
+        level_field, dict_field, method = fields[0x1c00-1], fields[0x1c3c-1], definitions[0x12cc-1]
+        require(str(owner.TypeName) == "Level" and str(bounds_type.TypeName) == "Bounds"
+                and str(level_field.Name) == "bounds" and blob(level_field.Signature).hex() == "06129250"
+                and str(dict_field.Name) == "colliders" and blob(dict_field.Signature).hex() == "06"+BOUNDS_ABI["spec"]
+                and not level_field.Flags.fdStatic and not dict_field.Flags.fdStatic
+                and any(e.row is level_field for e in owner.FieldList)
+                and any(e.row is dict_field for e in bounds_type.FieldList)
+                and any(e.row is method for e in owner.MethodList) and str(method.Name) == "SetupCollider"
+                and blob(method.Signature).hex() == "2001120d119254",
+                "raw Level Bounds field or method ownership changed")
+        instructions = CilMethodBody(_DnfileMethodBodyReader(metadata.game,method)).instructions
+        require(site < len(instructions), "raw SetupCollider Add instruction is absent")
+        ops = instructions[site-5:site+1]
+        require(tuple(op.opcode.name for op in ops) == ("ldarg.0","ldfld","ldfld","ldarg.1","ldloc.s","callvirt")
+                and getattr(ops[1].operand,"value",None) == 0x04001c00
+                and getattr(ops[2].operand,"value",None) == 0x04001c3c
+                and getattr(ops[4].operand,"index",None) == 11
+                and getattr(ops[5].operand,"value",None) == 0x0a0007d2,
+                "raw SetupCollider does not consume the exact Bounds field chain and Add call")
+    finally:
+        metadata.close()
+
+
 def _layers_constant_map(tables):
     """Read the unique Int32-valued enum literals from raw CLR tables."""
     def rows(name):
@@ -1179,13 +1246,14 @@ def scoped_string_accessor(operand):
 
 def lower_method(token, record, get_sig, methods, fields, enum32, ref_types, method_owners,
                  local_signatures, factories, object_sizes, arena_ref_writes, base_prefixes, test_types,
-                 unity_registry, lookup_types, store_types, value_types, closed_lists, externals, array_types, fixed_time, vector2_math, camera_values, core_quat, boxcast_replay, hit_access, managed_ascii_casing, core_rect, bounds_positions, bounds_slots_setup, nullable_float, setup_layer_names, transform_helpers, transform_parent_property):
+                 unity_registry, lookup_types, store_types, value_types, closed_lists, externals, array_types, fixed_time, vector2_math, camera_values, core_quat, boxcast_replay, hit_access, managed_ascii_casing, core_rect, bounds_positions, bounds_slots_setup, nullable_float, setup_layer_names, transform_helpers, transform_parent_property, level_bounds_insert):
     require(record.get("body_status") == "decoded", "method body was not decoded")
     require(record.get("exception_handlers") == [], "exception handlers or unknown exception metadata")
     markers, result, instance = get_sig(token)
     nargs, returns = len(markers), result != 1
     items = record.get("instructions") or []
     require(bool(items), "missing method body")
+    setup_add = setup_bounds_add_site(record) if level_bounds_insert and token == SETUP_COLLIDER else None
     layers_sites = setup_layer_sites(record) if setup_layer_names and token == SETUP_COLLIDER else {}
     layers_at = {offset: (slot, value) for slot, (offset, value) in layers_sites.items()}
     offsets = [i["offset"] for i in items]
@@ -1554,6 +1622,18 @@ def lower_method(token, record, get_sig, methods, fields, enum32, ref_types, met
                 else:
                     required = (types[-2], "float")
                     statement = f"cup_u_rect_{bounds_api}({addr}, cup_u32({stack(1, 'float')}));"
+            elif i == setup_add:
+                mapping = "ref:" + BOUNDS_ABI["tag"]
+                collider = "ref:" + BOUNDS_ABI["box"]
+                require(height >= 3 and types[-3:-1] == (mapping,"value") and types[-1] in {collider,"null"}
+                        and len(locals_) > 11 and locals_[11] == collider,
+                        "Bounds Add requires a typed side map, enum argument and nullable BoxCollider2D")
+                drops, required = 3, types[-3:]
+                # The native operation never overwrites entries. Refusing a
+                # repeated/invalid key traps until CLR exception dispatch exists.
+                # Do not treat a destroyed Unity object as CLR null here.
+                statement = (f"if (!cup_rt_bounds_slots_add({stack(3,mapping)}, {stack(2)}, "
+                             f"{stack(1,types[-1])})) {{ __builtin_trap(); }}")
             elif op == "callvirt" and bounds and bounds_api in {"ContainsKey", "get_Item"}:
                 is_get = bounds_api == "get_Item"
                 dst = ("ref:" + BOUNDS_ABI["box"]) if is_get else "value"
@@ -1699,7 +1779,11 @@ def lower_method(token, record, get_sig, methods, fields, enum32, ref_types, met
                     owner_name = record.get("type") if objkind == "self" else ref_types[owner_token]
                 dict_field = (((bounds and op == "ldfld") or (bounds_ctor and op == "stfld")) and objkind == "self"
                               and isinstance(operand, dict) and operand.get("symbol") == "Bounds::colliders")
-                offset, width, marker = field_layout(owner_name, owner_token, operand, fields, enum32, ref_types, borrowed or is_ref(objkind), value_types, closed_lists, externals, array_types, bounds_dict=dict_field)
+                setup_dict_field = setup_add is not None and i == setup_add-3 and op == "ldfld"
+                if setup_dict_field:
+                    require(objkind == "ref:" + BOUNDS_ABI["owner"],
+                            "Bounds side map read requires a typed Bounds reference")
+                offset, width, marker = field_layout(owner_name, owner_token, operand, fields, enum32, ref_types, borrowed or is_ref(objkind), value_types, closed_lists, externals, array_types, bounds_dict=dict_field or setup_dict_field)
                 kind = marker if is_ref(marker) else value_kind(marker)
                 if borrowed:
                     require(kind in ("value", "float") or is_value(kind), "value borrow cannot read a reference field")
@@ -1707,6 +1791,9 @@ def lower_method(token, record, get_sig, methods, fields, enum32, ref_types, met
                     require(kind == "float" and width == 4, "CoreModule Vector3 stores require one binary32 slot")
                 obj = stack(obj_depth, objkind)
                 guard = f"if (!{obj}) __builtin_trap();\n    " if is_ref(objkind) else ""
+                if setup_dict_field:
+                    size = fields["0x04001c3c"]["object_size"]
+                    guard = f"if (!cup_rt_matches_payload({obj}, {BOUNDS_ABI['owner']}u, {size}u)) {{ __builtin_trap(); }} "
                 slot = f"({obj} + {offset}u)"
                 if op == "ldfld":
                     drops, adds, required, pushed = 1, 1, (objkind,), (kind,)
@@ -2489,7 +2576,7 @@ def field_layout(owner_name, owner_token, operand, fields, enum32, ref_types, th
     return offset, width, marker
 
 
-def emit_c(methods, roots, fields=None, enum32=None, ref_types=None, method_owners=None, local_signatures=None, factories=(), object_sizes=None, arena_ref_writes=False, base_prefixes=None, unity_registry=False, value_types=None, closed_lists=None, external_types=None, array_types=None, proven_collision_arrays=None, fixed_time=None, vector2_math=None, camera_values=None, core_quat=None, settings_hot=None, boxcast_replay=False, hit_access=None, managed_strings=False, managed_ascii_casing=False, core_rect=None, bounds_positions=False, bounds_slots_setup=False, nullable_float=False, setup_layer_names=None, transform_helpers=None, transform_parent_property=False):
+def emit_c(methods, roots, fields=None, enum32=None, ref_types=None, method_owners=None, local_signatures=None, factories=(), object_sizes=None, arena_ref_writes=False, base_prefixes=None, unity_registry=False, value_types=None, closed_lists=None, external_types=None, array_types=None, proven_collision_arrays=None, fixed_time=None, vector2_math=None, camera_values=None, core_quat=None, settings_hot=None, boxcast_replay=False, hit_access=None, managed_strings=False, managed_ascii_casing=False, core_rect=None, bounds_positions=False, bounds_slots_setup=False, nullable_float=False, setup_layer_names=None, transform_helpers=None, transform_parent_property=False, level_bounds_insert=False):
     """Lower selected methods and their same-module call closure."""
     signatures = {}
     definitions = {}
@@ -2536,6 +2623,18 @@ def emit_c(methods, roots, fields=None, enum32=None, ref_types=None, method_owne
     require(vector2_math is None or (externals.get(vector2_math) == "UnityEngine.Vector2"
                                      and value_types.get(vector2_math) == 8),
             "invalid verified Vector2 math ABI")
+    require(type(level_bounds_insert) is bool, "level_bounds_insert must be Boolean")
+    if level_bounds_insert:
+        require(unity_registry and SETUP_COLLIDER in methods and enum32.get("0x02000495") == "08"
+                and ref_types.get("0x02000491") == "Level" and ref_types.get(BOUNDS_ABI["owner"]) == "Bounds"
+                and ref_types.get(BOUNDS_ABI["box"]) == externals.get(BOUNDS_ABI["box"]) == "UnityEngine.BoxCollider2D"
+                and BOUNDS_ABI["tag"] not in ref_types and BOUNDS_ABI["tag"] not in value_types,
+                "Level Bounds insertion requires exact Side, Bounds and BoxCollider2D bindings")
+        setup_bounds_add_site(methods[SETUP_COLLIDER])
+        binding = (fields or {}).get("0x04001c3c", {})
+        require(binding.get("owner") == "Bounds" and binding.get("owner_token") == BOUNDS_ABI["owner"]
+                and binding.get("symbol") == "Bounds::colliders" and binding.get("signature_hex") == "06"+BOUNDS_ABI["spec"],
+                "Level Bounds insertion requires the exact colliders field binding")
     require(type(bounds_positions) is bool, "invalid Bounds positions switch")
     if bounds_positions:
         slots = [(fields or {}).get(f"0x04{rid:06x}", {}) for rid, _ in BOUNDS_FIELDS.values()]
@@ -2544,7 +2643,9 @@ def emit_c(methods, roots, fields=None, enum32=None, ref_types=None, method_owne
                 and len({f["offset"] for f in slots}) == len(slots)
                 and all(f.get("signature_hex") == sig for f, (_, sig) in zip(slots, BOUNDS_FIELDS.values())),
                 "Bounds field layout must use distinct slots of one object")
-        require(tuple(roots) == (0x06001312,) and not factories, "Bounds positions opt-in only lowers its original method")
+        require(not factories and (tuple(roots) == (0x06001312,)
+                or (level_bounds_insert and set(roots) <= {SETUP_COLLIDER,SETUP_COLLIDER-1,0x06001312})),
+                "Bounds positions opt-in only lowers its original method or verified Level collider setup")
         require(unity_registry and ref_types.get(BOUNDS_ABI["owner"]) == "Bounds"
                 and all(externals.get(BOUNDS_ABI[key]) == name for key, name in
                         (("rect", "UnityEngine.Rect"), ("box", "UnityEngine.BoxCollider2D"),
@@ -2687,7 +2788,7 @@ def emit_c(methods, roots, fields=None, enum32=None, ref_types=None, method_owne
                 continue
             definitions[token], deps = lower_method(token, methods[token], get_sig, methods, fields or {}, enum32,
                                                       ref_types, method_owners, local_signatures, all_factories,
-                                                      object_sizes or {}, arena_ref_writes, base_prefixes, test_types, unity_registry, lookup_types, store_types, value_types, closed_lists, externals, array_types, fixed_time, vector2_math, camera_values, core_quat, boxcast_replay, hit_access, managed_ascii_casing, core_rect, bounds_positions, bounds_slots_setup, nullable_float, setup_layer_names, transform_helpers, transform_parent_property)
+                                                      object_sizes or {}, arena_ref_writes, base_prefixes, test_types, unity_registry, lookup_types, store_types, value_types, closed_lists, externals, array_types, fixed_time, vector2_math, camera_values, core_quat, boxcast_replay, hit_access, managed_ascii_casing, core_rect, bounds_positions, bounds_slots_setup, nullable_float, setup_layer_names, transform_helpers, transform_parent_property, level_bounds_insert)
         except Unsupported as exc:
             record = methods.get(token, {})
             raise Unsupported(f"{token:#010x} {record.get('type', '')}::{record.get('name', '')}: {exc}") from exc
@@ -2832,6 +2933,10 @@ def emit_c(methods, roots, fields=None, enum32=None, ref_types=None, method_owne
             header.append(f"static void cup_store_{k[2:]}(unsigned char *slot, unsigned char *obj) {{ "
                           f"u32 tag = obj ? cup_rt_typeof(obj) : {k}u; "
                           f"if (!cup_match_{k[2:]}(tag) || !cup_rt_store_ref(slot, obj, tag)) {{ __builtin_trap(); }} }}")
+    if level_bounds_insert:
+        header.append("extern int cup_rt_bounds_slots_add(unsigned char *, u32, unsigned char *);")
+        if not (bounds_slots_setup or bounds_positions):
+            header.append("extern int cup_rt_matches_payload(const unsigned char *, u32, u32);")
     if bounds_slots_setup:
         header += ["extern unsigned char *cup_rt_new_bounds_slots(void);",
                    "extern int cup_rt_matches_payload(const unsigned char *, u32, u32);"]
@@ -3287,7 +3392,7 @@ def main(argv=None):
         settings_hot_path = False
         settings_hot = None
         bounds_positions = bounds_slots_setup = nullable_float = transform_reset = False
-        transform_parent_property = parent_property_proven = False
+        transform_parent_property = parent_property_proven = level_bounds_insert = False
         transform_helpers = None
         unity_vector2_math = False
         unity_camera_values = False
@@ -3313,6 +3418,8 @@ def main(argv=None):
                     for k, n in value_types.items()), "invalid value_types binding")
             unity_camera_values = layout.get("unity_camera_values", False)
             require(type(unity_camera_values) is bool, "unity_camera_values must be Boolean")
+            level_bounds_insert = layout.get("level_bounds_insert", False)
+            require(type(level_bounds_insert) is bool, "level_bounds_insert must be Boolean")
             transform_parent_property = layout.get("transform_parent_property", False)
             require(type(transform_parent_property) is bool, "transform_parent_property must be Boolean")
             transform_reset = layout.get("transform_helpers", False)
@@ -3402,7 +3509,7 @@ def main(argv=None):
                             and [(f.get("name"), f.get("signature_hex")) for f in components if not f["static"]]
                             == [("x","060c"),("y","060c"),("z","060c")],
                             "Nullable position lowering needs three ordered binary32 components")
-            if bounds_positions or bounds_slots_setup:
+            if bounds_positions or bounds_slots_setup or level_bounds_insert:
                 for name, expected in (("Rect", ("m_XMin", "m_YMin", "m_Width", "m_Height")),
                                        ("Vector3", ("x", "y", "z"))) if bounds_positions else ():
                     core_types = [c for c in index["classes"] if c["assembly"] == "UnityEngine.CoreModule.dll"
@@ -3420,7 +3527,9 @@ def main(argv=None):
                                and c.get("metadata_token") == BOUNDS_ABI["owner"] and c.get("full_name") == "Bounds"]
                 require(len(bounds_type) == 1, "missing exact audited Bounds TypeDef")
                 original_fields = {f.get("metadata_token"): f for f in bounds_type[0].get("field_metadata", [])}
-                for name, (rid, sig) in (BOUNDS_INIT_FIELDS if bounds_slots_setup else BOUNDS_FIELDS).items():
+                picked_fields = (BOUNDS_INIT_FIELDS if bounds_slots_setup else BOUNDS_FIELDS if bounds_positions
+                                 else {"colliders": BOUNDS_FIELDS["colliders"]})
+                for name, (rid, sig) in picked_fields.items():
                     tag = f"0x04{rid:06x}"
                     audited = original_fields.get(tag, {})
                     field = (fields or {}).get(tag, {})
@@ -3455,9 +3564,13 @@ def main(argv=None):
             require(args.assembly == "Assembly-CSharp.dll" and SETUP_COLLIDER in methods,
                     "original game assembly requires decoded SetupCollider audit")
             setup_layer_names = prove_setup_layer_names(args.original_game_assembly, methods[SETUP_COLLIDER])
+        if level_bounds_insert:
+            require(args.original_game_assembly is not None and args.type_index is not None,
+                    "Level Bounds insertion requires fresh original managed metadata")
+            prove_setup_bounds_add(args.original_game_assembly, methods[SETUP_COLLIDER])
         source = emit_c(methods, args.method, fields, enum32, ref_types,
                         method_owners, local_signatures, args.factory, object_sizes, arena_ref_writes, base_prefixes, unity_registry, value_types, closed_lists, externals, array_types, fixed_time=fixed_time, vector2_math=vector2_math, camera_values=camera_values, settings_hot=settings_hot,
-                        managed_strings=managed_strings, managed_ascii_casing=managed_ascii_casing, bounds_positions=bounds_positions, bounds_slots_setup=bounds_slots_setup, nullable_float=nullable_float, setup_layer_names=setup_layer_names, transform_helpers=transform_helpers, transform_parent_property=parent_property_proven)
+                        managed_strings=managed_strings, managed_ascii_casing=managed_ascii_casing, bounds_positions=bounds_positions, bounds_slots_setup=bounds_slots_setup, nullable_float=nullable_float, setup_layer_names=setup_layer_names, transform_helpers=transform_helpers, transform_parent_property=parent_property_proven, level_bounds_insert=level_bounds_insert)
         compile_object(source, args.output, shlex.split(args.cc))
     except (ValueError, OSError, KeyError, subprocess.CalledProcessError) as exc:
         parser.exit(1, f"ARM11 AOT: {exc}\n")
