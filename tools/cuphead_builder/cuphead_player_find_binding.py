@@ -396,6 +396,17 @@ def prove_player_find_binding(original, canonical_audit_dir, verify_arrays=False
                 from cuphead_player_instantiate_proof import prove_player_instantiation
             result["factory_instantiate"]=prove_player_instantiation(md,tables,game,core)
             result["level_current"]=level_current_accessors(tables,md.game,game)
+            try:
+                from .cuphead_player_spawn_position_proof import prove_spawn_position
+            except ImportError:
+                from cuphead_player_spawn_position_proof import prove_spawn_position
+            result["factory_spawn_position"]=prove_spawn_position(md,tables,game,core)
+            try:
+                from .cuphead_player_levelinit_proof import prove_original_factory_levelinit
+            except ImportError:
+                from cuphead_player_levelinit_proof import prove_original_factory_levelinit
+            result["factory_levelinit"]=prove_original_factory_levelinit(
+                original,game[FACTORY],result["factory_instantiate"])
         return result
     finally:
         md.close()

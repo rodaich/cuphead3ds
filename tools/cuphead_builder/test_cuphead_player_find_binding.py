@@ -54,4 +54,6 @@ class PlayerFindBindingTests(unittest.TestCase):
         self.assertEqual(out["factory_instantiate"],{0x211c9a:(0x282,0x02000a1d),
                                                     0x211cb4:(0x283,0x02000a99),0x211cce:(0x284,0x020009dd)})
         self.assertEqual(out["level_current"],{"getter":0x06001269,"setter":0x0600126a,"field":0x04001bda})
+        self.assertEqual(out["factory_spawn_position"]["offset"],0x211ce5)
+        self.assertEqual(out["factory_levelinit"]["targets"][0x02000a1d],0x06003d63)
         self.assertFalse(out["covers_runtime_instantiation"])

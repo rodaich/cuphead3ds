@@ -15,6 +15,8 @@ on:
       - 'tools/cuphead_builder/cuphead_ground_steam_proof.py'
       - 'tools/cuphead_builder/cuphead_player_find_binding.py'
       - 'tools/cuphead_builder/cuphead_player_instantiate_proof.py'
+      - 'tools/cuphead_builder/cuphead_player_spawn_position_proof.py'
+      - 'tools/cuphead_builder/cuphead_player_levelinit_proof.py'
       - 'tools/cuphead_builder/cuphead_player_controller_layout.py'
       - 'tools/cuphead_builder/test_cuphead_player_controller_layout.py'
       - 'tools/cuphead_builder/cuphead_player_camera_start_proof.py'
@@ -113,7 +115,11 @@ jobs:
               # Direct assembly references of the audited Unity 2017 build.
               # The proof checks AssemblyRef against the actual Assembly identity.
               exact_modules = {"UnityEngine.Physics2DModule.dll", "UnityEngine.CoreModule.dll", "mscorlib.dll"}
-              allowed_modules = exact_modules | {"System.Core.dll", "Assembly-CSharp-firstpass.dll"}
+              # Controller payloads also retain the original Rigidbody and Animator
+              # field references. Keep these private (out of damage-input/public outputs);
+              # the controller proof resolves their exact linked AssemblyRef identities.
+              controller_modules = {"UnityEngine.PhysicsModule.dll", "UnityEngine.AnimationModule.dll"}
+              allowed_modules = exact_modules | controller_modules | {"System.Core.dll", "Assembly-CSharp-firstpass.dll"}
               engine_modules = {}
               for line in listing.stdout.splitlines():
                   if not line.startswith("Path = "):
@@ -127,6 +133,8 @@ jobs:
                   engine_modules[leaf.casefold()] = (entry, leaf)
               if not exact_modules.issubset({leaf for _, leaf in engine_modules.values()}):
                   raise SystemExit("Missing original Unity Physics2D, Core, or CLR assembly.")
+              if not controller_modules.issubset({leaf for _, leaf in engine_modules.values()}):
+                  raise SystemExit("Missing original Unity controller Physics or Animation module.")
               for entry, leaf in engine_modules.values():
                   extract(entry, leaf)
           PY
@@ -206,6 +214,9 @@ jobs:
               tools.cuphead_builder.test_cuphead_player_factory_cast \
               tools.cuphead_builder.test_cuphead_player_instantiate \
               tools.cuphead_builder.test_cuphead_level_current \
+              tools.cuphead_builder.test_cuphead_spawn_position_aot \
+              tools.cuphead_builder.test_cuphead_player_levelinit_aot \
+              tools.cuphead_builder.test_cuphead_player_levelinit_proof \
               tools.cuphead_builder.test_cuphead_player_deferred_destroy_proof \
               tools.cuphead_builder.test_cuphead_player_deferred_cleanup_aot \
               tools.cuphead_builder.test_cuphead_transform_list_proof -v
