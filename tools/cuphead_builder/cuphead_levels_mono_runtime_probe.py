@@ -14,6 +14,7 @@ import subprocess
 import sys
 
 from .cuphead_collision_layout import Metadata, rows, table_name, type_name
+from .cuphead_levels_private_data import exclusive_write, receipt_record, source_digests
 from .cuphead_levels_values_proof import LEVELS, LEVEL_COUNT, read_i4_constants
 from .cuphead_playerdata_layout import signed_mscorlib
 from .cuphead_transform_list_proof import at, exact_method
@@ -91,7 +92,7 @@ SAFE_CHILD_LABELS = MISSING_LABELS | {
     "mono_game_image_load_failed", "mono_game_image_path_mismatch", "mono_token_lookup_failed",
     "mono_enum_get_values_threw", "mono_enum_array_shape_mismatch", "mono_enum_words_mismatch",
     "mono_enum_not_independent_clone", "mono_enum_first_array_not_preserved",
-    "mono_array_managed_access_failed", "metadata_or_native_probe_failed",
+    "mono_array_managed_access_failed", "metadata_or_native_probe_failed", "mono_source_images_changed",
 }
 
 
@@ -337,6 +338,7 @@ def main(argv=None):
     parser.add_argument("root",type=Path)
     parser.add_argument("--framework",choices=("v2.0.50727","v4.0.30319"), default="v2.0.50727")
     parser.add_argument("--architecture", action="store_true")
+    parser.add_argument("--receipt",type=Path,help="write a fresh private receipt after exact runtime checks")
     parser.add_argument("--child",action="store_true",help=argparse.SUPPRESS)
     arg = parser.parse_args(argv)
     try:
@@ -345,14 +347,24 @@ def main(argv=None):
             print(architecture(inputs(arg.root)[0]))
             return 0
         if arg.child:
+            if arg.receipt:
+                digests=source_digests(arg.root)
+                _, game, clr=inputs(arg.root)
+                words=metadata(game,clr)
             run_child(arg.root,arg.framework)
+            if arg.receipt:
+                require(source_digests(arg.root)==digests,"mono_source_images_changed")
+                record=receipt_record(digests,words,arg.framework)
+                exclusive_write(arg.receipt,(json.dumps(record,sort_keys=True)+"\n").encode("ascii"))
         else:
             # Run privately; do not emit native crash/assertion output or paths.
             env = {k:v for k,v in os.environ.items()
                    if not k.upper().startswith(("MONO_","CUPHEAD_INSTALLATION_URL","CUPHEAD_ASSETBUNDLE_URL"))}
-            result = subprocess.run([sys.executable,"-m","tools.cuphead_builder.cuphead_levels_mono_runtime_probe",str(arg.root),
-                                     "--framework",arg.framework,"--child"],
-                                    env=env,capture_output=True,timeout=60,check=False)
+            cmd=[sys.executable,"-m","tools.cuphead_builder.cuphead_levels_mono_runtime_probe",str(arg.root),
+                 "--framework",arg.framework,"--child"]
+            if arg.receipt:
+                cmd.extend(("--receipt",str(arg.receipt)))
+            result = subprocess.run(cmd,env=env,capture_output=True,timeout=60,check=False)
             label = result.stdout.decode("ascii","ignore").strip()
             allowed = label.removeprefix(FAILURE+":")
             require(result.returncode==0 and label==SUCCESS,

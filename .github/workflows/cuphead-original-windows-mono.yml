@@ -14,6 +14,8 @@ on:
       - '.github/workflows/cuphead-original-windows-mono.yml'
       - 'tools/cuphead_builder/cuphead_levels_mono_runtime_probe.py'
       - 'tools/cuphead_builder/cuphead_levels_mono_inputs.py'
+      - 'tools/cuphead_builder/cuphead_levels_private_data.py'
+      - 'tools/cuphead_builder/cuphead_levels_private_data.py'
 
 permissions:
   contents: read
@@ -46,7 +48,13 @@ jobs:
         env:
           MONO_FRAMEWORK: ${{ inputs.framework || 'v2.0.50727' }}
         shell: pwsh
-        run: python -m tools.cuphead_builder.cuphead_levels_mono_runtime_probe "$env:RUNNER_TEMP/cuphead-mono-private" --framework "$env:MONO_FRAMEWORK"
+        run: |
+          $privatePath = Join-Path $env:RUNNER_TEMP 'cuphead-mono-private'
+          $receipt = Join-Path $privatePath 'runtime-receipt.json'
+          python -m tools.cuphead_builder.cuphead_levels_mono_runtime_probe "$privatePath" --framework "$env:MONO_FRAMEWORK" --receipt "$receipt"
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          python -m tools.cuphead_builder.cuphead_levels_private_data "$privatePath" "$receipt" "$privatePath/levels-private.c"
+          exit $LASTEXITCODE
       - name: Remove all original files
         if: always()
         shell: pwsh
