@@ -51,6 +51,8 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends gcc-arm-none-eabi
           python -m pip install dncil pyelftools unicorn
+      - name: Link the whole portable ARM11 runtime
+        run: python -m tools.cuphead_builder.cuphead_arm11_runtime_link
       - name: Check native reference list semantics
         run: |
           gcc -std=c11 -O2 -Wall -Wextra -Werror -fsanitize=undefined \
