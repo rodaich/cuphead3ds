@@ -274,6 +274,62 @@ int cup_u_read_transform_owner_active_in_hierarchy(const unsigned char *transfor
     return 0;
 }
 
+int cup_u_plan_active_self(const unsigned char *owner, uint32_t transform_type, uint32_t next_self,
+                           CupActiveChange *changes, uint32_t capacity, uint32_t *change_count)
+{
+    sync();
+    const unsigned target = find(owner);
+    if (!transform_type || next_self > 1 || !change_count || (capacity && !changes) ||
+        target == count || entries[target].owner != target || !entries[target].alive)
+        return 0;
+    CupActiveChange verified[MAX_OBJECTS];
+    unsigned n = 0;
+    for (unsigned i = 0; i < count; ++i) {
+        if (entries[i].owner != i || !entries[i].alive)
+            continue;
+
+        unsigned node = count;
+        for (unsigned j = 0; j < count; ++j) {
+            if (j == i || entries[j].owner != i || entries[j].type != transform_type ||
+                !entries[j].alive)
+                continue;
+            if (node != count)
+                return 0;
+            node = j;
+        }
+        if (node == count)
+            return 0;
+
+        uint32_t before = 1, after = 1;
+        unsigned steps = 0;
+        while (node != MAX_OBJECTS) {
+            if (steps++ >= count || node >= count ||
+                live_component(entries[node].object, transform_type) != node ||
+                !entries[node].has_parent)
+                return 0;
+            const unsigned game_object = entries[node].owner;
+            const Entry *entry = &entries[game_object];
+            if (!entry->has_active_self)
+                return 0;
+            before &= entry->active_self;
+            after &= game_object == target ? next_self : entry->active_self;
+            node = entries[node].parent;
+        }
+        if (before != after) {
+            if (n >= capacity)
+                return 0;
+            verified[n].owner = entries[i].object;
+            verified[n].was_active_in_hierarchy = before;
+            verified[n].next_active_in_hierarchy = after;
+            ++n;
+        }
+    }
+    for (unsigned i = 0; i < n; ++i)
+        changes[i] = verified[i];
+    *change_count = n;
+    return 1;
+}
+
 unsigned char *cup_u_get_transform_parent(const unsigned char *child, uint32_t transform_type)
 {
     unsigned char *out;

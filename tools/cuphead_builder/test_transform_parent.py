@@ -82,11 +82,36 @@ int main(void) {
     CHECK(cup_u_publish_gameobject_active_self(b,1));
     CHECK(cup_u_read_gameobject_active_self(b,&active) && active == 1);
     CHECK(!cup_u_read_transform_owner_active_in_hierarchy(tb,TRANSFORM,&active) && active == 1);
+    CupActiveChange changes[2] = {{a,77,78},{b,79,80}};
+    uint32_t change_count = 55;
+    CHECK(!cup_u_plan_active_self(a,TRANSFORM,0,changes,2,&change_count));
+    CHECK(change_count == 55 && changes[0].was_active_in_hierarchy == 77);
     CHECK(cup_u_publish_gameobject_active_self(a,0));
     CHECK(cup_u_read_transform_owner_active_in_hierarchy(tb,TRANSFORM,&active) && active == 0);
     CHECK(cup_u_read_gameobject_active_self(b,&active) && active == 1);
+    CHECK(cup_u_plan_active_self(b,TRANSFORM,0,0,0,&change_count) && change_count == 0);
+    CHECK(cup_u_read_gameobject_active_self(b,&active) && active == 1);
+    unsigned char *other = cup_rt_new(0x02000001u,4), *other_t = cup_rt_new(TRANSFORM,4);
+    CHECK(other && other_t && cup_u_register(other,other) && cup_u_register(other_t,other));
+    CHECK(cup_u_publish_gameobject_active_self(other,1));
+    change_count = 55;
+    CHECK(!cup_u_plan_active_self(a,TRANSFORM,1,changes,2,&change_count));
+    CHECK(change_count == 55 && changes[0].was_active_in_hierarchy == 77);
+    CHECK(cup_u_publish_transform_parent(other_t,0,TRANSFORM));
+    CHECK(!cup_u_plan_active_self(a,TRANSFORM,1,changes,1,&change_count));
+    CHECK(change_count == 55 && changes[0].was_active_in_hierarchy == 77);
+    CHECK(cup_u_plan_active_self(a,TRANSFORM,1,changes,2,&change_count) && change_count == 2);
+    CHECK(changes[0].owner == a && changes[0].was_active_in_hierarchy == 0 &&
+          changes[0].next_active_in_hierarchy == 1);
+    CHECK(changes[1].owner == b && changes[1].was_active_in_hierarchy == 0 &&
+          changes[1].next_active_in_hierarchy == 1);
+    CHECK(cup_u_read_gameobject_active_self(a,&active) && active == 0);
+    CHECK(cup_u_read_transform_owner_active_in_hierarchy(tb,TRANSFORM,&active) && active == 0);
     CHECK(cup_u_publish_gameobject_active_self(a,1));
     CHECK(cup_u_read_transform_owner_active_in_hierarchy(tb,TRANSFORM,&active) && active == 1);
+    CHECK(cup_u_plan_active_self(a,TRANSFORM,0,changes,2,&change_count) && change_count == 2);
+    CHECK(changes[0].was_active_in_hierarchy == 1 && changes[0].next_active_in_hierarchy == 0);
+    CHECK(changes[1].was_active_in_hierarchy == 1 && changes[1].next_active_in_hierarchy == 0);
     CHECK(cup_u_publish_gameobject_active_self(b,0));
     CHECK(cup_u_read_transform_owner_active_in_hierarchy(tb,TRANSFORM,&active) && active == 0);
     CHECK(cup_u_publish_gameobject_active_self(b,1));

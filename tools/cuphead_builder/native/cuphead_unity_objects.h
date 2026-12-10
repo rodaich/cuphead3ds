@@ -57,6 +57,21 @@ int cup_u_read_gameobject_active_self(const unsigned char *owner, uint32_t *acti
 int cup_u_read_transform_owner_active_in_hierarchy(const unsigned char *transform,
                                                     uint32_t transform_type, uint32_t *active);
 
+typedef struct {
+    const unsigned char *owner;
+    uint32_t was_active_in_hierarchy;
+    uint32_t next_active_in_hierarchy;
+} CupActiveChange;
+
+/* Preflight an activeSelf write against the complete registered tree. Changes
+ * contain only effective state differences; a change to activeSelf under an
+ * inactive parent can have zero rows. Order is registry order, not callback
+ * order. Never mutates state, calls scripts, or adds/removes physics bodies.
+ * On failure, including incomplete ancestry or insufficient capacity, outputs
+ * are unchanged. Consume only before any mutation to the registry. */
+int cup_u_plan_active_self(const unsigned char *owner, uint32_t transform_type, uint32_t next_self,
+                           CupActiveChange *changes, uint32_t capacity, uint32_t *change_count);
+
 int cup_u_is_registered_gameobject(const unsigned char *object, uint32_t type);
 int cup_u_is_registered_component(const unsigned char *object, uint32_t type);
 #endif
