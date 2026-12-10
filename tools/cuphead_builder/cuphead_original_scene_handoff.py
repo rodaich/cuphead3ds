@@ -16,7 +16,7 @@ try:
     from .cuphead_player_find_binding import checked_method
     from .cuphead_playerdata_layout import signed_mscorlib
     from .cuphead_stage_index import create_index
-    from .cuphead_player_template_native import run_private_arm11
+    from .cuphead_player_template_native import PlayerTemplateNativeError, run_private_arm11
 except ImportError:
     from cuphead_arm11_aot import read_methods
     from cuphead_collision_layout import Metadata, blob, identity, rows, table_name, type_name
@@ -24,7 +24,7 @@ except ImportError:
     from cuphead_player_find_binding import checked_method
     from cuphead_playerdata_layout import signed_mscorlib
     from cuphead_stage_index import create_index
-    from cuphead_player_template_native import run_private_arm11
+    from cuphead_player_template_native import PlayerTemplateNativeError, run_private_arm11
 
 GAME="Assembly-CSharp.dll"
 METHODS={
@@ -44,6 +44,36 @@ METHODS={
 }
 ASYNC_MEMBER=0x0a000b4d
 
+
+SAFE_LABELS=frozenset({
+    "scene_handoff_ambiguous_buildsettings_destination",
+    "scene_handoff_bad_native_words",
+    "scene_handoff_missing_buildsettings_payload",
+    "scene_handoff_missing_linked_async_overload",
+    "scene_handoff_missing_linked_coroutine",
+    "scene_handoff_missing_linked_engine_method",
+    "scene_handoff_original_method_changed",
+    "scene_handoff_scene_enum_metadata",
+    "scene_handoff_unverified_arm_name",
+    "scene_handoff_unverified_engine_module",
+    "scene_handoff_unverified_lookup_branch",
+    "scene_handoff_wrong_engine_call",
+    "scene_handoff_wrong_engine_module",
+    "scene_handoff_wrong_enum_parse_specialization",
+    "scene_handoff_wrong_i4_literal",
+    "scene_handoff_wrong_map_member",
+    "scene_handoff_wrong_original_callsite",
+    "scene_handoff_wrong_original_destination",
+    "scene_handoff_wrong_scene_enum",
+    "scene_handoff_wrong_scene_enum_field",
+    "scene_handoff_wrong_scene_enum_literal",
+    "scene_handoff_wrong_scene_enum_name",
+}) | frozenset(f"scene_handoff_method_{i}_{p}"
+    for i in range(1,len(METHODS)+1) for p in ("identity","body","digest"))
+SAFE_ARM_LABELS=frozenset({
+    "private_player_arm11_compile_failed","private_player_arm11_compile_unavailable",
+    "private_player_arm11_invalid_elf","private_player_arm11_execution_failed",
+})
 
 class SceneHandoffError(ValueError):
     """Only fixed stage labels should be exposed."""
@@ -147,11 +177,19 @@ def prove(md,audit,index):
     pe=md.game
     tables=pe.net.mdtables
     code={}
-    for mid,(owner,typ,name,sig,loc,digest) in METHODS.items():
-        exact=checked_method(tables,owner,mid,typ,name,sig,sig[:2]=="00")
-        method=body(pe,audit[mid],exact,GAME,name,sig,loc)
-        need(sha256(b"".join(i.get_bytes() for i in method)).hexdigest()==digest,
-             "scene_handoff_original_method_changed")
+    for ordinal,(mid,(owner,typ,name,sig,loc,digest)) in enumerate(METHODS.items(),1):
+        phase="identity"
+        try:
+            exact=checked_method(tables,owner,mid,typ,name,sig,sig[:2]=="00")
+            phase="body"
+            method=body(pe,audit[mid],exact,GAME,name,sig,loc)
+            phase="digest"
+            need(sha256(b"".join(i.get_bytes() for i in method)).hexdigest()==digest,
+                 "scene_handoff_original_method_changed")
+        except Exception:
+            # Emit only the ordinal in the fixed source table, never names,
+            # signatures, input diagnostics, GIL output, or authored data.
+            raise SceneHandoffError(f"scene_handoff_method_{ordinal}_{phase}") from None
         code[mid]=method
     level_value=literal_i4(code[0x0600084f][0])
     scene_value=literal_i4(code[0x06000850][0])
@@ -178,7 +216,12 @@ def prove(md,audit,index):
     item=pe.net.user_strings.get(token(orig)&0xffffff)
     name=item.value
     need(isinstance(name,str) and name=="scene_level_veggies","scene_handoff_wrong_original_destination")
-    enum_scene(md,tables,name,scene_value)
+    try:
+        enum_scene(md,tables,name,scene_value)
+    except SceneHandoffError:
+        raise
+    except Exception:
+        raise SceneHandoffError("scene_handoff_scene_enum_metadata") from None
 
     entry_at(code[0x06004424],0x23f309,"call",0x2b0002cb)
     spec=row(tables,"MethodSpec",0x2b0002cb)
@@ -242,16 +285,29 @@ def main(argv=None):
     parser.add_argument("game_dll",type=Path)
     parser.add_argument("--cc",help="run the exact scene identity witness in ARM11")
     args=parser.parse_args(argv)
+    step="raw_input"
     try:
         md=Metadata(args.game_dll)
         try:
-            r=prove(md,read_methods(args.methods,GAME),create_index(args.installation))
+            step="audit"
+            audit=read_methods(args.methods,GAME)
+            step="buildsettings"
+            data=create_index(args.installation)
+            step="managed_and_engine_proof"
+            r=prove(md,audit,data)
         finally:
             md.close()
         if args.cc:
+            step="arm11_witness"
             arm11_witness(r,args.cc)
-    except Exception:
-        print('{"status":"original_root_pack_handoff_unverified"}')
+    except Exception as exc:
+        reason=str(exc) if isinstance(exc,SceneHandoffError) else None
+        if reason is not None and reason not in SAFE_LABELS:
+            reason=None
+        if step=="arm11_witness" and type(exc) is PlayerTemplateNativeError and str(exc) in SAFE_ARM_LABELS:
+            reason=str(exc)
+        print(json.dumps({"status":"original_root_pack_handoff_unverified","phase":step,
+                          **({"reason":reason} if reason else {})},sort_keys=True))
         return 1
     print(json.dumps({"status":"verified_original_root_pack_handoff",
                       "build_index":r.build_index,"verified_clr_methods":len(METHODS),

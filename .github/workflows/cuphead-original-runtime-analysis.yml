@@ -28,7 +28,10 @@ on:
       - tools/cuphead_builder/cuphead_prefab_pica_textures.py
       - tools/cuphead_builder/cuphead_bundle_texture_payload.py
       - tools/cuphead_builder/cuphead_prefab_atlas_receipt.py
+      - tools/cuphead_builder/cuphead_prefab_atlas_pages.py
+      - tools/cuphead_builder/cuphead_pica_atlas_pages.py
       - tools/cuphead_builder/cuphead_original_scene_handoff.py
+      - tools/cuphead_builder/cuphead_dialoguer_resource.py
       - tools/cuphead_builder/native/cuphead_scene_handoff.c
       - tools/cuphead_builder/cuphead_pica_texture.py
       - tools/cuphead_builder/cuphead_prefab_sprite_runtime.py
@@ -240,6 +243,14 @@ jobs:
           python tools/cuphead_builder/cuphead_cil_backend.py build/cuphead-full-runtime-audit/CUPHEAD-MANAGED-METHODS.jsonl --output build/cuphead-cil-arm11-backend
           python -m unittest tools.cuphead_builder.test_cuphead_cil_backend -v
 
+      - name: Resolve original Dialoguer Resources input without exporting values
+        continue-on-error: true
+        run: |
+          set -euo pipefail
+          GAME="$(cat /tmp/cuphead-game-path.txt)"
+          python -m tools.cuphead_builder.cuphead_dialoguer_resource "$GAME" \
+            build/cuphead-full-runtime-audit/CUPHEAD-MANAGED-METHODS.jsonl
+
       - name: Validate original collider enum constants and Bounds insertion
         continue-on-error: true
         run: |
@@ -450,6 +461,15 @@ jobs:
           set -euo pipefail
           GAME="$(cat /tmp/cuphead-game-path.txt)"
           python -m tools.cuphead_builder.cuphead_prefab_pica_textures "$GAME" \
+            "$RUNNER_TEMP/private-veggies-player-template.json" \
+            --bundle-root "$GAME/Cuphead_Data/StreamingAssets/AssetBundles"
+
+      - name: Page original dynamic atlas pixels losslessly for PICA200
+        continue-on-error: true
+        run: |
+          set -euo pipefail
+          GAME="$(cat /tmp/cuphead-game-path.txt)"
+          python -m tools.cuphead_builder.cuphead_prefab_atlas_pages "$GAME" \
             "$RUNNER_TEMP/private-veggies-player-template.json" \
             --bundle-root "$GAME/Cuphead_Data/StreamingAssets/AssetBundles"
 

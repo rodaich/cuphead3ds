@@ -1,5 +1,8 @@
 import contextlib
 import io
+import json
+from types import SimpleNamespace
+from unittest.mock import patch
 import os
 from pathlib import Path
 import unittest
@@ -35,7 +38,24 @@ class OriginalSceneHandoffTests(unittest.TestCase):
         out=io.StringIO()
         with contextlib.redirect_stdout(out):
             self.assertEqual(handoff.main(["private-game-path","private-audit","private-dll"]),1)
-        self.assertEqual(out.getvalue().strip(),'{"status":"original_root_pack_handoff_unverified"}')
+        self.assertEqual(json.loads(out.getvalue()),{"status":"original_root_pack_handoff_unverified",
+                                                    "phase":"raw_input"})
+
+    def test_safe_reason_only_and_method_ordinal(self):
+        def sample(exc):
+            out=io.StringIO()
+            md=SimpleNamespace(close=lambda: None)
+            with patch.object(handoff,"Metadata",return_value=md), \
+                 patch.object(handoff,"read_methods",return_value={}), \
+                 patch.object(handoff,"create_index",return_value={}), \
+                 patch.object(handoff,"prove",side_effect=exc), \
+                 contextlib.redirect_stdout(out):
+                self.assertEqual(handoff.main(["private-game","private-audit","private-dll"]),1)
+            return json.loads(out.getvalue())
+        self.assertEqual(sample(handoff.SceneHandoffError("scene_handoff_method_9_body"))["reason"],
+                         "scene_handoff_method_9_body")
+        self.assertNotIn("reason",sample(handoff.SceneHandoffError("scene_handoff_PRIVATE")))
+        self.assertNotIn("reason",sample(ValueError("private-path")))
 
     @unittest.skipUnless(all(os.getenv(k) for k in ("CUPHEAD_ORIGINAL_GAME_ASSEMBLY","CUPHEAD_PRIVATE_AUDIT")),
                          "needs linked original game assemblies")

@@ -125,6 +125,26 @@ class BundleTextureTests(unittest.TestCase):
                 self.assertEqual(provenance,origin)
                 self.assertEqual(tiled,pack_rgba8(8,8,PAYLOAD))
 
+    def test_oversize_bundle_passes_exact_page_decode_but_not_whole_texture(self):
+        w,h=1031,8
+        raw=bytes((7,11,19,211))*w*h
+        tree=fixture(raw)
+        tree.update(m_Width=w,m_Height=h)
+        self.bundle.write_bytes(unityfs([(CAB,serialized(tree))]))
+        source=bridge.BundleTextureSource(self.root,{TAG})
+        self.admit(source)
+        with self.assertRaisesRegex(bridge.PayloadError,"unsupported_pica_dimensions"):
+            bridge.prepare_texture(TEXID,None,source)
+        origin,stream=bridge.prepare_atlas_pages(TEXID,(w,h),None,source)
+        rows=list(stream)
+        self.assertEqual(origin,"bundle_inline")
+        self.assertGreater(len(rows),1)
+        self.assertEqual(sum(page.core_rect[2]*page.core_rect[3] for page,_ in rows),w*h)
+        for _,texture in rows:
+            self.assertEqual(texture.payload,bytes((211,19,11,7))*texture.width*texture.height)
+        with self.assertRaisesRegex(bridge.PayloadError,"unverified_atlas_authored_size"):
+            bridge.prepare_atlas_pages(TEXID,(w+1,h),None,source)
+
     def test_other_resource_alias_and_oob_refuse(self):
         wrong=f"archive:/CAB-another/{COMPANION}"
         for name in (wrong,COMPANION.upper(),"../"+COMPANION,"archive:/"+COMPANION):

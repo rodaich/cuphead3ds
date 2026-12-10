@@ -9,20 +9,12 @@ import subprocess
 import tempfile
 import unittest
 
-try:
-    from . import cuphead_level_manager_aot as m
-    from . import cuphead_arm11_aot as aot
-    from . import test_cuphead_fixed_time as arm
-    from .cuphead_collision_layout import Metadata
-    from .cuphead_level_progress_managers import pack
-    from .cuphead_level_progress_payload import pack as pack_leaf
-except ImportError:
-    import cuphead_level_manager_aot as m
-    import cuphead_arm11_aot as aot
-    import test_cuphead_fixed_time as arm
-    from cuphead_collision_layout import Metadata
-    from cuphead_level_progress_managers import pack
-    from cuphead_level_progress_payload import pack as pack_leaf
+from tools.cuphead_builder import cuphead_level_manager_aot as m
+from tools.cuphead_builder import cuphead_arm11_aot as aot
+from tools.cuphead_builder import test_cuphead_fixed_time as arm
+from tools.cuphead_builder.cuphead_collision_layout import Metadata
+from tools.cuphead_builder.cuphead_level_progress_managers import pack
+from tools.cuphead_builder.cuphead_level_progress_payload import pack as pack_leaf
 
 
 def archive_inputs(directory):

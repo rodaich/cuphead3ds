@@ -16,6 +16,7 @@ import stat
 try:
     from . import cuphead_prefab_sprite_links as links
     from .cuphead_bundle_texture_payload import BundleTextureError, BundleTextureSource
+    from . import cuphead_pica_atlas_pages as pages
     from .cuphead_pica_texture import PicaTextureError, _byte_count, pack_decoded_rgba8
     from .cuphead_prefab_texture_routes import texture_routes
     from .cuphead_stage_graph import LocalExternalResolver
@@ -23,6 +24,7 @@ try:
 except ImportError:
     import cuphead_prefab_sprite_links as links
     from cuphead_bundle_texture_payload import BundleTextureError, BundleTextureSource
+    import cuphead_pica_atlas_pages as pages
     from cuphead_pica_texture import PicaTextureError, _byte_count, pack_decoded_rgba8
     from cuphead_prefab_texture_routes import texture_routes
     from cuphead_stage_graph import LocalExternalResolver
@@ -35,6 +37,7 @@ except ImportError:
 FORMATS = {3: (1, 3), 4: (1, 4), 5: (1, 4), 10: (4, 8), 12: (4, 16), 14: (1, 4)}
 MAX_TEXTURES = 256
 MAX_PAYLOAD = 6 << 20
+MAX_ATLAS_PAYLOAD = 96 << 20
 
 
 class PayloadError(ValueError):
@@ -51,16 +54,19 @@ def _level_bytes(width, height, layout):
     return ((width+block-1)//block) * ((height+block-1)//block) * byte_count
 
 
-def _source_shape(tree, reader):
+def _source_shape(tree, reader, *, atlas=False):
     major = getattr(getattr(reader, "version", None), "major", None)
     platform = getattr(reader, "platform", None)
     require(major == 2017 and isinstance(platform, int) and int(platform) in (5, 19),
             "unverified_unity_platform")
     width, height = tree.get("m_Width"), tree.get("m_Height")
-    try:
-        _byte_count(width,height)
-    except PicaTextureError:
-        raise PayloadError("unsupported_pica_dimensions") from None
+    if atlas:
+        require(pages.supported_source(width,height),"unsupported_atlas_source_dimensions")
+    else:
+        try:
+            _byte_count(width,height)
+        except PicaTextureError:
+            raise PayloadError("unsupported_pica_dimensions") from None
     dimension, images, mip_count, fmt = (tree.get(k) for k in (
         "m_TextureDimension", "m_ImageCount", "m_MipCount", "m_TextureFormat"))
     require(type(dimension) is int and dimension == 2 and type(images) is int and images == 1,
@@ -75,7 +81,7 @@ def _source_shape(tree, reader):
                for level in range(mip_count)]
     total = sum(lengths)
     declared = tree.get("m_CompleteImageSize")
-    require(type(declared) is int and declared == total and total <= MAX_PAYLOAD,
+    require(type(declared) is int and declared == total and total <= (MAX_ATLAS_PAYLOAD if atlas else MAX_PAYLOAD),
             "unverified_texture_byte_span")
     return width,height,fmt,lengths[0],total
 
@@ -120,7 +126,7 @@ def _payload(tree, size, read_companion):
             "unverified_stream_metadata")
     offset,length,name = (stream[k] for k in ("offset","size","path"))
     require(type(offset) is int and 0 <= offset < 1 << 64 and type(length) is int and
-            0 <= length <= MAX_PAYLOAD and isinstance(name,str),
+            0 <= length <= MAX_ATLAS_PAYLOAD and isinstance(name,str),
             "unverified_stream_metadata")
     if inline:
         require((offset,length,name) == (0,0,"") and len(inline) == size,
@@ -130,12 +136,12 @@ def _payload(tree, size, read_companion):
     return "companion",read_companion(name,offset,length)
 
 
-def prepare_texture(identity,resolver,bundle_source=None):
+def _read_verified_texture(identity,resolver,bundle_source,consume):
     """Return the private payload provenance and PICA base-level bytes."""
     if isinstance(identity,(list,tuple)) and len(identity) == 4:
         require(bundle_source is not None,"unverified_bundle_texture_lineage")
         try:
-            return bundle_source.read_texture(tuple(identity),lambda *body: _prepare(*body, prefix="bundle_"))
+            return bundle_source.read_texture(tuple(identity),lambda *body: consume(*body, prefix="bundle_"))
         except BundleTextureError as exc:
             raise PayloadError(str(exc)) from None
         except PayloadError:
@@ -148,11 +154,16 @@ def prepare_texture(identity,resolver,bundle_source=None):
         row = resolver.readers[source][identity[1]]
     except Exception:
         raise PayloadError("unverified_texture_identity") from None
-    return _prepare(tree,row,lambda n,o,l:_bounded_companion(resolver,source,n,o,l))
+    return consume(tree,row,lambda n,o,l:_bounded_companion(resolver,source,n,o,l))
 
 
-def _prepare(tree,row,read_companion,prefix=""):
-    width,height,fmt,base_size,full_size = _source_shape(tree,row)
+def prepare_texture(identity,resolver,bundle_source=None):
+    """Return private payload provenance and native bytes for one full texture."""
+    return _read_verified_texture(identity,resolver,bundle_source,_prepare)
+
+
+def _decode(tree,row,read_companion,*,atlas=False):
+    width,height,fmt,base_size,full_size = _source_shape(tree,row,atlas=atlas)
     origin,encoded = _payload(tree,full_size,read_companion)
     try:
         # Invoke UnityPy's decoder directly on validated bytes. The convenient
@@ -162,9 +173,31 @@ def _prepare(tree,row,read_companion,prefix=""):
                                  row.platform,flip=False)
         if fmt == 3 and image.mode == "RGB":
             image = image.convert("RGBA")  # RGB24 has no stored alpha.
-        return prefix+origin,pack_decoded_rgba8(image,authored_size=(width,height))
+        require(image.mode=="RGBA" and image.size==(width,height),"texture_rgba8_decode_unverified")
+        return origin,image,(width,height)
     except Exception:
         raise PayloadError("texture_rgba8_decode_unverified") from None
+
+
+def _prepare(tree,row,read_companion,prefix=""):
+    origin,image,dimensions=_decode(tree,row,read_companion)
+    return prefix+origin,pack_decoded_rgba8(image,authored_size=dimensions)
+
+
+def prepare_atlas_pages(identity,authored_size,resolver,bundle_source=None,*,region=None,halo=1):
+    """Return origin and streaming native pages for an exact authored atlas.
+
+    Caller obtains identity and dimensions from a strict PackedAtlasReceipt.
+    Use region only after independently verifying the Unity rectangle's
+    conversion to decoded scanline coordinates.
+    """
+    def consume(tree,row,read_companion,prefix=""):
+        origin,image,size=_decode(tree,row,read_companion,atlas=True)
+        require(size==authored_size,"unverified_atlas_authored_size")
+        width,height=size
+        rgba=image.tobytes("raw","RGBA",width*4,1)
+        return prefix+origin,pages.tiles(width,height,rgba,region=region,halo=halo)
+    return _read_verified_texture(identity,resolver,bundle_source,consume)
 
 
 def inspect(rows,resolver,bundle_source=None):

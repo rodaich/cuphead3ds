@@ -1,9 +1,11 @@
 """Scope and gate the original PlayerData constructor's dialogue dependency."""
 
 try:
+    from .cuphead_arm11_aot import coin_body_digest
     from .cuphead_collision_layout import blob, identity, rows, table_name, type_name
     from .cuphead_transform_list_proof import CLR, at, check_opcodes, exact_body, same_assembly
 except ImportError:
+    from cuphead_arm11_aot import coin_body_digest
     from cuphead_collision_layout import blob, identity, rows, table_name, type_name
     from cuphead_transform_list_proof import CLR, at, check_opcodes, exact_body, same_assembly
 
@@ -93,6 +95,9 @@ def prove_playerdata_dialogue(md, game, mono_methods):
                "ldtoken call newobj stloc.0 newobj stloc.1 ldloc.0 ldloc.1 ldsfld ldfld callvirt ldloc.1 callvirt ret",
                {0:0x02000b6f,1:0x0a000366,2:0x0a0004cc,4:0x0a000bbf,8:0x04004c6a,
                 9:0x04004c70,10:0x0a0004ce,12:0x0a000427})
-    return {"constructor_callable":False,"signed_string_predicate_verified":True,
+    need(cct[-9].offset==0x943a0 and cct[-8].offset==0x943a5, "dialogue_wrong_cctor_site")
+    return {"ctor_digest":coin_body_digest(game[0x06000e82]),
+            "cctor_digest":coin_body_digest(game[0x06000edc]),
+            "constructor_callable":False,"signed_string_predicate_verified":True,
             "string_call_site":ct[-9].offset,"scoped_handler_count":len(handlers)//4,
             "requires_authored_resources":True,"requires_xml_serialization":True}

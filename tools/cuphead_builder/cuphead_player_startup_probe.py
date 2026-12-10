@@ -26,6 +26,7 @@ try:
     from .cuphead_transform_list_proof import TransformListProofError
     from .cuphead_progress_startup_sites import prove_original_progress_startup
     from .cuphead_level_progress_managers import ProgressManagerError
+    from .cuphead_playerdata_dialogue_proof import DialogueProofError, prove_playerdata_dialogue
 except ImportError:
     import cuphead_arm11_aot as aot
     from tools.cuphead_builder import cuphead_coin_progress_aot as coin
@@ -43,6 +44,7 @@ except ImportError:
     from cuphead_transform_list_proof import TransformListProofError
     from cuphead_progress_startup_sites import prove_original_progress_startup
     from cuphead_level_progress_managers import ProgressManagerError
+    from cuphead_playerdata_dialogue_proof import DialogueProofError, prove_playerdata_dialogue
 
 
 def enroll_map_startup(proof, fields, refs, object_sizes, provisional_fields=None):
@@ -87,6 +89,7 @@ def probe(folder,dll,compiler,private_original=None):
         cleanup=None
     object_sizes={}
     map_progress=None
+    dialogue_progress=None
     md=Metadata(dll)
     try:
         fields,refs,prefixes=dry_slots(index,md.game.net.mdtables)
@@ -130,6 +133,12 @@ def probe(folder,dll,compiler,private_original=None):
                     pass  # The dedicated raw fixture reports why the Map binding was refused.
                 else:
                     map_progress=progress
+                if private_original is not None:
+                    try:
+                        dialogue_progress=prove_playerdata_dialogue(md,methods,mono)
+                    except (DialogueProofError,TransformListProofError):
+                        pass  # Keep earlier frontier; dedicated private fixture verifies rejection.
+
             except PlayerDataLayoutError:
                 pass  # Keep precise previous frontier; report from independent raw check.
     finally:
@@ -165,7 +174,8 @@ def probe(folder,dll,compiler,private_original=None):
                         unity_registry=True,arena_ref_writes=True,external_types=external,object_sizes=object_sizes,
                         value_types=values,vector2_math=vec2,camera_values=camera,player_find_proof=binding,
                         deferred_destroy_proof=cleanup,map_progress_proof=map_progress,coin_progress_binding=coin_binding,
-                        level_progress_binding=level_binding)
+                        level_progress_binding=level_binding,managed_strings=dialogue_progress is not None,
+                        dialogue_progress_proof=dialogue_progress)
     except aot.Unsupported as exc:
         return safe_frontier(exc)
     with tempfile.TemporaryDirectory(prefix="cuphead-startup-dry-") as tmp:

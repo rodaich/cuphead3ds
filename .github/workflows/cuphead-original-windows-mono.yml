@@ -21,6 +21,8 @@ on:
       - 'tools/cuphead_builder/cuphead_level_manager_aot.py'
       - 'tools/cuphead_builder/test_cuphead_level_manager_aot.py'
       - 'tools/cuphead_builder/test_cuphead_level_startup_link.py'
+      - 'tools/cuphead_builder/cuphead_playerdata_dialogue_proof.py'
+      - 'tools/cuphead_builder/test_cuphead_playerdata_dialogue_cache.py'
 
 permissions:
   contents: read
@@ -95,6 +97,9 @@ jobs:
           python -m unittest -v tools.cuphead_builder.test_cuphead_coin_progress_aot tools.cuphead_builder.test_cuphead_coin_startup_link tools.cuphead_builder.test_cuphead_level_startup_link
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           $game = Join-Path $privatePath 'Cuphead_Data/Managed/Assembly-CSharp.dll'
+          $env:CUPHEAD_ORIGINAL_GAME_ASSEMBLY = $game
+          python -m unittest -v tools.cuphead_builder.test_cuphead_playerdata_dialogue_proof tools.cuphead_builder.test_cuphead_playerdata_dialogue_cache
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           python -m tools.cuphead_builder.cuphead_player_startup_probe "$env:CUPHEAD_PRIVATE_AUDIT" "$game" "--cc=$env:ARM11_CC" --private-original "$privatePath"
           exit $LASTEXITCODE
       - name: Execute original level progress with the privately generated enum data

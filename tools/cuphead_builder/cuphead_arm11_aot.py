@@ -1766,9 +1766,28 @@ def scoped_string_accessor(operand):
     return name if isinstance(name, str) and name in STRING_ACCESSORS and scoped_mscorlib_member(operand, name, STRING_ACCESSORS[name]) else None
 
 
+def validate_playerdata_dialogue_receipt(proof,methods,fields,object_sizes,ref_types):
+    require(isinstance(proof,dict) and proof.get("signed_string_predicate_verified") is True
+            and proof.get("constructor_callable") is False and proof.get("string_call_site")==0x9258e
+            and proof.get("requires_authored_resources") is True and proof.get("requires_xml_serialization") is True
+            and ref_types.get(MANAGED_STRING_TAG)=="System.String" and ref_types.get("0x0200040b")=="PlayerData"
+            and (object_sizes or {}).get("0x0200040b")==104
+            and (fields or {}).get("0x040017e2")==dict(owner="PlayerData",owner_token="0x0200040b",
+                symbol="PlayerData::dialoguerState",signature_hex="060e",offset=68,object_size=104),
+            "invalid original PlayerData dialogue layout")
+    for token,label,key,sig,is_static in ((0x06000e82,".ctor","ctor_digest","200001",False),
+                                          (0x06000edc,".cctor","cctor_digest","000001",True)):
+        rec=methods.get(token,{})
+        require(proof.get(key)==coin_body_digest(rec)
+                and tuple(rec.get(k) for k in ("assembly","type","declaring_type_token","name","signature_hex",
+                                              "is_static","body_status","exception_handlers"))==
+                ("Assembly-CSharp.dll","PlayerData","0x0200040b",label,sig,is_static,"decoded",[]),
+                "invalid original PlayerData dialogue method receipt")
+
+
 def lower_method(token, record, get_sig, methods, fields, enum32, ref_types, method_owners,
                  local_signatures, factories, object_sizes, arena_ref_writes, base_prefixes, test_types,
-                 unity_registry, lookup_types, store_types, value_types, closed_lists, externals, array_types, fixed_time, vector2_math, camera_values, core_quat, boxcast_replay, hit_access, managed_ascii_casing, core_rect, bounds_positions, bounds_slots_setup, nullable_float, setup_layer_names, transform_helpers, transform_parent_property, level_bounds_insert, level_world_activation, raycast_geometry, single_boxcast_proof, raycast_world_position_proof, raycast_owner_math_proof, raycast_platform_proof, player_input_awake_proof, raycast_color_proof, raycast_debug_proof, platform_addchild_dispatch, player_find_proof, ground_action_proof, transform_contains_proof, deferred_destroy_proof, transform_growth_proof, map_progress_proof, coin_progress_binding, level_progress_binding):
+                 unity_registry, lookup_types, store_types, value_types, closed_lists, externals, array_types, fixed_time, vector2_math, camera_values, core_quat, boxcast_replay, hit_access, managed_ascii_casing, core_rect, bounds_positions, bounds_slots_setup, nullable_float, setup_layer_names, transform_helpers, transform_parent_property, level_bounds_insert, level_world_activation, raycast_geometry, single_boxcast_proof, raycast_world_position_proof, raycast_owner_math_proof, raycast_platform_proof, player_input_awake_proof, raycast_color_proof, raycast_debug_proof, platform_addchild_dispatch, player_find_proof, ground_action_proof, transform_contains_proof, deferred_destroy_proof, transform_growth_proof, map_progress_proof, coin_progress_binding, level_progress_binding, dialogue_progress_proof):
     require(record.get("body_status") == "decoded", "method body was not decoded")
     require(record.get("exception_handlers") == [], "exception handlers or unknown exception metadata")
     markers, result, instance = get_sig(token)
@@ -1994,6 +2013,47 @@ def lower_method(token, record, get_sig, methods, fields, enum32, ref_types, met
                              f"if (!{dest}) {{ __builtin_trap(); }} }}")
             elif op == "nop":
                 pass
+            elif dialogue_progress_proof is not None and (
+                    (token==0x06000e82 and ins["offset"] in (0x92589,0x9258e,0x925a2,0x925a8,0x925ad))
+                    or (token==0x06000edc and ins["offset"]==0x943a5)):
+                site=ins["offset"]
+                if site==0x9258e:
+                    require(op=="call" and ins.get("bytes")=="288804000a"
+                            and scoped_mscorlib_member(operand,"System.String::IsNullOrEmpty","0001020e")
+                            and operand.get("rid")==0x488 and height and types[-1]==string_kind,
+                            "unverified original dialogue String.IsNullOrEmpty")
+                    drops=adds=1
+                    required,pushed=(string_kind,),("value",)
+                    statement=(f"if (!cup_rt_string_is_null_or_empty({stack(1,string_kind)}, &{stack(1)})) "
+                               "__builtin_trap();")
+                else:
+                    store_instance=site==0x925ad
+                    rid=0x17e2 if store_instance else 0x17ba
+                    is_read=site in (0x92589,0x925a8)
+                    expected_op="stfld" if store_instance else "ldsfld" if is_read else "stsfld"
+                    code_byte=0x7d if store_instance else 0x7e if is_read else 0x80
+                    symbol="dialoguerState" if store_instance else "emptyDialoguerState"
+                    require(op==expected_op and ins.get("bytes")==
+                            (bytes([code_byte])+(0x04000000|rid).to_bytes(4,"little")).hex()
+                            and isinstance(operand,dict)
+                            and tuple(operand.get(k) for k in ("kind","table","rid","declaring_type_token","symbol"))==
+                            ("metadata_token","Field",rid,"0x0200040b","PlayerData::"+symbol),
+                            "unverified original PlayerData dialogue cache site")
+                    if is_read:
+                        adds,pushed=1,(string_kind,)
+                        statement=f"if (!cup_u_dialogue_cache_read(&{stack(0,string_kind)})) __builtin_trap();"
+                    elif store_instance:
+                        require(height>=2 and types[-2:]==("self",string_kind),
+                                "unverified original dialogue instance field stack")
+                        drops,required=2,("self",string_kind)
+                        statement=(f"{{ u32 bytes; if (!cup_rt_read_payload_size(self,0x0200040bu,&bytes) "
+                                   f"|| bytes!=104u || !cup_rt_store_ref(self+68u,{stack(1,string_kind)},"
+                                   f"{MANAGED_STRING_TAG}u)) __builtin_trap(); }}")
+                    else:
+                        require(height and types[-1]==string_kind,"unverified original dialogue cache store stack")
+                        drops,required=1,(string_kind,)
+                        function="cup_u_dialogue_cache_publish_empty" if token==0x06000edc else "cup_u_dialogue_cache_store"
+                        statement=f"if (!{function}({stack(1,string_kind)})) __builtin_trap();"
             elif op == "ldsfld" and ref_types.get(MANAGED_STRING_TAG) == "System.String" and scoped_mscorlib_member(
                     operand, "System.String::Empty", "060e"):
                 kind = "ref:" + MANAGED_STRING_TAG
@@ -3817,7 +3877,7 @@ def field_layout(owner_name, owner_token, operand, fields, enum32, ref_types, th
     return offset, width, marker
 
 
-def emit_c(methods, roots, fields=None, enum32=None, ref_types=None, method_owners=None, local_signatures=None, factories=(), object_sizes=None, arena_ref_writes=False, base_prefixes=None, unity_registry=False, value_types=None, closed_lists=None, external_types=None, array_types=None, proven_collision_arrays=None, fixed_time=None, vector2_math=None, camera_values=None, core_quat=None, settings_hot=None, boxcast_replay=False, hit_access=None, managed_strings=False, managed_ascii_casing=False, core_rect=None, bounds_positions=False, bounds_slots_setup=False, nullable_float=False, setup_layer_names=None, transform_helpers=None, transform_parent_property=False, level_bounds_insert=False, level_world_activation=False, raycast_geometry=None, single_boxcast_proof=None, raycast_world_position_proof=None, raycast_owner_math_proof=None, raycast_platform_proof=None, player_input_awake_proof=None, raycast_color_proof=None, raycast_debug_proof=None, platform_addchild_dispatch=None, player_find_proof=None, ground_action_proof=None, transform_contains_proof=None, deferred_destroy_proof=None, transform_growth_proof=None, map_progress_proof=None, coin_progress_binding=None, level_progress_binding=None):
+def emit_c(methods, roots, fields=None, enum32=None, ref_types=None, method_owners=None, local_signatures=None, factories=(), object_sizes=None, arena_ref_writes=False, base_prefixes=None, unity_registry=False, value_types=None, closed_lists=None, external_types=None, array_types=None, proven_collision_arrays=None, fixed_time=None, vector2_math=None, camera_values=None, core_quat=None, settings_hot=None, boxcast_replay=False, hit_access=None, managed_strings=False, managed_ascii_casing=False, core_rect=None, bounds_positions=False, bounds_slots_setup=False, nullable_float=False, setup_layer_names=None, transform_helpers=None, transform_parent_property=False, level_bounds_insert=False, level_world_activation=False, raycast_geometry=None, single_boxcast_proof=None, raycast_world_position_proof=None, raycast_owner_math_proof=None, raycast_platform_proof=None, player_input_awake_proof=None, raycast_color_proof=None, raycast_debug_proof=None, platform_addchild_dispatch=None, player_find_proof=None, ground_action_proof=None, transform_contains_proof=None, deferred_destroy_proof=None, transform_growth_proof=None, map_progress_proof=None, coin_progress_binding=None, level_progress_binding=None, dialogue_progress_proof=None):
     """Lower selected methods and their same-module call closure."""
     signatures = {}
     definitions = {}
@@ -3955,6 +4015,9 @@ def emit_c(methods, roots, fields=None, enum32=None, ref_types=None, method_owne
     if coin_progress_binding is not None:
         require(arena_ref_writes,"coin progression requires checked arena writes")
         validate_coin_progress_binding(coin_progress_binding,methods,fields,object_sizes,ref_types)
+    if dialogue_progress_proof is not None:
+        require(arena_ref_writes and managed_strings,"dialogue statics require the checked string arena")
+        validate_playerdata_dialogue_receipt(dialogue_progress_proof,methods,fields,object_sizes,ref_types)
     if level_progress_binding is not None:
         require(arena_ref_writes,"original level manager requires typed arena reference stores")
         validate_level_progress_binding(level_progress_binding,methods,fields,object_sizes,ref_types)
@@ -4339,7 +4402,7 @@ def emit_c(methods, roots, fields=None, enum32=None, ref_types=None, method_owne
                 continue
             definitions[token], deps = lower_method(token, methods[token], get_sig, methods, fields or {}, enum32,
                                                       ref_types, method_owners, local_signatures, all_factories,
-                                                      object_sizes or {}, arena_ref_writes, base_prefixes, test_types, unity_registry, lookup_types, store_types, value_types, closed_lists, externals, array_types, fixed_time, vector2_math, camera_values, core_quat, boxcast_replay, hit_access, managed_ascii_casing, core_rect, bounds_positions, bounds_slots_setup, nullable_float, setup_layer_names, transform_helpers, transform_parent_property, level_bounds_insert, level_world_activation, raycast_geometry, single_boxcast_proof, raycast_world_position_proof, raycast_owner_math_proof, raycast_platform_proof, player_input_awake_proof, raycast_color_proof, raycast_debug_proof, platform_addchild_dispatch, player_find_proof, ground_action_proof, transform_contains_proof, deferred_destroy_proof, transform_growth_proof, map_progress_proof, coin_progress_binding, level_progress_binding)
+                                                      object_sizes or {}, arena_ref_writes, base_prefixes, test_types, unity_registry, lookup_types, store_types, value_types, closed_lists, externals, array_types, fixed_time, vector2_math, camera_values, core_quat, boxcast_replay, hit_access, managed_ascii_casing, core_rect, bounds_positions, bounds_slots_setup, nullable_float, setup_layer_names, transform_helpers, transform_parent_property, level_bounds_insert, level_world_activation, raycast_geometry, single_boxcast_proof, raycast_world_position_proof, raycast_owner_math_proof, raycast_platform_proof, player_input_awake_proof, raycast_color_proof, raycast_debug_proof, platform_addchild_dispatch, player_find_proof, ground_action_proof, transform_contains_proof, deferred_destroy_proof, transform_growth_proof, map_progress_proof, coin_progress_binding, level_progress_binding, dialogue_progress_proof)
         except Unsupported as exc:
             record = methods.get(token, {})
             raise Unsupported(f"{token:#010x} {record.get('type', '')}::{record.get('name', '')}: {exc}") from exc
@@ -4499,6 +4562,10 @@ def emit_c(methods, roots, fields=None, enum32=None, ref_types=None, method_owne
     if any("cup_u_read_component_gameobject(" in body for body in bodies):
         header.append("extern int cup_u_read_component_gameobject(const unsigned char *, unsigned char **);")
     for symbol,prototype in (
+        ("cup_u_dialogue_cache_read","int cup_u_dialogue_cache_read(unsigned char **);"),
+        ("cup_u_dialogue_cache_publish_empty","int cup_u_dialogue_cache_publish_empty(unsigned char *);"),
+        ("cup_u_dialogue_cache_store","int cup_u_dialogue_cache_store(unsigned char *);"),
+        ("cup_rt_string_is_null_or_empty","int cup_rt_string_is_null_or_empty(const unsigned char *, u32 *);"),
         ("cup_new_private_original_coin_manager","unsigned char *cup_new_private_original_coin_manager(void);"),
         ("cup_new_private_original_level_manager","unsigned char *cup_new_private_original_level_manager(void);"),
         ("cup_progress_ref_list_create","unsigned char *cup_progress_ref_list_create(int);"),
