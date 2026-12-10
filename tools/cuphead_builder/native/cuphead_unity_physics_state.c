@@ -156,3 +156,25 @@ int cup_u_filter_owned_boundary_box(const unsigned char *box, const unsigned cha
               (!collider.is_trigger || queries_hit_triggers);
     return 1;
 }
+
+int cup_u_confirm_empty_boundary_cast(const CupOwnedBoundaryBox *boxes, uint32_t count,
+                                       uint32_t completely_enumerated_layers, uint32_t query_layers,
+                                       uint32_t queries_hit_triggers, uint32_t *empty)
+{
+    if (!empty || count > 256 || (count && !boxes) || queries_hit_triggers > 1 ||
+        (query_layers & ~completely_enumerated_layers))
+        return 0;
+    uint32_t any = 0;
+    for (uint32_t i = 0; i < count; ++i) {
+        uint32_t eligible;
+        for (uint32_t j = 0; j < i; ++j)
+            if (boxes[i].box == boxes[j].box)
+                return 0;
+        if (!cup_u_filter_owned_boundary_box(boxes[i].box,boxes[i].body,boxes[i].transform,
+                                             query_layers,queries_hit_triggers,&eligible))
+            return 0;
+        any |= eligible;
+    }
+    *empty = !any;
+    return 1;
+}

@@ -77,7 +77,17 @@ int main(void) {
     CHECK(cup_u_filter_owned_boundary_box(box,body,tr,0x00100000u,1,&passes) && passes==0u);
     CHECK(cup_u_publish_gameobject_active_self(other,1) && cup_u_set_gameobject_layer(owner,31));
     CHECK(cup_u_filter_owned_boundary_box(box,body,tr,0x80000000u,1,&passes) && passes==1u);
+    const CupOwnedBoundaryBox listed[]={{box,body,tr}};
+    const CupOwnedBoundaryBox duplicate[]={{box,body,tr},{box,body,tr}};
+    const uint32_t covered=0x80100000u;
+    uint32_t empty=77u;
+    CHECK(!cup_u_confirm_empty_boundary_cast(listed,1,covered,0x40000000u,1,&empty) && empty==77u);
+    CHECK(!cup_u_confirm_empty_boundary_cast(duplicate,2,covered,0x00100000u,1,&empty) && empty==77u);
+    CHECK(cup_u_confirm_empty_boundary_cast(listed,1,covered,0x00100000u,1,&empty) && empty==1u);
+    CHECK(cup_u_confirm_empty_boundary_cast(listed,1,covered,0x80000000u,0,&empty) && empty==1u);
+    CHECK(cup_u_confirm_empty_boundary_cast(listed,1,covered,0x80000000u,1,&empty) && empty==0u);
     CHECK(cup_u_finalize_destroy(owner));
+    CHECK(!cup_u_confirm_empty_boundary_cast(listed,1,covered,0x80000000u,1,&empty) && empty==0u);
     CHECK(!cup_u_filter_owned_boundary_box(box,body,tr,0x80000000u,1,&passes) && passes==1u);
     CHECK(!cup_u_read_box_collider_state(box,&collider) && !cup_u_read_rigidbody_state(body,&rigidbody));
     return 0;

@@ -37,4 +37,16 @@ int cup_u_publish_rigidbody_simulated(unsigned char *body, uint32_t simulated);
 int cup_u_filter_owned_boundary_box(const unsigned char *box, const unsigned char *body,
                                      const unsigned char *transform, uint32_t layer_mask,
                                      uint32_t queries_hit_triggers, uint32_t *passes);
+typedef struct {
+    const unsigned char *box, *body, *transform;
+} CupOwnedBoundaryBox;
+
+/* Prove no eligible shapes only in a caller-verified, complete boundary-only
+ * layer domain. Call with a current authoritative enumeration, not the
+ * serialized scene alone or a stale snapshot. Excluded shapes are genuine
+ * misses; if any shape is eligible, geometry is still required. Does not
+ * fabricate contact points, choose between hits or answer uncovered layers. */
+int cup_u_confirm_empty_boundary_cast(const CupOwnedBoundaryBox *boxes, uint32_t count,
+                                       uint32_t completely_enumerated_layers, uint32_t query_layers,
+                                       uint32_t queries_hit_triggers, uint32_t *empty);
 #endif

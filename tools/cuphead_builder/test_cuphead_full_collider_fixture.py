@@ -228,6 +228,8 @@ int main(void) {
         const unsigned char *root_name=0;
         CHECK(cup_u_read_named_gameobject(root_owner,&root_name) && root_name==INTERN(original_container_name));
     }
+    CupOwnedBoundaryBox boundaries[4];
+    uint32_t layer_witness[4];
     for (side=first_side;side<4;++side) {
         if (!CREATE_MODE) {
             unsigned char *returned=cup_aot_060012cc(level,side);
@@ -259,12 +261,30 @@ int main(void) {
         CHECK(cup_u_publish_box_collider_enabled(box,1) && cup_u_publish_rigidbody_simulated(rigid,1));
         CHECK(cup_u_filter_owned_boundary_box(box,rigid,transforms[side],1u<<layer,query_triggers,&eligible)
               && eligible==(enabled[side] && query_triggers));
+        boundaries[side].box=box;
+        boundaries[side].body=rigid;
+        boundaries[side].transform=transforms[side];
+        layer_witness[side]=layer;
         CHECK(cup_u_read_transform_world_position(transforms[side],T,world)
               && world[0]==expected_xy[side][0] && world[1]==expected_xy[side][1] && world[2]==0);
     }
     for (unsigned i=0;i<first_side;++i) {
         uint32_t present=99;
         CHECK(cup_rt_bounds_slots_contains(dict,i,&present) && !present);
+    }
+    if (first_side==3) {
+        /* The ground-only fixture has one explicitly complete boundary domain.
+           Eligible ground still needs a geometric cast. Never synthesize a hit. */
+        uint32_t empty=99u, mask=1u<<layer_witness[3];
+        CHECK(!cup_u_confirm_empty_boundary_cast(boundaries+3,1,mask,1u<<1,query_triggers,&empty) && empty==99u);
+        CHECK(cup_u_confirm_empty_boundary_cast(boundaries+3,1,mask,mask,query_triggers,&empty));
+        CHECK(empty==!query_triggers);
+    } else {
+        /* Fixture-only complete set: the left and right layers share one mask.
+           One valid candidate prevents claiming a definite miss for the layer. */
+        uint32_t empty=99u, mask=1u<<layer_witness[0];
+        CHECK(cup_u_confirm_empty_boundary_cast(boundaries,4,mask,mask,query_triggers,&empty));
+        CHECK(empty==!(query_triggers && (enabled[0] || enabled[1])));
     }
     CHECK(n_activation==4-first_side);
     for (unsigned i=first_side;i<4;++i) CHECK(wrote_position[i]==5-i);
