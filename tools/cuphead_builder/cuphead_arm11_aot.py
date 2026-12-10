@@ -736,6 +736,18 @@ PLAYER_REVIVE_SITES={0x06003b37:(0x21d25d,0x21d263,0x21d268),0x06003b3a:(0x21d27
 PLAYER_REVIVE_NAMES={0x06003b37:"OnPreRevive",0x06003b3a:"OnRevive"}
 PLAYER_REVIVE_EVENTS={0x06003b37:0x06003cad,0x06003b3a:0x06003caf}
 PLAYER_REVIVE_AT={site:(slot,j) for slot,sites in PLAYER_REVIVE_SITES.items() for j,site in enumerate(sites[:2])}
+PLAYER_REVIVE_ACCESSORS={
+    0x06003cad:('add_OnPreReviveEvent', 'add', 100678455, 'fc92f93dfe85d8049a9760d06cb482b99acd72e824bd7cc6f2b5d2607ec955ff'),
+    0x06003cae:('remove_OnPreReviveEvent', 'remove', 100678455, '931ea96498689be3bc6d6bddeb060db025629abc2197657c9c150812441dac0d'),
+    0x06003caf:('add_OnReviveEvent', 'add', 100678458, '3d3813c4eaf60a327b19913e2fe13fd6965cb11fa51f0700bc9154afc54bcb60'),
+    0x06003cb0:('remove_OnReviveEvent', 'remove', 100678458, '756fb77f45a450367c4a5873c7f90fa425a0dbbde3b0e94115e0c551d74de831'),
+}
+PLAYER_REVIVE_DISPATCH={
+    0x06003cb7:('OnParrySwitch', 67126284, 1871763, 1871774, 1871790, 1871795, None, 'c8358a620545fc4833dbc0cb49f23b112255ca1776e2f2799d6823037a48f766'),
+    0x06003cb8:('OnReviveParryAnimComplete', 67126285, 1871881, 1871892, 1871908, 1871913, 1871915, '0b2be4a51cd8b03d2cf2a0c48ebb0d40b19d1588331145694d4117d1b083ff94'),
+    0x06003cb9:('ReviveOutOfFrame', 67126284, 1872131, 1872142, 1872153, 1872158, None, '1d774e8775a9c9468bad722cb9ab83fd3525c096ee81d2e31932cf3825d98d67'),
+    0x06003cba:('OnReviveStealAnimComplete', 67126285, 1872214, 1872225, 1872241, 1872246, 1872248, '9d397653686cbda7bdf85d2ce480588ee16d813594bf481ad727a2532e988a4b'),
+}
 PLAYER_DEATH_ACCESSORS={
     0x060042bd: ("add_OnPlayerDeathEvent","add","1847aa875d79a2c0c95bd50a5dcd3e76ff63f01ac6123b9ec578db6567d44c9f"),
     0x060042be: ("remove_OnPlayerDeathEvent","remove","22a7185bf7f02d81c42caab2d9df61396e8bb0dfc9bd7b058c96ea57564ef6d8"),
@@ -1899,6 +1911,20 @@ def lower_method(token, record, get_sig, methods, fields, enum32, ref_types, met
         require(all(isinstance(i.get("bytes"),str) and re.fullmatch(r"(?:[0-9a-f]{2})+",i["bytes"]) for i in items)
                 and sha256(bytes.fromhex("".join(i["bytes"] for i in items))).hexdigest()==digest,
                 "original scoped player death event accessor changed")
+    revive_field=player_find_proof.get("player_revive_field") if player_find_proof else None
+    if revive_field and (token in PLAYER_REVIVE_ACCESSORS or token in PLAYER_REVIVE_DISPATCH):
+        scope=PLAYER_REVIVE_ACCESSORS.get(token) or PLAYER_REVIVE_DISPATCH[token]
+        sig="20010112a74c" if token in PLAYER_REVIVE_ACCESSORS else "200001"
+        require(tuple(record.get(k) for k in ("assembly","declaring_type_token","type","name","signature_hex","is_static","is_virtual"))==
+                ("Assembly-CSharp.dll","0x02000a09","PlayerDeathEffect",scope[0],sig,False,False)
+                and all(isinstance(i.get("bytes"),str) and re.fullmatch(r"(?:[0-9a-f]{2})+",i["bytes"]) for i in items)
+                and sha256(bytes.fromhex("".join(i["bytes"] for i in items))).hexdigest()==scope[-1],
+                "original scoped PlayerDeathEffect event body changed")
+        if token in PLAYER_REVIVE_ACCESSORS:
+            _,verb,slot,_=scope
+            return (declaration(token,get_sig(token))+" { "
+                    f"if (!cup_player_revive_field_{verb}(self,0x{slot:08x}u,arg0)) __builtin_trap(); }}"), set()
+    revive_dispatch=PLAYER_REVIVE_DISPATCH.get(token) if revive_field else None
     if death_field and token in PLAYER_DEATH_ACCESSORS:
         name,op,_=PLAYER_DEATH_ACCESSORS[token]
         require(tuple(record.get(k) for k in ("assembly","declaring_type_token","type","name","signature_hex","is_static","is_virtual"))==
@@ -2096,6 +2122,11 @@ def lower_method(token, record, get_sig, methods, fields, enum32, ref_types, met
                 pos_api = "get_position"
             member = unity_vector2_member(operand) if vector2_math else None
             camera = unity_camera_member(operand, camera_values, vector2_math, value_types)
+            if (revive_dispatch and revive_dispatch[0]!="ReviveOutOfFrame" and
+                    ins["offset"]==revive_dispatch[4]-5 and player_find_proof.get("player_startdead_position")):
+                pos_api=nullable_world_position_member(operand)
+                require(op=="callvirt" and pos_api=="get_position" and ins.get("bytes")=="6f7001000a",
+                        "original revive event world position call changed")
             if startdead_position:
                 site=ins["offset"]
                 if site in (0x21d216,0x21d22a):
@@ -2371,6 +2402,35 @@ def lower_method(token, record, get_sig, methods, fields, enum32, ref_types, met
                     drops,required=2,(kind,"value")
                     ptr=stack(2,kind)
                     statement=f"if (!{ptr} || !cup_player_death_delegate_invoke({ptr},{stack(1)})) __builtin_trap();"
+            elif revive_dispatch and ins["offset"] in (revive_dispatch[2],revive_dispatch[3],revive_dispatch[4],revive_dispatch[6]):
+                _,field,first,reload,call,_,clear,_=revive_dispatch
+                slot=0x06003b37 if field==0x0400440c else 0x06003b3a
+                kind,vec="ref:0x020009d3","val:0x01000008"
+                site=ins["offset"]
+                require(isinstance(operand,dict) and operand.get("kind")=="metadata_token",
+                        "original revive event operand changed")
+                if site in (first,reload):
+                    require(op=="ldfld" and ins.get("bytes")=="7b"+field.to_bytes(4,"little").hex()
+                            and operand.get("table")=="Field" and operand.get("rid")==field&0xffffff
+                            and operand.get("declaring_type_token")=="0x02000a09" and types[-1:]==("self",),
+                            "original revive event read changed")
+                    drops,adds,required,pushed=1,1,("self",),(kind,)
+                    statement=f"if (!cup_player_revive_field_read(self,0x{slot:08x}u,&{stack(1,kind)})) __builtin_trap();"
+                elif site==call:
+                    require(op=="callvirt" and ins.get("bytes")=="6f3d3b0006" and operand.get("table")=="MethodDef"
+                            and operand.get("rid")==0x3b3d and operand.get("symbol")=="OnReviveHandler::Invoke"
+                            and types[-2:]==(kind,vec),"original revive event by-value argument changed")
+                    drops,required=2,(kind,vec)
+                    src=stack(1,vec)
+                    statement=(f"{{ CupReviveVector3 position={{{{{src}.w[0],{src}.w[1],{src}.w[2]}}}}; "
+                               f"if (!{stack(2,kind)} || !cup_player_revive_delegate_invoke({stack(2,kind)},position)) "
+                               "__builtin_trap(); }")
+                elif site==clear:
+                    require(op=="stfld" and slot==0x06003b3a and ins.get("bytes")=="7d0d440004"
+                            and operand.get("table")=="Field" and operand.get("rid")==0x440d and
+                            types[-2:]==("self","null"),"original main revive explicit null clear changed")
+                    drops,required=2,("self","null")
+                    statement="if (!cup_player_revive_field_clear_after_dispatch(self)) __builtin_trap();"
             elif revive and ins["offset"] in PLAYER_REVIVE_AT:
                 slot,step=PLAYER_REVIVE_AT[ins["offset"]]
                 require(isinstance(operand,dict) and (operand.get("kind"),operand.get("table"))==
@@ -4590,6 +4650,20 @@ def emit_c(methods, roots, fields=None, enum32=None, ref_types=None, method_owne
                 (camera_values or {}).get("UnityEngine.Vector3")=="0x01000008" and
                 vector2_math=="0x0100000b" and ref_types.get("0x01000003")=="UnityEngine.Transform",
                 "invalid original StartDead position proof")
+    if player_find_proof is not None and "player_revive_field" in player_find_proof:
+        p=player_find_proof["player_revive_field"]
+        require(isinstance(p,dict) and ref_types.get("0x02000a09")=="PlayerDeathEffect" and
+                ref_types.get("0x020009d3")=="OnReviveHandler" and value_types.get("0x01000008")==12 and
+                tuple(p.get(k) for k in ("owner","delegate","invoke","cas","native_cas","payload_bytes",
+                    "covers_field_layout","covers_event_execution","covers_runtime_instantiation"))==
+                (0x02000a09,0x020009d3,0x06003b3d,0x2b000288,0x060038c4,92,True,False,False) and
+                p.get("field_abi")=={0x0400440c:{"name":"OnPreReviveEvent","offset":84,"width":4},
+                                     0x0400440d:{"name":"OnReviveEvent","offset":88,"width":4}} and
+                isinstance(p.get("assembly_sha256"),str) and re.fullmatch(r"[0-9a-f]{64}",p["assembly_sha256"]) and
+                p.get("dispatch")=={m:dict(field=row[1],first_read=row[2],reload=row[3],invoke=row[4],explicit_clear=row[6],
+                   argument="controller_center" if row[0]=="ReviveOutOfFrame" else "effect_world_position")
+                   for m,row in PLAYER_REVIVE_DISPATCH.items()},
+                "invalid original player revive field proof")
     if player_find_proof is not None and "player_revive_slots" in player_find_proof:
         p=player_find_proof["player_revive_slots"]
         require(isinstance(p,dict) and "player_startdead" in player_find_proof and
@@ -5369,9 +5443,28 @@ def emit_c(methods, roots, fields=None, enum32=None, ref_types=None, method_owne
         wrappers.append("int cup_install_original_player_death_field(void) { "
                         f"static const CupPlayerDeathFieldABI abi={{ {words} }}; "
                         "return cup_player_death_bind_field(&abi); }")
+    if any(any(sym in body for sym in ("cup_player_revive_resolve(","cup_player_revive_delegate_invoke("))
+           for body in bodies):
+        header.append("typedef struct CupReviveVector3 {u32 w[3];} CupReviveVector3;")
+    if any("cup_player_revive_delegate_invoke(" in body for body in bodies):
+        header.append("extern int cup_player_revive_delegate_invoke(unsigned char *,CupReviveVector3);")
+    if any("cup_player_revive_field_" in body for body in bodies):
+        f=player_find_proof["player_revive_field"]
+        header.extend((
+            "typedef struct {u32 owner_tag,delegate_tag,payload_bytes,pre_offset,revive_offset;} CupPlayerReviveFieldABI;",
+            "extern int cup_player_revive_bind_field(const CupPlayerReviveFieldABI *);",
+            "extern int cup_player_revive_field_add(unsigned char *,u32,unsigned char *);",
+            "extern int cup_player_revive_field_remove(unsigned char *,u32,unsigned char *);",
+            "extern int cup_player_revive_field_read(const unsigned char *,u32,unsigned char **);",
+            "extern int cup_player_revive_field_clear_after_dispatch(unsigned char *);",
+        ))
+        values=(f["owner"],f["delegate"],f["payload_bytes"],f["field_abi"][0x0400440c]["offset"],f["field_abi"][0x0400440d]["offset"])
+        words=", ".join(f"0x{x:08x}u" for x in values)
+        wrappers.append("int cup_install_original_player_revive_field(void) { "
+                        f"static const CupPlayerReviveFieldABI abi={{ {words} }}; "
+                        "return cup_player_revive_bind_field(&abi); }")
     if any("cup_player_revive_resolve(" in body for body in bodies):
         header.extend((
-            "typedef struct CupReviveVector3 {u32 w[3];} CupReviveVector3;",
             "typedef void (*CupPlayerReviveThunk)(unsigned char *,CupReviveVector3);",
             "typedef struct {u32 slot,receiver_tag,method; CupPlayerReviveThunk thunk;} CupPlayerReviveTarget;",
             "typedef struct {unsigned char *receiver; u32 generation,slot,method;} CupPlayerReviveBinding;",

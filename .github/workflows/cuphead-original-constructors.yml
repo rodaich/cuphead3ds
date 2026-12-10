@@ -264,6 +264,8 @@ jobs:
               tools.cuphead_builder.test_cuphead_player_revive_slots_proof \
               tools.cuphead_builder.test_cuphead_player_revive_event_proof \
               tools.cuphead_builder.test_cuphead_player_revive_delegate \
+              tools.cuphead_builder.test_cuphead_player_revive_field \
+              tools.cuphead_builder.test_cuphead_player_death_effect_layout \
               tools.cuphead_builder.test_cuphead_death_effect_instantiate \
               tools.cuphead_builder.test_cuphead_death_effect_name \
               tools.cuphead_builder.test_cuphead_level_player_sprite_aot \

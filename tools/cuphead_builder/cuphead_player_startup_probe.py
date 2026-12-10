@@ -36,6 +36,7 @@ try:
     from .cuphead_player_startdead_position_proof import prove_player_startdead_position
     from .cuphead_player_death_factory_proof import prove_player_death_factory
     from .cuphead_player_revive_slots_proof import prove_player_revive_slots
+    from .cuphead_player_death_effect_layout import prove_player_revive_event_abi
     from .cuphead_playerinventory_layout import PlayerInventoryLayoutError, enroll_inventory_startup, prove_inventory_startup
     from .cuphead_transform_list_proof import TransformListProofError
     from .cuphead_progress_startup_sites import prove_original_progress_startup
@@ -67,6 +68,7 @@ except ImportError:
     from cuphead_player_startdead_position_proof import prove_player_startdead_position
     from cuphead_player_death_factory_proof import prove_player_death_factory
     from cuphead_player_revive_slots_proof import prove_player_revive_slots
+    from cuphead_player_death_effect_layout import prove_player_revive_event_abi
     from cuphead_playerinventory_layout import PlayerInventoryLayoutError, enroll_inventory_startup, prove_inventory_startup
     from cuphead_transform_list_proof import TransformListProofError
     from cuphead_progress_startup_sites import prove_original_progress_startup
@@ -217,6 +219,12 @@ def probe(folder,dll,compiler,private_original=None):
                     binding["player_revive_slots"]=prove_player_revive_slots(md,methods)
                 except (ValueError,KeyError,OSError):
                     pass  # Never dispatch a revive callback by declaration name alone.
+                if "player_revive_slots" in binding:
+                    try:
+                        binding["player_revive_field"]=prove_player_revive_event_abi(md,methods,mono)
+                    except (ValueError,KeyError,OSError):
+                        pass  # Keep an unproven managed backing slot out of native code.
+
 
 
             try:
