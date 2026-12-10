@@ -162,7 +162,7 @@ jobs:
           python tools/cuphead_builder/cuphead_stage_graph.py "$GAME" --scene 12 \
             --summary-only --expand-externals --generate-script-fields --physics-links \
             --execute-arm11-parent-plan arm-none-eabi-gcc \
-            --verify-player-template \
+            --verify-player-template --verify-original-solo-spawn \
             --execute-arm11-player-template arm-none-eabi-gcc \
             --private-player-template-json "$RUNNER_TEMP/private-veggies-player-template.json" \
             --private-bounds-json "$RUNNER_TEMP/private-veggies-bounds.json" \

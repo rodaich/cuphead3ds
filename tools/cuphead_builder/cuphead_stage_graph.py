@@ -18,6 +18,7 @@ from pathlib import Path
 try:
     from .cuphead_level_contract import collision_owner_summary, extract_private_veggies_bounds, prove_veggies_boot_contract
     from .cuphead_player_template import PlayerTemplateError, summarize_player_template
+    from .cuphead_original_player_spawn import OriginalSpawnError, private_original_solo_spawn, read_raw_spawn_methods
     from .cuphead_player_template_native import PlayerTemplateNativeError, check_player_template_native
     from .cuphead_level_pose import summarize_veggies_anchor_pose
     from .cuphead_physics_settings import read_settings
@@ -29,6 +30,7 @@ try:
 except ImportError:
     from cuphead_level_contract import collision_owner_summary, extract_private_veggies_bounds, prove_veggies_boot_contract
     from cuphead_player_template import PlayerTemplateError, summarize_player_template
+    from cuphead_original_player_spawn import OriginalSpawnError, private_original_solo_spawn, read_raw_spawn_methods
     from cuphead_player_template_native import PlayerTemplateNativeError, check_player_template_native
     from cuphead_level_pose import summarize_veggies_anchor_pose
     from cuphead_physics_settings import read_settings
@@ -347,8 +349,8 @@ def generate_script_payload(obj, header, types, externals, readers, resolver, sc
 
 def stage_graph(install: Path, selector: str, *, loader=None, resolve_externals=False, expand_externals=False,
                 generate_script_fields=False, physics_only=False, verify_player_template=False,
-                player_template_compiler=None, private_player_template=None) -> dict:
-    if (player_template_compiler or private_player_template) and not verify_player_template:
+                player_template_compiler=None, private_player_template=None, verify_solo_spawn=False) -> dict:
+    if (player_template_compiler or private_player_template or verify_solo_spawn) and not verify_player_template:
         raise StageIndexError("native player-template check needs the verified original prefab planner")
     if verify_player_template and not (physics_only and generate_script_fields):
         raise StageIndexError("player template needs verified physics links and generated script fields")
@@ -482,10 +484,26 @@ def stage_graph(install: Path, selector: str, *, loader=None, resolve_externals=
                 return {"status": str(exc) if isinstance(exc, PlayerTemplateNativeError) else type(exc).__name__,
                         "covers_runtime_instantiation": False}
 
+        player_graph={"scene": selection, "serialized_file": level_path.name,
+                      "objects": result, "external_closure": closure}
+
+        def solo_spawn_counts(plan):
+            try:
+                create, factory = read_raw_spawn_methods(data/"Managed"/"Assembly-CSharp.dll")
+                scope = private_original_solo_spawn(player_graph,plan,create,factory,load_player_structure)
+                return {"status":scope["status"],"verified_authored_axes":len(scope["authored_xy_binary32"]),
+                        "requires_runtime_multiplayer_false":scope["requires_runtime_multiplayer_false"],
+                        "covers_runtime_spawn":False,"covers_player_instantiation":False}
+            except Exception as exc:
+                return {"status":"original_solo_spawn_unverified",
+                        "reason":str(exc) if isinstance(exc,OriginalSpawnError) else type(exc).__name__,
+                        "covers_runtime_spawn":False,"covers_player_instantiation":False}
+
         template_summary = summarize_player_template(
-            {"scene": selection, "serialized_file": level_path.name, "objects": result, "external_closure": closure},
+            player_graph,
             load_player_structure,
             native_structure if player_template_compiler else None, private_output=private_player_template,
+            source_spawn_check=solo_spawn_counts if verify_solo_spawn else None,
         )
     else:
         template_summary = None
@@ -542,6 +560,8 @@ def main(argv=None) -> int:
                         help="recover stripped Unity 2017 MonoBehaviour schemas from the local Managed DLLs")
     parser.add_argument("--verify-player-template", action="store_true",
                         help="validate the original player prefab structural closure; report safe counts only")
+    parser.add_argument("--verify-original-solo-spawn", action="store_true",
+                        help="verify the authored on-foot spawn and original factory branch; counts only")
     parser.add_argument("--execute-arm11-player-template", metavar="COMPILER",
                         help="test the verified private prefab structure with ARM11 fixture wrappers")
     parser.add_argument("--private-player-template-json", type=Path,
@@ -560,7 +580,8 @@ def main(argv=None) -> int:
                             expand_externals=args.expand_externals, generate_script_fields=args.generate_script_fields,
                             physics_only=args.physics_links, verify_player_template=args.verify_player_template,
                             player_template_compiler=args.execute_arm11_player_template,
-                            private_player_template=args.private_player_template_json)
+                            private_player_template=args.private_player_template_json,
+                            verify_solo_spawn=args.verify_original_solo_spawn)
     except (OSError, StageIndexError) as exc:
         print(f"stage graph: {exc}", file=sys.stderr)
         return 1

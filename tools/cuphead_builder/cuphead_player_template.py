@@ -254,7 +254,8 @@ def plan_private_player_template(graph, load_missing=None):
                          for source, node in instances.items()],
             "covers_reference_materialization": False, "covers_runtime_instantiation": False}
 
-def summarize_player_template(graph, load_missing=None, native_check=None, private_output=None):
+def summarize_player_template(graph, load_missing=None, native_check=None, private_output=None,
+                              source_spawn_check=None):
     """Safe counts only. Detailed plan remains in memory."""
     try:
         plan = plan_private_player_template(graph, load_missing)
@@ -278,4 +279,6 @@ def summarize_player_template(graph, load_missing=None, native_check=None, priva
             result["private_plan_error"] = type(exc).__name__
     if native_check is not None:
         result["arm11"] = native_check(plan)
+    if source_spawn_check is not None:
+        result["original_solo_spawn"] = source_spawn_check(plan)
     return result
