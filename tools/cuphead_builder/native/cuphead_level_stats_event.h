@@ -34,4 +34,8 @@ int cup_level_stats_payload_update_action(const CupLevelStatsPayload *layout,uin
 int cup_level_stats_payload_invoke(const CupLevelStatsPayload *layout,uint32_t generation,
     unsigned char *level,uint32_t method,CupLevelStatsActionVisit visit,void *context);
 
+/* Leaf for the authenticated original PlayerStatsManager static field. */
+int cup_stats_get_global_invincibility(uint32_t *out);
+int cup_stats_set_global_invincibility(uint32_t value);
+
 #endif

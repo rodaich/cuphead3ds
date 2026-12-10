@@ -1,5 +1,8 @@
 import copy
 import os
+import shlex
+import subprocess
+import tempfile
 from pathlib import Path
 import unittest
 
@@ -8,6 +11,7 @@ from tools.cuphead_builder import cuphead_arm11_aot as aot
 from tools.cuphead_builder.cuphead_arm11_aot import read_methods
 from tools.cuphead_builder.cuphead_collision_layout import Metadata
 from tools.cuphead_builder.test_cuphead_player_camera_levelinit import audit
+from tools.cuphead_builder import test_cuphead_fixed_time as arm_test
 
 
 def veggies_layout_fixture():
@@ -84,14 +88,95 @@ class StatsLevelEventsProofTests(unittest.TestCase):
         with self.assertRaisesRegex(aot.Unsupported,"original stats event caller changed"):
             compile_stats()
 
+    @unittest.skipUnless(audit() and os.getenv("ARM11_CC"),"requires original audit and ARM11_CC")
+    def test_original_win_and_loss_set_the_same_generation_scoped_static_in_arm11(self):
+        methods=read_methods(audit(),p.GAME)
+        getter,setter=p.INVINCIBILITY_GET,p.INVINCIBILITY_SET
+        for token in (getter,setter):
+            p.verify_invincibility_accessor(token,methods[token])
+        roots=(0x060042cd,0x060042ce,getter,setter)
+        methods={k:methods[k] for k in roots}
+        methods[0x060012c4]={}
+        proof=dict(original_find_player_controllers_verified=True,controller_type=0x020009d2,
+                   call_offset=1,stats_invincibility=dict(field=p.INVINCIBILITY_FIELD,get=getter,
+                                                          set=setter,zero_initialized=True,byte_width=1))
+        refs={"0x020009d2":"AbstractPlayerController","0x02000ad3":"PlayerStatsManager"}
+        source=aot.emit_c(methods,roots,ref_types=refs,player_find_proof=proof,unity_registry=True)
+        native=Path(__file__).with_name("native")
+        cc=shlex.split(os.environ["ARM11_CC"])
+        with tempfile.TemporaryDirectory() as tmp:
+            folder=Path(tmp)
+            obj,main,ld,elf=(folder/n for n in ("stats.o","test.c","test.ld","test.elf"))
+            ld.write_text("ENTRY(main)\nSECTIONS { . = 0x10000; .text : { *(.text*) } }\n")
+            main.write_text(r"""
+#include "cuphead_object_arena.h"
+#include "cuphead_level_stats_event.h"
+extern unsigned cup_aot_0600428d(void);
+extern void cup_aot_0600428e(unsigned);
+extern void cup_aot_060042cd(unsigned char *);
+extern void cup_aot_060042ce(unsigned char *);
+static _Alignas(8) unsigned char arena[4096], other[4096];
+static int dispatch(unsigned char *target,uint32_t method,void *expected,int invoke) {
+    if (target!=expected || (method!=CUP_LEVEL_STATS_WIN && method!=CUP_LEVEL_STATS_LOSE)) return 0;
+    if (invoke) {
+        if (method==CUP_LEVEL_STATS_WIN) cup_aot_060042cd(target);
+        else cup_aot_060042ce(target);
+    }
+    return 1;
+}
+int main(void) {
+    unsigned bits=5;
+    if (cup_stats_get_global_invincibility(&bits) || bits!=5 || !cup_rt_bind_arena(arena,sizeof arena))
+        return 1;
+    unsigned char *player=cup_rt_new(CUP_LEVEL_STATS_RECEIVER,4);
+    const CupLevelStatsPayload abi={0x020002edu,64u,12u,20u};
+    unsigned char *level=cup_rt_new(abi.concrete_tag,abi.payload_bytes);
+    uint32_t generation=cup_rt_generation();
+    unsigned char *win=cup_delegate_bind_level_stats_action(player,CUP_LEVEL_STATS_WIN);
+    unsigned char *lose=cup_delegate_bind_level_stats_action(player,CUP_LEVEL_STATS_LOSE);
+    if (!player || !level || cup_aot_0600428d()!=0 ||
+        !cup_level_stats_payload_update_action(&abi,generation,level,CUP_LEVEL_STATS_WIN,win,1) ||
+        !cup_level_stats_payload_update_action(&abi,generation,level,CUP_LEVEL_STATS_LOSE,lose,1)) return 2;
+    if (!cup_level_stats_payload_invoke(&abi,generation,level,CUP_LEVEL_STATS_WIN,dispatch,player) ||
+        cup_aot_0600428d()!=1) return 3;
+    cup_aot_0600428e(0);
+    if (cup_aot_0600428d()!=0) return 4;
+    if (!cup_level_stats_payload_invoke(&abi,generation,level,CUP_LEVEL_STATS_LOSE,dispatch,player) ||
+        cup_aot_0600428d()!=1 || cup_stats_set_global_invincibility(2)) return 5;
+    if (!cup_rt_bind_arena(other,sizeof other) || cup_aot_0600428d()!=0) return 6;
+    return 0;
+}
+""")
+            aot.compile_object(source,obj,cc)
+            subprocess.run([*cc,"-march=armv6k","-marm","-mfloat-abi=hard","-mfpu=vfp","-ffreestanding",
+                            "-nostdlib","-std=c11","-O2","-Wall","-Wextra","-Werror",f"-Wl,-e,main,-T,{ld}",
+                            "-I",str(native),str(main),str(obj),
+                            *(str(native/(n+".c")) for n in ("cuphead_level_stats_event","cuphead_object_arena",
+                                "cuphead_delegate","cuphead_delegate_slot","cuphead_damage_event")),
+                            "-o",str(elf)],check=True)
+            arm_test.FixedTimeTests.run_elf(self,elf)
+
     @unittest.skipUnless(os.getenv("CUPHEAD_ORIGINAL_GAME_ASSEMBLY") and audit(),
                          "requires linked original assemblies")
     def test_linked_original_action_and_two_interlocked_level_event_slots(self):
         md=Metadata(Path(os.environ["CUPHEAD_ORIGINAL_GAME_ASSEMBLY"]))
         try:
-            proof=p.prove(md,read_methods(audit(),p.GAME))
+            methods=read_methods(audit(),p.GAME)
+            proof=p.prove(md,methods)
         finally:
             md.close()
         self.assertEqual(proof["verified_closed_action_subscriptions"],2)
         self.assertEqual(proof["verified_symmetric_cleanup"],2)
         self.assertFalse(proof["covers_levelinit_execution"])
+
+
+    @unittest.skipUnless(os.getenv("CUPHEAD_ORIGINAL_GAME_ASSEMBLY") and audit(),
+                         "requires linked original assemblies")
+    def test_linked_original_invincibility_cell_has_no_initializer_or_other_direct_access(self):
+        md=Metadata(Path(os.environ["CUPHEAD_ORIGINAL_GAME_ASSEMBLY"]))
+        try:
+            slot=p.prove_invincibility_layout(md,read_methods(audit(),p.GAME))
+        finally:
+            md.close()
+        self.assertEqual(slot["byte_width"],1)
+        self.assertTrue(slot["zero_initialized"])

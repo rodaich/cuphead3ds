@@ -114,3 +114,34 @@ int cup_level_stats_payload_invoke(const CupLevelStatsPayload *layout,uint32_t g
     Visit v={visit,context,method};
     return !snapshot || cup_delegate_visit_level_stats_action(snapshot,check_member,&v,1);
 }
+
+
+/* One managed Boolean slot, zeroed on first access in each arena. The
+ * original type has no .cctor; no callbacks or event subscriptions run here. */
+static uint32_t invincibility_generation;
+static unsigned char invincibility_value;
+
+static int global_invincibility_slot(void)
+{
+    uint32_t generation=cup_rt_generation();
+    if (!generation) return 0;
+    if (generation!=invincibility_generation) {
+        invincibility_value=0;
+        invincibility_generation=generation;
+    }
+    return 1;
+}
+
+int cup_stats_get_global_invincibility(uint32_t *out)
+{
+    if (!out || !global_invincibility_slot()) return 0;
+    *out=invincibility_value;
+    return 1;
+}
+
+int cup_stats_set_global_invincibility(uint32_t value)
+{
+    if (value>1u || !global_invincibility_slot()) return 0;
+    invincibility_value=(unsigned char)value;
+    return 1;
+}

@@ -3,6 +3,7 @@ from hashlib import sha256
 
 from .cuphead_collision_layout import blob, identity, rows, table_name, type_name
 from .cuphead_levels_values_proof import signed_member
+from .cuphead_player_mugman_flag_proof import all_direct_uses
 from .cuphead_transform_list_proof import GAME, at, exact_body, exact_method, same_assembly
 
 STATS, LEVEL = 0xad3, 0x491
@@ -169,3 +170,64 @@ def prove(md,methods):
     need(leaf.Flags.mdStatic and leaf.ImplFlags.miInternalCall and not leaf.Rva,"stats_level_event_cas_runtime")
     return {"verified_closed_action_subscriptions":2,"verified_symmetric_cleanup":2,
             "covers_levelinit_execution":False,"covers_callback_execution":False}
+
+
+INVINCIBILITY_FIELD=0x040048fd
+INVINCIBILITY_GET=0x0600428d
+INVINCIBILITY_SET=0x0600428e
+INVINCIBILITY_NAME="<GlobalInvincibility>k__BackingField"
+INVINCIBILITY_SITES={INVINCIBILITY_GET:((0x23c1ce,"ldsfld"),),
+                     INVINCIBILITY_SET:((0x23c1d6,"stsfld"),)}
+
+
+def verify_invincibility_accessor(token,record):
+    write=token==INVINCIBILITY_SET
+    name=("set_" if write else "get_")+"GlobalInvincibility"
+    sig="00010102" if write else "000002"
+    ins=record["instructions"]
+    expected=(("ldarg.0","02"),("stsfld","80fd480004"),("ret","2a")) if write else (
+              ("ldsfld","7efd480004"),("ret","2a"))
+    need(token in INVINCIBILITY_SITES and
+         tuple(record.get(k) for k in ("assembly","declaring_type_token","name","signature_hex",
+                                       "is_static","exception_handlers"))==
+         (GAME,"0x02000ad3",name,sig,True,[]) and
+         tuple((i["opcode"],i["bytes"]) for i in ins)==expected,
+         "stats_invincibility_accessor_body")
+    i=ins[int(write)]
+    op=i["operand"]
+    need((i["offset"],i["opcode"])==INVINCIBILITY_SITES[token][0] and
+         tuple(op.get(k) for k in ("kind","table","rid","declaring_type_token","symbol"))==
+         ("metadata_token","Field",INVINCIBILITY_FIELD&0xffffff,"0x02000ad3",
+          "PlayerStatsManager::"+INVINCIBILITY_NAME),
+         "stats_invincibility_accessor_slot")
+
+
+def prove_invincibility_layout(md,methods):
+    pe=md.game
+    tables=pe.net.mdtables
+    owner=at(tables,"TypeDef",STATS)
+    field=at(tables,"Field",INVINCIBILITY_FIELD&0xffffff)
+    flags=field.Flags
+    need(str(at(tables,"Assembly",1).Name)=="Assembly-CSharp" and
+         type_name(owner)=="PlayerStatsManager" and sum(x.row is field for x in owner.FieldList)==1 and
+         str(field.Name)==INVINCIBILITY_NAME and blob(field.Signature).hex()=="0602" and
+         flags.fdStatic and flags.fdPrivate and not (flags.fdHasFieldRVA or flags.fdHasDefault or
+                                                     flags.fdInitOnly or flags.fdLiteral),
+         "stats_invincibility_static_bool")
+    need(not any(str(m.row.Name)==".cctor" for m in owner.MethodList) and
+         not any(str(m.Name)==INVINCIBILITY_NAME for m in rows(tables,"MemberRef")) and
+         not any(x.Parent.row is field for x in rows(tables,"Constant")) and
+         not any(x.Field.row is field for x in rows(tables,"FieldRva")),
+         "stats_invincibility_unproved_initializer_or_alias")
+    for token in INVINCIBILITY_SITES:
+        record=methods[token]
+        verify_invincibility_accessor(token,record)
+        raw,_=exact_body(pe,methods,STATS,token&0xffffff,record["name"],record["signature_hex"],
+                         "ldarg.0 stsfld ret" if token==INVINCIBILITY_SET else "ldsfld ret",
+                         {int(token==INVINCIBILITY_SET):INVINCIBILITY_FIELD})
+        need(any((i.offset,i.opcode.name)==INVINCIBILITY_SITES[token][0] for i in raw),
+             "stats_invincibility_raw_slot")
+    need(all_direct_uses(pe,tables,INVINCIBILITY_FIELD)==INVINCIBILITY_SITES,
+         "stats_invincibility_extra_direct_field_use")
+    return {"field":INVINCIBILITY_FIELD,"get":INVINCIBILITY_GET,"set":INVINCIBILITY_SET,
+            "zero_initialized":True,"byte_width":1}

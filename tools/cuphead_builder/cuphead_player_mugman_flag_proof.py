@@ -88,8 +88,8 @@ def verify_sites(actual, expected):
          "player_mugman_levelinit_or_selection_site_unverified")
 
 
-def all_direct_uses(pe,tables):
-    wanted=FIELD.to_bytes(4,"little")
+def all_direct_uses(pe,tables,field=FIELD):
+    wanted=field.to_bytes(4,"little")
     actual={}
     for rid,method in enumerate(rows(tables,"MethodDef"),1):
         if not method.Rva or not method.ImplFlags.miIL or method.Flags.mdPinvokeImpl:
@@ -97,7 +97,7 @@ def all_direct_uses(pe,tables):
         if wanted not in body_code_bytes(pe,int(method.Rva)):
             continue
         il=CilMethodBody(_DnfileMethodBodyReader(pe,method)).instructions
-        found=tuple((i.offset,i.opcode.name) for i in il if raw_token(i)==FIELD)
+        found=tuple((i.offset,i.opcode.name) for i in il if raw_token(i)==field)
         if found:
             actual[0x06000000|rid]=found
     return actual

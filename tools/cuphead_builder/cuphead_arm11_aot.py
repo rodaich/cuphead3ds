@@ -1956,6 +1956,16 @@ def lower_method(token, record, get_sig, methods, fields, enum32, ref_types, met
     require(record.get("exception_handlers") == [], "exception handlers or unknown exception metadata")
     markers, result, instance = get_sig(token)
     nargs, returns = len(markers), result != 1
+    if token in (0x0600428d,0x0600428e) and player_find_proof and "stats_invincibility" in player_find_proof:
+        from tools.cuphead_builder.cuphead_stats_level_events_proof import verify_invincibility_accessor
+        try:
+            verify_invincibility_accessor(token,record)
+        except (ValueError,KeyError,TypeError):
+            raise Unsupported("original invincibility accessor changed") from None
+        decl=declaration(token,(markers,result,instance))
+        if token==0x0600428e:
+            return (decl+" { if (!cup_stats_set_global_invincibility(arg0)) __builtin_trap(); }"),set()
+        return (decl+" { u32 bits; if (!cup_stats_get_global_invincibility(&bits)) __builtin_trap(); return bits; }"),set()
     if token==0x06004228 and player_find_proof and "camera_levelinit" in player_find_proof:
         try:
             try:
@@ -5552,6 +5562,13 @@ def emit_c(methods, roots, fields=None, enum32=None, ref_types=None, method_owne
                  clamp.get("signature_hex"),clamp.get("scope_assembly"),clamp.get("scope_public_key_token")) ==
                 ("metadata_token","MemberRef",0x1f9,"UnityEngine.Mathf::Clamp","000308080808",
                  "UnityEngine.CoreModule",""),"invalid original PlayerData Mathf.Clamp overload")
+    if player_find_proof is not None and "stats_invincibility" in player_find_proof:
+        require(player_find_proof["stats_invincibility"]=={
+                    "field":0x040048fd,"get":0x0600428d,"set":0x0600428e,
+                    "zero_initialized":True,"byte_width":1} and
+                {0x0600428d,0x0600428e}<=methods.keys() and
+                ref_types.get("0x02000ad3")=="PlayerStatsManager",
+                "invalid original invincibility storage proof")
     if player_find_proof is not None and "stats_level_events" in player_find_proof:
         require(player_find_proof["stats_level_events"]=={
                     "verified_closed_action_subscriptions":2,"verified_symmetric_cleanup":2,
@@ -5941,6 +5958,10 @@ def emit_c(methods, roots, fields=None, enum32=None, ref_types=None, method_owne
     if any("cup_ref(" in x for x in bodies):
         header += ['_Static_assert(sizeof(void *) == 4, "32-bit native object references required");',
                    "static inline unsigned char *cup_ref(u32 v) { return (unsigned char *)(__UINTPTR_TYPE__)v; }"]
+    if any("cup_stats_get_global_invincibility(" in x for x in bodies):
+        header.append("extern int cup_stats_get_global_invincibility(u32 *);")
+    if any("cup_stats_set_global_invincibility(" in x for x in bodies):
+        header.append("extern int cup_stats_set_global_invincibility(u32);")
     if any("cup_level_stats_payload_update_action(" in x for x in bodies):
         header.extend(("struct CupLevelStatsPayload;",
                        "extern const struct CupLevelStatsPayload *const cup_root_pack_level_stats_payload;",
