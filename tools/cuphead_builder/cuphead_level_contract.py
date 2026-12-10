@@ -40,8 +40,14 @@ def serialized_boundary_flags(level):
     if not isinstance(data, dict) or any(type(data.get(k)) is not int
                                         or not -(2**31) < data[k] < 2**31 for k in edges):
         return {"status": "original_serialized_bounds_unverified"}
-    if any(type(data.get(k)) is not bool for k in flags):
-        return {"status": "original_serialized_bounds_flags_unverified"}
+    # These exact four original managed fields have CLR signature 06 02
+    # (Boolean). Unity type trees can represent serialized bool as UInt8.
+    # Accept its 0/1 representation, never an arbitrary nonzero byte.
+    if any(type(data.get(k)) not in (bool, int) or data[k] not in (0, 1) for k in flags):
+        return {"status": "original_serialized_bounds_flags_unverified",
+                "absent_flag_count": sum(k not in data for k in flags),
+                "unsupported_flag_count": sum(k in data and
+                    (type(data[k]) not in (bool, int) or data[k] not in (0, 1)) for k in flags)}
     # Bounds.SetColliderPositions applies negation to the left and bottom
     # extents before passing xMin/yMin to the original Unity Rect setters.
     if -data["left"] >= data["right"] or -data["bottom"] >= data["top"]:
@@ -49,7 +55,7 @@ def serialized_boundary_flags(level):
     # The original SetupCollider uses the bottomEnabled flag to activate
     # the generated Level_Ground. No per-tick runtime activation is inferred.
     return {"status": "original_serialized_bounds_verified",
-            "boot_enabled": {name: data[name + "Enabled"] for name in edges},
+            "boot_enabled": {name: bool(data[name + "Enabled"]) for name in edges},
             "covers_runtime_activation": False}
 
 

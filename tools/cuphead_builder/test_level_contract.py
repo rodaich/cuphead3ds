@@ -91,4 +91,6 @@ class LevelContractTests(unittest.TestCase):
         self.assertTrue(result["boot_enabled"]["bottom"])
         self.assertFalse(result["covers_runtime_activation"])
         level["fields"]["bounds"]["bottomEnabled"] = 1
+        self.assertIs(serialized_boundary_flags(level)["boot_enabled"]["bottom"], True)
+        level["fields"]["bounds"]["bottomEnabled"] = 2
         self.assertEqual(serialized_boundary_flags(level)["status"], "original_serialized_bounds_flags_unverified")
