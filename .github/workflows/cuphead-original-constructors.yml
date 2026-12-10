@@ -12,6 +12,7 @@ on:
       - 'tools/cuphead_builder/cuphead_raycast_compile_probe.py'
       - 'tools/cuphead_builder/cuphead_raycast_debug.py'
       - 'tools/cuphead_builder/cuphead_player_find_binding.py'
+      - 'tools/cuphead_builder/cuphead_transform_list_proof.py'
       - 'tools/cuphead_builder/cuphead_collision_layout.py'
       - 'tools/cuphead_builder/cuphead_damage_binding.py'
       - 'tools/cuphead_builder/cuphead_motion_smoke.py'
@@ -168,5 +169,6 @@ jobs:
             CUPHEAD_PRIVATE_AUDIT="$workspace/damage-proof" \
               CUPHEAD_ORIGINAL_GAME_ASSEMBLY="$workspace/Assembly-CSharp.dll" ARM11_CC=arm-none-eabi-gcc \
               python -m unittest tools.cuphead_builder.test_cuphead_player_input_awake \
-                tools.cuphead_builder.test_cuphead_player_find_binding -v
+                tools.cuphead_builder.test_cuphead_player_find_binding \
+                tools.cuphead_builder.test_cuphead_transform_list_proof -v
           fi
