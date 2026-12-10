@@ -1978,6 +1978,23 @@ def lower_method(token, record, get_sig, methods, fields, enum32, ref_types, met
                 and sha256(bytes.fromhex("".join(i["bytes"] for i in items))).hexdigest()==
                 "8f4c4695ccbfcec4b94a92ada506884e0dcfa275c26b2de640505311b46fb67c",
                 "original scoped player SetSprites body changed")
+    plane_activation=player_find_proof.get("plane_player_activation") if player_find_proof and token==0x060040b8 else None
+    plane_activation_sites={}
+    if plane_activation:
+        require(tuple(record.get(k) for k in ("assembly","declaring_type_token","type","name","signature_hex","is_static","is_virtual","local_signature_hex"))==
+                ("Assembly-CSharp.dll","0x02000a91","PlanePlayerAnimationController","LevelInit","200001",False,False,"070111ab20")
+                and all(isinstance(ins.get("bytes"),str) and re.fullmatch(r"(?:[0-9a-f]{2})+",ins["bytes"]) for ins in items)
+                and sha256(bytes.fromhex("".join(ins["bytes"] for ins in items))).hexdigest()==
+                "903cf82611e6c6d6d6323e29bbeb30194f25f95f57256663c9f9886563d7414b",
+                "original scoped plane LevelInit body changed")
+        for ins in items:
+            if ins["opcode"] in ("br","brfalse","beq"):
+                b=bytes.fromhex(ins["bytes"])
+                require(len(b)==5 and ins.get("operand")==ins["offset"]+5+int.from_bytes(b[1:],"little",signed=True),
+                        "original scoped plane LevelInit branch changed")
+        for getter,setter,field,value in plane_activation["sites"]:
+            plane_activation_sites[getter]=(True,field,value)
+            plane_activation_sites[setter]=(False,field,value)
     startdead=player_find_proof.get("player_startdead") if player_find_proof and token==0x06003d66 else None
     startdead_position=player_find_proof.get("player_startdead_position") if startdead else None
     revive=player_find_proof.get("player_revive_slots") if startdead else None
@@ -2417,6 +2434,31 @@ def lower_method(token, record, get_sig, methods, fields, enum32, ref_types, met
                             "original SetSprites instance field ABI changed")
                     drops,required=2,("self",material)
                     statement=(f"if (!cup_rt_store_ref(self+{target}u,{stack(1,material)},0x02fffff2u)) "
+                               "__builtin_trap();")
+            elif plane_activation and ins["offset"] in plane_activation_sites:
+                read,field,active=plane_activation_sites[ins["offset"]]
+                transform,owner="ref:0x01000003","ref:0x01000012"
+                if read:
+                    prior=items[i-1]
+                    require((op,ins.get("bytes"),types)==("callvirt","6f5c01000a",(transform,))
+                            and i>0 and prior.get("opcode")=="ldfld"
+                            and prior.get("bytes")=="7b"+field.to_bytes(4,"little").hex()
+                            and isinstance(prior.get("operand"),dict) and prior["operand"].get("rid")==field&0xffffff
+                            and unity_layer_member(operand,"UnityEngine.Component::get_gameObject","20001249")
+                            and operand.get("rid")==0x15c,"original plane sprite owner changed")
+                    drops,adds,required,pushed=1,1,(transform,),(owner,)
+                    source,dest=stack(1,transform),stack(1,owner)
+                    statement=(f"if (!cup_u_is_registered_component({source},0x02fffffeu) || "
+                               f"cup_u_read_component_gameobject({source},&{dest})!=1 || !{dest}) __builtin_trap();")
+                else:
+                    require((op,ins.get("bytes"),types)==("callvirt","6f5d01000a",(owner,"value"))
+                            and i>=2 and items[i-2].get("offset")==ins["offset"]-6
+                            and items[i-1].get("opcode")==f"ldc.i4.{active}"
+                            and items[i-1].get("offset")==ins["offset"]-1
+                            and unity_layer_member(operand,"UnityEngine.GameObject::SetActive","20010102")
+                            and operand.get("rid")==0x15d,"original plane sprite activation changed")
+                    drops,required=2,(owner,"value")
+                    statement=(f"if (!cup_u_set_gameobject_active_scoped({stack(2,owner)},{stack(1)})) "
                                "__builtin_trap();")
             elif startdead and ins["offset"] in startdead["sites"]:
                 game_object="ref:0x01000012"
@@ -4793,6 +4835,15 @@ def emit_c(methods, roots, fields=None, enum32=None, ref_types=None, method_owne
                     0x0600046a,0x06000469,0x01000010,0x06003ce5,0x06003ce6,0x04004452,
                     0x21b133,0x0a0002f4,0x060005d5,0x0600059f,0x01000013,0x0400445b,"renderer_instance_not_shared"),
                 "invalid original SetSprites renderer and material proof")
+    if player_find_proof is not None and "plane_player_activation" in player_find_proof:
+        require(unity_registry and arena_ref_writes and ref_types.get("0x02000a91")=="PlanePlayerAnimationController"
+                and all(ref_types.get(t)==externals.get(t)==n for t,n in
+                        (("0x01000003","UnityEngine.Transform"),("0x01000012","UnityEngine.GameObject")))
+                and player_find_proof["plane_player_activation"]=={
+                    "caller":0x060040b8,"owner":0x02000a91,
+                    "sites":((0x231470,0x231476,0x04004764,0),(0x231481,0x231487,0x04004765,0),
+                             (0x231492,0x231498,0x04004766,0),(0x2314b2,0x2314b8,0x04004775,1)),
+                    "engine":(0x06000360,0x06000489)},"invalid original plane player activation proof")
     if player_find_proof is not None and "player_startdead" in player_find_proof:
         require(ref_types.get("0x02000a1d")=="LevelPlayerController"
                 and ref_types.get("0x01000012")=="UnityEngine.GameObject"

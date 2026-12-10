@@ -31,6 +31,7 @@ try:
     from .cuphead_player_death_event_proof import prove_player_death_field_abi
     from .cuphead_player_mugman_flag_proof import prove_player_mugman_flag
     from .cuphead_player_startdead_proof import prove_player_startdead
+    from .cuphead_plane_player_activation_proof import prove_plane_player_activation
     from .cuphead_level_player_sprite_links_proof import prove_level_player_sprite_links
     from .cuphead_player_animation_layout import layout_from_metadata as prove_animation_layout
     from .cuphead_player_startdead_position_proof import prove_player_startdead_position
@@ -67,6 +68,7 @@ except ImportError:
     from cuphead_player_death_event_proof import prove_player_death_field_abi
     from cuphead_player_mugman_flag_proof import prove_player_mugman_flag
     from cuphead_player_startdead_proof import prove_player_startdead
+    from cuphead_plane_player_activation_proof import prove_plane_player_activation
     from cuphead_level_player_sprite_links_proof import prove_level_player_sprite_links
     from cuphead_player_animation_layout import layout_from_metadata as prove_animation_layout
     from cuphead_player_startdead_position_proof import prove_player_startdead_position
@@ -215,6 +217,10 @@ def probe(folder,dll,compiler,private_original=None):
                 binding["player_startdead"]=prove_player_startdead(md,methods)
             except (ValueError,KeyError,OSError):
                 pass  # A different owner or Unity method must not change the live GameObject.
+            try:
+                binding["plane_player_activation"]=prove_plane_player_activation(md,methods)
+            except (ValueError,KeyError,OSError):
+                pass  # No unlinked owner change or activation.
             core_methods=aot.read_methods(folder/"CUPHEAD-MANAGED-METHODS.jsonl",CORE)
             if "player_startdead" in binding:
                 try:
