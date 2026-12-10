@@ -18,6 +18,7 @@ on:
       - 'tools/cuphead_builder/cuphead_coin_progress_aot.py'
       - 'tools/cuphead_builder/cuphead_player_startup_probe.py'
       - 'tools/cuphead_builder/cuphead_arm11_aot.py'
+      - 'tools/cuphead_builder/oracles/CupheadUnityOrthographicObservation.cs'
       - 'tools/cuphead_builder/cuphead_raycast_compile_probe.py'
       - 'tools/cuphead_builder/cuphead_playerdata_list_proof.py'
       - 'tools/cuphead_builder/native/cuphead_playerdata_list.c'
@@ -55,6 +56,17 @@ jobs:
           architecture: x86
       - if: steps.sources.outputs.arch == 'x86'
         run: python -m pip install dnfile dncil
+      - name: Compile the read-only camera observer against original Unity assemblies
+        continue-on-error: true
+        shell: pwsh
+        run: |
+          $privatePath = Join-Path $env:RUNNER_TEMP 'cuphead-mono-private'
+          $core = Join-Path $privatePath 'Cuphead_Data/Managed/UnityEngine.CoreModule.dll'
+          $csc = Join-Path $env:WINDIR 'Microsoft.NET/Framework64/v4.0.30319/csc.exe'
+          $out = Join-Path $privatePath 'camera-observer-private.dll'
+          & $csc /nologo /target:library "/reference:$core" "/out:$out" tools/cuphead_builder/oracles/CupheadUnityOrthographicObservation.cs
+          exit $LASTEXITCODE
+
       - name: Check the original typed array, unsigned order, and independent clones
         env:
           MONO_FRAMEWORK: ${{ inputs.framework || 'v2.0.50727' }}

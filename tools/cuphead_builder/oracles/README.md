@@ -45,3 +45,20 @@ authenticated binding, original vertex binary32 bits and exact triangle order.
 It does not infer UVs from the atlas transform or raw Sprite UV0. The result
 still needs verified Unity-sampler to decoded-scanline orientation, material
 shader and sampler state before use by page geometry or any PICA draw path.
+
+### Original orthographic camera observation
+
+`CupheadUnityOrthographicObservation.cs` records the exact original view,
+CPU projection, renderer local-to-world matrix and viewport at one observed
+frame. A read-only Windows player runner must supply independently authenticated
+camera/renderer identities and the original loaded engine hash. The collector
+does not attach itself to a game or output files; retain its serialized record
+privately. Only a mono, orthographic screen camera is supported. The Windows
+workflow compiles the observer against the original APIs; compilation is not
+an observation.
+
+[Unity 2017.4 documents the negative camera-space Z axis](https://docs.unity3d.com/es/2017.4/ScriptReference/Camera-worldToCameraMatrix.html)
+and distinguishes [its CPU projection convention from platform GPU projections](https://docs.unity3d.com/es/2017.4/ScriptReference/GL.GetGPUProjectionMatrix.html).
+The verified observation keeps those matrices in Unity's CPU convention.
+Do not pass them to the PICA renderer as GPU clip matrices without independent
+depth, viewport orientation and calibration evidence.
