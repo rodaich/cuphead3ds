@@ -350,6 +350,16 @@ jobs:
             build/cuphead-full-runtime-audit/CUPHEAD-MANAGED-TYPE-INDEX.json \
             "$GAME/Cuphead_Data/Managed/Assembly-CSharp.dll"
 
+      - name: Verify original PlayerInput native layout coverage and camera pointer
+        continue-on-error: true
+        run: |
+          set -euo pipefail
+          GAME="$(cat /tmp/cuphead-game-path.txt)"
+          python -m tools.cuphead_builder.cuphead_playerinput_source_probe \
+            "$RUNNER_TEMP/private-veggies-player-template.json" \
+            build/cuphead-full-runtime-audit/CUPHEAD-MANAGED-TYPE-INDEX.json \
+            "$GAME/Cuphead_Data/Managed/Assembly-CSharp.dll"
+
       - name: Require fresh original fixture outcomes
         if: always()
         env:
