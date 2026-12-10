@@ -3,7 +3,7 @@
 #include "cuphead_levels_values.h"
 #include <float.h>
 
-extern unsigned char *cup_new_06000f10(void);
+extern unsigned char *cup_new_private_original_level_manager(void);
 static _Alignas(8) unsigned char arena[24576];
 static uint32_t word(const unsigned char *p) {
     return (uint32_t)p[0] | (uint32_t)p[1]<<8 | (uint32_t)p[2]<<16 | (uint32_t)p[3]<<24;
@@ -14,7 +14,7 @@ static int payload(const unsigned char *p,uint32_t tag,uint32_t expected) {
 }
 int main(void) {
     if (!cup_rt_bind_arena(arena,sizeof arena)) return 1;
-    unsigned char *p=cup_new_06000f10(), *q=cup_new_06000f10();
+    unsigned char *p=cup_new_private_original_level_manager(), *q=cup_new_private_original_level_manager();
     if (!payload(p,0x02000418u,8) || !payload(q,0x02000418u,8) || p==q || word(p) || word(q))
         return 2;
     unsigned char *lp=(unsigned char *)(uintptr_t)word(p+4), *lq=(unsigned char *)(uintptr_t)word(q+4);

@@ -108,6 +108,7 @@ class BundleTextureTests(unittest.TestCase):
         return bridge.BundleTextureSource(self.root,{TAG})
 
     def admit(self,source):
+        self.assertFalse(source.atlases.index.issues, source.atlases.index.summary()["issue_counts"])
         _,tex,alpha,_=source.texture_row([TAG],render_pair())
         self.assertEqual(tex,TEXID)
         self.assertIsNone(alpha)
@@ -139,7 +140,7 @@ class BundleTextureTests(unittest.TestCase):
     def test_container_duplicates_and_replacement_fail_closed(self):
         source=self.make(COMPANION,others=((COMPANION.upper(),b"extra"),))
         with self.assertRaisesRegex(ValueError,"incomplete"):
-            self.admit(source)
+            source.texture_row([TAG],render_pair())
         source=self.make(COMPANION)
         self.admit(source)
         self.bundle.write_bytes(self.bundle.read_bytes()+b"x")

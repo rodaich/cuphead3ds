@@ -12,6 +12,7 @@ import tempfile
 
 try:
     from . import cuphead_arm11_aot as aot, cuphead_coin_progress_aot as coin
+    from . import cuphead_level_manager_aot as level_progress
     from .cuphead_collision_layout import Metadata
     from .cuphead_player_find_binding import GAME, ROOT, prove_player_find_binding
     from .cuphead_player_deferred_destroy_proof import OriginalDeferredDestroyError, prove_original_deferred_destroy
@@ -28,6 +29,7 @@ try:
 except ImportError:
     import cuphead_arm11_aot as aot
     from tools.cuphead_builder import cuphead_coin_progress_aot as coin
+    from tools.cuphead_builder import cuphead_level_manager_aot as level_progress
     from cuphead_collision_layout import Metadata
     from cuphead_player_find_binding import GAME, ROOT, prove_player_find_binding
     from cuphead_player_deferred_destroy_proof import OriginalDeferredDestroyError, prove_original_deferred_destroy
@@ -132,19 +134,24 @@ def probe(folder,dll,compiler,private_original=None):
     camera=aot.audit_camera_values(index,external,values)
     enums=aot.enums_from_type_index(index,GAME)
     aot.check_value_types(values,index,GAME,enums,fields,external,camera)
-    coin_binding=None
+    coin_binding=level_binding=None
     if private_original is not None:
-        prepared=coin.prepare_coin_startup(private_original,folder/"CUPHEAD-MANAGED-METHODS.jsonl",
-                                           private_original/"runtime-receipt.json",
-                                           private_original/"cursor-receipt.json",expected_game=dll)
-        coin_binding=coin.enroll_coin_startup(prepared,fields,refs,object_sizes)
-        with tempfile.TemporaryDirectory(prefix="cuphead-startup-coin-") as tmp:
-            coin.compile_coin_objects(prepared,Path(tmp),compiler)
+        methods_path=folder/"CUPHEAD-MANAGED-METHODS.jsonl"
+        enum_receipt=private_original/"runtime-receipt.json"
+        prepared_coin=coin.prepare_coin_startup(private_original,methods_path,enum_receipt,
+                                                private_original/"cursor-receipt.json",expected_game=dll)
+        prepared_level=level_progress.prepare_level_startup(private_original,methods_path,enum_receipt,
+                                                            expected_game=dll)
+        coin_binding=coin.enroll_coin_startup(prepared_coin,fields,refs,object_sizes)
+        level_binding=level_progress.enroll_level_startup(prepared_level,fields,refs,object_sizes)
+        with tempfile.TemporaryDirectory(prefix="cuphead-startup-progress-") as tmp:
+            level_progress.compile_progress_startup_objects(prepared_coin,prepared_level,Path(tmp),compiler)
     try:
         code=aot.emit_c(methods,[ROOT],fields=fields,enum32=enums,ref_types=refs,base_prefixes=prefixes,
                         unity_registry=True,arena_ref_writes=True,external_types=external,object_sizes=object_sizes,
                         value_types=values,vector2_math=vec2,camera_values=camera,player_find_proof=binding,
-                        deferred_destroy_proof=cleanup,map_progress_proof=map_progress,coin_progress_binding=coin_binding)
+                        deferred_destroy_proof=cleanup,map_progress_proof=map_progress,coin_progress_binding=coin_binding,
+                        level_progress_binding=level_binding)
     except aot.Unsupported as exc:
         return safe_frontier(exc)
     with tempfile.TemporaryDirectory(prefix="cuphead-startup-dry-") as tmp:
@@ -172,7 +179,7 @@ def main():
     except Exception:
         print("Original CreatePlayers probe failed metadata, layout, or compiler preparation")
         return 2
-    label="Original CreatePlayers (private coin link):" if args.private_original else "Original CreatePlayers:"
+    label="Original CreatePlayers (private progression link):" if args.private_original else "Original CreatePlayers:"
     print(label,result)
     return 0
 

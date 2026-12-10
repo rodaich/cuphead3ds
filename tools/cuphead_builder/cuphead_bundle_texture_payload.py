@@ -100,13 +100,16 @@ class BundleTextureSource:
             stamp=self.check_path(path)
             result=atlas_loader(path,read)
             require(stamp==self.check_path(path),"unverified_bundle_lineage")
-            key=path.relative_to(root).as_posix()
+            key=path.relative_to(self.root).as_posix()
             if key in self.source_stamps:
                 require(self.source_stamps[key]==stamp,"unverified_bundle_lineage")
             self.source_stamps[key]=stamp
             return result
 
-        self.atlases=BundleAtlases(root,tags,loader=load_atlas)
+        # Pin the explicitly supplied root once. The OS may spell its
+        # ancestors differently (e.g. Windows short-name/temp aliases).
+        # Descendants are still checked against this canonical root.
+        self.atlases=BundleAtlases(self.root,tags,loader=load_atlas)
 
     def check_path(self,path):
         full=path.absolute()
