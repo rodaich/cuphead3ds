@@ -123,9 +123,14 @@ jobs:
           dll_dir, proof_dir = target / "damage-input", target / "damage-proof"
           dll_dir.mkdir()
           proof_dir.mkdir()
-          shutil.copyfile(target / "Assembly-CSharp.dll", dll_dir / "Assembly-CSharp.dll")
+          # These files were already extracted from the uniquely verified Managed
+          # directory above. Reuse them; no AssetBundle download or publish.
+          for name in ("Assembly-CSharp.dll", "UnityEngine.CoreModule.dll", "UnityEngine.Physics2DModule.dll", "mscorlib.dll"):
+              shutil.copyfile(target / name, dll_dir / name)
           index = scan_managed_assemblies(dll_dir, proof_dir)
-          (proof_dir / "types.json").write_text(json.dumps(index), encoding="utf-8")
+          canonical = json.dumps(index)
+          for name in ("types.json", "CUPHEAD-MANAGED-TYPE-INDEX.json"):
+              (proof_dir / name).write_text(canonical, encoding="utf-8")
           PY
             python tools/cuphead_builder/cuphead_damage_binding.py \
               "$workspace/damage-proof/types.json" "$workspace/damage-proof/CUPHEAD-MANAGED-METHODS.jsonl" \
@@ -137,4 +142,14 @@ jobs:
               CUPHEAD_PRIVATE_AUDIT="$workspace/damage-proof" ARM11_CC=arm-none-eabi-gcc \
                 python -m unittest discover -s tools/cuphead_builder -p "$fixture" -v
             done
+            PYTHONPATH=tools python - "$workspace" <<'PY'
+          import pathlib, sys
+          from cuphead_builder.cuphead_arm11_aot import read_methods, prove_raycast_platform_getcomponent
+          target = pathlib.Path(sys.argv[1])
+          methods = read_methods(target / "damage-proof/CUPHEAD-MANAGED-METHODS.jsonl", "Assembly-CSharp.dll")
+          prove_raycast_platform_getcomponent(target / "Assembly-CSharp.dll", methods[0x06003dae])
+          print("PASS: original raycast platform MethodSpec verified using only the managed installation")
+          PY
+            CUPHEAD_PRIVATE_AUDIT="$workspace/damage-proof" CUPHEAD_REQUIRE_FULL_DEFAULT_CENTER=1 ARM11_CC=arm-none-eabi-gcc \
+              python -m unittest tools.cuphead_builder.test_cuphead_raycast_world_position -v
           fi
