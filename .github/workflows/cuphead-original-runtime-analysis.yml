@@ -237,7 +237,8 @@ jobs:
           set -euo pipefail
           test -s "$CUPHEAD_PRIVATE_AUDIT/CUPHEAD-MANAGED-METHODS.jsonl"
           test -s "$CUPHEAD_PRIVATE_AUDIT/CUPHEAD-MANAGED-TYPE-INDEX.json"
-          python -m unittest tools.cuphead_builder.test_cuphead_transform_helpers -v
+          python -m unittest tools.cuphead_builder.test_cuphead_transform_helpers \
+            tools.cuphead_builder.test_cuphead_transform_parent_setter -v
 
       - name: Execute original Veggies ground placement on ARM11 fixture
         continue-on-error: true

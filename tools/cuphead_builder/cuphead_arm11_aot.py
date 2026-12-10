@@ -62,6 +62,21 @@ TRANSFORM_WRITES = {
 }
 
 
+LEVEL_PARENT_CALLERS = {0x060012cb: ("CreateColliders", "200001"),
+                        0x060012cc: ("SetupCollider", "2001120d119254")}
+
+
+def unity_transform_parent_setter(operand, externals):
+    if (not isinstance(operand, dict) or operand.get("kind") != "metadata_token"
+            or operand.get("table") != "MemberRef" or operand.get("symbol") != "UnityEngine.Transform::set_parent"
+            or operand.get("scope_assembly") != "UnityEngine.CoreModule"
+            or operand.get("scope_public_key_token") != "" or operand.get("rid") != 0x279
+            or operand.get("signature_hex") != "200101120d"):
+        return None
+    token = "0x01000003"
+    return token if externals.get(token) == "UnityEngine.Transform" else None
+
+
 def nullable_world_position_member(operand):
     if (not isinstance(operand, dict) or operand.get("kind") != "metadata_token"
             or operand.get("table") != "MemberRef" or operand.get("scope_assembly") != "UnityEngine.CoreModule"
@@ -1164,7 +1179,7 @@ def scoped_string_accessor(operand):
 
 def lower_method(token, record, get_sig, methods, fields, enum32, ref_types, method_owners,
                  local_signatures, factories, object_sizes, arena_ref_writes, base_prefixes, test_types,
-                 unity_registry, lookup_types, store_types, value_types, closed_lists, externals, array_types, fixed_time, vector2_math, camera_values, core_quat, boxcast_replay, hit_access, managed_ascii_casing, core_rect, bounds_positions, bounds_slots_setup, nullable_float, setup_layer_names, transform_helpers):
+                 unity_registry, lookup_types, store_types, value_types, closed_lists, externals, array_types, fixed_time, vector2_math, camera_values, core_quat, boxcast_replay, hit_access, managed_ascii_casing, core_rect, bounds_positions, bounds_slots_setup, nullable_float, setup_layer_names, transform_helpers, transform_parent_property):
     require(record.get("body_status") == "decoded", "method body was not decoded")
     require(record.get("exception_handlers") == [], "exception handlers or unknown exception metadata")
     markers, result, instance = get_sig(token)
@@ -2160,6 +2175,26 @@ def lower_method(token, record, get_sig, methods, fields, enum32, ref_types, met
                 required, pushed = (types[-1],), ("ref:" + target,)
                 statement = (f"{stack(1, 'ref:' + target)} = cup_u_get_transform("
                              f"{stack(1, types[-1])}, {UNITY_COMPONENT_TAGS['UnityEngine.Transform']});")
+            elif (op == "callvirt" and transform_parent_property and unity_registry
+                  and (parent_type := unity_transform_parent_setter(operand, externals))):
+                require(record.get("assembly") == "Assembly-CSharp.dll" and own_token == "0x02000491"
+                        and record.get("type") == "Level" and LEVEL_PARENT_CALLERS.get(token) ==
+                        (record.get("name"), record.get("signature_hex")),
+                        "Transform.parent property is scoped to original Level collider creation")
+                ref = "ref:" + parent_type
+                require(height >= 2 and types[-2] == ref and types[-1] in {ref, "null"},
+                        "Transform.parent requires scoped Transform receiver and nullable Transform parent")
+                child, parent = stack(2, ref), stack(1, types[-1])
+                drops, required = 2, types[-2:]
+                # The native wrapper tag alone does not prove the CLR receiver
+                # is non-RectTransform. The provider must attest that identity.
+                # Unity's property preserves world position, rotation and scale.
+                statement = (f"if (!cup_u_is_registered_component({child}, 0x02fffffeu) "
+                             f"|| cup_u_transform_is_plain({child}) != 1 "
+                             f"|| ({parent} && (!cup_u_is_registered_component({parent}, 0x02fffffeu) "
+                             f"|| cup_u_transform_is_plain({parent}) != 1)) "
+                             f"|| cup_u_set_transform_parent_world({child}, {parent}, 1u) != 1) "
+                             "{ __builtin_trap(); }")
             elif op == "callvirt" and unity_registry and (parent_type := unity_transform_parent(operand, externals)):
                 pointer = "ref:" + parent_type
                 require(height and types[-1] == pointer, "Transform.get_parent requires the exact scoped receiver")
@@ -2454,7 +2489,7 @@ def field_layout(owner_name, owner_token, operand, fields, enum32, ref_types, th
     return offset, width, marker
 
 
-def emit_c(methods, roots, fields=None, enum32=None, ref_types=None, method_owners=None, local_signatures=None, factories=(), object_sizes=None, arena_ref_writes=False, base_prefixes=None, unity_registry=False, value_types=None, closed_lists=None, external_types=None, array_types=None, proven_collision_arrays=None, fixed_time=None, vector2_math=None, camera_values=None, core_quat=None, settings_hot=None, boxcast_replay=False, hit_access=None, managed_strings=False, managed_ascii_casing=False, core_rect=None, bounds_positions=False, bounds_slots_setup=False, nullable_float=False, setup_layer_names=None, transform_helpers=None):
+def emit_c(methods, roots, fields=None, enum32=None, ref_types=None, method_owners=None, local_signatures=None, factories=(), object_sizes=None, arena_ref_writes=False, base_prefixes=None, unity_registry=False, value_types=None, closed_lists=None, external_types=None, array_types=None, proven_collision_arrays=None, fixed_time=None, vector2_math=None, camera_values=None, core_quat=None, settings_hot=None, boxcast_replay=False, hit_access=None, managed_strings=False, managed_ascii_casing=False, core_rect=None, bounds_positions=False, bounds_slots_setup=False, nullable_float=False, setup_layer_names=None, transform_helpers=None, transform_parent_property=False):
     """Lower selected methods and their same-module call closure."""
     signatures = {}
     definitions = {}
@@ -2466,6 +2501,11 @@ def emit_c(methods, roots, fields=None, enum32=None, ref_types=None, method_owne
             "bounded ASCII casing requires the checked native string ABI")
     if managed_strings:
         ref_types = {**ref_types, MANAGED_STRING_TAG: "System.String"}
+    require(type(transform_parent_property) is bool, "transform_parent_property must be Boolean")
+    if transform_parent_property:
+        require(unity_registry and (external_types or {}).get(BOUNDS_ABI["transform"]) == "UnityEngine.Transform"
+                and ref_types.get(BOUNDS_ABI["transform"]) == "UnityEngine.Transform",
+                "parent property requires the audited Transform receiver binding")
     if transform_helpers is not None:
         require(isinstance(transform_helpers, dict) and set(transform_helpers) == {"zero", "one"}
                 and transform_helpers["zero"] == (0, 0, 0)
@@ -2647,7 +2687,7 @@ def emit_c(methods, roots, fields=None, enum32=None, ref_types=None, method_owne
                 continue
             definitions[token], deps = lower_method(token, methods[token], get_sig, methods, fields or {}, enum32,
                                                       ref_types, method_owners, local_signatures, all_factories,
-                                                      object_sizes or {}, arena_ref_writes, base_prefixes, test_types, unity_registry, lookup_types, store_types, value_types, closed_lists, externals, array_types, fixed_time, vector2_math, camera_values, core_quat, boxcast_replay, hit_access, managed_ascii_casing, core_rect, bounds_positions, bounds_slots_setup, nullable_float, setup_layer_names, transform_helpers)
+                                                      object_sizes or {}, arena_ref_writes, base_prefixes, test_types, unity_registry, lookup_types, store_types, value_types, closed_lists, externals, array_types, fixed_time, vector2_math, camera_values, core_quat, boxcast_replay, hit_access, managed_ascii_casing, core_rect, bounds_positions, bounds_slots_setup, nullable_float, setup_layer_names, transform_helpers, transform_parent_property)
         except Unsupported as exc:
             record = methods.get(token, {})
             raise Unsupported(f"{token:#010x} {record.get('type', '')}::{record.get('name', '')}: {exc}") from exc
@@ -2795,6 +2835,9 @@ def emit_c(methods, roots, fields=None, enum32=None, ref_types=None, method_owne
     if bounds_slots_setup:
         header += ["extern unsigned char *cup_rt_new_bounds_slots(void);",
                    "extern int cup_rt_matches_payload(const unsigned char *, u32, u32);"]
+    if any("cup_u_set_transform_parent_world(" in body for body in bodies):
+        header.append("extern int cup_u_transform_is_plain(const unsigned char *);")
+        header.append("extern int cup_u_set_transform_parent_world(unsigned char *, unsigned char *, u32);")
     if any("cup_u_is_registered_component(" in body for body in bodies):
         header.append("extern int cup_u_is_registered_component(const unsigned char *, u32);")
     if any("cup_u_read_transform_euler_angles(" in body for body in bodies):
@@ -2842,6 +2885,45 @@ def core_camera_layout(index):
             fields[f["metadata_token"]] = dict(owner=name, owner_token=token,
                 symbol=f"{name}::{f['name']}", signature_hex=f["signature_hex"], offset=4*i, object_size=size)
     return tokens, values, fields
+
+
+def audit_transform_parent_property(index, methods):
+    """Verify the original non-RectTransform wrapper path without substituting SetParent."""
+    assembly, transform = "UnityEngine.CoreModule.dll", "0x020000e9"
+    rect = "0x020000ed"
+    by_token = {r.get("metadata_token"):r for r in index["classes"] if r.get("assembly") == assembly}
+    require(by_token.get(transform,{}).get("full_name") == "UnityEngine.Transform"
+            and by_token.get(rect,{}).get("full_name") == "UnityEngine.RectTransform"
+            and by_token[rect].get("base_type") == "UnityEngine.Transform",
+            "missing exact original Transform and RectTransform metadata")
+    for token,name,internal in ((0x0600115d,"set_parent",False),(0x0600115f,"set_parentInternal",True)):
+        row = methods.get(token,{})
+        require(row.get("assembly") == assembly and row.get("declaring_type_token") == transform
+                and row.get("type") == "UnityEngine.Transform" and row.get("name") == name
+                and row.get("signature_hex") == "2001011283a4" and row.get("is_static") is False
+                and not row.get("is_virtual") and bool(re.search(
+                    r"(?m)^miInternalCall\s+" + ("True" if internal else "False") + r"\s*$",
+                    row.get("implementation_flags") or "")),
+                "missing exact original Transform::" + name)
+        if internal:
+            require(row.get("body_status") in {"no_body","native_or_abstract"} and not row.get("instructions"),
+                    "original set_parentInternal must remain an opaque engine boundary")
+            continue
+        require(row.get("body_status") == "decoded" and row.get("exception_handlers") == [],
+                "original Transform.parent setter body did not decode")
+        ops = row.get("instructions") or []
+        expected = ("nop","ldarg.0","isinst","brfalse","ldstr","ldarg.0","call","ldarg.0","ldarg.1","call","ret")
+        require(tuple(normalize(i["opcode"]) for i in ops) == expected,
+                "original parent setter no longer has the exact RectTransform warning branch")
+        kind, warning, invoke = (ops[n].get("operand") for n in (2,6,9))
+        expected_operands = ((kind,"TypeDef",0xed,"UnityEngine.RectTransform"),
+                             (warning,"MethodDef",0x422,"UnityEngine.Debug::LogWarning"),
+                             (invoke,"MethodDef",0x115f,"UnityEngine.Transform::set_parentInternal"))
+        require(all(isinstance(op,dict) and op.get("kind") == "metadata_token"
+                    and (op.get("table"),op.get("rid"),op.get("symbol")) == (table,rid,symbol)
+                    for op,table,rid,symbol in expected_operands) and ops[3].get("operand") == ops[7].get("offset"),
+                "unknown RectTransform warning or non-Rect native setter path")
+    return True
 
 
 def audit_transform_reset_constants(index, methods):
@@ -3205,6 +3287,7 @@ def main(argv=None):
         settings_hot_path = False
         settings_hot = None
         bounds_positions = bounds_slots_setup = nullable_float = transform_reset = False
+        transform_parent_property = parent_property_proven = False
         transform_helpers = None
         unity_vector2_math = False
         unity_camera_values = False
@@ -3230,6 +3313,8 @@ def main(argv=None):
                     for k, n in value_types.items()), "invalid value_types binding")
             unity_camera_values = layout.get("unity_camera_values", False)
             require(type(unity_camera_values) is bool, "unity_camera_values must be Boolean")
+            transform_parent_property = layout.get("transform_parent_property", False)
+            require(type(transform_parent_property) is bool, "transform_parent_property must be Boolean")
             transform_reset = layout.get("transform_helpers", False)
             require(type(transform_reset) is bool, "transform_helpers must be Boolean")
             nullable_float = layout.get("nullable_float", False)
@@ -3295,6 +3380,10 @@ def main(argv=None):
                     "native string tag collides with an audited TypeDef")
             require(all(isinstance(v, dict) and v.get("tag") not in type_defs for v in closed_lists.values()),
                     "native list tag collides with an audited TypeDef")
+            if transform_parent_property:
+                require(args.assembly == "Assembly-CSharp.dll", "Transform parent property requires original game scope")
+                parent_property_proven = audit_transform_parent_property(
+                    index, read_methods(args.methods_jsonl,"UnityEngine.CoreModule.dll"))
             if transform_reset:
                 require(args.assembly == "Assembly-CSharp.dll", "Transform helpers require the original game assembly")
                 transform_helpers = audit_transform_reset_constants(index, read_methods(args.methods_jsonl,"UnityEngine.CoreModule.dll"))
@@ -3357,6 +3446,7 @@ def main(argv=None):
         require(not unity_vector2_math or vector2_math is not None, "Vector2 math requires an audited type index")
         require(not unity_camera_values or camera_values is not None, "camera values require an audited type index")
         require(not settings_hot_path or settings_hot is not None, "settings hot path requires an audited type index")
+        require(not transform_parent_property or parent_property_proven, "Transform parent property needs original CoreModule proof")
         require(not transform_reset or transform_helpers is not None, "Transform helpers require original CoreModule metadata")
         require(not nullable_float or args.type_index is not None, "Nullable<Single> requires audited CoreLib metadata")
         methods = read_methods(args.methods_jsonl, args.assembly)
@@ -3367,7 +3457,7 @@ def main(argv=None):
             setup_layer_names = prove_setup_layer_names(args.original_game_assembly, methods[SETUP_COLLIDER])
         source = emit_c(methods, args.method, fields, enum32, ref_types,
                         method_owners, local_signatures, args.factory, object_sizes, arena_ref_writes, base_prefixes, unity_registry, value_types, closed_lists, externals, array_types, fixed_time=fixed_time, vector2_math=vector2_math, camera_values=camera_values, settings_hot=settings_hot,
-                        managed_strings=managed_strings, managed_ascii_casing=managed_ascii_casing, bounds_positions=bounds_positions, bounds_slots_setup=bounds_slots_setup, nullable_float=nullable_float, setup_layer_names=setup_layer_names, transform_helpers=transform_helpers)
+                        managed_strings=managed_strings, managed_ascii_casing=managed_ascii_casing, bounds_positions=bounds_positions, bounds_slots_setup=bounds_slots_setup, nullable_float=nullable_float, setup_layer_names=setup_layer_names, transform_helpers=transform_helpers, transform_parent_property=parent_property_proven)
         compile_object(source, args.output, shlex.split(args.cc))
     except (ValueError, OSError, KeyError, subprocess.CalledProcessError) as exc:
         parser.exit(1, f"ARM11 AOT: {exc}\n")
