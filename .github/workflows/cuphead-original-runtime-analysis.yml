@@ -13,6 +13,7 @@ on:
       - tools/cuphead_builder/cuphead_stage_timing.py
       - tools/cuphead_builder/cuphead_stage_graph.py
       - tools/cuphead_builder/cuphead_stage_closure.py
+      - tools/cuphead_builder/cuphead_stage_sprites.py
       - tools/cuphead_builder/cuphead_cil_backend.py
       - tools/cuphead_builder/test_cuphead_cil_backend.py
 
@@ -145,11 +146,21 @@ jobs:
             > "$RUNNER_TEMP/cuphead-original-stage-summary.json"
           cat "$RUNNER_TEMP/cuphead-original-stage-summary.json"
 
+      - name: Verify original Veggies SpriteRenderer assets
+        continue-on-error: true
+        run: |
+          GAME="$(cat /tmp/cuphead-game-path.txt)"
+          python tools/cuphead_builder/cuphead_stage_sprites.py "$GAME" \
+            --scene 12 --summary-only > "$RUNNER_TEMP/cuphead-original-graphics-summary.json"
+          cat "$RUNNER_TEMP/cuphead-original-graphics-summary.json"
+
       - name: Upload stage index and graph counts only
         uses: actions/upload-artifact@v4
         with:
           name: cuphead-veggies-graph-counts
-          path: ${{ runner.temp }}/cuphead-original-stage-summary.json
+          path: |
+            ${{ runner.temp }}/cuphead-original-stage-summary.json
+            ${{ runner.temp }}/cuphead-original-graphics-summary.json
           if-no-files-found: ignore
 
       - name: Audit Unity assets, managed assemblies and CIL method bodies

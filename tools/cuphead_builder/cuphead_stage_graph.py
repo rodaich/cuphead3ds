@@ -356,6 +356,11 @@ def stage_graph(install: Path, selector: str, *, loader=None, resolve_externals=
 
     roots, issues = graph_relations(result)
     unresolved = sum(n for status, n in edge_status.items() if status not in {"null", "resolved_local", "resolved_external"})
+    unresolved_reasons = Counter(
+        reference.get("reason", reference["status"])
+        for node in result for reference in node["references"]
+        if reference["status"] not in {"null", "resolved_local", "resolved_external"}
+    )
     failures = sum(node["status"] == "typetree_error" for node in result)
     headers = sum(node["status"] == "script_header" for node in result)
     closure = None
@@ -369,6 +374,7 @@ def stage_graph(install: Path, selector: str, *, loader=None, resolve_externals=
         "graph_issues": issues, "external_closure": closure,
         "summary": {"object_count": len(result), "types": dict(sorted(Counter(object_types.values()).items())),
                     "reference_status": dict(sorted(edge_status.items())), "unresolved_references": unresolved,
+                    "unresolved_reason_counts": dict(sorted(unresolved_reasons.items())),
                     "unexpanded_external_targets": (len(resolver.targets) if resolver else 0)
                     if not closure else closure["queued_unexpanded"],
                     "externals_walked": None if closure is None else len(closure["nodes"]),
