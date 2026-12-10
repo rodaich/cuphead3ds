@@ -113,7 +113,8 @@ jobs:
             tools.cuphead_builder.test_collision_layout \
             tools.cuphead_builder.test_cuphead_player_input_awake \
             tools.cuphead_builder.test_collider_property_state \
-            tools.cuphead_builder.test_unity_debug_line -v
+            tools.cuphead_builder.test_unity_debug_line \
+            tools.cuphead_builder.test_scene_component_query -v
 
   windows-azahar-helper:
     runs-on: windows-latest

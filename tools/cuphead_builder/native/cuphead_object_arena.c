@@ -177,3 +177,21 @@ unsigned char *cup_rt_checked_mapped_element(unsigned char *array, uint32_t type
         return 0;
     return element;
 }
+
+int cup_rt_read_mapped_array_count(const unsigned char *array, uint32_t type_token,
+    uint32_t stride, uint32_t reference_offset, uint32_t *count)
+{
+    if (!count || (type_token & ARRAY_TAG_MASK)!=MAPPED_ARRAY_TAG ||
+        cup_rt_typeof(array)!=type_token || stride<4 || (stride&3u) ||
+        (reference_offset&3u) || reference_offset>stride-4)
+        return 0;
+    uint32_t size=get_u32(array-4);
+    if (size<MAPPED_ARRAY_HEADER_BYTES)
+        return 0;
+    uint32_t n=get_u32(array);
+    if (n>INT32_MAX || get_u32(array+4)!=stride || get_u32(array+8)!=reference_offset ||
+        (uint64_t)n*stride!=size-MAPPED_ARRAY_HEADER_BYTES)
+        return 0;
+    *count=n;
+    return 1;
+}

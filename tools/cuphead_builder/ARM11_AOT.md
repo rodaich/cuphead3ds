@@ -194,3 +194,13 @@ raw native pointer semantics.
 The direct-installation test's `--axes` and `--platform` verify original
 DirectionManager/Hit initial state and the original PlatformManager's motor
 assignment and empty list on ARM11, with controlled native layouts.
+
+### Scene component query boundary
+
+The [Unity 2017.4 Object.FindObjectsOfType contract](https://docs.unity3d.com/2017.4/Documentation/ScriptReference/Object.FindObjectsOfType.html)
+excludes assets, inactive objects, and objects hidden by DontSave. The
+native query materializer checks inherited activity and typed wrappers,
+then writes an exact ARM32 reference array in the supplied engine order.
+It does not infer order from serialized or allocation IDs, or infer an
+empty world from incomplete evidence. A full scene provider and the original
+generic managed call through the player-bootstrap loop are not connected yet.
