@@ -729,6 +729,40 @@ PLAYERDATA_PUZZLE_LIST_CALLS = {
 }
 
 
+PLAYER_MANAGER_DICT_TAG="0x02b0000d"
+PLAYER_MANAGER_DICT_SPEC="151225020812a748"
+PLAYER_MANAGER_DICT_READS={
+    0x06004255:(0x23aad0,0x23aadc), 0x06004270:(0x23bd4b,),
+    0x06004271:(0x23bd59,), 0x06004272:(0x23bd6d,0x23bd79),
+    0x06004273:(0x23bd87,),
+}
+PLAYER_MANAGER_DICT_CALLS={
+    (0x06004255,0x23aac6):("newobj",0xb18,".ctor","200001","new"),
+    (0x06004255,0x23aad7):("callvirt",0xb19,"Add","20020113001301","add"),
+    (0x06004255,0x23aae3):("callvirt",0xb19,"Add","20020113001301","add"),
+    (0x06004270,0x23bd52):("callvirt",0xb2e,"set_Item","20020113001301","set"),
+    (0x06004271,0x23bd60):("callvirt",0xb2e,"set_Item","20020113001301","set"),
+    (0x06004272,0x23bd74):("callvirt",0xb2e,"set_Item","20020113001301","set"),
+    (0x06004272,0x23bd80):("callvirt",0xb2e,"set_Item","20020113001301","set"),
+    (0x06004273,0x23bd8d):("callvirt",0xb2f,"get_Item","200113011300","get"),
+}
+
+
+def player_manager_dictionary_member(ins,operand,expected):
+    op,rid,name,sig,_=expected
+    symbol="System.Collections.Generic.Dictionary`2::"+name
+    require(ins["opcode"]==op and ins.get("bytes")==(
+            bytes([0x73 if op=="newobj" else 0x6f])+(0x0a000000|rid).to_bytes(4,"little")).hex()
+            and isinstance(operand,dict) and
+            tuple(operand.get(k) for k in ("kind","table","rid","signature_hex"))==
+            ("metadata_token","MemberRef",rid,sig) and operand.get("symbol") in ("::"+name,symbol),
+            "original PlayerManager dictionary member changed")
+    keys=("declaring_symbol","scope_assembly","scope_public_key_token","owner_type_spec_hex")
+    require(not any(k in operand for k in keys) or tuple(operand.get(k) for k in keys)==
+            (symbol,"mscorlib","b77a5c561934e089",PLAYER_MANAGER_DICT_SPEC),
+            "original PlayerManager dictionary scope changed")
+
+
 PLAYERDATA_PUZZLE_ARRAY = {
     0x926f0:("newarr","8d90000001"), 0x926f5:("stfld","7dcf170004"),
     0x9270f:("ldfld","7bcf170004"), 0x9271c:("stelem.i4","9e"),
@@ -1832,6 +1866,10 @@ def lower_method(token, record, get_sig, methods, fields, enum32, ref_types, met
     setup_add = setup_bounds_add_site(record) if level_bounds_insert and token == SETUP_COLLIDER else None
     layers_sites = setup_layer_sites(record) if setup_layer_names and token == SETUP_COLLIDER else {}
     playerid_names=(player_find_proof.get("playerid_names") if player_find_proof and token==0x06003b31 else None)
+    player_manager_store=(player_find_proof.get("player_manager_store") if player_find_proof and
+        token in PLAYER_MANAGER_DICT_READS and record.get("declaring_type_token")=="0x02000acb" and record.get("type")=="PlayerManager"
+        and record.get("assembly")=="Assembly-CSharp.dll" and record.get("is_static") is True else None)
+
 
     layers_at = {offset: (slot, value) for slot, (offset, value) in layers_sites.items()}
     offsets = [i["offset"] for i in items]
@@ -2067,6 +2105,43 @@ def lower_method(token, record, get_sig, methods, fields, enum32, ref_types, met
                 drops,required=2,("self",string_kind)
                 statement=(f"if (!cup_u_set_player_controller_object_name(self,{stack(1,string_kind)})) "
                            "__builtin_trap();")
+            elif player_manager_store and (ins["offset"] in PLAYER_MANAGER_DICT_READS.get(token,())
+                                          or (token,ins["offset"])==(0x06004255,0x23aacb)):
+                site=ins["offset"]
+                publish=site==0x23aacb
+                kind="ref:"+PLAYER_MANAGER_DICT_TAG
+                require((op,ins.get("bytes"))==(("stsfld","80cd480004") if publish else ("ldsfld","7ecd480004"))
+                        and isinstance(operand,dict) and
+                        tuple(operand.get(k) for k in ("kind","table","rid","symbol","declaring_type_token"))==
+                        ("metadata_token","Field",0x48cd,"PlayerManager::players","0x02000acb"),
+                        "original PlayerManager.players field operand changed")
+                if publish:
+                    require(types[-1:]==(kind,),"PlayerManager publication requires its checked dictionary")
+                    drops,required=1,(kind,)
+                    statement=f"if (!cup_u_publish_player_manager_players({stack(1,kind)})) __builtin_trap();"
+                else:
+                    adds,pushed=1,(kind,)
+                    statement=f"if (!cup_u_read_player_manager_players(&{stack(0,kind)})) __builtin_trap();"
+            elif player_manager_store and (spec:=PLAYER_MANAGER_DICT_CALLS.get((token,ins["offset"]))):
+                player_manager_dictionary_member(ins,operand,spec)
+                kind,actor="ref:"+PLAYER_MANAGER_DICT_TAG,"ref:0x020009d2"
+                action=spec[-1]
+                if action=="new":
+                    adds,pushed=1,(kind,)
+                    dest=stack(0,kind)
+                    statement=f"{dest}=cup_u_new_player_manager_players(); if (!{dest}) __builtin_trap();"
+                elif action=="get":
+                    require(types[-2:]==(kind,"value"),"PlayerManager dictionary Get stack changed")
+                    drops,adds,required,pushed=2,1,(kind,"value"),(actor,)
+                    statement=(f"if (!cup_u_player_manager_players_get({stack(2,kind)},{stack(1)},"
+                               f"&{stack(2,actor)})) __builtin_trap();")
+                else:
+                    require(len(types)>=3 and types[-3:-1]==(kind,"value") and
+                            (types[-1]=="null" or action=="set" and types[-1]==actor),
+                            "PlayerManager dictionary mutation stack changed")
+                    drops,required=3,types[-3:]
+                    statement=(f"if (!cup_u_player_manager_players_{action}({stack(3,kind)},{stack(2)},"
+                               f"{stack(1,types[-1])})) __builtin_trap();")
             elif i in layers_at:
                 slot, value = layers_at[i]
                 require(0 <= slot < len(locals_) and locals_[slot] == 0x08 and enum32.get(LAYER_ENUM) == "08",
@@ -4137,6 +4212,26 @@ def emit_c(methods, roots, fields=None, enum32=None, ref_types=None, method_owne
                         for k,v in shape.items() if k!="controller_field")
                 and not (set(shape["new_controller"])&set(shape["new_bool"])),
                 "invalid original player array site bindings")
+    if player_find_proof is not None and "player_manager_store" in player_find_proof:
+        proof=player_find_proof["player_manager_store"]
+        require(unity_registry and arena_ref_writes and ref_types.get("0x020009d2")=="AbstractPlayerController"
+                and enum32.get("0x02000ac8")=="08" and PLAYER_MANAGER_DICT_TAG not in ref_types
+                and PLAYER_MANAGER_DICT_TAG not in value_types and
+                all(a.get("tag")!=PLAYER_MANAGER_DICT_TAG for a in (array_types or {}).values()) and
+                all(a.get("tag")!=PLAYER_MANAGER_DICT_TAG for a in closed_lists.values()) and
+                isinstance(proof,dict) and tuple(proof.get(k) for k in ("field","closed_spec","key_type","value_type",
+                    "awake_method","construct_site","publish_site","seed_add_sites","seed_keys","set_sites","get_sites",
+                    "live_value_view_site","signed_key_equality","signed_key_hash","covers_rewired","covers_runtime_dictionary"))==
+                (0x040048cd,PLAYER_MANAGER_DICT_SPEC,"signed_int32",0x020009d2,0x06004255,0x23aac6,0x23aacb,
+                 (0x23aad7,0x23aae3),(0,1),{0x06004270:(0x23bd52,),0x06004271:(0x23bd60,),
+                 0x06004272:(0x23bd74,0x23bd80)},{0x06004273:(0x23bd8d,)},(0x0600427a,0x23bec0),
+                 "exact_bits","original_int32_word",False,False),
+                "invalid original PlayerManager players dictionary proof")
+        field_access=proof.get("direct_field_uses",{})
+        require(isinstance(field_access,dict) and all(
+                (site,"ldsfld") in field_access.get(t,()) for t,sites in PLAYER_MANAGER_DICT_READS.items() for site in sites)
+                and (0x23aacb,"stsfld") in field_access.get(0x06004255,()),
+                "invalid original PlayerManager players dictionary field provenance")
     if player_find_proof is not None and "playerid_names" in player_find_proof:
         receipt=player_find_proof["playerid_names"]
         names=receipt.get("names") if isinstance(receipt,dict) else None
@@ -4782,6 +4877,16 @@ def emit_c(methods, roots, fields=None, enum32=None, ref_types=None, method_owne
         header.append("extern int cup_u_instantiate_player(unsigned char *, u32, unsigned char **);")
     if any("cup_u_checked_component_cast(" in body for body in bodies):
         header.append("extern int cup_u_checked_component_cast(unsigned char *, int (*)(u32), unsigned char **);")
+    for symbol,proto in (
+        ("cup_u_read_player_manager_players","int cup_u_read_player_manager_players(unsigned char **);"),
+        ("cup_u_new_player_manager_players","unsigned char *cup_u_new_player_manager_players(void);"),
+        ("cup_u_publish_player_manager_players","int cup_u_publish_player_manager_players(unsigned char *);"),
+        ("cup_u_player_manager_players_get","int cup_u_player_manager_players_get(const unsigned char *,u32,unsigned char **);"),
+        ("cup_u_player_manager_players_set","int cup_u_player_manager_players_set(unsigned char *,u32,unsigned char *);"),
+        ("cup_u_player_manager_players_add","int cup_u_player_manager_players_add(unsigned char *,u32,unsigned char *);"),
+    ):
+        if any(symbol+"(" in body for body in bodies):
+            header.append("extern "+proto)
     if any("cup_u_set_player_controller_object_name(" in body for body in bodies):
         header.append("extern int cup_u_set_player_controller_object_name(const unsigned char *, const unsigned char *);")
     if any("cup_u_playerdata_puzzle_random_range(" in body for body in bodies):

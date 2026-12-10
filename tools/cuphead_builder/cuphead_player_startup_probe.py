@@ -25,6 +25,7 @@ try:
     from .cuphead_puzzle_random_proof import CORE, PuzzleRandomProofError, prove_original_puzzle_random
     from .cuphead_playerid_format_proof import prove_playerid_format
     from .cuphead_player_object_name_proof import prove_original_controller_object_name
+    from .cuphead_player_manager_store_proof import prove_player_manager_store
     from .cuphead_playerinventory_layout import PlayerInventoryLayoutError, enroll_inventory_startup, prove_inventory_startup
     from .cuphead_transform_list_proof import TransformListProofError
     from .cuphead_progress_startup_sites import prove_original_progress_startup
@@ -46,6 +47,7 @@ except ImportError:
     from cuphead_puzzle_random_proof import CORE, PuzzleRandomProofError, prove_original_puzzle_random
     from cuphead_playerid_format_proof import prove_playerid_format
     from cuphead_player_object_name_proof import prove_original_controller_object_name
+    from cuphead_player_manager_store_proof import prove_player_manager_store
     from cuphead_playerinventory_layout import PlayerInventoryLayoutError, enroll_inventory_startup, prove_inventory_startup
     from cuphead_transform_list_proof import TransformListProofError
     from cuphead_progress_startup_sites import prove_original_progress_startup
@@ -159,6 +161,11 @@ def probe(folder,dll,compiler,private_original=None):
                 binding["player_object_name"]=prove_original_controller_object_name(md,methods)
             except (ValueError,KeyError,OSError):
                 pass  # Do not guess the serialized PlayerId names or numeric CLR behavior.
+        if "player_object_name" in binding:
+            try:
+                binding["player_manager_store"]=prove_player_manager_store(md,methods,mono)
+            except (ValueError,KeyError,OSError):
+                pass  # Do not fabricate the authored players map or silently use defaults.
     finally:
         md.close()
     allowed=aot.EXTERNAL_SCOPES

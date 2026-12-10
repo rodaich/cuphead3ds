@@ -17,6 +17,9 @@ on:
       - 'tools/cuphead_builder/cuphead_player_instantiate_proof.py'
       - 'tools/cuphead_builder/cuphead_player_spawn_position_proof.py'
       - 'tools/cuphead_builder/cuphead_player_levelinit_proof.py'
+      - 'tools/cuphead_builder/cuphead_player_manager_store_proof.py'
+      - 'tools/cuphead_builder/test_cuphead_player_manager_store_proof.py'
+      - 'tools/cuphead_builder/test_cuphead_player_manager_players.py'
       - 'tools/cuphead_builder/cuphead_player_controller_layout.py'
       - 'tools/cuphead_builder/test_cuphead_player_controller_layout.py'
       - 'tools/cuphead_builder/cuphead_player_nested_layout.py'
@@ -246,6 +249,9 @@ jobs:
               tools.cuphead_builder.test_cuphead_spawn_position_aot \
               tools.cuphead_builder.test_cuphead_player_levelinit_aot \
               tools.cuphead_builder.test_cuphead_playerid_format_proof \
+              tools.cuphead_builder.test_cuphead_player_manager_store_proof \
+              tools.cuphead_builder.test_cuphead_player_manager_aot \
+              tools.cuphead_builder.test_cuphead_player_manager_players \
               tools.cuphead_builder.test_cuphead_player_object_name_proof \
               tools.cuphead_builder.test_cuphead_player_levelinit_proof \
               tools.cuphead_builder.test_cuphead_player_deferred_destroy_proof \
