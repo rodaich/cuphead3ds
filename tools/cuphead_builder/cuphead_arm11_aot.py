@@ -1954,6 +1954,20 @@ def lower_method(token, record, get_sig, methods, fields, enum32, ref_types, met
                 adds, pushed = 1, ("value",)
                 statement = ("{ u32 mode=0; if (cup_rt_player_multiplayer_read(&mode)!=1 || mode>1u) "
                              f"{{ __builtin_trap(); }} {stack(0)}=mode; }}")
+            elif (op=="call" and token==0x06000aa3 and player_find_proof
+                  and player_find_proof.get("random_range",{}).get("offset")==ins.get("offset")):
+                require(record.get("assembly")=="Assembly-CSharp.dll" and
+                        (own_token,record.get("type"),record.get("name"),record.get("signature_hex"))==
+                        ("0x02000383","Rand","Bool","000002") and i>=2 and
+                        (items[i-2].get("opcode"),items[i-1].get("opcode"))==("ldc.i4.0","ldc.i4.2") and
+                        isinstance(operand,dict) and
+                        (operand.get("kind"),operand.get("table"),operand.get("rid"),operand.get("symbol"),
+                         operand.get("signature_hex"),operand.get("scope_assembly"),operand.get("scope_public_key_token"))==
+                        ("metadata_token","MemberRef",0x172,"UnityEngine.Random::Range","0002080808",
+                         "UnityEngine.CoreModule",""),"original Rand.Bool integer draw changed")
+                drops,adds,required,pushed=2,1,("value","value"),("value",)
+                statement=(f"{{ u32 draw; if (cup_u_startup_random_range({stack(2)}, {stack(1)}, &draw)!=1) "
+                           f"{{ __builtin_trap(); }} {stack(2)}=draw; }}")
             elif fixed_time and op == "ldsfld":
                 owner, field = fixed_time
                 require(isinstance(operand, dict) and operand.get("kind") == "metadata_token"
@@ -3328,6 +3342,9 @@ def emit_c(methods, roots, fields=None, enum32=None, ref_types=None, method_owne
                         for k,v in shape.items() if k!="controller_field")
                 and not (set(shape["new_controller"])&set(shape["new_bool"])),
                 "invalid original player array site bindings")
+    if player_find_proof is not None and "random_range" in player_find_proof:
+        require(player_find_proof["random_range"]=={"offset":0x7dd74,"member":0x0a000172}
+                and 0x06000aa3 in methods,"invalid original Rand.Bool integer Range proof")
     if player_find_proof is not None and "multiplayer_read" in player_find_proof:
         require(player_find_proof["multiplayer_read"]=={"offset":0x4b79d,"field":0x040048c2,"solo_branch":0x4b8b1},
                 "invalid original PlayerManager.Multiplayer read proof")
@@ -3794,6 +3811,8 @@ def emit_c(methods, roots, fields=None, enum32=None, ref_types=None, method_owne
                           f"if (!cup_match_{k[2:]}(tag) || !cup_rt_store_ref(slot, obj, tag)) {{ __builtin_trap(); }} }}")
     if any("cup_u_read_component_gameobject(" in body for body in bodies):
         header.append("extern int cup_u_read_component_gameobject(const unsigned char *, unsigned char **);")
+    if any("cup_u_startup_random_range(" in body for body in bodies):
+        header.append("extern int cup_u_startup_random_range(u32, u32, u32 *);")
     if any("cup_rt_player_multiplayer_read(" in body for body in bodies):
         header.append("extern int cup_rt_player_multiplayer_read(u32 *);")
     if player_input_awake_proof:

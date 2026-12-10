@@ -1,4 +1,5 @@
 #include "cuphead_object_arena.h"
+#include "cuphead_arena_fresh_internal.h"
 
 #define ALIGNMENT 8u
 #define HEADER_BYTES 8u
@@ -6,6 +7,7 @@ static unsigned char *arena;
 static uint32_t capacity;
 static uint32_t used;
 static uint32_t generation;
+static unsigned batch_in_progress;
 
 static void put_u32(unsigned char *p, uint32_t v)
 {
@@ -16,7 +18,7 @@ static void put_u32(unsigned char *p, uint32_t v)
 int cup_rt_bind_arena(void *storage, uint32_t bytes)
 {
     uintptr_t start = (uintptr_t)storage;
-    if (!start || (start & (ALIGNMENT - 1u)) || bytes < HEADER_BYTES + ALIGNMENT
+    if (batch_in_progress || !start || (start & (ALIGNMENT - 1u)) || bytes < HEADER_BYTES + ALIGNMENT
         || UINTPTR_MAX - start < bytes)
         return 0;
     arena = storage;
@@ -26,7 +28,7 @@ int cup_rt_bind_arena(void *storage, uint32_t bytes)
     return 1;
 }
 
-unsigned char *cup_rt_new(uint32_t type_token, uint32_t payload_bytes)
+static unsigned char *new_payload(uint32_t type_token, uint32_t payload_bytes)
 {
     if (!arena || type_token <= 0x02000000u || type_token > 0x02ffffffu
         || payload_bytes == 0 || payload_bytes > UINT32_MAX - HEADER_BYTES - (ALIGNMENT - 1u))
@@ -43,6 +45,49 @@ unsigned char *cup_rt_new(uint32_t type_token, uint32_t payload_bytes)
     for (uint32_t i = 0; i < total - HEADER_BYTES; ++i)
         payload[i] = 0;
     return object + HEADER_BYTES;
+}
+
+
+unsigned char *cup_rt_new(uint32_t type_token, uint32_t payload_bytes)
+{
+    return batch_in_progress ? 0 : new_payload(type_token, payload_bytes);
+}
+
+int cup_rt_publish_fresh_batch(uint32_t expected_generation,
+                              const CupArenaFreshSpec *specs, uint32_t count,
+                              CupArenaFreshPublisher publish, void *context)
+{
+    if (!arena || batch_in_progress || !expected_generation || expected_generation != generation ||
+        !specs || !count || count > CUP_ARENA_FRESH_LIMIT || !publish)
+        return 0;
+    uint32_t remaining = capacity - used;
+    for (uint32_t i = 0; i < count; ++i) {
+        uint32_t tag = specs[i].tag, size = specs[i].size;
+        if (tag <= 0x02000000u || tag > 0x02ffffffu || !size ||
+            size > UINT32_MAX - HEADER_BYTES - (ALIGNMENT - 1u))
+            return 0;
+        uint32_t total = (HEADER_BYTES + size + ALIGNMENT - 1u) & ~(ALIGNMENT - 1u);
+        if (total > remaining)
+            return 0;
+        remaining -= total;
+    }
+
+    unsigned char *fresh[CUP_ARENA_FRESH_LIMIT];
+    uint32_t start = used;
+    batch_in_progress = 1;
+    for (uint32_t i = 0; i < count; ++i)
+        fresh[i] = new_payload(specs[i].tag, specs[i].size);
+    if (!publish(fresh, count, context)) {
+        /* The trusted publisher must not have made incomplete wrappers visible. */
+        volatile unsigned char *scratch = arena;
+        for (uint32_t i = start; i < used; ++i)
+            scratch[i] = 0;
+        used = start;
+        batch_in_progress = 0;
+        return 0;
+    }
+    batch_in_progress = 0;
+    return 1;
 }
 
 static uint32_t get_u32(const unsigned char *p)

@@ -190,6 +190,50 @@ def multiplayer_read(tables, raw, decoded):
     return {"offset":0x4b79d,"field":0x040048c2,"solo_branch":0x4b8b1}
 
 
+RAND_BOOL, RANDOM_RANGE_INTS = 0x06000aa3, 0x0a000172
+RANDOM_CORE_RANGE, RANDOM_CORE_INTCALL = 0x06000b40, 0x06000b41
+
+
+def prove_startup_random_range(md, tables, game, core, root_ops):
+    """Authenticate Rand.Bool and its one opaque engine draw; no PRNG guessed."""
+    need(sum(i.opcode.name=="call" and getattr(i.operand,"value",None)==RAND_BOOL
+             for i in root_ops)==1,"player_random_wrong_original_caller")
+    rng=checked_method(tables,0x02000383,RAND_BOOL,"Rand","Bool","000002",True)
+    raw=CilMethodBody(_DnfileMethodBodyReader(md.game,rng))
+    audit=game[RAND_BOOL]
+    ops=audit.get("instructions") or []
+    need(audit.get("assembly")==GAME and audit.get("declaring_type_token")=="0x02000383"
+         and audit.get("name")=="Bool" and audit.get("signature_hex")=="000002"
+         and audit.get("rva")==int(rng.Rva) and not raw.exception_handlers and not raw.local_var_sig_tok
+         and tuple(i.opcode.name for i in raw.instructions)==
+             ("ldc.i4.0","ldc.i4.2","call","ldc.i4.1","bne.un","ldc.i4.1","br","ldc.i4.0","ret")
+         and len(ops)==len(raw.instructions)
+         and all(x.opcode.name==a.get("opcode") and int(x.offset)==a.get("offset")
+                 and x.get_bytes().hex()==a.get("bytes")
+                 and (type(x.operand) is not int or x.operand==a.get("operand"))
+                 for a,x in zip(ops,raw.instructions))
+         and getattr(raw.instructions[2].operand,"value",None)==RANDOM_RANGE_INTS
+         and ops[2].get("offset")==0x7dd74
+         and ops[4].get("operand")==ops[7]["offset"] and ops[6].get("operand")==ops[8]["offset"],
+         "player_random_wrong_bool_body")
+    ref=get(rows(tables,"MemberRef"),RANDOM_RANGE_INTS)
+    need(str(ref.Name)=="Range" and blob(ref.Signature).hex()=="0002080808"
+         and table_name(ref.Class)=="TypeRef" and type_name(ref.Class.row)=="UnityEngine.Random",
+         "player_random_wrong_integer_overload")
+    engine,obj,library=md.resolve_ref(tables,ref.Class.row)
+    need(library=="UnityEngine.CoreModule" and obj is get(rows(engine,"TypeDef"),0x02000091),
+         "player_random_wrong_engine_owner")
+    wrapper=checked_method(engine,0x02000091,RANDOM_CORE_RANGE,"UnityEngine.Random","Range","0002080808",True)
+    native=checked_method(engine,0x02000091,RANDOM_CORE_INTCALL,"UnityEngine.Random","RandomRangeInt","0002080808",True)
+    need(not native.Rva and native.ImplFlags.miInternalCall,"player_random_expected_engine_call")
+    sequence=checked_body(md.load(md.directory/CORE),wrapper,core[RANDOM_CORE_RANGE],"0002080808",
+                          "Range",CORE,"070108",{3:RANDOM_CORE_INTCALL})
+    need(tuple(i["opcode"] for i in sequence)==
+         ("nop","ldarg.0","ldarg.1","call","stloc.0","br","ldloc.0","ret")
+         and sequence[5].get("operand")==sequence[6]["offset"],"player_random_engine_wrapper_changed")
+    return {"offset":0x7dd74,"member":RANDOM_RANGE_INTS}
+
+
 def prove_player_find_binding(original, canonical_audit_dir, verify_arrays=False):
     folder=Path(canonical_audit_dir)
     log=folder/"CUPHEAD-MANAGED-METHODS.jsonl"
@@ -273,6 +317,7 @@ def prove_player_find_binding(original, canonical_audit_dir, verify_arrays=False
             result["arrays"]=array_sites(tables,clr,raw,gc)
             result["chalice_accessors"]=chalice_array_accessors(md.game,tables,game,raw)
             result["multiplayer_read"]=multiplayer_read(tables,raw,gc)
+            result["random_range"]=prove_startup_random_range(md,tables,game,core,raw)
         return result
     finally:
         md.close()

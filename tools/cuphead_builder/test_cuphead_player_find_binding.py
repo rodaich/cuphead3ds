@@ -49,4 +49,5 @@ class PlayerFindBindingTests(unittest.TestCase):
                                            os.environ["CUPHEAD_PRIVATE_AUDIT"],verify_arrays=True)
         self.assertEqual(out["chalice_accessors"],{"field":0x1c11,"getter":0x0600129d,"setter":0x0600129e})
         self.assertEqual(out["multiplayer_read"],{"offset":0x4b79d,"field":0x040048c2,"solo_branch":0x4b8b1})
+        self.assertEqual(out["random_range"],{"offset":0x7dd74,"member":0x0a000172})
         self.assertFalse(out["covers_runtime_instantiation"])

@@ -1,0 +1,14 @@
+#ifndef CUPHEAD_STARTUP_RANDOM_H
+#define CUPHEAD_STARTUP_RANDOM_H
+
+#include <stdint.h>
+
+typedef int (*CupUnityRandomInt)(void *state, uint32_t min, uint32_t max, uint32_t *out);
+
+/* One authoritative Unity engine stream (or private capture playback).
+ * A provider must consume one original draw on success, never reseed for
+ * this call. Bind on the game thread before original startup. */
+int cup_u_bind_startup_random(CupUnityRandomInt draw, void *state);
+int cup_u_startup_random_range(uint32_t min, uint32_t max, uint32_t *out);
+
+#endif
