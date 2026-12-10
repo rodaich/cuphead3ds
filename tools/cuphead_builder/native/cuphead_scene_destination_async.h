@@ -19,7 +19,7 @@ typedef enum {
 
 typedef struct {
     CupSceneDestinationBackend backend;
-    uint32_t generation, handle, last_yield_frame;
+    uint32_t generation, handle, build_index, last_yield_frame;
     uint8_t state, yielded, busy;
 } CupSceneDestinationAsync;
 
@@ -32,6 +32,11 @@ typedef struct {
 int cup_scene_destination_start(CupSceneDestinationAsync *,
     const CupSceneDestinationBackend *, const CupVerifiedSceneHandoff *,
     uint32_t site, uint32_t level, uint32_t scene, const unsigned char *runtime_name);
+
+/* Trust a materializer receipt only for the same live, incomplete native
+ * request. Poll callbacks themselves cannot re-enter this publication path. */
+int cup_scene_destination_accepts_world(const CupSceneDestinationAsync *op,
+    uint32_t generation, uint32_t build_index, uint32_t loader_handle);
 
 /* First evaluation may run on the frame in which start occurred. A WAIT is
  * original yield null; reevaluating the same frame cannot call the backend.

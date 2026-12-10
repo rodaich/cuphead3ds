@@ -107,3 +107,31 @@ int cup_u_read_playerdata_puzzle(unsigned char *owner, unsigned char **out)
     *out=array;
     return 1;
 }
+
+unsigned char *cup_u_new_playerdata_puzzle(uint32_t count)
+{
+    if (count!=3u)
+        return 0;
+    return cup_rt_new_array(CUP_PLAYERDATA_PUZZLE_ARRAY_TAG,count,4);
+}
+
+int cup_u_write_playerdata_puzzle(unsigned char *owner,unsigned char *array)
+{
+    uint32_t count;
+    return cup_rt_matches_payload(owner,0x0200040bu,104u) &&
+        cup_u_playerdata_puzzle_length(array,&count) && count==3u &&
+        cup_rt_store_ref(owner+16,array,CUP_PLAYERDATA_PUZZLE_ARRAY_TAG);
+}
+
+int cup_u_store_playerdata_puzzle_word(unsigned char *array,uint32_t ix,uint32_t value)
+{
+    uint32_t count;
+    if (!cup_u_playerdata_puzzle_length(array,&count) || count!=3u || ix>=count)
+        return 0;
+    unsigned char *slot=cup_rt_array_element(array,CUP_PLAYERDATA_PUZZLE_ARRAY_TAG,ix);
+    if (!slot)
+        return 0;
+    for (unsigned i=0;i<4;i++)
+        slot[i]=(unsigned char)(value>>(8u*i));
+    return 1;
+}

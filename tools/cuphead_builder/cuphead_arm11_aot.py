@@ -728,6 +728,13 @@ PLAYERDATA_PUZZLE_LIST_CALLS = {
 }
 
 
+PLAYERDATA_PUZZLE_ARRAY = {
+    0x926f0:("newarr","8d90000001"), 0x926f5:("stfld","7dcf170004"),
+    0x9270f:("ldfld","7bcf170004"), 0x9271c:("stelem.i4","9e"),
+    0x92731:("ldfld","7bcf170004"), 0x92736:("ldlen","8e"),
+}
+
+
 def playerdata_puzzle_call(proof,ins,operand):
     site=ins["offset"]
     operation,rid,name,sig,depth,result=PLAYERDATA_PUZZLE_LIST_CALLS[site]
@@ -2355,6 +2362,45 @@ def lower_method(token, record, get_sig, methods, fields, enum32, ref_types, met
                 drops,adds,required,pushed=2,1,("value","value"),("value",)
                 statement=(f"{{ u32 draw; if (cup_u_startup_random_range({stack(2)}, {stack(1)}, &draw)!=1) "
                            f"{{ __builtin_trap(); }} {stack(2)}=draw; }}")
+            elif (playerdata_lists and "puzzle_layout" in player_find_proof and token==0x06000e89
+                  and "puzzle_array" in player_find_proof["playerdata_lists"]
+                  and ins["offset"] in PLAYERDATA_PUZZLE_ARRAY):
+                actor,puzzle="ref:0x0200040b","ref:0x02e00007"
+                require((op,ins.get("bytes"))==PLAYERDATA_PUZZLE_ARRAY[ins["offset"]],
+                        "unverified original PlayerData puzzle array instruction")
+                if op=="newarr":
+                    require(i and items[i-1].get("opcode")=="ldc.i4.3" and types[-1:]==("value",)
+                            and isinstance(operand,dict) and
+                            tuple(operand.get(k) for k in ("kind","table","rid","symbol"))==
+                            ("metadata_token","TypeRef",0x90,"System.Int32"),
+                            "unverified original PlayerData puzzle allocation")
+                    drops,adds,required,pushed=1,1,("value",),(puzzle,)
+                    dest=stack(1,puzzle)
+                    statement=f"{dest}=cup_u_new_playerdata_puzzle({stack(1)}); if (!{dest}) __builtin_trap();"
+                elif op in ("stfld","ldfld"):
+                    require(isinstance(operand,dict) and
+                            tuple(operand.get(k) for k in ("kind","table","rid","symbol","declaring_type_token"))==
+                            ("metadata_token","Field",0x17cf,"PlayerData::curseCharmPuzzleOrder","0x0200040b"),
+                            "unverified original PlayerData puzzle array field")
+                    if op=="stfld":
+                        require(types[-2:] in (("self",puzzle),(actor,puzzle)),"wrong puzzle field store stack")
+                        obj="self" if types[-2]=="self" else stack(2,actor)
+                        drops,required=2,types[-2:]
+                        statement=f"if (!cup_u_write_playerdata_puzzle({obj},{stack(1,puzzle)})) __builtin_trap();"
+                    else:
+                        require(types[-1:] in (("self",),(actor,)),"wrong puzzle field load stack")
+                        obj="self" if types[-1]=="self" else stack(1,actor)
+                        drops,adds,required,pushed=1,1,types[-1:],(puzzle,)
+                        statement=f"if (!cup_u_read_playerdata_puzzle({obj},&{stack(1,puzzle)})) __builtin_trap();"
+                elif op=="stelem.i4":
+                    require(types[-3:]==(puzzle,"value","value"),"wrong puzzle array store stack")
+                    drops,required=3,types[-3:]
+                    statement=(f"if (!cup_u_store_playerdata_puzzle_word({stack(3,puzzle)},{stack(2)},{stack(1)})) "
+                               "__builtin_trap();")
+                else:
+                    require(types[-1:]==(puzzle,),"wrong puzzle length stack")
+                    drops,adds,required,pushed=1,1,(puzzle,),("value",)
+                    statement=f"if (!cup_u_playerdata_puzzle_length({stack(1,puzzle)},&{stack(1)})) __builtin_trap();"
             elif (player_find_proof and "puzzle_layout" in player_find_proof and token == 0x06000e88
                   and op=="ldfld" and ins["offset"] in (0x9266d,0x9267e)):
                 actor="ref:0x0200040b"
@@ -4071,6 +4117,11 @@ def emit_c(methods, roots, fields=None, enum32=None, ref_types=None, method_owne
         require(arena_ref_writes,"PlayerData list proof needs checked arena writes")
         validate_playerdata_list_proof(player_find_proof["playerdata_lists"],fields,object_sizes,ref_types,
                                        closed_lists,array_types,value_types)
+        puzzle_array=player_find_proof["playerdata_lists"].get("puzzle_array")
+        if puzzle_array is not None:
+            require("puzzle_layout" in player_find_proof and puzzle_array=={
+                "element":0x01000090,"field":0x040017cf,"count":3,"sites":tuple(PLAYERDATA_PUZZLE_ARRAY)},
+                "invalid original PlayerData puzzle array proof")
     if player_find_proof is not None and "save_slot" in player_find_proof:
         shape=player_find_proof["save_slot"]
         slot=methods.get(0x06000e88,{})
@@ -4621,6 +4672,9 @@ def emit_c(methods, roots, fields=None, enum32=None, ref_types=None, method_owne
         ("cup_u_save_slot_array_length","int cup_u_save_slot_array_length(unsigned char *,u32 *);"),
         ("cup_u_new_save_slot_array","unsigned char *cup_u_new_save_slot_array(u32);"),
         ("cup_u_load_save_slot","int cup_u_load_save_slot(unsigned char *,u32,unsigned char **);"),
+        ("cup_u_new_playerdata_puzzle","unsigned char *cup_u_new_playerdata_puzzle(u32);"),
+        ("cup_u_write_playerdata_puzzle","int cup_u_write_playerdata_puzzle(unsigned char *,unsigned char *);"),
+        ("cup_u_store_playerdata_puzzle_word","int cup_u_store_playerdata_puzzle_word(unsigned char *,u32,u32);"),
         ("cup_u_read_playerdata_puzzle","int cup_u_read_playerdata_puzzle(unsigned char *,unsigned char **);"),
         ("cup_u_playerdata_puzzle_length","int cup_u_playerdata_puzzle_length(const unsigned char *,u32 *);"),
         ("cup_u_store_save_slot","int cup_u_store_save_slot(unsigned char *,u32,unsigned char *);"),

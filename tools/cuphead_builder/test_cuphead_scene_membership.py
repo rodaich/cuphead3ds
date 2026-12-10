@@ -14,7 +14,10 @@ except ImportError:
 
 NATIVE=Path(__file__).with_name("native")
 SOURCES=[str(NATIVE/name) for name in ("cuphead_scene_membership_test.c","cuphead_scene_membership.c",
-                                      "cuphead_object_arena.c","cuphead_unity_objects.c","cuphead_scene_component_query.c")]
+                                      "cuphead_object_arena.c","cuphead_unity_objects.c","cuphead_scene_component_query.c",
+                                      "cuphead_scene_destination_world.c","cuphead_scene_destination_async.c",
+                                      "cuphead_scene_handoff.c",
+                                      "cuphead_managed_string.c")]
 
 
 class SceneMembershipTests(unittest.TestCase):

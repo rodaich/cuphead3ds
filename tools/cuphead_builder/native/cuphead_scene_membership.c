@@ -77,34 +77,82 @@ static int ancestry_matches(const CupSceneMembershipComponent *rows, uint32_t co
     return 0;
 }
 
-int cup_u_scene_membership_admit(uint32_t generation, const unsigned char *root,
-    const CupSceneMembershipComponent *components, uint32_t count)
+static int validate_root(const unsigned char *root,
+    const CupSceneMembershipComponent *components,uint32_t count)
 {
-    if (enumerating || !current(generation) || !root || !components
-        || !count || count>CAPACITY-used || !in_table(components,count,root))
+    if (!root || !components || !count || count>CAPACITY || !in_table(components,count,root))
         return 0;
-    for (uint32_t i=0; i<count; ++i) {
+    for (uint32_t i=0;i<count;++i) {
         const CupSceneMembershipComponent *r=&components[i];
-        if (!component_matches(r)
-            || !ancestry_matches(components,count,r->transform,root))
+        if (!component_matches(r) || !ancestry_matches(components,count,r->transform,root))
             return 0;
-        for (uint32_t j=0; j<i; ++j)
+        for (uint32_t j=0;j<i;++j)
             if (r->component==components[j].component)
                 return 0;
-        for (uint32_t j=0; j<used; ++j)
-            if (r->component==members[j].row.component || root==members[j].root)
-                return 0;
     }
-    for (uint32_t i=0; i<count; ++i) {
+    return 1;
+}
+
+static void write_members(Member *destination,const unsigned char *root,
+    const CupSceneMembershipComponent *components,uint32_t count)
+{
+    for (uint32_t i=0;i<count;++i) {
         const CupSceneMembershipComponent *r=&components[i];
-        Member *m=&members[used+i];
+        Member *m=&destination[i];
         m->root=root;
         m->row.component=r->component;
         m->row.transform=r->transform;
         m->row.loaded_scene_instance=1;
         m->row.excluded_by_dontsave=r->excluded_by_dontsave;
     }
+}
+
+int cup_u_scene_membership_admit(uint32_t generation, const unsigned char *root,
+    const CupSceneMembershipComponent *components, uint32_t count)
+{
+    if (enumerating || !current(generation) || count>CAPACITY-used
+        || !validate_root(root,components,count))
+        return 0;
+    for (uint32_t i=0;i<used;++i)
+        if (root==members[i].root || in_table(components,count,members[i].row.component))
+            return 0;
+    write_members(members+used,root,components,count);
     used+=count;
+    return 1;
+}
+
+int cup_u_scene_membership_publish_world(uint32_t generation, const CupSceneWorldRoot *roots,
+    uint32_t root_count, CupSceneMembershipOrder order, void *context)
+{
+    if (enumerating || !generation || generation!=cup_rt_generation()
+        || generation==scene_generation || !order || !roots || !root_count || root_count>CAPACITY)
+        return 0;
+    uint32_t total=0;
+    /* No callback or publication during preflight. Every row must be valid,
+     * including the final root; never expose a partially admitted world. */
+    for (uint32_t i=0;i<root_count;++i) {
+        const CupSceneWorldRoot *r=&roots[i];
+        if (r->count>CAPACITY-total || !validate_root(r->root,r->components,r->count))
+            return 0;
+        for (uint32_t j=0;j<i;++j) {
+            if (r->root==roots[j].root)
+                return 0;
+            for (uint32_t k=0;k<r->count;++k)
+                if (in_table(roots[j].components,roots[j].count,r->components[k].component))
+                    return 0;
+        }
+        total+=r->count;
+    }
+    uint32_t offset=0;
+    for (uint32_t i=0;i<root_count;++i) {
+        write_members(members+offset,roots[i].root,roots[i].components,roots[i].count);
+        offset+=roots[i].count;
+    }
+    used=total;
+    ordering=order;
+    order_context=context;
+    scene_generation=generation;
+    complete=1;
     return 1;
 }
 

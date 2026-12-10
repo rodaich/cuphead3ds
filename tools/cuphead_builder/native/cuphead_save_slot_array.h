@@ -18,6 +18,9 @@ int cup_u_load_save_slot(unsigned char *, uint32_t, unsigned char **);
 int cup_u_store_save_slot(unsigned char *, uint32_t, unsigned char *);
 /* Exact authenticated PlayerData puzzle slot, not alternate save storage. */
 #define CUP_PLAYERDATA_PUZZLE_ARRAY_TAG UINT32_C(0x02e00007)
+unsigned char *cup_u_new_playerdata_puzzle(uint32_t);
+int cup_u_write_playerdata_puzzle(unsigned char *, unsigned char *);
+int cup_u_store_playerdata_puzzle_word(unsigned char *, uint32_t, uint32_t);
 int cup_u_read_playerdata_puzzle(unsigned char *, unsigned char **);
 int cup_u_playerdata_puzzle_length(const unsigned char *, uint32_t *);
 #endif

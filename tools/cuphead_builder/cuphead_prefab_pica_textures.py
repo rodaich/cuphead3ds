@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import argparse
 from collections import Counter
+from dataclasses import dataclass, field
 import json
 import os
 from pathlib import Path
@@ -165,7 +166,7 @@ def prepare_texture(identity,resolver,bundle_source=None):
     return _read_verified_texture(identity,resolver,bundle_source,_prepare)
 
 
-def _decode(tree,row,read_companion,*,atlas=False,observe_format=None):
+def _read_encoded(tree,row,read_companion,*,atlas=False,observe_format=None):
     width,height,fmt,base_size,full_size = _source_shape(tree,row,atlas=atlas,observe_format=observe_format)
     origin,encoded = _payload(tree,full_size,read_companion)
     # BC7 modes are encoded as a unary index in the first byte of each block.
@@ -173,6 +174,17 @@ def _decode(tree,row,read_companion,*,atlas=False,observe_format=None):
     # default pixels on malformed data (including any declared mip tail).
     require(fmt != 25 or all(encoded[i] for i in range(0,full_size,16)),
             "invalid_bc7_block_mode")
+    return origin,encoded,(width,height),fmt,base_size
+
+
+def _decode(tree,row,read_companion,*,atlas=False,observe_format=None):
+    origin,encoded,dimensions,fmt,base_size=_read_encoded(
+        tree,row,read_companion,atlas=atlas,observe_format=observe_format)
+    width,height=dimensions
+    return origin,_decode_pixels(encoded,width,height,fmt,base_size,row),dimensions
+
+
+def _decode_pixels(encoded,width,height,fmt,base_size,row):
     try:
         # Invoke UnityPy's decoder directly on validated bytes. The convenient
         # Texture2D.image property would open ResourceReader paths on its own.
@@ -182,7 +194,7 @@ def _decode(tree,row,read_companion,*,atlas=False,observe_format=None):
         if fmt == 3 and image.mode == "RGB":
             image = image.convert("RGBA")  # RGB24 has no stored alpha.
         require(image.mode=="RGBA" and image.size==(width,height),"texture_rgba8_decode_unverified")
-        return origin,image,(width,height)
+        return image
     except Exception:
         raise PayloadError("texture_rgba8_decode_unverified") from None
 
@@ -200,11 +212,78 @@ def prepare_atlas_pages(identity,authored_size,resolver,bundle_source=None,*,reg
     conversion to decoded scanline coordinates.
     """
     def consume(tree,row,read_companion,prefix=""):
-        origin,image,size=_decode(tree,row,read_companion,atlas=True,observe_format=observe_format)
+        origin,encoded,size,fmt,base_size=_read_encoded(
+            tree,row,read_companion,atlas=True,observe_format=observe_format)
         require(size==authored_size,"unverified_atlas_authored_size")
         width,height=size
+        if fmt==25:
+            source=Bc7AtlasPageSource(prefix+origin,encoded[:base_size],size,
+                                      pages.plan(*size,region=region,halo=halo),row.version,row.platform)
+            return source.origin,(source.read(i) for i in range(source.page_count))
+        image=_decode_pixels(encoded,width,height,fmt,base_size,row)
         rgba=image.tobytes("raw","RGBA",width*4,1)
         return prefix+origin,pages.tiles(width,height,rgba,region=region,halo=halo)
+    return _read_verified_texture(identity,resolver,bundle_source,consume)
+
+
+@dataclass(frozen=True)
+class Bc7AtlasPageSource:
+    """Request one bounded native page without decoding the whole atlas.
+
+    Holds only the verified compressed base level after opening. The owner
+    must include stored_bytes in its builder-side compressed source budget.
+    Bundle verification/extraction may still read a full bundle/container.
+    """
+    origin: str
+    _encoded: bytes = field(repr=False)
+    _size: tuple = field(repr=False)
+    _pages: tuple = field(repr=False)
+    _version: object = field(repr=False)
+    _platform: int
+
+    @property
+    def stored_bytes(self):
+        return len(self._encoded)
+
+    @property
+    def page_count(self):
+        return len(self._pages)
+
+    def read(self, ordinal):
+        require(type(ordinal) is int and 0<=ordinal<len(self._pages),"invalid_atlas_page_ordinal")
+        page=self._pages[ordinal]
+        x,y,w,h=page.source_rect
+        # BC7 blocks are independent. Extract only the covering 4x4 blocks,
+        # then crop back to the original source basis (never a Unity UV flip).
+        stride=(self._size[0]+3)//4
+        left,top=x//4,y//4
+        right,bottom=(x+w+3)//4,(y+h+3)//4
+        require(right<=stride and bottom<=(self._size[1]+3)//4,
+                "unverified_atlas_bc7_window")
+        window=b"".join(self._encoded[16*(j*stride+left):16*(j*stride+right)]
+                        for j in range(top,bottom))
+        dx,dy=x-left*4,y-top*4
+        ww,hh=4*(right-left),4*(bottom-top)
+        require(ww<=pages.MAX_PAGE_EDGE+4 and hh<=pages.MAX_PAGE_EDGE+4
+                and len(window)==(right-left)*(bottom-top)*16,"unverified_atlas_bc7_window")
+        try:
+            from UnityPy.export.Texture2DConverter import parse_image_data
+            image=parse_image_data(window,ww,hh,25,self._version,self._platform,flip=False)
+            require(image.mode=="RGBA" and image.size==(ww,hh),"texture_rgba8_decode_unverified")
+            image=image.crop((dx,dy,dx+w,dy+h))
+            return page,pack_decoded_rgba8(image,authored_size=(w,h))
+        except Exception:
+            raise PayloadError("texture_rgba8_decode_unverified") from None
+
+
+def open_bc7_atlas_page_source(identity,authored_size,resolver,bundle_source=None,*,halo=1):
+    """Verify exact original BC7 input once; retain only reusable compressed bytes."""
+    def consume(tree,row,read_companion,prefix=""):
+        origin,encoded,size,fmt,base_size=_read_encoded(tree,row,read_companion,atlas=True)
+        require(fmt==25,"unsupported_atlas_page_source_format")
+        require(size==authored_size,"unverified_atlas_authored_size")
+        return Bc7AtlasPageSource(prefix+origin,encoded[:base_size],size,
+                                  pages.plan(*size,halo=halo),row.version,row.platform)
     return _read_verified_texture(identity,resolver,bundle_source,consume)
 
 

@@ -9,6 +9,7 @@ from collections import Counter
 from contextlib import contextmanager, redirect_stderr, redirect_stdout
 import io
 import json
+import re
 from pathlib import Path
 
 try:
@@ -17,7 +18,7 @@ try:
     from .cuphead_arm11_aot import read_methods
     from .cuphead_transform_list_proof import CLR, at, exact_body, same_assembly
     from .cuphead_stage_graph import LocalExternalResolver, generate_script_payload, resolve_reference, script_header
-    from .cuphead_script_schema import ManagedScriptSchemas, VERSION
+    from .cuphead_script_schema import ManagedScriptSchemas, ScriptSchemaError, VERSION
     from .cuphead_stage_index import data_directory
     from .cuphead_levels_private_data import exclusive_write
 except ImportError:
@@ -26,7 +27,7 @@ except ImportError:
     from cuphead_arm11_aot import read_methods
     from cuphead_transform_list_proof import CLR, at, exact_body, same_assembly
     from cuphead_stage_graph import LocalExternalResolver, generate_script_payload, resolve_reference, script_header
-    from cuphead_script_schema import ManagedScriptSchemas, VERSION
+    from cuphead_script_schema import ManagedScriptSchemas, ScriptSchemaError, VERSION
     from cuphead_stage_index import data_directory
     from cuphead_levels_private_data import exclusive_write
 
@@ -153,9 +154,26 @@ class Resources:
                     raise DialoguerResourceError("dialoguer_stripped_script_tree")
             except Exception:
                 need(generated and obj.type.name=="MonoBehaviour","dialoguer_unverified_typetree")
-                header=script_header(obj)
-                tree,_=generate_script_payload(obj,header,r.cache[path],r.external_lists[path],
-                                                r.readers[path],r,r.schemas)
+                with resource_phase("dialoguer_script_header_unverified"):
+                    header=script_header(obj)
+                with resource_phase("dialoguer_script_schema_decode_unverified"):
+                    try:
+                        tree,_=generate_script_payload(obj,header,r.cache[path],r.external_lists[path],
+                                                       r.readers[path],r,r.schemas)
+                    except ScriptSchemaError as exc:
+                        label=str(exc)
+                        if label in {"monoscript_reference_unverified","unity_2017_version_unverified",
+                                     "managed_directory_unverified","monoscript_identity_missing",
+                                     "monoscript_identity_invalid","managed_script_type_unverified",
+                                     "ambiguous_managed_assembly","generator_header_mismatch",
+                                     "missing_or_ambiguous_custom_schema","invalid_stock_header",
+                                     "generated_payload_mismatch"}:
+                            raise DialoguerResourceError("dialoguer_script_schema_"+label) from None
+                        raise
+                    except ValueError as exc:
+                        if re.fullmatch(r"Expected to read [0-9]+ bytes, but only read [0-9]+ bytes",str(exc)):
+                            raise DialoguerResourceError("dialoguer_script_schema_byte_extent_unverified") from None
+                        raise
             need(isinstance(tree,dict),"dialoguer_unverified_typetree")
             self.trees[node]=tree
         return self.trees[node]

@@ -1,11 +1,13 @@
 #include "cuphead_scene_membership.h"
+#include "cuphead_scene_destination_world.h"
+#include "cuphead_managed_string.h"
 #include "cuphead_object_arena.h"
 #include "cuphead_unity_create.h"
 #include "cuphead_unity_objects.h"
 
 #define ACTOR 0x02000a1du
 #define ARRAY 0x02d00001u
-static _Alignas(8) unsigned char arena[8192], next[8192];
+static _Alignas(8) unsigned char arena[8192], next[8192], materialized[8192];
 static uint32_t generation, mode, calls;
 static unsigned char *root1, *root2, *child, *actor1, *actor2, *inactive;
 
@@ -49,6 +51,24 @@ static int array_element(unsigned char *array, uint32_t i, const unsigned char *
         value|=(uint32_t)slot[j]<<(8u*j);
     return value==(uintptr_t)p;
 }
+
+static int test_load(void *context,uint32_t index,uint32_t *handle)
+{
+    if (context || index!=37)
+        return 0;
+    *handle=77;
+    return 1;
+}
+/* This fixture exercises publication while a request is pending; it does
+ * not poll these callbacks or substitute for a production loader. */
+static int no_poll(void *context,uint32_t handle,uint32_t *out)
+{ (void)context; (void)handle; (void)out; return 0; }
+static int no_count(void *context,int32_t *out)
+{ (void)context; (void)out; return 0; }
+static int no_progress(void *context,uint32_t value)
+{ (void)context; (void)value; return 0; }
+static int no_done(void *context)
+{ (void)context; return 0; }
 
 int main(void)
 {
@@ -113,5 +133,48 @@ int main(void)
         || !cup_u_bind_scene_enumerator(cup_u_scene_membership_enumerate,0)
         || cup_u_find_active_components(accepts,ARRAY,&out))
         return 10;
+    if (!cup_rt_bind_arena(materialized,sizeof materialized))
+        return 11;
+    generation=cup_rt_generation();
+    if (!make_owner(&root1,&actor1,0,1) || !make_owner(&root2,&actor2,0,1)
+        || !cup_u_bind_scene_enumerator(cup_u_scene_membership_enumerate,0))
+        return 12;
+    batch[0]=(CupSceneMembershipComponent){root1,root1,0};
+    batch[1]=(CupSceneMembershipComponent){actor1,root1,0};
+    other[0]=(CupSceneMembershipComponent){root2,root2,0};
+    other[1]=(CupSceneMembershipComponent){actor2,root1,0};
+    CupSceneWorldRoot roots[]={{root1,batch,2},{root2,other,2}};
+    CupMaterializedSceneWorld world={generation,37,77,roots,2,order_scene,&calls};
+    static const uint16_t digits[]={97,98};
+    CupVerifiedSceneHandoff authored={4,9,37,digits,2};
+    unsigned char *scene_name=cup_rt_intern_string(digits,2);
+    static CupSceneDestinationAsync op;
+    const CupSceneDestinationBackend backend={0,test_load,no_poll,no_count,no_poll,no_progress,no_done};
+    if (!scene_name || cup_scene_destination_publish_world(&op,&world)
+        || cup_scene_destination_start(&op,&backend,&authored,0x240094,4,9,scene_name)
+        || !cup_scene_destination_start(&op,&backend,&authored,0x240222,4,9,scene_name)
+        || cup_scene_destination_publish_world(&op,&world)
+        || cup_u_scene_membership_remove(generation,root1)
+        || cup_u_find_active_components(accepts,ARRAY,&out))
+        return 13;
+    other[1].transform=root2;
+    roots[1]=roots[0];
+    if (cup_scene_destination_publish_world(&op,&world))
+        return 14;
+    roots[1]=(CupSceneWorldRoot){root2,other,2};
+    world.build_index=38;
+    if (cup_scene_destination_publish_world(&op,&world))
+        return 15;
+    world.build_index=37;
+    world.loader_handle=78;
+    if (cup_scene_destination_publish_world(&op,&world))
+        return 16;
+    world.loader_handle=77;
+    if (!cup_scene_destination_publish_world(&op,&world)
+        || cup_scene_destination_publish_world(&op,&world)
+        || !cup_u_find_active_components(accepts,ARRAY,&out)
+        || !cup_rt_read_mapped_array_count(out,ARRAY,4,0,&n) || n!=2
+        || !array_element(out,0,actor2) || !array_element(out,1,actor1))
+        return 16;
     return 0;
 }

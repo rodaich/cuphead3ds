@@ -134,6 +134,44 @@ class PlayerDataListAotTests(unittest.TestCase):
         with self.assertRaisesRegex(aot.Unsupported,"unverified original PlayerData Int32 list call"):
             self.emit((PUZZLE_ROOT,),(methods,receipt,opts))
 
+    @unittest.skipUnless(os.getenv("CUPHEAD_LOCAL_ARCHIVE"),"requires authorized archived original methods")
+    def test_archived_puzzle_array_preserves_checked_publish_and_element_store(self):
+        methods,receipt,opts=fixture()
+        folder=Path(os.environ["CUPHEAD_LOCAL_ARCHIVE"])
+        game=aot.read_methods(folder/"methods.jsonl","Assembly-CSharp.dll")
+        original=game[PUZZLE_ROOT]
+        positions={v["offset"]:v for v in original["instructions"]}
+        ops=[dict(positions[i]) for i in (0x926ee,0x926ef,0x926f0,0x926f5,0x9270e,0x9270f,
+                                         0x92701,0x92701,0x9271c,0x92730,0x92731,0x92736)]
+        ops[6]["offset"],ops[7]["offset"]=0x92714,0x92715
+        ops += [dict(offset=0x92737,opcode="pop",bytes="26"),
+                dict(offset=0x92738,opcode="ret",bytes="2a")]
+        methods.update({PUZZLE_ROOT:dict(original,instructions=ops),
+                        0x06000e88:game[0x06000e88],0x06000e83:game[0x06000e83]})
+        receipt.update(
+            puzzle_layout={"playerdata_puzzle_layout_verified":True,"owner":0x0200040b,"field":0x040017cf,
+                           "offset":16,"payload_bytes":104,"int32_array_stride":4},
+            save_slot={"original_playerdata_slot_verified":True,"method":0x06000e88,
+                       "save_files_reads":(0x92614,0x9261e,0x92649,0x92666,0x92677,0x9268a,0x92696),
+                       "key_array_reads":(0x92625,0x92631,0x9265a),
+                       "new_typed_array":0x92638,"save_files_publish":0x9263d},
+            save_index={"getter":0x06000e83,"setter":0x06000e84,"cctor":0x06000edc,
+                        "index_field":0x040017bb,"keys_field":0x040017b7,
+                        "clamp_member":0x0a0001f9,"key_count":3})
+        receipt["playerdata_lists"]["puzzle_array"]={"element":0x01000090,"field":0x040017cf,
+            "count":3,"sites":tuple(aot.PLAYERDATA_PUZZLE_ARRAY)}
+        source=self.emit((PUZZLE_ROOT,),(methods,receipt,opts))
+        self.assertIn("cup_u_new_playerdata_puzzle(s_1);",source)
+        self.assertIn("cup_u_write_playerdata_puzzle(self,p_1)",source)
+        self.assertIn("cup_u_store_playerdata_puzzle_word(p_0,s_1,s_2)",source)
+        self.assertIn("cup_u_playerdata_puzzle_length(p_0,&s_0)",source)
+        if os.getenv("ARM11_CC"):
+            with tempfile.TemporaryDirectory() as tmp:
+                aot.compile_object(source,Path(tmp)/"puzzle-array.o",shlex.split(os.environ["ARM11_CC"]))
+        ops[2]["operand"]=dict(ops[2]["operand"],rid=0x91)
+        with self.assertRaisesRegex(aot.Unsupported,"unverified original PlayerData puzzle allocation"):
+            self.emit((PUZZLE_ROOT,),(methods,receipt,opts))
+
     @unittest.skipUnless(os.getenv("ARM11_CC"),"set ARM11_CC")
     def test_link_generated_constructor_prefixes_and_execute_arm11(self):
         cc=shlex.split(os.environ["ARM11_CC"])

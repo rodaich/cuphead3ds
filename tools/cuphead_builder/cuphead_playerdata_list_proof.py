@@ -69,6 +69,25 @@ def prove_puzzle_sites(raw):
             for key,(rid,_,_,indices) in INT32_SITES.items()}
 
 
+def prove_puzzle_array(md,tables,raw):
+    positions={
+        31:(0x926ef,"ldc.i4.3",None), 32:(0x926f0,"newarr",0x01000090),
+        33:(0x926f5,"stfld",0x040017cf), 43:(0x9270f,"ldfld",0x040017cf),
+        48:(0x9271c,"stelem.i4",None), 61:(0x92731,"ldfld",0x040017cf),
+        62:(0x92736,"ldlen",None),
+    }
+    need(len(raw)==66 and all((raw[i].offset,raw[i].opcode.name,raw_token(raw[i]))==shape
+         for i,shape in positions.items()),"playerdata_list_wrong_puzzle_array_sites")
+    signed_mscorlib(md,at(tables,"TypeRef",0x90),"System.Int32")
+    field=at(tables,"Field",0x17cf)
+    owner=at(tables,"TypeDef",OWNER)
+    need(any(e.row is field for e in owner.FieldList) and str(field.Name)=="curseCharmPuzzleOrder"
+         and not field.Flags.fdStatic and blob(field.Signature).hex()=="061d08",
+         "playerdata_list_wrong_puzzle_array_field")
+    return {"element":0x01000090,"field":0x040017cf,"count":3,
+            "sites":tuple(shape[0] for i,shape in positions.items() if i!=31)}
+
+
 def check_mono_object(tables, cls):
     # TypeDef RID 1 is <Module>; the first MethodDef belongs to RID 2.
     obj=at(tables,"TypeDef",MONO_OBJECT)
@@ -182,6 +201,7 @@ def prove_playerdata_lists(md,tables,game,mono_methods):
                 "zone_ctor_method":ZONE_CTOR,"zone_ctor_site":zone_site,"zone_ctor_member":0x0a000000|ZONE_MEMBER,
                 "zone_element_type":0x02000000|ZONE,"zone_store_field":USED_ZONES,
                 "puzzle_init_method":PUZZLE_INIT,"puzzle_int32_sites":puzzle_sites,
+                "puzzle_array":prove_puzzle_array(md,tables,puzzle),
                 "mono_ctor":0x06000d09,"mono_cctor":0x06000d0d,"mono_get_count":0x06000d5b,
                 "element_width":4,"element_has_references":False,
                 "initial_count":0,"initial_capacity":0,"initial_version":0,

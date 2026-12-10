@@ -23,8 +23,17 @@ int cup_scene_destination_start(CupSceneDestinationAsync *op,
         return 0;
     }
     op->handle=handle;
+    op->build_index=index;
     op->state=ACTIVE;
     return 1;
+}
+
+int cup_scene_destination_accepts_world(const CupSceneDestinationAsync *op,
+    uint32_t generation,uint32_t build_index,uint32_t loader_handle)
+{
+    return op && op->state==ACTIVE && !op->busy && generation
+        && generation==cup_rt_generation() && generation==op->generation
+        && op->build_index==build_index && loader_handle && loader_handle==op->handle;
 }
 
 CupSceneAsyncStep cup_scene_destination_step(CupSceneDestinationAsync *op,uint32_t frame)

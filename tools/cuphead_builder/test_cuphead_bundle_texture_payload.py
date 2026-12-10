@@ -169,6 +169,40 @@ class BundleTextureTests(unittest.TestCase):
             with self.assertRaisesRegex(bridge.PayloadError,msg):
                 bridge.prepare_atlas_pages(TEXID,(8,8),None,source)
 
+    def test_bc7_random_access_windows_match_full_atlas_with_npot_and_unaligned_edges(self):
+        from unittest.mock import patch
+        from UnityPy.export import Texture2DConverter as converter
+        from UnityPy.helpers.UnityVersion import UnityVersion
+
+        w,h=1031,13
+        blocks = tuple(bytes.fromhex(x) for x in (
+            "c044e27249a7add60100000000000000", "c074da661308e6f30100000000000000",
+            "c0c76336db6cdcee0100000000000000", "c04c0600b85c4ca60100000000000000"))
+        encoded=b"".join(blocks[(i//258+i)%len(blocks)] for i in range(258*4))
+        tree=fixture(encoded,fmt=25)
+        tree.update(m_Width=w,m_Height=h)
+        self.bundle.write_bytes(unityfs([(CAB,serialized(tree))]))
+        source=bridge.BundleTextureSource(self.root,{TAG})
+        self.admit(source)
+        ref=converter.parse_image_data(encoded,w,h,25,UnityVersion.from_str(VERSION),19,flip=False)
+        expected=list(bridge.pages.tiles(w,h,ref.tobytes()))
+        reader=bridge.open_bc7_atlas_page_source(TEXID,(w,h),None,source)
+        self.assertEqual(reader.stored_bytes,len(encoded))
+        self.assertEqual(reader.page_count,len(expected))
+        self.assertGreater(reader.page_count,1)
+        self.assertTrue(any(page.source_rect[0]%4 for page,_ in expected))
+        with patch.object(converter,"parse_image_data",wraps=converter.parse_image_data) as decode:
+            for ordinal in reversed(range(reader.page_count)):
+                self.assertEqual(reader.read(ordinal),expected[ordinal])
+            for call in decode.call_args_list:
+                self.assertLess(len(call.args[0]),len(encoded))
+                self.assertNotEqual(call.args[1:3],(w,h))
+            origin,stream=bridge.prepare_atlas_pages(TEXID,(w,h),None,source)
+            self.assertEqual((origin,list(stream)),("bundle_inline",expected))
+        for ordinal in (-1,False,reader.page_count):
+            with self.assertRaisesRegex(bridge.PayloadError,"invalid_atlas_page_ordinal"):
+                reader.read(ordinal)
+
     def test_unsupported_format_id_reported_without_attempting_payload_decode(self):
         self.bundle.write_bytes(unityfs([(CAB,serialized(fixture(b"",fmt=29)))]))
         source=bridge.BundleTextureSource(self.root,{TAG})

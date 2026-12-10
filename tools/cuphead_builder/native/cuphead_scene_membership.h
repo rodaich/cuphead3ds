@@ -32,6 +32,22 @@ int cup_u_scene_membership_set_complete(uint32_t generation, int complete);
  */
 int cup_u_scene_membership_admit(uint32_t generation, const unsigned char *root,
     const CupSceneMembershipComponent *components, uint32_t count);
+typedef struct {
+    const unsigned char *root;
+    const CupSceneMembershipComponent *components;
+    uint32_t count;
+} CupSceneWorldRoot;
+
+/* The loader may publish an entire initial destination scene in one step
+ * after all roots have been materialized and registered. Requires a fresh
+ * membership generation, the complete authored component inventory and its
+ * Unity encounter-order provider. This does not allocate objects, replace
+ * an active/intermediate world, or imply SceneManager.isDone. A failure
+ * changes neither the existing membership nor its completeness. */
+int cup_u_scene_membership_publish_world(uint32_t generation,
+    const CupSceneWorldRoot *roots, uint32_t root_count,
+    CupSceneMembershipOrder order, void *context);
+
 int cup_u_scene_membership_remove(uint32_t generation, const unsigned char *root);
 
 /* Can bind this adapter directly with cup_u_bind_scene_enumerator(...,0).
