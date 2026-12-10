@@ -12,6 +12,7 @@ on:
       - tools/cuphead_builder/cuphead_stage_index.py
       - tools/cuphead_builder/cuphead_stage_timing.py
       - tools/cuphead_builder/cuphead_stage_graph.py
+      - tools/cuphead_builder/cuphead_stage_audio.py
       - tools/cuphead_builder/cuphead_parent_native.py
       - tools/cuphead_builder/cuphead_level_contract.py
       - tools/cuphead_builder/cuphead_script_schema.py
@@ -173,6 +174,14 @@ jobs:
             --scene 12 --summary-only --bundle-root "$GAME/Cuphead_Data/StreamingAssets/AssetBundles" > "$RUNNER_TEMP/cuphead-original-graphics-summary.json"
           cat "$RUNNER_TEMP/cuphead-original-graphics-summary.json"
 
+      - name: Resolve original Veggies level-local jump audio bank references
+        continue-on-error: true
+        run: |
+          set -euo pipefail
+          GAME="$(cat /tmp/cuphead-game-path.txt)"
+          python tools/cuphead_builder/cuphead_stage_audio.py "$GAME" > "$RUNNER_TEMP/cuphead-original-audio-links.json"
+          cat "$RUNNER_TEMP/cuphead-original-audio-links.json"
+
       - name: Upload stage index and graph counts only
         uses: actions/upload-artifact@v4
         with:
@@ -181,6 +190,7 @@ jobs:
             ${{ runner.temp }}/cuphead-original-stage-summary.json
             ${{ runner.temp }}/cuphead-original-graphics-summary.json
             ${{ runner.temp }}/cuphead-original-physics-links.json
+            ${{ runner.temp }}/cuphead-original-audio-links.json
           if-no-files-found: ignore
 
       - name: Audit Unity assets, managed assemblies and CIL method bodies
