@@ -65,6 +65,15 @@ jobs:
             tools/cuphead_builder/native/cuphead_unity_objects.c \
             tools/cuphead_builder/native/cuphead_object_arena.c -o /tmp/cuphead-unity-objects-test
           /tmp/cuphead-unity-objects-test
+      - name: Check scoped Transform list comparison and destroyed-reference cases
+        run: |
+          gcc -std=c11 -O2 -Wall -Wextra -Werror -fsanitize=undefined \
+            tools/cuphead_builder/native/cuphead_transform_list_test.c \
+            tools/cuphead_builder/native/cuphead_transform_list.c \
+            tools/cuphead_builder/native/cuphead_ref_list.c \
+            tools/cuphead_builder/native/cuphead_unity_objects.c \
+            tools/cuphead_builder/native/cuphead_object_arena.c -o /tmp/cuphead-transform-list-test
+          /tmp/cuphead-transform-list-test
       - name: Check immutable damage delegate primitives
         run: |
           gcc -std=c11 -O2 -Wall -Wextra -Werror -fsanitize=undefined \
