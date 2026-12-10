@@ -861,7 +861,7 @@ def scoped_string_accessor(operand):
 
 def lower_method(token, record, get_sig, methods, fields, enum32, ref_types, method_owners,
                  local_signatures, factories, object_sizes, arena_ref_writes, base_prefixes, test_types,
-                 unity_registry, lookup_types, store_types, value_types, closed_lists, externals, array_types, fixed_time, vector2_math, camera_values, core_quat, boxcast_replay, hit_access, managed_ascii_casing):
+                 unity_registry, lookup_types, store_types, value_types, closed_lists, externals, array_types, fixed_time, vector2_math, camera_values, core_quat, boxcast_replay, hit_access, managed_ascii_casing, core_rect):
     require(record.get("body_status") == "decoded", "method body was not decoded")
     require(record.get("exception_handlers") == [], "exception handlers or unknown exception metadata")
     markers, result, instance = get_sig(token)
@@ -1400,6 +1400,20 @@ def lower_method(token, record, get_sig, methods, fields, enum32, ref_types, met
                 dest = stack(drops, kind)
                 statement = " ".join(f"{dest}.w[{j}] = cup_u32({stack(drops-j, 'float')});"
                                      for j in range(drops))
+            elif op == "newobj" and core_rect and own_token == core_rect["rect"]:
+                ctor = core_rect["ctor"]
+                kind = "val:" + core_rect["vec"]
+                require(record.get("name") == "get_center" and record.get("assembly") == "UnityEngine.CoreModule.dll"
+                        and isinstance(operand, dict) and operand.get("kind") == "metadata_token"
+                        and operand.get("table") == "MethodDef" and operand.get("rid") == (ctor & 0xffffff)
+                        and operand.get("symbol") == "UnityEngine.Vector2::.ctor"
+                        and get_sig(ctor) == ((0x0c, 0x0c), 1, True),
+                        "Rect center requires the scoped Vector2(binary32,binary32) constructor")
+                dependencies.add(ctor)
+                drops, adds = 2, 1
+                required, pushed = ("float", "float"), (kind,)
+                dest = stack(2, kind)
+                statement = f"{export_name(ctor)}((unsigned char *)&{dest}, {stack(2, 'float')}, {stack(1, 'float')});"
             elif op == "newobj" and member == "UnityEngine.Vector2::.ctor":
                 drops, adds = 2, 1
                 kind = "val:" + vector2_math
@@ -1854,7 +1868,7 @@ def field_layout(owner_name, owner_token, operand, fields, enum32, ref_types, th
     return offset, width, marker
 
 
-def emit_c(methods, roots, fields=None, enum32=None, ref_types=None, method_owners=None, local_signatures=None, factories=(), object_sizes=None, arena_ref_writes=False, base_prefixes=None, unity_registry=False, value_types=None, closed_lists=None, external_types=None, array_types=None, proven_collision_arrays=None, fixed_time=None, vector2_math=None, camera_values=None, core_quat=None, settings_hot=None, boxcast_replay=False, hit_access=None, managed_strings=False, managed_ascii_casing=False):
+def emit_c(methods, roots, fields=None, enum32=None, ref_types=None, method_owners=None, local_signatures=None, factories=(), object_sizes=None, arena_ref_writes=False, base_prefixes=None, unity_registry=False, value_types=None, closed_lists=None, external_types=None, array_types=None, proven_collision_arrays=None, fixed_time=None, vector2_math=None, camera_values=None, core_quat=None, settings_hot=None, boxcast_replay=False, hit_access=None, managed_strings=False, managed_ascii_casing=False, core_rect=None):
     """Lower selected methods and their same-module call closure."""
     signatures = {}
     definitions = {}
@@ -1874,6 +1888,11 @@ def emit_c(methods, roots, fields=None, enum32=None, ref_types=None, method_owne
     require(vector2_math is None or (externals.get(vector2_math) == "UnityEngine.Vector2"
                                      and value_types.get(vector2_math) == 8),
             "invalid verified Vector2 math ABI")
+    core_rect = core_rect or {}
+    require(not core_rect or (set(core_rect) == {"rect", "vec", "ctor"}
+                and all(re.fullmatch(r"0x02[0-9a-f]{6}", core_rect[n]) for n in ("rect", "vec"))
+                and value_types.get(core_rect["rect"]) == 16 and value_types.get(core_rect["vec"]) == 8
+                and method_id(core_rect["ctor"])), "invalid scoped CoreModule Rect ABI")
     core_quat = core_quat or {}
     require(not core_quat or (set(core_quat) in ({"vec", "quat"}, {"vec", "quat", "euler_native"}) and len(roots) == 1
                 and value_types.get(core_quat["vec"]) == 12 and value_types.get(core_quat["quat"]) == 16
@@ -1924,7 +1943,7 @@ def emit_c(methods, roots, fields=None, enum32=None, ref_types=None, method_owne
     require(all((token.startswith("0x02") and size in (4, 8))
                 or (externals.get(token) == "UnityEngine.Vector2" and size == 8)
                 or (token in camera_values.values() and size in (12, 16))
-                or token in core_quat.values()
+                or token in core_quat.values() or (core_rect and token == core_rect['rect'])
                 or (hit_access and token == hit_access["hit"] and size == 36)
                 for token, size in value_types.items()), "unverified external value type or aggregate ABI")
     require(all(not token.startswith("0x01") or externals.get(token) in EXTERNAL_REF_NAMES
@@ -1962,7 +1981,7 @@ def emit_c(methods, roots, fields=None, enum32=None, ref_types=None, method_owne
                 continue
             definitions[token], deps = lower_method(token, methods[token], get_sig, methods, fields or {}, enum32,
                                                       ref_types, method_owners, local_signatures, all_factories,
-                                                      object_sizes or {}, arena_ref_writes, base_prefixes, test_types, unity_registry, lookup_types, store_types, value_types, closed_lists, externals, array_types, fixed_time, vector2_math, camera_values, core_quat, boxcast_replay, hit_access, managed_ascii_casing)
+                                                      object_sizes or {}, arena_ref_writes, base_prefixes, test_types, unity_registry, lookup_types, store_types, value_types, closed_lists, externals, array_types, fixed_time, vector2_math, camera_values, core_quat, boxcast_replay, hit_access, managed_ascii_casing, core_rect)
         except Unsupported as exc:
             record = methods.get(token, {})
             raise Unsupported(f"{token:#010x} {record.get('type', '')}::{record.get('name', '')}: {exc}") from exc
@@ -2121,6 +2140,93 @@ def core_camera_layout(index):
     return tokens, values, fields
 
 
+def core_rect_source(methods, index):
+    """Lift CoreModule Rect accessors and the exact Vector2 constructor they invoke."""
+    assembly = "UnityEngine.CoreModule.dll"
+    values, fields, tokens = {}, {}, {}
+    members = {"UnityEngine.Rect": ("m_XMin", "m_YMin", "m_Width", "m_Height"),
+               "UnityEngine.Vector2": ("x", "y")}
+    for owner, names in members.items():
+        rows = [r for r in index["classes"] if r.get("assembly") == assembly and r.get("full_name") == owner]
+        require(len(rows) == 1 and rows[0].get("base_type") == "System.ValueType"
+                and rows[0].get("layout_kind") == "sequential", f"missing scoped sequential {owner}")
+        row, size = rows[0], 4 * len(names)
+        token = row["metadata_token"]
+        require(re.fullmatch(r"0x02[0-9a-f]{6}", token) and token not in values, "invalid Rect helper type token")
+        tokens[owner], values[token] = token, size
+        metadata = row.get("field_metadata") or []
+        require(all(type(x.get("static")) is bool for x in metadata), f"missing audited {owner} field flags")
+        instance = [x for x in metadata if not x["static"]]
+        require([(x.get("name"), x.get("signature_hex")) for x in instance] == [(n, "060c") for n in names],
+                f"expected exact ordered binary32 fields in {owner}")
+        for i, field in enumerate(instance):
+            f = field["metadata_token"]
+            require(re.fullmatch(r"0x04[0-9a-f]{6}", f) and f not in fields, "invalid Rect helper field token")
+            fields[f] = dict(owner=owner, owner_token=token, symbol=f"{owner}::{names[i]}",
+                             signature_hex="060c", offset=4*i, object_size=size)
+    rect, vec = tokens["UnityEngine.Rect"], tokens["UnityEngine.Vector2"]
+    names = (*("get_" + k for k in ("x", "y", "xMin", "yMin", "xMax", "yMax", "center")),
+             *("set_" + k for k in ("xMin", "yMin", "xMax", "yMax")), ".ctor")
+    selected, ids = {}, {}
+    for name in names:
+        declaring = vec if name == ".ctor" else rect
+        owner = "UnityEngine.Vector2" if name == ".ctor" else "UnityEngine.Rect"
+        args = (0x0c, 0x0c) if name == ".ctor" else (0x0c,) if name.startswith("set_") else ()
+        result = 1 if args else ("val:" + vec) if name == "get_center" else 0x0c
+        found = []
+        for token, row in methods.items():
+            if (row.get("assembly"), row.get("declaring_type_token"), row.get("type"), row.get("name")) != (assembly, declaring, owner, name):
+                continue
+            try:
+                if signature(row, {}, {}, values) == (args, result, True):
+                    found.append((token, row))
+            except ValueError:
+                continue
+        require(len(found) == 1, f"missing or ambiguous scoped {owner}::{name}")
+        token, row = found[0]
+        require(row.get("body_status") == "decoded" and row.get("exception_handlers") == []
+                and row.get("is_static") is False and row.get("instructions")
+                and all(re.fullmatch(r"(?:nop|ldarg\.[0-2]|ldfld|stfld|ldloc\.0|stloc\.0|"
+                                     r"br(?:\.s)?|call|newobj|ldc\.r4|add|sub|div|ret)", i.get("opcode", ""))
+                        for i in row["instructions"]), f"unsupported exact managed body for {owner}::{name}")
+        ids[name], selected[token] = token, row
+    expected_edges = {"get_center": ("get_x", "get_y", ".ctor"),
+                      "set_xMin": ("get_xMax",), "set_yMin": ("get_yMax",)}
+    for name, token in ids.items():
+        edges = [(i.get("opcode"), i.get("operand")) for i in selected[token]["instructions"]
+                 if i.get("opcode") in {"call", "newobj"}]
+        expected = expected_edges.get(name, ())
+        require(len(edges) == len(expected) and all(
+            op == ("newobj" if dep == ".ctor" else "call") and isinstance(operand, dict)
+            and operand.get("kind") == "metadata_token" and operand.get("table") == "MethodDef"
+            and operand.get("rid") == (ids[dep] & 0xffffff)
+            and operand.get("symbol") == (f"UnityEngine.Vector2::{dep}" if dep == ".ctor" else f"UnityEngine.Rect::{dep}")
+            for (op, operand), dep in zip(edges, expected)), f"unexpected scoped Rect helper call graph for {name}")
+    ctor_body = selected[ids[".ctor"]]["instructions"]
+    ctor_body = [i for i in ctor_body if i["opcode"] != "nop"]
+    require([i["opcode"] for i in ctor_body] == ["ldarg.0", "ldarg.1", "stfld", "ldarg.0", "ldarg.2", "stfld", "ret"]
+            and all(isinstance(i.get("operand"), dict) and i["operand"].get("symbol") == f"UnityEngine.Vector2::{n}"
+                    for i, n in zip((ctor_body[2], ctor_body[5]), ("x", "y"))),
+            "Vector2 constructor must completely initialize both exact float words")
+    source = emit_c(selected, list(selected), fields=fields, value_types=values,
+                    core_rect={"rect": rect, "vec": vec, "ctor": ids[".ctor"]})
+    # MethodDef RIDs are module-local. Avoid collisions with game exports.
+    source = re.sub(r"(?m)^(float|void|cup_v_[0-9a-f]+) (cup_aot_[0-9a-f]+)\(", r"static \1 \2(", source)
+    wrappers = []
+    for name, token in ids.items():
+        if name in {".ctor", "get_x", "get_y"}:
+            continue
+        body = export_name(token)
+        if name == "get_center":
+            wrappers.append(f"void cup_u_rect_get_center(u32 *out, unsigned char *rect) {{ "
+                            f"{ctype('val:' + vec)} value = {body}(rect); out[0] = value.w[0]; out[1] = value.w[1]; }}")
+        elif name.startswith("get_"):
+            wrappers.append(f"u32 cup_u_rect_{name}(unsigned char *rect) {{ return cup_u32({body}(rect)); }}")
+        else:
+            wrappers.append(f"void cup_u_rect_{name}(unsigned char *rect, u32 value) {{ {body}(rect, cup_f32(value)); }}")
+    return source + "\n".join(wrappers) + "\n"
+
+
 def core_quaternion_source(methods, index):
     """Emit the exact pure CoreModule body, with an explicit cross-module ABI."""
     assembly = "UnityEngine.CoreModule.dll"
@@ -2251,20 +2357,23 @@ def main(argv=None):
                         help="emit exact managed CoreModule Euler wrapper around a required engine radians provider")
     parser.add_argument("--unity-quaternion-vector-helper", action="store_true",
                         help="emit independently audited pure CoreModule Quaternion-vector rotation")
+    parser.add_argument("--unity-rect-helper", action="store_true",
+                        help="emit exact audited CoreModule Rect math and center helpers")
     parser.add_argument("--output", type=Path, required=True)
     parser.add_argument("--layout", type=Path, help="optional field binding JSON for the selected assembly")
     parser.add_argument("--type-index", type=Path, help="managed type index from a fresh local audit")
     parser.add_argument("--cc", default=os.environ.get("ARM11_CC", "arm-none-eabi-gcc"))
     args = parser.parse_args(argv)
     try:
-        if args.unity_quaternion_vector_helper or args.unity_quaternion_euler_helper:
-            require(not (args.unity_quaternion_vector_helper and args.unity_quaternion_euler_helper),
+        if args.unity_quaternion_vector_helper or args.unity_quaternion_euler_helper or args.unity_rect_helper:
+            require(sum((args.unity_quaternion_vector_helper, args.unity_quaternion_euler_helper, args.unity_rect_helper)) == 1,
                     "select only one CoreModule helper per object")
             require(args.type_index is not None and not (args.layout or args.method or args.factory)
                     and args.assembly == "UnityEngine.CoreModule.dll",
                     "helper requires --assembly UnityEngine.CoreModule.dll and --type-index only")
             index = json.loads(args.type_index.read_text(encoding="utf-8"))
-            helper = core_euler_source if args.unity_quaternion_euler_helper else core_quaternion_source
+            helper = (core_rect_source if args.unity_rect_helper else
+                      core_euler_source if args.unity_quaternion_euler_helper else core_quaternion_source)
             source = helper(read_methods(args.methods_jsonl, args.assembly), index)
             compile_object(source, args.output, shlex.split(args.cc))
             return 0
