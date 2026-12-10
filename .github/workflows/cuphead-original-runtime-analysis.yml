@@ -28,6 +28,8 @@ on:
       - tools/cuphead_builder/cuphead_prefab_pica_textures.py
       - tools/cuphead_builder/cuphead_bundle_texture_payload.py
       - tools/cuphead_builder/cuphead_prefab_atlas_receipt.py
+      - tools/cuphead_builder/cuphead_original_scene_handoff.py
+      - tools/cuphead_builder/native/cuphead_scene_handoff.c
       - tools/cuphead_builder/cuphead_pica_texture.py
       - tools/cuphead_builder/cuphead_prefab_sprite_runtime.py
       - tools/cuphead_builder/cuphead_prefab_animator_source.py
@@ -459,6 +461,15 @@ jobs:
           python -m tools.cuphead_builder.cuphead_prefab_atlas_receipt "$GAME" \
             "$RUNNER_TEMP/private-veggies-player-template.json" \
             --bundle-root "$GAME/Cuphead_Data/StreamingAssets/AssetBundles"
+
+      - name: Verify the authored Root Pack SceneLoader destination in ARM11
+        continue-on-error: true
+        run: |
+          set -euo pipefail
+          GAME="$(cat /tmp/cuphead-game-path.txt)"
+          python -m tools.cuphead_builder.cuphead_original_scene_handoff "$GAME" \
+            build/cuphead-full-runtime-audit/CUPHEAD-MANAGED-METHODS.jsonl \
+            "$GAME/Cuphead_Data/Managed/Assembly-CSharp.dll" --cc arm-none-eabi-gcc
 
       - name: Require fresh original fixture outcomes
         if: always()
