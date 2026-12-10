@@ -35,6 +35,8 @@ typedef struct {
     const uint8_t *excluded_by_dontsave;
     CupSceneMembershipOrder order;
     void *order_context;
+    const uint32_t *observed_root_slots; /* Unity root order, indexed into the grouped forest. */
+    uint32_t observed_root_count;
 } CupVerifiedSceneForestInstance;
 
 /* After the original scene's required authored state and lifecycle have

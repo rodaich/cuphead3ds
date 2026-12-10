@@ -23,7 +23,8 @@ static int order_scene(const CupSceneComponentRow *rows, uint32_t count,
     if (mode==1)
         return 0;
     for (uint32_t i=0; i<count; ++i)
-        indices[i]=mode==2 ? 0 : count-1-i;
+        indices[i]=mode==2 ? 0 : mode==3 && count==2 ?
+            (rows[0].component==actor1 ? i : 1-i) : count-1-i;
     if (count && rows[0].component!=actor1 && rows[0].component!=actor2)
         return 0;
     return 1;
@@ -184,18 +185,37 @@ int main(void)
     const CupSceneForestContract contract={37,2,2,4,owner_plan,components_plan};
     unsigned char *components[]={root1,actor2,root2,actor1};
     const uint8_t exclusion[]={0,0,0,0};
-    CupVerifiedSceneForestInstance instance={generation,77,2,4,games,components,0,order_scene,&calls};
+    uint32_t slots[]={0,0};
+    CupVerifiedSceneForestInstance instance={generation,77,2,4,games,components,0,order_scene,&calls,slots,2};
     if (cup_scene_destination_publish_forest(&op,&contract,&instance) || op.world_published)
         return 18;
     instance.excluded_by_dontsave=exclusion;
     if (cup_scene_destination_publish_forest(&op,&contract,&instance) || op.world_published)
         return 19;
     components[1]=actor1;components[3]=actor2;
+    if (cup_scene_destination_publish_forest(&op,&contract,&instance) || op.world_published)
+        return 20;
+    slots[0]=2;
+    if (cup_scene_destination_publish_forest(&op,&contract,&instance) || op.world_published)
+        return 21;
+    slots[0]=1;
+    mode=3; /* Explicit observed query order differs from the root order. */
     if (!cup_scene_destination_publish_forest(&op,&contract,&instance)
         || cup_scene_destination_publish_world(&op,&world)
         || !cup_u_find_active_components(accepts,ARRAY,&out)
         || !cup_rt_read_mapped_array_count(out,ARRAY,4,0,&n) || n!=2
-        || !array_element(out,0,actor2) || !array_element(out,1,actor1))
+        || !array_element(out,0,actor1) || !array_element(out,1,actor2))
         return 16;
+    unsigned char *output_roots[2]={0,0};
+    uint32_t output_count=99;
+    if (cup_u_scene_membership_copy_roots(generation+1,output_roots,2,&output_count)
+        || cup_u_scene_membership_copy_roots(generation,output_roots,1,&output_count)
+        || output_count!=99 || output_roots[0] || output_roots[1]
+        || !cup_u_scene_membership_copy_roots(generation,output_roots,2,&output_count)
+        || output_count!=2 || output_roots[0]!=games[1] || output_roots[1]!=games[0])
+        return 22;
+    if (!cup_u_scene_membership_remove(generation,root2)
+        || cup_u_scene_membership_copy_roots(generation,output_roots,2,&output_count))
+        return 23;
     return 0;
 }

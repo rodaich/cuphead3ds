@@ -48,6 +48,11 @@ int cup_u_scene_membership_publish_world(uint32_t generation,
     const CupSceneWorldRoot *roots, uint32_t root_count,
     CupSceneMembershipOrder order, void *context);
 
+/* Copy GameObject handles in the published original root order. No output
+ * on stale, incomplete or changed membership, or a short caller buffer. */
+int cup_u_scene_membership_copy_roots(uint32_t generation, unsigned char **output,
+    uint32_t capacity, uint32_t *count);
+
 int cup_u_scene_membership_remove(uint32_t generation, const unsigned char *root);
 
 /* Can bind this adapter directly with cup_u_bind_scene_enumerator(...,0).

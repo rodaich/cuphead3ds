@@ -122,11 +122,32 @@ def prove_pause_child_enumerator(md,game,mono_methods):
          and blob(at(tables,"TypeSpec",0x2a5).Signature).hex()==CLOSED_ENUM,
          "pause_enumerator_original_closed_value_type_unverified")
     signed_member(tables,assembly,0x16b,"System.IDisposable","Dispose","200001")
+    unpause_region=None
     for caller,name in ((PAUSE,"Pause"),(UNPAUSE,"Unpause")):
         raw=exact_body_with_eh(md.game,game,0x9ca,caller&0xffffff,name,"000001")
         verify_caller_uses(raw,caller)
+        if caller==UNPAUSE:
+            unpause_region=verify_unpause_region(game[UNPAUSE],raw)
     return {"closed_type":CLOSED_ENUM,"bytes":16,"align":4,"offsets":(0,4,8,12),
             "constructor":0x06000000|CTOR,"move_next":0x06000000|NEXT,
             "typed_current":0x06000000|VALUE,"dispose":0x06000000|DISPOSE,
             "eof_next":0xffffffff,"current_survives_eof_and_disposal":True,
-            "scoped_sites":CALLERS,"covers_exception_dispatch":False}
+            "scoped_sites":CALLERS,"covers_exception_dispatch":False,
+            "unpause_region":unpause_region}
+
+UNPAUSE_SHA="6b3cef0b7c753dbcf52ca1628077575e5a92740a12491892911adbd86a354d93"
+UNPAUSE_LOCAL="070212a7201511825d0112a720"
+UNPAUSE_FINALLY=[{"handler_type":"2","try_start":44,"try_end":80,"handler_start":80,"handler_end":94}]
+
+
+def verify_unpause_region(record,raw):
+    """No unscoped EH lowering; recognize exactly the protected Unpause loop."""
+    need(record.get("local_signature_hex")==UNPAUSE_LOCAL
+         and record.get("exception_handlers")==UNPAUSE_FINALLY
+         and sha256(b"".join(i.get_bytes() for i in raw)).hexdigest()==UNPAUSE_SHA,
+         "unpause_exact_original_protected_region_unverified")
+    verify_caller_uses(raw,UNPAUSE)
+    return {"owner":0x020009ca,"method":UNPAUSE,"body_sha256":UNPAUSE_SHA,
+            "try":(0x210a74,0x210a98),"finally":(0x210a98,0x210aa6),"leave":0x210aa6,
+            "on_unpause":(0x210a82,0x06003ae0),"set_children":(0x210aa7,0x06003aec),
+            "covers_complete_unpause":False}

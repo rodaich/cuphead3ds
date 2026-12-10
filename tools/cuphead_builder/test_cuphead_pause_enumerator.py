@@ -21,7 +21,7 @@ except ImportError:
 
 NATIVE=Path(__file__).with_name("native")
 UNITS=("cuphead_pause_enumerator_test","cuphead_pause_enumerator","cuphead_pause_children","cuphead_pause_state",
-       "cuphead_object_arena")
+       "cuphead_object_arena","cuphead_pause_unpause_region")
 SOURCES=[str(NATIVE/(x+".c")) for x in UNITS]
 
 
@@ -63,8 +63,14 @@ class PauseEnumeratorTests(TestCase):
             for i in game[caller]["instructions"]:
                 op=i.get("operand")
                 operand=S(value=tables[op["table"]]<<24|op["rid"]) if isinstance(op,dict) else op
-                source.append(S(offset=i["offset"],operand=operand,opcode=S(name=i["opcode"])))
+                source.append(S(offset=i["offset"],operand=operand,opcode=S(name=i["opcode"]),
+                                get_bytes=lambda b=bytes.fromhex(i["bytes"]):b))
             p.verify_caller_uses(source,caller)
+            if caller==p.UNPAUSE:
+                receipt=p.verify_unpause_region(game[caller],source)
+                self.assertEqual(receipt["leave"],0x210aa6)
+                with self.assertRaisesRegex(ValueError,"original_protected_region"):
+                    p.verify_unpause_region(dict(game[caller],exception_handlers=[]),source)
             bad=next(x for x in source if x.offset==p.CALLERS[caller][-1])
             bad.operand=S(value=0x0a00016c)
             with self.assertRaisesRegex(ValueError,"exact_original_iteration_or_finally_site_unverified"):

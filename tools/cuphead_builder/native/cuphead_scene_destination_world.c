@@ -20,7 +20,8 @@ int cup_scene_destination_publish_forest(CupSceneDestinationAsync *op,
 {
     enum { CAPACITY=256 };
     if (!p || !live || !p->owners || !p->components || !live->owners || !live->components ||
-        !live->excluded_by_dontsave || !live->order ||
+        !live->excluded_by_dontsave || !live->order || !live->observed_root_slots ||
+        live->observed_root_count!=p->root_count ||
         !p->root_count || p->root_count>p->owner_count || p->owner_count>p->component_count ||
         p->component_count>CAPACITY || p->owner_count!=live->owner_count ||
         p->component_count!=live->component_count ||
@@ -77,7 +78,19 @@ int cup_scene_destination_publish_forest(CupSceneDestinationAsync *op,
             root->components=rows+i;
         ++root->count;
     }
+    /* Preflight the Unity order separately; component query order is not
+     * root order. Reject a missing, repeated or foreign source slot. */
+    CupSceneWorldRoot ordered_roots[CAPACITY];
+    for (uint32_t i=0;i<root_count;++i) {
+        uint32_t j=live->observed_root_slots[i];
+        if (j>=root_count)
+            return 0;
+        for (uint32_t k=0;k<i;++k)
+            if (live->observed_root_slots[k]==j)
+                return 0;
+        ordered_roots[i]=roots[j];
+    }
     const CupMaterializedSceneWorld receipt={live->generation,p->build_index,live->loader_handle,
-                                             roots,root_count,live->order,live->order_context};
+                                             ordered_roots,root_count,live->order,live->order_context};
     return cup_scene_destination_publish_world(op,&receipt);
 }

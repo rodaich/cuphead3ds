@@ -10,7 +10,8 @@ typedef struct {
 } Member;
 static Member members[CAPACITY];
 static CupSceneComponentRow candidates[CAPACITY], ordered[CAPACITY];
-static uint32_t used, scene_generation;
+static uint32_t used, scene_generation, observed_root_count;
+static const unsigned char *observed_roots[CAPACITY];
 static int complete, enumerating;
 static CupSceneMembershipOrder ordering;
 static void *order_context;
@@ -29,6 +30,7 @@ int cup_u_scene_membership_open(uint32_t generation, CupSceneMembershipOrder ord
     ordering=order;
     order_context=context;
     used=0;
+    observed_root_count=0;
     complete=0;
     return 1;
 }
@@ -118,6 +120,7 @@ int cup_u_scene_membership_admit(uint32_t generation, const unsigned char *root,
             return 0;
     write_members(members+used,root,components,count);
     used+=count;
+    observed_root_count=0;
     return 1;
 }
 
@@ -146,13 +149,36 @@ int cup_u_scene_membership_publish_world(uint32_t generation, const CupSceneWorl
     uint32_t offset=0;
     for (uint32_t i=0;i<root_count;++i) {
         write_members(members+offset,roots[i].root,roots[i].components,roots[i].count);
+        observed_roots[i]=roots[i].root;
         offset+=roots[i].count;
     }
     used=total;
+    observed_root_count=root_count;
     ordering=order;
     order_context=context;
     scene_generation=generation;
     complete=1;
+    return 1;
+}
+
+int cup_u_scene_membership_copy_roots(uint32_t generation,unsigned char **output,
+    uint32_t capacity,uint32_t *count)
+{
+    if (enumerating || !current(generation) || !complete || !output || !count
+        || !observed_root_count || capacity<observed_root_count)
+        return 0;
+    unsigned char *games[CAPACITY];
+    for (uint32_t i=0;i<observed_root_count;++i) {
+        const unsigned char *root=observed_roots[i];
+        unsigned char *parent=0;
+        if (!cup_u_read_transform_parent(root,CUP_NATIVE_TRANSFORM,&parent) || parent
+            || !cup_u_read_component_gameobject(root,&games[i])
+            || cup_u_get_transform(games[i],CUP_NATIVE_TRANSFORM)!=root)
+            return 0;
+    }
+    for (uint32_t i=0;i<observed_root_count;++i)
+        output[i]=games[i];
+    *count=observed_root_count;
     return 1;
 }
 
@@ -167,6 +193,7 @@ int cup_u_scene_membership_remove(uint32_t generation, const unsigned char *root
     if (keep==used)
         return 0;
     used=keep;
+    observed_root_count=0;
     return 1;
 }
 
