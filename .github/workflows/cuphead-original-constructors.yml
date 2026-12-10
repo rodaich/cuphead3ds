@@ -14,6 +14,9 @@ on:
       - 'tools/cuphead_builder/cuphead_ground_action_proof.py'
       - 'tools/cuphead_builder/cuphead_ground_steam_proof.py'
       - 'tools/cuphead_builder/cuphead_player_find_binding.py'
+      - 'tools/cuphead_builder/cuphead_player_instantiate_proof.py'
+      - 'tools/cuphead_builder/cuphead_player_controller_layout.py'
+      - 'tools/cuphead_builder/test_cuphead_player_controller_layout.py'
       - 'tools/cuphead_builder/cuphead_player_camera_start_proof.py'
       - 'tools/cuphead_builder/test_cuphead_player_camera_start_proof.py'
       - 'tools/cuphead_builder/cuphead_player_startup_probe.py'
@@ -201,11 +204,13 @@ jobs:
               tools.cuphead_builder.test_cuphead_player_mode \
               tools.cuphead_builder.test_cuphead_startup_random \
               tools.cuphead_builder.test_cuphead_player_factory_cast \
+              tools.cuphead_builder.test_cuphead_player_instantiate \
               tools.cuphead_builder.test_cuphead_player_deferred_destroy_proof \
               tools.cuphead_builder.test_cuphead_player_deferred_cleanup_aot \
               tools.cuphead_builder.test_cuphead_transform_list_proof -v
             start_check startup-closure python -m tools.cuphead_builder.cuphead_player_startup_probe \
               "$CUPHEAD_PRIVATE_AUDIT" "$CUPHEAD_ORIGINAL_GAME_ASSEMBLY" --cc "$ARM11_CC"
+            start_check controller-layout python -m unittest -v tools.cuphead_builder.test_cuphead_player_controller_layout
             start_check growth-evidence python -m tools.cuphead_builder.cuphead_transform_list_growth_probe \
               "$CUPHEAD_PRIVATE_AUDIT" "$CUPHEAD_ORIGINAL_GAME_ASSEMBLY"
             start_check steam-guard-evidence python -m tools.cuphead_builder.cuphead_ground_steam_proof \

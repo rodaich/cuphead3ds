@@ -51,4 +51,6 @@ class PlayerFindBindingTests(unittest.TestCase):
         self.assertEqual(out["multiplayer_read"],{"offset":0x4b79d,"field":0x040048c2,"solo_branch":0x4b8b1})
         self.assertEqual(out["random_range"],{"offset":0x7dd74,"member":0x0a000172})
         self.assertEqual(out["factory_retro_cast"],{"offset":0x211cc4,"type":0x02000251})
+        self.assertEqual(out["factory_instantiate"],{0x211c9a:(0x282,0x02000a1d),
+                                                    0x211cb4:(0x283,0x02000a99),0x211cce:(0x284,0x020009dd)})
         self.assertFalse(out["covers_runtime_instantiation"])

@@ -103,6 +103,21 @@ uint32_t cup_rt_generation(void)
     return generation;
 }
 
+uint32_t cup_rt_allocation_checkpoint(void)
+{
+    return used;
+}
+
+int cup_rt_payload_allocated_after(const unsigned char *object, uint32_t type_token,
+                                   uint32_t expected_generation, uint32_t checkpoint)
+{
+    uint32_t payload_bytes;
+    if (!expected_generation || generation != expected_generation || checkpoint > used ||
+        !cup_rt_read_payload_size(object,type_token,&payload_bytes))
+        return 0;
+    return (uintptr_t)object - (uintptr_t)arena - HEADER_BYTES >= checkpoint;
+}
+
 uint32_t cup_rt_typeof(const unsigned char *object)
 {
     if (!arena || !object)

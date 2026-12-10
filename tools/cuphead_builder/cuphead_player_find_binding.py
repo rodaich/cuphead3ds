@@ -354,6 +354,11 @@ def prove_player_find_binding(original, canonical_audit_dir, verify_arrays=False
             result["multiplayer_read"]=multiplayer_read(tables,raw,gc)
             result["random_range"]=prove_startup_random_range(md,tables,game,core,raw)
             result["factory_retro_cast"]=factory_retro_cast(tables,md.game,game,raw)
+            try:
+                from .cuphead_player_instantiate_proof import prove_player_instantiation
+            except ImportError:
+                from cuphead_player_instantiate_proof import prove_player_instantiation
+            result["factory_instantiate"]=prove_player_instantiation(md,tables,game,core)
         return result
     finally:
         md.close()

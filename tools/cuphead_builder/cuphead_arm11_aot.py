@@ -2899,6 +2899,25 @@ def lower_method(token, record, get_sig, methods, fields, enum32, ref_types, met
             elif op == "call" and verified_object_base_call(operand):
                 require(instance and record.get("name") == ".ctor", "base Object constructor requires a .ctor receiver")
                 drops, required = 1, ("self",)
+            elif (op=="call" and token==0x06003b0f and player_find_proof and
+                  ins.get("offset") in player_find_proof.get("factory_instantiate",{})):
+                rid,tag=player_find_proof["factory_instantiate"][ins["offset"]]
+                signature={0x282:"12a874",0x283:"12aa64",0x284:"12a774"}[rid]
+                kind=f"ref:{tag:#010x}"
+                require(record.get("assembly")=="Assembly-CSharp.dll" and
+                        (own_token,record.get("type"),record.get("name"),record.get("signature_hex"))==
+                        ("0x020009d2","AbstractPlayerController","Create","000312a74811ab20112d11ab40") and
+                        isinstance(operand,dict) and
+                        (operand.get("kind"),operand.get("table"),operand.get("rid"),operand.get("declaring_symbol"),
+                         operand.get("scope_assembly"),operand.get("scope_public_key_token"),
+                         operand.get("signature_hex"),operand.get("instantiation_hex"))==
+                        ("metadata_token","MethodSpec",rid,"UnityEngine.Object::Instantiate","UnityEngine.CoreModule",
+                         "","1001011e001e00","0a01"+signature) and height and types[-1]==kind,
+                        "original player factory clone lacks typed prototype or raw scope")
+                drops,adds,required,pushed=1,1,(kind,),(kind,)
+                statement=(f"{{ unsigned char *instance; if (cup_u_instantiate_player({stack(1,kind)},"
+                           f" {tag:#010x}u, &instance)!=1 || !instance) {{ __builtin_trap(); }} "
+                           f"{stack(1,kind)}=instance; }}")
             elif (op=="callvirt" and token==0x06003db0 and own_token=="0x02000a1f"
                   and record.get("assembly")=="Assembly-CSharp.dll" and record.get("type")=="LevelPlayerMotor"
                   and record.get("name")=="OnGrounded" and record.get("signature_hex")=="200001"
@@ -3361,6 +3380,14 @@ def emit_c(methods, roots, fields=None, enum32=None, ref_types=None, method_owne
                         for k,v in shape.items() if k!="controller_field")
                 and not (set(shape["new_controller"])&set(shape["new_bool"])),
                 "invalid original player array site bindings")
+    if player_find_proof is not None and "factory_instantiate" in player_find_proof:
+        require(player_find_proof["factory_instantiate"]=={
+                0x211c9a:(0x282,0x02000a1d),0x211cb4:(0x283,0x02000a99),0x211cce:(0x284,0x020009dd)}
+                and 0x06003b0f in methods and
+                all(ref_types.get(tok)==name and reachable_base(tok,PLAYER_FIND_ELEMENT,base_prefixes)
+                    for tok,name in (("0x02000a1d","LevelPlayerController"),("0x02000a99","PlanePlayerController"),
+                                     ("0x020009dd","ArcadePlayerController"))),
+                "invalid original player factory instantiation proof")
     if player_find_proof is not None and "factory_retro_cast" in player_find_proof:
         require(player_find_proof["factory_retro_cast"]=={"offset":0x211cc4,"type":0x02000251} and
                 ref_types.get("0x02000251")=="RetroArcadeLevel" and ref_types.get("0x02000491")=="Level" and
@@ -3835,6 +3862,8 @@ def emit_c(methods, roots, fields=None, enum32=None, ref_types=None, method_owne
                           f"if (!cup_match_{k[2:]}(tag) || !cup_rt_store_ref(slot, obj, tag)) {{ __builtin_trap(); }} }}")
     if any("cup_u_read_component_gameobject(" in body for body in bodies):
         header.append("extern int cup_u_read_component_gameobject(const unsigned char *, unsigned char **);")
+    if any("cup_u_instantiate_player(" in body for body in bodies):
+        header.append("extern int cup_u_instantiate_player(unsigned char *, u32, unsigned char **);")
     if any("cup_u_checked_component_cast(" in body for body in bodies):
         header.append("extern int cup_u_checked_component_cast(unsigned char *, int (*)(u32), unsigned char **);")
     if any("cup_u_startup_random_range(" in body for body in bodies):

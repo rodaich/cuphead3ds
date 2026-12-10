@@ -8,6 +8,10 @@
 int cup_rt_bind_arena(void *storage, uint32_t bytes);
 uint32_t cup_rt_generation(void);
 unsigned char *cup_rt_new(uint32_t type_token, uint32_t payload_bytes);
+/* A read-only same-generation watermark; it confers no allocation authority. */
+uint32_t cup_rt_allocation_checkpoint(void);
+int cup_rt_payload_allocated_after(const unsigned char *object, uint32_t type_token,
+                                   uint32_t generation, uint32_t checkpoint);
 /* Reads the type tag of a live pointer issued by this arena; 0 is invalid. */
 uint32_t cup_rt_typeof(const unsigned char *object);
 int cup_rt_matches_payload(const unsigned char *object, uint32_t type_token, uint32_t bytes);
