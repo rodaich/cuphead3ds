@@ -1,0 +1,81 @@
+"""Private compile-only probe for the untouched original player startup."""
+import argparse
+from contextlib import redirect_stderr, redirect_stdout
+import io
+import json
+from pathlib import Path
+import shlex
+import struct
+import subprocess
+import sys
+import tempfile
+
+try:
+    from . import cuphead_arm11_aot as aot
+    from .cuphead_collision_layout import Metadata
+    from .cuphead_player_find_binding import GAME, ROOT, prove_player_find_binding
+    from .cuphead_raycast_compile_probe import dry_slots, safe_frontier
+except ImportError:
+    import cuphead_arm11_aot as aot
+    from cuphead_collision_layout import Metadata
+    from cuphead_player_find_binding import GAME, ROOT, prove_player_find_binding
+    from cuphead_raycast_compile_probe import dry_slots, safe_frontier
+
+
+def probe(folder,dll,compiler):
+    index=json.loads((folder/"CUPHEAD-MANAGED-TYPE-INDEX.json").read_text(encoding="utf-8"))
+    methods=aot.read_methods(folder/"CUPHEAD-MANAGED-METHODS.jsonl",GAME)
+    binding=prove_player_find_binding(dll,folder)
+    md=Metadata(dll)
+    try:
+        fields,refs,prefixes=dry_slots(index,md.game.net.mdtables)
+    finally:
+        md.close()
+    allowed=aot.EXTERNAL_SCOPES
+    external={r["metadata_token"]:r["full_name"] for r in index["type_references"]
+              if r["assembly"]==GAME and r["full_name"] in allowed
+              and r.get("scope_assembly")==allowed[r["full_name"]]}
+    aot.check_external_types(external,index,GAME)
+    refs.update({tok:name for tok,name in external.items() if name in aot.EXTERNAL_REF_NAMES})
+    widths={"UnityEngine.Vector2":8,"UnityEngine.Vector3":12,"UnityEngine.Quaternion":16}
+    values={tok:widths[name] for tok,name in external.items() if name in widths}
+    vec2=aot.audit_vector2_math(index,external,values)
+    camera=aot.audit_camera_values(index,external,values)
+    enums=aot.enums_from_type_index(index,GAME)
+    aot.check_value_types(values,index,GAME,enums,fields,external,camera)
+    try:
+        code=aot.emit_c(methods,[ROOT],fields=fields,enum32=enums,ref_types=refs,base_prefixes=prefixes,
+                        unity_registry=True,arena_ref_writes=True,external_types=external,
+                        value_types=values,vector2_math=vec2,camera_values=camera,player_find_proof=binding)
+    except aot.Unsupported as exc:
+        return safe_frontier(exc)
+    with tempfile.TemporaryDirectory(prefix="cuphead-startup-dry-") as tmp:
+        obj=Path(tmp)/"startup.o"
+        subprocess.run([sys.executable,"-c",
+                        "import sys; from tools.cuphead_builder.cuphead_arm11_aot import compile_object;"
+                        "compile_object(sys.stdin.read(),sys.argv[1],sys.argv[2:])",str(obj),*compiler],
+                       input=code,text=True,capture_output=True,check=True)
+        header=obj.read_bytes()[:20]
+        aot.require(len(header)==20 and header[:6]==b"\x7fELF\x01\x01"
+                    and struct.unpack_from("<HH",header,16)==(1,40),"expected EM_ARM relocatable")
+    return "EM_ARM relocatable emitted; startup, actor creation and gameplay were not executed"
+
+
+def main():
+    parser=argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("canonical_audit",type=Path)
+    parser.add_argument("original_game_assembly",type=Path)
+    parser.add_argument("--cc",required=True)
+    args=parser.parse_args()
+    try:
+        with redirect_stderr(io.StringIO()), redirect_stdout(io.StringIO()):
+            result=probe(args.canonical_audit,args.original_game_assembly,shlex.split(args.cc))
+    except Exception:
+        print("Original CreatePlayers probe failed metadata, layout, or compiler preparation")
+        return 2
+    print("Original CreatePlayers:",result)
+    return 0
+
+
+if __name__=="__main__":
+    raise SystemExit(main())

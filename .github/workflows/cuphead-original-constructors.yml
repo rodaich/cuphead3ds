@@ -12,6 +12,7 @@ on:
       - 'tools/cuphead_builder/cuphead_raycast_compile_probe.py'
       - 'tools/cuphead_builder/cuphead_raycast_debug.py'
       - 'tools/cuphead_builder/cuphead_player_find_binding.py'
+      - 'tools/cuphead_builder/cuphead_player_startup_probe.py'
       - 'tools/cuphead_builder/cuphead_transform_list_proof.py'
       - 'tools/cuphead_builder/cuphead_collision_layout.py'
       - 'tools/cuphead_builder/cuphead_damage_binding.py'
@@ -175,4 +176,6 @@ jobs:
               python -m unittest tools.cuphead_builder.test_cuphead_player_input_awake \
                 tools.cuphead_builder.test_cuphead_player_find_binding \
                 tools.cuphead_builder.test_cuphead_transform_list_proof -v
+            python -m tools.cuphead_builder.cuphead_player_startup_probe "$workspace/damage-proof" \
+              "$workspace/Assembly-CSharp.dll" --cc arm-none-eabi-gcc
           fi
