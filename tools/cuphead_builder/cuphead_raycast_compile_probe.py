@@ -1,0 +1,162 @@
+"""Compile untouched original HandleRaycasts to a disposable ARM object, never link or run it.
+
+The receiver slots are a compile-only structural mapping, not an engine or game ABI.
+Only metadata-derived identities and existing, independently audited intrinsics are bound.
+"""
+import argparse
+from contextlib import redirect_stderr, redirect_stdout
+import io
+import json
+from pathlib import Path
+import re
+import shlex
+import struct
+import subprocess
+import sys
+import tempfile
+
+try:
+    from . import cuphead_arm11_aot as aot
+    from .cuphead_collision_layout import Metadata, blob, rows, table_name, type_name
+except ImportError:
+    import cuphead_arm11_aot as aot
+    from cuphead_collision_layout import Metadata, blob, rows, table_name, type_name
+
+GAME = "Assembly-CSharp.dll"
+CORE = "UnityEngine.CoreModule.dll"
+ROOT = 0x06003DAE
+
+
+def dry_slots(index, tables):
+    """Use exact original field identities, but allocate private compiler-only slots."""
+    raw_classes = rows(tables, "TypeDef")
+    raw_fields = rows(tables, "Field")
+    classes = {c["metadata_token"]: c for c in index["classes"] if c["assembly"] == GAME
+               and c.get("base_type") not in (None, "System.ValueType", "System.Enum")}
+    prefixes = {}
+    for token, row in classes.items():
+        parent = row.get("base_type_token")
+        if parent in classes:
+            rid, parent_rid = (int(t,16) & 0xffffff for t in (token,parent))
+            aot.require(0 < rid <= len(raw_classes) and 0 < parent_rid <= len(raw_classes),
+                        "compile probe inheritance has an invalid TypeDef")
+            base = raw_classes[rid-1].Extends
+            aot.require(table_name(base) == "TypeDef" and base.row is raw_classes[parent_rid-1],
+                        "compile probe inheritance disagrees with original metadata")
+            prefixes[token] = parent
+    refs = {t: c["full_name"] for t, c in classes.items()}
+    aot.check_prefixes(prefixes, index, GAME, refs)
+
+    def chain(token):
+        while token in prefixes:
+            token = prefixes[token]
+            yield token
+
+    fields = {}
+    for token, entry in classes.items():
+        # ARM11 value ABI bindings currently used by this probe need at most
+        # 16 bytes per field; a 16-byte reserved slot never overlaps its neighbor.
+        base_count = sum(len(classes[p].get("field_metadata", [])) for p in chain(token))
+        rid = int(token, 16) & 0xffffff
+        aot.require(0 < rid <= len(raw_classes), "compile probe has an invalid TypeDef")
+        raw_owner = raw_classes[rid-1]
+        aot.require(type_name(raw_owner) == entry["full_name"], "compile probe TypeDef identity mismatch")
+        owners = {id(i.row) for i in raw_owner.FieldList}
+        metadata = entry.get("field_metadata", [])
+        for n, field in enumerate(metadata):
+            if field.get("static") is not False:
+                continue
+            fid = field["metadata_token"]
+            frid = int(fid, 16) & 0xffffff
+            aot.require(0 < frid <= len(raw_fields), "compile probe has an invalid FieldDef")
+            raw = raw_fields[frid-1]
+            aot.require(id(raw) in owners and not raw.Flags.fdStatic
+                        and str(raw.Name) == field["name"]
+                        and blob(raw.Signature).hex() == field["signature_hex"],
+                        "compile probe FieldDef identity mismatch")
+            fields[fid] = dict(owner=entry["full_name"], owner_token=token,
+                               symbol=entry["full_name"]+"::"+field["name"], signature_hex=field["signature_hex"],
+                               offset=16*(base_count+n), object_size=16*(base_count+len(metadata)))
+    return fields, refs, prefixes
+
+
+def safe_frontier(exc):
+    # Do not echo compiler diagnostics, instruction operands, paths or managed data.
+    match = re.match(r"^(0x06[0-9a-f]{6}) [^:\n]+::[^:\n]+: IL_([0-9a-f]+) ([a-z0-9_.]+):", str(exc))
+    if match:
+        return "unsupported managed instruction: method %s, IL_%s, opcode %s" % match.groups()
+    return "unsupported managed closure or ABI (no instruction locator)"
+
+
+def probe(folder, dll, compiler):
+    log = folder / "CUPHEAD-MANAGED-METHODS.jsonl"
+    types = folder / "CUPHEAD-MANAGED-TYPE-INDEX.json"
+    aot.require(log.is_file() and types.is_file(), "canonical managed audit required")
+    index = json.loads(types.read_text(encoding="utf-8"))
+    game, core, mono, physics = (aot.read_methods(log, name) for name in
+                                  (GAME, CORE, "mscorlib.dll", "UnityEngine.Physics2DModule.dll"))
+    platform = aot.prove_raycast_platform_getcomponent(dll, game[ROOT])
+    md = Metadata(dll)
+    try:
+        md.prove()
+        hit_access = md.prove_hit_access()
+        fields, refs, prefixes = dry_slots(index, md.game.net.mdtables)
+        element, array = md.binding
+    finally:
+        md.close()
+    allowed = aot.EXTERNAL_SCOPES
+    externals = {r["metadata_token"]:r["full_name"] for r in index["type_references"]
+                 if r["assembly"] == GAME and r["full_name"] in allowed
+                 and r.get("scope_assembly") == allowed[r["full_name"]]}
+    aot.check_external_types(externals, index, GAME)
+    refs.update({token: name for token, name in externals.items() if name in aot.EXTERNAL_REF_NAMES})
+    widths = {"UnityEngine.Vector2": 8, "UnityEngine.Vector3": 12, "UnityEngine.Quaternion": 16}
+    values = {token: widths[name] for token, name in externals.items() if name in widths}
+    v2 = aot.audit_vector2_math(index, externals, values)
+    camera = aot.audit_camera_values(index, externals, values)
+    enum32 = aot.enums_from_type_index(index, GAME)
+    aot.check_value_types(values, index, GAME, enum32, fields, externals, camera,
+                          nullable_float=True)  # world snapshot verifies the scoped Vector3 layout below
+    proofs = dict(raycast_platform_proof=platform, raycast_owner_math_proof=aot.audit_raycast_owner_math(index,core,mono),
+                  raycast_world_position_proof=aot.audit_raycast_world_position(index,core),
+                  raycast_geometry=aot.audit_raycast_directions(index,core,v2),
+                  single_boxcast_proof=aot.audit_single_boxcast_overload(physics))
+    try:
+        source = aot.emit_c(game, [ROOT], fields=fields, enum32=enum32, ref_types=refs,
+                            base_prefixes=prefixes, arena_ref_writes=True, unity_registry=True,
+                            external_types=externals, value_types=values, vector2_math=v2, camera_values=camera,
+                            hit_access=hit_access, boxcast_replay=True, proven_collision_arrays={element:array},
+                            **proofs)
+    except aot.Unsupported as exc:
+        return safe_frontier(exc)
+    with tempfile.TemporaryDirectory(prefix="cuphead-raycast-dry-") as tmp:
+        obj = Path(tmp) / "managed.o"
+        # Reuse normal compilation while keeping all child diagnostics private.
+        subprocess.run([sys.executable, "-c",
+                        "import sys; from tools.cuphead_builder.cuphead_arm11_aot import compile_object;"
+                        "compile_object(sys.stdin.read(), sys.argv[1], sys.argv[2:])",
+                        str(obj), *compiler], input=source, text=True, capture_output=True, check=True)
+        data = obj.read_bytes()[:20]
+        aot.require(len(data)==20 and data[:6]==b"\x7fELF\x01\x01"
+                    and struct.unpack_from("<HH",data,16)==(1,40), "compiler did not emit an EM_ARM relocatable")
+    return "EM_ARM relocatable emitted; no linking, execution or gameplay validation"
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("canonical_audit", type=Path)
+    parser.add_argument("original_game_assembly", type=Path)
+    parser.add_argument("--cc", required=True)
+    args = parser.parse_args()
+    try:
+        with redirect_stderr(io.StringIO()), redirect_stdout(io.StringIO()):
+            result = probe(args.canonical_audit, args.original_game_assembly, shlex.split(args.cc))
+    except Exception:
+        print("Original HandleRaycasts probe failed metadata, allocation, or compiler preparation")
+        return 2
+    print("Original HandleRaycasts:", result)
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

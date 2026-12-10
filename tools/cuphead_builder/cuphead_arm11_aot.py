@@ -2609,8 +2609,11 @@ def lower_method(token, record, get_sig, methods, fields, enum32, ref_types, met
                 statement = (f"if (!cup_u_read_transform_rotation({transform}, {tag}, {destination}.w)) "
                              "{ __builtin_trap(); }")
             elif (op == "call" and scoped_raycast_owner_math
-                  and scoped_mscorlib_member(operand,"System.Math::Abs","00010c0c")
-                  and operand.get("rid")==0xac8):
+                  and ((scoped_mscorlib_member(operand,"System.Math::Abs","00010c0c")
+                        and operand.get("rid")==0xac8)
+                       or (raycast_owner_math_proof==(0x06000360,0x06003efe,0x060009ba)
+                           and unity_layer_member(operand,"UnityEngine.Mathf::Abs","00010c0c")
+                           and operand.get("rid")==0x252))):
                 drops = adds = 1
                 required = pushed = ("float",)
                 word = stack(1,"float")
@@ -2982,7 +2985,7 @@ def emit_c(methods, roots, fields=None, enum32=None, ref_types=None, method_owne
         target,end = class_token_at(inst,3,allow_external=False)
         require(end==len(inst) and target==RAYCAST_PLATFORM_TARGET, "invalid raw platform type identity")
     if raycast_owner_math_proof is not None:
-        require(raycast_owner_math_proof==(0x06000360,0x06003efe) and unity_registry
+        require(raycast_owner_math_proof in ((0x06000360,0x06003efe),(0x06000360,0x06003efe,0x060009ba)) and unity_registry
                 and all(externals.get(t)==ref_types.get(t)==n for t,n in (
                     ("0x01000016","UnityEngine.Collider2D"),("0x01000012","UnityEngine.GameObject"))),
                 "raycast owner/Abs requires exact original Collider2D and GameObject ABI")
@@ -3419,7 +3422,23 @@ def audit_raycast_owner_math(index, core, mscorlib):
             and ops[1].get("bytes")=="2200000000" and ops[2].get("operand")==ops[6].get("offset")
             and ops[5].get("operand")==ops[7].get("offset"),
             "original Math.Abs must preserve unordered values and either signed zero")
-    return (0x06000360,0x06003efe)
+    wrapper = core.get(0x060009ba)
+    if wrapper is None or ("UnityEngine.CoreModule.dll","0x02000075") not in c:
+        return (0x06000360,0x06003efe)
+    require(c.get(("UnityEngine.CoreModule.dll","0x02000075"),{}).get("full_name")=="UnityEngine.Mathf"
+            and wrapper.get("assembly")=="UnityEngine.CoreModule.dll"
+            and wrapper.get("declaring_type_token")=="0x02000075" and wrapper.get("type")=="UnityEngine.Mathf"
+            and wrapper.get("name")=="Abs" and wrapper.get("signature_hex")=="00010c0c"
+            and wrapper.get("is_static") is True and wrapper.get("body_status")=="decoded"
+            and wrapper.get("exception_handlers")==[] and wrapper.get("local_signature_hex")=="07010c",
+            "unverified original Mathf.Abs(Single) wrapper")
+    ops = wrapper.get("instructions") or []
+    require([normalize(i["opcode"]) for i in ops]==
+            ["nop","ldarg.0","call","conv.r4","stloc.0","br","ldloc.0","ret"]
+            and scoped_mscorlib_member(ops[2].get("operand"),"System.Math::Abs","00010c0c")
+            and ops[2]["operand"].get("rid")==0x75 and ops[5].get("operand")==ops[6].get("offset"),
+            "original Mathf.Abs must round the scoped System.Math.Abs binary32 result")
+    return (0x06000360,0x06003efe,0x060009ba)
 
 
 RAYCAST_PLATFORM_SITE_RID = 0x88

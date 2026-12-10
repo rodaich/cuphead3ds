@@ -1,0 +1,38 @@
+"""Compile probe must not print source data or substitute legacy metadata."""
+from pathlib import Path
+from types import SimpleNamespace as NS
+import unittest
+
+try:
+    from . import cuphead_raycast_compile_probe as probe
+except ImportError:
+    import cuphead_raycast_compile_probe as probe
+
+
+class RaycastCompileProbeTests(unittest.TestCase):
+    def test_frontier_does_not_emit_raw_inputs(self):
+        error = probe.aot.Unsupported(
+            "0x06003dae LevelPlayerMotor::HandleRaycasts: IL_01fA call: confidential text")
+        self.assertNotIn("confidential", probe.safe_frontier(error))
+        error = probe.aot.Unsupported(
+            "0x06003dae LevelPlayerMotor::HandleRaycasts: IL_01fa call: confidential text")
+        self.assertEqual(probe.safe_frontier(error),
+                         "unsupported managed instruction: method 0x06003dae, IL_01fa, opcode call")
+        self.assertNotIn("secret", probe.safe_frontier(probe.aot.Unsupported("secret payload")))
+
+    def test_missing_canonical_files_are_refused_before_loading(self):
+        with self.assertRaisesRegex(probe.aot.Unsupported, "canonical managed audit required"):
+            probe.probe(Path("/nonexistent"), Path("/unused"), ["invalid"])
+
+    def test_layout_rejects_tampered_field_binding(self):
+        field = NS(Name="value", Signature=NS(value=b"\x06\x0c"), Flags=NS(fdStatic=False))
+        owner = NS(TypeNamespace="", TypeName="Motor", FieldList=[NS(row=field)])
+        tables = NS(TypeDef=NS(rows=[owner]), Field=NS(rows=[field]))
+        fields = [dict(metadata_token="0x04000001",name="value",static=False,signature_hex="060c")]
+        record = dict(metadata_token="0x02000001",full_name="Motor",base_type="System.Object",
+                      assembly=probe.GAME,field_metadata=fields)
+        bindings, _, _ = probe.dry_slots(dict(classes=[record]),tables)
+        self.assertEqual(bindings["0x04000001"]["signature_hex"],"060c")
+        fields[0]["signature_hex"]="0608"
+        with self.assertRaisesRegex(probe.aot.Unsupported, "FieldDef identity mismatch"):
+            probe.dry_slots(dict(classes=[record]),tables)
