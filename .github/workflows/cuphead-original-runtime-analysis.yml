@@ -15,6 +15,7 @@ on:
       - tools/cuphead_builder/cuphead_script_schema.py
       - tools/cuphead_builder/cuphead_stage_closure.py
       - tools/cuphead_builder/cuphead_stage_sprites.py
+      - tools/cuphead_builder/cuphead_stage_atlas.py
       - tools/cuphead_builder/cuphead_cil_backend.py
       - tools/cuphead_builder/test_cuphead_cil_backend.py
 
@@ -165,7 +166,7 @@ jobs:
         run: |
           GAME="$(cat /tmp/cuphead-game-path.txt)"
           python tools/cuphead_builder/cuphead_stage_sprites.py "$GAME" \
-            --scene 12 --summary-only > "$RUNNER_TEMP/cuphead-original-graphics-summary.json"
+            --scene 12 --summary-only --bundle-root "$GAME/Cuphead_Data/StreamingAssets/AssetBundles" > "$RUNNER_TEMP/cuphead-original-graphics-summary.json"
           cat "$RUNNER_TEMP/cuphead-original-graphics-summary.json"
 
       - name: Upload stage index and graph counts only

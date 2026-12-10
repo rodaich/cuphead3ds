@@ -7,9 +7,11 @@ from pathlib import Path
 import sys
 
 try:
+    from .cuphead_stage_atlas import BundleAtlases
     from .cuphead_stage_graph import LocalExternalResolver, resolve_reference
     from .cuphead_stage_index import StageIndexError, create_index, data_directory, select_scene
 except ImportError:
+    from cuphead_stage_atlas import BundleAtlases
     from cuphead_stage_graph import LocalExternalResolver, resolve_reference
     from cuphead_stage_index import StageIndexError, create_index, data_directory, select_scene
 
@@ -31,25 +33,30 @@ def pairs(value):
     return value
 
 
-def sprite_texture(sprite, read, follow):
+def sprite_texture(sprite, read, follow, dynamic=None):
     tree = read(sprite)
     atlas = follow(sprite, tree["m_SpriteAtlas"], {"SpriteAtlas"})
-    if atlas is None:
-        require(not tree.get("m_AtlasTags"), "unbound dynamic SpriteAtlas")
-        owner, rd = sprite, tree["m_RD"]
+    tags = tree.get("m_AtlasTags")
+    if atlas is None and tags:
+        require(dynamic is not None, "unbound dynamic SpriteAtlas")
+        atlas, tex, alpha, rd = dynamic.texture_row(tags, tree["m_RenderDataKey"])
     else:
-        entries = [value for key, value in pairs(read(atlas)["m_RenderDataMap"])
-                   if key == tree["m_RenderDataKey"]]
-        require(len(entries) == 1, "SpriteAtlas render key absent or ambiguous")
-        owner, rd = atlas, entries[0]
-    tex = follow(owner, rd["texture"], {"Texture2D"})
+        if atlas is None:
+            owner, rd = sprite, tree["m_RD"]
+        else:
+            entries = [value for key, value in pairs(read(atlas)["m_RenderDataMap"])
+                       if key == tree["m_RenderDataKey"]]
+            require(len(entries) == 1, "SpriteAtlas render key absent or ambiguous")
+            owner, rd = atlas, entries[0]
+        tex = follow(owner, rd["texture"], {"Texture2D"})
+        alpha = follow(owner, rd["alphaTexture"], {"Texture2D"})
     require(tex is not None, "sprite texture is not linked")
     rect = vector(rd["textureRect"], ("x", "y", "width", "height"))
     require(rect["width"] > 0 and rect["height"] > 0, "empty sprite texture rectangle")
     bits = rd["settingsRaw"]
     require(type(bits) is int and 0 <= bits <= 0xffffffff, "invalid Sprite packing settings")
     out = {"sprite": sprite, "atlas": atlas, "texture": tex,
-           "alpha_texture": follow(owner, rd["alphaTexture"], {"Texture2D"}),
+           "alpha_texture": alpha,
            "texture_rect": rect, "settings_raw": bits}
     for name, keys in (("textureRectOffset", "xy"), ("atlasRectOffset", "xy"), ("uvTransform", "xyzw")):
         if name in rd:
@@ -91,7 +98,7 @@ def transform_chain(owner, read, follow):
     return chain
 
 
-def renderer_record(renderer, read, follow):
+def renderer_record(renderer, read, follow, dynamic=None):
     row = {"renderer": renderer, "problems": {}}
     problems = row["problems"]
 
@@ -124,7 +131,7 @@ def renderer_record(renderer, read, follow):
 
     def sprite():
         key = follow(renderer, props["m_Sprite"], {"Sprite"})
-        return sprite_texture(key, read, follow) if key is not None else None
+        return sprite_texture(key, read, follow, dynamic) if key is not None else None
 
     def materials():
         result = []
@@ -146,7 +153,7 @@ def renderer_record(renderer, read, follow):
     return row
 
 
-def plan(install, scene, loader=None):
+def plan(install, scene, loader=None, bundle_root=None):
     if loader is None:
         import UnityPy
         loader = UnityPy.load
@@ -180,8 +187,22 @@ def plan(install, scene, loader=None):
         require(expected is None or kind in expected, "graphics reference type mismatch")
         return hit.get("target_file", identity[0]), hit["path_id"], kind
 
-    result = [renderer_record((level.name, pid, kind), read, follow)
-              for pid, kind in sorted(index.items()) if kind == "SpriteRenderer"]
+    renderers = [(level.name, pid, kind) for pid, kind in sorted(index.items()) if kind == "SpriteRenderer"]
+    dynamic = None
+    if bundle_root is not None:
+        requested = set()
+        for renderer in renderers:
+            try:
+                sprite = follow(renderer, read(renderer)["m_Sprite"], {"Sprite"})
+                if sprite is not None:
+                    headers = read(sprite).get("m_AtlasTags")
+                    if isinstance(headers, (list, tuple)):
+                        requested.update(tag for tag in headers if isinstance(tag, str) and tag)
+            except (KeyError, ValueError, TypeError, OSError):
+                pass  # The ordinary scoped render read reports this renderer's error.
+        if requested:
+            dynamic = BundleAtlases(bundle_root, requested)
+    result = [renderer_record(renderer, read, follow, dynamic) for renderer in renderers]
     counts = {s: sum(r["status"] == s for r in result) for s in
               ("metadata_resolved", "unresolved", "pending_sprite_assignment")}
     counts["component_resolved_counts"] = {
@@ -191,6 +212,8 @@ def plan(install, scene, loader=None):
     counts["texture_metadata_resolved"] = sum(row.get("sprite") is not None for row in result)
     counts["unresolved_reason_counts"] = dict(sorted(Counter(
         f"{part}: {reason}" for row in result for part, reason in row["problems"].items()).items()))
+    if dynamic is not None:
+        counts["asset_bundle_atlas_inventory"] = dynamic.index.summary()
     return {"scene": selection, "summary": counts, "renderers": result}
 
 
@@ -199,9 +222,10 @@ def main(argv=None):
     cli.add_argument("installation", type=Path)
     cli.add_argument("--scene", required=True)
     cli.add_argument("--summary-only", action="store_true")
+    cli.add_argument("--bundle-root", type=Path, help="one authoritative original UnityFS AssetBundle directory")
     args = cli.parse_args(argv)
     try:
-        output = plan(args.installation, args.scene)
+        output = plan(args.installation, args.scene, bundle_root=args.bundle_root)
     except (ImportError, StageIndexError, OSError) as exc:
         cli.exit(1, f"stage graphics: {exc}\n")
     if args.summary_only:
