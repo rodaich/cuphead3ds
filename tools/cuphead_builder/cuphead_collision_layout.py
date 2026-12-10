@@ -469,9 +469,16 @@ class Metadata:
         dictionary, pos = compressed_uint(sig, 3)
         require(dictionary & 3 == 1 and 0 < dictionary >> 2 <= len(refs),
                 "original dictionary definition is not an AssemblyRef TypeRef")
-        _, cls, scope = self.resolve_ref(tables, refs[(dictionary >> 2) - 1])
-        require(scope == "mscorlib" and type_name(cls) == "System.Collections.Generic.Dictionary`2",
+        reference = refs[(dictionary >> 2) - 1]
+        scope = reference.ResolutionScope
+        require(table_name(scope) == "AssemblyRef" and str(scope.row.Name) == "mscorlib"
+                and type_name(reference) == "System.Collections.Generic.Dictionary`2",
                 "original Bounds.colliders is not the scoped mscorlib Dictionary")
+        core = self.load(self.directory / "mscorlib.dll").net.mdtables
+        require(identity(one(rows(core, "Assembly"), "missing CLR assembly identity")) == identity(scope.row),
+                "CLR assembly identity mismatch")
+        one((row for row in rows(core, "TypeDef") if type_name(row) == type_name(reference)),
+            "missing original mscorlib Dictionary type")
         require(sig[pos:pos+2] == b"\x02\x11", "original Bounds dictionary lacks exact enum key")
         side, pos = compressed_uint(sig, pos + 2)
         require(side & 3 == 0 and 0 < side >> 2 <= len(types), "invalid original Bounds.Side type")
