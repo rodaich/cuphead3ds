@@ -29,6 +29,8 @@ on:
       - 'tools/cuphead_builder/test_cuphead_level_startup_link.py'
       - 'tools/cuphead_builder/cuphead_playerdata_dialogue_proof.py'
       - 'tools/cuphead_builder/test_cuphead_playerdata_dialogue_cache.py'
+      - 'tools/cuphead_builder/cuphead_stats_level_events_proof.py'
+      - 'tools/cuphead_builder/test_cuphead_stats_level_events_proof.py'
 
 permissions:
   contents: read
@@ -135,6 +137,18 @@ jobs:
           $audit = Join-Path $env:CUPHEAD_PRIVATE_AUDIT 'CUPHEAD-MANAGED-METHODS.jsonl'
           if (!(Test-Path -LiteralPath $audit -PathType Leaf)) { exit 1 }
           python -m unittest -v tools.cuphead_builder.test_cuphead_player_camera_levelinit
+          exit $LASTEXITCODE
+      - name: Verify the two original player stats Action event bindings
+        if: steps.cursor.outcome == 'success'
+        continue-on-error: true
+        shell: pwsh
+        run: |
+          $privatePath = Join-Path $env:RUNNER_TEMP 'cuphead-mono-private'
+          $env:CUPHEAD_PRIVATE_AUDIT = Join-Path $privatePath 'raw-audit'
+          $env:CUPHEAD_ORIGINAL_GAME_ASSEMBLY = Join-Path $privatePath 'Cuphead_Data/Managed/Assembly-CSharp.dll'
+          $audit = Join-Path $env:CUPHEAD_PRIVATE_AUDIT 'CUPHEAD-MANAGED-METHODS.jsonl'
+          if (!(Test-Path -LiteralPath $audit -PathType Leaf)) { exit 1 }
+          python -m unittest -v tools.cuphead_builder.test_cuphead_stats_level_events_proof
           exit $LASTEXITCODE
       - name: Execute original level progress with the privately generated enum data
         if: steps.cursor.outcome == 'success'
