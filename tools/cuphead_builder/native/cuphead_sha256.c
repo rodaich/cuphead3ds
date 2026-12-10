@@ -48,8 +48,11 @@ int cup_sha256_matches(const void *payload,uint32_t n,const unsigned char digest
         sha_block(h,end);
         for (unsigned i=0;i<64u;++i) end[i]=0;
     }
-    const uint64_t bits=(uint64_t)n*8u;
-    for (unsigned i=0;i<8u;++i) end[63u-i]=(unsigned char)(bits>>(8u*i));
+    const uint32_t bits_lo=n<<3, bits_hi=n>>29;
+    for (unsigned i=0;i<4u;++i) {
+        end[63u-i]=(unsigned char)(bits_lo>>(8u*i));
+        end[59u-i]=(unsigned char)(bits_hi>>(8u*i));
+    }
     sha_block(h,end);
     for (unsigned i=0;i<8u;++i) if (h[i]!=get32(digest+4u*i)) return 0;
     return 1;

@@ -15,7 +15,7 @@ try:
     from . import cuphead_prefab_binding as bind
     from .cuphead_levels_private_data import exclusive_write
     from .cuphead_prefab_engine_abi import probe_native_prefab_engine_sizes
-    from .cuphead_stage_forest_binding import bind_forest, render_private_forest_source
+    from .cuphead_stage_forest_binding import bind_forest, render_private_forest_source, verify_scene_forest_arm11
     from .cuphead_stage_graph import stage_graph
     from .cuphead_stage_index import data_directory
     from .cuphead_stage_world_plan import build_plan, linked, refs, need, WorldPlanError
@@ -24,7 +24,7 @@ except ImportError:
     import cuphead_prefab_binding as bind
     from cuphead_levels_private_data import exclusive_write
     from cuphead_prefab_engine_abi import probe_native_prefab_engine_sizes
-    from cuphead_stage_forest_binding import bind_forest, render_private_forest_source
+    from cuphead_stage_forest_binding import bind_forest, render_private_forest_source, verify_scene_forest_arm11
     from cuphead_stage_graph import stage_graph
     from cuphead_stage_index import data_directory
     from cuphead_stage_world_plan import build_plan, linked, refs, need, WorldPlanError
@@ -173,6 +173,7 @@ def main(argv=None):
     output.add_argument("--private-structure-c",type=Path,
                         help="Generate a private ARM32 structure unit only if every source wrapper ABI is proven")
     p.add_argument("--verify-scene-managed-layouts",action="store_true")
+    p.add_argument("--verify-structure-cc",help="Run the verified generated structure on a private ARM11 fixture")
     args=p.parse_args(argv)
     phase="source"
     try:
@@ -193,7 +194,7 @@ def main(argv=None):
         phase="scene_extensions"
         proof=authenticate_scene_extensions(graph,scripts,dll,proof)
         stage_storage=None
-        if args.verify_scene_managed_layouts or args.private_structure_c:
+        if args.verify_scene_managed_layouts or args.private_structure_c or args.verify_structure_cc:
             phase="managed_scene_storage"
             try:
                 from .cuphead_stage_managed_storage import prove_observed_stage_storage
@@ -211,21 +212,33 @@ def main(argv=None):
                 "unverified_stage_layouts":stage_storage.refusals if stage_storage else (),
                 "private_stage_layout_refusal_details":stage_storage.private_refusal_details if stage_storage else ()},
                 sort_keys=True).encode("utf-8"))
-        if args.private_structure_c:
+        complete=out.safe_counts()["all_wrapper_abis_verified"]
+        structure_result="waiting_for_layouts" if args.verify_structure_cc else None
+        if args.private_structure_c or (args.verify_structure_cc and complete):
             phase="private_structure_requires_complete_wrapper_abis"
-            need(out.safe_counts()["all_wrapper_abis_verified"],"stage_abi_unproven_structure")
+            need(complete,"stage_abi_unproven_structure")
             phase="private_structure_binding"
             batch=bind_forest(graph,mono_scripts=scripts,
                               managed_capabilities=(*proof.capabilities,*stage_storage.capabilities),
                               assembly_sha256=original,engine_sizes=native,player_input_layout=proof.player_input)
-            phase="private_structure_output"
-            exclusive_write(args.private_structure_c,render_private_forest_source(batch))
+            if args.verify_structure_cc:
+                try:
+                    verify_scene_forest_arm11(batch,args.verify_structure_cc)
+                except Exception:
+                    structure_result="native_structure_unverified"
+                else:
+                    structure_result="arm11_structure_and_names_verified"
+            if args.private_structure_c:
+                phase="private_structure_output"
+                exclusive_write(args.private_structure_c,render_private_forest_source(batch))
     except Exception:
         print(json.dumps(dict(status="original_root_pack_abi_inventory_unverified",stage=phase)))
         return 1
     result=out.safe_counts()
     if stage_storage:
         result.update(stage_storage.safe_counts())
+    if structure_result is not None:
+        result["native_structure_materialization"]=structure_result
     print(json.dumps(result,sort_keys=True))
     return 0
 

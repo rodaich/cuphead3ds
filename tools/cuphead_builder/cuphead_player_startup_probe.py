@@ -33,6 +33,7 @@ try:
     from .cuphead_player_startdead_proof import prove_player_startdead
     from .cuphead_plane_player_activation_proof import prove_plane_player_activation
     from .cuphead_plane_player_startdead_proof import prove_plane_player_startdead
+    from .cuphead_arcade_player_death_proof import prove_arcade_player_death
     from .cuphead_level_player_sprite_links_proof import prove_level_player_sprite_links
     from .cuphead_player_animation_layout import layout_from_metadata as prove_animation_layout
     from .cuphead_player_startdead_position_proof import prove_player_startdead_position
@@ -72,6 +73,7 @@ except ImportError:
     from cuphead_player_startdead_proof import prove_player_startdead
     from cuphead_plane_player_activation_proof import prove_plane_player_activation
     from cuphead_plane_player_startdead_proof import prove_plane_player_startdead
+    from cuphead_arcade_player_death_proof import prove_arcade_player_death
     from cuphead_level_player_sprite_links_proof import prove_level_player_sprite_links
     from cuphead_player_animation_layout import layout_from_metadata as prove_animation_layout
     from cuphead_player_startdead_position_proof import prove_player_startdead_position
@@ -262,6 +264,10 @@ def probe(folder,dll,compiler,private_original=None):
                     binding["plane_player_startdead"]=prove_plane_player_startdead(md,methods)
                 except (ValueError,KeyError,OSError):
                     pass  # Never infer a plane-specific field, position, or event receiver.
+                try:
+                    binding["arcade_player_death"]=prove_arcade_player_death(md,methods)
+                except (ValueError,KeyError,OSError):
+                    pass  # The arcade event must use its authored prefab, flags, and exact receiver.
             try:
                 sprite_proof=prove_level_player_sprite_links(md,methods,core_methods)
                 shape=prove_animation_layout(md,sha256(bytes(md.game.__data__)).hexdigest())

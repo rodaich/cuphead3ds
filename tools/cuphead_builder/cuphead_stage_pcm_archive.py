@@ -59,7 +59,7 @@ def pack(rows,resolver,directory,verify_scene=None):
     entries,blocks=[],[]
     end=0
     try:
-        with os.fdopen(os.open(output,os.O_CREAT|os.O_EXCL|os.O_WRONLY,0o600),"wb") as bank:
+        with os.fdopen(os.open(output,os.O_CREAT|os.O_EXCL|os.O_WRONLY|getattr(os,"O_BINARY",0),0o600),"wb") as bank:
             for key in keys:
                 pcm=decode_source_clip(key,resolver)
                 dimensions(pcm.rate,pcm.channels)

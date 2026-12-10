@@ -35,4 +35,12 @@ typedef int (*CupDelegateMethodVisit)(unsigned char *target,uint32_t method,void
 unsigned char *cup_delegate_bind_revive_vec3(unsigned char *target,uint32_t method);
 int cup_delegate_visit_revive_vec3(unsigned char *snapshot,CupDelegateMethodVisit visit,void *context,int invoke);
 
+/* Exact original Dialoguer handler TypeDefs from raw linked CLR metadata.
+ * Immutable method identities are inspected here, never called via the
+ * default single-reference ABI; TextPhase is an original value argument. */
+#define CUP_DIALOGUER_DELEGATE_FIRST UINT32_C(0x02000b63)
+unsigned char *cup_delegate_bind_dialoguer(uint32_t tag,unsigned char *target,uint32_t method);
+int cup_delegate_inspect_dialoguer(uint32_t tag,unsigned char *snapshot,CupDelegateMethodVisit inspect,void *context);
+
+
 #endif

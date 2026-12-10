@@ -22,6 +22,7 @@ ENGINE_TAGS = {
     "Rigidbody2D": 0x02fffff7,
     "SpriteRenderer": 0x02fffff6,
     "Animator": 0x02fffff5,
+    "AudioSource": 0x02ffffef,  # Cold native wrapper; authored assets are restored separately.
     "AudioListener": 0x02fffff0,
     "Camera": 0x02fffff1,
 }

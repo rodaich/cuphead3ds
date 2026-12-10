@@ -50,7 +50,7 @@ def write_archive(path,pages):
     """
     rows=[]
     offset=0
-    with os.fdopen(os.open(path,os.O_WRONLY|os.O_CREAT|os.O_EXCL,0o600),"wb") as stream:
+    with os.fdopen(os.open(path,os.O_WRONLY|os.O_CREAT|os.O_EXCL|getattr(os,"O_BINARY",0),0o600),"wb") as stream:
         try:
             for key,payload in pages:
                 keyed(key,4)

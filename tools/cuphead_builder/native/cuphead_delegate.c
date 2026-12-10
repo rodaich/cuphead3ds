@@ -1,5 +1,6 @@
 #include "cuphead_delegate.h"
 #include "cuphead_object_arena.h"
+#include "cuphead_dialoguer_initialize.h"
 
 /* Count followed by one closure, or by references to singleton delegates.
  * Copy the native representations through bytes: arena storage is byte
@@ -63,6 +64,21 @@ static MethodClosure method_closure_of(const unsigned char *leaf)
     return c;
 }
 
+static int is_dialoguer(uint32_t tag)
+{
+    return tag>=CUP_DIALOGUER_DELEGATE_FIRST &&
+        tag-CUP_DIALOGUER_DELEGATE_FIRST<CUP_DIALOGUER_SUBSCRIPTIONS;
+}
+
+static int method_target(uint32_t tag,unsigned char *target,uint32_t method)
+{
+    if (is_dialoguer(tag))
+        return method==0x0600460du+3u*(tag-CUP_DIALOGUER_DELEGATE_FIRST) &&
+            cup_rt_matches_payload(target,CUP_DIALOGUER_EVENTS_TAG,32u);
+    return (method & 0xff000000u)==0x06000000u && (method & 0x00ffffffu) &&
+        cup_rt_typeof(target)!=0;
+}
+
 static int valid_method_leaf(uint32_t tag,const unsigned char *leaf)
 {
     uint32_t bytes;
@@ -70,13 +86,12 @@ static int valid_method_leaf(uint32_t tag,const unsigned char *leaf)
         bytes != PREFIX_BYTES + sizeof(MethodClosure) || count_of(leaf)!=1)
         return 0;
     const MethodClosure c=method_closure_of(leaf);
-    return (c.method & 0xff000000u)==0x06000000u && (c.method & 0x00ffffffu) &&
-        cup_rt_typeof(c.target)!=0;
+    return method_target(tag,c.target,c.method);
 }
 
 static int method_backed(uint32_t tag)
 {
-    return tag==CUP_ON_PLAYER_DEATH_HANDLER_TAG || tag==CUP_ON_REVIVE_HANDLER_TAG;
+    return tag==CUP_ON_PLAYER_DEATH_HANDLER_TAG || tag==CUP_ON_REVIVE_HANDLER_TAG || is_dialoguer(tag);
 }
 
 static int valid(uint32_t tag, unsigned char *handle)
@@ -142,7 +157,7 @@ unsigned char *cup_delegate_bind(uint32_t tag, unsigned char *target, CupDelegat
 
 static unsigned char *bind_method(uint32_t tag,unsigned char *target,uint32_t method)
 {
-    if ((method & 0xff000000u)!=0x06000000u || !(method & 0x00ffffffu) || !cup_rt_typeof(target))
+    if (!method_target(tag,target,method))
         return 0;
     unsigned char *result=cup_rt_new(tag,PREFIX_BYTES+(uint32_t)sizeof(MethodClosure));
     if(result) {
@@ -286,5 +301,24 @@ int cup_delegate_visit_revive_vec3(unsigned char *snapshot,CupDelegateMethodVisi
             if (visit(c.target,c.method,context,1)!=1 || generation!=cup_rt_generation())
                 return 0;
         }
+    return 1;
+}
+
+
+unsigned char *cup_delegate_bind_dialoguer(uint32_t tag,unsigned char *target,uint32_t method)
+{
+    return is_dialoguer(tag)?bind_method(tag,target,method):0;
+}
+
+int cup_delegate_inspect_dialoguer(uint32_t tag,unsigned char *snapshot,CupDelegateMethodVisit inspect,void *context)
+{
+    if (!is_dialoguer(tag) || !inspect || !snapshot || !valid(tag,snapshot))
+        return 0;
+    const uint32_t generation=cup_rt_generation(), n=count_of(snapshot);
+    for (uint32_t i=0;i<n;++i) {
+        const MethodClosure leaf=method_closure_of(leaf_at(snapshot,n,i));
+        if (inspect(leaf.target,leaf.method,context,0)!=1 || generation!=cup_rt_generation())
+            return 0;
+    }
     return 1;
 }

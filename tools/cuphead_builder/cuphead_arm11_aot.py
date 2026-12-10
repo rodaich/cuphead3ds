@@ -2012,7 +2012,40 @@ def lower_method(token, record, get_sig, methods, fields, enum32, ref_types, met
     startdead_delta=PLANE_STARTDEAD_DELTA if plane_dead else 0
     startdead=player_find_proof.get("player_startdead") if player_find_proof and (token==0x06003d66 or plane_dead) else None
     startdead_position=player_find_proof.get("player_startdead_position") if startdead else None
-    revive=player_find_proof.get("player_revive_slots") if startdead else None
+    arcade_death=player_find_proof.get("arcade_player_death") if player_find_proof and token==0x06003b90 else None
+    revive=player_find_proof.get("player_revive_slots") if startdead or arcade_death else None
+    revive_delta=arcade_death["revive_delta"] if arcade_death else startdead_delta
+    if arcade_death:
+        require(tuple(record.get(k) for k in ("assembly","declaring_type_token","type","name","signature_hex",
+                                              "is_static","is_virtual","local_signature_hex"))==
+                ("Assembly-CSharp.dll","0x020009dd","ArcadePlayerController","OnDeath","20010111ab20",
+                 False,True,"070112a824")
+                and all(isinstance(i.get("bytes"),str) and re.fullmatch(r"(?:[0-9a-f]{2})+",i["bytes"]) for i in items)
+                and sha256(bytes.fromhex("".join(i["bytes"] for i in items))).hexdigest()==
+                "cf2c3d81a2cf80feaa32fb88110ae4e3cc650c48e442d1c686b33a09be93a10e",
+                "original scoped ArcadePlayerController.OnDeath body changed")
+        sites={ins["offset"]:ins for ins in items}
+        field=sites.get(0x213999,{})
+        slot=field.get("operand")
+        require((field.get("opcode"),field.get("bytes"))==("ldfld","7b17430004")
+                and isinstance(slot,dict) and tuple(slot.get(k) for k in
+                    ("kind","table","rid","symbol","declaring_type_token"))==
+                ("metadata_token","Field",0x4317,"ArcadePlayerController::deathEffect","0x020009dd")
+                and all((sites.get(at,{}).get("opcode"),sites.get(at,{}).get("bytes"))==(f"ldc.i4.{n}",f"{0x16+n:02x}")
+                        for at,n in ((0x2139c5,0),(0x2139c6,1))),
+                "original Arcade OnDeath prefab field or factory flags changed")
+        for at,op,name,rid in (
+            (0x213993,"call","AbstractPlayerController::OnDeath",0x3b35),
+            (0x2139ab,"call","AbstractMonoBehaviour::get_transform",0x956),
+            (0x2139c7,"callvirt","PlayerDeathEffect::Create",0x3cab),
+        ):
+            ins=sites.get(at,{})
+            operand=ins.get("operand")
+            require(ins.get("opcode")==op and isinstance(operand,dict)
+                    and tuple(operand.get(k) for k in ("kind","table","rid","symbol"))==
+                    ("metadata_token","MethodDef",rid,name),
+                    "original Arcade OnDeath exact managed call changed")
+
     revive_position=PLAYER_REVIVE_POSITION.get(token) if player_find_proof and "player_revive_position" in player_find_proof else None
     if revive_position:
         require(tuple(record.get(k) for k in ("assembly","declaring_type_token","type","name","signature_hex","is_static","is_virtual"))==
@@ -2171,7 +2204,7 @@ def lower_method(token, record, get_sig, methods, fields, enum32, ref_types, met
             typed_top = types[-1] if height and isinstance(types[-1], str) else ""
             if typed_top.startswith("player-revive-method:"):
                 slot=int(typed_top.split(":",1)[1],16)
-                require(revive and ins["offset"]-startdead_delta==PLAYER_REVIVE_SITES[slot][1]
+                require(revive and ins["offset"]-revive_delta==PLAYER_REVIVE_SITES[slot][1]
                         and types==("ref:0x02000a09","self",typed_top),
                         "original revive method receipt escaped the immediate delegate constructor")
             if "player-death-method" in types:
@@ -2228,6 +2261,14 @@ def lower_method(token, record, get_sig, methods, fields, enum32, ref_types, met
                 pos_api=nullable_world_position_member(operand)
                 require(op=="callvirt" and pos_api=="get_position" and ins.get("bytes")=="6f7001000a",
                         "original revive event world position call changed")
+            if arcade_death and ins["offset"]==arcade_death["world_site"]:
+                pos_api=nullable_world_position_member(operand)
+                require((op,ins.get("bytes"),pos_api)==("callvirt","6f7001000a","get_position"),
+                        "original Arcade OnDeath world position changed")
+            if arcade_death and ins["offset"]==arcade_death["project_site"]:
+                require(op=="call" and ins.get("bytes")=="28fd01000a" and
+                        camera==("convert","val:0x01000008","val:0x0100000b") and operand.get("rid")==0x1fd,
+                        "original Arcade OnDeath Vector2 projection changed")
             if startdead_position:
                 site=ins["offset"]-startdead_delta
                 if site in (0x21d216,0x21d22a):
@@ -2565,8 +2606,8 @@ def lower_method(token, record, get_sig, methods, fields, enum32, ref_types, met
                             types[-2:]==("self","null"),"original main revive explicit null clear changed")
                     drops,required=2,("self","null")
                     statement="if (!cup_player_revive_field_clear_after_dispatch(self)) __builtin_trap();"
-            elif revive and ins["offset"]-startdead_delta in PLAYER_REVIVE_AT:
-                slot,step=PLAYER_REVIVE_AT[ins["offset"]-startdead_delta]
+            elif revive and ins["offset"]-revive_delta in PLAYER_REVIVE_AT:
+                slot,step=PLAYER_REVIVE_AT[ins["offset"]-revive_delta]
                 require(isinstance(operand,dict) and (operand.get("kind"),operand.get("table"))==
                         ("metadata_token","MethodDef"),"original revive method operand changed")
                 marker=f"player-revive-method:{slot:08x}"
@@ -2579,7 +2620,7 @@ def lower_method(token, record, get_sig, methods, fields, enum32, ref_types, met
                     dependencies.update(revive["targets"][slot].values())
                     statement=f"if (!cup_player_revive_resolve(0x{slot:08x}u,self,&revive_binding)) __builtin_trap();"
                 else:
-                    site=PLAYER_REVIVE_SITES[slot][2]+startdead_delta
+                    site=PLAYER_REVIVE_SITES[slot][2]+revive_delta
                     event=PLAYER_REVIVE_EVENTS[slot]
                     require(op=="newobj" and ins.get("bytes")=="733c3b0006" and
                             (operand.get("rid"),operand.get("symbol"))==(0x3b3c,"OnReviveHandler::.ctor") and
@@ -4881,6 +4922,13 @@ def emit_c(methods, roots, fields=None, enum32=None, ref_types=None, method_owne
                     "method":0x06003d66,"owner":0x02000a1d,"sites":(0x21d205,0x21d20b),
                     "core":(0x06000360,0x06000489),"disabled":0,"covers_original_death_effect":False},
                 "invalid original StartDead owner and activation proof")
+    if player_find_proof is not None and "arcade_player_death" in player_find_proof:
+        require(all(k in player_find_proof for k in ("player_startdead","player_startdead_position","player_revive_slots"))
+                and ref_types.get("0x020009dd")=="ArcadePlayerController"
+                and player_find_proof["arcade_player_death"]=={
+                    "method":0x06003b90,"owner":0x020009dd,"world_site":0x2139b0,"project_site":0x2139b5,
+                    "field":0x04004317,"factory_flags":(0,1),"revive_delta":-0x988d},
+                "invalid original ArcadePlayerController.OnDeath proof")
     if player_find_proof is not None and "plane_player_startdead" in player_find_proof:
         require(all(k in player_find_proof for k in ("player_startdead","player_startdead_position","player_revive_slots"))
                 and ref_types.get("0x02000a99")=="PlanePlayerController"

@@ -69,6 +69,7 @@ class StageForestBindingTests(unittest.TestCase):
         next(x for x in g["objects"] if x["path_id"]==20)["fields"]["m_Name"]="A\u00e9\U0001f31f"
         batch=b.bind_forest(g,**o)
         self.assertEqual(batch.owner_names[0],(0x41,0xe9,0xd83c,0xdf1f))
+        b.verify_scene_forest_arm11(batch,os.environ["ARM11_CC"])
         generated=b.render_private_forest_source(batch).decode("ascii")
         run_private_arm11(generated+r"""
 #include "cuphead_object_arena.h"

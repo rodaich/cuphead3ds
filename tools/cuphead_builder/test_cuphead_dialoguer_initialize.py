@@ -46,6 +46,19 @@ class DialoguerInitializeTests(unittest.TestCase):
                             f"-Wl,-e,main,-T,{ld}",*SOURCES,"-o",str(elf)],check=True)
             arm.FixedTimeTests.run_elf(self,elf,instruction_budget=1000000)
 
+    @unittest.skipUnless(os.getenv("ARM11_CC"),"requires ARM11 compiler")
+    def test_native_authored_service_binds_all_eight_exact_method_handles(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path=Path(tmp); ld=path/"entry.ld"; elf=path/"linked.elf"
+            ld.write_text("ENTRY(main)\nSECTIONS { . = 0x10000; .text : { *(.text*) } }\n",encoding="ascii")
+            sources=("cuphead_dialoguer_bindings_test.c","cuphead_dialoguer_bindings.c",
+                     "cuphead_delegate.c","cuphead_dialoguer_initialize.c","cuphead_object_arena.c")
+            subprocess.run([*shlex.split(os.environ["ARM11_CC"]),"-march=armv6k","-marm","-mfloat-abi=hard",
+                            "-mfpu=vfp","-ffreestanding","-nostdlib","-O2","-Wall","-Wextra","-Werror",
+                            f"-I{NATIVE}",f"-Wl,-e,main,-T,{ld}",*(str(NATIVE/n) for n in sources),
+                            "-o",str(elf)],check=True)
+            arm.FixedTimeTests.run_elf(self,elf,instruction_budget=1000000)
+
     @unittest.skipUnless(initial_audit(),"requires authorized original audit")
     def test_original_initialize_compiles_to_the_bound_runtime_service(self):
         token=0x060045f7

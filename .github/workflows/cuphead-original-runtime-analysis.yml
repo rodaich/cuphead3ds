@@ -243,13 +243,16 @@ jobs:
 
       - name: Count original Root Pack component ABI coverage without exposing scene data
         continue-on-error: true
+        env:
+          ARM11_CC: arm-none-eabi-gcc
         run: |
           set -euo pipefail
           GAME="$(cat /tmp/cuphead-game-path.txt)"
           python -m unittest tools.cuphead_builder.test_cuphead_stage_abi_coverage \
             tools.cuphead_builder.test_cuphead_stage_managed_storage -v
           python -m tools.cuphead_builder.cuphead_stage_abi_coverage "$GAME" \
-            --verify-scene-managed-layouts --private-gaps "$RUNNER_TEMP/private-root-pack-abi-gaps.json"
+            --verify-scene-managed-layouts --verify-structure-cc "$ARM11_CC" \
+            --private-gaps "$RUNNER_TEMP/private-root-pack-abi-gaps.json"
 
       - name: Exercise original Root Pack listener and camera authored state in ARM11
         continue-on-error: true

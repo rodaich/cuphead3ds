@@ -221,3 +221,45 @@ def generate_private_forest_source(installation,output,**abi):
     batch=bind_original_root_pack(installation,**abi)
     exclusive_write(output,render_private_forest_source(batch))
     return batch
+
+
+def verify_scene_forest_arm11(batch,compiler):
+    """Exercise the private original structure unit without exposing strings."""
+    try:
+        from .cuphead_player_template_native import run_private_arm11
+    except ImportError:
+        from cuphead_player_template_native import run_private_arm11
+    source=render_private_forest_source(batch).decode("ascii")
+    owners,components=len(batch.owners),len(batch.components)
+    source+=r"""
+#include "cuphead_unity_create.h"
+static _Alignas(8) unsigned char arena[512u*1024u];
+static unsigned char *verification_owners[@owners@u],*verification_components[@components@u];
+
+int main(void) {
+    if (!cup_rt_bind_arena(arena,sizeof arena) ||
+        !cup_root_pack_materialize_structure(cup_rt_generation(),verification_owners,@owners@u,
+                                             verification_components,@components@u)) return 1;
+    for (uint32_t i=0;i<@owners@u;++i) {
+        const unsigned char *name;
+        uint32_t units;
+        if (!cup_u_read_named_gameobject(verification_owners[i],&name) ||
+            !cup_rt_string_length(name,&units) || units!=owner_name_spans[i][1]) return 2;
+        for (uint32_t j=0;j<units;++j) {
+            uint16_t word;
+            if (!cup_rt_string_char_at(name,j,&word) ||
+                word!=owner_name_units[owner_name_spans[i][0]+j]) return 3;
+        }
+    }
+    for (uint32_t i=0;i<@components@u;++i) {
+        unsigned char *owner;
+        if (!cup_rt_matches_payload(verification_components[i],component_specs[i].exact_native_tag,
+                                    component_specs[i].payload_bytes) ||
+            !cup_u_read_component_gameobject(verification_components[i],&owner) ||
+            owner!=verification_owners[component_specs[i].owner_index]) return 4;
+    }
+    return 0;
+}
+""".replace("@owners@",str(owners)).replace("@components@",str(components))
+    run_private_arm11(source,compiler,extra_sources=("cuphead_prefab_materialize.c",
+                      "cuphead_prefab_reference_boot.c","cuphead_managed_string.c"))
