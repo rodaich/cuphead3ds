@@ -23,6 +23,8 @@ on:
       - tools/cuphead_builder/native/cuphead_prefab_engine_abi_probe.c
       - tools/cuphead_builder/cuphead_player_template.py
       - tools/cuphead_builder/cuphead_prefab_sprite_source.py
+      - tools/cuphead_builder/cuphead_prefab_sprite_links.py
+      - tools/cuphead_builder/cuphead_prefab_animator_source.py
       - tools/cuphead_builder/cuphead_original_player_prefab_registry.py
       - tools/cuphead_builder/cuphead_player_animation_layout.py
       - tools/cuphead_builder/cuphead_player_manager_layout.py
@@ -379,6 +381,14 @@ jobs:
             "$RUNNER_TEMP/private-veggies-player-template.json" \
             build/cuphead-full-runtime-audit/CUPHEAD-MANAGED-TYPE-INDEX.json \
             "$GAME/Cuphead_Data/Managed/Assembly-CSharp.dll" --probe-native --verify-scalar-arm11 arm-none-eabi-gcc
+
+      - name: Verify the original sprite and ordered material links
+        continue-on-error: true
+        run: |
+          set -euo pipefail
+          GAME="$(cat /tmp/cuphead-game-path.txt)"
+          python -m tools.cuphead_builder.cuphead_prefab_sprite_links \
+            "$GAME" "$RUNNER_TEMP/private-veggies-player-template.json"
 
       - name: Require fresh original fixture outcomes
         if: always()

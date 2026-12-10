@@ -220,6 +220,8 @@ jobs:
               tools.cuphead_builder.test_cuphead_playerdata_slot_proof \
               tools.cuphead_builder.test_cuphead_playerdata_layout \
               tools.cuphead_builder.test_cuphead_playerdata_child_layout \
+              tools.cuphead_builder.test_cuphead_level_progress_payload \
+              tools.cuphead_builder.test_cuphead_playerinventory_layout \
               tools.cuphead_builder.test_cuphead_playerdata_dialogue_proof \
               tools.cuphead_builder.test_cuphead_playerdata_list_proof \
               tools.cuphead_builder.test_cuphead_level_current \

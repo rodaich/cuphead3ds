@@ -9,12 +9,18 @@ typedef struct {
 
 static ClosedList zone = {CUP_PLAYERDATA_ZONE_LIST_TAG, CUP_PLAYERDATA_ZONE_ARRAY_TAG, 0, 0};
 static ClosedList int32_list = {CUP_PLAYERDATA_INT32_LIST_TAG, CUP_PLAYERDATA_INT32_ARRAY_TAG, 0, 0};
+static ClosedList weapon = {CUP_PLAYERDATA_WEAPON_LIST_TAG, CUP_PLAYERDATA_WEAPON_ARRAY_TAG, 0, 0};
+static ClosedList super = {CUP_PLAYERDATA_SUPER_LIST_TAG, CUP_PLAYERDATA_SUPER_ARRAY_TAG, 0, 0};
+static ClosedList charm = {CUP_PLAYERDATA_CHARM_LIST_TAG, CUP_PLAYERDATA_CHARM_ARRAY_TAG, 0, 0};
 
 static ClosedList *closed_type(enum CupPlayerDataListType type)
 {
     switch (type) {
     case CUP_PLAYERDATA_LIST_ZONE: return &zone;
     case CUP_PLAYERDATA_LIST_INT32: return &int32_list;
+    case CUP_PLAYERDATA_LIST_WEAPON: return &weapon;
+    case CUP_PLAYERDATA_LIST_SUPER: return &super;
+    case CUP_PLAYERDATA_LIST_CHARM: return &charm;
     default: return 0;
     }
 }
@@ -98,4 +104,62 @@ unsigned char *cup_u_new_playerdata_zone_list(void)
 unsigned char *cup_u_new_playerdata_int32_list(void)
 {
     return cup_u_new_playerdata_list(CUP_PLAYERDATA_LIST_INT32);
+}
+
+
+unsigned char *cup_u_new_playerdata_weapon_list(void)
+{
+    return cup_u_new_playerdata_list(CUP_PLAYERDATA_LIST_WEAPON);
+}
+
+unsigned char *cup_u_new_playerdata_super_list(void)
+{
+    return cup_u_new_playerdata_list(CUP_PLAYERDATA_LIST_SUPER);
+}
+
+unsigned char *cup_u_new_playerdata_charm_list(void)
+{
+    return cup_u_new_playerdata_list(CUP_PLAYERDATA_LIST_CHARM);
+}
+
+static void write_word(unsigned char *p, uint32_t bits)
+{
+    for (unsigned i=0; i<4; ++i)
+        p[i]=(unsigned char)(bits >> (8u*i));
+}
+
+int cup_u_playerdata_weapon_list_add(unsigned char *list, uint32_t enum_bits)
+{
+    if (!valid_empty(&weapon) ||
+        !payload_matches(list, CUP_PLAYERDATA_WEAPON_LIST_TAG, CUP_PLAYERDATA_LIST_BYTES))
+        return 0;
+    unsigned char *items=(unsigned char *)(uintptr_t)read_word(list+CUP_PLAYERDATA_LIST_ITEMS);
+    uint32_t size=read_word(list+CUP_PLAYERDATA_LIST_SIZE);
+    uint32_t version=read_word(list+CUP_PLAYERDATA_LIST_VERSION);
+    if (size>=4 || version!=size)
+        return 0;
+    unsigned char *slot;
+    if (!size) {
+        if (items!=weapon.empty)
+            return 0;
+        /* Original signed Mono grows zero capacity to 4 on the first Add.
+         * The exact same closed T[] changes from 0 to 4 with no data to copy. */
+        items=cup_rt_new_array(CUP_PLAYERDATA_WEAPON_ARRAY_TAG,4,4);
+        slot=cup_rt_array_element(items,CUP_PLAYERDATA_WEAPON_ARRAY_TAG,0);
+        if (!slot || !cup_rt_store_ref(list+CUP_PLAYERDATA_LIST_ITEMS,items,CUP_PLAYERDATA_WEAPON_ARRAY_TAG))
+            return 0;
+    } else {
+        if (!payload_matches(items,CUP_PLAYERDATA_WEAPON_ARRAY_TAG,24) ||
+            read_word(items)!=4 || read_word(items+4)!=4)
+            return 0;
+        slot=cup_rt_array_element(items,CUP_PLAYERDATA_WEAPON_ARRAY_TAG,size);
+        if (!slot)
+            return 0;
+    }
+    /* List<T>.Add assigns size before the typed element store and increments
+     * version afterwards. Enum elements use exact Int32 bits, no references. */
+    write_word(list+CUP_PLAYERDATA_LIST_SIZE,size+1);
+    write_word(slot,enum_bits);
+    write_word(list+CUP_PLAYERDATA_LIST_VERSION,version+1);
+    return 1;
 }

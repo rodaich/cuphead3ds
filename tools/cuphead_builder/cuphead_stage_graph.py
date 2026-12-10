@@ -19,6 +19,7 @@ try:
     from .cuphead_level_contract import collision_owner_summary, extract_private_veggies_bounds, prove_veggies_boot_contract
     from .cuphead_player_template import PlayerTemplateError, summarize_player_template
     from .cuphead_prefab_sprite_source import verify_sprite_appearance_arm11
+    from .cuphead_prefab_animator_source import SERIALIZED_FIELDS as ANIMATOR_FIELDS, verify_animator_settings_arm11
     from .cuphead_prefab_scalar_source import source_scalars
     from .cuphead_original_player_spawn import OriginalSpawnError, private_original_solo_spawn, read_raw_spawn_methods
     from .cuphead_player_template_native import PlayerTemplateNativeError, check_player_template_native
@@ -33,6 +34,7 @@ except ImportError:
     from cuphead_level_contract import collision_owner_summary, extract_private_veggies_bounds, prove_veggies_boot_contract
     from cuphead_player_template import PlayerTemplateError, summarize_player_template
     from cuphead_prefab_sprite_source import verify_sprite_appearance_arm11
+    from cuphead_prefab_animator_source import SERIALIZED_FIELDS as ANIMATOR_FIELDS, verify_animator_settings_arm11
     from cuphead_prefab_scalar_source import source_scalars
     from cuphead_original_player_spawn import OriginalSpawnError, private_original_solo_spawn, read_raw_spawn_methods
     from cuphead_player_template_native import PlayerTemplateNativeError, check_player_template_native
@@ -125,9 +127,10 @@ def external_table(serialized):
 
 
 class LocalExternalResolver:
-    def __init__(self, data, loader, schemas=None, physics_only=False, private_scalars=None):
+    def __init__(self, data, loader, schemas=None, physics_only=False, private_scalars=None, private_animators=None):
         self.schemas = schemas
         self.private_scalars = private_scalars
+        self.private_animators = private_animators
         self.physics_only = physics_only
         self.data, self.loader = data.resolve(strict=True), loader
         self.entries = {}
@@ -216,6 +219,8 @@ class LocalExternalResolver:
                     pass  # Closure records header-only as incomplete.
         if not isinstance(tree, dict):
             raise ValueError("typetree did not return a dictionary")
+        if kind == "Animator" and status == "decoded" and self.private_animators is not None:
+            self.private_animators[filename,pid,kind] = {k: tree[k] for k in ANIMATOR_FIELDS if k in tree}
         refs = (resolve_reference(field, file_id, target, self.cache[path], self.external_lists[path], self)
                 for field, file_id, target in pptrs(tree))
         result = {"type": kind, "status": status, "references": refs}
@@ -396,7 +401,8 @@ def stage_graph(install: Path, selector: str, *, loader=None, resolve_externals=
     result, edge_status = [], Counter()
     schemas = ManagedScriptSchemas(data) if generate_script_fields else None
     private_scalars = {} if private_player_template is not None else None
-    resolver = LocalExternalResolver(data, loader, schemas, physics_only, private_scalars) if (
+    private_animators = {} if verify_player_template else None
+    resolver = LocalExternalResolver(data, loader, schemas, physics_only, private_scalars, private_animators) if (
         resolve_externals or expand_externals or schemas) else None
     readers = {obj.path_id: obj for obj in objects}
     script_failures = Counter()
@@ -430,6 +436,8 @@ def stage_graph(install: Path, selector: str, *, loader=None, resolve_externals=
                         script_failures[reason] += 1
             if not isinstance(tree, dict):
                 raise ValueError("typetree did not return a dictionary")
+            if kind == "Animator" and node["status"] == "decoded" and private_animators is not None:
+                private_animators[level_path.name,obj.path_id,kind] = {k: tree[k] for k in ANIMATOR_FIELDS if k in tree}
             refs = [resolve_reference(field, file_id, pid, object_types, externals, resolver)
                     for field, file_id, pid in pptrs(tree)]
             node["references"] = refs
@@ -496,6 +504,10 @@ def stage_graph(install: Path, selector: str, *, loader=None, resolve_externals=
                     report["sprite_appearance"] = verify_sprite_appearance_arm11(plan, player_template_compiler)
                 except Exception:
                     report["sprite_appearance"] = {"status": "unverified_arm11_sprite_appearance"}
+                try:
+                    report["animator_settings"] = verify_animator_settings_arm11(plan, player_template_compiler)
+                except Exception:
+                    report["animator_settings"] = {"status": "unverified_arm11_animator_settings"}
                 return report
             except Exception as exc:
                 return {"status": str(exc) if isinstance(exc, PlayerTemplateNativeError) else type(exc).__name__,
@@ -521,7 +533,7 @@ def stage_graph(install: Path, selector: str, *, loader=None, resolve_externals=
             load_player_structure,
             native_structure if player_template_compiler else None, private_output=private_player_template,
             source_spawn_check=solo_spawn_counts if verify_solo_spawn else None,
-            private_scalar_sources=private_scalars,
+            private_scalar_sources=private_scalars, private_animator_sources=private_animators,
         )
     else:
         template_summary = None

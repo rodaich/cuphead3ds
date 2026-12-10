@@ -18,7 +18,7 @@ NATIVE = Path(__file__).resolve().parent / "native"
 SOURCES = tuple(str(NATIVE/name) for name in (
     "cuphead_prefab_engine_abi_probe.c", "cuphead_object_arena.c", "cuphead_unity_create.c",
     "cuphead_unity_objects.c", "cuphead_unity_physics_state.c", "cuphead_managed_string.c",
-    "cuphead_unity_sprite_state.c", "cuphead_prefab_materialize.c", "cuphead_prefab_reference_boot.c",
+    "cuphead_unity_sprite_state.c", "cuphead_unity_animator_state.c", "cuphead_prefab_materialize.c", "cuphead_prefab_reference_boot.c",
 ))
 
 

@@ -5,6 +5,7 @@
 #include "cuphead_unity_create.h"
 #include "cuphead_unity_physics_state.h"
 #include "cuphead_unity_sprite_state.h"
+#include "cuphead_unity_animator_state.h"
 #ifdef CUP_PREFAB_ABI_HOST_REPORT
 #include <stdio.h>
 #endif
@@ -20,13 +21,13 @@ static CupPrefabOwnerSpec owners[] = {
 static CupPrefabComponentSpec components[] = {
     {0,CUP_NATIVE_TRANSFORM,0}, {0,CUP_NATIVE_BOX_COLLIDER_2D,0},
     {0,CUP_NATIVE_RIGIDBODY_2D,0}, {1,CUP_NATIVE_TRANSFORM,0},
-    {1,CUP_NATIVE_SPRITE_RENDERER,0}
+    {1,CUP_NATIVE_SPRITE_RENDERER,0}, {1,CUP_NATIVE_ANIMATOR,0}
 };
 
 int main(void)
 {
-    unsigned char *owner_row[2], *component_row[5];
-    uint32_t sizes[5], check, sprite_bytes;
+    unsigned char *owner_row[2], *component_row[6];
+    uint32_t sizes[6], check, sprite_bytes, animator_bytes;
     if (!cup_rt_bind_arena(arena,sizeof(arena)))
         return 1;
     unsigned char *label = cup_rt_intern_string(name,3);
@@ -48,7 +49,9 @@ int main(void)
     components[2].payload_bytes = sizes[3];
     sizes[4] = components[4].payload_bytes = cup_u_sprite_renderer_payload_bytes();
 
-    if (!cup_u_materialize_prefab_structure(cup_rt_generation(),owners,2,components,5,
+    sizes[5] = components[5].payload_bytes = cup_u_animator_payload_bytes();
+
+    if (!cup_u_materialize_prefab_structure(cup_rt_generation(),owners,2,components,6,
                                            owner_row,component_row)
         || !cup_u_transform_is_plain(component_row[0])
         || cup_u_transform_is_plain(component_row[3])
@@ -97,22 +100,45 @@ int main(void)
         || readback.rgba[1]!=authored.rgba[1] || readback.rgba[2]!=authored.rgba[2]
         || readback.rgba[3]!=authored.rgba[3] || !cup_u_finalize_destroy(sprite)
         || cup_u_read_sprite_renderer_appearance(sprite,&readback)
-        || cup_u_publish_sprite_renderer_appearance(sprite,&authored)
-        || !cup_rt_bind_arena(arena,sizeof(arena))
-        || cup_u_read_sprite_renderer_appearance(wrong_abi,&readback))
+        || cup_u_publish_sprite_renderer_appearance(sprite,&authored))
         return 9;
+    unsigned char *animator = component_row[5], *animator_owner = 0;
+    CupAnimatorSettings animator_in = {0,1,0,1,1,0x80000000u,2u};
+    CupAnimatorSettings animator_out;
+    animator_out.update_mode_bits = 23;
+    if (!cup_rt_read_payload_size(animator,CUP_NATIVE_ANIMATOR,&animator_bytes)
+        || animator_bytes!=sizes[5] || !cup_u_read_component_gameobject(animator,&animator_owner)
+        || animator_owner!=owner_row[1] || cup_u_read_animator_settings(animator,&animator_out)
+        || animator_out.update_mode_bits!=23 || cup_u_publish_animator_settings(component_row[3],&animator_in)
+        || !cup_u_publish_animator_settings(animator,&animator_in))
+        return 10;
+    animator_in.enabled = 2;
+    animator_in.update_mode_bits = 3;
+    if (cup_u_publish_animator_settings(animator,&animator_in)
+        || !cup_u_read_animator_settings(animator,&animator_out)
+        || animator_out.enabled || animator_out.apply_root_motion!=1 || animator_out.linear_velocity_blending
+        || animator_out.has_transform_hierarchy!=1 || animator_out.allow_constant_clip_sampling!=1
+        || animator_out.culling_mode_bits!=0x80000000u || animator_out.update_mode_bits!=2u)
+        return 11;
+    animator_in.enabled = 1;
+    if (!cup_u_finalize_destroy(animator) || cup_u_read_animator_settings(animator,&animator_out)
+        || cup_u_publish_animator_settings(animator,&animator_in)
+        || !cup_rt_bind_arena(arena,sizeof(arena)) || cup_u_read_animator_settings(animator,&animator_out)
+        || cup_u_read_sprite_renderer_appearance(wrong_abi,&readback))
+        return 12;
 #ifdef CUP_PREFAB_ABI_HOST_REPORT
     printf("GameObject %08x %u\nTransform %08x %u\nRectTransform %08x %u\n"
-           "BoxCollider2D %08x %u\nRigidbody2D %08x %u\nSpriteRenderer %08x %u\n",
+           "BoxCollider2D %08x %u\nRigidbody2D %08x %u\nSpriteRenderer %08x %u\nAnimator %08x %u\n",
            (unsigned)CUP_NATIVE_GAMEOBJECT,(unsigned)sizes[0],
            (unsigned)CUP_NATIVE_TRANSFORM,(unsigned)sizes[1],
            (unsigned)CUP_NATIVE_TRANSFORM,(unsigned)check,
            (unsigned)CUP_NATIVE_BOX_COLLIDER_2D,(unsigned)sizes[2],
            (unsigned)CUP_NATIVE_RIGIDBODY_2D,(unsigned)sizes[3],
-           (unsigned)CUP_NATIVE_SPRITE_RENDERER,(unsigned)sprite_bytes);
+           (unsigned)CUP_NATIVE_SPRITE_RENDERER,(unsigned)sprite_bytes,
+           (unsigned)CUP_NATIVE_ANIMATOR,(unsigned)animator_bytes);
 #else
     /* Host witness is used to produce sizes. This ARM target guards parity. */
-    if (sizes[0]!=4 || sizes[1]!=4 || sizes[2]!=28 || sizes[3]!=20 || sprite_bytes!=28)
+    if (sizes[0]!=4 || sizes[1]!=4 || sizes[2]!=28 || sizes[3]!=20 || sprite_bytes!=28 || animator_bytes!=12)
         return 6;
 #endif
     return 0;

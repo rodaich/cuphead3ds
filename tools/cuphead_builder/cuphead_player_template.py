@@ -13,9 +13,11 @@ import struct
 try:
     from .cuphead_level_contract import assembly_class, COLLIDERS
     from .cuphead_prefab_sprite_source import appearance_words, SpriteSourceError
+    from .cuphead_prefab_animator_source import animator_setting_words, AnimatorSourceError
 except ImportError:
     from cuphead_level_contract import assembly_class, COLLIDERS
     from cuphead_prefab_sprite_source import appearance_words, SpriteSourceError
+    from cuphead_prefab_animator_source import animator_setting_words, AnimatorSourceError
 
 ROLES = frozenset({
     "LevelPlayerController", "LevelPlayerMotor", "PlayerInput", "PlayerStatsManager",
@@ -86,7 +88,7 @@ def pose(nodes):
     return result
 
 
-def plan_private_player_template(graph, load_missing=None):
+def plan_private_player_template(graph, load_missing=None, *, private_animator_sources=None):
     """Read an in-memory detailed stage_graph report, never a summary-only artifact."""
     scene = graph.get("scene", {})
     need(scene.get("build_index") == 12 and scene.get("scene_path") == SCENE
@@ -194,6 +196,13 @@ def plan_private_player_template(graph, load_missing=None):
                     member["simple_sprite_appearance"] = appearance_words(fields)
                 except SpriteSourceError:
                     pass  # Structure still verified; unsupported appearance remains unknown.
+            if comp["type"] == "Animator" and status == "decoded":
+                try:
+                    settings = (fields if private_animator_sources is None else private_animator_sources.get(cid))
+                    member["private_animator_settings"] = animator_setting_words(settings)
+                    need(enabled == member["private_animator_settings"][0], "player_template_animator_enabled_mismatch")
+                except AnimatorSourceError:
+                    pass  # Structure does not establish the Animator's authored settings.
             members.append(member)
         need(len(transform_candidates) == 1, "player_template_transform_not_unique")
         transform = transform_candidates[0]
@@ -263,10 +272,10 @@ def plan_private_player_template(graph, load_missing=None):
             "covers_reference_materialization": False, "covers_runtime_instantiation": False}
 
 def summarize_player_template(graph, load_missing=None, native_check=None, private_output=None,
-                              source_spawn_check=None, private_scalar_sources=None):
+                              source_spawn_check=None, private_scalar_sources=None, private_animator_sources=None):
     """Safe counts only. Detailed plan remains in memory."""
     try:
-        plan = plan_private_player_template(graph, load_missing)
+        plan = plan_private_player_template(graph, load_missing, private_animator_sources=private_animator_sources)
     except PlayerTemplateError as exc:
         return {"status": str(exc), "covers_runtime_instantiation": False}
     rows = plan["owners"]
