@@ -178,7 +178,24 @@ def prove_player_find_binding(original, canonical_audit_dir, verify_arrays=False
              and operand.get("signature_hex")==FIND_SIGNATURE and operand.get("instantiation_hex")==arg.hex()
              and operand.get("scope_assembly")=="UnityEngine.CoreModule" and operand.get("scope_public_key_token")=="",
              "player_find_canonical_scope_mismatch")
+        owner_member=get(rows(tables,"MemberRef"),0x0a00015c)
+        need(str(owner_member.Name)=="get_gameObject" and blob(owner_member.Signature).hex()=="20001249"
+             and table_name(owner_member.Class)=="TypeRef" and type_name(owner_member.Class.row)=="UnityEngine.Component",
+             "player_find_wrong_original_owner_read")
+        core_owner,comp,linked_scope=md.resolve_ref(tables,owner_member.Class.row)
+        need(linked_scope=="UnityEngine.CoreModule" and type_name(comp)=="UnityEngine.Component"
+             and sum(str(edge.row.Name)=="get_gameObject" and not edge.row.Flags.mdStatic
+                     for edge in comp.MethodList)==1,"player_find_wrong_core_owner_read")
+        go=get(rows(tables,"TypeRef"),0x01000012)
+        core_go,go_def,go_scope=md.resolve_ref(tables,go)
+        need(go_scope==linked_scope and type_name(go_def)=="UnityEngine.GameObject","player_find_wrong_gameobject_type")
+        owner=gc[13].get("operand") or {}
+        need((owner.get("table"),owner.get("rid"),owner.get("symbol"),owner.get("signature_hex"),
+               owner.get("scope_assembly"),owner.get("scope_public_key_token"))==
+             ("MemberRef",0x15c,"UnityEngine.Component::get_gameObject","20001249","UnityEngine.CoreModule",""),
+             "player_find_owner_read_not_canonical")
         result={"original_find_player_controllers_verified": True,"call_offset":int(gc[3]["offset"]),
+                "owner_read_offset":int(gc[13]["offset"]),
                 "controller_type":CONTROLLER,
                 "opaque_world_query_bound": False, "covers_runtime_instantiation": False}
         if verify_arrays:
