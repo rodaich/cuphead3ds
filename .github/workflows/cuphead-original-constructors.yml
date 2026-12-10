@@ -9,6 +9,7 @@ on:
       - 'tools/cuphead_builder/cuphead_original_smoke.py'
       - 'tools/cuphead_builder/cuphead_arm11_aot.py'
       - 'tools/cuphead_builder/cuphead_deep_scan.py'
+      - 'tools/cuphead_builder/cuphead_raycast_compile_probe.py'
       - 'tools/cuphead_builder/cuphead_collision_layout.py'
       - 'tools/cuphead_builder/cuphead_damage_binding.py'
       - 'tools/cuphead_builder/cuphead_motion_smoke.py'

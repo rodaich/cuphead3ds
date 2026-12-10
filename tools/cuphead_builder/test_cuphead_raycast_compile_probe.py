@@ -19,6 +19,13 @@ class RaycastCompileProbeTests(unittest.TestCase):
         self.assertEqual(probe.safe_frontier(error),
                          "unsupported managed instruction: method 0x06003dae, IL_01fa, opcode call")
         self.assertNotIn("secret", probe.safe_frontier(probe.aot.Unsupported("secret payload")))
+        prefix = "0x06003dae LevelPlayerMotor::HandleRaycasts: IL_21e3fb callvirt: "
+        result = probe.safe_frontier(probe.aot.Unsupported(prefix +
+            "original platform lookup requires GameObject and LevelPlatform locals"))
+        self.assertEqual(result, "unsupported managed instruction: method 0x06003dae, IL_21e3fb, opcode callvirt; reason platform_local_or_receiver_binding")
+        self.assertNotIn("sensitive", probe.safe_frontier(probe.aot.Unsupported(prefix +
+            "original platform lookup requires GameObject and LevelPlatform locals sensitive")))
+
 
     def test_missing_canonical_files_are_refused_before_loading(self):
         with self.assertRaisesRegex(probe.aot.Unsupported, "canonical managed audit required"):

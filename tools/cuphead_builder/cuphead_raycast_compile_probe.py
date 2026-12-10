@@ -80,11 +80,25 @@ def dry_slots(index, tables):
     return fields, refs, prefixes
 
 
+# Allowlist static reason categories rather than printing compiler error strings,
+# mutable operand annotations, source paths, or decoded original values.
+SAFE_REJECTIONS = {
+    "HandleRaycasts MethodSpec 0x88 requires exact fresh original raw metadata proof": "platform_call_identity",
+    "original platform lookup requires GameObject and LevelPlatform locals": "platform_local_or_receiver_binding",
+    "evaluation stack type mismatch": "evaluation_stack_type",
+    "evaluation stack underflow": "evaluation_stack_underflow",
+    "inconsistent stack type at merge": "control_flow_stack_merge",
+    "opcode not implemented": "opcode_missing",
+}
+
+
 def safe_frontier(exc):
-    # Do not echo compiler diagnostics, instruction operands, paths or managed data.
-    match = re.match(r"^(0x06[0-9a-f]{6}) [^:\n]+::[^:\n]+: IL_([0-9a-f]+) ([a-z0-9_.]+):", str(exc))
+    text = str(exc)
+    match = re.match(r"^(0x06[0-9a-f]{6}) [^:\n]+::[^:\n]+: IL_([0-9a-f]+) ([a-z0-9_.]+): ", text)
     if match:
-        return "unsupported managed instruction: method %s, IL_%s, opcode %s" % match.groups()
+        reason = SAFE_REJECTIONS.get(text[match.end():])
+        loc = "unsupported managed instruction: method %s, IL_%s, opcode %s" % match.groups()
+        return loc + ("; reason " + reason if reason else "")
     return "unsupported managed closure or ABI (no instruction locator)"
 
 
