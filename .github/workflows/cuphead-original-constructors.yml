@@ -249,6 +249,10 @@ jobs:
               tools.cuphead_builder.test_cuphead_spawn_position_aot \
               tools.cuphead_builder.test_cuphead_player_levelinit_aot \
               tools.cuphead_builder.test_cuphead_playerid_format_proof \
+              tools.cuphead_builder.test_cuphead_player_death_aot \
+              tools.cuphead_builder.test_cuphead_player_death_delegate \
+              tools.cuphead_builder.test_cuphead_player_death_slot_proof \
+              tools.cuphead_builder.test_cuphead_player_death_event_proof \
               tools.cuphead_builder.test_cuphead_player_manager_store_proof \
               tools.cuphead_builder.test_cuphead_player_manager_aot \
               tools.cuphead_builder.test_cuphead_player_manager_players \

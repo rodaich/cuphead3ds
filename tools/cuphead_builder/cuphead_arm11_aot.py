@@ -1866,6 +1866,8 @@ def lower_method(token, record, get_sig, methods, fields, enum32, ref_types, met
     setup_add = setup_bounds_add_site(record) if level_bounds_insert and token == SETUP_COLLIDER else None
     layers_sites = setup_layer_sites(record) if setup_layer_names and token == SETUP_COLLIDER else {}
     playerid_names=(player_find_proof.get("playerid_names") if player_find_proof and token==0x06003b31 else None)
+    player_death=(player_find_proof.get("player_death_slot") if player_find_proof and token==0x06003b31 else None)
+
     player_manager_store=(player_find_proof.get("player_manager_store") if player_find_proof and
         token in PLAYER_MANAGER_DICT_READS and record.get("declaring_type_token")=="0x02000acb" and record.get("type")=="PlayerManager"
         and record.get("assembly")=="Assembly-CSharp.dll" and record.get("is_static") is True else None)
@@ -1969,6 +1971,9 @@ def lower_method(token, record, get_sig, methods, fields, enum32, ref_types, met
 
         try:
             typed_top = types[-1] if height and isinstance(types[-1], str) else ""
+            if "player-death-method" in types:
+                require(ins["offset"]==0x2121da and types==("ref:0x02000ad3","self","player-death-method"),
+                        "original player death method receipt escaped its immediate delegate construction")
             if "playerid-address" in types or "playerid-constrained" in types:
                 require((types==("self","playerid-address") and ins["offset"]==0x21218e)
                         or (types==("self","playerid-constrained") and ins["offset"]==0x212194),
@@ -2142,6 +2147,32 @@ def lower_method(token, record, get_sig, methods, fields, enum32, ref_types, met
                     drops,required=3,types[-3:]
                     statement=(f"if (!cup_u_player_manager_players_{action}({stack(3,kind)},{stack(2)},"
                                f"{stack(1,types[-1])})) __builtin_trap();")
+            elif player_death and ins["offset"] in (0x2121d4,0x2121da):
+                require(isinstance(operand,dict) and
+                        (operand.get("kind"),operand.get("table"))==("metadata_token","MethodDef"),
+                        "original player death method operand changed")
+                if ins["offset"]==0x2121d4:
+                    require(op=="ldvirtftn" and ins.get("bytes")=="fe07353b0006"
+                            and (operand.get("rid"),operand.get("symbol"))==(0x3b35,"AbstractPlayerController::OnDeath")
+                            and types==("ref:0x02000ad3","self","self"),"original player death closure stack changed")
+                    drops,adds,required,pushed=1,1,("self",),("player-death-method",)
+                    dependencies.update(player_death["targets"].values())
+                    statement="if (!cup_player_death_resolve(self,&death_binding)) __builtin_trap();"
+                else:
+                    require(op=="newobj" and ins.get("bytes")=="7307430006"
+                            and (operand.get("rid"),operand.get("symbol"))==(0x4307,"OnPlayerDeathHandler::.ctor")
+                            and types==("ref:0x02000ad3","self","player-death-method") and i+1<len(items)
+                            and (items[i+1].get("offset"),items[i+1].get("opcode"),items[i+1].get("bytes"))==
+                                (0x2121df,"callvirt","6fbd420006")
+                            and isinstance(items[i+1].get("operand"),dict) and
+                            tuple(items[i+1]["operand"].get(k) for k in ("kind","table","rid","symbol"))==
+                                ("metadata_token","MethodDef",0x42bd,"PlayerStatsManager::add_OnPlayerDeathEvent"),
+                            "original player death delegate construction stack changed")
+                    kind="ref:0x02000ada"
+                    drops,adds,required,pushed=2,1,("self","player-death-method"),(kind,)
+                    dest=stack(2,kind)
+                    statement=(f"{dest}=cup_player_death_delegate_new(self,&death_binding); "
+                               f"if (!{dest}) __builtin_trap();")
             elif i in layers_at:
                 slot, value = layers_at[i]
                 require(0 <= slot < len(locals_) and locals_[slot] == 0x08 and enum32.get(LAYER_ENUM) == "08",
@@ -3991,6 +4022,8 @@ def lower_method(token, record, get_sig, methods, fields, enum32, ref_types, met
         lines.append(f"    if (!cup_rt_matches_payload(self, {BOUNDS_ABI['owner']}u, {size}u)) __builtin_trap();")
     if instance:
         lines.append("    if (!self) __builtin_trap();")
+    if player_death and any("cup_player_death_resolve(" in ins for ins in code.values()):
+        lines.append("    CupPlayerDeathBinding death_binding = {0};")
     lines.extend(f"    (void)arg{i};" for i in range(nargs))
     lines.extend(f"    {ctype(m)} local_{i} = {'{0}' if is_value(m) else '0'}; (void)local_{i};"
                  for i, m in enumerate(locals_))
@@ -4250,6 +4283,23 @@ def emit_c(methods, roots, fields=None, enum32=None, ref_types=None, method_owne
         require(unity_registry and "playerid_names" in player_find_proof and player_find_proof["player_object_name"]==
                 {"caller":0x06003b31,"site":0x212199,"member":0x0a00042b,"engine":0x06000f90},
                 "invalid original controller Object.set_name proof")
+    if player_find_proof is not None and "player_death_slot" in player_find_proof:
+        proof=player_find_proof["player_death_slot"]
+        targets=proof.get("targets") if isinstance(proof,dict) else None
+        require(unity_registry and enum32.get("0x02000ac8")=="08" and isinstance(targets,dict)
+                and set(targets)=={0x020009dd,0x02000a1d,0x02000a99}
+                and ref_types.get("0x02000ada")=="OnPlayerDeathHandler"
+                and ref_types.get("0x02000ad3")=="PlayerStatsManager"
+                and tuple(proof.get(k) for k in ("caller","sites","declaration","delegate","ctor","invoke","event_add",
+                    "signature_hex","covers_event_slot_runtime","covers_callback_execution"))==
+                (0x06003b31,(0x2121d4,0x2121da,0x2121df),0x06003b35,0x02000ada,0x06004307,0x06004308,
+                 0x060042bd,"20010111ab20",False,False)
+                and all(reachable_base(f"0x{receiver:08x}",methods.get(method,{}).get("declaring_type_token"),
+                                       base_prefixes)
+                        and tuple(methods[method].get(k) for k in ("assembly","name","signature_hex","is_static"))==
+                        ("Assembly-CSharp.dll","OnDeath","20010111ab20",False)
+                        for receiver,method in targets.items()),
+                "invalid original controller PlayerId death-slot proof")
     if player_find_proof is not None and "factory_levelinit" in player_find_proof:
         levelinit=player_find_proof["factory_levelinit"]
         require(levelinit=={"offset":0x211cf3,"declaration":0x06003b31,
@@ -4959,6 +5009,20 @@ def emit_c(methods, roots, fields=None, enum32=None, ref_types=None, method_owne
                    "extern int cup_u_set_transform_position(unsigned char *, const u32 *);"]
     decls = [declaration(t, get_sig(t)) + ";" for t in sorted(definitions)]
     decls += [ctor_declaration(t, get_sig(t)) + ";" for t in sorted(all_factories)]
+    if any("cup_player_death_resolve(" in body for body in bodies):
+        header.extend((
+            "typedef void (*CupPlayerDeathThunk)(unsigned char *,u32);",
+            "typedef struct {u32 receiver_tag,method; CupPlayerDeathThunk thunk;} CupPlayerDeathTarget;",
+            "typedef struct {unsigned char *receiver; u32 generation,method;} CupPlayerDeathBinding;",
+            "extern int cup_player_death_bind_targets(const CupPlayerDeathTarget *,u32);",
+            "extern int cup_player_death_resolve(unsigned char *,CupPlayerDeathBinding *);",
+            "extern unsigned char *cup_player_death_delegate_new(unsigned char *,const CupPlayerDeathBinding *);",
+        ))
+        rows=", ".join(f"{{0x{k:08x}u,0x{m:08x}u,{export_name(m)}}}"
+                       for k,m in sorted(player_find_proof["player_death_slot"]["targets"].items()))
+        wrappers.append("int cup_install_original_player_death_targets(void) { "
+                        f"static const CupPlayerDeathTarget authored[3]={{ {rows} }}; "
+                        "return cup_player_death_bind_targets(authored,3u); }")
     return "\n\n".join(["\n".join(header + decls), *(definitions[t] for t in sorted(definitions)), *wrappers]) + "\n"
 
 

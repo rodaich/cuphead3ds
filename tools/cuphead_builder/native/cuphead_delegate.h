@@ -3,6 +3,8 @@
 
 #include <stdint.h>
 
+#define CUP_ON_PLAYER_DEATH_HANDLER_TAG UINT32_C(0x02000ada)
+
 /* Closed non-static delegates with one managed-reference argument and void
  * result. C callback thunks must use this exact ABI, and a canonical thunk
  * address per bound managed method. All handles and non-null targets must
@@ -18,5 +20,12 @@ int cup_delegate_combine(uint32_t tag, unsigned char *left, unsigned char *right
 int cup_delegate_remove(uint32_t tag, unsigned char *source, unsigned char *value, unsigned char **out);
 /* Invokes the immutable snapshot in order. Null is not callable. */
 int cup_delegate_invoke(uint32_t tag, unsigned char *snapshot, unsigned char *argument);
+
+/* Reserved type-specific void(I4) leaves carry method identities, not code
+ * addresses. Use cuphead_player_death_delegate.h for the checked provider. */
+typedef int (*CupDelegateI4Dispatch)(unsigned char *target,uint32_t method,uint32_t argument,int invoke);
+unsigned char *cup_delegate_bind_death_i4(unsigned char *target,uint32_t method);
+int cup_delegate_check_death_i4(unsigned char *snapshot,CupDelegateI4Dispatch dispatch);
+int cup_delegate_invoke_death_i4(unsigned char *snapshot,uint32_t argument,CupDelegateI4Dispatch dispatch);
 
 #endif

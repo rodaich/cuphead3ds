@@ -10,6 +10,11 @@ typedef struct {
     CupDelegateCall call;
 } Closure;
 
+typedef struct {
+    unsigned char *target;
+    uint32_t method;
+} I4Closure;
+
 #define PREFIX_BYTES ((uint32_t)sizeof(uint32_t))
 #define REF_BYTES ((uint32_t)sizeof(unsigned char *))
 
@@ -51,10 +56,54 @@ static Closure closure_of(const unsigned char *leaf)
     return c;
 }
 
-static int valid(uint32_t tag, const unsigned char *handle)
+static I4Closure i4_closure_of(const unsigned char *leaf)
 {
-    return tag > 0x02000000u && tag <= 0x02ffffffu &&
-        (!handle || (cup_rt_typeof(handle) == tag && count_of(handle) != 0));
+    I4Closure c;
+    copy_out(&c, leaf + PREFIX_BYTES, sizeof c);
+    return c;
+}
+
+static int valid_i4_leaf(const unsigned char *leaf)
+{
+    uint32_t bytes;
+    if (!cup_rt_read_payload_size(leaf,CUP_ON_PLAYER_DEATH_HANDLER_TAG,&bytes) ||
+        bytes != PREFIX_BYTES + sizeof(I4Closure) || count_of(leaf)!=1)
+        return 0;
+    const I4Closure c=i4_closure_of(leaf);
+    return (c.method & 0xff000000u)==0x06000000u && (c.method & 0x00ffffffu) &&
+        cup_rt_typeof(c.target)!=0;
+}
+
+static int valid(uint32_t tag, unsigned char *handle)
+{
+    if (tag <= 0x02000000u || tag > 0x02ffffffu)
+        return 0;
+    if (!handle)
+        return 1;
+    if (tag!=CUP_ON_PLAYER_DEATH_HANDLER_TAG)
+        return cup_rt_typeof(handle)==tag && count_of(handle)!=0;
+    uint32_t bytes;
+    if (!cup_rt_read_payload_size(handle,tag,&bytes) || bytes<PREFIX_BYTES)
+        return 0;
+    const uint32_t n=count_of(handle);
+    if(n==1)
+        return valid_i4_leaf(handle);
+    if(n<2 || (bytes-PREFIX_BYTES)%REF_BYTES || n!=(bytes-PREFIX_BYTES)/REF_BYTES)
+        return 0;
+    for(uint32_t i=0;i<n;++i)
+        if(!valid_i4_leaf(leaf_at(handle,n,i)))
+            return 0;
+    return 1;
+}
+
+static int equal_leaf(uint32_t tag,const unsigned char *left,const unsigned char *right)
+{
+    if(tag==CUP_ON_PLAYER_DEATH_HANDLER_TAG) {
+        const I4Closure a=i4_closure_of(left), b=i4_closure_of(right);
+        return a.target==b.target && a.method==b.method;
+    }
+    const Closure a=closure_of(left), b=closure_of(right);
+    return a.target==b.target && a.call==b.call;
 }
 
 static unsigned char *vector(uint32_t tag, uint32_t count)
@@ -74,7 +123,7 @@ static void save_leaf(unsigned char *v, uint32_t index, unsigned char *leaf)
 
 unsigned char *cup_delegate_bind(uint32_t tag, unsigned char *target, CupDelegateCall call)
 {
-    if (!call || !cup_rt_typeof(target))
+    if (tag==CUP_ON_PLAYER_DEATH_HANDLER_TAG || !call || !cup_rt_typeof(target))
         return 0;
     unsigned char *result = cup_rt_new(tag, PREFIX_BYTES + (uint32_t)sizeof(Closure));
     if (result) {
@@ -82,6 +131,20 @@ unsigned char *cup_delegate_bind(uint32_t tag, unsigned char *target, CupDelegat
         Closure c = {target, call};
         copy_in(result, &one, sizeof one);
         copy_in(result + PREFIX_BYTES, &c, sizeof c);
+    }
+    return result;
+}
+
+unsigned char *cup_delegate_bind_death_i4(unsigned char *target, uint32_t method)
+{
+    if ((method & 0xff000000u)!=0x06000000u || !(method & 0x00ffffffu) || !cup_rt_typeof(target))
+        return 0;
+    unsigned char *result=cup_rt_new(CUP_ON_PLAYER_DEATH_HANDLER_TAG,PREFIX_BYTES+(uint32_t)sizeof(I4Closure));
+    if(result) {
+        uint32_t one=1;
+        I4Closure c={target,method};
+        copy_in(result,&one,sizeof one);
+        copy_in(result+PREFIX_BYTES,&c,sizeof c);
     }
     return result;
 }
@@ -122,9 +185,7 @@ int cup_delegate_remove(uint32_t tag, unsigned char *source, unsigned char *valu
     for (;;) {
         uint32_t i = 0;
         while (i < m) {
-            Closure from = closure_of(leaf_at(source, n, start + i));
-            Closure want = closure_of(leaf_at(value, m, i));
-            if (from.target != want.target || from.call != want.call)
+            if (!equal_leaf(tag,leaf_at(source,n,start+i),leaf_at(value,m,i)))
                 break;
             ++i;
         }
@@ -155,12 +216,41 @@ int cup_delegate_remove(uint32_t tag, unsigned char *source, unsigned char *valu
 
 int cup_delegate_invoke(uint32_t tag, unsigned char *snapshot, unsigned char *argument)
 {
-    if (!snapshot || !valid(tag, snapshot))
+    if (tag==CUP_ON_PLAYER_DEATH_HANDLER_TAG || !snapshot || !valid(tag,snapshot))
         return 0;
     uint32_t n = count_of(snapshot);
     for (uint32_t i = 0; i < n; ++i) {
         Closure c = closure_of(leaf_at(snapshot, n, i));
         c.call(c.target, argument);
+    }
+    return 1;
+}
+
+
+int cup_delegate_check_death_i4(unsigned char *snapshot,CupDelegateI4Dispatch dispatch)
+{
+    if (!dispatch || !snapshot || !valid(CUP_ON_PLAYER_DEATH_HANDLER_TAG,snapshot))
+        return 0;
+    const uint32_t generation=cup_rt_generation(), n=count_of(snapshot);
+    for(uint32_t i=0;i<n;++i) {
+        const I4Closure c=i4_closure_of(leaf_at(snapshot,n,i));
+        if(dispatch(c.target,c.method,0,0)!=1 || generation!=cup_rt_generation())
+            return 0;
+    }
+    return 1;
+}
+
+int cup_delegate_invoke_death_i4(unsigned char *snapshot,uint32_t argument,CupDelegateI4Dispatch dispatch)
+{
+    /* First prove every leaf before calling any managed method. The second
+       pass invokes exactly that immutable snapshot, stopping on failure. */
+    if(!cup_delegate_check_death_i4(snapshot,dispatch))
+        return 0;
+    const uint32_t generation=cup_rt_generation(), n=count_of(snapshot);
+    for(uint32_t i=0;i<n;++i) {
+        const I4Closure c=i4_closure_of(leaf_at(snapshot,n,i));
+        if(dispatch(c.target,c.method,argument,1)!=1 || generation!=cup_rt_generation())
+            return 0;
     }
     return 1;
 }
