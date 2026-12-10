@@ -29,6 +29,70 @@ class SceneForestBatch:
     owner_names: tuple = field(repr=False)
 
 
+def source_engine_reference_contracts(graph,batch,layouts,assembly_sha256):
+    """Prove direct serialized references to exact cold engine wrappers.
+
+    Only accept a field when every instance in the structural batch has an
+    explicit local PPtr or authored null. Nonserialized fields, arrays,
+    assets, managed polymorphism and unsupported target types stay outside
+    this transaction. The layout arguments come from scoped raw CLR proof.
+    """
+    nodes={n["path_id"]:n for n in graph["objects"]}
+    owner_count=len(batch.owners)
+    tags=dict(zip(batch.member_paths,
+                  [ENGINE_TAGS["GameObject"]]*owner_count+[row[1] for row in batch.components]))
+    rows_by_tag={}
+    for path,(_,tag,size) in zip(batch.member_paths[owner_count:],batch.components):
+        rows_by_tag.setdefault(tag,[]).append((nodes[path],size))
+    supported={f"UnityEngine.{kind}":kind for kind in ENGINE_TAGS}
+    found={}
+    for layout in layouts:
+        cap=layout.get("authoritative_component",{})
+        tag=cap.get("typedef_token")
+        if tag not in rows_by_tag or layout.get("assembly_sha256")!=assembly_sha256 or (
+            cap.get("assembly_sha256")!=assembly_sha256 or cap.get("abi")!="cuphead-arm32-source-component-v1"
+        ):
+            continue
+        for field,shape in layout.get("reference_slot_shapes",{}).items():
+            if shape.get("shape")!="class" or shape.get("width")!=4:
+                continue
+            ref=shape.get("raw_type_token")
+            kind=supported.get(layout.get("external_types",{}).get(ref))
+            slot=layout.get("fields",{}).get(field,{})
+            owner,off,size=slot.get("owner_token"),slot.get("offset"),slot.get("object_size")
+            if (kind is None or owner!=f"0x{tag:08x}" or
+                type(off) is not int or off<0 or off%4 or type(size) is not int or off+4>size):
+                continue
+            name=slot.get("symbol","").rpartition("::")[2]
+            if not re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]*",name) or name.startswith("m_"):
+                continue
+            target_tag=ENGINE_TAGS[kind]
+            path="/"+name
+            observed=False
+            for node,actual_size in rows_by_tag[tag]:
+                ptr=refs(node).get(path)
+                if (actual_size!=size or node["status"] not in ("decoded","script_generated") or
+                    not isinstance(ptr,dict) or type(ptr.get("file_id")) is not int or
+                    ptr["file_id"]!=0 or type(ptr.get("path_id")) is not int):
+                    break
+                if ptr["path_id"]==0 and ptr.get("status")=="null":
+                    continue
+                target=nodes.get(ptr["path_id"],{})
+                if (ptr.get("status")!="resolved_local" or ptr.get("target_type")!=kind or
+                    target.get("type")!=kind or tags.get(ptr["path_id"])!=target_tag):
+                    break
+                observed=True
+            else:
+                # All-null columns need no write (cold memory is zero), and
+                # they cannot establish the supported concrete native target.
+                if observed:
+                    key=(tag,off)
+                    value=(tag,path,off,target_tag)
+                    need(key not in found or found[key]==value,"stage_forest_reference_layout_conflict")
+                    found[key]=value
+    return tuple(found[k] for k in sorted(found))
+
+
 def bind_forest(graph, *, mono_scripts, managed_capabilities, assembly_sha256, engine_sizes,
                 reference_contracts=(), player_input_layout=None):
     """Build exact CupPrefab rows from one raw scene graph and independent ABIs.
@@ -263,5 +327,24 @@ int main(void) {
     return 0;
 }
 """.replace("@owners@",str(owners)).replace("@components@",str(components))
+    if batch.fixups:
+        checks=r"""
+    for (uint32_t i=0;i<sizeof(reference_fixups)/sizeof(reference_fixups[0]);++i) {
+        const CupPrefabReferenceFixup *write=&reference_fixups[i];
+        const unsigned char *src=write->source_index<@owners@u?
+            verification_owners[write->source_index]:
+            verification_components[write->source_index-@owners@u];
+        const unsigned char *field=src+reference_slots[write->slot_index].offset;
+        const unsigned char *target=write->target_index==UINT32_MAX?0:
+            (write->target_index<@owners@u?verification_owners[write->target_index]:
+                verification_components[write->target_index-@owners@u]);
+        uint32_t value=0;
+        for (uint32_t j=0;j<4;++j) value|=(uint32_t)field[j]<<(8u*j);
+        if (value!=(uintptr_t)target) return 5;
+    }
+""".replace("@owners@",str(owners))
+        prefix,marker,tail=source.rpartition("    return 0;")
+        need(bool(marker),"stage_forest_missing_fixture_exit")
+        source=prefix+checks+marker+tail
     run_private_arm11(source,compiler,extra_sources=("cuphead_prefab_materialize.c",
                       "cuphead_prefab_reference_boot.c","cuphead_managed_string.c"))

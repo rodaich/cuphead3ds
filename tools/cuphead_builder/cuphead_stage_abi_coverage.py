@@ -15,7 +15,7 @@ try:
     from . import cuphead_prefab_binding as bind
     from .cuphead_levels_private_data import exclusive_write
     from .cuphead_prefab_engine_abi import probe_native_prefab_engine_sizes
-    from .cuphead_stage_forest_binding import bind_forest, render_private_forest_source, verify_scene_forest_arm11
+    from .cuphead_stage_forest_binding import bind_forest, render_private_forest_source, verify_scene_forest_arm11, source_engine_reference_contracts
     from .cuphead_stage_graph import stage_graph
     from .cuphead_stage_index import data_directory
     from .cuphead_stage_world_plan import build_plan, linked, refs, need, WorldPlanError
@@ -24,7 +24,7 @@ except ImportError:
     import cuphead_prefab_binding as bind
     from cuphead_levels_private_data import exclusive_write
     from cuphead_prefab_engine_abi import probe_native_prefab_engine_sizes
-    from cuphead_stage_forest_binding import bind_forest, render_private_forest_source, verify_scene_forest_arm11
+    from cuphead_stage_forest_binding import bind_forest, render_private_forest_source, verify_scene_forest_arm11, source_engine_reference_contracts
     from cuphead_stage_graph import stage_graph
     from cuphead_stage_index import data_directory
     from cuphead_stage_world_plan import build_plan, linked, refs, need, WorldPlanError
@@ -165,6 +165,29 @@ def source_digest(path):
         return hashlib.file_digest(fh,"sha256").hexdigest()
 
 
+def safe_storage_failure(exc):
+    """Expose only fixed parser phases, never exception text or source values."""
+    kind={AttributeError:"missing_metadata_attribute",TypeError:"invalid_metadata_shape",
+          KeyError:"missing_metadata_key",IndexError:"metadata_index_out_of_range",
+          OSError:"metadata_io_unavailable",ValueError:"invalid_metadata_value"}.get(type(exc),"internal_storage_error")
+    path=[]
+    trace=exc.__traceback__
+    scope={"prove_observed_stage_storage":"storage_driver","__init__":"storage_initialization",
+           "build":"managed_layout","resolve_reference":"reference_resolution",
+           "resolve_closed_container":"closed_reference_resolution","scoped":"signed_reference_scope",
+           "prove_system_core_action":"signed_action_definition","identity":"assembly_identity",
+           "field_shape":"field_signature","compare_canonical":"canonical_layout_agreement"}
+    while trace is not None:
+        frame=trace.tb_frame
+        module=frame.f_globals.get("__name__","").rsplit(".",1)[-1]
+        if module in ("cuphead_stage_managed_storage","cuphead_collision_layout"):
+            marker=scope.get(frame.f_code.co_name)
+            if marker and (not path or marker!=path[-1]):
+                path.append(marker)
+        trace=trace.tb_next
+    return kind,(path[-1] if path else "unclassified_source")
+
+
 def main(argv=None):
     p=argparse.ArgumentParser(description=__doc__)
     p.add_argument("installation",type=Path)
@@ -214,13 +237,18 @@ def main(argv=None):
                 sort_keys=True).encode("utf-8"))
         complete=out.safe_counts()["all_wrapper_abis_verified"]
         structure_result="waiting_for_layouts" if args.verify_structure_cc else None
+        reference_fixup_count=None
         if args.private_structure_c or (args.verify_structure_cc and complete):
             phase="private_structure_requires_complete_wrapper_abis"
             need(complete,"stage_abi_unproven_structure")
             phase="private_structure_binding"
-            batch=bind_forest(graph,mono_scripts=scripts,
-                              managed_capabilities=(*proof.capabilities,*stage_storage.capabilities),
-                              assembly_sha256=original,engine_sizes=native,player_input_layout=proof.player_input)
+            binding=dict(mono_scripts=scripts,managed_capabilities=(*proof.capabilities,*stage_storage.capabilities),
+                         assembly_sha256=original,engine_sizes=native,player_input_layout=proof.player_input)
+            batch=bind_forest(graph,**binding)
+            contracts=source_engine_reference_contracts(graph,batch,stage_storage.layouts,original)
+            if contracts:
+                batch=bind_forest(graph,**binding,reference_contracts=contracts)
+            reference_fixup_count=len(batch.fixups)
             if args.verify_structure_cc:
                 try:
                     verify_scene_forest_arm11(batch,args.verify_structure_cc)
@@ -231,12 +259,17 @@ def main(argv=None):
             if args.private_structure_c:
                 phase="private_structure_output"
                 exclusive_write(args.private_structure_c,render_private_forest_source(batch))
-    except Exception:
-        print(json.dumps(dict(status="original_root_pack_abi_inventory_unverified",stage=phase)))
+    except Exception as exc:
+        report=dict(status="original_root_pack_abi_inventory_unverified",stage=phase)
+        if phase=="managed_scene_storage":
+            report["storage_error_category"],report["storage_error_phase"]=safe_storage_failure(exc)
+        print(json.dumps(report))
         return 1
     result=out.safe_counts()
     if stage_storage:
         result.update(stage_storage.safe_counts())
+    if reference_fixup_count is not None:
+        result["native_direct_serialized_reference_fixups"]=reference_fixup_count
     if structure_result is not None:
         result["native_structure_materialization"]=structure_result
     print(json.dumps(result,sort_keys=True))

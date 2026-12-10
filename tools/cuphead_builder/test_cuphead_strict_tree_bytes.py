@@ -5,10 +5,10 @@ import unittest
 
 try:
     from .cuphead_strict_tree_bytes import ALIGN, TreeBytesError, exact_tree_bytes
-    from .cuphead_script_schema import ScriptSchemaError, decode_strict
+    from .cuphead_script_schema import ScriptSchemaError, decode_strict, linked_dialoguer_decode
 except ImportError:
     from cuphead_strict_tree_bytes import ALIGN, TreeBytesError, exact_tree_bytes
-    from cuphead_script_schema import ScriptSchemaError, decode_strict
+    from cuphead_script_schema import ScriptSchemaError, decode_strict, linked_dialoguer_decode
 
 
 def node(name,typ,*children,align=False):
@@ -53,6 +53,25 @@ class StrictTreeBytesTests(unittest.TestCase):
             with self.subTest(label=label),self.assertRaises(TreeBytesError) as got:
                 exact_tree_bytes(tree,raw,"<")
             self.assertEqual(str(got.exception),f"payload_local_{label}_unverified")
+
+    def test_linked_dialoguer_generator_fallback_can_only_agree_on_complete_parse(self):
+        invalid="payload_local_phases_text_underrun_unverified"
+        value=({"data":{"dialogues":[{"id":3}]}},["data"])
+        def fail(label):
+            def run():
+                raise ScriptSchemaError(label)
+            return run
+        self.assertIs(linked_dialoguer_decode(lambda:value,
+            (lambda:self.fail("an exact primary must short-circuit"),)),value)
+        self.assertIs(linked_dialoguer_decode(fail(invalid),
+            (fail("generator_construct_unverified"),lambda:value)),value)
+        self.assertIs(linked_dialoguer_decode(fail(invalid),(lambda:value,lambda:value)),value)
+        with self.assertRaisesRegex(ScriptSchemaError,"^dialoguer_backend_disagreement_unverified$"):
+            linked_dialoguer_decode(fail(invalid),(lambda:value,lambda:({"data":{}},["data"])))
+        with self.assertRaisesRegex(ScriptSchemaError,"^"+invalid+"$"):
+            linked_dialoguer_decode(fail(invalid),(fail(invalid),fail("generator_lookup_unverified")))
+        with self.assertRaisesRegex(ScriptSchemaError,"^generated_payload_mismatch$"):
+            linked_dialoguer_decode(fail("generated_payload_mismatch"),(lambda:value,))
 
     def test_linked_path_preserves_stock_header_when_boost_reports_an_error(self):
         try:

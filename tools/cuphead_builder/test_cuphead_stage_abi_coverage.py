@@ -51,6 +51,13 @@ class StageAbiCoverageTests(unittest.TestCase):
         self.assertEqual(out.missing_managed,())
 
 
+    def test_unexpected_metadata_diagnostic_never_includes_values_or_paths(self):
+        try:
+            raise TypeError("private asset token or link value")
+        except TypeError as exc:
+            self.assertEqual(coverage.safe_storage_failure(exc),
+                             ("invalid_metadata_shape","unclassified_source"))
+
     def test_cli_emits_private_structure_only_with_complete_wrapper_abis(self):
         g=fixture()
         mono=g["objects"][-1]
@@ -72,7 +79,7 @@ class StageAbiCoverageTests(unittest.TestCase):
             stack.enter_context(patch.object(coverage,"authenticate_scene_extensions",return_value=PROOF))
             stack.enter_context(patch.object(coverage,"stage_graph",side_effect=graph))
             stack.enter_context(patch("tools.cuphead_builder.cuphead_stage_managed_storage.prove_observed_stage_storage",
-                                      return_value=Row(capabilities=(),safe_counts=lambda: {})))
+                                      return_value=Row(layouts=(),capabilities=(),safe_counts=lambda: {})))
             probe=stack.enter_context(patch.object(coverage,"probe_native_prefab_engine_sizes",
                                                   return_value={"GameObject":32,"Transform":40}))
             log=stack.enter_context(redirect_stdout(io.StringIO()))

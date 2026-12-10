@@ -47,6 +47,28 @@ class StageForestBindingTests(unittest.TestCase):
         self.assertEqual(x.slots,((0x02001234,8,0,0x02fffffe),(0x02001234,8,4,0x02fffffe)))
         self.assertNotIn("resources.assets",repr(x))
 
+    def test_derives_reference_only_from_exact_layout_and_local_source_pointer(self):
+        g,src,opt=sample()
+        opt.pop("reference_contracts")
+        structural=b.bind_forest(g,**opt)
+        cap=opt["managed_capabilities"][0]
+        proof={"assembly_sha256":opt["assembly_sha256"],"authoritative_component":cap,
+               "external_types":{"0x01000118":"UnityEngine.Transform"},
+               "reference_slot_shapes":{"0x04000088":{"shape":"class","width":4,"raw_type_token":"0x01000118"}},
+               "fields":{"0x04000088":{"owner_token":"0x02001234","symbol":"Game.Authored::linked",
+                                       "offset":0,"object_size":8}}}
+        contracts=lambda:b.source_engine_reference_contracts(g,structural,(proof,),opt["assembly_sha256"])
+        self.assertEqual(contracts(),((0x02001234,"/linked",0,0x02fffffe),))
+        self.assertEqual(b.bind_forest(g,**opt,reference_contracts=contracts()).fixups,((5,0,8),))
+        src["references"][-2].update(file_id=1,status="resolved_external")
+        self.assertEqual(contracts(),())
+        src["references"][-2].update(file_id=0,status="resolved_local")
+        proof["external_types"]["0x01000118"]="UnityEngine.RectTransform"
+        self.assertEqual(contracts(),()) # Same wrapper tag does not imply the source type.
+        proof["external_types"]["0x01000118"]="UnityEngine.Transform"
+        proof["assembly_sha256"]="0"*64
+        self.assertEqual(contracts(),())
+
     def test_refuses_namespace_alias_derived_tag_and_undecoded_field(self):
         for cause, change in (
             ("unverified_script_metadata", lambda s,o:s["references"][-3].update(target_file="other.assets")),

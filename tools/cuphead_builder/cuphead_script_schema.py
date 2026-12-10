@@ -27,6 +27,7 @@ SCHEMA_PHASES = frozenset({
     "payload_byte_extent_unverified", "payload_local_input_unverified",
     "payload_local_budget_unverified", "payload_local_schema_unverified", "payload_local_boolean_unverified",
     "payload_local_text_unverified", "payload_local_reader_unverified",
+    "dialoguer_backend_disagreement_unverified",
 }) | TREE_EXTENT_PHASES
 
 
@@ -96,6 +97,26 @@ def decode_strict(obj, stock, generated, *, linked_dialoguer=False):
     return decoded, keys
 
 
+def linked_dialoguer_decode(primary, alternatives):
+    try:
+        return primary()
+    except ScriptSchemaError as refusal:
+        if str(refusal) not in TREE_EXTENT_PHASES:
+            raise
+        agreed=None
+        for alternate in alternatives:
+            try:
+                value=alternate()
+            except ScriptSchemaError:
+                continue
+            if agreed is not None and agreed!=value:
+                raise ScriptSchemaError("dialoguer_backend_disagreement_unverified") from None
+            agreed=value
+        if agreed is None:
+            raise refusal from None
+        return agreed
+
+
 class ManagedScriptSchemas:
     def __init__(self, data):
         self.managed = data / "Managed"
@@ -153,18 +174,27 @@ class ManagedScriptSchemas:
                 self.assemblies = self._inventory()
         binding = self.assemblies.get(name.casefold())
         require(binding is not None and binding[2][ns, cls] == 1, "managed_script_type_unverified")
-        if version not in self.generators:
-            with schema_phase("generator_construct_unverified"):
-                generator = TypeTreeGenerator(version)
-            with schema_phase("generator_load_assembly_unverified"):
-                for _, blob, _ in self.assemblies.values():
-                    generator.load_dll(blob)
-            self.generators[version] = generator
-        qualified = f"{ns}.{cls}" if ns else cls
-        with schema_phase("monobehaviour_stock_unverified"):
-            stock = get_typetree_node(ClassIDType.MonoBehaviour, obj.version)
-        with schema_phase("generator_lookup_unverified"):
-            generated = self.generators[version].get_nodes_up(binding[0] + ".dll", qualified)
+        qualified=f"{ns}.{cls}" if ns else cls
         linked_dialoguer=(binding[0]=="Assembly-CSharp" and
                           qualified=="DialoguerEditor.DialogueEditorMasterObjectWrapper")
-        return decode_strict(obj, stock, generated, linked_dialoguer=linked_dialoguer)
+        with schema_phase("monobehaviour_stock_unverified"):
+            stock=get_typetree_node(ClassIDType.MonoBehaviour,obj.version)
+
+        def decode_backend(backend=None):
+            generator=self.generators.get(version) if backend is None else None
+            if generator is None:
+                with schema_phase("generator_construct_unverified"):
+                    generator=TypeTreeGenerator(version) if backend is None else TypeTreeGenerator(version,generator=backend)
+                with schema_phase("generator_load_assembly_unverified"):
+                    for _,binary,_ in self.assemblies.values():
+                        generator.load_dll(binary)
+                if backend is None:
+                    self.generators[version]=generator
+            with schema_phase("generator_lookup_unverified"):
+                generated=generator.get_nodes_up(binding[0]+".dll",qualified)
+            return decode_strict(obj,stock,generated,linked_dialoguer=linked_dialoguer)
+
+        if linked_dialoguer:
+            return linked_dialoguer_decode(decode_backend,(
+                lambda:decode_backend("AssetStudio"),lambda:decode_backend("AssetRipper")))
+        return decode_backend()
