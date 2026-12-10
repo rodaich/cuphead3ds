@@ -1,10 +1,13 @@
 #include "cuphead_unity_objects.h"
 #include "cuphead_object_arena.h"
+#include "cuphead_unity_create.h"
+#include "cuphead_managed_string.h"
 
 #define MAX_OBJECTS 256u
 
 typedef struct {
     unsigned char *object;
+    const unsigned char *name;
     unsigned owner;
     uint32_t type;
     unsigned alive;
@@ -47,6 +50,7 @@ int cup_u_register(unsigned char *object, unsigned char *game_object)
         return 0;
     Entry *entry = &entries[count];
     entry->object = object;
+    entry->name = 0;
     entry->owner = owner;
     entry->type = type;
     entry->alive = 1;
@@ -304,5 +308,35 @@ int cup_u_read_gameobject_layer(const unsigned char *object, uint32_t *layer)
     if (i == count || !entries[i].alive || entries[i].owner != i || !layer || !entries[i].has_layer)
         return 0;
     *layer = entries[i].layer;
+    return 1;
+}
+
+int cup_u_register_named_gameobject(unsigned char *owner, unsigned char *transform,
+                                    const unsigned char *name)
+{
+    sync();
+    if (count > MAX_OBJECTS - 2 || cup_rt_typeof(owner) != CUP_NATIVE_GAMEOBJECT
+        || cup_rt_typeof(transform) != CUP_NATIVE_TRANSFORM
+        || cup_rt_typeof(name) != CUP_MANAGED_STRING_TAG
+        || find(owner) != count || find(transform) != count)
+        return 0;
+    unsigned i = count;
+    if (!cup_u_register(owner, owner) || !cup_u_register(transform, owner))
+        __builtin_trap(); /* Single-threaded preflight proved both inserts. */
+    entries[i].name = name;
+    entries[i + 1].parent = MAX_OBJECTS;
+    entries[i + 1].has_parent = 1;
+    return 1;
+}
+
+int cup_u_read_named_gameobject(const unsigned char *owner, const unsigned char **name)
+{
+    sync();
+    unsigned i = find(owner);
+    if (!name || i == count || !entries[i].alive || entries[i].owner != i
+        || entries[i].type != CUP_NATIVE_GAMEOBJECT
+        || cup_rt_typeof(entries[i].name) != CUP_MANAGED_STRING_TAG)
+        return 0;
+    *name = entries[i].name;
     return 1;
 }

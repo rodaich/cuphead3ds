@@ -1507,6 +1507,19 @@ def lower_method(token, record, get_sig, methods, fields, enum32, ref_types, met
                 else:
                     alloc = f"cup_rt_new_array({tag}u, {stack(1)}, {value_types[element]}u)"
                 statement = f"{dest} = {alloc}; if (!{dest}) {{ __builtin_trap(); }}"
+            elif op == "newobj" and unity_registry and unity_layer_member(
+                    operand, "UnityEngine.GameObject::.ctor", "2001010e"):
+                require(height and types[-1] == "ref:" + MANAGED_STRING_TAG,
+                        "GameObject(String) requires an exact managed string")
+                candidates = [token for token, name in externals.items() if name == "UnityEngine.GameObject"]
+                require(len(candidates) == 1 and candidates[0] in ref_types,
+                        "GameObject(String) requires one audited GameObject TypeRef")
+                kind = "ref:" + candidates[0]
+                drops = adds = 1
+                required, pushed = (types[-1],), (kind,)
+                dest = stack(1, kind)
+                statement = (f"{dest} = cup_u_create_named_gameobject({stack(1, types[-1])}); "
+                             f"if (!{dest}) {{ __builtin_trap(); }}")
             elif op == "newobj" and (list_binding := closed_list_ctor(operand, closed_lists)):
                 token_ = list_binding["tag"]
                 kind = "ref:" + token_
@@ -1725,6 +1738,19 @@ def lower_method(token, record, get_sig, methods, fields, enum32, ref_types, met
                 drops, required = 2, types[-2:]
                 statement = (f"if (!cup_u_set_gameobject_layer({stack(2, types[-2])}, {stack(1)})) "
                              "{ __builtin_trap(); }")
+            elif op in {"call", "callvirt"} and unity_registry and isinstance(operand, dict) and unity_layer_member(
+                    operand, "UnityEngine.GameObject::get_transform", operand.get("signature_hex")):
+                sig = bytes.fromhex(operand.get("signature_hex") or "")
+                require(sig.startswith(b"\x20\x00\x12"), "GameObject.get_transform signature changed")
+                target, end = class_token_at(sig, 3, allow_external=True)
+                require(end == len(sig) and externals.get(target) == "UnityEngine.Transform" and target in ref_types,
+                        "GameObject.get_transform requires the scoped Transform return type")
+                require(height and is_ref(types[-1]) and externals.get(types[-1][4:]) == "UnityEngine.GameObject",
+                        "GameObject.get_transform requires an exact scoped owner")
+                drops = adds = 1
+                required, pushed = (types[-1],), ("ref:" + target,)
+                statement = (f"{stack(1, 'ref:' + target)} = cup_u_get_transform("
+                             f"{stack(1, types[-1])}, {UNITY_COMPONENT_TAGS['UnityEngine.Transform']});")
             elif op == "callvirt" and unity_registry and (parent_type := unity_transform_parent(operand, externals)):
                 pointer = "ref:" + parent_type
                 require(height and types[-1] == pointer, "Transform.get_parent requires the exact scoped receiver")
@@ -2281,6 +2307,8 @@ def emit_c(methods, roots, fields=None, enum32=None, ref_types=None, method_owne
         header.append("extern int cup_u_replay_boxcast_nonalloc(const u32 origin[2], const u32 size[2], "
                       "float angle, const u32 direction[2], unsigned char *hits, float distance, "
                       "u32 mask, u32 *returned);")
+    if any("cup_u_create_named_gameobject(" in x for x in bodies):
+        header.append("extern unsigned char *cup_u_create_named_gameobject(const unsigned char *name);")
     if any("cup_u_name_to_layer(" in x for x in bodies):
         header.append("extern int cup_u_name_to_layer(const unsigned char *name, u32 *layer);")
     if any("cup_u_set_gameobject_layer(" in x for x in bodies):
