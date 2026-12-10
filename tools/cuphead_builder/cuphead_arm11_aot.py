@@ -456,6 +456,7 @@ PLAYER_FIND_ARRAY="0x02d00002"
 PLAYER_BOOL_ARRAY="0x02c00002"
 GROUND_ACTION_TAG="0x02f002a0"
 TRANSFORM_LIST_SPEC="15120501120d"
+GROWING_TRANSFORM_LIST="0x02b00001"
 
 
 def declaring_type(token, record, method_owners):
@@ -1466,7 +1467,7 @@ def scoped_string_accessor(operand):
 
 def lower_method(token, record, get_sig, methods, fields, enum32, ref_types, method_owners,
                  local_signatures, factories, object_sizes, arena_ref_writes, base_prefixes, test_types,
-                 unity_registry, lookup_types, store_types, value_types, closed_lists, externals, array_types, fixed_time, vector2_math, camera_values, core_quat, boxcast_replay, hit_access, managed_ascii_casing, core_rect, bounds_positions, bounds_slots_setup, nullable_float, setup_layer_names, transform_helpers, transform_parent_property, level_bounds_insert, level_world_activation, raycast_geometry, single_boxcast_proof, raycast_world_position_proof, raycast_owner_math_proof, raycast_platform_proof, player_input_awake_proof, raycast_color_proof, raycast_debug_proof, platform_addchild_dispatch, player_find_proof, ground_action_proof, transform_contains_proof, deferred_destroy_proof):
+                 unity_registry, lookup_types, store_types, value_types, closed_lists, externals, array_types, fixed_time, vector2_math, camera_values, core_quat, boxcast_replay, hit_access, managed_ascii_casing, core_rect, bounds_positions, bounds_slots_setup, nullable_float, setup_layer_names, transform_helpers, transform_parent_property, level_bounds_insert, level_world_activation, raycast_geometry, single_boxcast_proof, raycast_world_position_proof, raycast_owner_math_proof, raycast_platform_proof, player_input_awake_proof, raycast_color_proof, raycast_debug_proof, platform_addchild_dispatch, player_find_proof, ground_action_proof, transform_contains_proof, deferred_destroy_proof, transform_growth_proof):
     require(record.get("body_status") == "decoded", "method body was not decoded")
     require(record.get("exception_handlers") == [], "exception handlers or unknown exception metadata")
     markers, result, instance = get_sig(token)
@@ -2385,8 +2386,9 @@ def lower_method(token, record, get_sig, methods, fields, enum32, ref_types, met
                 kind = "ref:" + token_
                 adds, pushed = 1, (kind,)
                 slot = stack(0, kind)
-                statement = (f"{slot} = cup_ref_list_create({token_}u, {list_binding['capacity']}u); "
-                             f"if (!{slot}) {{ __builtin_trap(); }}")
+                allocate=("cup_transform_growth_create()" if token_==GROWING_TRANSFORM_LIST else
+                          f"cup_ref_list_create({token_}u, {list_binding['capacity']}u)")
+                statement = f"{slot} = {allocate}; if (!{slot}) {{ __builtin_trap(); }}"
             elif op == "newobj" and camera and camera[0] == "ctor":
                 drops, adds = camera[2], 1
                 kind = "val:" + camera[1]
@@ -2864,6 +2866,26 @@ def lower_method(token, record, get_sig, methods, fields, enum32, ref_types, met
                 drops,required=1,(kind,)
                 statement=(f"if (!cup_delegate_invoke({GROUND_ACTION_TAG}u, {stack(1,kind)}, 0)) "
                            "{ __builtin_trap(); }")
+            elif (op=="callvirt" and token in (0x06000ff2,0x06003e01)
+                  and isinstance(operand,dict) and operand.get("kind")=="metadata_token"
+                  and operand.get("table")=="MemberRef" and operand.get("rid")==0x49e):
+                expected={0x06000ff2:("0x0200043c","LevelPlatform","AddChild","200101120d"),
+                          0x06003e01:("0x02000a2c","PlatformManager","Add","200101120d")}[token]
+                require(transform_growth_proof is not None and record.get("assembly")=="Assembly-CSharp.dll"
+                        and (own_token,record.get("type"),record.get("name"),record.get("signature_hex"))==expected
+                        and ins.get("offset")==transform_growth_proof["original_add_sites"][token]
+                        and operand.get("declaring_symbol")=="System.Collections.Generic.List`1::Add"
+                        and operand.get("scope_assembly")=="mscorlib"
+                        and operand.get("scope_public_key_token")=="b77a5c561934e089"
+                        and operand.get("owner_type_spec_hex")==TRANSFORM_LIST_SPEC
+                        and operand.get("signature_hex")=="2001011300",
+                        "original Transform Add requires exact source growth and callsite proof")
+                kind="ref:"+GROWING_TRANSFORM_LIST
+                require(height>=2 and types[-2]==kind and types[-1] in {"ref:0x01000003","null"},
+                        "original Transform Add requires verified growing list and typed reference")
+                drops,required=2,types[-2:]
+                statement=(f"if (!cup_transform_growth_add({stack(2,kind)},{stack(1,types[-1])})) "
+                           "{ __builtin_trap(); }")
             elif (op=="callvirt" and token in (0x06000ff2,0x06003e03)
                   and isinstance(operand,dict) and operand.get("kind")=="metadata_token"
                   and operand.get("table")=="MemberRef" and operand.get("rid")==0x6fa):
@@ -2886,8 +2908,13 @@ def lower_method(token, record, get_sig, methods, fields, enum32, ref_types, met
                         "original Transform Contains needs a typed list and Transform reference")
                 drops,adds=2,1
                 required,pushed=types[-2:],("value",)
-                statement=(f"if (!cup_transform_list_managed_contains({stack(2,list_kind)}, {tag}u, {cap}u,"
-                           f" {stack(1,types[-1])}, &{stack(2)})) {{ __builtin_trap(); }}")
+                base,value,result=stack(2,list_kind),stack(1,types[-1]),stack(2)
+                if tag==GROWING_TRANSFORM_LIST:
+                    statement=(f"if (!cup_transform_growth_contains({base},{value},&{result})) "
+                               "{ __builtin_trap(); }")
+                else:
+                    statement=(f"if (!cup_transform_list_managed_contains({base},{tag}u,{cap}u,"
+                               f" {value},&{result})) {{ __builtin_trap(); }}")
             elif op=="callvirt" and player_find_array and unity_layer_member(
                     operand,"UnityEngine.Component::get_gameObject","20001249") and operand.get("rid")==0x15c:
                 require(ins.get("offset")==player_find_proof.get("owner_read_offset")
@@ -3173,7 +3200,7 @@ def field_layout(owner_name, owner_token, operand, fields, enum32, ref_types, th
     return offset, width, marker
 
 
-def emit_c(methods, roots, fields=None, enum32=None, ref_types=None, method_owners=None, local_signatures=None, factories=(), object_sizes=None, arena_ref_writes=False, base_prefixes=None, unity_registry=False, value_types=None, closed_lists=None, external_types=None, array_types=None, proven_collision_arrays=None, fixed_time=None, vector2_math=None, camera_values=None, core_quat=None, settings_hot=None, boxcast_replay=False, hit_access=None, managed_strings=False, managed_ascii_casing=False, core_rect=None, bounds_positions=False, bounds_slots_setup=False, nullable_float=False, setup_layer_names=None, transform_helpers=None, transform_parent_property=False, level_bounds_insert=False, level_world_activation=False, raycast_geometry=None, single_boxcast_proof=None, raycast_world_position_proof=None, raycast_owner_math_proof=None, raycast_platform_proof=None, player_input_awake_proof=None, raycast_color_proof=None, raycast_debug_proof=None, platform_addchild_dispatch=None, player_find_proof=None, ground_action_proof=None, transform_contains_proof=None, deferred_destroy_proof=None):
+def emit_c(methods, roots, fields=None, enum32=None, ref_types=None, method_owners=None, local_signatures=None, factories=(), object_sizes=None, arena_ref_writes=False, base_prefixes=None, unity_registry=False, value_types=None, closed_lists=None, external_types=None, array_types=None, proven_collision_arrays=None, fixed_time=None, vector2_math=None, camera_values=None, core_quat=None, settings_hot=None, boxcast_replay=False, hit_access=None, managed_strings=False, managed_ascii_casing=False, core_rect=None, bounds_positions=False, bounds_slots_setup=False, nullable_float=False, setup_layer_names=None, transform_helpers=None, transform_parent_property=False, level_bounds_insert=False, level_world_activation=False, raycast_geometry=None, single_boxcast_proof=None, raycast_world_position_proof=None, raycast_owner_math_proof=None, raycast_platform_proof=None, player_input_awake_proof=None, raycast_color_proof=None, raycast_debug_proof=None, platform_addchild_dispatch=None, player_find_proof=None, ground_action_proof=None, transform_contains_proof=None, deferred_destroy_proof=None, transform_growth_proof=None):
     """Lower selected methods and their same-module call closure."""
     signatures = {}
     definitions = {}
@@ -3226,6 +3253,19 @@ def emit_c(methods, roots, fields=None, enum32=None, ref_types=None, method_owne
                 and all(type(offset) is int and offset>=0 for offset in transform_contains_proof["contains_offsets"].values())
                 and TRANSFORM_LIST_SPEC in closed_lists and externals.get("0x01000003")=="UnityEngine.Transform",
                 "invalid original Transform list comparer proof")
+    if transform_growth_proof is not None:
+        sites=transform_growth_proof.get("original_add_sites",{}) if isinstance(transform_growth_proof,dict) else {}
+        require(transform_contains_proof is not None and isinstance(transform_growth_proof,dict)
+                and transform_growth_proof.get("exact_growth_policy_proven") is True
+                and transform_growth_proof.get("verified_empty_initial_capacity")==0
+                and transform_growth_proof.get("minimum_growth_capacity")==4
+                and transform_growth_proof.get("capacity_multiplier")==2
+                and transform_growth_proof.get("add_increments_version_after_store") is True
+                and transform_growth_proof.get("verified_array_resize_dispatch") is True
+                and isinstance(sites,dict) and set(sites)=={0x06000ff2,0x06003e01}
+                and all(type(v) is int and v>=0 for v in sites.values())
+                and closed_lists.get(TRANSFORM_LIST_SPEC)=={"tag":GROWING_TRANSFORM_LIST,"capacity":0},
+                "original growing Transform list requires the proved empty constructor and capacity policy")
     if ground_action_proof is not None:
         require(unity_registry and isinstance(ground_action_proof,dict)
                 and set(ground_action_proof)=={"reference","field_signature","invoke_offset","field_offsets",
@@ -3528,9 +3568,12 @@ def emit_c(methods, roots, fields=None, enum32=None, ref_types=None, method_owne
         element = list_element(spec)
         require(isinstance(bound, dict) and element in ref_types
                 and (not element.startswith("0x01") or externals.get(element) == "UnityEngine.Transform")
-                and isinstance(bound.get("tag"), str) and re.fullmatch(r"0x02f[0-9a-f]{5}", bound["tag"])
-                and bound["tag"] not in ref_types and type(bound.get("capacity")) is int
-                and 0 < bound["capacity"] <= 1024, "invalid closed list binding")
+                and isinstance(bound.get("tag"), str) and bound["tag"] not in ref_types
+                and type(bound.get("capacity")) is int
+                and ((re.fullmatch(r"0x02f[0-9a-f]{5}",bound["tag"]) and 0<bound["capacity"]<=1024)
+                     or (transform_growth_proof is not None and spec==TRANSFORM_LIST_SPEC
+                         and bound["tag"]==GROWING_TRANSFORM_LIST and bound["capacity"]==0)),
+                "invalid closed list binding")
     require(len({v["tag"] for v in closed_lists.values()}) == len(closed_lists), "duplicate native list tags")
 
     def get_sig(token):
@@ -3577,7 +3620,7 @@ def emit_c(methods, roots, fields=None, enum32=None, ref_types=None, method_owne
                 continue
             definitions[token], deps = lower_method(token, methods[token], get_sig, methods, fields or {}, enum32,
                                                       ref_types, method_owners, local_signatures, all_factories,
-                                                      object_sizes or {}, arena_ref_writes, base_prefixes, test_types, unity_registry, lookup_types, store_types, value_types, closed_lists, externals, array_types, fixed_time, vector2_math, camera_values, core_quat, boxcast_replay, hit_access, managed_ascii_casing, core_rect, bounds_positions, bounds_slots_setup, nullable_float, setup_layer_names, transform_helpers, transform_parent_property, level_bounds_insert, level_world_activation, raycast_geometry, single_boxcast_proof, raycast_world_position_proof, raycast_owner_math_proof, raycast_platform_proof, player_input_awake_proof, raycast_color_proof, raycast_debug_proof, platform_addchild_dispatch, player_find_proof, ground_action_proof, transform_contains_proof, deferred_destroy_proof)
+                                                      object_sizes or {}, arena_ref_writes, base_prefixes, test_types, unity_registry, lookup_types, store_types, value_types, closed_lists, externals, array_types, fixed_time, vector2_math, camera_values, core_quat, boxcast_replay, hit_access, managed_ascii_casing, core_rect, bounds_positions, bounds_slots_setup, nullable_float, setup_layer_names, transform_helpers, transform_parent_property, level_bounds_insert, level_world_activation, raycast_geometry, single_boxcast_proof, raycast_world_position_proof, raycast_owner_math_proof, raycast_platform_proof, player_input_awake_proof, raycast_color_proof, raycast_debug_proof, platform_addchild_dispatch, player_find_proof, ground_action_proof, transform_contains_proof, deferred_destroy_proof, transform_growth_proof)
         except Unsupported as exc:
             record = methods.get(token, {})
             raise Unsupported(f"{token:#010x} {record.get('type', '')}::{record.get('name', '')}: {exc}") from exc
@@ -3735,6 +3778,12 @@ def emit_c(methods, roots, fields=None, enum32=None, ref_types=None, method_owne
         header.append("extern int cup_u_read_component_gameobject(const unsigned char *, unsigned char **);")
     if player_input_awake_proof:
         header.append("extern int cup_u_set_monobehaviour_use_gui_layout(const unsigned char *, u32);")
+    if any("cup_transform_growth_create(" in x for x in bodies):
+        header.append("extern unsigned char *cup_transform_growth_create(void);")
+    if any("cup_transform_growth_add(" in x for x in bodies):
+        header.append("extern int cup_transform_growth_add(unsigned char *, unsigned char *);")
+    if any("cup_transform_growth_contains(" in x for x in bodies):
+        header.append("extern int cup_transform_growth_contains(const unsigned char *, unsigned char *, u32 *);")
     if any("cup_transform_list_managed_contains(" in body for body in bodies):
         header.append("extern int cup_transform_list_managed_contains(unsigned char *, u32, u32, unsigned char *, u32 *);")
     if any("cup_delegate_invoke(" in body for body in bodies):

@@ -22,7 +22,8 @@ try:
     from .cuphead_platform_virtual_slot import prove_original_platform_addchild
     from .cuphead_ground_action_proof import prove_ground_action
     from .cuphead_deep_scan import CilMethodBody, _DnfileMethodBodyReader
-    from .cuphead_transform_list_proof import LIST_SIGNATURE, prove_transform_list
+    from .cuphead_transform_list_proof import LIST_SIGNATURE, TransformListProofError, prove_transform_list
+    from .cuphead_transform_list_growth_probe import prove_growth_probe
 except ImportError:
     import cuphead_arm11_aot as aot
     from cuphead_collision_layout import Metadata, blob, rows, table_name, type_name
@@ -30,7 +31,8 @@ except ImportError:
     from cuphead_platform_virtual_slot import prove_original_platform_addchild
     from cuphead_ground_action_proof import prove_ground_action
     from cuphead_deep_scan import CilMethodBody, _DnfileMethodBodyReader
-    from cuphead_transform_list_proof import LIST_SIGNATURE, prove_transform_list
+    from cuphead_transform_list_proof import LIST_SIGNATURE, TransformListProofError, prove_transform_list
+    from cuphead_transform_list_growth_probe import prove_growth_probe
 
 GAME = "Assembly-CSharp.dll"
 CORE = "UnityEngine.CoreModule.dll"
@@ -189,6 +191,11 @@ def probe(folder, dll, compiler):
     enum32 = aot.enums_from_type_index(index, GAME)
     aot.check_value_types(values, index, GAME, enum32, fields, externals, camera,
                           nullable_float=True)  # world snapshot verifies the scoped Vector3 layout below
+    try:
+        growth=prove_growth_probe(dll,folder)
+    except TransformListProofError:
+        growth=None  # independent source-test group records the exact reason
+    list_layout={"tag":aot.GROWING_TRANSFORM_LIST,"capacity":0} if growth else {"tag":"0x02f00133","capacity":4}
     proofs = dict(raycast_platform_proof=platform, raycast_owner_math_proof=aot.audit_raycast_owner_math(index,core,mono),
                   raycast_world_position_proof=aot.audit_raycast_world_position(index,core),
                   raycast_geometry=aot.audit_raycast_directions(index,core,v2),
@@ -204,8 +211,8 @@ def probe(folder, dll, compiler):
                             managed_strings=managed_strings,
                             external_types=externals, value_types=values, vector2_math=v2, camera_values=camera,
                             hit_access=hit_access, boxcast_replay=True, proven_collision_arrays={element:array},
-                            # Compile-only capacity: this object is never linked or used for live lists.
-                            closed_lists={LIST_SIGNATURE:{"tag":"0x02f00133","capacity":4}},
+                            # The fixed fallback is compile-only, never a live gameplay list.
+                            closed_lists={LIST_SIGNATURE:list_layout},transform_growth_proof=growth,
                             **proofs)
     except aot.Unsupported as exc:
         return safe_frontier(exc)

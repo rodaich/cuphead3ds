@@ -133,7 +133,8 @@ jobs:
             tools.cuphead_builder.test_cuphead_player_deferred_cleanup_aot \
             tools.cuphead_builder.test_cuphead_prefab_reference_boot \
             tools.cuphead_builder.test_cuphead_transform_list_growth \
-            tools.cuphead_builder.test_cuphead_chalice_array_accessors -v
+            tools.cuphead_builder.test_cuphead_chalice_array_accessors \
+            tools.cuphead_builder.test_cuphead_transform_growth_aot -v
 
   windows-azahar-helper:
     runs-on: windows-latest

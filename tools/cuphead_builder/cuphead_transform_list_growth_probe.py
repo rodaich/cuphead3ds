@@ -122,6 +122,10 @@ def prove_original_add_callers(original, methods):
          and member.get("declaring_symbol")==LIST_NAME+"::Add" and member.get("signature_hex")=="2001011300"
          and member.get("scope_assembly")=="mscorlib" and member.get("scope_public_key_token")=="b77a5c561934e089"
          and member.get("owner_type_spec_hex")==LIST_SIGNATURE,"transform_list_growth_wrong_PlatformManager_Add_scope")
+    # AddChild's full body plus its exact Add site have already been proved
+    # by prove_transform_list, before this additional PlatformManager check.
+    return {0x06000ff2:int(methods[0x06000ff2]["instructions"][8]["offset"]),
+            0x06003e01:int(dec[3]["offset"])}
 
 
 def prove_growth_probe(original_game_dll, canonical_audit):
@@ -143,8 +147,16 @@ def prove_growth_probe(original_game_dll, canonical_audit):
              "transform_list_growth_requires_original_mono_assembly")
         owner = at(tables, "TypeDef", LIST)
         need(f"{owner.TypeNamespace}.{owner.TypeName}" == LIST_NAME, "transform_list_growth_wrong_owner")
-        prove_original_add_callers(md.game, game_methods)
+        add_sites=prove_original_add_callers(md.game, game_methods)
         summaries = exact_growth_bodies(mono, methods)
+        ctor, _=exact_body(mono,methods,LIST,0xd09,".ctor","200001",
+                           "ldarg.0 call ldarg.0 ldsfld stfld ret",{1:0x06000001,3:0x0a0000f1,4:0x0a0000f2})
+        init, _=exact_body(mono,methods,LIST,0xd0d,".cctor","000001",
+                           "ldc.i4.0 newarr stsfld ret",{1:0x1b00008e,2:0x0a0000ed})
+        mono_member(tables,0xf1,LIST,"EmptyArray","061d1300",b"\x01\x13\x00")
+        mono_member(tables,0xed,LIST,"EmptyArray","061d1300",b"\x01\x13\x00")
+        need(blob(at(tables,"TypeSpec",0x8e).Signature).hex()=="1300",
+             "transform_list_growth_wrong_empty_element")
         for label, name, sig, optional in (
             ("default_ctor", ".ctor", "200001", False),
             ("static_initializer", ".cctor", "000001", True),
@@ -159,6 +171,7 @@ def prove_growth_probe(original_game_dll, canonical_audit):
                 "exact_growth_policy_proven": True, "minimum_growth_capacity": 4,
                 "capacity_multiplier": 2, "arithmetic": "unchecked_i32_with_signed_maximum",
                 "verified_array_resize_dispatch": True, "add_increments_version_after_store": True,
+                "verified_empty_initial_capacity":0, "original_add_sites":add_sites,
                 "runtime_growth_or_exception_support_proven": False, "observed_method_facts": summaries}
     finally:
         md.close()
