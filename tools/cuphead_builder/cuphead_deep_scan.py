@@ -308,11 +308,19 @@ def member_identity(row):
     data = {}
     if sig is not None:
         data["signature_hex"] = bytes(sig).hex()
+    scope_row = getattr(scope, "row", None)
     if (getattr(getattr(parent, "table", None), "name", None) == "TypeRef"
-            and getattr(getattr(scope, "table", None), "name", None) == "AssemblyRef"):
+            and getattr(getattr(scope, "table", None), "name", None) == "AssemblyRef"
+            and scope_row is not None):
         ns = _row_name(getattr(parent_row, "TypeNamespace", ""))
         name = _row_name(getattr(parent_row, "TypeName", ""))
-        data["scope_assembly"] = _row_name(getattr(getattr(scope, "row", None), "Name", ""))
+        data["scope_assembly"] = _row_name(getattr(scope_row, "Name", ""))
+        key = getattr(getattr(scope_row, "PublicKey", None), "value", None)
+        # MethodSpec delegates to this helper. Retain the exact raw AssemblyRef
+        # identity here as MemberRef/closed TypeSpec extraction already does.
+        # The nil key on a resolved AssemblyRef is an observed unsigned scope,
+        # not evidence of scope when the AssemblyRef row itself is unresolved.
+        data["scope_public_key_token"] = bytes(key).hex() if key is not None else ""
         data["declaring_symbol"] = (ns + "." + name).strip(".") + "::" + _row_name(getattr(row, "Name", ""))
     return data
 

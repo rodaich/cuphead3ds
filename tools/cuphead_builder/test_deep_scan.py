@@ -5,7 +5,7 @@ import unittest
 from types import SimpleNamespace
 from unittest.mock import patch
 
-from cuphead_deep_scan import discover_unity_containers, scan_unity_containers
+from cuphead_deep_scan import _resolve_il_operand, discover_unity_containers, scan_unity_containers
 
 
 class DeepUnityDiscoveryTests(unittest.TestCase):
@@ -108,6 +108,36 @@ class DeepUnityDiscoveryTests(unittest.TestCase):
             self.assertEqual(component["serialized_file"], "CAB-player")
             self.assertEqual(component["script_external_path"], "archive:/CAB-scripts/CAB-scripts")
             self.assertEqual(component["script_path_id"], 5)
+
+
+
+class MethodSpecMetadataTests(unittest.TestCase):
+    def operand(self, scope_row):
+        link = lambda table, row: SimpleNamespace(table=SimpleNamespace(name=table), row=row)
+        owner = SimpleNamespace(TypeNamespace="TestEngine", TypeName="Owner",
+                                 ResolutionScope=link("AssemblyRef",scope_row))
+        member = SimpleNamespace(Name="GenericMethod", Signature=SimpleNamespace(value=b"\x30\x01\x00\x1e\x00"),
+                                  Class=link("TypeRef",owner))
+        spec = SimpleNamespace(Method=link("MemberRef",member), Instantiation=SimpleNamespace(value=b"\x0a\x01\x12\x04"))
+        pe = SimpleNamespace(net=SimpleNamespace(mdtables=SimpleNamespace(MethodSpec=SimpleNamespace(rows=[spec]))))
+        return _resolve_il_operand(pe, SimpleNamespace(table=43,rid=1))
+
+    def test_methodspec_retains_unsigned_scope_and_exact_key_bytes(self):
+        unsigned = self.operand(SimpleNamespace(Name="UnsignedModule",PublicKey=None))
+        self.assertEqual(unsigned["scope_public_key_token"],"")
+        self.assertEqual(unsigned["scope_assembly"],"UnsignedModule")
+        self.assertEqual(unsigned["declaring_symbol"],"TestEngine.Owner::GenericMethod")
+        self.assertEqual(unsigned["instantiation_hex"],"0a011204")
+        key = bytes.fromhex("0123456789abcdef")
+        signed = self.operand(SimpleNamespace(Name="SignedModule",PublicKey=SimpleNamespace(value=key)))
+        self.assertEqual(signed["scope_public_key_token"],key.hex())
+        self.assertEqual(signed["signature_hex"],"3001001e00")
+
+    def test_unresolved_assemblyref_does_not_look_unsigned(self):
+        unresolved = self.operand(None)
+        self.assertNotIn("scope_public_key_token",unresolved)
+        self.assertNotIn("scope_assembly",unresolved)
+        self.assertNotIn("declaring_symbol",unresolved)
 
 
 if __name__ == "__main__":

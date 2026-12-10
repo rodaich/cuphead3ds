@@ -244,6 +244,7 @@ jobs:
             tools.cuphead_builder.test_cuphead_transform_parent_setter -v
 
       - name: Compile entire original SetupCollider to an ARM11 object
+        id: fresh_setup_object
         continue-on-error: true
         env:
           CUPHEAD_PRIVATE_AUDIT: build/cuphead-full-runtime-audit
@@ -270,6 +271,7 @@ jobs:
             tools.cuphead_builder.test_cuphead_raycast_owner_math -v
 
       - name: Verify exact original raycast platform GetComponent MethodSpec
+        id: fresh_platform_spec
         continue-on-error: true
         run: |
           set -euo pipefail
@@ -285,6 +287,7 @@ jobs:
           PYTHON
 
       - name: Execute original player collider center on ARM11 world snapshots
+        id: fresh_collider_center
         continue-on-error: true
         env:
           CUPHEAD_PRIVATE_AUDIT: build/cuphead-full-runtime-audit
@@ -297,6 +300,7 @@ jobs:
           python -m unittest tools.cuphead_builder.test_cuphead_raycast_world_position -v
 
       - name: Execute original collider creation with ARM11 test providers
+        id: fresh_collider_create
         continue-on-error: true
         env:
           CUPHEAD_PRIVATE_AUDIT: build/cuphead-full-runtime-audit
@@ -322,6 +326,19 @@ jobs:
           python -m unittest discover -s tools/cuphead_builder -p test_cuphead_bounds_positions.py -v
           rm -f "$CUPHEAD_VEGGIES_BOUNDS_JSON"
 
+
+      - name: Require fresh original fixture outcomes
+        if: always()
+        env:
+          SETUP_OBJECT: ${{ steps.fresh_setup_object.outcome }}
+          COLLIDER_CREATION: ${{ steps.fresh_collider_create.outcome }}
+          PLATFORM_METHODSPEC: ${{ steps.fresh_platform_spec.outcome }}
+          COLLIDER_CENTER: ${{ steps.fresh_collider_center.outcome }}
+        run: |
+          set -euo pipefail
+          printf 'Original fixture outcomes: object=%s creation=%s platform=%s center=%s\n' \
+            "$SETUP_OBJECT" "$COLLIDER_CREATION" "$PLATFORM_METHODSPEC" "$COLLIDER_CENTER"
+          test "$SETUP_OBJECT/$COLLIDER_CREATION/$PLATFORM_METHODSPEC/$COLLIDER_CENTER" = "success/success/success/success"
 
       - name: Create a compact analysis summary
         if: always()
