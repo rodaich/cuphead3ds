@@ -551,6 +551,79 @@ int cup_u_reparent_leaf_into_identity(const unsigned char *child, const unsigned
     return 1;
 }
 
+int cup_u_register_prefab_structure(const CupPrefabOwnerBoot *owners, uint32_t owner_count,
+                                    const CupPrefabComponentBoot *components, uint32_t component_count)
+{
+    sync();
+    if (!owners || !components || !owner_count || owner_count > MAX_OBJECTS-count ||
+        component_count < owner_count || component_count > MAX_OBJECTS-count-owner_count)
+        return 0;
+    for (uint32_t i = 0; i < owner_count; ++i) {
+        const CupPrefabOwnerBoot *row = &owners[i];
+        const CupTransformPoseWords *pose = row->authored_local_pose;
+        if (cup_rt_typeof(row->owner) != CUP_NATIVE_GAMEOBJECT || find(row->owner) != count ||
+            cup_rt_typeof(row->transform) != CUP_NATIVE_TRANSFORM || find(row->transform) != count ||
+            row->active_self > 1 || (i == 0 ? row->parent_owner_index != UINT32_MAX
+                                          : row->parent_owner_index >= i) ||
+            (row->transform_kind != CUP_U_TRANSFORM_PLAIN && row->transform_kind != CUP_U_TRANSFORM_RECT) ||
+            !pose || !pose_vector_finite(pose->position,3) || !pose_vector_finite(pose->rotation,4) ||
+            !pose_vector_finite(pose->scale,3) ||
+            !((pose->rotation[0] | pose->rotation[1] | pose->rotation[2] | pose->rotation[3]) & 0x7fffffffu))
+            return 0;
+        for (uint32_t j = 0; j < i; ++j)
+            if (row->owner == owners[j].owner || row->transform == owners[j].transform)
+                return 0;
+    }
+    uint32_t transforms = 0;
+    for (uint32_t i = 0; i < component_count; ++i) {
+        const CupPrefabComponentBoot *row = &components[i];
+        uint32_t type = cup_rt_typeof(row->component);
+        if (row->owner_index >= owner_count || (i > 0 && components[i-1].owner_index > row->owner_index) ||
+            !type || type == CUP_NATIVE_GAMEOBJECT || find(row->component) != count)
+            return 0;
+        for (uint32_t j = 0; j < i; ++j)
+            if (row->component == components[j].component)
+                return 0;
+        if (type == CUP_NATIVE_TRANSFORM) {
+            if (row->component != owners[row->owner_index].transform)
+                return 0;
+            ++transforms;
+        }
+    }
+    if (transforms != owner_count)
+        return 0;
+
+    // No allocation or external callbacks after this preflight; the live
+    // arena and registry stay in one generation during structural commit.
+    unsigned first = count;
+    for (uint32_t i = 0; i < owner_count; ++i) {
+        if (!cup_u_register(owners[i].owner,owners[i].owner))
+            __builtin_trap();
+        entries[first+i].active_self = owners[i].active_self;
+        entries[first+i].has_active_self = 1;
+    }
+    for (uint32_t i = 0; i < component_count; ++i)
+        if (!cup_u_register(components[i].component,owners[components[i].owner_index].owner))
+            __builtin_trap();
+    for (uint32_t i = 0; i < owner_count; ++i) {
+        const CupPrefabOwnerBoot *row = &owners[i];
+        Entry *transform = &entries[find(row->transform)];
+        transform->transform_kind = row->transform_kind;
+        transform->parent = row->parent_owner_index == UINT32_MAX ? MAX_OBJECTS
+                          : find(owners[row->parent_owner_index].transform);
+        transform->has_parent = 1;
+        const CupTransformPoseWords *src = row->authored_local_pose;
+        for (unsigned n = 0; n < 3; ++n) {
+            transform->local_pose.position[n] = src->position[n];
+            transform->local_pose.scale[n] = src->scale[n];
+        }
+        for (unsigned n = 0; n < 4; ++n)
+            transform->local_pose.rotation[n] = src->rotation[n];
+        transform->has_verified_local_pose = 1;
+    }
+    return 1;
+}
+
 int cup_u_set_gameobject_layer(const unsigned char *object, uint32_t layer)
 {
     sync();

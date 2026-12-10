@@ -71,6 +71,25 @@ int cup_u_read_verified_local_pose(const unsigned char *transform, CupTransformP
  * Do not bind directly as the full Unity Transform.parent property implementation. */
 int cup_u_reparent_leaf_into_identity(const unsigned char *child, const unsigned char *parent);
 
+typedef struct {
+    unsigned char *owner, *transform;
+    uint32_t parent_owner_index, active_self, transform_kind;
+    const CupTransformPoseWords *authored_local_pose;
+} CupPrefabOwnerBoot;
+
+typedef struct {
+    unsigned char *component;
+    uint32_t owner_index;
+} CupPrefabComponentBoot;
+
+/* Register a fully preallocated, verified prefab graph as one structural
+ * publication. Exactly one root, parent-first rows, component order exactly
+ * as provided by the trusted installer; all wrappers must be fresh in this
+ * registry. A rejected batch has no registered effects. This does not allocate,
+ * read/render assets, fix serialized references or execute Unity lifecycle. */
+int cup_u_register_prefab_structure(const CupPrefabOwnerBoot *owners, uint32_t owner_count,
+                                    const CupPrefabComponentBoot *components, uint32_t component_count);
+
 /* Publish a verified owner layer or execute an exact scoped set_layer call.
  * A live GameObject lacking an authoritative layer is not implicitly Default. */
 int cup_u_set_gameobject_layer(const unsigned char *object, uint32_t layer);
