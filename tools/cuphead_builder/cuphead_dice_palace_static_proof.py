@@ -2,14 +2,23 @@
 from hashlib import sha256
 
 from tools.cuphead_builder.cuphead_collision_layout import rows, type_name
+from tools.cuphead_builder.cuphead_playerdata_layout import signed_mscorlib
 from tools.cuphead_builder.cuphead_player_mugman_flag_proof import all_direct_uses, verify_flag_field
 from tools.cuphead_builder.cuphead_stats_level_events_proof import verify_event_caller
 from tools.cuphead_builder.cuphead_transform_list_proof import GAME, at, exact_body
 
 OWNER=0x020005d4
-FIRST,PLAYER=0x04002642,0x04002643
+HEARTS,FIRST,PLAYER=0x0400263e,0x04002642,0x04002643
+INT32,ARRAY_TAG=0x01000090,0x02e00007
 CCTOR,STATS=0x06001d5f,0x060042c8
 SLOTS={
+    HEARTS:("HEART_INDEXES","061d08",{
+        CCTOR:((0x10b632,"stsfld"),),
+        0x06001d5d:((0x10b505,"ldsfld"),(0x10b513,"ldsfld"),(0x10b521,"ldsfld")),
+        0x06001d64:((0x10b7e9,"ldsfld"),(0x10b7fe,"ldsfld")),
+        0x06006863:((0x10bee2,"ldsfld"),(0x10bfba,"ldsfld"),(0x10bfea,"ldsfld"),
+                   (0x10c06e,"ldsfld"),(0x10c094,"ldsfld")),
+    }),
     FIRST:("IS_FIRST_ENTRY","0602",{
         0x060012c6:((0x4b9ef,"ldsfld"),(0x4bb52,"ldsfld")),
         0x06001d5a:((0x10b45c,"stsfld"),),
@@ -45,14 +54,16 @@ def need(condition,label):
 
 
 def receipt():
-    return {"first_entry":FIRST,"chalice_player":PLAYER,"cctor":CCTOR,"covers_runtime_initialization":False}
+    return {"first_entry":FIRST,"chalice_player":PLAYER,"hearts":HEARTS,
+            "cctor":CCTOR,"array_tag":ARRAY_TAG,"element":INT32,"length":3}
 
 
 def level_init_reads(record):
     verify_event_caller(STATS,record)
     by_offset={i["offset"]:i for i in record["instructions"]}
     sites={}
-    for field,(name,_,uses) in SLOTS.items():
+    for field in (FIRST,PLAYER):
+        name,_,uses=SLOTS[field]
         ((offset,opcode),)=uses[STATS]
         i=by_offset[offset]
         op=i.get("operand") or {}
@@ -62,6 +73,25 @@ def level_init_reads(record):
              "dice_palace_level_init_read_changed")
         sites[offset]=field
     return sites
+
+
+def verify_cctor(record):
+    code=record["instructions"]
+    need(tuple(record.get(k) for k in ("assembly","declaring_type_token","name","signature_hex","is_static",
+                                      "exception_handlers"))==(GAME,"0x020005d4",".cctor","000001",True,[])
+         and sha256(bytes.fromhex("".join(i["bytes"] for i in code))).hexdigest()==CCTOR_DIGEST
+         and [(i["offset"],i["opcode"]) for i in code]==
+         [(0x10b62c,"ldc.i4.3"),(0x10b62d,"newarr"),(0x10b632,"stsfld"),
+          (0x10b637,"ldc.i4.1"),(0x10b638,"stsfld"),(0x10b63d,"ldc.i4.m1"),
+          (0x10b63e,"stsfld"),(0x10b643,"ret")],"dice_palace_cctor_changed")
+    op=code[1].get("operand") or {}
+    need(tuple(op.get(k) for k in ("kind","table","rid","symbol"))==
+         ("metadata_token","TypeRef",INT32&0xffffff,"System.Int32"),"dice_palace_array_element_changed")
+    for index,field in ((2,HEARTS),(4,FIRST),(6,PLAYER)):
+        op=code[index].get("operand") or {}
+        need(tuple(op.get(k) for k in ("kind","table","rid","declaring_type_token","symbol"))==
+             ("metadata_token","Field",field&0xffffff,"0x020005d4","DicePalaceMainLevelGameInfo::"+SLOTS[field][0]),
+             "dice_palace_cctor_field_changed")
 
 
 def verify_archive(methods):
@@ -80,14 +110,7 @@ def verify_archive(methods):
             if uses:
                 seen[token]=tuple(uses)
         need(seen==expected,"dice_palace_direct_uses_changed")
-    cctor=methods[CCTOR]
-    code=cctor["instructions"]
-    need(tuple(cctor.get(k) for k in ("assembly","declaring_type_token","name","signature_hex","is_static",
-                                     "exception_handlers"))==(GAME,"0x020005d4",".cctor","000001",True,[])
-         and sha256(bytes.fromhex("".join(i["bytes"] for i in code))).hexdigest()==CCTOR_DIGEST
-         and [(i["offset"],i["opcode"]) for i in code[-5:]]==
-         [(0x10b637,"ldc.i4.1"),(0x10b638,"stsfld"),(0x10b63d,"ldc.i4.m1"),
-          (0x10b63e,"stsfld"),(0x10b643,"ret")],"dice_palace_cctor_changed")
+    verify_cctor(methods[CCTOR])
     level_init_reads(methods[STATS])
     for method,writes in WRITES.items():
         code=methods[method]["instructions"]
@@ -108,10 +131,13 @@ def prove_dice_palace_statics(md,methods):
         need(type_name(owner)=="DicePalaceMainLevelGameInfo" and
              not any(str(m.Name)==name for m in rows(t,"MemberRef")) and
              all_direct_uses(pe,t,field)==expected,"dice_palace_raw_field_identity_changed")
+    signed_mscorlib(md,at(t,"TypeRef",INT32&0xffffff),"System.Int32")
     for token in {m for _,_,uses in SLOTS.values() for m in uses}:
         m=methods[token]
         targets={off:field for field,(_,_,uses) in SLOTS.items() for off,_ in uses.get(token,())}
         edges={n:targets[x["offset"]] for n,x in enumerate(m["instructions"]) if x["offset"] in targets}
+        if token==CCTOR:
+            edges[1]=INT32
         exact_body(pe,methods,int(m["declaring_type_token"],16)&0xffffff,token&0xffffff,
                    m["name"],m["signature_hex"],edges=edges)
     m=at(t,"MethodDef",CCTOR&0xffffff)

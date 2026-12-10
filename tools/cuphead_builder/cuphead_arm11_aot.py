@@ -2104,12 +2104,17 @@ def lower_method(token, record, get_sig, methods, fields, enum32, ref_types, met
             history_ops=history.ARRAY_ACCESS[token]
 
     dice_palace_reads={}
-    if player_find_proof and "dice_palace_statics" in player_find_proof and token==0x060042c8:
-        from tools.cuphead_builder.cuphead_dice_palace_static_proof import level_init_reads
+    dice_palace_cctor=False
+    if player_find_proof and "dice_palace_statics" in player_find_proof and token in (0x060042c8,0x06001d5f):
+        from tools.cuphead_builder.cuphead_dice_palace_static_proof import level_init_reads, verify_cctor
         try:
-            dice_palace_reads=level_init_reads(record)
+            if token==0x06001d5f:
+                verify_cctor(record)
+                dice_palace_cctor=True
+            else:
+                dice_palace_reads=level_init_reads(record)
         except (ValueError,KeyError,TypeError):
-            raise Unsupported("original Dice Palace static reader changed") from None
+            raise Unsupported("original Dice Palace static method changed") from None
 
     death_factory=player_find_proof.get("player_death_factory") if player_find_proof and token==0x06003cab else None
     if death_factory:
@@ -3736,6 +3741,20 @@ def lower_method(token, record, get_sig, methods, fields, enum32, ref_types, met
             elif op == "ldfld" and height and types[-1] == "collider-projection":
                 drops = adds = 1
                 required,pushed = ("collider-projection",),("float",)
+            elif dice_palace_cctor and op=="newarr":
+                kind="ref:0x02e00007"
+                drops,adds,required,pushed=1,1,("value",),(kind,)
+                dest=stack(1,kind)
+                statement=(f"{dest}=cup_u_dice_palace_new_hearts({stack(1)}); "
+                           f"if (!{dest}) {{ __builtin_trap(); }}")
+            elif dice_palace_cctor and op=="stsfld":
+                kind="ref:0x02e00007" if ins["offset"]==0x10b632 else "value"
+                drops,required=1,(kind,)
+                if kind=="value":
+                    call=f"cup_u_dice_palace_static_store(cup_rt_generation(),0x{ins['offset']:x}u,{stack(1)})"
+                else:
+                    call=f"cup_u_dice_palace_publish_hearts({stack(1,kind)})"
+                statement=f"if (!{call}) {{ __builtin_trap(); }}"
             elif op=="ldsfld" and ins["offset"] in dice_palace_reads:
                 field=dice_palace_reads[ins["offset"]]
                 adds,pushed=1,("value",)
@@ -4980,6 +4999,8 @@ def lower_method(token, record, get_sig, methods, fields, enum32, ref_types, met
                 successors = []
                 required = (value_kind(result),) if returns else ()
                 statement = f"return {stack(1, types[-1])};" if returns else "return;"
+                if dice_palace_cctor:
+                    statement="if (!cup_u_dice_palace_static_finish(cup_rt_generation())) { __builtin_trap(); } return;"
             else:
                 raise Unsupported("opcode not implemented")
             require(height >= drops, "evaluation stack underflow")
@@ -5641,8 +5662,10 @@ def emit_c(methods, roots, fields=None, enum32=None, ref_types=None, method_owne
                 "invalid original Chalice history storage proof")
     if player_find_proof is not None and "dice_palace_statics" in player_find_proof:
         from tools.cuphead_builder.cuphead_dice_palace_static_proof import receipt
-        require(player_find_proof["dice_palace_statics"]==receipt() and 0x060042c8 in methods and
-                ref_types.get("0x020005d4")=="DicePalaceMainLevelGameInfo",
+        require(player_find_proof["dice_palace_statics"]==receipt() and {0x060042c8,0x06001d5f}<=methods.keys() and
+                ref_types.get("0x020005d4")=="DicePalaceMainLevelGameInfo" and
+                "0x02e00007" not in ref_types and "0x02e00007" not in (value_types or {}) and
+                all(a.get("tag")!="0x02e00007" for a in (array_types or {}).values()),
                 "invalid original Dice Palace static field proof")
     if player_find_proof is not None and "stats_invincibility" in player_find_proof:
         require(player_find_proof["stats_invincibility"]=={
@@ -6255,7 +6278,13 @@ def emit_c(methods, roots, fields=None, enum32=None, ref_types=None, method_owne
         header.append("extern int cup_u_instantiate_player(unsigned char *, u32, unsigned char **);")
     if any("cup_u_checked_component_cast(" in body for body in bodies):
         header.append("extern int cup_u_checked_component_cast(unsigned char *, int (*)(u32), unsigned char **);")
+    if any("cup_u_dice_palace_static_finish(" in body for body in bodies):
+        header.append("extern u32 cup_rt_generation(void);")
     for symbol,proto in (
+        ("cup_u_dice_palace_new_hearts","unsigned char *cup_u_dice_palace_new_hearts(u32);"),
+        ("cup_u_dice_palace_publish_hearts","int cup_u_dice_palace_publish_hearts(unsigned char *);"),
+        ("cup_u_dice_palace_static_store","int cup_u_dice_palace_static_store(u32,u32,u32);"),
+        ("cup_u_dice_palace_static_finish","int cup_u_dice_palace_static_finish(u32);"),
         ("cup_u_dice_palace_static_read","int cup_u_dice_palace_static_read(u32,u32 *);"),
         ("cup_u_read_player_was_chalice","int cup_u_read_player_was_chalice(unsigned char **);"),
         ("cup_u_publish_player_was_chalice","int cup_u_publish_player_was_chalice(unsigned char *);"),
