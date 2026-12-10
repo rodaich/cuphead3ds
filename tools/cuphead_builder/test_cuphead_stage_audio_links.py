@@ -1,6 +1,7 @@
 """Controlled source PPtrs and loose audio survive exact native slot routing."""
 from dataclasses import replace
 from io import BytesIO
+import os
 from pathlib import Path
 import tempfile
 from types import SimpleNamespace as Row
@@ -9,6 +10,7 @@ import wave
 
 from tools.cuphead_builder import cuphead_stage_audio_links as audio
 from tools.cuphead_builder.cuphead_prefab_sprite_links import Link, SpriteLinkError
+from tools.cuphead_builder.cuphead_player_template_native import run_private_arm11
 from tools.cuphead_builder.cuphead_stage_audio_source_state import FLAGS, SINT, FLOATS
 
 
@@ -87,3 +89,59 @@ class StageAudioLinksTests(unittest.TestCase):
         self.owner["m_Component"].reverse()
         with self.assertRaisesRegex(SpriteLinkError,"stage_audio_unverified_owner_slot"):
             self.rows()
+
+    @unittest.skipUnless(os.getenv("ARM11_CC"),"requires ARM compiler")
+    def test_compiled_source_indices_bind_exact_native_clip_and_mixer(self):
+        rows,_=self.rows()
+        bound,_=audio.bind_stage_audio_indices(self.forest,rows)
+        numeric=",".join("{"+",".join(str(word)+"u" for word in row[:4])+"}" for row in bound)
+        run_private_arm11(r"""
+#include "cuphead_stage_audio_binding.h"
+#include "cuphead_object_arena.h"
+#include "cuphead_unity_audio_curves.h"
+#include "cuphead_unity_objects.h"
+#include "cuphead_unity_create.h"
+static _Alignas(8) unsigned char arena[4096];
+static const uint32_t src[][4]={ @rows@ };
+static const uint32_t curves[16]={0};
+static const CupAudioSourceAuthoredScalars original={1,12,0,0x3f800000,0,0,0,0,0};
+static CupStageAudioBinding bindings[2];
+static unsigned tries,bad;
+static int resolve(void *ctx,uint32_t generation,uint32_t kind,uint32_t entry,CupStageAudioAssetReceipt *out)
+{
+    if (ctx || !entry) return 0;
+    ++tries;
+    out->generation=generation;
+    out->kind=bad?kind+1:kind;
+    out->entry=entry;
+    out->handle=entry+2048;
+    return 1;
+}
+int main(void)
+{
+    if (!cup_rt_bind_arena(arena,sizeof arena)) return 1;
+    const uint32_t g=cup_rt_generation();
+    unsigned char *owner=cup_rt_new(CUP_NATIVE_GAMEOBJECT,4);
+    if (!cup_u_register(owner,owner)) return 2;
+    for (unsigned i=0;i<2;++i) {
+        unsigned char *a=cup_rt_new(CUP_NATIVE_AUDIO_SOURCE,cup_u_audio_source_scalar_payload_bytes()),*packet=0;
+        CupAudioSourceAuthoredScalars got;
+        if (!cup_u_register(a,owner) ||
+            !cup_u_materialize_audio_curve_packet(a,curves,16,&packet)) return 3;
+        if (cup_u_stage_publish_audio(g,owner,a,src[i][1]+1,src[i][1],src[i][2],src[i][3],
+                &original,packet,resolve,0,&bindings[i])) return 4;
+        bad=1;
+        if (cup_u_stage_publish_audio(g,owner,a,src[i][1],src[i][1],src[i][2],src[i][3],
+                &original,packet,resolve,0,&bindings[i]) || bindings[i].generation ||
+                cup_u_read_audio_source_scalars(a,&got)) return 5;
+        bad=0;
+        if (!cup_u_stage_publish_audio(g,owner,a,src[i][1],src[i][1],src[i][2],src[i][3],
+                &original,packet,resolve,0,&bindings[i]) ||
+                !cup_u_read_audio_source_scalars(a,&got) || got.volume!=original.volume ||
+                bindings[i].generation!=g || bindings[i].clip_handle!=(src[i][2]?2049:0) ||
+                bindings[i].mixer_handle!=2050 || bindings[i].curve_packet!=packet) return 6;
+    }
+    return tries==5?0:7;
+}
+""".replace("@rows@",numeric),os.environ["ARM11_CC"],extra_sources=(
+            "cuphead_stage_audio_binding.c","cuphead_unity_audio_source_state.c","cuphead_unity_audio_curves.c"))

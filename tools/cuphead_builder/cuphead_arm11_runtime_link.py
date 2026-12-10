@@ -12,7 +12,8 @@ import subprocess
 import tempfile
 
 NATIVE = Path(__file__).resolve().parent / "native"
-SDK_ONLY = {"cuphead_pica_sprite_draw.c", "cuphead_pica_tex_citro3d.c"}
+PLATFORM_ONLY = {"cuphead_pica_sprite_draw.c", "cuphead_pica_tex_citro3d.c",
+                 "cuphead_pica_page_archive.c"}  # SDK graphics and platform stdio
 PRIVATE_INPUTS = {"cup_levels_verified_source"}
 LIBC_INPUTS = {
     "memcpy", "memmove", "memset", "memcmp",
@@ -26,7 +27,7 @@ FLAGS = ("-marm", "-march=armv6k", "-mtune=mpcore", "-mfpu=vfp", "-mfloat-abi=ha
 
 def sources(directory):
     return tuple(p for p in sorted(directory.glob("*.c"))
-                 if p.name not in SDK_ONLY and not p.stem.endswith(("_probe", "_test")))
+                 if p.name not in PLATFORM_ONLY and not p.stem.endswith(("_probe", "_test")))
 
 
 def undefined_symbols(tool, object_file):

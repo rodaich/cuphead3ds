@@ -28,6 +28,8 @@ on:
       - tools/cuphead_builder/native/cuphead_unity_audio_curves.h
       - tools/cuphead_builder/cuphead_stage_audio_source_state.py
       - tools/cuphead_builder/cuphead_stage_audio_links.py
+      - tools/cuphead_builder/native/cuphead_stage_audio_binding.c
+      - tools/cuphead_builder/native/cuphead_stage_audio_binding.h
       - tools/cuphead_builder/test_cuphead_stage_audio_links.py
       - tools/cuphead_builder/test_cuphead_stage_audio_source_state.py
       - tools/cuphead_builder/native/cuphead_unity_audio_source_state.c
@@ -269,6 +271,8 @@ jobs:
 
       - name: Bind scoped original Root Pack clip and mixer asset references
         continue-on-error: true
+        env:
+          ARM11_CC: arm-none-eabi-gcc
         run: |
           set -euo pipefail
           GAME="$(cat /tmp/cuphead-game-path.txt)"
