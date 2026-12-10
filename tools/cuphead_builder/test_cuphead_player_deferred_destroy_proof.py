@@ -11,8 +11,9 @@ except ImportError:
 
 
 def sample(delay="2200000000",callee=0x06000030):
-    values=(("nop","00",None),("ldarg.0","02",None),("ldc.r4",delay,None),
-            ("call","2830000006",SimpleNamespace(value=callee)),("ret","2a",None))
+    values=(("nop","00",None),("ldc.r4",delay,None),("stloc.0","0a",None),
+            ("ldarg.0","02",None),("ldloc.0","06",None),("call","2830000006",SimpleNamespace(value=callee)),
+            ("ret","2a",None))
     return [SimpleNamespace(opcode=SimpleNamespace(name=op),operand=operand,
                             get_bytes=lambda data=data: bytes.fromhex(data))
             for op,data,operand in values]

@@ -1466,7 +1466,7 @@ def scoped_string_accessor(operand):
 
 def lower_method(token, record, get_sig, methods, fields, enum32, ref_types, method_owners,
                  local_signatures, factories, object_sizes, arena_ref_writes, base_prefixes, test_types,
-                 unity_registry, lookup_types, store_types, value_types, closed_lists, externals, array_types, fixed_time, vector2_math, camera_values, core_quat, boxcast_replay, hit_access, managed_ascii_casing, core_rect, bounds_positions, bounds_slots_setup, nullable_float, setup_layer_names, transform_helpers, transform_parent_property, level_bounds_insert, level_world_activation, raycast_geometry, single_boxcast_proof, raycast_world_position_proof, raycast_owner_math_proof, raycast_platform_proof, player_input_awake_proof, raycast_color_proof, raycast_debug_proof, platform_addchild_dispatch, player_find_proof, ground_action_proof, transform_contains_proof):
+                 unity_registry, lookup_types, store_types, value_types, closed_lists, externals, array_types, fixed_time, vector2_math, camera_values, core_quat, boxcast_replay, hit_access, managed_ascii_casing, core_rect, bounds_positions, bounds_slots_setup, nullable_float, setup_layer_names, transform_helpers, transform_parent_property, level_bounds_insert, level_world_activation, raycast_geometry, single_boxcast_proof, raycast_world_position_proof, raycast_owner_math_proof, raycast_platform_proof, player_input_awake_proof, raycast_color_proof, raycast_debug_proof, platform_addchild_dispatch, player_find_proof, ground_action_proof, transform_contains_proof, deferred_destroy_proof):
     require(record.get("body_status") == "decoded", "method body was not decoded")
     require(record.get("exception_handlers") == [], "exception handlers or unknown exception metadata")
     markers, result, instance = get_sig(token)
@@ -2900,6 +2900,17 @@ def lower_method(token, record, get_sig, methods, fields, enum32, ref_types, met
                 dst,src=stack(1,game_object),stack(1,controller)
                 statement=(f"{{ unsigned char *go=0; if (cup_u_read_component_gameobject({src}, &go)!=1 || !go) "
                            f"{{ __builtin_trap(); }} {dst}=go; }}")
+            elif op=="call" and player_find_array and unity_layer_member(
+                    operand,"UnityEngine.Object::Destroy","000101128205") and operand.get("rid")==0x16e:
+                require(deferred_destroy_proof is not None
+                        and ins.get("offset")==deferred_destroy_proof["destroy_call_offset"],
+                        "original Destroy needs the proved zero-delay deferred wrapper")
+                kind="ref:0x01000012"
+                require(height and types[-1]==kind and externals.get("0x01000012")=="UnityEngine.GameObject",
+                        "original Destroy requires the exact startup GameObject")
+                drops,required=1,(kind,)
+                statement=(f"if (!cup_u_schedule_gameobject_destroy_zero_delay({stack(1,kind)})) "
+                           "{ __builtin_trap(); }")
             elif (op=="call" and player_find_array and isinstance(operand,dict)
                   and operand.get("kind")=="metadata_token" and operand.get("table")=="MethodSpec"
                   and operand.get("rid")==0xb2):
@@ -3155,7 +3166,7 @@ def field_layout(owner_name, owner_token, operand, fields, enum32, ref_types, th
     return offset, width, marker
 
 
-def emit_c(methods, roots, fields=None, enum32=None, ref_types=None, method_owners=None, local_signatures=None, factories=(), object_sizes=None, arena_ref_writes=False, base_prefixes=None, unity_registry=False, value_types=None, closed_lists=None, external_types=None, array_types=None, proven_collision_arrays=None, fixed_time=None, vector2_math=None, camera_values=None, core_quat=None, settings_hot=None, boxcast_replay=False, hit_access=None, managed_strings=False, managed_ascii_casing=False, core_rect=None, bounds_positions=False, bounds_slots_setup=False, nullable_float=False, setup_layer_names=None, transform_helpers=None, transform_parent_property=False, level_bounds_insert=False, level_world_activation=False, raycast_geometry=None, single_boxcast_proof=None, raycast_world_position_proof=None, raycast_owner_math_proof=None, raycast_platform_proof=None, player_input_awake_proof=None, raycast_color_proof=None, raycast_debug_proof=None, platform_addchild_dispatch=None, player_find_proof=None, ground_action_proof=None, transform_contains_proof=None):
+def emit_c(methods, roots, fields=None, enum32=None, ref_types=None, method_owners=None, local_signatures=None, factories=(), object_sizes=None, arena_ref_writes=False, base_prefixes=None, unity_registry=False, value_types=None, closed_lists=None, external_types=None, array_types=None, proven_collision_arrays=None, fixed_time=None, vector2_math=None, camera_values=None, core_quat=None, settings_hot=None, boxcast_replay=False, hit_access=None, managed_strings=False, managed_ascii_casing=False, core_rect=None, bounds_positions=False, bounds_slots_setup=False, nullable_float=False, setup_layer_names=None, transform_helpers=None, transform_parent_property=False, level_bounds_insert=False, level_world_activation=False, raycast_geometry=None, single_boxcast_proof=None, raycast_world_position_proof=None, raycast_owner_math_proof=None, raycast_platform_proof=None, player_input_awake_proof=None, raycast_color_proof=None, raycast_debug_proof=None, platform_addchild_dispatch=None, player_find_proof=None, ground_action_proof=None, transform_contains_proof=None, deferred_destroy_proof=None):
     """Lower selected methods and their same-module call closure."""
     signatures = {}
     definitions = {}
@@ -3234,6 +3245,18 @@ def emit_c(methods, roots, fields=None, enum32=None, ref_types=None, method_owne
                 and ref_types.get(PLAYER_FIND_ELEMENT)=="AbstractPlayerController"
                 and PLAYER_FIND_ARRAY not in ref_types and 0x060012c4 in methods,
                 "invalid original player scene query proof")
+    if deferred_destroy_proof is not None:
+        require(isinstance(deferred_destroy_proof,dict)
+                and set(deferred_destroy_proof)=={"destroy_call_offset","owner_read_offset","delay_binary32","must_defer"}
+                and player_find_proof is not None
+                and deferred_destroy_proof["delay_binary32"]==0 and deferred_destroy_proof["must_defer"] is True
+                and type(deferred_destroy_proof["owner_read_offset"]) is int
+                and deferred_destroy_proof["owner_read_offset"]==player_find_proof.get("owner_read_offset")
+                and type(deferred_destroy_proof["destroy_call_offset"]) is int
+                and deferred_destroy_proof["destroy_call_offset"]>deferred_destroy_proof["owner_read_offset"]
+                and ref_types.get("0x01000012")=="UnityEngine.GameObject"
+                and externals.get("0x01000012")=="UnityEngine.GameObject",
+                "invalid original deferred GameObject cleanup proof")
     if player_find_proof is not None and "arrays" in player_find_proof:
         shape=player_find_proof["arrays"]
         require(isinstance(shape,dict) and set(shape)=={"new_controller","new_bool","controller_field",
@@ -3532,7 +3555,7 @@ def emit_c(methods, roots, fields=None, enum32=None, ref_types=None, method_owne
                 continue
             definitions[token], deps = lower_method(token, methods[token], get_sig, methods, fields or {}, enum32,
                                                       ref_types, method_owners, local_signatures, all_factories,
-                                                      object_sizes or {}, arena_ref_writes, base_prefixes, test_types, unity_registry, lookup_types, store_types, value_types, closed_lists, externals, array_types, fixed_time, vector2_math, camera_values, core_quat, boxcast_replay, hit_access, managed_ascii_casing, core_rect, bounds_positions, bounds_slots_setup, nullable_float, setup_layer_names, transform_helpers, transform_parent_property, level_bounds_insert, level_world_activation, raycast_geometry, single_boxcast_proof, raycast_world_position_proof, raycast_owner_math_proof, raycast_platform_proof, player_input_awake_proof, raycast_color_proof, raycast_debug_proof, platform_addchild_dispatch, player_find_proof, ground_action_proof, transform_contains_proof)
+                                                      object_sizes or {}, arena_ref_writes, base_prefixes, test_types, unity_registry, lookup_types, store_types, value_types, closed_lists, externals, array_types, fixed_time, vector2_math, camera_values, core_quat, boxcast_replay, hit_access, managed_ascii_casing, core_rect, bounds_positions, bounds_slots_setup, nullable_float, setup_layer_names, transform_helpers, transform_parent_property, level_bounds_insert, level_world_activation, raycast_geometry, single_boxcast_proof, raycast_world_position_proof, raycast_owner_math_proof, raycast_platform_proof, player_input_awake_proof, raycast_color_proof, raycast_debug_proof, platform_addchild_dispatch, player_find_proof, ground_action_proof, transform_contains_proof, deferred_destroy_proof)
         except Unsupported as exc:
             record = methods.get(token, {})
             raise Unsupported(f"{token:#010x} {record.get('type', '')}::{record.get('name', '')}: {exc}") from exc
@@ -3700,6 +3723,8 @@ def emit_c(methods, roots, fields=None, enum32=None, ref_types=None, method_owne
         header.append("extern int cup_rt_store_cli_byte_element(unsigned char *, u32, u32, u32);")
     if any("cup_rt_load_cli_byte_element(" in body for body in bodies):
         header.append("extern int cup_rt_load_cli_byte_element(const unsigned char *, u32, u32, u32 *);")
+    if any("cup_u_schedule_gameobject_destroy_zero_delay(" in body for body in bodies):
+        header.append("extern int cup_u_schedule_gameobject_destroy_zero_delay(unsigned char *);")
     if any("cup_u_find_active_components(" in body for body in bodies):
         header.append("extern int cup_u_find_active_components(int (*accept_type)(u32), u32, unsigned char **);")
     if any("cup_rt_read_mapped_array_count(" in body for body in bodies):

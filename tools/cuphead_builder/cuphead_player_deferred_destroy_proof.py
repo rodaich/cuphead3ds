@@ -27,10 +27,10 @@ def need(ok,reason):
 def prove_zero_delay(ops,invoke_token):
     """A direct Unity wrapper with an explicit +0 seconds literal."""
     seq=[x for x in ops if x.opcode.name!="nop"]
-    need([x.opcode.name for x in seq]==["ldarg.0","ldc.r4","call","ret"],
+    need([x.opcode.name for x in seq]==["ldc.r4","stloc.0","ldarg.0","ldloc.0","call","ret"],
          "player_destroy_unverified_zero_delay_wrapper")
-    need(seq[1].get_bytes().hex()=="2200000000"
-         and getattr(seq[2].operand,"value",None)==invoke_token,
+    need(seq[0].get_bytes().hex()=="2200000000"
+         and getattr(seq[4].operand,"value",None)==invoke_token,
          "player_destroy_wrong_delay_or_native_target")
 
 
@@ -79,7 +79,11 @@ def prove_original_deferred_destroy(dll,folder):
              "player_destroy_wrong_engine_overloads")
         pe=md.load(md.directory/"UnityEngine.CoreModule.dll")
         body=CilMethodBody(_DnfileMethodBodyReader(pe,wrapper[0].row))
-        need(not body.exception_handlers,"player_destroy_unverified_clr_handlers")
+        local=body.local_var_sig_tok
+        slots=rows(core,"StandAloneSig")
+        need(not body.exception_handlers and local is not None and local.table==0x11
+             and 0<local.rid<=len(slots) and blob(slots[local.rid-1].Signature).hex()=="07010c",
+             "player_destroy_unverified_clr_locals_or_handlers")
         prove_zero_delay(body.instructions,0x06000000|native[0].row_index)
         return {"destroy_call_offset":int(sequence[14]["offset"]),"owner_read_offset":prior["owner_read_offset"],
                 "delay_binary32":0,"must_defer":True}

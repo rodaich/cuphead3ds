@@ -194,6 +194,7 @@ jobs:
               tools.cuphead_builder.test_cuphead_player_input_awake \
               tools.cuphead_builder.test_cuphead_player_find_binding \
               tools.cuphead_builder.test_cuphead_player_deferred_destroy_proof \
+              tools.cuphead_builder.test_cuphead_player_deferred_cleanup_aot \
               tools.cuphead_builder.test_cuphead_transform_list_proof -v
             start_check startup-closure python -m tools.cuphead_builder.cuphead_player_startup_probe \
               "$CUPHEAD_PRIVATE_AUDIT" "$CUPHEAD_ORIGINAL_GAME_ASSEMBLY" --cc "$ARM11_CC"

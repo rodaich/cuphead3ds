@@ -14,11 +14,13 @@ try:
     from . import cuphead_arm11_aot as aot
     from .cuphead_collision_layout import Metadata
     from .cuphead_player_find_binding import GAME, ROOT, prove_player_find_binding
+    from .cuphead_player_deferred_destroy_proof import OriginalDeferredDestroyError, prove_original_deferred_destroy
     from .cuphead_raycast_compile_probe import dry_slots, safe_frontier
 except ImportError:
     import cuphead_arm11_aot as aot
     from cuphead_collision_layout import Metadata
     from cuphead_player_find_binding import GAME, ROOT, prove_player_find_binding
+    from cuphead_player_deferred_destroy_proof import OriginalDeferredDestroyError, prove_original_deferred_destroy
     from cuphead_raycast_compile_probe import dry_slots, safe_frontier
 
 
@@ -26,6 +28,12 @@ def probe(folder,dll,compiler):
     index=json.loads((folder/"CUPHEAD-MANAGED-TYPE-INDEX.json").read_text(encoding="utf-8"))
     methods=aot.read_methods(folder/"CUPHEAD-MANAGED-METHODS.jsonl",GAME)
     binding=prove_player_find_binding(dll,folder,verify_arrays=True)
+    try:
+        cleanup=prove_original_deferred_destroy(dll,folder)
+    except OriginalDeferredDestroyError:
+        # The independent original fixture reports the failure. Keep this
+        # compile-only probe useful without substituting an immediate destroy.
+        cleanup=None
     md=Metadata(dll)
     try:
         fields,refs,prefixes=dry_slots(index,md.game.net.mdtables)
@@ -46,7 +54,8 @@ def probe(folder,dll,compiler):
     try:
         code=aot.emit_c(methods,[ROOT],fields=fields,enum32=enums,ref_types=refs,base_prefixes=prefixes,
                         unity_registry=True,arena_ref_writes=True,external_types=external,
-                        value_types=values,vector2_math=vec2,camera_values=camera,player_find_proof=binding)
+                        value_types=values,vector2_math=vec2,camera_values=camera,player_find_proof=binding,
+                        deferred_destroy_proof=cleanup)
     except aot.Unsupported as exc:
         return safe_frontier(exc)
     with tempfile.TemporaryDirectory(prefix="cuphead-startup-dry-") as tmp:
