@@ -843,6 +843,85 @@ def setup_layer_sites(record):
     return sites
 
 
+def setup_activation_site(record):
+    """Verify that the one original SetActive consumes Bounds.GetEnabled(Side)."""
+    require(record.get("assembly") == "Assembly-CSharp.dll" and record.get("metadata_token") == "0x060012cc"
+            and record.get("declaring_type_token") == "0x02000491" and record.get("type") == "Level"
+            and record.get("name") == "SetupCollider" and record.get("signature_hex") == "2001120d119254",
+            "world activation is restricted to original Level.SetupCollider")
+    ops = record.get("instructions") or []
+    sites = [i for i, ins in enumerate(ops) if ins.get("opcode") == "callvirt"
+             and unity_layer_member(ins.get("operand"), "UnityEngine.GameObject::SetActive", "20010102")
+             and ins["operand"].get("rid") == 0x15d]
+    require(len(sites) == 1 and sites[0] >= 5, "missing exact original CoreModule GameObject.SetActive call")
+    i = sites[0]
+    require([ins.get("opcode") for ins in ops[i-5:i]] == ["ldloc.s","ldarg.0","ldfld","ldarg.1","callvirt"]
+            and (ops[i-5].get("operand") == 9 or str(ops[i-5].get("operand")).lower() == "local(0x0009)"),
+            "original activation no longer consumes GameObject and original Bounds enabled value")
+    field, getter = ops[i-3].get("operand"), ops[i-1].get("operand")
+    require(isinstance(field,dict) and field.get("kind") == "metadata_token"
+            and (field.get("table"),field.get("rid"),field.get("symbol"),field.get("declaring_type_token"))
+            == ("Field",0x1c00,"Level::bounds","0x02000491")
+            and isinstance(getter,dict) and getter.get("kind") == "metadata_token"
+            and (getter.get("table"),getter.get("rid"),getter.get("symbol"))
+            == ("MethodDef",0x1315,"Bounds::GetEnabled"), "unverified original activation field or bool producer")
+    return i
+
+
+def audit_gameobject_activation(index, methods):
+    """Require the exact CoreModule opaque internal activation call, not a managed flag."""
+    core = "UnityEngine.CoreModule.dll"
+    owners = [c for c in index["classes"] if c.get("assembly") == core and c.get("metadata_token") == "0x0200003c"]
+    method = methods.get(0x06000489,{})
+    require(len(owners) == 1 and owners[0].get("full_name") == "UnityEngine.GameObject"
+            and owners[0].get("base_type") == "UnityEngine.Object"
+            and method.get("assembly") == core and method.get("type") == "UnityEngine.GameObject"
+            and method.get("declaring_type_token") == "0x0200003c" and method.get("name") == "SetActive"
+            and method.get("signature_hex") == "20010102" and method.get("is_static") is False
+            and method.get("is_virtual") is False and not method.get("instructions")
+            and method.get("body_status") in {"no_body","native_or_abstract"}
+            and re.search(r"(?m)^miInternalCall\s+True\s*$", method.get("implementation_flags") or ""),
+            "missing exact original GameObject.SetActive internal call")
+    return True
+
+
+def prove_setup_activation(original_path, record):
+    """Bind the raw MemberRef and original call to the same referenced CoreModule."""
+    site = setup_activation_site(record)
+    try:
+        from .cuphead_collision_layout import Metadata, rows, blob, table_name, CilMethodBody, _DnfileMethodBodyReader
+    except ImportError:
+        from cuphead_collision_layout import Metadata, rows, blob, table_name, CilMethodBody, _DnfileMethodBodyReader
+    metadata = Metadata(original_path)
+    try:
+        tables = metadata.game.net.mdtables
+        members, definitions = rows(tables,"MemberRef"), rows(tables,"MethodDef")
+        require(len(members) >= 0x15d and len(definitions) >= 0x12cc, "missing raw original SetActive call tokens")
+        member = members[0x15d-1]
+        require(str(member.Name) == "SetActive" and blob(member.Signature).hex() == "20010102"
+                and table_name(member.Class) == "TypeRef", "raw MemberRef 0x0a00015d is not GameObject.SetActive")
+        engine, owner, scope = metadata.resolve_ref(tables,member.Class.row)
+        engine_types, engine_methods = rows(engine,"TypeDef"), rows(engine,"MethodDef")
+        require(scope == "UnityEngine.CoreModule" and len(engine_types) >= 0x3c and engine_types[0x3c-1] is owner
+                and str(owner.TypeNamespace) == "UnityEngine" and str(owner.TypeName) == "GameObject"
+                and len(engine_methods) >= 0x489, "raw SetActive refers to the wrong module or owner")
+        native = engine_methods[0x489-1]
+        require(any(e.row is native for e in owner.MethodList) and str(native.Name) == "SetActive"
+                and blob(native.Signature).hex() == "20010102" and not native.Flags.mdStatic
+                and not native.Flags.mdVirtual and native.ImplFlags.miInternalCall and int(native.Rva) == 0,
+                "raw CoreModule SetActive is not the exact internal call")
+        original = CilMethodBody(_DnfileMethodBodyReader(metadata.game,definitions[0x12cc-1])).instructions
+        require(site < len(original) and tuple(op.opcode.name for op in original[site-5:site+1]) ==
+                ("ldloc.s","ldarg.0","ldfld","ldarg.1","callvirt","callvirt")
+                and getattr(original[site-5].operand,"index",None) == 9
+                and getattr(original[site-3].operand,"value",None) == 0x04001c00
+                and getattr(original[site-1].operand,"value",None) == 0x06001315
+                and getattr(original[site].operand,"value",None) == 0x0a00015d,
+                "raw SetupCollider SetActive does not consume original GetEnabled bool")
+    finally:
+        metadata.close()
+
+
 def setup_bounds_add_site(record):
     """Bind the single original Add to the Level Bounds field and original Side argument."""
     require(record.get("assembly") == "Assembly-CSharp.dll" and record.get("metadata_token") == "0x060012cc"
@@ -1246,13 +1325,14 @@ def scoped_string_accessor(operand):
 
 def lower_method(token, record, get_sig, methods, fields, enum32, ref_types, method_owners,
                  local_signatures, factories, object_sizes, arena_ref_writes, base_prefixes, test_types,
-                 unity_registry, lookup_types, store_types, value_types, closed_lists, externals, array_types, fixed_time, vector2_math, camera_values, core_quat, boxcast_replay, hit_access, managed_ascii_casing, core_rect, bounds_positions, bounds_slots_setup, nullable_float, setup_layer_names, transform_helpers, transform_parent_property, level_bounds_insert):
+                 unity_registry, lookup_types, store_types, value_types, closed_lists, externals, array_types, fixed_time, vector2_math, camera_values, core_quat, boxcast_replay, hit_access, managed_ascii_casing, core_rect, bounds_positions, bounds_slots_setup, nullable_float, setup_layer_names, transform_helpers, transform_parent_property, level_bounds_insert, level_world_activation):
     require(record.get("body_status") == "decoded", "method body was not decoded")
     require(record.get("exception_handlers") == [], "exception handlers or unknown exception metadata")
     markers, result, instance = get_sig(token)
     nargs, returns = len(markers), result != 1
     items = record.get("instructions") or []
     require(bool(items), "missing method body")
+    setup_active = setup_activation_site(record) if level_world_activation and token == SETUP_COLLIDER else None
     setup_add = setup_bounds_add_site(record) if level_bounds_insert and token == SETUP_COLLIDER else None
     layers_sites = setup_layer_sites(record) if setup_layer_names and token == SETUP_COLLIDER else {}
     layers_at = {offset: (slot, value) for slot, (offset, value) in layers_sites.items()}
@@ -1622,6 +1702,19 @@ def lower_method(token, record, get_sig, methods, fields, enum32, ref_types, met
                 else:
                     required = (types[-2], "float")
                     statement = f"cup_u_rect_{bounds_api}({addr}, cup_u32({stack(1, 'float')}));"
+            elif i == setup_active:
+                owner = "ref:0x01000012"
+                require(height >= 2 and types[-2:] == (owner,"value") and len(locals_) > 9 and locals_[9] == owner
+                        and get_sig(0x06001315) == ((0x08,),0x02,True)
+                        and declaring_type(0x06001315,methods[0x06001315],method_owners) == BOUNDS_ABI["owner"],
+                        "original activation requires typed GameObject and precise Bounds.GetEnabled bool")
+                target, active = stack(2,owner), stack(1)
+                drops, required = 2, (owner,"value")
+                # Provider owns real effective activation, lifecycle callbacks
+                # and runtime consequences. Publishing one flag is insufficient.
+                statement = (f"if (!cup_u_is_registered_gameobject({target}, 0x02ffffffu) "
+                             f"|| {active} > 1u || cup_u_set_gameobject_active_world({target}, {active}) != 1) "
+                             "{ __builtin_trap(); }")
             elif i == setup_add:
                 mapping = "ref:" + BOUNDS_ABI["tag"]
                 collider = "ref:" + BOUNDS_ABI["box"]
@@ -2576,7 +2669,7 @@ def field_layout(owner_name, owner_token, operand, fields, enum32, ref_types, th
     return offset, width, marker
 
 
-def emit_c(methods, roots, fields=None, enum32=None, ref_types=None, method_owners=None, local_signatures=None, factories=(), object_sizes=None, arena_ref_writes=False, base_prefixes=None, unity_registry=False, value_types=None, closed_lists=None, external_types=None, array_types=None, proven_collision_arrays=None, fixed_time=None, vector2_math=None, camera_values=None, core_quat=None, settings_hot=None, boxcast_replay=False, hit_access=None, managed_strings=False, managed_ascii_casing=False, core_rect=None, bounds_positions=False, bounds_slots_setup=False, nullable_float=False, setup_layer_names=None, transform_helpers=None, transform_parent_property=False, level_bounds_insert=False):
+def emit_c(methods, roots, fields=None, enum32=None, ref_types=None, method_owners=None, local_signatures=None, factories=(), object_sizes=None, arena_ref_writes=False, base_prefixes=None, unity_registry=False, value_types=None, closed_lists=None, external_types=None, array_types=None, proven_collision_arrays=None, fixed_time=None, vector2_math=None, camera_values=None, core_quat=None, settings_hot=None, boxcast_replay=False, hit_access=None, managed_strings=False, managed_ascii_casing=False, core_rect=None, bounds_positions=False, bounds_slots_setup=False, nullable_float=False, setup_layer_names=None, transform_helpers=None, transform_parent_property=False, level_bounds_insert=False, level_world_activation=False):
     """Lower selected methods and their same-module call closure."""
     signatures = {}
     definitions = {}
@@ -2623,6 +2716,13 @@ def emit_c(methods, roots, fields=None, enum32=None, ref_types=None, method_owne
     require(vector2_math is None or (externals.get(vector2_math) == "UnityEngine.Vector2"
                                      and value_types.get(vector2_math) == 8),
             "invalid verified Vector2 math ABI")
+    require(type(level_world_activation) is bool, "level_world_activation must be Boolean")
+    if level_world_activation:
+        require(unity_registry and SETUP_COLLIDER in methods and ref_types.get("0x01000012") ==
+                externals.get("0x01000012") == "UnityEngine.GameObject" and ref_types.get("0x02000491") == "Level"
+                and ref_types.get(BOUNDS_ABI["owner"]) == "Bounds",
+                "world activation requires exact Level, Bounds and GameObject bindings")
+        setup_activation_site(methods[SETUP_COLLIDER])
     require(type(level_bounds_insert) is bool, "level_bounds_insert must be Boolean")
     if level_bounds_insert:
         require(unity_registry and SETUP_COLLIDER in methods and enum32.get("0x02000495") == "08"
@@ -2788,7 +2888,7 @@ def emit_c(methods, roots, fields=None, enum32=None, ref_types=None, method_owne
                 continue
             definitions[token], deps = lower_method(token, methods[token], get_sig, methods, fields or {}, enum32,
                                                       ref_types, method_owners, local_signatures, all_factories,
-                                                      object_sizes or {}, arena_ref_writes, base_prefixes, test_types, unity_registry, lookup_types, store_types, value_types, closed_lists, externals, array_types, fixed_time, vector2_math, camera_values, core_quat, boxcast_replay, hit_access, managed_ascii_casing, core_rect, bounds_positions, bounds_slots_setup, nullable_float, setup_layer_names, transform_helpers, transform_parent_property, level_bounds_insert)
+                                                      object_sizes or {}, arena_ref_writes, base_prefixes, test_types, unity_registry, lookup_types, store_types, value_types, closed_lists, externals, array_types, fixed_time, vector2_math, camera_values, core_quat, boxcast_replay, hit_access, managed_ascii_casing, core_rect, bounds_positions, bounds_slots_setup, nullable_float, setup_layer_names, transform_helpers, transform_parent_property, level_bounds_insert, level_world_activation)
         except Unsupported as exc:
             record = methods.get(token, {})
             raise Unsupported(f"{token:#010x} {record.get('type', '')}::{record.get('name', '')}: {exc}") from exc
@@ -2933,6 +3033,9 @@ def emit_c(methods, roots, fields=None, enum32=None, ref_types=None, method_owne
             header.append(f"static void cup_store_{k[2:]}(unsigned char *slot, unsigned char *obj) {{ "
                           f"u32 tag = obj ? cup_rt_typeof(obj) : {k}u; "
                           f"if (!cup_match_{k[2:]}(tag) || !cup_rt_store_ref(slot, obj, tag)) {{ __builtin_trap(); }} }}")
+    if level_world_activation:
+        header += ["extern int cup_u_is_registered_gameobject(const unsigned char *, u32);",
+                   "extern int cup_u_set_gameobject_active_world(unsigned char *, u32);"]
     if level_bounds_insert:
         header.append("extern int cup_rt_bounds_slots_add(unsigned char *, u32, unsigned char *);")
         if not (bounds_slots_setup or bounds_positions):
@@ -3393,6 +3496,7 @@ def main(argv=None):
         settings_hot = None
         bounds_positions = bounds_slots_setup = nullable_float = transform_reset = False
         transform_parent_property = parent_property_proven = level_bounds_insert = False
+        level_world_activation = activation_proven = False
         transform_helpers = None
         unity_vector2_math = False
         unity_camera_values = False
@@ -3418,6 +3522,8 @@ def main(argv=None):
                     for k, n in value_types.items()), "invalid value_types binding")
             unity_camera_values = layout.get("unity_camera_values", False)
             require(type(unity_camera_values) is bool, "unity_camera_values must be Boolean")
+            level_world_activation = layout.get("level_world_activation", False)
+            require(type(level_world_activation) is bool, "level_world_activation must be Boolean")
             level_bounds_insert = layout.get("level_bounds_insert", False)
             require(type(level_bounds_insert) is bool, "level_bounds_insert must be Boolean")
             transform_parent_property = layout.get("transform_parent_property", False)
@@ -3487,6 +3593,10 @@ def main(argv=None):
                     "native string tag collides with an audited TypeDef")
             require(all(isinstance(v, dict) and v.get("tag") not in type_defs for v in closed_lists.values()),
                     "native list tag collides with an audited TypeDef")
+            if level_world_activation:
+                require(args.assembly == "Assembly-CSharp.dll", "world activation requires original game scope")
+                activation_proven = audit_gameobject_activation(
+                    index, read_methods(args.methods_jsonl,"UnityEngine.CoreModule.dll"))
             if transform_parent_property:
                 require(args.assembly == "Assembly-CSharp.dll", "Transform parent property requires original game scope")
                 parent_property_proven = audit_transform_parent_property(
@@ -3568,9 +3678,13 @@ def main(argv=None):
             require(args.original_game_assembly is not None and args.type_index is not None,
                     "Level Bounds insertion requires fresh original managed metadata")
             prove_setup_bounds_add(args.original_game_assembly, methods[SETUP_COLLIDER])
+        if level_world_activation:
+            require(activation_proven and args.original_game_assembly is not None and args.type_index is not None,
+                    "world activation requires fresh original CoreModule and game metadata")
+            prove_setup_activation(args.original_game_assembly,methods[SETUP_COLLIDER])
         source = emit_c(methods, args.method, fields, enum32, ref_types,
                         method_owners, local_signatures, args.factory, object_sizes, arena_ref_writes, base_prefixes, unity_registry, value_types, closed_lists, externals, array_types, fixed_time=fixed_time, vector2_math=vector2_math, camera_values=camera_values, settings_hot=settings_hot,
-                        managed_strings=managed_strings, managed_ascii_casing=managed_ascii_casing, bounds_positions=bounds_positions, bounds_slots_setup=bounds_slots_setup, nullable_float=nullable_float, setup_layer_names=setup_layer_names, transform_helpers=transform_helpers, transform_parent_property=parent_property_proven, level_bounds_insert=level_bounds_insert)
+                        managed_strings=managed_strings, managed_ascii_casing=managed_ascii_casing, bounds_positions=bounds_positions, bounds_slots_setup=bounds_slots_setup, nullable_float=nullable_float, setup_layer_names=setup_layer_names, transform_helpers=transform_helpers, transform_parent_property=parent_property_proven, level_bounds_insert=level_bounds_insert, level_world_activation=activation_proven)
         compile_object(source, args.output, shlex.split(args.cc))
     except (ValueError, OSError, KeyError, subprocess.CalledProcessError) as exc:
         parser.exit(1, f"ARM11 AOT: {exc}\n")

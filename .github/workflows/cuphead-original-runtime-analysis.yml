@@ -242,6 +242,19 @@ jobs:
           python -m unittest tools.cuphead_builder.test_cuphead_transform_helpers \
             tools.cuphead_builder.test_cuphead_transform_parent_setter -v
 
+      - name: Compile entire original SetupCollider to an ARM11 object
+        continue-on-error: true
+        env:
+          CUPHEAD_PRIVATE_AUDIT: build/cuphead-full-runtime-audit
+          ARM11_CC: arm-none-eabi-gcc
+        run: |
+          set -euo pipefail
+          GAME="$(cat /tmp/cuphead-game-path.txt)"
+          export CUPHEAD_ORIGINAL_GAME_ASSEMBLY="$GAME/Cuphead_Data/Managed/Assembly-CSharp.dll"
+          test -s "$CUPHEAD_ORIGINAL_GAME_ASSEMBLY"
+          test -s "$CUPHEAD_PRIVATE_AUDIT/CUPHEAD-MANAGED-METHODS.jsonl"
+          python -m unittest tools.cuphead_builder.test_cuphead_level_activation -v
+
       - name: Execute original Veggies ground placement on ARM11 fixture
         continue-on-error: true
         env:
