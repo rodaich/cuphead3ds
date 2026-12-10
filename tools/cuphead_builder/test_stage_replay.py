@@ -9,8 +9,8 @@ import unittest
 CLI = Path(__file__).with_name("cuphead_stage_replay.py")
 
 
-def fixture(platform):
-    return [
+def fixture(platform, clock=None):
+    rows = [
         {"kind": "header", "version": 1, "platform": platform, "stage": "fixture",
          "game_revision": "fixture-r1", "input_sha256": "b" * 64, "tick_hz": 60,
          "start_tick": 7, "tick_count": 2},
@@ -19,15 +19,18 @@ def fixture(platform):
         {"kind": "tick", "tick": 8, "state": {"position": [1.0, 5.0], "grounded": False, "x/y": 2.5}, "events": []},
         {"kind": "end", "ticks": 2},
     ]
+    if clock is not None:
+        rows[0].update(version=2, fixed_seconds_binary32=clock)
+    return rows
 
 
 class ReplayTests(unittest.TestCase):
-    def invoke(self, edit=lambda rows: None, *flags, suffix=""):
+    def invoke(self, edit=lambda rows: None, *flags, suffix="", clock=None):
         with TemporaryDirectory() as tmp:
             a, b = (Path(tmp) / n for n in ("win.jsonl", "arm.jsonl"))
-            arm = fixture("arm11")
+            arm = fixture("arm11", clock)
             edit(arm)
-            for path, rows in ((a, fixture("windows")), (b, arm)):
+            for path, rows in ((a, fixture("windows", clock)), (b, arm)):
                 data = "".join(json.dumps(r) + "\n" for r in rows)
                 path.write_text(data + (suffix if path == b else ""), encoding="utf-8")
             return subprocess.run([sys.executable, str(CLI), str(a), str(b), *flags],
@@ -42,6 +45,17 @@ class ReplayTests(unittest.TestCase):
         result = self.invoke()
         self.assertEqual(result.returncode, 0, result)
         self.assertIn("2 ticks", result.stdout)
+
+    def test_original_clock_rejects_nominal_rate_and_computationally_close_clock(self):
+        flags = ("--original-clock-bits", "0x3c88888a")
+        self.mismatch(self.invoke(lambda _: None, *flags), "independently verified original clock")
+        self.mismatch(self.invoke(lambda _: None, *flags, clock="0x3c888889"),
+                      "independently verified original clock")
+        self.assertEqual(self.invoke(lambda _: None, *flags, clock="0x3c88888a").returncode, 0)
+        self.mismatch(self.invoke(lambda r: r[0].update(fixed_seconds_binary32="0x3c888889"),
+                                  clock="0x3c88888a"), "/header/fixed_seconds_binary32")
+        self.mismatch(self.invoke(lambda r: r[0].update(fixed_seconds_binary32="0x7fc00000"),
+                                  clock="0x3c88888a"), "invalid binary32")
 
     def test_out_of_order_and_truncated_ticks(self):
         self.mismatch(self.invoke(lambda r: r[1].update(tick=8)), "expected tick 7")
