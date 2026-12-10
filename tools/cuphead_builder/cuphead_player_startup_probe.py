@@ -40,6 +40,7 @@ try:
     from .cuphead_pause_state_proof import prove_pause_state
     from .cuphead_pause_children_proof import prove_pause_children
     from .cuphead_plane_player_death_proof import prove_plane_player_death
+    from .cuphead_player_camera_levelinit_proof import prove as prove_camera_levelinit
     from .cuphead_level_player_sprite_links_proof import prove_level_player_sprite_links
     from .cuphead_player_animation_layout import layout_from_metadata as prove_animation_layout
     from .cuphead_player_startdead_position_proof import prove_player_startdead_position
@@ -86,6 +87,7 @@ except ImportError:
     from cuphead_pause_state_proof import prove_pause_state
     from cuphead_pause_children_proof import prove_pause_children
     from cuphead_plane_player_death_proof import prove_plane_player_death
+    from cuphead_player_camera_levelinit_proof import prove as prove_camera_levelinit
     from cuphead_level_player_sprite_links_proof import prove_level_player_sprite_links
     from cuphead_player_animation_layout import layout_from_metadata as prove_animation_layout
     from cuphead_player_startdead_position_proof import prove_player_startdead_position
@@ -313,6 +315,16 @@ def probe(folder,dll,compiler,private_original=None):
                     binding["plane_player_death"]=prove_plane_player_death(md,methods)
                 except (ValueError,KeyError,OSError):
                     pass  # Keep separate from StartDead; no guessed factory or pause behavior.
+            try:
+                camera_proof,camera_layout=prove_camera_levelinit(md,methods,core_methods)
+            except (ValueError,KeyError,OSError):
+                pass  # A dedicated raw test reports the refusal; no synthesized camera slot.
+            else:
+                fields.update(camera_layout["fields"])
+                refs.update(camera_layout["ref_types"])
+                object_sizes.update(camera_layout["object_sizes"])
+                prefixes.update(camera_layout["inherited_prefixes"])
+                binding["camera_levelinit"]=camera_proof
             try:
                 sprite_proof=prove_level_player_sprite_links(md,methods,core_methods)
                 shape=prove_animation_layout(md,sha256(bytes(md.game.__data__)).hexdigest())

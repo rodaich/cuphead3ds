@@ -1950,6 +1950,42 @@ def lower_method(token, record, get_sig, methods, fields, enum32, ref_types, met
     require(record.get("exception_handlers") == [], "exception handlers or unknown exception metadata")
     markers, result, instance = get_sig(token)
     nargs, returns = len(markers), result != 1
+    if token==0x06004228 and player_find_proof and "camera_levelinit" in player_find_proof:
+        try:
+            try:
+                from .cuphead_player_camera_levelinit_proof import verify_record
+            except ImportError:
+                from cuphead_player_camera_levelinit_proof import verify_record
+            verify_record(record)
+        except (ValueError,KeyError,TypeError):
+            raise Unsupported("original PlayerCameraController.LevelInit CIL fingerprint changed") from None
+        field=fields.get("0x040048a5",{})
+        size=object_sizes.get("0x02000ac3")
+        off=field.get("offset")
+        require(unity_registry and (markers,result,instance)==((),1,True)
+                and get_sig(0x06000956)==((),"ref:0x01000003",True)
+                and reachable_base("0x02000ac3","0x0200035c",base_prefixes)
+                and ref_types.get("0x02000ac3")=="PlayerCameraController"
+                and externals.get("0x01000003")=="UnityEngine.Transform"
+                and (field.get("owner_token"),field.get("symbol"),field.get("signature_hex"),field.get("object_size"))
+                  ==("0x02000ac3","PlayerCameraController::rect","061180fd",size)
+                and type(size) is int and type(off) is int and 0<=off<=size-16 and off%4==0,
+                "original camera Rect and inherited Transform ABI required")
+        # Expand the exact four proved Unity Rect setter bodies as their
+        # respective 32-bit field stores. Keep the original order and both
+        # managed getter calls (including its cache initialization effects).
+        lines=[declaration(token,(markers,result,instance))+" {",
+               f"    u32 bytes; if (!cup_rt_read_payload_size(self, 0x02000ac3u, &bytes) || bytes!={size}u) __builtin_trap();",
+               f"    volatile unsigned char *rect=self+{off}u; u32 world[3];",
+               "    for (u32 j=0;j<16u;j++) rect[j]=0u;"]
+        for slot,word in ((0,"cup_u32(cup_f32(world[0])-cup_f32(0x42c80000u))"),
+                          (8,"0x43480000u"),
+                          (4,"cup_u32(cup_f32(world[1])-cup_f32(0x43160000u))"),
+                          (12,"0x43960000u")):
+            if slot in (0,4):
+                lines.append("    if (!cup_u_read_transform_world_position(cup_aot_06000956(self), 0x02fffffeu, world)) __builtin_trap();")
+            lines.append(f"    {{ u32 val={word}; for (u32 j=0;j<4u;j++) rect[{slot}u+j]=(unsigned char)(val>>(j*8u)); }}")
+        return "\n".join([*lines,"}"]),{0x06000956}
     items = record.get("instructions") or []
     require(bool(items), "missing method body")
     if player_find_proof and "dialoguer_initialize" in player_find_proof and token==0x060045f7:
@@ -5489,6 +5525,11 @@ def emit_c(methods, roots, fields=None, enum32=None, ref_types=None, method_owne
     if player_find_proof is not None and "random_range" in player_find_proof:
         require(player_find_proof["random_range"]=={"offset":0x7dd74,"member":0x0a000172}
                 and 0x06000aa3 in methods,"invalid original Rand.Bool integer Range proof")
+    if player_find_proof is not None and "camera_levelinit" in player_find_proof:
+        require(player_find_proof["camera_levelinit"]==dict(method=0x06004228,managed_getter=0x06000956,
+                field="0x040048a5",position_reads=(0x239eeb,0x239f1f))
+                and all(t in methods for t in (0x06004228,0x06000956)),
+                "invalid original camera LevelInit receipt")
     if player_find_proof is not None and "multiplayer_read" in player_find_proof:
         require(player_find_proof["multiplayer_read"]=={"offset":0x4b79d,"field":0x040048c2,"solo_branch":0x4b8b1},
                 "invalid original PlayerManager.Multiplayer read proof")

@@ -26,6 +26,8 @@ on:
       - 'tools/cuphead_builder/test_cuphead_player_nested_layout.py'
       - 'tools/cuphead_builder/cuphead_player_camera_start_proof.py'
       - 'tools/cuphead_builder/test_cuphead_player_camera_start_proof.py'
+      - 'tools/cuphead_builder/cuphead_player_camera_levelinit_proof.py'
+      - 'tools/cuphead_builder/test_cuphead_player_camera_levelinit.py'
       - 'tools/cuphead_builder/cuphead_player_startup_probe.py'
       - 'tools/cuphead_builder/cuphead_puzzle_random_proof.py'
       - 'tools/cuphead_builder/test_cuphead_puzzle_random_proof.py'
@@ -222,6 +224,7 @@ jobs:
               tools.cuphead_builder.test_cuphead_player_input_awake \
               tools.cuphead_builder.test_cuphead_player_find_binding \
               tools.cuphead_builder.test_cuphead_player_camera_start_proof \
+              tools.cuphead_builder.test_cuphead_player_camera_levelinit \
               tools.cuphead_builder.test_cuphead_player_mode \
               tools.cuphead_builder.test_cuphead_startup_random \
               tools.cuphead_builder.test_cuphead_player_factory_cast \
