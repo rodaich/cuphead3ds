@@ -164,6 +164,7 @@ jobs:
             --execute-arm11-parent-plan arm-none-eabi-gcc \
             --verify-player-template \
             --execute-arm11-player-template arm-none-eabi-gcc \
+            --private-player-template-json "$RUNNER_TEMP/private-veggies-player-template.json" \
             --private-bounds-json "$RUNNER_TEMP/private-veggies-bounds.json" \
             > "$RUNNER_TEMP/cuphead-original-physics-links.json"
           cat "$RUNNER_TEMP/cuphead-original-physics-links.json"
@@ -328,6 +329,17 @@ jobs:
           rm -f "$CUPHEAD_VEGGIES_BOUNDS_JSON"
 
 
+      - name: Execute original prefab base OnAwake in ARM11 fixture
+        id: fresh_prefab_awake
+        continue-on-error: true
+        run: |
+          set -euo pipefail
+          GAME="$(cat /tmp/cuphead-game-path.txt)"
+          test -s "$RUNNER_TEMP/private-veggies-player-template.json"
+          python -m tools.cuphead_builder.cuphead_player_prefab_awake \
+            "$RUNNER_TEMP/private-veggies-player-template.json" build/cuphead-full-runtime-audit \
+            "$GAME/Cuphead_Data/Managed/Assembly-CSharp.dll" --cc arm-none-eabi-gcc
+
       - name: Require fresh original fixture outcomes
         if: always()
         env:
@@ -335,11 +347,12 @@ jobs:
           COLLIDER_CREATION: ${{ steps.fresh_collider_create.outcome }}
           PLATFORM_METHODSPEC: ${{ steps.fresh_platform_spec.outcome }}
           COLLIDER_CENTER: ${{ steps.fresh_collider_center.outcome }}
+          PREFAB_AWAKE: ${{ steps.fresh_prefab_awake.outcome }}
         run: |
           set -euo pipefail
-          printf 'Original fixture outcomes: object=%s creation=%s platform=%s center=%s\n' \
-            "$SETUP_OBJECT" "$COLLIDER_CREATION" "$PLATFORM_METHODSPEC" "$COLLIDER_CENTER"
-          test "$SETUP_OBJECT/$COLLIDER_CREATION/$PLATFORM_METHODSPEC/$COLLIDER_CENTER" = "success/success/success/success"
+          printf 'Original fixture outcomes: object=%s creation=%s platform=%s center=%s prefab_awake=%s\n' \
+            "$SETUP_OBJECT" "$COLLIDER_CREATION" "$PLATFORM_METHODSPEC" "$COLLIDER_CENTER" "$PREFAB_AWAKE"
+          test "$SETUP_OBJECT/$COLLIDER_CREATION/$PLATFORM_METHODSPEC/$COLLIDER_CENTER/$PREFAB_AWAKE" = "success/success/success/success/success"
 
       - name: Create a compact analysis summary
         if: always()
@@ -358,7 +371,9 @@ jobs:
 
       - name: Remove proprietary source files from runner workspace
         if: always()
-        run: rm -rf /tmp/cuphead-private /tmp/cuphead-install /tmp/cuphead-assets
+        run: |
+          rm -f "$RUNNER_TEMP/private-veggies-player-template.json"
+          rm -rf /tmp/cuphead-private /tmp/cuphead-install /tmp/cuphead-assets
 
       - name: Upload analysis reports only
         if: always()

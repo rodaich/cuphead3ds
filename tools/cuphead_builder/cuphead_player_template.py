@@ -4,7 +4,9 @@ No CLI/export. Plan is not a Unity Instantiate implementation. Do not upload
 or log the returned object identities, transforms, or serialized references.
 """
 from collections import Counter, deque
+import json
 from math import isfinite
+import os
 import re
 import struct
 
@@ -252,7 +254,7 @@ def plan_private_player_template(graph, load_missing=None):
                          for source, node in instances.items()],
             "covers_reference_materialization": False, "covers_runtime_instantiation": False}
 
-def summarize_player_template(graph, load_missing=None, native_check=None):
+def summarize_player_template(graph, load_missing=None, native_check=None, private_output=None):
     """Safe counts only. Detailed plan remains in memory."""
     try:
         plan = plan_private_player_template(graph, load_missing)
@@ -265,6 +267,15 @@ def summarize_player_template(graph, load_missing=None, native_check=None):
               "root_required_roles": len(ROLES),
               "pointer_class_counts": dict(sorted(pointers.items())),
               "covers_reference_materialization": False, "covers_runtime_instantiation": False}
+    if private_output is not None:
+        try:
+            fd = os.open(private_output, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+            with os.fdopen(fd, "w", encoding="utf-8") as stream:
+                json.dump({"schema":1,"plan":plan}, stream, allow_nan=False, separators=(",",":"))
+            result["private_plan_written"] = True
+        except OSError as exc:
+            result["private_plan_written"] = False
+            result["private_plan_error"] = type(exc).__name__
     if native_check is not None:
         result["arm11"] = native_check(plan)
     return result
