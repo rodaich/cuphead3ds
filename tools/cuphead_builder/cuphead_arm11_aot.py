@@ -548,6 +548,22 @@ def rewired_get_axis(operand):
             and operand.get("scope_public_key_token") == "")
 
 
+REWIRED_BUTTON_QUERIES = {
+    "Rewired.Player::GetButton": 0,     # held
+    "Rewired.Player::GetButtonDown": 1, # pressed this tick
+    "Rewired.Player::GetButtonUp": 2,   # released this tick
+}
+
+
+def rewired_button_query(operand):
+    if (isinstance(operand, dict) and operand.get("kind") == "metadata_token"
+            and operand.get("table") == "MemberRef" and operand.get("signature_hex") == "20010208"
+            and operand.get("scope_assembly") == "Rewired_Core"
+            and operand.get("scope_public_key_token") == ""):
+        return REWIRED_BUTTON_QUERIES.get(operand.get("symbol"))
+    return None
+
+
 def audit_vector2_math(index, externals, value_types):
     tokens = [token for token, name in externals.items() if name == "UnityEngine.Vector2"]
     require(len(tokens) == 1 and value_types.get(tokens[0]) == 8,
@@ -1392,6 +1408,17 @@ def lower_method(token, record, get_sig, methods, fields, enum32, ref_types, met
                              f"{stack(7, vec)}.w, {stack(6, vec)}.w, {stack(5, 'float')}, "
                              f"{stack(4, vec)}.w, {stack(3, hit)}, {stack(2, 'float')}, "
                              f"{stack(1)}, &{stack(7)})) {{ __builtin_trap(); }}")
+            elif op == "callvirt" and (query := rewired_button_query(operand)) is not None:
+                require(len(types) >= 2 and is_ref(types[-2])
+                        and externals.get(types[-2][4:]) == "Rewired.Player" and types[-1] == "value",
+                        "Rewired.GetButton requires a scoped Rewired.Player receiver and int32 action")
+                drops, adds = 2, 1
+                required, pushed = types[-2:], ("value",)
+                receiver, action = stack(2, types[-2]), stack(1)
+                slot = stack(2)
+                statement = (f"if (!{receiver} || cup_rt_typeof({receiver}) != 0x{REWIRED_PLAYER_TAG:08x}u "
+                             f"|| !cup_rt_rewired_get_button({receiver}, {action}, {query}u, &{slot}) "
+                             f"|| {slot} > 1u) {{ __builtin_trap(); }}")
             elif op == "callvirt" and rewired_get_axis(operand):
                 require(len(types) >= 2 and is_ref(types[-2])
                         and externals.get(types[-2][4:]) == "Rewired.Player"
@@ -1783,6 +1810,9 @@ def emit_c(methods, roots, fields=None, enum32=None, ref_types=None, method_owne
     if any("cup_u_read_transform_rotation(" in x for x in bodies):
         header.append("extern int cup_u_read_transform_rotation(const unsigned char *transform, "
                       "u32 transform_type, u32 world_xyzw[4]);")
+    if any("cup_rt_rewired_get_button(" in x for x in bodies):
+        header.append("extern int cup_rt_rewired_get_button(const unsigned char *receiver, "
+                      "u32 action, u32 query, u32 *value);")
     if any("cup_rt_rewired_get_axis(" in x for x in bodies):
         header.append("extern int cup_rt_rewired_get_axis(const unsigned char *receiver, u32 action, u32 *bits);")
     if test_types or store_types or collider_store or any("cup_rt_typeof(" in x for x in bodies):
