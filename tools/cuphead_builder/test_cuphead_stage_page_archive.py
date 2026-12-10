@@ -1,0 +1,65 @@
+"""Original stage texture receipts become scoped private runtime pages."""
+from pathlib import Path
+import json
+import stat
+import tempfile
+from types import SimpleNamespace as Row
+import unittest
+from unittest.mock import patch
+
+from tools.cuphead_builder import cuphead_stage_page_archive as stage
+from tools.cuphead_builder.cuphead_pica_texture import PicaRgba8
+from tools.cuphead_builder.cuphead_prefab_sprite_links import Link, SpriteLinkError
+
+
+class StagePageArchiveTests(unittest.TestCase):
+    def fixture(self):
+        sprite=("level12",91,"Sprite")
+        a=("fixture-one","CAB-a",-1,"Texture2D")
+        b=("fixture-two","CAB-a",-1,"Texture2D")
+        links=Row(renderer=("level12",12,"SpriteRenderer"),sprite=Link("resolved_local",sprite))
+        rows=(Row(links=links,texture_receipt={"sprite":sprite,"texture":a,"alpha_texture":b,
+                                            "texture_dimensions":{"width":8,"height":8}}),
+              Row(links=Row(renderer=("level12",13,"SpriteRenderer"),sprite=Link("explicit_null")),
+                  texture_receipt=None))
+        def reader(key,callback):
+            self.assertIn(key,(a,b))
+            return callback({"m_Width":8,"m_Height":8 if key==a else 16},None,None)
+        return rows,Row(read_texture=reader)
+
+    def test_color_alpha_use_separate_scopes_even_for_same_signed_path_id(self):
+        rows,bundle=self.fixture()
+        requests,binds=stage.texture_inputs(rows,None,bundle)
+        a,b=requests
+        self.assertEqual((a[0],b[0]),((1,0xffffffff,0xffffffff),(2,0xffffffff,0xffffffff)))
+        self.assertEqual((a[2],b[2]),((8,8),(8,16)))
+        self.assertEqual(binds[0][1:],(a[0],b[0]))
+        self.assertEqual(binds[1][1:],(None,None))
+        rows[0].texture_receipt["texture_dimensions"]["height"]=16
+        with self.assertRaisesRegex(SpriteLinkError,"changed_texture_dimensions"):
+            stage.texture_inputs(rows,None,bundle)
+
+    def test_verified_pages_have_private_data_and_no_output_on_source_change(self):
+        rows,bundle=self.fixture()
+        requests,binds=stage.texture_inputs(rows,None,bundle)
+        def packed(key,dimensions,resolver,source):
+            self.assertIs(source,bundle)
+            w,h=dimensions
+            return "fixture",[(Row(core_rect=(0,0,w,h)),PicaRgba8(w,h,bytes(w*h*4)))]
+        with tempfile.TemporaryDirectory() as tmp, patch(
+                "tools.cuphead_builder.cuphead_pica_page_archive.prepare_atlas_pages",side_effect=packed):
+            out=Path(tmp)/"first"
+            def changed():
+                raise SpriteLinkError("fixture_source_changed")
+            with self.assertRaisesRegex(SpriteLinkError,"fixture_source_changed"):
+                stage.write_bundle(out,requests,binds,None,bundle,changed)
+            self.assertFalse(out.exists())
+            summary=stage.write_bundle(out,requests,binds,None,bundle)
+            self.assertEqual((summary["packed_pages"],summary["packed_bytes"]),(2,768))
+            self.assertFalse(summary["covers_gpu_draw"])
+            self.assertEqual(set(p.name for p in out.iterdir()),set(stage.FILES))
+            self.assertEqual(stat.S_IMODE((out/stage.FILES[0]).stat().st_mode)&0o077,0)
+            manifest=json.loads((out/stage.FILES[2]).read_text())
+            self.assertEqual(manifest["build_index"],12)
+            with self.assertRaises(FileExistsError):
+                stage.write_bundle(out,requests,binds,None,bundle)

@@ -28,6 +28,7 @@ for everything that needs the pack scripts. Its output is lines of tab-separated
         Cuphead UnityPy asset preparation and optional native renderer preview build.
     builder_cli.py cuphead runtime-object [--output FILE]
     builder_cli.py cuphead stage-structure <game> --private-structure-c FILE
+    builder_cli.py cuphead stage-pages <game> <private-plan> --private-output-dir DIR
         Internal native linker inputs only. These do not produce a playable package.
     builder_cli.py --run-script <script> [args]   (one of the build's jobs: how a release runs the pack scripts)
 """
@@ -280,6 +281,9 @@ def main():
         if len(sys.argv) > 2 and sys.argv[2] == "stage-structure":
             from cuphead_builder.cuphead_stage_abi_coverage import main as cuphead_stage_structure
             return cuphead_stage_structure(sys.argv[3:])
+        if len(sys.argv) > 2 and sys.argv[2] == "stage-pages":
+            from cuphead_builder.cuphead_stage_page_archive import main as cuphead_stage_pages
+            return cuphead_stage_pages(sys.argv[3:])
         if len(sys.argv) > 2 and sys.argv[2] == "full-audit":
             from cuphead_builder.cuphead_full_audit import main as cuphead_full_audit
             return cuphead_full_audit(sys.argv[3:])

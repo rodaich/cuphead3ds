@@ -1,0 +1,124 @@
+"""Prepare private verified Root Pack PICA pages and an independent catalog."""
+import argparse
+from contextlib import redirect_stdout, redirect_stderr
+import io
+import json
+from pathlib import Path
+from hashlib import file_digest
+
+from .cuphead_levels_private_data import exclusive_write
+from .cuphead_pica_page_archive import c_catalog, write_original_atlas_archive
+from .cuphead_prefab_atlas_receipt import typed_identity
+from .cuphead_prefab_pica_textures import BundleTextureSource
+from .cuphead_stage_index import data_directory
+from .cuphead_stage_sprite_sources import LocalExternalResolver, load_original_stage_renderers, need, read
+
+FILES=("root-pack-pages.bin","root-pack-pages.inc","root-pack-textures.json")
+
+
+def texture_inputs(rows, resolver, bundle_source):
+    """Get dimensions independently for each exact color and alpha texture."""
+    dimensions={}
+    routes=[]
+    def probe(identity):
+        key=typed_identity(identity,"Texture2D")
+        if key not in dimensions:
+            if len(key)==4:
+                need(bundle_source is not None,"stage_pages_need_bundle_lineage")
+                tree=bundle_source.read_texture(key,lambda metadata,*_: metadata)
+            else:
+                tree=read(key,resolver)[1]
+            wh=(tree.get("m_Width"),tree.get("m_Height"))
+            need(all(type(v) is int and 0<v<=16384 for v in wh),"stage_pages_bad_dimensions")
+            dimensions[key]=wh
+        return key
+    for row in rows:
+        route=row.texture_receipt
+        if route is None:
+            need(row.links.sprite.status=="explicit_null","stage_pages_unverified_renderer_texture")
+            routes.append((row.links.renderer,None,None))
+            continue
+        need(route.get("sprite")==row.links.sprite.target,"stage_pages_renderer_sprite_mismatch")
+        color=probe(route["texture"])
+        if "texture_dimensions" in route:
+            expected=route["texture_dimensions"]
+            need((expected.get("width"),expected.get("height"))==dimensions[color],
+                 "stage_pages_changed_texture_dimensions")
+        alpha=probe(route["alpha_texture"]) if route["alpha_texture"] is not None else None
+        routes.append((row.links.renderer,color,alpha))
+    namespaces=sorted({tex[:-2] for tex in dimensions})
+    keys={}
+    for tex in dimensions:
+        scope=tex[:-2]
+        pid=tex[-2]&0xffffffffffffffff
+        keys[tex]=(namespaces.index(scope)+1,pid&0xffffffff,pid>>32)
+    need(keys and len(set(keys.values()))==len(keys),"stage_pages_empty_or_ambiguous_texture_keys")
+    requests=tuple(sorted((key,tex,dimensions[tex]) for tex,key in keys.items()))
+    bindings=tuple((renderer,keys.get(color),keys.get(alpha)) for renderer,color,alpha in routes)
+    return requests,bindings
+
+
+def write_bundle(directory,requests,bindings,resolver,bundle_source,check_source=None):
+    """Create only a fresh private output directory, with no sticky partial build."""
+    directory.mkdir(mode=0o700,exist_ok=False)
+    archive,catalog,routes=(directory/name for name in FILES)
+    try:
+        pages=write_original_atlas_archive(archive,requests,resolver,bundle_source)
+        if check_source is not None:
+            check_source()
+        exclusive_write(catalog,c_catalog(pages).encode("ascii"))
+        exclusive_write(routes,json.dumps({"schema":1,"build_index":12,"texture_links":bindings,
+                           "texture_dimensions":[(key,size) for key,_,size in requests]},
+                           separators=(",",":")).encode("ascii"))
+    except BaseException:
+        for path in (archive,catalog,routes):
+            path.unlink(missing_ok=True)
+        directory.rmdir()
+        raise
+    return {"status":"verified_original_root_pack_pica_page_archive","renderer_rows":len(bindings),
+            "source_textures":len(requests),"packed_pages":len(pages),
+            "packed_bytes":sum(row.length for row in pages),"covers_gpu_draw":False}
+
+
+def prepare(installation,world,directory,bundle_root,loader=None):
+    if loader is None:
+        import UnityPy
+        loader=UnityPy.load
+    bundle=None
+    def factory(root,tags):
+        nonlocal bundle
+        bundle=BundleTextureSource(root,tags)
+        return bundle
+    rows=load_original_stage_renderers(installation,world,bundle_root=bundle_root,loader=loader,atlas_factory=factory)
+    resolver=LocalExternalResolver(data_directory(installation),loader)
+    requests,bindings=texture_inputs(rows,resolver,bundle)
+    def checked_scene():
+        path=data_directory(installation)/"level12"
+        need(path.is_file() and not path.is_symlink(),"stage_pages_invalid_scene")
+        with path.open("rb") as f:
+            need(file_digest(f,"sha256").hexdigest()==world.get("serialized_sha256"),"stage_pages_scene_changed")
+    return write_bundle(directory,requests,bindings,resolver,bundle,checked_scene)
+
+
+def main(argv=None):
+    p=argparse.ArgumentParser(description=__doc__)
+    p.add_argument("installation",type=Path)
+    p.add_argument("private_world_plan",type=Path)
+    p.add_argument("--private-output-dir",type=Path,required=True)
+    p.add_argument("--bundle-root",type=Path)
+    args=p.parse_args(argv)
+    stage="world_plan"
+    try:
+        with redirect_stdout(io.StringIO()),redirect_stderr(io.StringIO()):
+            world=json.loads(args.private_world_plan.read_text(encoding="utf-8"))
+            stage="source_texture_payload"
+            result=prepare(args.installation,world,args.private_output_dir,args.bundle_root)
+    except Exception:
+        print(json.dumps({"status":"original_root_pack_pica_page_archive_unverified","stage":stage}))
+        return 1
+    print(json.dumps(result,sort_keys=True))
+    return 0
+
+
+if __name__=="__main__":
+    raise SystemExit(main())

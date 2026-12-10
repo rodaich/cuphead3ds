@@ -14,6 +14,9 @@ on:
       - tools/cuphead_builder/cuphead_stage_graph.py
       - tools/cuphead_builder/cuphead_stage_world_plan.py
       - tools/cuphead_builder/cuphead_stage_sprite_sources.py
+      - tools/cuphead_builder/cuphead_stage_page_archive.py
+      - tools/cuphead_builder/cuphead_pica_page_archive.py
+      - tools/cuphead_builder/test_cuphead_stage_page_archive.py
       - tools/cuphead_builder/test_cuphead_stage_sprite_sources.py
       - tools/cuphead_builder/cuphead_script_schema.py
       - tools/cuphead_builder/cuphead_strict_tree_bytes.py
@@ -309,6 +312,19 @@ jobs:
           python -m tools.cuphead_builder.cuphead_stage_sprite_sources "$GAME" \
             "$RUNNER_TEMP/private-root-pack-world-plan.json" \
             --bundle-root "$GAME/Cuphead_Data/StreamingAssets/AssetBundles"
+
+      - name: Pack original Root Pack texture pages privately
+        continue-on-error: true
+        run: |
+          set -euo pipefail
+          GAME="$(cat /tmp/cuphead-game-path.txt)"
+          python -m unittest tools.cuphead_builder.test_cuphead_stage_page_archive -v
+          private_dir="$(mktemp -d "$RUNNER_TEMP/private-stage-pages-XXXXXX")"
+          trap 'rm -rf -- "$private_dir"' EXIT
+          python -m tools.cuphead_builder.cuphead_stage_page_archive "$GAME" \
+            "$RUNNER_TEMP/private-root-pack-world-plan.json" \
+            --bundle-root "$GAME/Cuphead_Data/StreamingAssets/AssetBundles" \
+            --private-output-dir "$private_dir/pages"
 
       - name: Resolve original Veggies level-local jump audio bank references
         continue-on-error: true

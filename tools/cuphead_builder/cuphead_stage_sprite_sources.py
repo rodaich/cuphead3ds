@@ -86,7 +86,8 @@ def stage_renderer_sources(plan,resolver,*,dynamic=None):
     return tuple(result)
 
 
-def load_original_stage_renderers(install,plan,*,loader=None,dynamic=None,bundle_root=None):
+def load_original_stage_renderers(install,plan,*,loader=None,dynamic=None,bundle_root=None,
+                                  atlas_factory=BundleAtlases):
     """Read the original private installation and require the same level12 bytes as its plan."""
     if loader is None:
         import UnityPy
@@ -117,7 +118,7 @@ def load_original_stage_renderers(install,plan,*,loader=None,dynamic=None,bundle
                              "stage_renderer_unverified_atlas_tags")
                         tags.update(names)
         if tags:
-            dynamic=BundleAtlases(bundle_root,tags)
+            dynamic=atlas_factory(bundle_root,tags)
     rows=stage_renderer_sources(plan,resolver,dynamic=dynamic)
     need(before==digest(),"stage_renderer_world_source_changed")
     return rows
