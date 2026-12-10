@@ -37,4 +37,11 @@ typedef struct {
 int cup_u_publish_transform_hierarchy(const CupTransformBoot *rows, uint32_t count_rows,
                                       uint32_t transform_type);
 
+/* Exact externally established world-space snapshot, not a Transform setter:
+ * does not compute local TRS or propagate position to descendants. */
+int cup_u_publish_transform_world_position(const unsigned char *transform, uint32_t transform_type,
+                                           const uint32_t world_xyz[3]);
+int cup_u_read_transform_world_position(const unsigned char *transform, uint32_t transform_type,
+                                        uint32_t world_xyz[3]);
+
 #endif

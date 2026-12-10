@@ -10,7 +10,8 @@ typedef struct {
     unsigned alive;
     unsigned has_world_rotation;
     unsigned has_parent, parent;
-    uint32_t world_rotation[4];
+    unsigned has_world_position;
+    uint32_t world_rotation[4], world_position[3];
 } Entry;
 
 static Entry entries[MAX_OBJECTS];
@@ -50,6 +51,7 @@ int cup_u_register(unsigned char *object, unsigned char *game_object)
     entry->alive = 1;
     entry->has_world_rotation = 0;
     entry->has_parent = 0;
+    entry->has_world_position = 0;
     ++count;
     return 1;
 }
@@ -181,6 +183,15 @@ static int parent_path_valid(unsigned i, unsigned forbidden, uint32_t transform_
     return 1;
 }
 
+static void invalidate_world_snapshots(void)
+{
+    // A changed parent relation alone cannot prove new world-space values.
+    for (unsigned i = 0; i < count; ++i) {
+        entries[i].has_world_rotation = 0;
+        entries[i].has_world_position = 0;
+    }
+}
+
 int cup_u_publish_transform_parent(const unsigned char *child, const unsigned char *parent,
                                    uint32_t transform_type)
 {
@@ -189,6 +200,8 @@ int cup_u_publish_transform_parent(const unsigned char *child, const unsigned ch
     unsigned p = parent ? live_transform(parent, transform_type) : MAX_OBJECTS;
     if (c == count || (parent && p == count) || !parent_path_valid(p, c, transform_type))
         return 0;
+    if (!entries[c].has_parent || entries[c].parent != p)
+        invalidate_world_snapshots();
     entries[c].parent = p;
     entries[c].has_parent = 1;
     return 1;
@@ -230,10 +243,43 @@ int cup_u_publish_transform_hierarchy(const CupTransformBoot *rows, uint32_t cou
                 return 0;
         verified[i] = found;
     }
+    unsigned changed = 0;
     for (uint32_t i = 0; i < count_rows; ++i) {
         uint32_t parent = rows[i].parent_index;
-        entries[verified[i]].parent = parent == UINT32_MAX ? MAX_OBJECTS : verified[parent];
+        unsigned next = parent == UINT32_MAX ? MAX_OBJECTS : verified[parent];
+        changed |= !entries[verified[i]].has_parent || entries[verified[i]].parent != next;
+        entries[verified[i]].parent = next;
         entries[verified[i]].has_parent = 1;
     }
+    if (changed)
+        invalidate_world_snapshots();
+    return 1;
+}
+
+int cup_u_publish_transform_world_position(const unsigned char *transform, uint32_t transform_type,
+                                           const uint32_t world_xyz[3])
+{
+    sync();
+    unsigned i = live_transform(transform, transform_type);
+    if (i == count || !world_xyz)
+        return 0;
+    for (unsigned d = 0; d < 3; ++d)
+        if ((world_xyz[d] & 0x7f800000u) == 0x7f800000u)
+            return 0;
+    for (unsigned d = 0; d < 3; ++d)
+        entries[i].world_position[d] = world_xyz[d];
+    entries[i].has_world_position = 1;
+    return 1;
+}
+
+int cup_u_read_transform_world_position(const unsigned char *transform, uint32_t transform_type,
+                                        uint32_t world_xyz[3])
+{
+    sync();
+    unsigned i = live_transform(transform, transform_type);
+    if (i == count || !entries[i].has_world_position || !world_xyz)
+        return 0;
+    for (unsigned d = 0; d < 3; ++d)
+        world_xyz[d] = entries[i].world_position[d];
     return 1;
 }

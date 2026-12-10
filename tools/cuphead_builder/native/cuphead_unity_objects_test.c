@@ -57,6 +57,23 @@ int main(void)
     CHECK(cup_u_read_transform_rotation(ta, TRANSFORM, world) && world[0] == qa[0]);
     CHECK(cup_u_read_transform_rotation(tb, TRANSFORM, world) && world[1] == qb[1]);
 
+    const uint32_t position[3] = {0x80000000u, 0xc3a00000u, 0u};
+    const uint32_t bad_position[3] = {0x3f800000u, 0x7f800000u, 0u};
+    uint32_t observed[3] = {19, 23, 29};
+    CHECK(!cup_u_read_transform_world_position(ta, TRANSFORM, observed) && observed[0] == 19);
+    CHECK(cup_u_publish_transform_world_position(ta, TRANSFORM, position));
+    CHECK(!cup_u_publish_transform_world_position(ta, TRANSFORM, bad_position));
+    CHECK(cup_u_read_transform_world_position(ta, TRANSFORM, observed));
+    CHECK(observed[0] == position[0] && observed[1] == position[1] && observed[2] == position[2]);
+    CHECK(!cup_u_read_transform_world_position(tb, TRANSFORM, observed));
+    CHECK(cup_u_publish_transform_parent(ta, 0, TRANSFORM));
+    CHECK(!cup_u_read_transform_world_position(ta, TRANSFORM, observed));
+    CHECK(cup_u_publish_transform_world_position(ta, TRANSFORM, position));
+    CHECK(cup_u_publish_transform_rotation(ta, TRANSFORM, qa));
+    CHECK(cup_u_publish_transform_rotation(tb, TRANSFORM, qb));
+    CHECK(cup_u_publish_transform_parent(ta, 0, TRANSFORM)); /* unchanged parent */
+    CHECK(cup_u_read_transform_world_position(ta, TRANSFORM, observed));
+
     CHECK(cup_u_get_transform(motor, TRANSFORM) == ta);
     CHECK(cup_u_get_transform(ta, TRANSFORM) == ta);
     CHECK(cup_u_get_transform(box_b, TRANSFORM) == tb);
@@ -73,6 +90,7 @@ int main(void)
     CHECK(cup_u_finalize_destroy(a));
     CHECK(cup_u_equal(ta, 0) && cup_u_equal(box_a, 0));
     CHECK(!cup_u_read_transform_rotation(ta, TRANSFORM, world));
+    CHECK(!cup_u_read_transform_world_position(ta, TRANSFORM, observed));
     CHECK(!cup_u_publish_transform_rotation(ta, TRANSFORM, qb));
     CHECK(cup_u_read_transform_rotation(tb, TRANSFORM, world) && world[1] == qb[1]);
     CHECK(!cup_u_equal(box_b, 0) && cup_u_get_component(tb, is_box) == box_b);
@@ -83,10 +101,12 @@ int main(void)
     CHECK(cup_u_register(new_owner, new_owner));
     CHECK(cup_u_get_component(new_owner, is_box) == 0);
     CHECK(!cup_u_read_transform_rotation(ta, TRANSFORM, world));
+    CHECK(!cup_u_read_transform_world_position(ta, TRANSFORM, observed));
     unsigned char *unused = cup_rt_new(TRANSFORM, 4);
     unsigned char *new_transform = cup_rt_new(TRANSFORM, 4);
     CHECK(unused && new_transform == ta);
     CHECK(cup_u_register(new_transform, new_owner));
     CHECK(!cup_u_read_transform_rotation(new_transform, TRANSFORM, world));
+    CHECK(!cup_u_read_transform_world_position(new_transform, TRANSFORM, observed));
     return 0;
 }
