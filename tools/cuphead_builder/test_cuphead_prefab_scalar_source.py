@@ -22,7 +22,8 @@ class PrefabScalarSourceTests(unittest.TestCase):
                                              "c":field("third","0608",16),"d":field("no","061c",20)})
         layouts=[fake(t,n) for t,n in zip(src.IDENTITIES,src.NAMES)]
         proof=SimpleNamespace(assembly_sha256="A",controller=layouts[0],motor=layouts[1],
-                              player_input=layouts[2],animation=layouts[3],layouts=tuple(layouts))
+                              player_input=layouts[2],animation=layouts[3],layouts=tuple(layouts),
+                              scoped_layouts=tuple(zip(src.IDENTITIES,src.NAMES,layouts)))
         comp=dict(identity=original,metadata_status="script_generated",
                   script=("Assembly-CSharp","",src.NAMES[0],("local",3,"MonoScript")))
         words=src.source_scalars({"first":-0.0,"flag":True,"third":-2,"no":7,"ptr":{}},

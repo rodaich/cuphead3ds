@@ -111,7 +111,7 @@ def main(argv=None):
         bind.need([r.get("sha256") for r in aud["assemblies"] if r.get("file")==registry.ASSEMBLY]==[digest],
                   "prefab_coverage_unverified_digest")
         stage="managed_registry"
-        proof=registry.compose_player_registry(args.game_dll,digest)
+        proof=registry.compose_player_registry(args.game_dll,digest,plan=private["plan"])
         engine_sizes=None
         if args.probe_native:
             stage="native_abi"
@@ -122,6 +122,7 @@ def main(argv=None):
             engine_sizes=probe_native_prefab_engine_sizes()
         stage="coverage"
         summary=inventory(private["plan"],proof,engine_sizes=engine_sizes).safe_summary()
+        summary["authenticated_extension_types"]=len(proof.extensions)
         # Separate import keeps the planner and public count report acyclic.
         try:
             from .cuphead_prefab_scalar_source import bind_scalar_rows, execute_scalar_writes_arm11

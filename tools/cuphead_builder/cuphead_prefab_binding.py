@@ -39,6 +39,10 @@ SCOPED_PLAYER_TOKENS = {
     **ROOT_ROLE_TOKENS,
     "PlayerRecolorHandler": 0x02000ad2,
     "LevelPlayerShadow": 0x02000a38,
+    "LevelPlayerParryAnimator": 0x02000a34,
+    "PlayerScreenEffectController": 0x02000a42,
+    "DamageReceiverChild": 0x02000af5,
+    "AnimatableSortingOrder": 0x02000b0c,
 }
 UINT32_MAX = 0xffffffff
 BATCH_LIMIT = 256

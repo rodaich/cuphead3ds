@@ -48,7 +48,7 @@ def bind_scalar_rows(plan, proof):
     """
     layouts=proof.layouts
     need(len(layouts)==len(IDENTITIES),"prefab_scalar_layout_scope")
-    return _bind_scalar_rows(plan,proof.assembly_sha256,zip(IDENTITIES,NAMES,layouts))
+    return _bind_scalar_rows(plan,proof.assembly_sha256,proof.scoped_layouts)
 
 
 def _bind_scalar_rows(plan,digest,scoped_layouts):
@@ -70,7 +70,9 @@ def _bind_scalar_rows(plan,digest,scoped_layouts):
                 candidates[field_name]=None # Ambiguous shadowed field.
             else:
                 candidates[field_name]=entry
-        known[(ASSEMBLY,"",name)]=candidates
+        scope=(ASSEMBLY,"",name)
+        need(scope not in known,"prefab_scalar_duplicate_layout_scope")
+        known[scope]=candidates
     sources={}
     for row in plan.get("private_strict_scalar_sources",[]):
         identity=scoped_identity(row["identity"],{"MonoBehaviour"})

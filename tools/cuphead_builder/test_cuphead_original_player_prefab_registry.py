@@ -8,8 +8,16 @@ from unittest.mock import patch, sentinel
 
 try:
     from . import cuphead_original_player_prefab_registry as reg
+    from .cuphead_player_template import plan_private_player_template
+    from .cuphead_original_prefab_coverage import inventory
+    from .cuphead_prefab_scalar_source import bind_scalar_rows
+    from .test_player_template import fixture
 except ImportError:
     import cuphead_original_player_prefab_registry as reg
+    from cuphead_player_template import plan_private_player_template
+    from cuphead_original_prefab_coverage import inventory
+    from cuphead_prefab_scalar_source import bind_scalar_rows
+    from test_player_template import fixture
 
 
 DIGEST = "ab" * 32
@@ -66,21 +74,79 @@ class OriginalPlayerRegistryTests(unittest.TestCase):
         self.layout_fn = [self.mock(api,return_value=row) for api,row in
                           zip(("controller_layout","motor_layout","input_layout","animation_layout"),self.proofs)]
         by_token = lambda _md,_digest,which: self.proofs[reg.IDENTITIES.index(which)]
+        self.extension_proofs={key:proof(key,reg.NESTED_CONFIG[key][0]) for key in reg.EXTENSION_CTORS}
+        self.plan=include_nested(plan_private_player_template(fixture()[0]))
         self.manager_layout = self.mock("manager_layout", side_effect=by_token)
         self.support_layout = self.mock("support_layout", side_effect=by_token)
-        self.nested_layout = self.mock("nested_layout", side_effect=by_token)
+        self.nested_layout = self.mock("nested_layout", side_effect=lambda md,dgst,key:
+                                       self.extension_proofs[key] if key in self.extension_proofs
+                                       else by_token(md,dgst,key))
 
     def mock(self, name, **kwargs):
         p = patch.object(reg,name,**kwargs)
         self.addCleanup(p.stop)
         return p.start()
 
+    def add_extension(self,key,*,assembly=reg.ASSEMBLY,path_id=915):
+        components=self.plan["owners"][1]["components"]
+        components.append(dict(identity=("resources.assets",path_id,"MonoBehaviour"),
+                               ordinal=len(components),metadata_status="script_generated",enabled=1,
+                               script=(assembly,"",reg.NESTED_CONFIG[key][0],
+                                       ("sharedassets12.assets",950+list(reg.EXTENSION_CTORS).index(key),"MonoScript"))))
+
+    def test_present_authentic_scope_enrolled_once_for_all_ordered_rows(self):
+        key=list(reg.EXTENSION_CTORS)[1]
+        name=reg.NESTED_CONFIG[key][0]
+        self.add_extension(key,path_id=915)
+        self.add_extension(key,assembly=reg.ASSEMBLY[:-4],path_id=916)
+        self.extension_proofs[key]["fields"]={"field":dict(symbol=name+"::checked",
+                                                         signature_hex="0602",offset=4)}
+        self.plan["private_strict_scalar_sources"]=[
+            dict(identity=("resources.assets",915,"MonoBehaviour"),words={"checked":(1,1)})
+        ]
+        actual=reg.compose_player_registry(self.dll,DIGEST,plan=self.plan)
+        self.assertEqual(tuple(k for k,_,_ in actual.extensions),(key,))
+        self.assertEqual(self.nested_layout.call_count,3)
+        self.nested_layout.assert_called_with(self.metadata,DIGEST,key)
+        self.assertEqual(inventory(self.plan,actual).managed_verified_rows,12)
+        self.assertEqual(bind_scalar_rows(self.plan,actual).slots,((int(key,16),8,4,1),))
+        self.plan["private_strict_scalar_sources"].clear()
+        self.assertEqual(bind_scalar_rows(self.plan,actual).writes,())
+        bound=reg.bind_with_original_player_registry(self.plan,self.dll,DIGEST,
+                                      engine_sizes={"GameObject":4,"Transform":8,"BoxCollider2D":48})
+        self.assertEqual(bound.components.count((1,int(key,16),8)),2)
+
+    def test_absent_or_lookalike_scopes_never_receive_layout(self):
+        key=next(iter(reg.EXTENSION_CTORS))
+        self.add_extension(key,assembly="OtherGame",path_id=915)
+        result=reg.compose_player_registry(self.dll,DIGEST,plan=self.plan)
+        self.assertEqual(result.extensions,())
+        self.assertEqual(self.nested_layout.call_count,2)
+        with self.assertRaisesRegex(reg.PrefabBindingError,"unmapped_managed_type"):
+            reg.bind_with_original_player_registry(self.plan,self.dll,DIGEST,
+                                      engine_sizes={"GameObject":4,"Transform":8,"BoxCollider2D":48})
+
+    def test_present_extension_metadata_failure_does_not_enroll_partially(self):
+        key=next(iter(reg.EXTENSION_CTORS))
+        self.add_extension(key)
+        old=self.nested_layout.side_effect
+        def fail(md,dgst,token):
+            if token==key:
+                raise ValueError("private-source")
+            return old(md,dgst,token)
+        self.nested_layout.side_effect=fail
+        binder=self.mock("bind_player_prefab")
+        with self.assertRaisesRegex(reg.PrefabBindingError,
+                                    "^prefab_registry_original_extension_abi_unverified$"):
+            reg.bind_with_original_player_registry(self.plan,self.dll,DIGEST,engine_sizes={})
+        binder.assert_not_called()
+
     def test_all_proofs_share_metadata_and_enroll_exact_caps(self):
         binding = self.mock("bind_player_prefab",return_value=sentinel.bound)
-        out = reg.bind_with_original_player_registry(sentinel.plan,self.dll,DIGEST,
+        out = reg.bind_with_original_player_registry(self.plan,self.dll,DIGEST,
                                                       engine_sizes=sentinel.engine)
         self.assertIs(out,sentinel.bound)
-        binding.assert_called_once_with(sentinel.plan,engine_sizes=sentinel.engine,
+        binding.assert_called_once_with(self.plan,engine_sizes=sentinel.engine,
             managed_layouts=(self.proofs[2],),assembly_sha256=DIGEST,
             authoritative_components=tuple(p["authoritative_component"] for i,p in enumerate(self.proofs) if i!=2))
         for fn in self.layout_fn:

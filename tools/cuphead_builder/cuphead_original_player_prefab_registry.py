@@ -1,6 +1,7 @@
 """Compose private, original-DLL player ABI evidence for prefab enrollment.
 
-Only the ten proved managed types are supplied here. The native GameObject
+The ten core managed layouts are always proved. Optional candidates are proved
+only when present in the exact private prefab scope. The native GameObject
 and component service sizes must come from the runtime's explicit registry.
 No serialized row can add its own type or supply a managed allocation size.
 """
@@ -13,7 +14,8 @@ try:
     from .cuphead_player_controller_layout import layout_from_metadata as controller_layout
     from .cuphead_player_manager_layout import COLLIDER, WEAPON, layout_from_metadata as manager_layout
     from .cuphead_player_motor_layout import layout_from_metadata as motor_layout
-    from .cuphead_player_nested_layout import RECOLOR, SHADOW, layout_from_metadata as nested_layout
+    from .cuphead_player_nested_layout import (CONFIG as NESTED_CONFIG, EXTENSION_CTORS, RECOLOR, SHADOW,
+                                             candidate_coverage, layout_from_metadata as nested_layout)
     from .cuphead_player_support_layout import CAMERA, STATS, layout_from_metadata as support_layout
     from .cuphead_playerinput_layout import ABI as INPUT_ABI, playerinput_layout_from_metadata as input_layout
     from .cuphead_prefab_binding import bind_player_prefab, PrefabBindingError, register_authoritative_components
@@ -23,7 +25,8 @@ except ImportError:
     from cuphead_player_controller_layout import layout_from_metadata as controller_layout
     from cuphead_player_manager_layout import COLLIDER, WEAPON, layout_from_metadata as manager_layout
     from cuphead_player_motor_layout import layout_from_metadata as motor_layout
-    from cuphead_player_nested_layout import RECOLOR, SHADOW, layout_from_metadata as nested_layout
+    from cuphead_player_nested_layout import (CONFIG as NESTED_CONFIG, EXTENSION_CTORS, RECOLOR, SHADOW,
+                                             candidate_coverage, layout_from_metadata as nested_layout)
     from cuphead_player_support_layout import CAMERA, STATS, layout_from_metadata as support_layout
     from cuphead_playerinput_layout import ABI as INPUT_ABI, playerinput_layout_from_metadata as input_layout
     from cuphead_prefab_binding import bind_player_prefab, PrefabBindingError, register_authoritative_components
@@ -51,6 +54,7 @@ class OriginalPlayerRegistry:
     stats: dict = field(repr=False)
     recolor: dict = field(repr=False)
     shadow: dict = field(repr=False)
+    extensions: tuple = field(default=(), repr=False)
 
     @property
     def layouts(self):
@@ -58,9 +62,13 @@ class OriginalPlayerRegistry:
                 self.collider_manager, self.weapon_manager, self.camera, self.stats, self.recolor, self.shadow)
 
     @property
+    def scoped_layouts(self):
+        return (*zip(IDENTITIES,NAMES,self.layouts),*self.extensions)
+
+    @property
     def capabilities(self):
         return tuple(layout["authoritative_component"]
-                     for token,layout in zip(IDENTITIES,self.layouts) if token != IDENTITIES[2])
+                     for token,_,layout in self.scoped_layouts if token != IDENTITIES[2])
 
 
 def require(ok, reason):
@@ -68,8 +76,12 @@ def require(ok, reason):
         raise PrefabBindingError(reason)
 
 
-def compose_player_registry(original_dll, digest):
-    """Authenticate all ten payloads against a single raw Metadata handle."""
+def compose_player_registry(original_dll, digest, *, plan=None):
+    """Authenticate core payloads and only source-present extensions from one raw handle.
+
+    Enrollment proves allocation shape, not constructor execution or that any
+    authored reference is linked. A present but invalid extension fails closed.
+    """
     path = Path(original_dll)
     require(isinstance(digest, str) and re.fullmatch(r"[0-9a-f]{64}", digest),
             "prefab_registry_bad_digest")
@@ -82,6 +94,7 @@ def compose_player_registry(original_dll, digest):
         except Exception:
             raise PrefabBindingError("prefab_registry_original_metadata_unavailable") from None
         layouts = []
+        extensions = []
         for prove, label in (
             (controller_layout, "prefab_registry_original_controller_abi_unverified"),
             (motor_layout, "prefab_registry_original_motor_abi_unverified"),
@@ -104,12 +117,22 @@ def compose_player_registry(original_dll, digest):
                 layouts.append(prove(meta, digest))
             except Exception:
                 raise PrefabBindingError(label) from None
+        if plan is not None:
+            try:
+                for token in EXTENSION_CTORS:
+                    if not candidate_coverage(plan,(token,))[1]:
+                        continue
+                    name=NESTED_CONFIG[token][0]
+                    extensions.append((token,name,nested_layout(meta,digest,token)))
+            except Exception:
+                raise PrefabBindingError("prefab_registry_original_extension_abi_unverified") from None
     finally:
         if meta is not None:
             meta.close()
 
+    registry = OriginalPlayerRegistry(digest,*layouts,extensions=tuple(extensions))
     common = {label: {} for label in MAPS}
-    for layout, token, name in zip(layouts, IDENTITIES, NAMES):
+    for token, name, layout in registry.scoped_layouts:
         require(isinstance(layout, dict) and layout.get("assembly") == ASSEMBLY
                 and layout.get("assembly_sha256") == digest
                 and type(layout.get("engine_root_payload_prefix")) is int
@@ -135,7 +158,6 @@ def compose_player_registry(original_dll, digest):
                     and cap.get("namespace") == "" and cap.get("class") == name
                     and cap.get("instance_payload_bytes") == size,
                     "prefab_registry_bad_component")
-    registry = OriginalPlayerRegistry(digest,*layouts)
     register_authoritative_components(registry.capabilities, digest, {})
     return registry
 
@@ -148,7 +170,7 @@ def bind_with_original_player_registry(plan, original_dll, digest, *, engine_siz
     component capabilities. Missing native services or missing managed layouts
     prevent any bound result; this is not a partial clone API.
     """
-    registry = compose_player_registry(original_dll, digest)
+    registry = compose_player_registry(original_dll, digest, plan=plan)
     require(isinstance(other_verified_components, (tuple, list)), "prefab_registry_bad_components")
     return bind_player_prefab(
         plan, engine_sizes=engine_sizes, managed_layouts=(registry.player_input,),
