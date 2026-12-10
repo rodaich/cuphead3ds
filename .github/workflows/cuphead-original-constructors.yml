@@ -205,6 +205,7 @@ jobs:
               tools.cuphead_builder.test_cuphead_startup_random \
               tools.cuphead_builder.test_cuphead_player_factory_cast \
               tools.cuphead_builder.test_cuphead_player_instantiate \
+              tools.cuphead_builder.test_cuphead_level_current \
               tools.cuphead_builder.test_cuphead_player_deferred_destroy_proof \
               tools.cuphead_builder.test_cuphead_player_deferred_cleanup_aot \
               tools.cuphead_builder.test_cuphead_transform_list_proof -v

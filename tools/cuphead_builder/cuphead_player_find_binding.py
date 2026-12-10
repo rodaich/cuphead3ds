@@ -269,6 +269,42 @@ def factory_retro_cast(tables, pe, game, root_ops):
     return {"offset":0x211cc4,"type":RETRO_LEVEL}
 
 
+def level_current_accessors(tables, pe, game):
+    """Auth exact static Level reference and its original Awake/OnDestroy writers."""
+    field,owner=get(rows(tables,"Field"),0x04001bda),get(rows(tables,"TypeDef"),LEVEL)
+    need(type_name(owner)=="Level" and any(e.row is field for e in owner.FieldList)
+         and str(field.Name)=="<Current>k__BackingField" and field.Flags.fdStatic
+         and not field.Flags.fdLiteral and not field.Flags.fdHasFieldRVA
+         and blob(field.Signature).hex()=="06129244","level_current_missing_exact_field")
+    for token,name,sig,shape,site in (
+        (0x06001269,"get_Current","0000129244",("ldsfld","ret"),0),
+        (0x0600126a,"set_Current","000101129244",("ldarg.0","stsfld","ret"),1),
+    ):
+        method=checked_method(tables,LEVEL,token,"Level",name,sig,True)
+        record=game[token]
+        raw=CilMethodBody(_DnfileMethodBodyReader(pe,method))
+        decoded=record.get("instructions") or []
+        need(not method.Flags.mdVirtual and not raw.exception_handlers and not raw.local_var_sig_tok
+             and record.get("rva")==int(method.Rva) and record.get("local_signature_hex")==""
+             and record.get("name")==name and record.get("assembly")==GAME
+             and record.get("declaring_type_token")=="0x02000491"
+             and tuple(i.opcode.name for i in raw.instructions)==shape and len(decoded)==len(shape)
+             and all((a.opcode.name,int(a.offset),a.get_bytes().hex())==
+                     (b.get("opcode"),b.get("offset"),b.get("bytes")) for a,b in zip(raw.instructions,decoded))
+             and getattr(raw.instructions[site].operand,"value",None)==0x04001bda,
+             "level_current_wrong_accessor")
+    for token,name,site,load in ((0x060012b8,"Awake",0x4b202,"ldarg.0"),
+                                 (0x060012bf,"OnDestroy",0x4b630,"ldnull")):
+        writer=checked_method(tables,LEVEL,token,"Level",name,"200001",False)
+        raw=CilMethodBody(_DnfileMethodBodyReader(pe,writer)).instructions
+        positions=[n for n,i in enumerate(raw) if int(i.offset)==site]
+        need(len(positions)==1 and positions[0]>0,"level_current_wrong_lifecycle_site")
+        n=positions[0]
+        need(raw[n-1].opcode.name==load and raw[n].opcode.name=="call"
+             and getattr(raw[n].operand,"value",None)==0x0600126a,"level_current_wrong_lifecycle_writer")
+    return {"getter":0x06001269,"setter":0x0600126a,"field":0x04001bda}
+
+
 def prove_player_find_binding(original, canonical_audit_dir, verify_arrays=False):
     folder=Path(canonical_audit_dir)
     log=folder/"CUPHEAD-MANAGED-METHODS.jsonl"
@@ -359,6 +395,7 @@ def prove_player_find_binding(original, canonical_audit_dir, verify_arrays=False
             except ImportError:
                 from cuphead_player_instantiate_proof import prove_player_instantiation
             result["factory_instantiate"]=prove_player_instantiation(md,tables,game,core)
+            result["level_current"]=level_current_accessors(tables,md.game,game)
         return result
     finally:
         md.close()

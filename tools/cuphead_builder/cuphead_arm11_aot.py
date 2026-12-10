@@ -1968,6 +1968,30 @@ def lower_method(token, record, get_sig, methods, fields, enum32, ref_types, met
                 drops,adds,required,pushed=2,1,("value","value"),("value",)
                 statement=(f"{{ u32 draw; if (cup_u_startup_random_range({stack(2)}, {stack(1)}, &draw)!=1) "
                            f"{{ __builtin_trap(); }} {stack(2)}=draw; }}")
+            elif (player_find_proof and "level_current" in player_find_proof and
+                  (token,op) in ((0x06001269,"ldsfld"),(0x0600126a,"stsfld"))):
+                reading=op=="ldsfld"
+                level="0x02000491"
+                kind="ref:"+level
+                name="get_Current" if reading else "set_Current"
+                sig="0000129244" if reading else "000101129244"
+                require(record.get("assembly")=="Assembly-CSharp.dll" and
+                        (own_token,record.get("type"),record.get("name"),record.get("signature_hex"))==
+                        (level,"Level",name,sig) and isinstance(operand,dict) and
+                        (operand.get("kind"),operand.get("table"),operand.get("rid"),
+                         operand.get("declaring_type_token"),operand.get("symbol"))==
+                        ("metadata_token","Field",0x1bda,level,"Level::<Current>k__BackingField"),
+                        "unverified original Level.Current accessor")
+                lookup_types.add(level)
+                if reading:
+                    adds,pushed=1,(kind,)
+                    statement=(f"if (!cup_u_read_level_current(cup_match_02000491, &{stack(0,kind)})) "
+                               "{ __builtin_trap(); }")
+                else:
+                    require(height and types[-1]==kind,"Level.Current setter requires managed Level")
+                    drops,required=1,(kind,)
+                    statement=(f"if (!cup_u_write_level_current({stack(1,kind)}, cup_match_02000491)) "
+                               "{ __builtin_trap(); }")
             elif fixed_time and op == "ldsfld":
                 owner, field = fixed_time
                 require(isinstance(operand, dict) and operand.get("kind") == "metadata_token"
@@ -3380,6 +3404,10 @@ def emit_c(methods, roots, fields=None, enum32=None, ref_types=None, method_owne
                         for k,v in shape.items() if k!="controller_field")
                 and not (set(shape["new_controller"])&set(shape["new_bool"])),
                 "invalid original player array site bindings")
+    if player_find_proof is not None and "level_current" in player_find_proof:
+        require(player_find_proof["level_current"]=={"getter":0x06001269,"setter":0x0600126a,"field":0x04001bda}
+                and {0x06001269,0x0600126a}<=methods.keys() and ref_types.get("0x02000491")=="Level",
+                "invalid original Level.Current static field proof")
     if player_find_proof is not None and "factory_instantiate" in player_find_proof:
         require(player_find_proof["factory_instantiate"]=={
                 0x211c9a:(0x282,0x02000a1d),0x211cb4:(0x283,0x02000a99),0x211cce:(0x284,0x020009dd)}
@@ -3862,6 +3890,10 @@ def emit_c(methods, roots, fields=None, enum32=None, ref_types=None, method_owne
                           f"if (!cup_match_{k[2:]}(tag) || !cup_rt_store_ref(slot, obj, tag)) {{ __builtin_trap(); }} }}")
     if any("cup_u_read_component_gameobject(" in body for body in bodies):
         header.append("extern int cup_u_read_component_gameobject(const unsigned char *, unsigned char **);")
+    if any("cup_u_read_level_current(" in body for body in bodies):
+        header.append("extern int cup_u_read_level_current(int (*)(u32), unsigned char **);")
+    if any("cup_u_write_level_current(" in body for body in bodies):
+        header.append("extern int cup_u_write_level_current(unsigned char *, int (*)(u32));")
     if any("cup_u_instantiate_player(" in body for body in bodies):
         header.append("extern int cup_u_instantiate_player(unsigned char *, u32, unsigned char **);")
     if any("cup_u_checked_component_cast(" in body for body in bodies):
