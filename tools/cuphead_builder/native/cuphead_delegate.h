@@ -35,6 +35,19 @@ typedef int (*CupDelegateMethodVisit)(unsigned char *target,uint32_t method,void
 unsigned char *cup_delegate_bind_revive_vec3(unsigned char *target,uint32_t method);
 int cup_delegate_visit_revive_vec3(unsigned char *snapshot,CupDelegateMethodVisit visit,void *context,int invoke);
 
+/* Scoped, closed System.Action for the two original PlayerStatsManager
+ * callbacks. Do not cast to another Action ABI (such as the ground event).
+ * The visitor authorizes a method identity before any invocation and uses
+ * the actual no-argument Action calling convention, not a dummy argument. */
+#define CUP_LEVEL_STATS_ACTION_TAG UINT32_C(0x02f002a1)
+#define CUP_LEVEL_STATS_RECEIVER UINT32_C(0x02000ad3)
+#define CUP_LEVEL_STATS_WIN UINT32_C(0x060042cd)
+#define CUP_LEVEL_STATS_LOSE UINT32_C(0x060042ce)
+typedef int (*CupLevelStatsActionVisit)(unsigned char *target,uint32_t method,void *context,int invoke);
+unsigned char *cup_delegate_bind_level_stats_action(unsigned char *target,uint32_t method);
+int cup_delegate_visit_level_stats_action(unsigned char *snapshot,CupLevelStatsActionVisit visit,
+                                         void *context,int invoke);
+
 /* Exact original Dialoguer handler TypeDefs from raw linked CLR metadata.
  * Immutable method identities are inspected here, never called via the
  * default single-reference ABI; TextPhase is an original value argument. */

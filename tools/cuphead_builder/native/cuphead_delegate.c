@@ -72,6 +72,9 @@ static int is_dialoguer(uint32_t tag)
 
 static int method_target(uint32_t tag,unsigned char *target,uint32_t method)
 {
+    if (tag==CUP_LEVEL_STATS_ACTION_TAG)
+        return (method==CUP_LEVEL_STATS_WIN || method==CUP_LEVEL_STATS_LOSE) &&
+            cup_rt_typeof(target)==CUP_LEVEL_STATS_RECEIVER;
     if (is_dialoguer(tag))
         return method==0x0600460du+3u*(tag-CUP_DIALOGUER_DELEGATE_FIRST) &&
             cup_rt_matches_payload(target,CUP_DIALOGUER_EVENTS_TAG,32u);
@@ -91,7 +94,8 @@ static int valid_method_leaf(uint32_t tag,const unsigned char *leaf)
 
 static int method_backed(uint32_t tag)
 {
-    return tag==CUP_ON_PLAYER_DEATH_HANDLER_TAG || tag==CUP_ON_REVIVE_HANDLER_TAG || is_dialoguer(tag);
+    return tag==CUP_ON_PLAYER_DEATH_HANDLER_TAG || tag==CUP_ON_REVIVE_HANDLER_TAG ||
+        tag==CUP_LEVEL_STATS_ACTION_TAG || is_dialoguer(tag);
 }
 
 static int valid(uint32_t tag, unsigned char *handle)
@@ -304,6 +308,31 @@ int cup_delegate_visit_revive_vec3(unsigned char *snapshot,CupDelegateMethodVisi
     return 1;
 }
 
+
+unsigned char *cup_delegate_bind_level_stats_action(unsigned char *target,uint32_t method)
+{
+    return bind_method(CUP_LEVEL_STATS_ACTION_TAG,target,method);
+}
+
+int cup_delegate_visit_level_stats_action(unsigned char *snapshot,CupLevelStatsActionVisit visit,
+                                         void *context,int invoke)
+{
+    if ((invoke!=0 && invoke!=1) || !visit || !snapshot || !valid(CUP_LEVEL_STATS_ACTION_TAG,snapshot))
+        return 0;
+    const uint32_t generation=cup_rt_generation(), n=count_of(snapshot);
+    for (uint32_t i=0;i<n;++i) {
+        const MethodClosure c=method_closure_of(leaf_at(snapshot,n,i));
+        if (visit(c.target,c.method,context,0)!=1 || generation!=cup_rt_generation())
+            return 0;
+    }
+    if (invoke)
+        for (uint32_t i=0;i<n;++i) {
+            const MethodClosure c=method_closure_of(leaf_at(snapshot,n,i));
+            if (visit(c.target,c.method,context,1)!=1 || generation!=cup_rt_generation())
+                return 0;
+        }
+    return 1;
+}
 
 unsigned char *cup_delegate_bind_dialoguer(uint32_t tag,unsigned char *target,uint32_t method)
 {
