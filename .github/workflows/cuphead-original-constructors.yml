@@ -259,6 +259,7 @@ jobs:
               tools.cuphead_builder.test_cuphead_player_mugman_aot \
               tools.cuphead_builder.test_cuphead_gameobject_activation \
               tools.cuphead_builder.test_cuphead_player_startdead_proof \
+              tools.cuphead_builder.test_cuphead_plane_player_startdead \
               tools.cuphead_builder.test_cuphead_plane_player_activation \
               tools.cuphead_builder.test_cuphead_player_startdead_position_proof \
               tools.cuphead_builder.test_cuphead_player_death_factory_proof \

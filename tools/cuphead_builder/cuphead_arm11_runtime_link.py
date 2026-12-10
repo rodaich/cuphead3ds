@@ -59,6 +59,7 @@ def build(cc, nm, output=None, directory=NATIVE, *, specialize=None):
             object_file = tmp / (unit.stem + ".o")
             subprocess.run([*cc, *FLAGS, "-std=c11", "-O2", "-Wall", "-Wextra", "-Werror",
                             "-ffreestanding", "-ffunction-sections", "-fdata-sections",
+                            "-fno-unwind-tables", "-fno-asynchronous-unwind-tables",
                             "-I", str(NATIVE), "-c", str(unit), "-o", str(object_file)], check=True)
             objects.append(str(object_file))
         linked = tmp / "runtime.o"
