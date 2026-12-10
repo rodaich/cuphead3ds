@@ -105,6 +105,14 @@ SAFE_REJECTIONS = {
     "opcode not implemented": "opcode_missing",
     "original AddChild requires raw virtual slot dispatch proof": "platform_virtual_slot",
     "original AddChild received wrong managed types": "platform_virtual_call_types",
+    "invalid original player revive slot proof": "revive_slot_proof",
+    "invalid original player revive field proof": "revive_field_proof",
+    "invalid original death effect typed clone proof": "death_effect_clone_proof",
+    "invalid original SetSprites renderer and material proof": "sprite_material_proof",
+    "original player revive target has wrong by-value Vector3 ABI": "revive_vector_abi",
+    "unsupported managed signature": "managed_signature",
+    "missing method body": "missing_body",
+
 }
 
 
@@ -115,7 +123,21 @@ def safe_frontier(exc):
         reason = SAFE_REJECTIONS.get(text[match.end():])
         loc = "unsupported managed instruction: method %s, IL_%s, opcode %s" % match.groups()
         return loc + ("; reason " + reason if reason else "")
-    return "unsupported managed closure or ABI (no instruction locator)"
+    # Whole-method validation and preflight can fail before an IL offset
+    # exists. Preserve its numeric MethodDef and only fixed reason codes;
+    # method/field names and source-bearing operands stay private.
+    whole = re.match(r"^(?:MethodDef |)(0x06[0-9a-f]{6})(?: [^:\n]+::[^:\n]+)?: ", text)
+    if whole:
+        tail = text[whole.end():]
+        nested = re.match(r"^MethodDef (0x06[0-9a-f]{6}): ", tail)
+        cause = tail[nested.end():] if nested else tail
+        label = SAFE_REJECTIONS.get(cause)
+        loc = "unsupported managed closure: method " + whole.group(1)
+        if nested and nested.group(1) != whole.group(1):
+            loc += ", dependency " + nested.group(1)
+        return loc + ("; reason " + label if label else "")
+    label = SAFE_REJECTIONS.get(text)
+    return "unsupported managed closure or ABI (no instruction locator)" + ("; reason " + label if label else "")
 
 
 def prove_grounded_probe_string(pe, record):

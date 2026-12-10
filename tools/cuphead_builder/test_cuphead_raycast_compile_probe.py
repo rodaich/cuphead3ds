@@ -19,6 +19,11 @@ class RaycastCompileProbeTests(unittest.TestCase):
         self.assertEqual(probe.safe_frontier(error),
                          "unsupported managed instruction: method 0x06003dae, IL_01fa, opcode call")
         self.assertNotIn("secret", probe.safe_frontier(probe.aot.Unsupported("secret payload")))
+        report = probe.safe_frontier(probe.aot.Unsupported(
+            "0x06003d66 ConfidentialType::ConfidentialMethod: MethodDef 0x06003b37: missing method body"))
+        self.assertEqual(report,"unsupported managed closure: method 0x06003d66, dependency 0x06003b37; reason missing_body")
+        self.assertEqual(probe.safe_frontier(probe.aot.Unsupported("invalid original player revive slot proof")),
+            "unsupported managed closure or ABI (no instruction locator); reason revive_slot_proof")
         prefix = "0x06003dae LevelPlayerMotor::HandleRaycasts: IL_21e3fb callvirt: "
         result = probe.safe_frontier(probe.aot.Unsupported(prefix +
             "original platform lookup requires GameObject and LevelPlatform locals"))
