@@ -44,3 +44,16 @@ int cup_transform_list_contains(const CupRefList *list, unsigned char *query, ui
     *found=0;
     return 1;
 }
+
+/* Confirm arena ownership and the exact inline backing ABI before access. */
+int cup_transform_list_managed_contains(unsigned char *object, uint32_t tag, uint32_t capacity,
+                                        unsigned char *query, uint32_t *found)
+{
+    if (!found || !capacity || capacity>1024 ||
+        !cup_rt_matches_payload(object,tag,(uint32_t)(sizeof(CupRefList)+capacity*sizeof(unsigned char *))))
+        return 0;
+    CupRefList *list=(CupRefList *)object;
+    if (list->capacity!=capacity || list->slots!=(unsigned char **)(object+sizeof(CupRefList)))
+        return 0;
+    return cup_transform_list_contains(list,query,found);
+}

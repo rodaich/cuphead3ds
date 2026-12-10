@@ -454,6 +454,7 @@ def compare(op, lhs, rhs):
 PLAYER_FIND_ELEMENT="0x020009d2"
 PLAYER_FIND_ARRAY="0x02d00002"
 GROUND_ACTION_TAG="0x02f002a0"
+TRANSFORM_LIST_SPEC="15120501120d"
 
 
 def declaring_type(token, record, method_owners):
@@ -1464,7 +1465,7 @@ def scoped_string_accessor(operand):
 
 def lower_method(token, record, get_sig, methods, fields, enum32, ref_types, method_owners,
                  local_signatures, factories, object_sizes, arena_ref_writes, base_prefixes, test_types,
-                 unity_registry, lookup_types, store_types, value_types, closed_lists, externals, array_types, fixed_time, vector2_math, camera_values, core_quat, boxcast_replay, hit_access, managed_ascii_casing, core_rect, bounds_positions, bounds_slots_setup, nullable_float, setup_layer_names, transform_helpers, transform_parent_property, level_bounds_insert, level_world_activation, raycast_geometry, single_boxcast_proof, raycast_world_position_proof, raycast_owner_math_proof, raycast_platform_proof, player_input_awake_proof, raycast_color_proof, raycast_debug_proof, platform_addchild_dispatch, player_find_proof, ground_action_proof):
+                 unity_registry, lookup_types, store_types, value_types, closed_lists, externals, array_types, fixed_time, vector2_math, camera_values, core_quat, boxcast_replay, hit_access, managed_ascii_casing, core_rect, bounds_positions, bounds_slots_setup, nullable_float, setup_layer_names, transform_helpers, transform_parent_property, level_bounds_insert, level_world_activation, raycast_geometry, single_boxcast_proof, raycast_world_position_proof, raycast_owner_math_proof, raycast_platform_proof, player_input_awake_proof, raycast_color_proof, raycast_debug_proof, platform_addchild_dispatch, player_find_proof, ground_action_proof, transform_contains_proof):
     require(record.get("body_status") == "decoded", "method body was not decoded")
     require(record.get("exception_handlers") == [], "exception handlers or unknown exception metadata")
     markers, result, instance = get_sig(token)
@@ -2811,6 +2812,30 @@ def lower_method(token, record, get_sig, methods, fields, enum32, ref_types, met
                 drops,required=1,(kind,)
                 statement=(f"if (!cup_delegate_invoke({GROUND_ACTION_TAG}u, {stack(1,kind)}, 0)) "
                            "{ __builtin_trap(); }")
+            elif (op=="callvirt" and token in (0x06000ff2,0x06003e03)
+                  and isinstance(operand,dict) and operand.get("kind")=="metadata_token"
+                  and operand.get("table")=="MemberRef" and operand.get("rid")==0x6fa):
+                expected={0x06000ff2:("0x0200043c","LevelPlatform","AddChild","200101120d"),
+                          0x06003e03:("0x02000a2c","PlatformManager","IsPlatformIgnored","200102120d")}[token]
+                require(transform_contains_proof is not None
+                        and record.get("assembly")=="Assembly-CSharp.dll"
+                        and (own_token,record.get("type"),record.get("name"),record.get("signature_hex"))==expected
+                        and ins.get("offset")==transform_contains_proof["contains_offsets"][token]
+                        and operand.get("declaring_symbol")=="System.Collections.Generic.List`1::Contains"
+                        and operand.get("scope_assembly")=="mscorlib"
+                        and operand.get("scope_public_key_token")=="b77a5c561934e089"
+                        and operand.get("owner_type_spec_hex")==TRANSFORM_LIST_SPEC
+                        and operand.get("signature_hex")=="2001021300",
+                        "original Transform Contains requires exact closed comparer and callsite proof")
+                layout=closed_lists[TRANSFORM_LIST_SPEC]
+                tag,cap=layout["tag"],layout["capacity"]
+                list_kind="ref:"+tag
+                require(height>=2 and types[-2]==list_kind and types[-1] in {"ref:0x01000003","null"},
+                        "original Transform Contains needs a typed list and Transform reference")
+                drops,adds=2,1
+                required,pushed=types[-2:],("value",)
+                statement=(f"if (!cup_transform_list_managed_contains({stack(2,list_kind)}, {tag}u, {cap}u,"
+                           f" {stack(1,types[-1])}, &{stack(2)})) {{ __builtin_trap(); }}")
             elif (op=="call" and player_find_array and isinstance(operand,dict)
                   and operand.get("kind")=="metadata_token" and operand.get("table")=="MethodSpec"
                   and operand.get("rid")==0xb2):
@@ -3061,7 +3086,7 @@ def field_layout(owner_name, owner_token, operand, fields, enum32, ref_types, th
     return offset, width, marker
 
 
-def emit_c(methods, roots, fields=None, enum32=None, ref_types=None, method_owners=None, local_signatures=None, factories=(), object_sizes=None, arena_ref_writes=False, base_prefixes=None, unity_registry=False, value_types=None, closed_lists=None, external_types=None, array_types=None, proven_collision_arrays=None, fixed_time=None, vector2_math=None, camera_values=None, core_quat=None, settings_hot=None, boxcast_replay=False, hit_access=None, managed_strings=False, managed_ascii_casing=False, core_rect=None, bounds_positions=False, bounds_slots_setup=False, nullable_float=False, setup_layer_names=None, transform_helpers=None, transform_parent_property=False, level_bounds_insert=False, level_world_activation=False, raycast_geometry=None, single_boxcast_proof=None, raycast_world_position_proof=None, raycast_owner_math_proof=None, raycast_platform_proof=None, player_input_awake_proof=None, raycast_color_proof=None, raycast_debug_proof=None, platform_addchild_dispatch=None, player_find_proof=None, ground_action_proof=None):
+def emit_c(methods, roots, fields=None, enum32=None, ref_types=None, method_owners=None, local_signatures=None, factories=(), object_sizes=None, arena_ref_writes=False, base_prefixes=None, unity_registry=False, value_types=None, closed_lists=None, external_types=None, array_types=None, proven_collision_arrays=None, fixed_time=None, vector2_math=None, camera_values=None, core_quat=None, settings_hot=None, boxcast_replay=False, hit_access=None, managed_strings=False, managed_ascii_casing=False, core_rect=None, bounds_positions=False, bounds_slots_setup=False, nullable_float=False, setup_layer_names=None, transform_helpers=None, transform_parent_property=False, level_bounds_insert=False, level_world_activation=False, raycast_geometry=None, single_boxcast_proof=None, raycast_world_position_proof=None, raycast_owner_math_proof=None, raycast_platform_proof=None, player_input_awake_proof=None, raycast_color_proof=None, raycast_debug_proof=None, platform_addchild_dispatch=None, player_find_proof=None, ground_action_proof=None, transform_contains_proof=None):
     """Lower selected methods and their same-module call closure."""
     signatures = {}
     definitions = {}
@@ -3106,6 +3131,14 @@ def emit_c(methods, roots, fields=None, enum32=None, ref_types=None, method_owne
                 "raycast Color needs exact audited red constructor/ABI")
         value_types = {**value_types,RAYCAST_COLOR:16}
         externals = {**externals,RAYCAST_COLOR:"UnityEngine.Color"}
+    if transform_contains_proof is not None:
+        require(unity_registry and isinstance(transform_contains_proof,dict)
+                and transform_contains_proof.get("original_transform_list_comparer_verified") is True
+                and isinstance(transform_contains_proof.get("contains_offsets"),dict)
+                and set(transform_contains_proof["contains_offsets"])=={0x06000ff2,0x06003e03}
+                and all(type(offset) is int and offset>=0 for offset in transform_contains_proof["contains_offsets"].values())
+                and TRANSFORM_LIST_SPEC in closed_lists and externals.get("0x01000003")=="UnityEngine.Transform",
+                "invalid original Transform list comparer proof")
     if ground_action_proof is not None:
         require(unity_registry and isinstance(ground_action_proof,dict)
                 and set(ground_action_proof)=={"reference","field_signature","invoke_offset","field_offsets"}
@@ -3389,7 +3422,16 @@ def emit_c(methods, roots, fields=None, enum32=None, ref_types=None, method_owne
         require(token in methods, f"unresolved MethodDef {token:#010x}")
         if token not in signatures:
             try:
-                signatures[token] = signature(methods[token], enum32, ref_types, value_types)
+                row=methods[token]
+                if token==0x06000fee and transform_contains_proof is not None:
+                    require((row.get("assembly"),row.get("declaring_type_token"),row.get("type"),
+                             row.get("name"),row.get("signature_hex"),row.get("is_static"))==
+                             ("Assembly-CSharp.dll","0x0200043c","LevelPlatform","get_players",
+                              "2000"+TRANSFORM_LIST_SPEC,False),
+                              "unproved original LevelPlatform closed list getter")
+                    signatures[token]=((),"ref:"+closed_lists[TRANSFORM_LIST_SPEC]["tag"],True)
+                else:
+                    signatures[token] = signature(row, enum32, ref_types, value_types)
             except ValueError as exc:
                 raise Unsupported(f"MethodDef {token:#010x}: {exc}") from exc
         return signatures[token]
@@ -3409,7 +3451,7 @@ def emit_c(methods, roots, fields=None, enum32=None, ref_types=None, method_owne
                 continue
             definitions[token], deps = lower_method(token, methods[token], get_sig, methods, fields or {}, enum32,
                                                       ref_types, method_owners, local_signatures, all_factories,
-                                                      object_sizes or {}, arena_ref_writes, base_prefixes, test_types, unity_registry, lookup_types, store_types, value_types, closed_lists, externals, array_types, fixed_time, vector2_math, camera_values, core_quat, boxcast_replay, hit_access, managed_ascii_casing, core_rect, bounds_positions, bounds_slots_setup, nullable_float, setup_layer_names, transform_helpers, transform_parent_property, level_bounds_insert, level_world_activation, raycast_geometry, single_boxcast_proof, raycast_world_position_proof, raycast_owner_math_proof, raycast_platform_proof, player_input_awake_proof, raycast_color_proof, raycast_debug_proof, platform_addchild_dispatch, player_find_proof, ground_action_proof)
+                                                      object_sizes or {}, arena_ref_writes, base_prefixes, test_types, unity_registry, lookup_types, store_types, value_types, closed_lists, externals, array_types, fixed_time, vector2_math, camera_values, core_quat, boxcast_replay, hit_access, managed_ascii_casing, core_rect, bounds_positions, bounds_slots_setup, nullable_float, setup_layer_names, transform_helpers, transform_parent_property, level_bounds_insert, level_world_activation, raycast_geometry, single_boxcast_proof, raycast_world_position_proof, raycast_owner_math_proof, raycast_platform_proof, player_input_awake_proof, raycast_color_proof, raycast_debug_proof, platform_addchild_dispatch, player_find_proof, ground_action_proof, transform_contains_proof)
         except Unsupported as exc:
             record = methods.get(token, {})
             raise Unsupported(f"{token:#010x} {record.get('type', '')}::{record.get('name', '')}: {exc}") from exc
@@ -3561,6 +3603,8 @@ def emit_c(methods, roots, fields=None, enum32=None, ref_types=None, method_owne
         header.append("extern int cup_u_read_component_gameobject(const unsigned char *, unsigned char **);")
     if player_input_awake_proof:
         header.append("extern int cup_u_set_monobehaviour_use_gui_layout(const unsigned char *, u32);")
+    if any("cup_transform_list_managed_contains(" in body for body in bodies):
+        header.append("extern int cup_transform_list_managed_contains(unsigned char *, u32, u32, unsigned char *, u32 *);")
     if any("cup_delegate_invoke(" in body for body in bodies):
         header.append("extern int cup_delegate_invoke(u32, unsigned char *, unsigned char *);")
     if any("cup_u_find_active_components(" in body for body in bodies):

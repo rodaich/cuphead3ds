@@ -168,6 +168,7 @@ jobs:
                 tools.cuphead_builder.test_cuphead_raycast_color \
                 tools.cuphead_builder.test_cuphead_ongrounded_platform \
                 tools.cuphead_builder.test_cuphead_grounded_action \
+                tools.cuphead_builder.test_cuphead_transform_contains_aot \
                 tools.cuphead_builder.test_cuphead_platform_dispatch \
                 tools.cuphead_builder.test_cuphead_platform_virtual_slot \
                 tools.cuphead_builder.test_cuphead_raycast_debug -v

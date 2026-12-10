@@ -126,7 +126,8 @@ jobs:
             tools.cuphead_builder.test_scene_component_query \
             tools.cuphead_builder.test_cuphead_platform_dispatch \
             tools.cuphead_builder.test_cuphead_player_scene_query_aot \
-            tools.cuphead_builder.test_cuphead_grounded_action -v
+            tools.cuphead_builder.test_cuphead_grounded_action \
+            tools.cuphead_builder.test_cuphead_transform_contains_aot -v
 
   windows-azahar-helper:
     runs-on: windows-latest

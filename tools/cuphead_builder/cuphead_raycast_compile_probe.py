@@ -21,12 +21,14 @@ try:
     from .cuphead_raycast_debug import WRAPPER, prove_debug_draw_line
     from .cuphead_platform_virtual_slot import prove_original_platform_addchild
     from .cuphead_ground_action_proof import prove_ground_action
+    from .cuphead_transform_list_proof import LIST_SIGNATURE, prove_transform_list
 except ImportError:
     import cuphead_arm11_aot as aot
     from cuphead_collision_layout import Metadata, blob, rows, table_name, type_name
     from cuphead_raycast_debug import WRAPPER, prove_debug_draw_line
     from cuphead_platform_virtual_slot import prove_original_platform_addchild
     from cuphead_ground_action_proof import prove_ground_action
+    from cuphead_transform_list_proof import LIST_SIGNATURE, prove_transform_list
 
 GAME = "Assembly-CSharp.dll"
 CORE = "UnityEngine.CoreModule.dll"
@@ -148,12 +150,15 @@ def probe(folder, dll, compiler):
                   raycast_debug_proof=prove_debug_draw_line(dll,game[WRAPPER]),
                   platform_addchild_dispatch=prove_original_platform_addchild(dll,game[0x06003db0]),
                   ground_action_proof=prove_ground_action(dll,game[0x06003db0]),
+                  transform_contains_proof=prove_transform_list(dll,folder),
                   single_boxcast_proof=aot.audit_single_boxcast_overload(physics))
     try:
         source = aot.emit_c(game, [ROOT], fields=fields, enum32=enum32, ref_types=refs,
                             base_prefixes=prefixes, arena_ref_writes=True, unity_registry=True,
                             external_types=externals, value_types=values, vector2_math=v2, camera_values=camera,
                             hit_access=hit_access, boxcast_replay=True, proven_collision_arrays={element:array},
+                            # Compile-only capacity: this object is never linked or used for live lists.
+                            closed_lists={LIST_SIGNATURE:{"tag":"0x02f00133","capacity":4}},
                             **proofs)
     except aot.Unsupported as exc:
         return safe_frontier(exc)
