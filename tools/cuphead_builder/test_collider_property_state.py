@@ -1,0 +1,67 @@
+"""Checked collider registration and exact original-ground properties on ARM11."""
+import os
+from pathlib import Path
+import shlex
+import subprocess
+import tempfile
+import unittest
+
+try:
+    from . import test_cuphead_fixed_time as arm
+except ImportError:
+    import test_cuphead_fixed_time as arm
+
+
+class ColliderPropertyTests(unittest.TestCase):
+    def test_exact_ground_component_state_on_arm11(self):
+        cc = os.getenv("ARM11_CC")
+        if not cc:
+            self.skipTest("set ARM11_CC")
+        native = Path(__file__).with_name("native")
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            compiler = shlex.split(cc)
+            (root/"entry.ld").write_text("ENTRY(main)\nSECTIONS { . = 0x10000; .text : { *(.text*) } }\n")
+            (root/"main.c").write_text("""
+#include "cuphead_unity_create.h"
+#include "cuphead_unity_objects.h"
+#include "cuphead_object_arena.h"
+#include "cuphead_managed_string.h"
+#include "cuphead_unity_physics_state.h"
+static _Alignas(8) unsigned char storage[1024];
+#define CHECK(p) do {if(!(p)) return __LINE__;} while(0)
+int main(void) {
+    CHECK(cup_rt_bind_arena(storage,sizeof storage));
+    unsigned char *owner=cup_u_create_named_gameobject(cup_rt_intern_string(0,0));
+    CHECK(owner && cup_u_is_registered_gameobject(owner,CUP_NATIVE_GAMEOBJECT));
+    unsigned char *box=cup_u_add_box_collider_2d(owner);
+    unsigned char *body=cup_u_add_rigidbody_2d(owner);
+    CHECK(box && body && !cup_u_add_rigidbody_2d(owner));
+    CHECK(!cup_u_add_box_collider_2d(box));
+    const uint32_t size[2]={0x461c4000u,0x43c80000u}; /* original 10000, 400 */
+    const uint32_t invalid[2]={0x7fc00000u,0};
+    CupBoxCollider2DState collider;
+    CupRigidbody2DState rigidbody;
+    CHECK(!cup_u_read_box_collider_state(box,&collider));
+    CHECK(cup_u_set_box_collider_size(box,size) && !cup_u_read_box_collider_state(box,&collider));
+    CHECK(cup_u_set_box_collider_trigger(box,1) && !cup_u_set_box_collider_size(box,invalid));
+    CHECK(cup_u_read_box_collider_state(box,&collider));
+    CHECK(collider.size_xy[0]==size[0] && collider.size_xy[1]==size[1] && collider.is_trigger==1);
+    CHECK(!cup_u_read_rigidbody_state(body,&rigidbody));
+    CHECK(cup_u_set_rigidbody_gravity_scale(body,0) && cup_u_set_rigidbody_drag(body,0));
+    CHECK(cup_u_set_rigidbody_angular_drag(body,0) && cup_u_set_rigidbody_kinematic(body,1));
+    CHECK(!cup_u_set_rigidbody_kinematic(body,2) && cup_u_read_rigidbody_state(body,&rigidbody));
+    CHECK(rigidbody.gravity_scale==0 && rigidbody.drag==0 && rigidbody.angular_drag==0 && rigidbody.is_kinematic==1);
+    CHECK(cup_u_finalize_destroy(owner));
+    CHECK(!cup_u_read_box_collider_state(box,&collider) && !cup_u_read_rigidbody_state(body,&rigidbody));
+    return 0;
+}
+""")
+            elf = root/"fixture.elf"
+            names = ("cuphead_object_arena.c", "cuphead_unity_objects.c",
+                     "cuphead_unity_create.c", "cuphead_managed_string.c", "cuphead_unity_physics_state.c")
+            subprocess.run([*compiler, "-march=armv6k", "-marm", "-mfloat-abi=hard", "-mfpu=vfp",
+                            "-ffreestanding", "-nostdlib", "-O2", "-Wall", "-Wextra", "-Werror",
+                            f"-Wl,-e,main,-T,{root/'entry.ld'}", "-I", str(native), str(root/"main.c"),
+                            *(str(native/n) for n in names), "-o", str(elf)], check=True)
+            arm.FixedTimeTests.run_elf(self,elf)

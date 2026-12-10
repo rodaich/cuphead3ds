@@ -169,7 +169,7 @@ int cup_u_read_transform_rotation(const unsigned char *transform, uint32_t trans
     return 1;
 }
 
-static unsigned live_transform(const unsigned char *obj, uint32_t transform_type)
+static unsigned live_component(const unsigned char *obj, uint32_t transform_type)
 {
     unsigned i = find(obj);
     if (i == count || !transform_type || entries[i].type != transform_type || !entries[i].alive
@@ -183,7 +183,7 @@ static int parent_path_valid(unsigned i, unsigned forbidden, uint32_t transform_
 {
     for (unsigned steps = 0; i != MAX_OBJECTS; ++steps) {
         if (steps >= count || i >= count || i == forbidden
-            || live_transform(entries[i].object, transform_type) != i || !entries[i].has_parent)
+            || live_component(entries[i].object, transform_type) != i || !entries[i].has_parent)
             return 0;
         i = entries[i].parent;
     }
@@ -203,8 +203,8 @@ int cup_u_publish_transform_parent(const unsigned char *child, const unsigned ch
                                    uint32_t transform_type)
 {
     sync();
-    unsigned c = live_transform(child, transform_type);
-    unsigned p = parent ? live_transform(parent, transform_type) : MAX_OBJECTS;
+    unsigned c = live_component(child, transform_type);
+    unsigned p = parent ? live_component(parent, transform_type) : MAX_OBJECTS;
     if (c == count || (parent && p == count) || !parent_path_valid(p, c, transform_type))
         return 0;
     if (!entries[c].has_parent || entries[c].parent != p)
@@ -217,7 +217,7 @@ int cup_u_publish_transform_parent(const unsigned char *child, const unsigned ch
 int cup_u_read_transform_parent(const unsigned char *child, uint32_t transform_type, unsigned char **out)
 {
     sync();
-    unsigned c = live_transform(child, transform_type);
+    unsigned c = live_component(child, transform_type);
     if (!out || c == count || !parent_path_valid(c, MAX_OBJECTS, transform_type))
         return 0;
     unsigned p = entries[c].parent;
@@ -241,7 +241,7 @@ int cup_u_publish_transform_hierarchy(const CupTransformBoot *rows, uint32_t cou
         return 0;
     unsigned verified[MAX_OBJECTS];
     for (uint32_t i = 0; i < count_rows; ++i) {
-        unsigned found = live_transform(rows[i].transform, transform_type);
+        unsigned found = live_component(rows[i].transform, transform_type);
         uint32_t parent = rows[i].parent_index;
         if (found == count || (parent != UINT32_MAX && parent >= i))
             return 0;
@@ -267,7 +267,7 @@ int cup_u_publish_transform_world_position(const unsigned char *transform, uint3
                                            const uint32_t world_xyz[3])
 {
     sync();
-    unsigned i = live_transform(transform, transform_type);
+    unsigned i = live_component(transform, transform_type);
     if (i == count || !world_xyz)
         return 0;
     for (unsigned d = 0; d < 3; ++d)
@@ -283,7 +283,7 @@ int cup_u_read_transform_world_position(const unsigned char *transform, uint32_t
                                         uint32_t world_xyz[3])
 {
     sync();
-    unsigned i = live_transform(transform, transform_type);
+    unsigned i = live_component(transform, transform_type);
     if (i == count || !entries[i].has_world_position || !world_xyz)
         return 0;
     for (unsigned d = 0; d < 3; ++d)
@@ -362,4 +362,18 @@ int cup_u_read_gameobject_tag(const unsigned char *owner, const unsigned char **
         return 0;
     *name = entries[i].tag_name;
     return 1;
+}
+
+int cup_u_is_registered_gameobject(const unsigned char *object, uint32_t type)
+{
+    sync();
+    unsigned i = find(object);
+    return i != count && entries[i].alive && entries[i].owner == i && entries[i].type == type
+        && cup_rt_typeof(object) == type;
+}
+
+int cup_u_is_registered_component(const unsigned char *object, uint32_t type)
+{
+    sync();
+    return live_component(object, type) != count;
 }

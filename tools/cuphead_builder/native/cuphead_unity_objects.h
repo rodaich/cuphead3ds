@@ -49,4 +49,6 @@ int cup_u_read_transform_world_position(const unsigned char *transform, uint32_t
 int cup_u_set_gameobject_layer(const unsigned char *object, uint32_t layer);
 int cup_u_read_gameobject_layer(const unsigned char *object, uint32_t *layer);
 
+int cup_u_is_registered_gameobject(const unsigned char *object, uint32_t type);
+int cup_u_is_registered_component(const unsigned char *object, uint32_t type);
 #endif
