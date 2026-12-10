@@ -28,7 +28,7 @@ class PicaPageResidencyTests(unittest.TestCase):
         if not cc:
             self.skipTest("ARM11 C compiler unavailable")
         with tempfile.TemporaryDirectory() as tmp:
-            for name in ("cuphead_pica_page_residency.c","cuphead_pica_tex_upload.c"):
+            for name in ("cuphead_pica_page_residency.c","cuphead_pica_tex_upload.c","cuphead_stage_sprite_pages.c"):
                 output=Path(tmp)/(name+".o")
                 subprocess.run([*cc,"-march=armv6k","-std=c11","-ffreestanding",
                                 "-Wall","-Wextra","-Werror","-c",str(NATIVE/name),"-o",str(output)],

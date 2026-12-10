@@ -26,6 +26,7 @@ typedef const unsigned char *(*CupResolveRenderAsset)(
 typedef struct {
     uint32_t generation, material_count;
     const unsigned char *renderer, *sprite;
+    CupRenderObjectKey renderer_source;
     const unsigned char *materials[CUP_U_RENDER_MATERIAL_LIMIT];
 } CupBoundSpriteLinks;
 
@@ -38,6 +39,8 @@ int cup_u_bind_sprite_links(CupBoundSpriteLinks *state, const unsigned char *ren
     CupResolveRenderAsset resolve, void *context);
 int cup_u_read_sprite_link(const CupBoundSpriteLinks *state,
     const unsigned char *renderer, const unsigned char **sprite, uint32_t *material_count);
+int cup_u_read_render_asset_key(const unsigned char *,uint32_t type,CupRenderObjectKey *out);
+int cup_u_read_renderer_source(const CupBoundSpriteLinks *,const unsigned char *,CupRenderObjectKey *out);
 int cup_u_read_material_link(const CupBoundSpriteLinks *state,
     const unsigned char *renderer, uint32_t ordinal, const unsigned char **material);
 #endif

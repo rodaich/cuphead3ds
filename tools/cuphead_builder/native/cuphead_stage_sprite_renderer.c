@@ -33,6 +33,7 @@ int cup_u_stage_publish_renderer(uint32_t generation,
         return 0;
     /* Explicit assignment avoids introducing a freestanding memcpy call. */
     out->renderer=next.renderer;
+    out->renderer_source=next.renderer_source;
     out->sprite=next.sprite;
     out->material_count=next.material_count;
     for (uint32_t i=0;i<next.material_count;++i)

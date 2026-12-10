@@ -15,6 +15,7 @@ MAX_TOTAL_PCM_BYTES=64<<20
 ARCHIVE="root-pack-audio.pcm16"
 CATALOG="root-pack-audio.json"
 NATIVE="root-pack-audio.inc"
+RESTORE="root-pack-audio-restore.inc"
 FRAMES_PER_BLOCK=4096
 
 
@@ -52,10 +53,10 @@ def native_catalog(end,entries,blocks):
     return "\n".join(lines).encode("ascii")
 
 
-def pack(rows,resolver,directory,verify_scene=None):
+def pack(rows,resolver,directory,verify_scene=None,restore=None):
     keys=clip_requests(rows)
     directory.mkdir(mode=0o700,exist_ok=False)
-    output,catalog,compiled=(directory/ARCHIVE,directory/CATALOG,directory/NATIVE)
+    output,catalog,compiled,restored=(directory/ARCHIVE,directory/CATALOG,directory/NATIVE,directory/RESTORE)
     entries,blocks=[],[]
     end=0
     try:
@@ -82,16 +83,23 @@ def pack(rows,resolver,directory,verify_scene=None):
         if verify_scene is not None:
             verify_scene()
         exclusive_write(compiled,native_catalog(end,entries,blocks))
+        links=()
+        if restore is not None:
+            from .cuphead_stage_audio_plan import c_source
+            exclusive_write(restored,c_source(restore,len(keys)))
+            links=restore[2]
         exclusive_write(catalog,json.dumps({"schema":2,"build_index":12,
-                        "encoding":"interleaved_pcm16le","bytes":end,"entries":entries},
+                        "encoding":"interleaved_pcm16le","bytes":end,"entries":entries,
+                        "restore_asset_keys":links},
                         ensure_ascii=True,separators=(",",":")).encode("ascii"))
     except BaseException:
-        for path in (output,catalog,compiled):
+        for path in (output,catalog,compiled,restored):
             path.unlink(missing_ok=True)
         directory.rmdir()
         raise
     return {"status":"verified_original_root_pack_pcm16_archive","clips":len(entries),
-            "payload_bytes":end,"covers_hardware_playback":False,"covers_mixing":False}
+            "payload_bytes":end,"authored_restore_rows":len(restore[1]) if restore else 0,
+            "covers_hardware_playback":False,"covers_mixing":False}
 
 
 def main(argv=None):
@@ -106,6 +114,11 @@ def main(argv=None):
         with redirect_stderr(io.StringIO()),redirect_stdout(io.StringIO()):
             world=json.loads(a.private_world_plan.read_text(encoding="utf-8"))
             rows,resolver=validated_source(a.installation,world)
+            from .cuphead_stage_audio_curve_source import build_private_curve_plan
+            from .cuphead_stage_audio_plan import compile_plan
+            stage="complete_audio_restore_plan"
+            curves=build_private_curve_plan(a.installation)
+            restored=compile_plan(world,rows,curves,clip_requests(rows))
             stage="pcm16_decode_or_write"
             def verify_scene():
                 path=resolver.data/"level12"
@@ -113,7 +126,7 @@ def main(argv=None):
                 with path.open("rb") as source:
                     need(file_digest(source,"sha256").hexdigest()==world.get("serialized_sha256"),
                          "stage_pcm_changed_scene")
-            summary=pack(rows,resolver,a.private_output_dir,verify_scene)
+            summary=pack(rows,resolver,a.private_output_dir,verify_scene,restored)
     except Exception:
         print(json.dumps({"status":"original_root_pack_pcm16_archive_unverified","stage":stage}))
         return 1

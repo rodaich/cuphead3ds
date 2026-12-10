@@ -11,7 +11,7 @@ from unittest.mock import patch
 from tools.cuphead_builder import cuphead_stage_page_archive as stage
 from tools.cuphead_builder.cuphead_pica_texture import PicaRgba8
 from tools.cuphead_builder.cuphead_pica_atlas_pages import plan as atlas_plan
-from tools.cuphead_builder.cuphead_prefab_sprite_links import Link, SpriteLinkError
+from tools.cuphead_builder.cuphead_prefab_sprite_links import Link, SpriteLinkError, SpriteLinks
 
 
 class StagePageArchiveTests(unittest.TestCase):
@@ -19,10 +19,10 @@ class StagePageArchiveTests(unittest.TestCase):
         sprite=("level12",91,"Sprite")
         a=("fixture-one","CAB-a",-1,"Texture2D")
         b=("fixture-two","CAB-a",-1,"Texture2D")
-        links=Row(renderer=("level12",12,"SpriteRenderer"),sprite=Link("resolved_local",sprite))
+        links=SpriteLinks(("level12",12,"SpriteRenderer"),Link("resolved_local",sprite),(),True,True)
         rows=(Row(links=links,texture_receipt={"sprite":sprite,"texture":a,"alpha_texture":b,
                                             "texture_dimensions":{"width":8,"height":8}}),
-              Row(links=Row(renderer=("level12",13,"SpriteRenderer"),sprite=Link("explicit_null")),
+              Row(links=SpriteLinks(("level12",13,"SpriteRenderer"),Link("explicit_null"),(),True,True),
                   texture_receipt=None))
         def reader(key,callback):
             self.assertIn(key,(a,b))
@@ -56,10 +56,13 @@ class StagePageArchiveTests(unittest.TestCase):
             with self.assertRaisesRegex(SpriteLinkError,"fixture_source_changed"):
                 stage.write_bundle(out,requests,binds,None,bundle,changed)
             self.assertFalse(out.exists())
-            summary=stage.write_bundle(out,requests,binds,None,bundle)
+            native=stage.c_native_routes(rows,binds)
+            summary=stage.write_bundle(out,requests,binds,None,bundle,native_routes=native)
             self.assertEqual((summary["packed_pages"],summary["packed_bytes"]),(2,768))
             self.assertFalse(summary["covers_gpu_draw"])
-            self.assertEqual(set(p.name for p in out.iterdir()),set(stage.FILES))
+            self.assertEqual(set(p.name for p in out.iterdir()),set((*stage.FILES,stage.ROUTE_FILE)))
+            self.assertIn("{1u,12u,0u},{1u,91u,0u},{1u,4294967295u,4294967295u},",native)
+            self.assertEqual((out/stage.ROUTE_FILE).read_text(),native)
             if os.name=="posix":
                 self.assertEqual(stat.S_IMODE((out/stage.FILES[0]).stat().st_mode)&0o077,0)
             manifest=json.loads((out/stage.FILES[2]).read_text())

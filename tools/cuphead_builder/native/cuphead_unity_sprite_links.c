@@ -84,6 +84,7 @@ int cup_u_bind_sprite_links(CupBoundSpriteLinks *state, const unsigned char *ren
     }
     if (cup_rt_generation()!=generation || state->generation==generation || !renderer_ok(renderer)) return 0;
     state->renderer=renderer;
+    state->renderer_source=source;
     state->sprite=sprite;
     state->material_count=count;
     for (uint32_t i=0;i<count;++i) state->materials[i]=materials[i];
@@ -115,5 +116,25 @@ int cup_u_read_material_link(const CupBoundSpriteLinks *state,
         || (state->materials[ordinal] && !cup_rt_matches_payload(state->materials[ordinal],
             CUP_U_MATERIAL_ASSET,sizeof(CupRenderObjectKey)))) return 0;
     *material=state->materials[ordinal];
+    return 1;
+}
+
+
+int cup_u_read_render_asset_key(const unsigned char *ref,uint32_t type,CupRenderObjectKey *out)
+{
+    if (!out || (type!=CUP_U_SPRITE_ASSET && type!=CUP_U_MATERIAL_ASSET) ||
+        !cup_rt_matches_payload(ref,type,sizeof(CupRenderObjectKey)))
+        return 0;
+    const CupRenderObjectKey key={get_word(ref),get_word(ref+4),get_word(ref+8)};
+    if (!valid_key(key)) return 0;
+    *out=key;
+    return 1;
+}
+
+int cup_u_read_renderer_source(const CupBoundSpriteLinks *state,const unsigned char *renderer,
+                               CupRenderObjectKey *out)
+{
+    if (!out || !bound(state,renderer) || !valid_key(state->renderer_source)) return 0;
+    *out=state->renderer_source;
     return 1;
 }

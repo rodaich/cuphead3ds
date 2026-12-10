@@ -9,11 +9,13 @@ from hashlib import file_digest
 from .cuphead_levels_private_data import exclusive_write
 from .cuphead_pica_page_archive import c_catalog, write_original_atlas_archive
 from .cuphead_prefab_atlas_receipt import typed_identity
+from .cuphead_prefab_sprite_runtime import encode
 from .cuphead_prefab_pica_textures import BundleTextureSource
 from .cuphead_stage_index import data_directory
 from .cuphead_stage_sprite_sources import LocalExternalResolver, load_original_stage_renderers, need, read
 
 FILES=("root-pack-pages.bin","root-pack-pages.inc","root-pack-textures.json")
+ROUTE_FILE="root-pack-texture-routes.inc"
 
 
 def texture_inputs(rows, resolver, bundle_source):
@@ -58,10 +60,29 @@ def texture_inputs(rows, resolver, bundle_source):
     return requests,bindings
 
 
-def write_bundle(directory,requests,bindings,resolver,bundle_source,check_source=None):
+def c_native_routes(rows,bindings):
+    """Use the exact same private renderer/sprite namespace as native stage links."""
+    source=tuple(row.links for row in rows)
+    exact,_=encode(source)
+    need(len(source)==len(bindings),"stage_pages_native_route_inventory_mismatch")
+    null=(0,0,0)
+    def key(value):
+        need(type(value) is tuple and len(value)==3 and
+             all(type(v) is int and 0<=v<=0xffffffff for v in value),"stage_pages_bad_native_route_key")
+        return "{"+",".join(str(v)+"u" for v in value)+"}"
+    lines=[]
+    for link,(renderer,sprite,_),(raw,color,alpha) in zip(source,exact,bindings):
+        need(raw==link.renderer and ((sprite==null)==(color is None)) and
+             (alpha is None or color is not None),"stage_pages_bad_native_route")
+        lines.append("{"+",".join(key(x) for x in (renderer,sprite,color or null,alpha or null))+"}")
+    return "{\n"+",\n".join(lines)+"\n}"
+
+
+def write_bundle(directory,requests,bindings,resolver,bundle_source,check_source=None,*,native_routes=None):
     """Use a fresh output directory inside the user's own private workspace."""
     directory.mkdir(mode=0o700,exist_ok=False)
     archive,catalog,routes=(directory/name for name in FILES)
+    native=directory/ROUTE_FILE
     try:
         geometry=[]
         def observe(key,page):
@@ -76,8 +97,10 @@ def write_bundle(directory,requests,bindings,resolver,bundle_source,check_source
                            "page_geometry":geometry,
                            "texture_dimensions":[(key,size) for key,_,size in requests]},
                            separators=(",",":")).encode("ascii"))
+        if native_routes is not None:
+            exclusive_write(native,native_routes.encode("ascii"))
     except BaseException:
-        for path in (archive,catalog,routes):
+        for path in (archive,catalog,routes,native):
             path.unlink(missing_ok=True)
         directory.rmdir()
         raise
@@ -103,7 +126,8 @@ def prepare(installation,world,directory,bundle_root,loader=None):
         need(path.is_file() and not path.is_symlink(),"stage_pages_invalid_scene")
         with path.open("rb") as f:
             need(file_digest(f,"sha256").hexdigest()==world.get("serialized_sha256"),"stage_pages_scene_changed")
-    return write_bundle(directory,requests,bindings,resolver,bundle,checked_scene)
+    return write_bundle(directory,requests,bindings,resolver,bundle,checked_scene,
+                        native_routes=c_native_routes(rows,bindings))
 
 
 def main(argv=None):

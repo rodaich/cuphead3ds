@@ -45,6 +45,11 @@ class PicaPageArchiveTests(unittest.TestCase):
             c=d/"test.c"; exe=d/"test.exe"
             c.write_text(r"""
 #include "cuphead_pica_page_archive.h"
+#include "cuphead_stage_sprite_pages.h"
+#include "cuphead_unity_objects.h"
+#include "cuphead_unity_create.h"
+#include "cuphead_unity_sprite_state.h"
+#include "cuphead_object_arena.h"
 #include <assert.h>
 #include <stdlib.h>
 #include <string.h>
@@ -53,6 +58,17 @@ static const CupPicaArchiveRow rows[] = @rows@;
 static const unsigned char want_a[] = @a@;
 static const unsigned char want_b[] = @b@;
 static unsigned uploads,destroyed;
+static _Alignas(8) unsigned char arena[1024];
+static unsigned char *bound_sprite;
+static const CupRenderObjectKey sprite_source={7,101,99};
+static const CupRenderObjectKey renderer_source={3,201,55};
+static const unsigned char *link_asset(void *ctx,uint32_t type,CupRenderObjectKey key)
+{
+    (void)ctx;
+    return type==CUP_U_SPRITE_ASSET && key.file==sprite_source.file &&
+        key.path_lo==sprite_source.path_lo && key.path_hi==sprite_source.path_hi ? bound_sprite : NULL;
+}
+
 static bool fence(void *ctx,uint32_t g,uint64_t frame)
 { return ctx==&uploads && g && frame && uploads==2; }
 static bool permit(void *ctx,void *handle,CupPicaTextureUse why)
@@ -89,12 +105,31 @@ int main(int argc,char **argv)
     assert(cup_pica_archive_open(&archive,1,argv[1],rows,2,scratch,sizeof scratch,fence,&uploads));
     assert(cup_pica_pages_init(&cache,1,768,source,&archive,&gpu,&uploads));
     assert(cup_pica_pages_begin(&cache,1,1));
+    assert(cup_rt_bind_arena(arena,sizeof arena) && cup_rt_generation()==1);
+    unsigned char *owner=cup_rt_new(CUP_NATIVE_GAMEOBJECT,4);
+    unsigned char *renderer=cup_rt_new(CUP_NATIVE_SPRITE_RENDERER,cup_u_sprite_renderer_payload_bytes());
+    bound_sprite=cup_u_new_render_asset_identity(CUP_U_SPRITE_ASSET,sprite_source);
+    assert(owner && renderer && bound_sprite && cup_u_register(owner,owner) && cup_u_register(renderer,owner));
+    CupBoundSpriteLinks links={0};
+    const CupSpriteAuthoredLinks authored={renderer_source,sprite_source,NULL,0};
+    assert(cup_u_bind_sprite_links(&links,renderer,renderer_source,&authored,link_asset,NULL));
+    CupStageSpritePageRoute route={renderer_source,sprite_source,{1,2,3},{0,0,0}};
+
     CupPicaPageTicket ticket={0};
     const CupPicaPageKey wrong={1,2,4,0};
     assert(!cup_pica_pages_acquire(&cache,1,wrong,&ticket) && !ticket.owner);
-    assert(cup_pica_pages_acquire(&cache,1,rows[0].key,&ticket));
+
+    assert(!cup_u_acquire_stage_sprite_page(&route,&links,renderer,bound_sprite,CUP_STAGE_SPRITE_ALPHA,0,&cache,&ticket));
+    ++route.sprite.file;
+    assert(!cup_u_acquire_stage_sprite_page(&route,&links,renderer,bound_sprite,CUP_STAGE_SPRITE_COLOR,0,&cache,&ticket));
+    --route.sprite.file;
+    --route.renderer.path_lo;
+    assert(!cup_u_acquire_stage_sprite_page(&route,&links,renderer,bound_sprite,CUP_STAGE_SPRITE_COLOR,0,&cache,&ticket));
+    ++route.renderer.path_lo;
+    assert(!ticket.owner && !uploads);
+    assert(cup_u_acquire_stage_sprite_page(&route,&links,renderer,bound_sprite,CUP_STAGE_SPRITE_COLOR,0,&cache,&ticket));
     assert(cup_pica_pages_ticket_slot(&cache,&ticket));
-    assert(cup_pica_pages_acquire(&cache,1,rows[1].key,&ticket));
+    assert(cup_u_acquire_stage_sprite_page(&route,&links,renderer,bound_sprite,CUP_STAGE_SPRITE_COLOR,1,&cache,&ticket));
     assert(cup_pica_pages_ticket_slot(&cache,&ticket) && uploads==2);
     assert(cup_pica_pages_seal(&cache,1) && cup_pica_pages_ack(&cache,1,1));
     assert(cup_pica_pages_close(&cache,1) && destroyed==2);
@@ -113,6 +148,8 @@ int main(int argc,char **argv)
    .replace("@b@","{"+",".join(map(str,b.payload))+"}"),encoding="ascii")
             subprocess.run([cc,"-std=c11","-Wall","-Wextra","-Werror","-fsanitize=undefined","-I",str(NATIVE),
                             str(c),*(str(NATIVE/n) for n in ("cuphead_pica_page_archive.c", "cuphead_sha256.c",
-                              "cuphead_pica_page_residency.c","cuphead_pica_tex_upload.c")),
+                              "cuphead_pica_page_residency.c","cuphead_pica_tex_upload.c",
+                              "cuphead_stage_sprite_pages.c","cuphead_unity_sprite_links.c","cuphead_unity_sprite_state.c",
+                              "cuphead_unity_objects.c","cuphead_object_arena.c")),
                             "-o",str(exe)],check=True)
             subprocess.run([str(exe),str(correct),str(corrupt),str(truncated)],check=True)
