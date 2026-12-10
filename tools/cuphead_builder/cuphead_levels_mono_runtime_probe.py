@@ -36,6 +36,64 @@ CANDIDATES = tuple(Path(base, name) for base in (
 IMAGE_MACHINE = {"x86": 0x14c, "x64": 0x8664}
 SUCCESS = "original_levels_mono_runtime_verified"
 FAILURE = "original_levels_mono_runtime_unverified"
+ARRAY_METHODS = (
+    (0x405, "get_Length", "200008"),
+    (0x418, "GetValue", "20011c08"),
+    (0x421, "SetValue", "2002011c08"),
+)
+P, S, U, I = c.c_void_p, c.c_char_p, c.c_uint32, c.c_int
+SIGNATURES = {
+    "mono_set_assemblies_path": (None, S),
+    "mono_set_dirs": (None, S, S),
+    "mono_jit_init_version": (P, S, S),
+    "mono_jit_init": (P, S),
+    "mono_jit_cleanup": (None, P),
+    "mono_get_corlib": (P,),
+    "mono_domain_assembly_open": (P, P, S),
+    "mono_assembly_get_image": (P, P),
+    "mono_image_get_filename": (S, P),
+    "mono_get_method": (P, P, U, P),
+    "mono_class_get_method_from_name": (P, P, S, I),
+    "mono_method_get_token": (U, P),
+    "mono_class_get": (P, P, U),
+    "mono_class_from_name": (P, P, S, S),
+    "mono_class_get_type_token": (U, P),
+    "mono_class_get_type": (P, P),
+    "mono_type_get_object": (P, P, P),
+    "mono_runtime_invoke": (P, P, P, c.POINTER(P), c.POINTER(P)),
+    "mono_gchandle_new": (U, P, I),
+    "mono_gchandle_get_target": (P, U),
+    "mono_gchandle_free": (None, U),
+    "mono_object_get_class": (P, P),
+    "mono_object_unbox": (P, P),
+    "mono_class_get_element_class": (P, P),
+    "mono_array_class_get": (P, P, U),
+    "mono_array_length": (c.c_size_t, P),
+    "mono_array_addr_with_size": (P, P, I, c.c_size_t),
+}
+MANDATORY = (
+    "mono_get_corlib", "mono_domain_assembly_open", "mono_assembly_get_image",
+    "mono_image_get_filename", "mono_class_get_type", "mono_type_get_object",
+    "mono_runtime_invoke", "mono_gchandle_new", "mono_gchandle_get_target",
+    "mono_object_get_class",
+)
+# Legacy builds often export only a subset. These labels are fixed code-owned
+# alternatives, not DLL-derived strings or paths.
+MISSING_LABELS = {"missing_"+name for name in SIGNATURES} | {
+    "missing_exact_class_lookup", "missing_exact_method_lookup",
+    "missing_exact_array_class_check", "missing_safe_array_access",
+    "missing_profile_aware_jit",
+}
+SAFE_CHILD_LABELS = MISSING_LABELS | {
+    "windows_required", "bundled_mono_missing_or_ambiguous", "bundled_mono_arch_unsupported",
+    "bundled_mono_python_arch_mismatch", "bundled_mono_loader_failed",
+    "mono_domain_start_failed", "mono_corlib_load_failed", "mono_corlib_path_mismatch",
+    "mono_game_image_load_failed", "mono_game_image_path_mismatch", "mono_token_lookup_failed",
+    "mono_enum_get_values_threw", "mono_enum_array_shape_mismatch", "mono_enum_words_mismatch",
+    "mono_enum_not_independent_clone", "mono_enum_first_array_not_preserved",
+    "mono_array_managed_access_failed", "metadata_or_native_probe_failed",
+}
+
 
 
 def inputs(root):
@@ -84,51 +142,93 @@ def metadata(game, clr):
         require(entry.Flags.mdStatic and entry.Rva and native.Flags.mdStatic
                 and native.ImplFlags.miInternalCall and not native.Rva,
                 "source_mono_enum_boundary_mismatch")
+        require(type_name(at(linked,"TypeDef",0x29))=="System.Array",
+                "source_array_wrong_identity")
+        for rid, name, signature in ARRAY_METHODS:
+            mem = exact_method(linked,0x29,rid,name,signature)
+            require(not mem.Flags.mdStatic,"source_array_method_wrong_identity")
         return read_i4_constants(tables,enum).unsigned_order_words
     finally:
         md.close()
 
 
-def bind(dll):
-    P, S, U, I = c.c_void_p, c.c_char_p, c.c_uint32, c.c_int
-    signatures = {
-        "mono_set_assemblies_path": (None, S),
-        "mono_set_dirs": (None, S, S),
-        "mono_jit_init_version": (P, S, S),
-        "mono_jit_cleanup": (None, P),
-        "mono_get_corlib": (P,),
-        "mono_domain_assembly_open": (P, P, S),
-        "mono_assembly_get_image": (P, P),
-        "mono_image_get_filename": (S, P),
-        "mono_get_method": (P, P, U, P),
-        "mono_class_get": (P, P, U),
-        "mono_class_get_type": (P, P),
-        "mono_type_get_object": (P, P, P),
-        "mono_runtime_invoke": (P, P, P, c.POINTER(P), c.POINTER(P)),
-        "mono_gchandle_new": (U, P, I),
-        "mono_gchandle_get_target": (P, U),
-        "mono_gchandle_free": (None, U),
-        "mono_object_get_class": (P, P),
-        "mono_class_get_element_class": (P, P),
-        "mono_array_length": (c.c_size_t, P),
-        "mono_array_addr_with_size": (P, P, I, c.c_size_t),
-    }
-    for name, (result, *args) in signatures.items():
+def available(dll, *names):
+    return all(callable(getattr(dll,name,None)) for name in names)
+
+
+def bind(dll, framework):
+    for name, (result, *args) in SIGNATURES.items():
         entry = getattr(dll, name, None)
-        require(entry is not None, "bundled_mono_missing_embedding_export")
-        entry.restype, entry.argtypes = result, args
+        if entry is not None:
+            entry.restype, entry.argtypes = result, args
+    for name in MANDATORY:
+        require(available(dll,name), "missing_"+name)
+    require(available(dll,"mono_jit_init_version") or
+            (framework=="v2.0.50727" and available(dll,"mono_jit_init")),
+            "missing_profile_aware_jit")
+    require(available(dll,"mono_class_get") or
+            available(dll,"mono_class_from_name","mono_class_get_type_token"),
+            "missing_exact_class_lookup")
+    require(available(dll,"mono_get_method") or
+            available(dll,"mono_class_get_method_from_name","mono_method_get_token"),
+            "missing_exact_method_lookup")
+    require(available(dll,"mono_class_get_element_class") or available(dll,"mono_array_class_get"),
+            "missing_exact_array_class_check")
+    require(available(dll,"mono_array_length","mono_array_addr_with_size") or
+            available(dll,"mono_get_method","mono_object_unbox"),"missing_safe_array_access")
+
+
+def exact_class(api, image, token, namespace, name):
+    if available(api,"mono_class_get"):
+        return api.mono_class_get(image,token)
+    cls = api.mono_class_from_name(image,namespace,name)
+    return cls if cls and api.mono_class_get_type_token(cls)==token else None
+
+
+def enum_method(api, corlib):
+    if available(api,"mono_get_method"):
+        return api.mono_get_method(corlib,0x060003cb,None)
+    cls = exact_class(api,corlib,0x02000028,b"System",b"Enum")
+    method = api.mono_class_get_method_from_name(cls,b"GetValues",1) if cls else None
+    return method if method and api.mono_method_get_token(method)==0x060003cb else None
 
 
 def checked_calls(api, game_image, corlib, domain, words):
-    get_values = api.mono_get_method(corlib, 0x060003cb, None)
-    enum = api.mono_class_get(game_image,LEVELS)
+    get_values = enum_method(api,corlib)
+    enum = exact_class(api,game_image,LEVELS,b"",b"Levels")
     require(get_values and enum, "mono_token_lookup_failed")
     to_reflect = api.mono_class_get_type(enum)
     require(to_reflect, "mono_enum_type_lookup_failed")
     reflection_type = api.mono_type_get_object(domain,to_reflect)
     require(reflection_type, "mono_enum_reflection_failed")
-    handles = []
+    expected_array_class = (None if available(api,"mono_class_get_element_class")
+                            else api.mono_array_class_get(enum,1))
+    storage_api = available(api,"mono_array_length","mono_array_addr_with_size")
+    if not storage_api:
+        array_methods = [api.mono_get_method(corlib,0x06000000|rid,None) for rid,_,_ in ARRAY_METHODS]
+        require(all(array_methods),"mono_token_lookup_failed")
+        length_method, value_method, set_method = array_methods
 
+    def invoke(method,obj,args,*,failure="mono_array_managed_access_failed"):
+        exception = c.c_void_p()
+        raw = api.mono_runtime_invoke(method,obj,args,c.byref(exception))
+        require(not exception.value,failure)
+        return raw
+
+    def bits(boxed):
+        address = api.mono_object_unbox(boxed) if boxed else None
+        require(address,"mono_array_managed_access_failed")
+        return c.c_uint32.from_address(address).value
+
+    def boxed_at(array,i):
+        index = I(i)
+        args = (P * 1)(c.addressof(index))
+        boxed = invoke(value_method,array,args)
+        require(boxed and api.mono_object_get_class(boxed)==enum,
+                "mono_enum_array_shape_mismatch")
+        return boxed
+
+    handles = []
     def pin(obj):
         h = api.mono_gchandle_new(obj,1)
         require(h != 0, "mono_pin_failed")
@@ -139,35 +239,55 @@ def checked_calls(api, game_image, corlib, domain, words):
         reflection = pin(reflection_type)
 
         def call():
-            args = (c.c_void_p * 1)(api.mono_gchandle_get_target(reflection))
-            exception = c.c_void_p()
-            result = api.mono_runtime_invoke(get_values,None,args,c.byref(exception))
-            require(not exception.value and result, "mono_enum_get_values_threw")
+            args = (P * 1)(api.mono_gchandle_get_target(reflection))
+            result = invoke(get_values,None,args,failure="mono_enum_get_values_threw")
+            require(result,"mono_enum_get_values_threw")
             return pin(result)
 
         def read(handle):
             a = api.mono_gchandle_get_target(handle)
             cls = api.mono_object_get_class(a)
-            require(cls and api.mono_class_get_element_class(cls)==enum
-                    and api.mono_array_length(a)==LEVEL_COUNT,
+            require(cls and ((cls==expected_array_class) if expected_array_class else
+                             (available(api,"mono_class_get_element_class") and
+                              api.mono_class_get_element_class(cls)==enum)),
                     "mono_enum_array_shape_mismatch")
-            addresses = tuple(api.mono_array_addr_with_size(a,4,i) for i in range(LEVEL_COUNT))
-            require(all(addresses), "mono_enum_array_storage_failed")
-            return a, addresses, tuple(c.c_uint32.from_address(x).value for x in addresses)
+            n = api.mono_array_length(a) if storage_api else bits(invoke(length_method,a,None))
+            require(n==LEVEL_COUNT,"mono_enum_array_shape_mismatch")
+            if storage_api:
+                addresses = tuple(api.mono_array_addr_with_size(a,4,i) for i in range(n))
+                require(all(addresses), "mono_enum_array_storage_failed")
+                values = tuple(c.c_uint32.from_address(x).value for x in addresses)
+            else:
+                addresses = None
+                values = tuple(bits(boxed_at(a,i)) for i in range(n))
+            return a, addresses, values
 
         h1 = call()
         a1, addr, v1 = read(h1)
         require(v1==words, "mono_enum_words_mismatch")
-        # Scalar-only write in the private process, never touching an assembly.
-        c.c_uint32.from_address(addr[0]).value ^= 0xffffffff
+        if storage_api:
+            replacement = words[0] ^ 0xffffffff
+            # Write only to a pinned scalar in process-private memory.
+            c.c_uint32.from_address(addr[0]).value = replacement
+        else:
+            # Signed corlib Array methods use the runtime's own boxed enum
+            # representation. No presumed object layout or raw slot writes.
+            other = next((i for i,x in enumerate(words) if x!=words[0]),None)
+            require(other is not None,"mono_array_managed_access_failed")
+            replacement = words[other]
+            boxed = pin(boxed_at(a1,other))
+            index = I(0)
+            args = (P * 2)(api.mono_gchandle_get_target(boxed),c.addressof(index))
+            invoke(set_method,a1,args)
         h2 = call()
         a2, _, v2 = read(h2)
         require(a1!=a2 and v2==words, "mono_enum_not_independent_clone")
-        require(read(h1)[2] == ((words[0] ^ 0xffffffff), *words[1:]),
+        require(read(h1)[2] == (replacement, *words[1:]),
                 "mono_enum_first_array_not_preserved")
     finally:
-        for h in reversed(handles):
-            api.mono_gchandle_free(h)
+        if available(api,"mono_gchandle_free"):
+            for h in reversed(handles):
+                api.mono_gchandle_free(h)
 
 
 def run_child(root, framework):
@@ -181,11 +301,20 @@ def run_child(root, framework):
             api = c.CDLL(str(dll),winmode=0x1100)  # DLL_LOAD_DIR | DEFAULT_DIRS
         except OSError:
             raise ProbeError("bundled_mono_loader_failed") from None
-        bind(api)
+        bind(api,framework)
         managed = str(game.parent).encode("utf-8")
-        api.mono_set_dirs(managed,managed)
-        api.mono_set_assemblies_path(managed)
-        domain = api.mono_jit_init_version(b"CupheadLevelsProof",framework.encode("ascii"))
+        if available(api,"mono_set_dirs"):
+            api.mono_set_dirs(managed,managed)
+        if available(api,"mono_set_assemblies_path"):
+            api.mono_set_assemblies_path(managed)
+        else:
+            # Legacy assembly.c also accepts MONO_PATH at initialization.
+            # The loaded corlib and game images are still verified below.
+            os.environ["MONO_PATH"] = str(game.parent)
+        if available(api,"mono_jit_init_version"):
+            domain = api.mono_jit_init_version(b"CupheadLevelsProof",framework.encode("ascii"))
+        else:
+            domain = api.mono_jit_init(b"CupheadLevelsProof")
         require(domain, "mono_domain_start_failed")
         try:
             corlib = api.mono_get_corlib()
@@ -199,7 +328,8 @@ def run_child(root, framework):
             require(loaded and Path(loaded.decode("utf-8")).samefile(game), "mono_game_image_path_mismatch")
             checked_calls(api,image,corlib,domain,words)
         finally:
-            api.mono_jit_cleanup(domain)
+            if available(api,"mono_jit_cleanup"):
+                api.mono_jit_cleanup(domain)
 
 
 def main(argv=None):
@@ -223,17 +353,10 @@ def main(argv=None):
             result = subprocess.run([sys.executable,"-m","tools.cuphead_builder.cuphead_levels_mono_runtime_probe",str(arg.root),
                                      "--framework",arg.framework,"--child"],
                                     env=env,capture_output=True,timeout=60,check=False)
-            checked = {SUCCESS, *(f"{FAILURE}:{x}" for x in (
-                "windows_required","bundled_mono_missing_or_ambiguous","bundled_mono_arch_unsupported",
-                "bundled_mono_python_arch_mismatch","bundled_mono_loader_failed",
-                "bundled_mono_missing_embedding_export","mono_domain_start_failed",
-                "mono_corlib_load_failed","mono_corlib_path_mismatch","mono_game_image_load_failed",
-                "mono_game_image_path_mismatch","mono_token_lookup_failed","mono_enum_get_values_threw",
-                "mono_enum_array_shape_mismatch","mono_enum_words_mismatch","mono_enum_not_independent_clone",
-            ))}
             label = result.stdout.decode("ascii","ignore").strip()
+            allowed = label.removeprefix(FAILURE+":")
             require(result.returncode==0 and label==SUCCESS,
-                    label.removeprefix(FAILURE+":") if label in checked and label!=SUCCESS
+                    allowed if label.startswith(FAILURE+":") and allowed in SAFE_CHILD_LABELS
                     else "mono_child_unverified_or_crashed")
     except ProbeError as exc:
         print(f"{FAILURE}:{exc}")
