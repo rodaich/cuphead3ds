@@ -19,7 +19,7 @@ class PlayerTemplateNativeTests(unittest.TestCase):
         return plan_private_player_template(fixture()[0])
 
     def test_preflight_order_binary32_signed_zero_and_private_source(self):
-        parents, self_flags, kinds, poses, comps = fixture_tables(self.plan())
+        parents, self_flags, kinds, layers, poses, comps = fixture_tables(self.plan())
         self.assertEqual((parents,self_flags,kinds),([0xffffffff,0],[1,0],[1,1]))
         self.assertEqual(poses[0][0][0],0x80000000)
         self.assertEqual(comps[0],(0,0x02fffffe))

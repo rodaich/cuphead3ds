@@ -38,7 +38,7 @@ def fixture():
     game = node(20, "GameObject",
                 [ref(f"/m_Component/{i}/component", c["path_id"], c["type"])
                  for i,c in enumerate([node(21,"Transform"),*components,node(22,"BoxCollider2D")])][::-1],
-                file=b, m_IsActive=True)  # Compare explicit ordinal, not source list order.
+                file=b, m_IsActive=True, m_Layer=7, m_Tag=3)  # Compare explicit ordinal, not source list order.
     addr = [
         node(19, "MonoBehaviour", [ref("/m_Script", 2, "MonoScript", a),
                                    ref("/levelPlayer", controller["path_id"], "MonoBehaviour")], file=b),
@@ -47,7 +47,7 @@ def fixture():
                                  ref("/m_Children/0",23,"Transform")],file=b,**p),
         node(22,"BoxCollider2D",[ref("/m_GameObject",20,"GameObject")],file=b,m_Enabled=True),
         node(23,"Transform",[ref("/m_GameObject",24,"GameObject"),ref("/m_Father",21,"Transform")],file=b,**p),
-        node(24,"GameObject",[ref("/m_Component/0/component",23,"Transform")],file=b,m_IsActive=False),
+        node(24,"GameObject",[ref("/m_Component/0/component",23,"Transform")],file=b,m_IsActive=False,m_Layer=31),
         node(23,"Texture2D",file=a), # same path id as child but namespace differs
         *components, *script_nodes,
     ]
@@ -65,6 +65,9 @@ class PlayerTemplateTests(unittest.TestCase):
         root, child = result["owners"]
         self.assertEqual(child["parent_transform"], root["transform"])
         self.assertEqual([root["active_self"],child["active_self"]], [1,0])
+        self.assertEqual([root["layer"],child["layer"]], [7,31])
+        self.assertEqual(root["raw_tag_slot"],3)
+        self.assertIsNone(child["raw_tag_slot"])
         self.assertEqual(root["components"][0]["identity"], root["transform"])
         self.assertEqual(root["local_pose_words"]["m_LocalPosition"][0], 0x80000000)
         row = next(x for x in result["pointers"] if x["source"][1] == ctrl["path_id"])

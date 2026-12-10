@@ -202,8 +202,14 @@ def plan_private_player_template(graph, load_missing=None):
             child_go = follow(child, unique_ref(child, "/m_GameObject"), {"GameObject"})
             queue.append((child_go, identity(child), tid))
         instances[go_identity] = go
+        owner_fields = go.get("fields", {})
+        layer, raw_tag = owner_fields.get("m_Layer"), owner_fields.get("m_Tag")
+        need(type(layer) is int and 0 <= layer < 32, "player_template_unverified_layer")
+        need(raw_tag is None or (type(raw_tag) is int and 0 <= raw_tag <= 0xffff),
+             "player_template_unverified_serialized_tag_slot")
         rows.append({"owner": go_identity, "transform": tid, "parent_transform": parent,
-                     "active_self": bit(go.get("fields", {}).get("m_IsActive")),
+                     "active_self": bit(owner_fields.get("m_IsActive")), "layer": layer,
+                     "raw_tag_slot": raw_tag,  # Not equivalent to a runtime TagManager name.
                      "local_pose_words": pose(transform.get("fields", {})),
                      "components": members})
 

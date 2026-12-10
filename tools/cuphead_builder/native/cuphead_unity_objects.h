@@ -73,7 +73,7 @@ int cup_u_reparent_leaf_into_identity(const unsigned char *child, const unsigned
 
 typedef struct {
     unsigned char *owner, *transform;
-    uint32_t parent_owner_index, active_self, transform_kind;
+    uint32_t parent_owner_index, active_self, transform_kind, layer;
     const CupTransformPoseWords *authored_local_pose;
 } CupPrefabOwnerBoot;
 

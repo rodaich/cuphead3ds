@@ -43,14 +43,18 @@ int main(void) {
     unsigned char *first=cup_rt_new(ROLE,4), *second=cup_rt_new(ROLE,4);
     CHECK(a && b && ta && tb && ta_extra && first && second);
     CupPrefabOwnerBoot owners[]={
-        {a,ta,UINT32_MAX,1,CUP_U_TRANSFORM_PLAIN,&pose},
-        {b,tb,0,0,CUP_U_TRANSFORM_RECT,&pose}
+        {a,ta,UINT32_MAX,1,CUP_U_TRANSFORM_PLAIN,7,&pose},
+        {b,tb,0,0,CUP_U_TRANSFORM_RECT,31,&pose}
     };
     CupPrefabComponentBoot group[]={{ta,0},{first,0},{second,0},{tb,1}};
     owners[1].parent_owner_index=1;
     CHECK(!cup_u_register_prefab_structure(owners,2,group,4));
     CHECK(!cup_u_is_registered_gameobject(a,G));
     owners[1].parent_owner_index=0;
+    owners[0].layer=32;
+    CHECK(!cup_u_register_prefab_structure(owners,2,group,4));
+    CHECK(!cup_u_is_registered_gameobject(a,G));
+    owners[0].layer=7;
     group[2].component=first;
     CHECK(!cup_u_register_prefab_structure(owners,2,group,4));
     CHECK(!cup_u_is_registered_gameobject(a,G) && !cup_u_is_registered_component(ta,T));
@@ -67,10 +71,12 @@ int main(void) {
     CHECK(cup_u_get_transform(b,T)==tb && !cup_u_get_component(b,role));
     CHECK(cup_u_transform_is_plain(ta) && !cup_u_transform_is_plain(tb));
     unsigned char *parent=0, *owner=0;
-    uint32_t active=7;
+    uint32_t active=7,layer=77;
     CHECK(cup_u_read_transform_parent(tb,T,&parent) && parent==ta);
     CHECK(cup_u_read_component_gameobject(second,&owner) && owner==a);
     CHECK(cup_u_read_transform_owner_active_in_hierarchy(tb,T,&active) && !active);
+    CHECK(cup_u_read_gameobject_layer(a,&layer) && layer==7);
+    CHECK(cup_u_read_gameobject_layer(b,&layer) && layer==31);
     CupTransformPoseWords local;
     CHECK(cup_u_read_verified_local_pose(tb,&local) && local.position[0]==0x80000000u);
     CHECK(!cup_u_read_complete_world_pose(tb,&local));
@@ -79,8 +85,8 @@ int main(void) {
     unsigned char *ta2=cup_rt_new(T,4), *tb2=cup_rt_new(T,4), *role2=cup_rt_new(ROLE,4);
     CHECK(a2 && b2 && ta2 && tb2 && role2);
     CupPrefabOwnerBoot other[]={
-        {a2,ta2,UINT32_MAX,1,CUP_U_TRANSFORM_PLAIN,&pose},
-        {b2,tb2,0,0,CUP_U_TRANSFORM_RECT,&pose}
+        {a2,ta2,UINT32_MAX,1,CUP_U_TRANSFORM_PLAIN,7,&pose},
+        {b2,tb2,0,0,CUP_U_TRANSFORM_RECT,31,&pose}
     };
     CupPrefabComponentBoot other_group[]={{ta2,0},{role2,0},{tb2,1}};
     CHECK(cup_u_register_prefab_structure(other,2,other_group,3));

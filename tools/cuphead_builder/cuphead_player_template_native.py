@@ -19,7 +19,7 @@ def fixture_tables(plan):
          and plan.get("covers_runtime_instantiation") is False, "unverified_player_template")
     rows = plan.get("owners")
     need(isinstance(rows, list) and 0 < len(rows) <= 128, "native_player_template_owner_limit")
-    parents, activity, kinds, poses, components = [], [], [], [], []
+    parents, activity, kinds, layers, poses, components = [], [], [], [], [], []
     lookup, owners, ids = {}, set(), set()
     for i, row in enumerate(rows):
         owner, t, p = row["owner"], row["transform"], row["parent_transform"]
@@ -33,6 +33,9 @@ def fixture_tables(plan):
         active = row["active_self"]
         need(type(active) is int and active in (0, 1), "native_player_template_activity")
         activity.append(active)
+        layer = row.get("layer")
+        need(type(layer) is int and 0 <= layer < 32, "native_player_template_layer")
+        layers.append(layer)
         kinds.append(1 if t[2]=="Transform" else 2)
         values = row["local_pose_words"]
         fields = tuple(values[k] for k in ("m_LocalPosition","m_LocalRotation","m_LocalScale"))
@@ -55,7 +58,7 @@ def fixture_tables(plan):
             ids.add(cid)
         need(transform_count == 1, "native_player_template_component_transform")
     need(len(rows) + len(components) <= 256, "native_player_template_registry_limit")
-    return parents, activity, kinds, poses, components
+    return parents, activity, kinds, layers, poses, components
 
 
 _C = r"""
@@ -63,7 +66,7 @@ _C = r"""
 #include "cuphead_unity_create.h"
 #include "cuphead_unity_objects.h"
 static _Alignas(8) unsigned char arena[8192];
-static const uint32_t parents[] = { @parents@ }, selves[] = { @selves@ }, kinds[] = { @kinds@ };
+static const uint32_t parents[] = { @parents@ }, selves[] = { @selves@ }, kinds[] = { @kinds@ }, layers[] = { @layers@ };
 static const CupTransformPoseWords poses[] = { @poses@ };
 typedef struct {uint32_t owner, tag;} Component;
 static const Component src[] = { @components@ };
@@ -86,6 +89,7 @@ int main(void) {
         owners[i].parent_owner_index=parents[i];
         owners[i].active_self=selves[i];
         owners[i].transform_kind=kinds[i];
+        owners[i].layer=layers[i];
         owners[i].authored_local_pose=&poses[i];
         effective[i]=selves[i] && (parents[i]==UINT32_MAX || effective[parents[i]]);
     }
@@ -98,14 +102,15 @@ int main(void) {
     for (unsigned i=0; i<N; ++i) {
         const unsigned char *t=owners[i].transform;
         unsigned char *parent=0;
-        uint32_t self=2,active=2;
+        uint32_t self=2,active=2,layer=32;
         if (!cup_u_read_transform_parent(t,CUP_NATIVE_TRANSFORM,&parent)
                 || parent!=(parents[i]==UINT32_MAX ? 0 : owners[parents[i]].transform)) return 3;
         if (cup_u_get_transform(owners[i].owner,CUP_NATIVE_TRANSFORM)!=t
                 || cup_u_transform_is_plain(t)!=(kinds[i]==CUP_U_TRANSFORM_PLAIN)) return 4;
         if (!cup_u_read_gameobject_active_self(owners[i].owner,&self) || self!=selves[i]
                 || !cup_u_read_transform_owner_active_in_hierarchy(t,CUP_NATIVE_TRANSFORM,&active)
-                || active!=effective[i]) return 5;
+                || active!=effective[i] || !cup_u_read_gameobject_layer(owners[i].owner,&layer)
+                || layer!=layers[i]) return 5;
         CupTransformPoseWords actual;
         if (!cup_u_read_verified_local_pose(t,&actual)
                 || !words(actual.position,poses[i].position,3)
@@ -128,13 +133,13 @@ int main(void) {
 
 
 def source_for(plan):
-    parents, selves, kinds, poses, components = fixture_tables(plan)
+    parents, selves, kinds, layers, poses, components = fixture_tables(plan)
 
     def ints(words):
         return ", ".join(f"0x{x:08x}u" for x in words)
 
     replacements = {
-        "parents": ints(parents), "selves": ints(selves), "kinds": ints(kinds),
+        "parents": ints(parents), "selves": ints(selves), "kinds": ints(kinds), "layers": ints(layers),
         "poses": ", ".join("{" + ",".join("{"+ints(x)+"}" for x in fields) + "}" for fields in poses),
         "components": ", ".join("{"+ints(x)+"}" for x in components),
     }
@@ -144,6 +149,7 @@ def source_for(plan):
     return out, {"verified_native_owner_rows": len(parents),
                  "verified_native_component_rows": len(components),
                  "verified_native_activity_pose_rows": len(poses),
+                 "verified_native_layer_rows": len(layers),
                  "covers_runtime_instantiation": False,
                  "covers_reference_materialization": False}
 

@@ -563,7 +563,7 @@ int cup_u_register_prefab_structure(const CupPrefabOwnerBoot *owners, uint32_t o
         const CupTransformPoseWords *pose = row->authored_local_pose;
         if (cup_rt_typeof(row->owner) != CUP_NATIVE_GAMEOBJECT || find(row->owner) != count ||
             cup_rt_typeof(row->transform) != CUP_NATIVE_TRANSFORM || find(row->transform) != count ||
-            row->active_self > 1 || (i == 0 ? row->parent_owner_index != UINT32_MAX
+            row->active_self > 1 || row->layer >= 32 || (i == 0 ? row->parent_owner_index != UINT32_MAX
                                           : row->parent_owner_index >= i) ||
             (row->transform_kind != CUP_U_TRANSFORM_PLAIN && row->transform_kind != CUP_U_TRANSFORM_RECT) ||
             !pose || !pose_vector_finite(pose->position,3) || !pose_vector_finite(pose->rotation,4) ||
@@ -601,6 +601,8 @@ int cup_u_register_prefab_structure(const CupPrefabOwnerBoot *owners, uint32_t o
             __builtin_trap();
         entries[first+i].active_self = owners[i].active_self;
         entries[first+i].has_active_self = 1;
+        entries[first+i].layer = owners[i].layer;
+        entries[first+i].has_layer = 1;
     }
     for (uint32_t i = 0; i < component_count; ++i)
         if (!cup_u_register(components[i].component,owners[components[i].owner_index].owner))
