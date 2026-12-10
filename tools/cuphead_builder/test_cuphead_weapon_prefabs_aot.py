@@ -53,6 +53,7 @@ class WeaponPrefabsAotTests(unittest.TestCase):
                  base_prefixes={"0x02000a60":"0x02000a5d"})
         source=aot.emit_c(m,[get],**cfg)
         self.assertIn("cup_u_weapon_dictionary_get(",source)
+        self.assertIn("if (!cup_rt_matches_payload(self,0x02000a40u,12u)) { __builtin_trap(); }",source)
         with self.assertRaisesRegex(aot.Unsupported,"IL_223bca ldloca.s"):
             aot.emit_c(m,[init],**cfg)
         if not os.getenv("ARM11_CC"):

@@ -131,6 +131,18 @@ relocatable ARM11 machine code. Use the
 methods, supply verified field bindings when needed, and run the emulator
 regression suite. This is a compiler component, not a playable port.
 
+Two internal builder targets prepare inputs for the eventual 3DS link:
+
+- `python tools/builder_cli.py cuphead runtime-object --output cuphead-runtime.o`
+  combines the portable native runtime with the ARM toolchain. It does not
+  include platform adapters, generated original data or a game entry point.
+- `python tools/builder_cli.py cuphead stage-structure <Cuphead-install> --private-structure-c <new-file>`
+  emits a **private** Root Pack structure unit only after every wrapper layout
+  is verified. Keep it local. It does not restore all component state, start
+  the scene or run Unity lifecycle callbacks.
+
+Neither target produces a `.3dsx`, a `.cia`, or playable SD files.
+
 ## Technical direction
 
 - **CPU/runtime:** native C/C++ targeting ARM11, with a CIL-to-native backend and a deliberately scoped managed-runtime compatibility layer. Original C# game methods remain the source of gameplay behavior; they are not to be replaced with hand-written sprite-demo logic.

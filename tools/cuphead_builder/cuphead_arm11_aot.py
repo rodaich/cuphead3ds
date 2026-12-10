@@ -2982,7 +2982,7 @@ def lower_method(token, record, get_sig, methods, fields, enum32, ref_types, met
                             and fld.get("signature_hex")=="0615122502118d5c12a974" and type(off) is int
                             and type(size) is int and 0<=off<=size-4 and not off&3,
                             "original Weapon dictionary field layout changed")
-                    guard=f"if (!cup_rt_matches_payload(self,0x02000a40u,{size}u)) __builtin_trap(); "
+                    guard=f"if (!cup_rt_matches_payload(self,0x02000a40u,{size}u)) {{ __builtin_trap(); }} "
                     if verb=="stfld":
                         drops,required=2,("self",d)
                         statement=guard+f"if (!cup_rt_store_ref(self+{off}u,{stack(1,d)},0x02b0001du)) __builtin_trap();"

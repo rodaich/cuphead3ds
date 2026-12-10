@@ -22,6 +22,10 @@ on:
       - tools/cuphead_builder/cuphead_stage_managed_storage.py
       - tools/cuphead_builder/test_cuphead_stage_managed_storage.py
       - tools/cuphead_builder/cuphead_stage_view_state.py
+      - tools/cuphead_builder/cuphead_stage_audio_curve_source.py
+      - tools/cuphead_builder/test_cuphead_stage_audio_curve_source.py
+      - tools/cuphead_builder/native/cuphead_unity_audio_curves.c
+      - tools/cuphead_builder/native/cuphead_unity_audio_curves.h
       - tools/cuphead_builder/cuphead_stage_audio_source_state.py
       - tools/cuphead_builder/test_cuphead_stage_audio_source_state.py
       - tools/cuphead_builder/native/cuphead_unity_audio_source_state.c
@@ -258,6 +262,8 @@ jobs:
           GAME="$(cat /tmp/cuphead-game-path.txt)"
           python -m unittest tools.cuphead_builder.test_cuphead_stage_audio_source_state -v
           python -m tools.cuphead_builder.cuphead_stage_audio_source_state "$GAME" --cc "$ARM11_CC"
+          python -m unittest tools.cuphead_builder.test_cuphead_stage_audio_curve_source -v
+          python -m tools.cuphead_builder.cuphead_stage_audio_curve_source "$GAME" --cc "$ARM11_CC"
 
       - name: Verify original ground layer and project tag in ARM11 registry
         continue-on-error: true

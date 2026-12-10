@@ -41,26 +41,36 @@ def undefined_symbols(tool, object_file):
     return result
 
 
-def build(cc, nm, output=None, directory=NATIVE):
+def build(cc, nm, output=None, directory=NATIVE, *, specialize=None):
     units = sources(directory)
     if not units:
         raise ValueError("no_arm11_runtime_units")
     with tempfile.TemporaryDirectory(prefix="cuphead-arm11-runtime-") as tmp:
         tmp = Path(tmp)
+        if specialize is not None:
+            from .cuphead_levels_private_data import generate
+            original,receipt=specialize
+            levels_unit=tmp/"private_levels.c"
+            generate(original,receipt,levels_unit)
+            units=(*units,levels_unit)
         objects = []
         for unit in units:
             object_file = tmp / (unit.stem + ".o")
             subprocess.run([*cc, *FLAGS, "-std=c11", "-O2", "-Wall", "-Wextra", "-Werror",
                             "-ffreestanding", "-ffunction-sections", "-fdata-sections",
-                            "-c", str(unit), "-o", str(object_file)], check=True)
+                            "-I", str(NATIVE), "-c", str(unit), "-o", str(object_file)], check=True)
             objects.append(str(object_file))
         linked = tmp / "runtime.o"
         subprocess.run([*cc, *FLAGS, "-nostdlib", "-r", *objects, "-o", str(linked)], check=True)
         undefined = undefined_symbols(nm, linked)
         if not undefined <= PRIVATE_INPUTS | LIBC_INPUTS:
             raise ValueError("unresolved_arm11_core_symbols: " + ", ".join(sorted(undefined - PRIVATE_INPUTS - LIBC_INPUTS)))
+        if specialize is not None and undefined & PRIVATE_INPUTS:
+            raise ValueError("private_arm11_input_not_linked")
         if output is not None:
-            with Path(output).open("xb") as dest:
+            # A specialized object includes original data, even though
+            # the complete game still cannot boot with this object alone.
+            with os.fdopen(os.open(output,os.O_WRONLY|os.O_CREAT|os.O_EXCL,0o600),"wb") as dest:
                 dest.write(linked.read_bytes())
     return len(units), len(undefined & PRIVATE_INPUTS), len(undefined & LIBC_INPUTS)
 
@@ -70,8 +80,14 @@ def main(argv=None):
     p.add_argument("--cc", default=os.environ.get("ARM11_CC", "arm-none-eabi-gcc"))
     p.add_argument("--nm", default=os.environ.get("ARM11_NM", "arm-none-eabi-nm"))
     p.add_argument("--output", type=Path, help="Fresh destination for the core ELF object")
+    p.add_argument("--installation",type=Path,help="Exact original Cuphead installation")
+    p.add_argument("--private-levels-receipt",type=Path,help="Private matching original Mono runtime receipt")
     args = p.parse_args(argv)
-    units, private, platform = build(shlex.split(args.cc), shlex.split(args.nm), args.output)
+    if (args.installation is None)!=(args.private_levels_receipt is None):
+        p.error("--installation and --private-levels-receipt must be provided together")
+    specialize=None if args.installation is None else (args.installation,args.private_levels_receipt)
+    units, private, platform = build(shlex.split(args.cc), shlex.split(args.nm), args.output,
+                                     specialize=specialize)
     print(f"ARM11 runtime: {units} C units linked, {private} private and {platform} libc link inputs; not bootable")
     return 0
 
