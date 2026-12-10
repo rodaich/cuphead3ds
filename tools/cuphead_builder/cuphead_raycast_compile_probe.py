@@ -19,10 +19,12 @@ try:
     from . import cuphead_arm11_aot as aot
     from .cuphead_collision_layout import Metadata, blob, rows, table_name, type_name
     from .cuphead_raycast_debug import WRAPPER, prove_debug_draw_line
+    from .cuphead_platform_virtual_slot import prove_original_platform_addchild
 except ImportError:
     import cuphead_arm11_aot as aot
     from cuphead_collision_layout import Metadata, blob, rows, table_name, type_name
     from cuphead_raycast_debug import WRAPPER, prove_debug_draw_line
+    from cuphead_platform_virtual_slot import prove_original_platform_addchild
 
 GAME = "Assembly-CSharp.dll"
 CORE = "UnityEngine.CoreModule.dll"
@@ -93,6 +95,8 @@ SAFE_REJECTIONS = {
     "evaluation stack underflow": "evaluation_stack_underflow",
     "inconsistent stack type at merge": "control_flow_stack_merge",
     "opcode not implemented": "opcode_missing",
+    "original AddChild requires raw virtual slot dispatch proof": "platform_virtual_slot",
+    "original AddChild received wrong managed types": "platform_virtual_call_types",
 }
 
 
@@ -140,6 +144,7 @@ def probe(folder, dll, compiler):
                   raycast_geometry=aot.audit_raycast_directions(index,core,v2),
                   raycast_color_proof=aot.audit_raycast_color(index,core),
                   raycast_debug_proof=prove_debug_draw_line(dll,game[WRAPPER]),
+                  platform_addchild_dispatch=prove_original_platform_addchild(dll,game[0x06003db0]),
                   single_boxcast_proof=aot.audit_single_boxcast_overload(physics))
     try:
         source = aot.emit_c(game, [ROOT], fields=fields, enum32=enum32, ref_types=refs,

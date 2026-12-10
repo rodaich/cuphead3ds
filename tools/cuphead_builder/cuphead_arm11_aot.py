@@ -1452,7 +1452,7 @@ def scoped_string_accessor(operand):
 
 def lower_method(token, record, get_sig, methods, fields, enum32, ref_types, method_owners,
                  local_signatures, factories, object_sizes, arena_ref_writes, base_prefixes, test_types,
-                 unity_registry, lookup_types, store_types, value_types, closed_lists, externals, array_types, fixed_time, vector2_math, camera_values, core_quat, boxcast_replay, hit_access, managed_ascii_casing, core_rect, bounds_positions, bounds_slots_setup, nullable_float, setup_layer_names, transform_helpers, transform_parent_property, level_bounds_insert, level_world_activation, raycast_geometry, single_boxcast_proof, raycast_world_position_proof, raycast_owner_math_proof, raycast_platform_proof, player_input_awake_proof, raycast_color_proof, raycast_debug_proof):
+                 unity_registry, lookup_types, store_types, value_types, closed_lists, externals, array_types, fixed_time, vector2_math, camera_values, core_quat, boxcast_replay, hit_access, managed_ascii_casing, core_rect, bounds_positions, bounds_slots_setup, nullable_float, setup_layer_names, transform_helpers, transform_parent_property, level_bounds_insert, level_world_activation, raycast_geometry, single_boxcast_proof, raycast_world_position_proof, raycast_owner_math_proof, raycast_platform_proof, player_input_awake_proof, raycast_color_proof, raycast_debug_proof, platform_addchild_dispatch):
     require(record.get("body_status") == "decoded", "method body was not decoded")
     require(record.get("exception_handlers") == [], "exception handlers or unknown exception metadata")
     markers, result, instance = get_sig(token)
@@ -2760,6 +2760,25 @@ def lower_method(token, record, get_sig, methods, fields, enum32, ref_types, met
             elif op == "call" and verified_object_base_call(operand):
                 require(instance and record.get("name") == ".ctor", "base Object constructor requires a .ctor receiver")
                 drops, required = 1, ("self",)
+            elif (op=="callvirt" and token==0x06003db0 and own_token=="0x02000a1f"
+                  and record.get("assembly")=="Assembly-CSharp.dll" and record.get("type")=="LevelPlayerMotor"
+                  and record.get("name")=="OnGrounded" and record.get("signature_hex")=="200001"
+                  and isinstance(operand,dict) and operand.get("kind")=="metadata_token"
+                  and operand.get("table")=="MethodDef" and operand.get("rid")==0xff2
+                  and operand.get("symbol")=="LevelPlatform::AddChild"):
+                require(platform_addchild_dispatch is not None
+                        and ins.get("offset")==platform_addchild_dispatch["offset"],
+                        "original AddChild requires raw virtual slot dispatch proof")
+                required=("ref:0x0200043c","ref:0x01000003")
+                require(height>=2 and types[-2:]==required,"original AddChild received wrong managed types")
+                drops=2
+                receiver,argument=(stack(drops-j,k) for j,k in enumerate(required))
+                choices=platform_addchild_dispatch["targets"]
+                dependencies.update(choices.values())
+                cases=" ".join(f"case {tag:#010x}u: {export_name(method)}({receiver}, {argument}); break;"
+                               for tag,method in sorted(choices.items()))
+                statement=(f"if (!{receiver}) {{ __builtin_trap(); }} "
+                           f"switch (cup_rt_typeof({receiver})) {{ {cases} default: __builtin_trap(); }}")
             elif op in {"call", "callvirt"}:
                 require(isinstance(operand, dict) and operand.get("kind") == "metadata_token"
                         and operand.get("table") == "MethodDef", f"call requires a same-module MethodDef (symbol={operand.get('symbol') if isinstance(operand, dict) else None}, table={operand.get('table') if isinstance(operand, dict) else None})")
@@ -2970,7 +2989,7 @@ def field_layout(owner_name, owner_token, operand, fields, enum32, ref_types, th
     return offset, width, marker
 
 
-def emit_c(methods, roots, fields=None, enum32=None, ref_types=None, method_owners=None, local_signatures=None, factories=(), object_sizes=None, arena_ref_writes=False, base_prefixes=None, unity_registry=False, value_types=None, closed_lists=None, external_types=None, array_types=None, proven_collision_arrays=None, fixed_time=None, vector2_math=None, camera_values=None, core_quat=None, settings_hot=None, boxcast_replay=False, hit_access=None, managed_strings=False, managed_ascii_casing=False, core_rect=None, bounds_positions=False, bounds_slots_setup=False, nullable_float=False, setup_layer_names=None, transform_helpers=None, transform_parent_property=False, level_bounds_insert=False, level_world_activation=False, raycast_geometry=None, single_boxcast_proof=None, raycast_world_position_proof=None, raycast_owner_math_proof=None, raycast_platform_proof=None, player_input_awake_proof=None, raycast_color_proof=None, raycast_debug_proof=None):
+def emit_c(methods, roots, fields=None, enum32=None, ref_types=None, method_owners=None, local_signatures=None, factories=(), object_sizes=None, arena_ref_writes=False, base_prefixes=None, unity_registry=False, value_types=None, closed_lists=None, external_types=None, array_types=None, proven_collision_arrays=None, fixed_time=None, vector2_math=None, camera_values=None, core_quat=None, settings_hot=None, boxcast_replay=False, hit_access=None, managed_strings=False, managed_ascii_casing=False, core_rect=None, bounds_positions=False, bounds_slots_setup=False, nullable_float=False, setup_layer_names=None, transform_helpers=None, transform_parent_property=False, level_bounds_insert=False, level_world_activation=False, raycast_geometry=None, single_boxcast_proof=None, raycast_world_position_proof=None, raycast_owner_math_proof=None, raycast_platform_proof=None, player_input_awake_proof=None, raycast_color_proof=None, raycast_debug_proof=None, platform_addchild_dispatch=None):
     """Lower selected methods and their same-module call closure."""
     signatures = {}
     definitions = {}
@@ -3015,6 +3034,38 @@ def emit_c(methods, roots, fields=None, enum32=None, ref_types=None, method_owne
                 "raycast Color needs exact audited red constructor/ABI")
         value_types = {**value_types,RAYCAST_COLOR:16}
         externals = {**externals,RAYCAST_COLOR:"UnityEngine.Color"}
+    if platform_addchild_dispatch is not None:
+        require(unity_registry and isinstance(platform_addchild_dispatch,dict)
+                and set(platform_addchild_dispatch)=={"offset","declaration","targets","abstract_receiver_types"}
+                and platform_addchild_dispatch["offset"]==0x21e5d0
+                and platform_addchild_dispatch["declaration"]==0x06000ff2
+                and ref_types.get("0x0200043c")=="LevelPlatform"
+                and ref_types.get("0x01000003")=="UnityEngine.Transform"
+                and externals.get("0x01000003")=="UnityEngine.Transform",
+                "invalid original platform AddChild dispatch proof")
+        routes=platform_addchild_dispatch["targets"]
+        abstract=platform_addchild_dispatch["abstract_receiver_types"]
+        require(isinstance(routes,dict) and isinstance(abstract,tuple) and len(routes)+len(abstract)<=32
+                and (routes.get(0x0200043c)==0x06000ff2 or 0x0200043c in abstract)
+                and bool(routes) and len(abstract)==len(set(abstract)) and not (set(routes)&set(abstract)),
+                "original platform dispatch proof lacks a unique concrete receiver map")
+        for receiver in (*routes,*abstract):
+            require(type(receiver) is int and 0x02000001<=receiver<=0x02ffffff,
+                    "invalid original platform receiver token")
+            tag=f"{receiver:#010x}"
+            require(tag in ref_types and reachable_base(tag,"0x0200043c",base_prefixes),
+                    "original platform dispatch receiver does not inherit the verified base")
+        for receiver,method in routes.items():
+            row=methods.get(method,{})
+            owner=row.get("declaring_type_token")
+            require(type(method) is int and 0x06000001<=method<=0x06ffffff
+                    and row.get("assembly")=="Assembly-CSharp.dll" and row.get("name")=="AddChild"
+                    and row.get("signature_hex")=="200101120d" and row.get("is_virtual") is True
+                    and row.get("is_static") is False and row.get("body_status")=="decoded"
+                    and owner in ref_types and ref_types[owner]==row.get("type")
+                    and reachable_base(f"{receiver:#010x}",owner,base_prefixes)
+                    and reachable_base(owner,"0x0200043c",base_prefixes),
+                    "original platform dispatch target has unverified method or owner")
     if raycast_debug_proof is not None:
         try:
             from .cuphead_raycast_debug import PROOF, WRAPPER, exact_record
@@ -3263,7 +3314,7 @@ def emit_c(methods, roots, fields=None, enum32=None, ref_types=None, method_owne
                 continue
             definitions[token], deps = lower_method(token, methods[token], get_sig, methods, fields or {}, enum32,
                                                       ref_types, method_owners, local_signatures, all_factories,
-                                                      object_sizes or {}, arena_ref_writes, base_prefixes, test_types, unity_registry, lookup_types, store_types, value_types, closed_lists, externals, array_types, fixed_time, vector2_math, camera_values, core_quat, boxcast_replay, hit_access, managed_ascii_casing, core_rect, bounds_positions, bounds_slots_setup, nullable_float, setup_layer_names, transform_helpers, transform_parent_property, level_bounds_insert, level_world_activation, raycast_geometry, single_boxcast_proof, raycast_world_position_proof, raycast_owner_math_proof, raycast_platform_proof, player_input_awake_proof, raycast_color_proof, raycast_debug_proof)
+                                                      object_sizes or {}, arena_ref_writes, base_prefixes, test_types, unity_registry, lookup_types, store_types, value_types, closed_lists, externals, array_types, fixed_time, vector2_math, camera_values, core_quat, boxcast_replay, hit_access, managed_ascii_casing, core_rect, bounds_positions, bounds_slots_setup, nullable_float, setup_layer_names, transform_helpers, transform_parent_property, level_bounds_insert, level_world_activation, raycast_geometry, single_boxcast_proof, raycast_world_position_proof, raycast_owner_math_proof, raycast_platform_proof, player_input_awake_proof, raycast_color_proof, raycast_debug_proof, platform_addchild_dispatch)
         except Unsupported as exc:
             record = methods.get(token, {})
             raise Unsupported(f"{token:#010x} {record.get('type', '')}::{record.get('name', '')}: {exc}") from exc
