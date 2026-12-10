@@ -16,6 +16,8 @@ on:
       - tools/cuphead_builder/cuphead_parent_native.py
       - tools/cuphead_builder/cuphead_level_contract.py
       - tools/cuphead_builder/cuphead_script_schema.py
+      - tools/cuphead_builder/cuphead_playerinput_layout.py
+      - tools/cuphead_builder/cuphead_playerinput_source_probe.py
       - tools/cuphead_builder/cuphead_stage_closure.py
       - tools/cuphead_builder/cuphead_stage_sprites.py
       - tools/cuphead_builder/cuphead_stage_atlas.py

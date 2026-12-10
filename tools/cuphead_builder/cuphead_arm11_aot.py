@@ -1939,6 +1939,21 @@ def lower_method(token, record, get_sig, methods, fields, enum32, ref_types, met
             elif op == "pop":
                 require(height >= 1, "evaluation stack underflow")
                 drops, required = 1, (types[-1],)
+            elif (op == "ldsfld" and token == 0x060012c4 and player_find_proof
+                  and player_find_proof.get("multiplayer_read",{}).get("offset")==ins.get("offset")):
+                mp=player_find_proof["multiplayer_read"]
+                require(record.get("assembly")=="Assembly-CSharp.dll" and
+                        (own_token,record.get("type"),record.get("name"))==("0x02000491","Level","CreatePlayers")
+                        and isinstance(operand,dict) and
+                        (operand.get("kind"),operand.get("table"),operand.get("rid"),
+                         operand.get("declaring_type_token"),operand.get("symbol"))==
+                        ("metadata_token","Field",0x48c2,"0x02000acb","PlayerManager::Multiplayer")
+                        and i+1<len(items) and items[i+1].get("opcode")=="brfalse"
+                        and items[i+1].get("operand")==mp["solo_branch"],
+                        "original PlayerManager.Multiplayer read or branch changed")
+                adds, pushed = 1, ("value",)
+                statement = ("{ u32 mode=0; if (cup_rt_player_multiplayer_read(&mode)!=1 || mode>1u) "
+                             f"{{ __builtin_trap(); }} {stack(0)}=mode; }}")
             elif fixed_time and op == "ldsfld":
                 owner, field = fixed_time
                 require(isinstance(operand, dict) and operand.get("kind") == "metadata_token"
@@ -3313,6 +3328,9 @@ def emit_c(methods, roots, fields=None, enum32=None, ref_types=None, method_owne
                         for k,v in shape.items() if k!="controller_field")
                 and not (set(shape["new_controller"])&set(shape["new_bool"])),
                 "invalid original player array site bindings")
+    if player_find_proof is not None and "multiplayer_read" in player_find_proof:
+        require(player_find_proof["multiplayer_read"]=={"offset":0x4b79d,"field":0x040048c2,"solo_branch":0x4b8b1},
+                "invalid original PlayerManager.Multiplayer read proof")
     if player_find_proof is not None and "chalice_accessors" in player_find_proof:
         require(player_find_proof["chalice_accessors"]=={"field":0x1c11,"getter":0x0600129d,"setter":0x0600129e}
                 and "arrays" in player_find_proof and 0x0600129d in methods and 0x0600129e in methods,
@@ -3776,6 +3794,8 @@ def emit_c(methods, roots, fields=None, enum32=None, ref_types=None, method_owne
                           f"if (!cup_match_{k[2:]}(tag) || !cup_rt_store_ref(slot, obj, tag)) {{ __builtin_trap(); }} }}")
     if any("cup_u_read_component_gameobject(" in body for body in bodies):
         header.append("extern int cup_u_read_component_gameobject(const unsigned char *, unsigned char **);")
+    if any("cup_rt_player_multiplayer_read(" in body for body in bodies):
+        header.append("extern int cup_rt_player_multiplayer_read(u32 *);")
     if player_input_awake_proof:
         header.append("extern int cup_u_set_monobehaviour_use_gui_layout(const unsigned char *, u32);")
     if any("cup_transform_growth_create(" in x for x in bodies):

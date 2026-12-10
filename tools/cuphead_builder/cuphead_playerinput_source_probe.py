@@ -112,7 +112,10 @@ def main(argv=None):
         # An allowlist of exact safety labels prevents arbitrary exception text.
         reasons={"player_layout_unsupported_instance_field_shape","player_layout_unsupported_reference_scope",
                  "player_layout_reference_assembly_missing","player_layout_wrong_engine_root",
-                 "player_layout_wrong_game_inheritance","player_layout_original_metadata_unavailable"}
+                 "player_layout_wrong_game_inheritance","player_layout_original_metadata_unavailable",
+                 "player_layout_unverified_inline_enum","player_layout_wrong_inline_enum",
+                 "player_layout_wrong_inline_enum_base","player_layout_wrong_inline_enum_scope",
+                 "player_layout_wrong_inline_enum_storage"}
         reason=str(exc) if str(exc) in reasons else "raw_layout_validation_failed"
         print(json.dumps({"status":"playerinput_original_layout_unverified","reason":reason}),file=sys.stderr)
         return 1

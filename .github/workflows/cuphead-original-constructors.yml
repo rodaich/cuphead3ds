@@ -195,6 +195,7 @@ jobs:
             start_check startup-fixtures python -m unittest \
               tools.cuphead_builder.test_cuphead_player_input_awake \
               tools.cuphead_builder.test_cuphead_player_find_binding \
+              tools.cuphead_builder.test_cuphead_player_mode \
               tools.cuphead_builder.test_cuphead_player_deferred_destroy_proof \
               tools.cuphead_builder.test_cuphead_player_deferred_cleanup_aot \
               tools.cuphead_builder.test_cuphead_transform_list_proof -v

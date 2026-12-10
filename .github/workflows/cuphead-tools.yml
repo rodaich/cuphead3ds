@@ -134,6 +134,8 @@ jobs:
             tools.cuphead_builder.test_cuphead_prefab_reference_boot \
             tools.cuphead_builder.test_cuphead_transform_list_growth \
             tools.cuphead_builder.test_cuphead_chalice_array_accessors \
+            tools.cuphead_builder.test_cuphead_player_mode \
+            tools.cuphead_builder.test_cuphead_boundary_sweep \
             tools.cuphead_builder.test_cuphead_transform_growth_aot -v
 
   windows-azahar-helper:

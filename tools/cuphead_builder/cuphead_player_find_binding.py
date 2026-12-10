@@ -155,6 +155,41 @@ def chalice_array_accessors(pe, tables, methods, root_ops):
     return {"field":0x1c11,"getter":0x0600129d,"setter":0x0600129e}
 
 
+def multiplayer_branch(decoded):
+    """Refuse another static field, a displaced load, or changed branch destinations."""
+    at = [i for i, ins in enumerate(decoded) if ins.get("offset") == 0x4b79d]
+    need(len(at) == 1 and at[0] + 4 < len(decoded), "player_multiplayer_site_missing")
+    window = decoded[at[0]:at[0]+5]
+    field, allow = (window[i].get("operand") or {} for i in (0,3))
+    need(tuple(i.get("opcode") for i in window)==("ldsfld","brfalse","ldarg.0","ldfld","brfalse")
+         and isinstance(field,dict) and isinstance(allow,dict)
+         and (field.get("table"),field.get("rid"),field.get("declaring_type_token"),field.get("symbol"))
+             == ("Field",0x48c2,"0x02000acb","PlayerManager::Multiplayer")
+         and (allow.get("table"),allow.get("rid"),allow.get("declaring_type_token"),allow.get("symbol"))
+             == ("Field",0x1bfb,"0x02000491","Level::allowMultiplayer")
+         and window[1].get("operand")==window[4].get("operand")==0x4b8b1
+         and any(i.get("offset")==0x4b8b1 for i in decoded), "player_multiplayer_branch_changed")
+    return at[0]
+
+
+def multiplayer_read(tables, raw, decoded):
+    at = multiplayer_branch(decoded)
+    need(getattr(raw[at].operand,"value",None)==0x040048c2
+         and getattr(raw[at+3].operand,"value",None)==0x04001bfb,
+         "player_multiplayer_raw_operand_changed")
+    for owner_id, owner_name, field_id, name, static in (
+        (0x02000acb,"PlayerManager",0x040048c2,"Multiplayer",True),
+        (0x02000491,"Level",0x04001bfb,"allowMultiplayer",False),
+    ):
+        owner=get(rows(tables,"TypeDef"),owner_id)
+        field=get(rows(tables,"Field"),field_id)
+        need(type_name(owner)==owner_name and str(field.Name)==name
+             and bool(field.Flags.fdStatic)==static and not field.Flags.fdLiteral
+             and blob(field.Signature)==b"\x06\x02" and any(e.row is field for e in owner.FieldList),
+             "player_multiplayer_wrong_boolean_field")
+    return {"offset":0x4b79d,"field":0x040048c2,"solo_branch":0x4b8b1}
+
+
 def prove_player_find_binding(original, canonical_audit_dir, verify_arrays=False):
     folder=Path(canonical_audit_dir)
     log=folder/"CUPHEAD-MANAGED-METHODS.jsonl"
@@ -237,6 +272,7 @@ def prove_player_find_binding(original, canonical_audit_dir, verify_arrays=False
             clr=md.load(md.directory/"mscorlib.dll").net.mdtables
             result["arrays"]=array_sites(tables,clr,raw,gc)
             result["chalice_accessors"]=chalice_array_accessors(md.game,tables,game,raw)
+            result["multiplayer_read"]=multiplayer_read(tables,raw,gc)
         return result
     finally:
         md.close()

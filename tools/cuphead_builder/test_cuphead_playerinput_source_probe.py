@@ -49,6 +49,10 @@ class PlayerInputSourceProbeTests(unittest.TestCase):
             with redirect_stderr(err):
                 self.assertEqual(probe.main(args),1)
         self.assertNotIn("secret",err.getvalue())
+        with patch.object(probe,"run_probe",side_effect=probe.PlayerInputLayoutError("player_layout_wrong_inline_enum_storage")):
+            with redirect_stderr(err):
+                self.assertEqual(probe.main(args),1)
+        self.assertIn("player_layout_wrong_inline_enum_storage",err.getvalue())
 
 
 if __name__=="__main__":

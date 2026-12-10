@@ -17,6 +17,11 @@ BASE = "0x0200035c"
 PLAYER = "0x02000ac9"
 CAMERA = "0x040048bb"
 TRANSFORM = "0x01000003"
+# TypeDefOrRef coded indices, not metadata token RIDs.
+INLINE_ENUMS = {
+    0x0fc4: "Layer",
+    0x2b20: "PlayerId",
+}
 ABI = "cuphead-arm32-playerinput-v1"
 
 
@@ -43,7 +48,7 @@ def coded_index(raw, start):
     return value,start+width
 
 
-def field_shape(sig, resolve_class):
+def field_shape(sig, resolve_class, prove_enum_i4=None):
     """Return raw (width, alignment, direct ref token or None, reference shape)."""
     need(isinstance(sig,bytes) and 2 <= len(sig) <= 32 and sig[0]==6, "player_layout_invalid_field_signature")
     scalars = {2:1,4:1,5:1,3:2,6:2,7:2,8:4,9:4,12:4}
@@ -63,8 +68,13 @@ def field_shape(sig, resolve_class):
         if kind==0x1d:
             _,end=element(pos+1,nesting+1)
             return (4,4,None,"szarray"),end
-        # Includes I8/R8, VALUETYPE, GenericInst, mappings with modifiers and
-        # native pointers: none gets a guessed scalar/reference span.
+        if kind==0x11 and prove_enum_i4 is not None:
+            coded,end=coded_index(sig,pos+1)
+            need(coded in INLINE_ENUMS,"player_layout_unverified_inline_enum")
+            prove_enum_i4(coded)
+            return (4,4,None,None),end
+        # Includes I8/R8, other VALUETYPEs, GenericInst, mappings with modifiers
+        # and native pointers: none gets a guessed scalar/reference span.
         raise PlayerInputLayoutError("player_layout_unsupported_instance_field_shape")
 
     shape,end=element(1,0)
@@ -72,7 +82,7 @@ def field_shape(sig, resolve_class):
     return shape
 
 
-def allocate_prefixes(chain, resolve_class):
+def allocate_prefixes(chain, resolve_class, prove_enum_i4=None):
     """Resolve all fields before returning any field map."""
     offset=0
     layouts,sizes,prefixes,references={}, {}, {}, {}
@@ -84,7 +94,7 @@ def allocate_prefixes(chain, resolve_class):
         own=[]
         for member, field_name, sig in raw_fields:
             need(member not in layouts and all(x[0]!=member for x in own),"player_layout_duplicate_field")
-            size,alignment,ref,kind=field_shape(sig,resolve_class)
+            size,alignment,ref,kind=field_shape(sig,resolve_class,prove_enum_i4)
             offset=(offset+alignment-1)&-alignment
             own.append((member,field_name,sig,offset,size,ref,kind))
             offset+=size
@@ -99,6 +109,35 @@ def allocate_prefixes(chain, resolve_class):
         previous=token
     return {"fields":layouts,"object_sizes":sizes,"inherited_prefixes":prefixes,
             "reference_slot_shapes":references}
+
+
+def prove_local_enum_i4(md, types, coded):
+    """Authenticate the exact local enum and signed Int32 backing shape."""
+    need(coded in INLINE_ENUMS and 0<coded>>2<=len(types), "player_layout_unverified_inline_enum")
+    row=types[(coded>>2)-1]
+    need(type_name(row)==INLINE_ENUMS[coded],"player_layout_wrong_inline_enum")
+    base=row.Extends
+    need(table_name(base)=="TypeRef" and type_name(base.row)=="System.Enum",
+         "player_layout_wrong_inline_enum_base")
+    scope=base.row.ResolutionScope
+    need(table_name(scope)=="AssemblyRef","player_layout_wrong_inline_enum_scope")
+    source=identity(scope.row)
+    need(source[0]=="mscorlib" and source[-1]==bytes.fromhex("b77a5c561934e089"),
+         "player_layout_wrong_inline_enum_scope")
+    dll=md.directory/"mscorlib.dll"
+    need(dll.is_file() and not dll.is_symlink(),"player_layout_reference_assembly_missing")
+    clr=md.load(dll).net.mdtables
+    assemblies=rows(clr,"Assembly")
+    need(len(assemblies)==1 and identity(assemblies[0])==source
+         and sum(type_name(td)=="System.Enum" for td in rows(clr,"TypeDef"))==1,
+         "player_layout_wrong_inline_enum_scope")
+    instance=[edge.row for edge in row.FieldList if not edge.row.Flags.fdStatic]
+    need(len(instance)==1,"player_layout_wrong_inline_enum_storage")
+    value=instance[0]
+    need(str(value.Name)=="value__" and blob(value.Signature)==b"\x06\x08"
+         and value.Flags.fdRTSpecialName and value.Flags.fdSpecialName
+         and not value.Flags.fdHasFieldRVA and not value.Flags.fdLiteral,
+         "player_layout_wrong_inline_enum_storage")
 
 
 def playerinput_layout_from_metadata(md, assembly_sha256):
@@ -186,7 +225,7 @@ def playerinput_layout_from_metadata(md, assembly_sha256):
             data.append((member,str(fd.Name),blob(fd.Signature)))
         chain.append((token,name,data))
         ref_types[token]=name
-    out=allocate_prefixes(chain,resolve_class)
+    out=allocate_prefixes(chain,resolve_class,lambda coded: prove_local_enum_i4(md,types,coded))
     camera=out["fields"].get(CAMERA,{})
     need(camera.get("symbol")=="PlayerInput::cameraTransform" and camera.get("signature_hex")=="06120d"
          and external_types.get(TRANSFORM)=="UnityEngine.Transform","player_layout_camera_field_changed")
