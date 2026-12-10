@@ -26,6 +26,29 @@ def audit():
 
 
 class CameraLevelInitTests(TestCase):
+    def test_camera_startup_enrolls_local_layout_without_enabling_opaque_engine_wrappers(self):
+        from tools.cuphead_builder.cuphead_player_startup_probe import enroll_camera_layout
+        camera="0x02000ac3"
+        transform="0x01000003"
+        fields,refs,sizes,prefixes={},{transform:"UnityEngine.Transform"},{},{}
+        layout={"ref_types":{camera:"PlayerCameraController",transform:"UnityEngine.Transform",
+                             "0x01001234":"UnityEngine.Animator","0x01001235":"UnityEngine.Rigidbody"},
+                "fields":{p.RECT_FIELD:{"owner_token":camera}},"object_sizes":{camera:64},
+                "inherited_prefixes":{camera:"0x020009d1"}}
+        with self.assertRaisesRegex(aot.Unsupported,"unverified external reference type"):
+            aot.emit_c({},[],ref_types=layout["ref_types"],external_types={transform:"UnityEngine.Transform"})
+        enroll_camera_layout(layout,fields,refs,sizes,prefixes)
+        self.assertEqual(refs,{transform:"UnityEngine.Transform",camera:"PlayerCameraController"})
+        self.assertEqual(fields,layout["fields"])
+        self.assertEqual(sizes,layout["object_sizes"])
+        self.assertEqual(prefixes,layout["inherited_prefixes"])
+        # The former early rejection is gone, without relaxing the emitter’s external allowlist.
+        with self.assertRaisesRegex(aot.Unsupported,"select at least one root method"):
+            aot.emit_c({},[],ref_types=refs,external_types={transform:"UnityEngine.Transform"})
+        refs[camera]="Other"
+        with self.assertRaisesRegex(aot.Unsupported,"conflicting local types"):
+            enroll_camera_layout(layout,fields,refs,sizes,prefixes)
+
     @skipUnless(audit(),"requires authorized private original audit")
     def test_original_camera_rect_using_live_registered_transform(self):
         game=aot.read_methods(audit(),p.GAME)

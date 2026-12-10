@@ -131,6 +131,18 @@ def enroll_map_startup(proof, fields, refs, object_sizes, provisional_fields=Non
         table.update(changed)
 
 
+def enroll_camera_layout(layout,fields,refs,sizes,prefixes):
+    """Bind local layout without promoting storage-only TypeRefs into the AOT ABI."""
+    local={tok:name for tok,name in layout["ref_types"].items() if tok.startswith("0x02")}
+    aot.require(local.get("0x02000ac3")=="PlayerCameraController" and
+                all(refs.get(tok,name)==name for tok,name in local.items()),
+                "camera startup has conflicting local types")
+    fields.update(layout["fields"])
+    refs.update(local)
+    sizes.update(layout["object_sizes"])
+    prefixes.update(layout["inherited_prefixes"])
+
+
 def safe_compiler_site(exc):
     """Coordinates of the trusted compiler source, not those of the game."""
     trace=exc.__traceback__
@@ -332,10 +344,7 @@ def probe(folder,dll,compiler,private_original=None):
             except (ValueError,KeyError,OSError):
                 pass  # A dedicated raw test reports the refusal; no synthesized camera slot.
             else:
-                fields.update(camera_layout["fields"])
-                refs.update(camera_layout["ref_types"])
-                object_sizes.update(camera_layout["object_sizes"])
-                prefixes.update(camera_layout["inherited_prefixes"])
+                enroll_camera_layout(camera_layout,fields,refs,object_sizes,prefixes)
                 binding["camera_levelinit"]=camera_proof
             try:
                 sprite_proof=prove_level_player_sprite_links(md,methods,core_methods)
