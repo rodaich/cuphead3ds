@@ -69,13 +69,19 @@ FIXTURE_MAIN = r"""
 static _Alignas(8) unsigned char arena[8192];
 static unsigned char *parents, *anchor, *root_owner, *transforms[4], *owners[4];
 static unsigned root_phase, constructing;
+/* Explicit fixture pose; the separate original graph audit proves authored
+   identity, not the live pose of a Windows Unity runtime. */
+static const CupTransformPoseWords fixture_identity = {
+    {0,0,0}, {0,0,0,0x3f800000u}, {0x3f800000u,0x3f800000u,0x3f800000u}
+};
 #if CREATE_MODE
 extern unsigned char *__real_cup_u_create_named_gameobject(const unsigned char *);
 unsigned char *__wrap_cup_u_create_named_gameobject(const unsigned char *name) {
     unsigned char *owner=__real_cup_u_create_named_gameobject(name);
     if (owner && constructing && !root_owner) {
         root_owner=owner;
-        if (!cup_u_publish_gameobject_active_self(root_owner,1)) return 0;
+        if (!cup_u_publish_gameobject_active_self(root_owner,1) ||
+            !cup_u_publish_complete_world_pose(cup_u_get_transform(root_owner,T),&fixture_identity)) return 0;
     }
     return owner;
 }
@@ -91,7 +97,8 @@ int cup_u_set_transform_local_position(unsigned char *tr,const uint32_t v[3]) {
     if (CREATE_MODE && constructing && tr==parents) {
         if (root_phase!=0 || !all_equal(v,0)) return 0;
         ++root_phase;
-        return cup_u_publish_transform_world_position(tr,T,v);
+        CupTransformPoseWords local;
+        return cup_u_read_verified_local_pose(tr,&local) && all_equal(local.position,0);
     }
     if (side>3 || transforms[side] || !cup_u_transform_is_plain(tr) || !all_equal(v,0)) return 0;
     transforms[side]=tr;
@@ -135,8 +142,9 @@ int cup_u_set_transform_parent_world(unsigned char *child,unsigned char *parent,
     uint32_t before[3];
     if (CREATE_MODE && constructing && !parents) {
         if (!root_owner || child!=cup_u_get_transform(root_owner,T) || parent!=anchor || keep_world!=1u) return 0;
+        if (!cup_u_reparent_leaf_into_identity(child,parent)) return 0;
         parents=child;
-        return cup_u_publish_transform_parent(child,parent,T);
+        return 1;
     }
     if (child!=transforms[side] || parent!=parents || keep_world!=1u || !did_euler[side] || did_parent[side]
         || !cup_u_read_transform_world_position(child,T,before) || !all_equal(before,0)) return 0;
@@ -195,6 +203,7 @@ int main(void) {
     unsigned char *container=cup_u_create_named_gameobject(INTERN(container_name));
     anchor=cup_u_get_transform(container,T);
     CHECK(container && anchor && cup_u_publish_gameobject_active_self(container,1));
+    if (CREATE_MODE) CHECK(cup_u_publish_complete_world_pose(anchor,&fixture_identity));
     if (!CREATE_MODE) parents=anchor;
     unsigned char *level=cup_rt_new(LEVEL,20), *bounds=cup_rt_new(BOUNDS,24), *dict=cup_rt_new_bounds_slots();
     CHECK(level && bounds && dict && cup_rt_store_ref(level+4,parents,T) && cup_rt_store_ref(level+8,bounds,BOUNDS)

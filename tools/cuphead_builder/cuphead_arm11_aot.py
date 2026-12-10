@@ -654,6 +654,7 @@ RAYCAST_GEOMETRY = {0x06003d47:"get_DefaultWidth",0x06003d48:"get_DefaultHeight"
 RAYCAST_DIRECTIONS = {"up":(0x646,0x060016f6,0x7ff), "down":(0x647,0x060016f7,0x800),
                       "left":(0x980,0x060016f8,0x801), "right":(0x97f,0x060016f9,0x802)}
 RAYCAST_COLLIDER_PROPS = "0x02000a1b"
+RAYCAST_MOTOR_HIT = "0x02000a2e"
 
 
 def raycast_vector2_direction(operand):
@@ -1543,7 +1544,7 @@ def lower_method(token, record, get_sig, methods, fields, enum32, ref_types, met
                         "original Layers borrow escaped constrained enum-name dispatch")
             if "collider-projection" in types:
                 require(types[-1] == "collider-projection" and op == "ldfld",
-                        "ColliderProperties address may only feed its immediate Vector2 component read")
+                        "Raycast field address may only feed its immediate Vector2 component read")
             if "bounded_nullref" in types:
                 require(ascii_helper and op == "throw" and types == ("bounded_nullref",),
                         "unhandled null string exception cannot escape this bounded helper")
@@ -1914,20 +1915,28 @@ def lower_method(token, record, get_sig, methods, fields, enum32, ref_types, met
                         "Unity fixed timestep is only bound at the audited CupheadTime getter")
                 adds, pushed = 1, ("float",)
                 statement = f"{stack(0, 'float')} = cup_u_read_fixed_delta_time();"
-            elif op == "ldflda" and raycast_geometry and token in RAYCAST_GEOMETRY:
-                require(record.get("assembly") == "Assembly-CSharp.dll" and record.get("type") == "LevelPlayerColliderManager"
-                        and own_token == "0x02000a19" and record.get("name") == RAYCAST_GEOMETRY[token]
-                        and height and types[-1] == "ref:" + RAYCAST_COLLIDER_PROPS and i+1 < len(items),
-                        "ColliderProperties field address scope or receiver mismatch")
+            elif op == "ldflda" and raycast_geometry and (token in RAYCAST_GEOMETRY or token == 0x06003dae):
+                motor_hit = token == 0x06003dae
+                parent_type = RAYCAST_MOTOR_HIT if motor_hit else RAYCAST_COLLIDER_PROPS
+                parent_name = "Hit" if motor_hit else "ColliderProperties"
+                method_owner = (("0x02000a1f","LevelPlayerMotor","HandleRaycasts") if motor_hit else
+                                ("0x02000a19","LevelPlayerColliderManager",RAYCAST_GEOMETRY[token]))
+                require(record.get("assembly") == "Assembly-CSharp.dll"
+                        and (own_token,record.get("type"),record.get("name")) == method_owner
+                        and height and types[-1] == "ref:" + parent_type and i+1 < len(items),
+                        parent_name + " field address scope or receiver mismatch")
                 component = unity_vector2_member(items[i+1].get("operand"))
-                require(items[i+1].get("opcode") == "ldfld" and component in {"UnityEngine.Vector2::x","UnityEngine.Vector2::y"}
-                        and isinstance(operand,dict) and (operand.get("rid"),operand.get("symbol"))
-                        in {(0x449e,"ColliderProperties::center"),(0x449f,"ColliderProperties::size")}
-                        and operand.get("declaring_type_token") == RAYCAST_COLLIDER_PROPS,
-                        "only the immediately read exact ColliderProperties.center/size is supported")
-                offset,width,marker = field_layout("ColliderProperties", RAYCAST_COLLIDER_PROPS,operand,fields,
+                valid_members = ({"UnityEngine.Vector2::y"} if motor_hit else {"UnityEngine.Vector2::x","UnityEngine.Vector2::y"})
+                exact_fields = ({(0x4545,"Hit::pos")} if motor_hit else
+                                {(0x449e,"ColliderProperties::center"),(0x449f,"ColliderProperties::size")})
+                require(items[i+1].get("opcode") == "ldfld" and component in valid_members
+                        and isinstance(operand,dict) and (operand.get("rid"),operand.get("symbol")) in exact_fields
+                        and operand.get("declaring_type_token") == parent_type,
+                        "only the immediately read exact " + (parent_name + ".pos.y" if motor_hit else
+                                                               parent_name + ".center/size") + " is supported")
+                offset,width,marker = field_layout(parent_name,parent_type,operand,fields,
                     enum32,ref_types,True,value_types,closed_lists,externals,array_types)
-                require(marker == "val:" + vector2_math and width == 8, "ColliderProperties vector field ABI mismatch")
+                require(marker == "val:" + vector2_math and width == 8, parent_name + " vector field ABI mismatch")
                 size = fields[f"0x04{operand['rid']:06x}"]["object_size"]
                 obj = stack(1,types[-1])
                 offset += 4 if component.endswith("::y") else 0
@@ -1935,7 +1944,9 @@ def lower_method(token, record, get_sig, methods, fields, enum32, ref_types, met
                 drops = adds = 1
                 required,pushed = (types[-1],),("collider-projection",)
                 # This fusion never publishes an interior native address.
-                statement = (f"if (!cup_rt_matches_payload({obj}, {RAYCAST_COLLIDER_PROPS}u, {size}u)) "
+                # Preserve the source binary32 word; no finite-Q narrowing
+                # or physics semantics belongs in the managed field read.
+                statement = (f"if (!cup_rt_matches_payload({obj}, {parent_type}u, {size}u)) "
                              f"{{ __builtin_trap(); }} {stack(1,'float')} = cup_f32({expr});")
             elif op == "ldfld" and height and types[-1] == "collider-projection":
                 drops = adds = 1
@@ -3871,6 +3882,14 @@ def main(argv=None):
                         require(raw.get("name")==name and raw.get("static") is False
                                 and raw.get("signature_hex")==fields[fid].get("signature_hex")=="06112d",
                                 "original ColliderProperties field metadata mismatch")
+                if "0x04004545" in (fields or {}):
+                    hits = [c for c in index["classes"] if c.get("assembly") == args.assembly
+                            and c.get("metadata_token")==RAYCAST_MOTOR_HIT and c.get("full_name")=="Hit"]
+                    require(len(hits)==1, "missing exact original nested LevelPlayerMotor.Hit TypeDef")
+                    original = [f for f in hits[0].get("field_metadata",[]) if f.get("metadata_token")=="0x04004545"]
+                    require(len(original)==1 and original[0].get("static") is False and original[0].get("name")=="pos"
+                            and original[0].get("signature_hex")==fields["0x04004545"].get("signature_hex")=="06112d",
+                            "original nested Hit.pos field metadata mismatch")
             if level_world_activation:
                 require(args.assembly == "Assembly-CSharp.dll", "world activation requires original game scope")
                 activation_proven = audit_gameobject_activation(

@@ -10,6 +10,9 @@ int cup_u_finalize_destroy(unsigned char *object);
 unsigned cup_u_equal(unsigned char *left, unsigned char *right);
 unsigned char *cup_u_get_component(unsigned char *self, int (*accept)(uint32_t type));
 
+/* Exact owner of a live registered Component, never an inferred scene object.
+ * On refusal (including destroyed owner), *owner is unchanged. */
+int cup_u_read_component_gameobject(const unsigned char *component, unsigned char **owner);
 unsigned char *cup_u_get_transform(unsigned char *self, uint32_t transform_type);
 
 /* The scene/trace adapter publishes authoritative world-space quaternion bits.
@@ -50,6 +53,23 @@ int cup_u_publish_transform_world_position(const unsigned char *transform, uint3
                                            const uint32_t world_xyz[3]);
 int cup_u_read_transform_world_position(const unsigned char *transform, uint32_t transform_type,
                                         uint32_t world_xyz[3]);
+
+typedef struct {
+    uint32_t position[3], rotation[4], scale[3];
+} CupTransformPoseWords;
+
+/* Atomically publish a source-authoritative complete pose, no reconstructed TRS.
+ * A separate world position or rotation update clears the complete pose warrant. */
+int cup_u_publish_complete_world_pose(const unsigned char *transform, const CupTransformPoseWords *pose);
+int cup_u_read_complete_world_pose(const unsigned char *transform, CupTransformPoseWords *pose);
+int cup_u_read_verified_local_pose(const unsigned char *transform, CupTransformPoseWords *pose);
+
+/* Geometry-only worldPositionStays primitive for a verified plain, unparented leaf
+ * and a destination whose entire current, authoritative basis is exact identity.
+ * Commit hierarchy and local pose without altering any world pose bits. No
+ * Unity callbacks, activation effects, or physics registration are dispatched.
+ * Do not bind directly as the full Unity Transform.parent property implementation. */
+int cup_u_reparent_leaf_into_identity(const unsigned char *child, const unsigned char *parent);
 
 /* Publish a verified owner layer or execute an exact scoped set_layer call.
  * A live GameObject lacking an authoritative layer is not implicitly Default. */

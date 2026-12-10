@@ -264,7 +264,8 @@ jobs:
           set -euo pipefail
           test -s "$CUPHEAD_PRIVATE_AUDIT/CUPHEAD-MANAGED-METHODS.jsonl"
           test -s "$CUPHEAD_PRIVATE_AUDIT/CUPHEAD-MANAGED-TYPE-INDEX.json"
-          python -m unittest tools.cuphead_builder.test_cuphead_raycast_geometry tools.cuphead_builder.test_cuphead_boxcast_single -v
+          python -m unittest tools.cuphead_builder.test_cuphead_raycast_geometry \
+            tools.cuphead_builder.test_cuphead_boxcast_single tools.cuphead_builder.test_cuphead_hit_pos_projection -v
 
       - name: Execute original player collider center on ARM11 world snapshots
         continue-on-error: true

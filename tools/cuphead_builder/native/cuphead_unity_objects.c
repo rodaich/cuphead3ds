@@ -17,7 +17,9 @@ typedef struct {
     unsigned has_world_position;
     unsigned has_layer, layer;
     unsigned has_active_self, active_self;
-    uint32_t world_rotation[4], world_position[3];
+    uint32_t world_rotation[4], world_position[3], world_scale[3];
+    unsigned has_complete_world_pose, has_verified_local_pose;
+    CupTransformPoseWords local_pose;
 } Entry;
 
 static Entry entries[MAX_OBJECTS];
@@ -62,6 +64,8 @@ int cup_u_register(unsigned char *object, unsigned char *game_object)
     entry->transform_kind = 0;
     entry->has_world_position = 0;
     entry->has_layer = 0;
+    entry->has_complete_world_pose = 0;
+    entry->has_verified_local_pose = 0;
     entry->has_active_self = 0;
     ++count;
     return 1;
@@ -106,6 +110,21 @@ unsigned char *cup_u_get_component(unsigned char *self, int (*accept)(uint32_t t
         if (i != owner && entries[i].owner == owner && entries[i].alive && accept(entries[i].type))
             return entries[i].object;
     return 0;
+}
+
+int cup_u_read_component_gameobject(const unsigned char *component, unsigned char **out)
+{
+    sync();
+    unsigned i = find(component);
+    if (!out || i == count || !entries[i].alive || cup_rt_typeof(component) != entries[i].type)
+        return 0;
+    unsigned owner = entries[i].owner;
+    if (owner >= count || owner == i || entries[owner].owner != owner ||
+        !entries[owner].alive || entries[owner].type != CUP_NATIVE_GAMEOBJECT ||
+        cup_rt_typeof(entries[owner].object) != CUP_NATIVE_GAMEOBJECT)
+        return 0;
+    *out = entries[owner].object;
+    return 1;
 }
 
 /* Transform identity is supplied by scene bootstrap via the registered
@@ -159,6 +178,8 @@ int cup_u_publish_transform_rotation(const unsigned char *transform, uint32_t tr
     for (unsigned i = 0; i < 4; ++i)
         entry->world_rotation[i] = world_xyzw[i];
     entry->has_world_rotation = 1;
+    entry->has_complete_world_pose = 0;
+    entry->has_verified_local_pose = 0;
     return 1;
 }
 
@@ -218,6 +239,8 @@ static void invalidate_world_snapshots(void)
     for (unsigned i = 0; i < count; ++i) {
         entries[i].has_world_rotation = 0;
         entries[i].has_world_position = 0;
+        entries[i].has_complete_world_pose = 0;
+        entries[i].has_verified_local_pose = 0;
     }
 }
 
@@ -401,6 +424,8 @@ int cup_u_publish_transform_world_position(const unsigned char *transform, uint3
     for (unsigned d = 0; d < 3; ++d)
         entries[i].world_position[d] = world_xyz[d];
     entries[i].has_world_position = 1;
+    entries[i].has_complete_world_pose = 0;
+    entries[i].has_verified_local_pose = 0;
     return 1;
 }
 
@@ -413,6 +438,116 @@ int cup_u_read_transform_world_position(const unsigned char *transform, uint32_t
         return 0;
     for (unsigned d = 0; d < 3; ++d)
         world_xyz[d] = entries[i].world_position[d];
+    return 1;
+}
+
+static int pose_vector_finite(const uint32_t *v, unsigned count_words)
+{
+    for (unsigned n = 0; n < count_words; ++n)
+        if ((v[n] & 0x7f800000u) == 0x7f800000u)
+            return 0;
+    return 1;
+}
+
+static void read_world_pose(const Entry *e, CupTransformPoseWords *pose)
+{
+    for (unsigned n = 0; n < 3; ++n) {
+        pose->position[n] = e->world_position[n];
+        pose->scale[n] = e->world_scale[n];
+    }
+    for (unsigned n = 0; n < 4; ++n)
+        pose->rotation[n] = e->world_rotation[n];
+}
+
+int cup_u_publish_complete_world_pose(const unsigned char *transform, const CupTransformPoseWords *pose)
+{
+    sync();
+    unsigned i = live_component(transform, CUP_NATIVE_TRANSFORM);
+    if (i == count || !pose || !parent_path_valid(i, MAX_OBJECTS, CUP_NATIVE_TRANSFORM) ||
+        !pose_vector_finite(pose->position,3) ||
+        !pose_vector_finite(pose->rotation,4) || !pose_vector_finite(pose->scale,3) ||
+        !((pose->rotation[0] | pose->rotation[1] | pose->rotation[2] | pose->rotation[3]) & 0x7fffffffu))
+        return 0;
+    Entry *e = &entries[i];
+    for (unsigned n = 0; n < 3; ++n) {
+        e->world_position[n] = pose->position[n];
+        e->world_scale[n] = pose->scale[n];
+    }
+    for (unsigned n = 0; n < 4; ++n)
+        e->world_rotation[n] = pose->rotation[n];
+    e->has_world_position = e->has_world_rotation = e->has_complete_world_pose = 1;
+    e->has_verified_local_pose = e->has_parent && e->parent == MAX_OBJECTS;
+    if (e->has_verified_local_pose)
+        read_world_pose(e, &e->local_pose);
+    return 1;
+}
+
+int cup_u_read_complete_world_pose(const unsigned char *transform, CupTransformPoseWords *pose)
+{
+    sync();
+    unsigned i = live_component(transform, CUP_NATIVE_TRANSFORM);
+    if (!pose || i == count || !entries[i].has_complete_world_pose ||
+        !parent_path_valid(i, MAX_OBJECTS, CUP_NATIVE_TRANSFORM))
+        return 0;
+    read_world_pose(&entries[i], pose);
+    return 1;
+}
+
+int cup_u_read_verified_local_pose(const unsigned char *transform, CupTransformPoseWords *pose)
+{
+    sync();
+    unsigned i = live_component(transform, CUP_NATIVE_TRANSFORM);
+    if (!pose || i == count || !entries[i].has_verified_local_pose ||
+        !parent_path_valid(i, MAX_OBJECTS, CUP_NATIVE_TRANSFORM))
+        return 0;
+    const CupTransformPoseWords *stored = &entries[i].local_pose;
+    for (unsigned n = 0; n < 3; ++n) {
+        pose->position[n] = stored->position[n];
+        pose->scale[n] = stored->scale[n];
+    }
+    for (unsigned n = 0; n < 4; ++n)
+        pose->rotation[n] = stored->rotation[n];
+    return 1;
+}
+
+static int exact_identity(const CupTransformPoseWords *pose)
+{
+    for (unsigned n = 0; n < 3; ++n)
+        if (pose->position[n] != 0 || pose->rotation[n] != 0 || pose->scale[n] != 0x3f800000u)
+            return 0;
+    return pose->rotation[3] == 0x3f800000u;
+}
+
+int cup_u_reparent_leaf_into_identity(const unsigned char *child, const unsigned char *parent)
+{
+    sync();
+    const uint32_t type = CUP_NATIVE_TRANSFORM;
+    unsigned c = live_component(child,type), p = live_component(parent,type);
+    if (c == count || p == count || !parent_path_valid(p,c,type) ||
+        !entries[c].has_parent || entries[c].parent != MAX_OBJECTS || !entries[c].has_complete_world_pose ||
+        entries[c].transform_kind != CUP_U_TRANSFORM_PLAIN ||
+        entries[p].transform_kind != CUP_U_TRANSFORM_PLAIN)
+        return 0;
+    for (unsigned i = 0; i < count; ++i) {
+        if (!entries[i].alive || entries[i].owner == i || entries[i].type != type)
+            continue;
+        if (!entries[i].has_parent || entries[i].parent == c)
+            return 0;
+    }
+    for (unsigned ancestor = p; ancestor != MAX_OBJECTS; ancestor = entries[ancestor].parent) {
+        const Entry *e = &entries[ancestor];
+        CupTransformPoseWords current;
+        if (e->transform_kind != CUP_U_TRANSFORM_PLAIN || !e->has_complete_world_pose ||
+            !e->has_verified_local_pose || !exact_identity(&e->local_pose))
+            return 0;
+        read_world_pose(e, &current);
+        if (!exact_identity(&current))
+            return 0;
+    }
+    Entry *e = &entries[c];
+    read_world_pose(e, &e->local_pose);
+    e->has_verified_local_pose = 1;
+    e->parent = p;
     return 1;
 }
 
