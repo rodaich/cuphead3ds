@@ -31,6 +31,10 @@ COLLIDERS = {
     "PolygonCollider2D", "CompositeCollider2D", "TilemapCollider2D",
 }
 COMMON_COMPONENT_FIELDS = {"m_Enabled"}
+PHYSICS_FRONTIER = TRANSFORMS | COLLIDERS | {
+    "GameObject", "MonoBehaviour", "MonoScript", "Prefab", "PrefabInstance",
+    "Rigidbody2D", "PhysicsMaterial2D", "PlatformEffector2D", "CompositeCollider2D",
+}
 COLLIDER_FIELDS = {
     "m_Offset", "m_Size", "m_Radius", "m_EdgeRadius", "m_Direction",
     "m_Points", "m_Paths", "m_IsTrigger", "m_Density", "m_UsedByEffector",
@@ -101,8 +105,9 @@ def external_table(serialized):
 
 
 class LocalExternalResolver:
-    def __init__(self, data, loader, schemas=None):
+    def __init__(self, data, loader, schemas=None, physics_only=False):
         self.schemas = schemas
+        self.physics_only = physics_only
         self.data, self.loader = data.resolve(strict=True), loader
         self.entries = {}
         for item in data.iterdir():
@@ -189,7 +194,15 @@ class LocalExternalResolver:
             raise ValueError("typetree did not return a dictionary")
         refs = (resolve_reference(field, file_id, target, self.cache[path], self.external_lists[path], self)
                 for field, file_id, target in pptrs(tree))
-        return {"type": kind, "status": status, "references": refs}
+        result = {"type": kind, "status": status, "references": refs}
+        if self.physics_only:
+            wanted = TYPE_FIELDS.get(kind, set()) | COMMON_COMPONENT_FIELDS
+            if kind in COLLIDERS:
+                wanted |= COLLIDER_FIELDS
+            if kind == "PhysicsMaterial2D":
+                wanted |= {"friction", "bounciness", "m_Friction", "m_Bounciness"}
+            result["fields"] = {key: plain(tree[key]) for key in sorted(wanted & tree.keys())}
+        return result
 
 
 def resolve_reference(field, file_id, path_id, objects, externals, resolver=None):
@@ -319,7 +332,9 @@ def generate_script_payload(obj, header, types, externals, readers, resolver, sc
 
 
 def stage_graph(install: Path, selector: str, *, loader=None, resolve_externals=False, expand_externals=False,
-                generate_script_fields=False) -> dict:
+                generate_script_fields=False, physics_only=False) -> dict:
+    if physics_only and not expand_externals:
+        raise StageIndexError("--physics-links requires --expand-externals")
     if loader is None:
         try:
             import UnityPy
@@ -351,7 +366,8 @@ def stage_graph(install: Path, selector: str, *, loader=None, resolve_externals=
 
     result, edge_status = [], Counter()
     schemas = ManagedScriptSchemas(data) if generate_script_fields else None
-    resolver = LocalExternalResolver(data, loader, schemas) if resolve_externals or expand_externals or schemas else None
+    resolver = LocalExternalResolver(data, loader, schemas, physics_only) if (
+        resolve_externals or expand_externals or schemas) else None
     readers = {obj.path_id: obj for obj in objects}
     script_failures = Counter()
     for obj in sorted(objects, key=lambda item: item.path_id):
@@ -405,7 +421,8 @@ def stage_graph(install: Path, selector: str, *, loader=None, resolve_externals=
     closure = None
     if expand_externals:
         seeds = (ref for node in result for ref in node["references"] if ref["status"] == "resolved_external")
-        closure = expand_stage_closure(seeds, resolver.load_node)
+        closure = expand_stage_closure(seeds, resolver.load_node,
+                                       include_target=PHYSICS_FRONTIER.__contains__ if physics_only else None)
     return {
         "schema": 1, "scene": selection, "serialized_file": level_path.name,
         "external_files": externals, "objects": result, "transform_roots": roots,
@@ -418,6 +435,11 @@ def stage_graph(install: Path, selector: str, *, loader=None, resolve_externals=
                     if not closure else closure["queued_unexpanded"],
                     "externals_walked": None if closure is None else len(closure["nodes"]),
                     "external_issue_counts": None if closure is None else closure["issue_counts"],
+                    **({"physics_frontier": {
+                        "external_types": dict(sorted(Counter(row["type"] for row in closure["nodes"]).items())),
+                        "excluded_reference_types": closure["excluded_reference_types"],
+                        "selected_frontier_complete": closure["selected_frontier_complete"],
+                    }} if physics_only else {}),
                     "typetree_errors": failures, "script_header_only": headers,
                     "script_generated": sum(node["status"] == "script_generated" for node in result),
                     "script_generation_issue_counts": dict(sorted(script_failures.items())),
@@ -439,6 +461,8 @@ def main(argv=None) -> int:
                         help="check exact local .assets file references without expanding their graph")
     parser.add_argument("--expand-externals", action="store_true",
                         help="walk verified local external references with explicit depth/budget failures")
+    parser.add_argument("--physics-links", action="store_true",
+                        help="select the original collision/prefab object frontier, not full-scene closure")
     parser.add_argument("--generate-script-fields", action="store_true",
                         help="recover stripped Unity 2017 MonoBehaviour schemas from the local Managed DLLs")
     parser.add_argument("--require-closed", action="store_true",
@@ -446,7 +470,8 @@ def main(argv=None) -> int:
     args = parser.parse_args(argv)
     try:
         graph = stage_graph(args.installation, args.scene, resolve_externals=args.resolve_externals,
-                            expand_externals=args.expand_externals, generate_script_fields=args.generate_script_fields)
+                            expand_externals=args.expand_externals, generate_script_fields=args.generate_script_fields,
+                            physics_only=args.physics_links)
     except (OSError, StageIndexError) as exc:
         print(f"stage graph: {exc}", file=sys.stderr)
         return 1

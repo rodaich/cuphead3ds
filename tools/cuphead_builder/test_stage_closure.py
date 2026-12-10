@@ -50,3 +50,25 @@ class StageClosureTests(unittest.TestCase):
         for issue in ("script_header", "unsupported_external_path", "conflicting_target_type",
                       "invalid_target_identity"):
             self.assertIn(issue, out["issue_counts"])
+
+    def test_scoped_physics_paths_exclude_media_without_claiming_full_closure(self):
+        root = external(self.a, 10, "GameObject")
+        box = local(11, "BoxCollider2D")
+        self.graph[self.a, 10] = {"type": "GameObject", "status": "decoded",
+                                   "references": [self.seed, box], "fields": {"m_Layer": 7}}
+        self.graph[self.a, 11] = {"type": "BoxCollider2D", "status": "decoded",
+                                   "references": [local(10, "GameObject")],
+                                   "fields": {"m_Size": {"x": 2, "y": 1}}}
+        out = expand_stage_closure([root], self.load, max_nodes=2,
+                                   include_target={"GameObject", "BoxCollider2D"}.__contains__)
+        self.assertTrue(out["selected_frontier_complete"])
+        self.assertFalse(out["complete"])
+        self.assertEqual(out["excluded_reference_types"], {"Sprite": 1})
+        self.assertEqual(out["nodes"][1]["fields"]["m_Size"], {"x": 2, "y": 1})
+
+    def test_scoped_physics_paths_preserve_unresolved_identity(self):
+        self.graph[self.a, 1]["references"] = [{"status": "unresolved_external",
+                                                 "reason": "unverified_external_guid_or_type"}]
+        out = expand_stage_closure([self.seed], self.load, include_target=lambda _kind: True)
+        self.assertFalse(out["selected_frontier_complete"])
+        self.assertEqual(out["issue_counts"], {"unverified_external_guid_or_type": 1})

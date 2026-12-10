@@ -2,10 +2,12 @@
 from collections import Counter, deque
 
 
-def expand_stage_closure(seeds, load_node, *, max_nodes=4096, max_edges=65536):
+def expand_stage_closure(seeds, load_node, *, max_nodes=4096, max_edges=65536,
+                         include_target=None):
     if any(type(x) is not int or x <= 0 for x in (max_nodes, max_edges)):
         raise ValueError("closure budgets must be positive integers")
     queued, queue, nodes, issues = {}, deque(), [], Counter()
+    excluded = Counter()
     edges = 0
     truncated = False
 
@@ -28,6 +30,9 @@ def expand_stage_closure(seeds, load_node, *, max_nodes=4096, max_edges=65536):
                 or file in (".", "..") or type(pid) is not int or not pid
                 or not isinstance(kind, str) or not kind):
             issues["invalid_target_identity"] += 1
+            return True
+        if include_target is not None and not include_target(kind):
+            excluded[kind] += 1
             return True
         key = (file, pid)
         if key in queued:
@@ -56,6 +61,8 @@ def expand_stage_closure(seeds, load_node, *, max_nodes=4096, max_edges=65536):
             if status not in {"decoded", "script_generated"}:
                 issues[status or "missing_decode_status"] += 1
             row = {"file": file, "path_id": pid, "type": node["type"], "status": status, "references": []}
+            if "fields" in node:
+                row["fields"] = node["fields"]
             nodes.append(row)
             for ref in node["references"]:
                 if not follow(ref, file):
@@ -66,6 +73,11 @@ def expand_stage_closure(seeds, load_node, *, max_nodes=4096, max_edges=65536):
     if queue and not issues["edge_budget"]:
         truncated = True
         issues["edge_budget"] += 1
-    return {"complete": not issues and not queue and not truncated, "truncated": truncated,
-            "nodes": nodes, "edges_examined": edges, "queued_unexpanded": len(queue),
-            "issue_counts": dict(sorted(issues.items()))}
+    result = {"complete": not issues and not queue and not truncated, "truncated": truncated,
+              "nodes": nodes, "edges_examined": edges, "queued_unexpanded": len(queue),
+              "issue_counts": dict(sorted(issues.items()))}
+    if include_target is not None:
+        result["selected_frontier_complete"] = result["complete"]
+        result["complete"] = False  # This is never evidence of full-stage closure.
+        result["excluded_reference_types"] = dict(sorted(excluded.items()))
+    return result

@@ -150,6 +150,16 @@ jobs:
             > "$RUNNER_TEMP/cuphead-original-stage-summary.json"
           cat "$RUNNER_TEMP/cuphead-original-stage-summary.json"
 
+      - name: Walk original Veggies prefab and collision links
+        continue-on-error: true
+        run: |
+          set -euo pipefail
+          GAME="$(cat /tmp/cuphead-game-path.txt)"
+          python tools/cuphead_builder/cuphead_stage_graph.py "$GAME" --scene 12 \
+            --summary-only --expand-externals --generate-script-fields --physics-links \
+            > "$RUNNER_TEMP/cuphead-original-physics-links.json"
+          cat "$RUNNER_TEMP/cuphead-original-physics-links.json"
+
       - name: Verify original Veggies SpriteRenderer assets
         continue-on-error: true
         run: |
@@ -165,6 +175,7 @@ jobs:
           path: |
             ${{ runner.temp }}/cuphead-original-stage-summary.json
             ${{ runner.temp }}/cuphead-original-graphics-summary.json
+            ${{ runner.temp }}/cuphead-original-physics-links.json
           if-no-files-found: ignore
 
       - name: Audit Unity assets, managed assemblies and CIL method bodies
