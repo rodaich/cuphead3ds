@@ -16,4 +16,17 @@ int cup_level_stats_event_init(CupLevelStatsEvent *event,uint32_t method);
 int cup_level_stats_event_update(CupLevelStatsEvent *event,unsigned char *target,int add);
 int cup_level_stats_event_invoke(const CupLevelStatsEvent *event,CupLevelStatsActionVisit visit,void *context);
 
+/* The private builder derives this descriptor from the authentic Level
+ * fields inherited by VeggiesLevel. Accesses the actual managed words,
+ * not the portable sidecar above. All providers for these slots must use
+ * the same single-threaded arena; Combine/Remove do not invoke handlers. */
+typedef struct {
+    uint32_t concrete_tag,payload_bytes,win_offset,lose_offset;
+} CupLevelStatsPayload;
+
+int cup_level_stats_payload_update(const CupLevelStatsPayload *layout,uint32_t generation,
+    unsigned char *level,uint32_t method,unsigned char *target,int add);
+int cup_level_stats_payload_invoke(const CupLevelStatsPayload *layout,uint32_t generation,
+    unsigned char *level,uint32_t method,CupLevelStatsActionVisit visit,void *context);
+
 #endif

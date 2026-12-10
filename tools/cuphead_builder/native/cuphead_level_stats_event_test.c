@@ -77,6 +77,28 @@ int main(void)
     if (cup_level_stats_event_invoke(&lose,dispatch,0) || calls ||
         cup_delegate_invoke(CUP_LEVEL_STATS_ACTION_TAG,wrong_method,0))
         return 10; /* Wrong slot method; never invoke through another ABI. */
+    const uint32_t generation=cup_rt_generation();
+    const CupLevelStatsPayload layout={0x020002edu,64u,4u,28u};
+    const CupLevelStatsPayload alias={0x020002edu,64u,4u,4u};
+    unsigned char *level=cup_rt_new(layout.concrete_tag,layout.payload_bytes);
+    if (!level || cup_level_stats_payload_update(&alias,generation,level,CUP_LEVEL_STATS_WIN,first,1) ||
+        cup_level_stats_payload_update(&layout,generation,wrong,CUP_LEVEL_STATS_WIN,first,1) ||
+        !cup_level_stats_payload_update(&layout,generation,level,CUP_LEVEL_STATS_WIN,first,1) ||
+        !cup_level_stats_payload_update(&layout,generation,level,CUP_LEVEL_STATS_LOSE,second,1))
+        return 12;
+    uint32_t ref=level[4]|(uint32_t)level[5]<<8|(uint32_t)level[6]<<16|(uint32_t)level[7]<<24;
+    if (cup_rt_typeof((const unsigned char *)(uintptr_t)ref)!=CUP_LEVEL_STATS_ACTION_TAG)
+        return 13;
+    calls=0;
+    if (!cup_level_stats_payload_invoke(&layout,generation,level,CUP_LEVEL_STATS_LOSE,dispatch,0) ||
+        calls!=1 || observed[0]!=second ||
+        !cup_level_stats_payload_update(&layout,generation,level,CUP_LEVEL_STATS_WIN,first,0) ||
+        level[4] || level[5] || level[6] || level[7])
+        return 14;
+    if (!cup_rt_store_ref(level+28,wrong_method,CUP_LEVEL_STATS_ACTION_TAG) ||
+        cup_level_stats_payload_update(&layout,generation,level,CUP_LEVEL_STATS_LOSE,second,1) ||
+        cup_level_stats_payload_invoke(&layout,generation,level,CUP_LEVEL_STATS_LOSE,dispatch,0))
+        return 15;
     if (!cup_rt_bind_arena(arena,sizeof arena) || cup_level_stats_event_update(&win,first,1) ||
         cup_level_stats_event_invoke(&win,dispatch,0))
         return 11;

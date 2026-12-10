@@ -240,6 +240,7 @@ def main(argv=None):
         complete=out.safe_counts()["all_wrapper_abis_verified"]
         structure_result="waiting_for_layouts" if args.verify_structure_cc else None
         reference_fixup_count=scalar_write_count=None
+        level_event_slots=None
         if args.private_structure_c or (args.verify_structure_cc and complete):
             phase="private_structure_requires_complete_wrapper_abis"
             need(complete,"stage_abi_unproven_structure")
@@ -253,6 +254,19 @@ def main(argv=None):
             reference_fixup_count=len(batch.fixups)
             batch=bind_source_scalars(graph,batch,stage_storage.layouts,original)
             scalar_write_count=len(batch.scalar_writes)
+            try:
+                from .cuphead_stats_level_events_proof import StatsLevelEventsError, prove_veggies_event_slots
+            except ImportError:
+                from tools.cuphead_builder.cuphead_stats_level_events_proof import StatsLevelEventsError, prove_veggies_event_slots
+            exact_veggies=[layout for layout in stage_storage.layouts
+                           if layout["authoritative_component"]["typedef_token"]==0x020002ed]
+            level_event_slots=0
+            if len(exact_veggies)==1:
+                try:
+                    prove_veggies_event_slots(exact_veggies[0],original)
+                    level_event_slots=2
+                except StatsLevelEventsError:
+                    pass  # Do not invent offsets or fail unrelated verified layouts.
             if args.verify_structure_cc:
                 try:
                     verify_scene_forest_arm11(batch,args.verify_structure_cc)
@@ -274,6 +288,8 @@ def main(argv=None):
         result.update(stage_storage.safe_counts())
     if reference_fixup_count is not None:
         result["native_direct_serialized_reference_fixups"]=reference_fixup_count
+    if level_event_slots is not None:
+        result["verified_native_level_event_slots"]=level_event_slots
     if scalar_write_count is not None:
         result["native_authored_scalar_writes"]=scalar_write_count
     if structure_result is not None:

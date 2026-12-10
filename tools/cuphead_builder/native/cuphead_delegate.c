@@ -72,9 +72,11 @@ static int is_dialoguer(uint32_t tag)
 
 static int method_target(uint32_t tag,unsigned char *target,uint32_t method)
 {
-    if (tag==CUP_LEVEL_STATS_ACTION_TAG)
+    if (tag==CUP_LEVEL_STATS_ACTION_TAG) {
+        uint32_t size;
         return (method==CUP_LEVEL_STATS_WIN || method==CUP_LEVEL_STATS_LOSE) &&
-            cup_rt_typeof(target)==CUP_LEVEL_STATS_RECEIVER;
+            cup_rt_read_payload_size(target,CUP_LEVEL_STATS_RECEIVER,&size);
+    }
     if (is_dialoguer(tag))
         return method==0x0600460du+3u*(tag-CUP_DIALOGUER_DELEGATE_FIRST) &&
             cup_rt_matches_payload(target,CUP_DIALOGUER_EVENTS_TAG,32u);

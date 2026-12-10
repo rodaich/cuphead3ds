@@ -51,3 +51,56 @@ int cup_level_stats_event_invoke(const CupLevelStatsEvent *event,CupLevelStatsAc
     Visit v={visit,context,event->method};
     return !checked.reference || cup_delegate_visit_level_stats_action(checked.reference,check_member,&v,1);
 }
+
+static unsigned char *managed_slot(const CupLevelStatsPayload *layout,uint32_t generation,
+                                   unsigned char *level,uint32_t method)
+{
+    if (!layout || !generation || generation!=cup_rt_generation() || !known(method) ||
+        layout->concrete_tag!=0x020002edu || layout->payload_bytes<8 ||
+        layout->win_offset>layout->payload_bytes-4 || layout->lose_offset>layout->payload_bytes-4 ||
+        (layout->win_offset|layout->lose_offset)&3u || layout->win_offset==layout->lose_offset ||
+        !cup_rt_matches_payload(level,layout->concrete_tag,layout->payload_bytes))
+        return 0;
+    return level+(method==CUP_LEVEL_STATS_WIN?layout->win_offset:layout->lose_offset);
+}
+
+static unsigned char *read_action(const unsigned char *slot)
+{
+    uint32_t word=slot[0]|(uint32_t)slot[1]<<8|(uint32_t)slot[2]<<16|(uint32_t)slot[3]<<24;
+    return (unsigned char *)(uintptr_t)word;
+}
+
+static int correct_method(unsigned char *target,uint32_t method,void *context,int invoke)
+{
+    (void)target;
+    return !invoke && method==*(const uint32_t *)context;
+}
+
+int cup_level_stats_payload_update(const CupLevelStatsPayload *layout,uint32_t generation,
+    unsigned char *level,uint32_t method,unsigned char *target,int add)
+{
+    unsigned char *slot=managed_slot(layout,generation,level,method);
+    if (!slot || (add!=0 && add!=1)) return 0;
+    unsigned char *current=read_action(slot);
+    if (current && !cup_delegate_visit_level_stats_action(current,correct_method,&method,0))
+        return 0;
+    unsigned char *closure=cup_delegate_bind_level_stats_action(target,method),*next;
+    if (!closure || !(add?cup_delegate_combine(CUP_LEVEL_STATS_ACTION_TAG,current,closure,&next):
+                         cup_delegate_remove(CUP_LEVEL_STATS_ACTION_TAG,current,closure,&next)))
+        return 0;
+    /* Under exclusive arena access no code can mutate this word between
+     * snapshot and store. Validate this invariant rather than use C atomics
+     * on unpacked managed byte storage. */
+    return generation==cup_rt_generation() && read_action(slot)==current &&
+        cup_rt_store_ref(slot,next,CUP_LEVEL_STATS_ACTION_TAG);
+}
+
+int cup_level_stats_payload_invoke(const CupLevelStatsPayload *layout,uint32_t generation,
+    unsigned char *level,uint32_t method,CupLevelStatsActionVisit visit,void *context)
+{
+    unsigned char *slot=managed_slot(layout,generation,level,method);
+    if (!slot || !visit) return 0;
+    unsigned char *snapshot=read_action(slot);
+    Visit v={visit,context,method};
+    return !snapshot || cup_delegate_visit_level_stats_action(snapshot,check_member,&v,1);
+}

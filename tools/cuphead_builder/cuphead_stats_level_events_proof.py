@@ -51,7 +51,44 @@ def prove_archive(methods):
         need(all(tuple(ins[i]["operand"].get(k) for k in ("signature_hex","scope_assembly","scope_public_key_token"))
                  ==("2002011c18","System.Core","b77a5c561934e089")
                  for i,t in expected.items() if t==0x0a000151),"stats_level_event_action_scope")
+    for rid in (0x42cd,0x42ce):
+        callback=methods[0x06000000|rid]["instructions"]
+        need(tuple((i["opcode"],i["bytes"]) for i in callback)==(
+            ("ldc.i4.1","17"),("call","288e420006"),("ret","2a")),
+            "stats_level_event_callback_original_body")
     return True
+
+
+def prove_veggies_event_slots(layout,digest):
+    """Validate the two exact typed offsets in the authenticated Root Pack ABI."""
+    cap=layout.get("authoritative_component",{})
+    owner,concrete,action="0x02000491","0x020002ed","0x01000002"
+    base_bytes=layout.get("object_sizes",{}).get(owner)
+    total=layout.get("object_sizes",{}).get(concrete)
+    need(layout.get("assembly_sha256")==cap.get("assembly_sha256")==digest and
+         cap.get("abi")=="cuphead-arm32-source-component-v1" and cap.get("assembly")==GAME and
+         cap.get("class")=="VeggiesLevel" and cap.get("typedef_token")==int(concrete,16) and
+         cap.get("inherits_verified_engine_monobehaviour") is True and
+         layout.get("inherited_prefixes",{}).get(concrete)==owner and
+         layout.get("external_types",{}).get(action)=="System.Action" and
+         type(base_bytes) is int and type(total) is int and 8<=base_bytes<=total<=65532 and
+         not (base_bytes|total)&3 and total==cap.get("instance_payload_bytes"),
+         "stats_level_event_veggies_layout_scope")
+    offsets=[]
+    for name,rid,*_ in EVENTS:
+        field=f"0x{0x04000000|rid:08x}"
+        slot=layout.get("fields",{}).get(field,{})
+        shape=layout.get("reference_slot_shapes",{}).get(field)
+        off=slot.get("offset")
+        need((slot.get("owner"),slot.get("owner_token"),slot.get("symbol"),
+              slot.get("signature_hex"),slot.get("object_size"))==
+             ("Level",owner,"Level::"+name,"061209",base_bytes) and
+             shape=={"shape":"class","raw_type_token":action,"width":4} and
+             type(off) is int and 0<=off<=base_bytes-4 and not off&3,
+             "stats_level_event_veggies_field_scope")
+        offsets.append(off)
+    need(offsets[0]!=offsets[1],"stats_level_event_veggies_slots_alias")
+    return int(concrete,16),total,*offsets
 
 
 def prove(md,methods):
@@ -84,7 +121,15 @@ def prove(md,methods):
     for rid,name in ((0x42cd,"OnWin"),(0x42ce,"OnLose")):
         m=exact_method(t,STATS,rid,name,"200001")
         need(not m.Flags.mdStatic and not m.Flags.mdVirtual,"stats_level_event_callback_kind")
-        exact_body(pe,methods,STATS,rid,name,"200001","ldarg.0 call ret",{1:0x0600428e})
+        exact_body(pe,methods,STATS,rid,name,"200001","ldc.i4.1 call ret",{1:0x0600428e})
+    setter=exact_method(t,STATS,0x428e,"set_GlobalInvincibility","00010102")
+    state=at(t,"Field",0x48fd)
+    need(setter.Flags.mdStatic and str(state.Name)=="<GlobalInvincibility>k__BackingField" and
+         state.Flags.fdStatic and blob(state.Signature).hex()=="0602" and
+         any(e.row is state for e in at(t,"TypeDef",STATS).FieldList),
+         "stats_level_event_invincibility_storage")
+    exact_body(pe,methods,STATS,0x428e,"set_GlobalInvincibility","00010102",
+               "ldarg.0 stsfld ret",{1:0x040048fd})
     event_maps=[m for m in rows(t,"EventMap") if m.Parent.row is owner]
     need(len(event_maps)==1,"stats_level_event_map")
     for event,field,add,remove,ad,rd in EVENTS:
