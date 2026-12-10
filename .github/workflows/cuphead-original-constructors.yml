@@ -12,6 +12,7 @@ on:
       - 'tools/cuphead_builder/cuphead_raycast_compile_probe.py'
       - 'tools/cuphead_builder/cuphead_raycast_debug.py'
       - 'tools/cuphead_builder/cuphead_ground_action_proof.py'
+      - 'tools/cuphead_builder/cuphead_ground_steam_proof.py'
       - 'tools/cuphead_builder/cuphead_player_find_binding.py'
       - 'tools/cuphead_builder/cuphead_player_startup_probe.py'
       - 'tools/cuphead_builder/cuphead_transform_list_proof.py'
@@ -107,7 +108,7 @@ jobs:
               # Direct assembly references of the audited Unity 2017 build.
               # The proof checks AssemblyRef against the actual Assembly identity.
               exact_modules = {"UnityEngine.Physics2DModule.dll", "UnityEngine.CoreModule.dll", "mscorlib.dll"}
-              allowed_modules = exact_modules | {"System.Core.dll"}
+              allowed_modules = exact_modules | {"System.Core.dll", "Assembly-CSharp-firstpass.dll"}
               engine_modules = {}
               for line in listing.stdout.splitlines():
                   if not line.startswith("Path = "):
@@ -140,8 +141,9 @@ jobs:
           # directory above. Reuse them; no AssetBundle download or publish.
           for name in ("Assembly-CSharp.dll", "UnityEngine.CoreModule.dll", "UnityEngine.Physics2DModule.dll", "mscorlib.dll"):
               shutil.copyfile(target / name, dll_dir / name)
-          if (target / "System.Core.dll").is_file():
-              shutil.copyfile(target / "System.Core.dll", dll_dir / "System.Core.dll")
+          for name in ("System.Core.dll", "Assembly-CSharp-firstpass.dll"):
+              if (target / name).is_file():
+                  shutil.copyfile(target / name, dll_dir / name)
           index = scan_managed_assemblies(dll_dir, proof_dir)
           canonical = json.dumps(index)
           for name in ("types.json", "CUPHEAD-MANAGED-TYPE-INDEX.json"):
@@ -199,6 +201,8 @@ jobs:
             start_check startup-closure python -m tools.cuphead_builder.cuphead_player_startup_probe \
               "$CUPHEAD_PRIVATE_AUDIT" "$CUPHEAD_ORIGINAL_GAME_ASSEMBLY" --cc "$ARM11_CC"
             start_check growth-evidence python -m tools.cuphead_builder.cuphead_transform_list_growth_probe \
+              "$CUPHEAD_PRIVATE_AUDIT" "$CUPHEAD_ORIGINAL_GAME_ASSEMBLY"
+            start_check steam-guard-evidence python -m tools.cuphead_builder.cuphead_ground_steam_proof \
               "$CUPHEAD_PRIVATE_AUDIT" "$CUPHEAD_ORIGINAL_GAME_ASSEMBLY"
             all_checks=0
             for i in "${!names[@]}"; do
