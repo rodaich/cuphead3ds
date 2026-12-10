@@ -1,0 +1,35 @@
+#ifndef CUPHEAD_PROGRESS_REF_LIST_H
+#define CUPHEAD_PROGRESS_REF_LIST_H
+
+#include <stdint.h>
+
+/* Closed, same-assembly class arguments from prove_managers(). The caller
+ * must additionally prove each actual signed Mono ctor/Add call before binding.
+ * Only exact element types (or null); no CLR subtype or covariance service. */
+enum CupProgressRefKind {
+    CUP_PROGRESS_LEVEL_COINS = 0,
+    CUP_PROGRESS_COIN_PROPERTIES,
+    CUP_PROGRESS_MAP_DATA,
+    CUP_PROGRESS_LEVEL_DATA
+};
+
+#define CUP_PROGRESS_LIST_FIRST_TAG UINT32_C(0x02b00008)
+#define CUP_PROGRESS_ARRAY_FIRST_TAG UINT32_C(0x02d00008)
+#define CUP_PROGRESS_LIST_BYTES 12u
+
+typedef struct {
+    unsigned char *items;
+    uint32_t size, capacity, version;
+} CupProgressRefListState;
+
+/* Arena-owned _items, _size and _version, with a shared empty closed
+ * array and private grown backings. An arena rebind invalidates handles.
+ * Failure returns null/zero without mutating the list or output argument. */
+unsigned char *cup_progress_ref_list_create(enum CupProgressRefKind kind);
+int cup_progress_ref_list_add(enum CupProgressRefKind kind, unsigned char *list, unsigned char *value);
+int cup_progress_ref_list_get(enum CupProgressRefKind kind, const unsigned char *list,
+                             uint32_t index, unsigned char **value);
+int cup_progress_ref_list_state(enum CupProgressRefKind kind, const unsigned char *list,
+                               CupProgressRefListState *state);
+
+#endif

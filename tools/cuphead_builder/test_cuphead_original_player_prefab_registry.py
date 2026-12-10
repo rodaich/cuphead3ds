@@ -28,14 +28,29 @@ def proof(token, name):
                 authoritative_component=cap)
 
 
+def include_nested(plan):
+    """Extend the synthetic plan's child with two scoped nested components."""
+    child = plan["owners"][1]
+    for n, name in enumerate(reg.NAMES[-2:]):
+        child["components"].append(dict(
+            identity=("resources.assets", 800+n, "MonoBehaviour"),
+            ordinal=len(child["components"]),
+            script=(reg.ASSEMBLY, "", name, ("sharedassets12.assets", 900+n, "MonoScript")),
+            metadata_status="script_generated", enabled=1,
+        ))
+    return plan
+
+
 class LinkedOriginalRegistryTests(unittest.TestCase):
     @unittest.skipUnless(os.getenv("CUPHEAD_ORIGINAL_GAME_ASSEMBLY"), "requires linked original DLLs")
-    def test_combine_the_eight_original_components(self):
+    def test_combine_the_ten_original_components(self):
         path = Path(os.environ["CUPHEAD_ORIGINAL_GAME_ASSEMBLY"])
         registry = reg.compose_player_registry(path,sha256(path.read_bytes()).hexdigest())
-        self.assertEqual((len(registry.layouts), len(registry.capabilities)), (8, 7))
+        self.assertEqual((len(registry.layouts), len(registry.capabilities)), (10, 9))
         self.assertEqual(registry.camera["object_sizes"][reg.CAMERA], 64)
         self.assertEqual(registry.stats["object_sizes"][reg.STATS], 188)
+        self.assertEqual(registry.recolor["object_sizes"][reg.RECOLOR], 4)
+        self.assertEqual(registry.shadow["object_sizes"][reg.SHADOW], 76)
         for layout, token, name in zip(registry.layouts,
                                        reg.IDENTITIES,reg.NAMES):
             self.assertEqual(layout["ref_types"][token],name)
@@ -53,6 +68,7 @@ class OriginalPlayerRegistryTests(unittest.TestCase):
         by_token = lambda _md,_digest,which: self.proofs[reg.IDENTITIES.index(which)]
         self.manager_layout = self.mock("manager_layout", side_effect=by_token)
         self.support_layout = self.mock("support_layout", side_effect=by_token)
+        self.nested_layout = self.mock("nested_layout", side_effect=by_token)
 
     def mock(self, name, **kwargs):
         p = patch.object(reg,name,**kwargs)
@@ -73,6 +89,8 @@ class OriginalPlayerRegistryTests(unittest.TestCase):
                          [(self.metadata,DIGEST,reg.COLLIDER),(self.metadata,DIGEST,reg.WEAPON)])
         self.assertEqual([call.args for call in self.support_layout.call_args_list],
                          [(self.metadata,DIGEST,reg.CAMERA),(self.metadata,DIGEST,reg.STATS)])
+        self.assertEqual([call.args for call in self.nested_layout.call_args_list],
+                         [(self.metadata,DIGEST,reg.RECOLOR),(self.metadata,DIGEST,reg.SHADOW)])
         self.metadata.close.assert_called_once_with()
 
     def test_refuses_disagreeing_shared_prefix(self):
@@ -107,7 +125,9 @@ class OriginalPlayerRegistryTests(unittest.TestCase):
         for layout_fn, which,label in ((self.manager_layout,reg.COLLIDER,"collider_manager"),
                                       (self.manager_layout,reg.WEAPON,"weapon_manager"),
                                       (self.support_layout,reg.CAMERA,"camera"),
-                                      (self.support_layout,reg.STATS,"stats")):
+                                      (self.support_layout,reg.STATS,"stats"),
+                                      (self.nested_layout,reg.RECOLOR,"recolor"),
+                                      (self.nested_layout,reg.SHADOW,"shadow")):
             def fail_selectively(_md,_digest,current):
                 if current==which:
                     raise ValueError("private source")
@@ -123,7 +143,7 @@ class OriginalPlayerRegistryTests(unittest.TestCase):
                                         "^prefab_registry_original_metadata_unavailable$"):
                 reg.compose_player_registry(self.dll,DIGEST)
 
-    def test_real_binder_uses_all_eight_exact_payload_sizes(self):
+    def test_real_binder_uses_all_ten_exact_payload_sizes(self):
         try:
             from .test_cuphead_prefab_binding import args
             from .test_player_template import fixture
@@ -133,10 +153,17 @@ class OriginalPlayerRegistryTests(unittest.TestCase):
             from test_player_template import fixture
             from cuphead_player_template import plan_private_player_template
 
-        plan = plan_private_player_template(fixture()[0])
+        plan = include_nested(plan_private_player_template(fixture()[0]))
         opts = args()
         engine_sizes = opts["engine_sizes"]
-        self.assertEqual(len(opts["authoritative_components"]) + 1, len(reg.NAMES))
         bound = reg.bind_with_original_player_registry(plan,self.dll,DIGEST,engine_sizes=engine_sizes)
         for expected in reg.IDENTITIES:
-            self.assertIn((0,int(expected,16),8),bound.components)
+            owner = int(expected in (reg.RECOLOR, reg.SHADOW))
+            self.assertIn((owner,int(expected,16),8),bound.components)
+
+    def test_raw_nested_source_cannot_be_relabelled_as_different_typedef(self):
+        for i in (-2, -1):
+            cap=self.proofs[i]["authoritative_component"]
+            changed=dict(cap,typedef_token=0x02000900)
+            with self.assertRaisesRegex(reg.PrefabBindingError,"wrong_role_typedef"):
+                reg.register_authoritative_components([changed],DIGEST,{})

@@ -35,6 +35,11 @@ ROOT_ROLE_TOKENS = {
     "PlayerInput": 0x02000ac9,
     "PlayerStatsManager": 0x02000ad3,
 }
+SCOPED_PLAYER_TOKENS = {
+    **ROOT_ROLE_TOKENS,
+    "PlayerRecolorHandler": 0x02000ad2,
+    "LevelPlayerShadow": 0x02000a38,
+}
 UINT32_MAX = 0xffffffff
 BATCH_LIMIT = 256
 POSE_KEYS = ("m_LocalPosition", "m_LocalRotation", "m_LocalScale")
@@ -119,7 +124,7 @@ def register_authoritative_components(registry, assembly_sha256, verified):
              "prefab_binding_bad_managed_registry")
         key=("Assembly-CSharp.dll",namespace,name)
         need(key not in verified and token not in tags,"prefab_binding_duplicate_managed_layout")
-        need(namespace or name not in ROOT_ROLE_TOKENS or token==ROOT_ROLE_TOKENS[name],
+        need(namespace or name not in SCOPED_PLAYER_TOKENS or token==SCOPED_PLAYER_TOKENS[name],
              "prefab_binding_wrong_role_typedef")
         verified[key]=(token,size)
         tags.add(token)

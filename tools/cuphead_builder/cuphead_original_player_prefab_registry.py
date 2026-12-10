@@ -1,6 +1,6 @@
 """Compose private, original-DLL player ABI evidence for prefab enrollment.
 
-Only the eight proved managed types are supplied here. The native GameObject
+Only the ten proved managed types are supplied here. The native GameObject
 and component service sizes must come from the runtime's explicit registry.
 No serialized row can add its own type or supply a managed allocation size.
 """
@@ -13,6 +13,7 @@ try:
     from .cuphead_player_controller_layout import layout_from_metadata as controller_layout
     from .cuphead_player_manager_layout import COLLIDER, WEAPON, layout_from_metadata as manager_layout
     from .cuphead_player_motor_layout import layout_from_metadata as motor_layout
+    from .cuphead_player_nested_layout import RECOLOR, SHADOW, layout_from_metadata as nested_layout
     from .cuphead_player_support_layout import CAMERA, STATS, layout_from_metadata as support_layout
     from .cuphead_playerinput_layout import ABI as INPUT_ABI, playerinput_layout_from_metadata as input_layout
     from .cuphead_prefab_binding import bind_player_prefab, PrefabBindingError, register_authoritative_components
@@ -22,6 +23,7 @@ except ImportError:
     from cuphead_player_controller_layout import layout_from_metadata as controller_layout
     from cuphead_player_manager_layout import COLLIDER, WEAPON, layout_from_metadata as manager_layout
     from cuphead_player_motor_layout import layout_from_metadata as motor_layout
+    from cuphead_player_nested_layout import RECOLOR, SHADOW, layout_from_metadata as nested_layout
     from cuphead_player_support_layout import CAMERA, STATS, layout_from_metadata as support_layout
     from cuphead_playerinput_layout import ABI as INPUT_ABI, playerinput_layout_from_metadata as input_layout
     from cuphead_prefab_binding import bind_player_prefab, PrefabBindingError, register_authoritative_components
@@ -29,9 +31,10 @@ from pathlib import Path
 
 
 ASSEMBLY = "Assembly-CSharp.dll"
-IDENTITIES = ("0x02000a1d", "0x02000a1f", "0x02000ac9", "0x02000a11", COLLIDER, WEAPON, CAMERA, STATS)
+IDENTITIES = ("0x02000a1d", "0x02000a1f", "0x02000ac9", "0x02000a11", COLLIDER, WEAPON, CAMERA, STATS, RECOLOR, SHADOW)
 NAMES = ("LevelPlayerController", "LevelPlayerMotor", "PlayerInput", "LevelPlayerAnimationController",
-         "LevelPlayerColliderManager", "LevelPlayerWeaponManager", "PlayerCameraController", "PlayerStatsManager")
+         "LevelPlayerColliderManager", "LevelPlayerWeaponManager", "PlayerCameraController", "PlayerStatsManager",
+         "PlayerRecolorHandler", "LevelPlayerShadow")
 MAPS = ("object_sizes", "inherited_prefixes", "fields", "reference_slot_shapes")
 
 
@@ -46,11 +49,13 @@ class OriginalPlayerRegistry:
     weapon_manager: dict = field(repr=False)
     camera: dict = field(repr=False)
     stats: dict = field(repr=False)
+    recolor: dict = field(repr=False)
+    shadow: dict = field(repr=False)
 
     @property
     def layouts(self):
         return (self.controller, self.motor, self.player_input, self.animation,
-                self.collider_manager, self.weapon_manager, self.camera, self.stats)
+                self.collider_manager, self.weapon_manager, self.camera, self.stats, self.recolor, self.shadow)
 
     @property
     def capabilities(self):
@@ -64,7 +69,7 @@ def require(ok, reason):
 
 
 def compose_player_registry(original_dll, digest):
-    """Authenticate all eight payloads against a single raw Metadata handle."""
+    """Authenticate all ten payloads against a single raw Metadata handle."""
     path = Path(original_dll)
     require(isinstance(digest, str) and re.fullmatch(r"[0-9a-f]{64}", digest),
             "prefab_registry_bad_digest")
@@ -90,6 +95,10 @@ def compose_player_registry(original_dll, digest):
              "prefab_registry_original_camera_abi_unverified"),
             (lambda md,digest: support_layout(md,digest,STATS),
              "prefab_registry_original_stats_abi_unverified"),
+            (lambda md,digest: nested_layout(md,digest,RECOLOR),
+             "prefab_registry_original_recolor_abi_unverified"),
+            (lambda md,digest: nested_layout(md,digest,SHADOW),
+             "prefab_registry_original_shadow_abi_unverified"),
         ):
             try:
                 layouts.append(prove(meta, digest))

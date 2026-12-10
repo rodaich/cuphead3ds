@@ -24,6 +24,8 @@ on:
       - tools/cuphead_builder/cuphead_player_template.py
       - tools/cuphead_builder/cuphead_prefab_sprite_source.py
       - tools/cuphead_builder/cuphead_prefab_sprite_links.py
+      - tools/cuphead_builder/cuphead_prefab_texture_routes.py
+      - tools/cuphead_builder/cuphead_prefab_sprite_runtime.py
       - tools/cuphead_builder/cuphead_prefab_animator_source.py
       - tools/cuphead_builder/cuphead_prefab_animator_links.py
       - tools/cuphead_builder/cuphead_original_player_prefab_registry.py
@@ -408,6 +410,23 @@ jobs:
             "$RUNNER_TEMP/private-veggies-player-template.json" \
             build/cuphead-full-runtime-audit/CUPHEAD-MANAGED-TYPE-INDEX.json \
             "$GAME/Cuphead_Data/Managed/Assembly-CSharp.dll"
+
+      - name: Verify private original player texture and shader routes
+        continue-on-error: true
+        run: |
+          set -euo pipefail
+          GAME="$(cat /tmp/cuphead-game-path.txt)"
+          python -m tools.cuphead_builder.cuphead_prefab_texture_routes "$GAME" \
+            "$RUNNER_TEMP/private-veggies-player-template.json" \
+            --bundle-root "$GAME/Cuphead_Data/StreamingAssets/AssetBundles"
+
+      - name: Round-trip original sprite and material references in ARM11
+        continue-on-error: true
+        run: |
+          set -euo pipefail
+          GAME="$(cat /tmp/cuphead-game-path.txt)"
+          python -m tools.cuphead_builder.cuphead_prefab_sprite_runtime "$GAME" \
+            "$RUNNER_TEMP/private-veggies-player-template.json" --cc arm-none-eabi-gcc
 
       - name: Require fresh original fixture outcomes
         if: always()

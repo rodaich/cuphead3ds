@@ -5,9 +5,11 @@ import unittest
 try:
     from . import cuphead_prefab_scalar_source as src
     from .cuphead_prefab_binding import PrefabBindingError
+    from .cuphead_player_nested_layout import CONFIG, SHADOW, append_exact_fields
 except ImportError:
     import cuphead_prefab_scalar_source as src
     from cuphead_prefab_binding import PrefabBindingError
+    from cuphead_player_nested_layout import CONFIG, SHADOW, append_exact_fields
 
 
 class PrefabScalarSourceTests(unittest.TestCase):
@@ -77,6 +79,25 @@ class PrefabScalarSourceTests(unittest.TestCase):
             self.assertEqual(tuple(row[0] for row in found.slots),(int(token,16),)*3)
             comp["script"]=("DifferentAssembly","",name,comp["script"][3])
             self.assertEqual(src.bind_scalar_rows(plan,proof).writes,())
+
+    def test_shadow_only_binds_three_exact_signed_scalar_fields(self):
+        plan,proof=self.fixture()
+        comp=plan["owners"][0]["components"][0]
+        comp["script"]=("Assembly-CSharp","", "LevelPlayerShadow",comp["script"][3])
+        layout=proof.layouts[-1]
+        name,parent,raw_members=CONFIG[SHADOW]
+        layout.update(fields={}, object_sizes={parent:52},
+                      inherited_prefixes={}, reference_slot_shapes={})
+        append_exact_fields(layout,SHADOW,tuple((rid,field,bytes.fromhex(sig))
+                            for rid,field,sig in raw_members),lambda coded:f"0x{(coded>>2)|0x01000000:08x}")
+        plan["private_strict_scalar_sources"][0]["words"]={
+            "maxDistance":(2,7),"groundMask":(2,0x80000000),"ceilingMask":(2,19),
+            "spriteRenderer":(2,10), "unknown":(2,12),
+        }
+        found=src.bind_scalar_rows(plan,proof)
+        self.assertEqual(found.slots,tuple((int(SHADOW,16),76,offset,2) for offset in (72,68,52)))
+        self.assertEqual(found.writes,((1,0,19),(1,1,0x80000000),(1,2,7)))
+        self.assertEqual(found.unbound_word_count,2)
 
     def test_incomplete_composition_is_refused(self):
         plan,proof=self.fixture()
