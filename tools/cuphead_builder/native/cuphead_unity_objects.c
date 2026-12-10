@@ -19,6 +19,7 @@ typedef struct {
     unsigned has_active_self, active_self;
     uint32_t world_rotation[4], world_position[3], world_scale[3];
     unsigned has_complete_world_pose, has_verified_local_pose;
+    unsigned verified_monobehaviour, has_use_gui_layout, use_gui_layout;
     CupTransformPoseWords local_pose;
 } Entry;
 
@@ -41,6 +42,28 @@ static unsigned find(const unsigned char *object)
         if (entries[i].object == object)
             return i;
     return count;
+}
+
+/* A newer ancestor snapshot can make every derived descendant world value
+ * stale. Keep authored local values and unrelated branches intact. */
+static void invalidate_descendant_world(unsigned ancestor)
+{
+    for (unsigned n=0; n<count; ++n) {
+        Entry *candidate=&entries[n];
+        if (n==ancestor || candidate->type!=entries[ancestor].type ||
+            !(candidate->has_complete_world_pose || candidate->has_world_rotation || candidate->has_world_position))
+            continue;
+        unsigned cursor=n;
+        for (unsigned steps=0; steps<count && cursor<count && entries[cursor].has_parent; ++steps) {
+            cursor=entries[cursor].parent;
+            if (cursor==ancestor) {
+                candidate->has_complete_world_pose=0;
+                candidate->has_world_rotation=0;
+                candidate->has_world_position=0;
+                break;
+            }
+        }
+    }
 }
 
 int cup_u_register(unsigned char *object, unsigned char *game_object)
@@ -67,6 +90,9 @@ int cup_u_register(unsigned char *object, unsigned char *game_object)
     entry->has_complete_world_pose = 0;
     entry->has_verified_local_pose = 0;
     entry->has_active_self = 0;
+    entry->verified_monobehaviour = 0;
+    entry->has_use_gui_layout = 0;
+    entry->use_gui_layout = 0;
     ++count;
     return 1;
 }
@@ -127,6 +153,46 @@ int cup_u_read_component_gameobject(const unsigned char *component, unsigned cha
     return 1;
 }
 
+static Entry *managed_behaviour_entry(const unsigned char *receiver)
+{
+    unsigned char *owner;
+    if (!cup_u_read_component_gameobject(receiver,&owner))
+        return 0;
+    unsigned i=find(receiver);
+    /* Native wrapper tags are reserved, even if the caller mislabels them. */
+    if (i==count || entries[i].type<=0x02000000u || entries[i].type>=0x02f00000u)
+        return 0;
+    return &entries[i];
+}
+
+int cup_u_publish_monobehaviour_provenance(const unsigned char *receiver)
+{
+    Entry *e=managed_behaviour_entry(receiver);
+    if (!e)
+        return 0;
+    e->verified_monobehaviour=1;
+    return 1;
+}
+
+int cup_u_set_monobehaviour_use_gui_layout(const unsigned char *receiver, uint32_t enabled)
+{
+    Entry *e=managed_behaviour_entry(receiver);
+    if (!e || !e->verified_monobehaviour || enabled>1)
+        return 0;
+    e->use_gui_layout=enabled;
+    e->has_use_gui_layout=1;
+    return 1;
+}
+
+int cup_u_read_monobehaviour_use_gui_layout(const unsigned char *receiver, uint32_t *out)
+{
+    Entry *e=managed_behaviour_entry(receiver);
+    if (!out || !e || !e->verified_monobehaviour || !e->has_use_gui_layout)
+        return 0;
+    *out=e->use_gui_layout;
+    return 1;
+}
+
 /* Transform identity is supplied by scene bootstrap via the registered
  * component's actual managed type. No synthetic transform is allocated. */
 unsigned char *cup_u_get_transform(unsigned char *self, uint32_t transform_type)
@@ -175,6 +241,11 @@ int cup_u_publish_transform_rotation(const unsigned char *transform, uint32_t tr
     }
     if (!nonzero)
         return 0;
+    unsigned changed=!entry->has_world_rotation;
+    for (unsigned i=0; i<4; ++i)
+        changed |= entry->world_rotation[i]!=world_xyzw[i];
+    if (changed)
+        invalidate_descendant_world((unsigned)(entry-entries));
     for (unsigned i = 0; i < 4; ++i)
         entry->world_rotation[i] = world_xyzw[i];
     entry->has_world_rotation = 1;
@@ -421,6 +492,11 @@ int cup_u_publish_transform_world_position(const unsigned char *transform, uint3
     for (unsigned d = 0; d < 3; ++d)
         if ((world_xyz[d] & 0x7f800000u) == 0x7f800000u)
             return 0;
+    unsigned changed=!entries[i].has_world_position;
+    for (unsigned d=0; d<3; ++d)
+        changed |= entries[i].world_position[d]!=world_xyz[d];
+    if (changed)
+        invalidate_descendant_world(i);
     for (unsigned d = 0; d < 3; ++d)
         entries[i].world_position[d] = world_xyz[d];
     entries[i].has_world_position = 1;
@@ -469,6 +545,13 @@ int cup_u_publish_complete_world_pose(const unsigned char *transform, const CupT
         !((pose->rotation[0] | pose->rotation[1] | pose->rotation[2] | pose->rotation[3]) & 0x7fffffffu))
         return 0;
     Entry *e = &entries[i];
+    unsigned changed=!e->has_complete_world_pose;
+    for (unsigned n=0; n<3; ++n)
+        changed |= e->world_position[n]!=pose->position[n] || e->world_scale[n]!=pose->scale[n];
+    for (unsigned n=0; n<4; ++n)
+        changed |= e->world_rotation[n]!=pose->rotation[n];
+    if (changed)
+        invalidate_descendant_world(i);
     for (unsigned n = 0; n < 3; ++n) {
         e->world_position[n] = pose->position[n];
         e->world_scale[n] = pose->scale[n];

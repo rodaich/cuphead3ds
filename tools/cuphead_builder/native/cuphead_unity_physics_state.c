@@ -158,6 +158,34 @@ static double real_word(uint32_t w)
     return (double)value.f;
 }
 
+static int identity_basis(const CupTransformPoseWords *p)
+{
+    return zero_word(p->rotation[0]) && zero_word(p->rotation[1]) && zero_word(p->rotation[2]) &&
+           (p->rotation[3] & 0x7fffffffu) == 0x3f800000u &&
+           p->scale[0] == 0x3f800000u && p->scale[1] == 0x3f800000u && p->scale[2] == 0x3f800000u;
+}
+
+static int aligned_path(const unsigned char *transform, CupTransformPoseWords *leaf)
+{
+    const unsigned char *node=transform;
+    if (!cup_u_transform_is_plain(node) ||
+        !cup_u_read_complete_world_pose(node,leaf) || !identity_basis(leaf))
+        return 0;
+    for (unsigned depth=0; depth<256; ++depth) {
+        unsigned char *parent;
+        CupTransformPoseWords pose;
+        if (!cup_u_read_transform_parent(node,CUP_NATIVE_TRANSFORM,&parent))
+            return 0;
+        if (!parent)
+            return 1;
+        if (!cup_u_transform_is_plain(parent) ||
+            !cup_u_read_complete_world_pose(parent,&pose) || !identity_basis(&pose))
+            return 0;
+        node=parent;
+    }
+    return 0;
+}
+
 int cup_u_read_aligned_boundary_interval(const unsigned char *box,
                                          const unsigned char *transform,
                                          CupBoundaryInterval2D *out)
@@ -169,10 +197,7 @@ int cup_u_read_aligned_boundary_interval(const unsigned char *box,
         !zero_word(word_at(box,24)) ||
         !cup_u_read_component_gameobject(box,&box_owner) ||
         !cup_u_read_component_gameobject(transform,&transform_owner) || box_owner != transform_owner ||
-        !cup_u_transform_is_plain(transform) || !cup_u_read_complete_world_pose(transform,&pose) ||
-        !zero_word(pose.rotation[0]) || !zero_word(pose.rotation[1]) || !zero_word(pose.rotation[2]) ||
-        (pose.rotation[3] & 0x7fffffffu) != 0x3f800000u ||
-        pose.scale[0] != 0x3f800000u || pose.scale[1] != 0x3f800000u || pose.scale[2] != 0x3f800000u)
+        !aligned_path(transform,&pose))
         return 0;
     double lo[2], hi[2];
     for (unsigned axis=0; axis<2; ++axis) {

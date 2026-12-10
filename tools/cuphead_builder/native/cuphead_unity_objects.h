@@ -13,11 +13,19 @@ unsigned char *cup_u_get_component(unsigned char *self, int (*accept)(uint32_t t
 /* Exact owner of a live registered Component, never an inferred scene object.
  * On refusal (including destroyed owner), *owner is unchanged. */
 int cup_u_read_component_gameobject(const unsigned char *component, unsigned char **owner);
+
+/* The loader must attest the wrapper's exact original CLR inheritance and
+ * serialized component role before enabling this primitive. No default is
+ * synthesized; this records the real flag, not IMGUI dispatch or lifecycle. */
+int cup_u_publish_monobehaviour_provenance(const unsigned char *receiver);
+int cup_u_set_monobehaviour_use_gui_layout(const unsigned char *receiver, uint32_t enabled);
+int cup_u_read_monobehaviour_use_gui_layout(const unsigned char *receiver, uint32_t *out);
 unsigned char *cup_u_get_transform(unsigned char *self, uint32_t transform_type);
 
 /* The scene/trace adapter publishes authoritative world-space quaternion bits.
  * This registry does not compose parent rotations or guess an identity.
- * It preserves four binary32 words in Unity's x,y,z,w order. */
+ * It preserves four binary32 words in Unity's x,y,z,w order. Changed
+ * ancestor observations invalidate descendant world snapshots. */
 int cup_u_publish_transform_rotation(const unsigned char *transform, uint32_t transform_type,
                                      const uint32_t world_xyzw[4]);
 int cup_u_read_transform_rotation(const unsigned char *transform, uint32_t transform_type,
@@ -48,7 +56,8 @@ int cup_u_publish_transform_hierarchy(const CupTransformBoot *rows, uint32_t cou
                                       uint32_t transform_type);
 
 /* Exact externally established world-space snapshot, not a Transform setter:
- * does not compute local TRS or propagate position to descendants. */
+ * does not compute local TRS or propagate position to descendants. Changed
+ * ancestor observations invalidate descendant world snapshots. */
 int cup_u_publish_transform_world_position(const unsigned char *transform, uint32_t transform_type,
                                            const uint32_t world_xyz[3]);
 int cup_u_read_transform_world_position(const unsigned char *transform, uint32_t transform_type,

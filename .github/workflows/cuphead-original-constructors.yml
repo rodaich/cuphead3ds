@@ -14,6 +14,7 @@ on:
       - 'tools/cuphead_builder/cuphead_damage_binding.py'
       - 'tools/cuphead_builder/cuphead_motion_smoke.py'
       - 'tools/cuphead_builder/test_cuphead_fixed_time.py'
+      - 'tools/cuphead_builder/test_cuphead_player_input_awake.py'
       - 'tools/cuphead_builder/test_cuphead_rewired_aot.py'
       - 'tools/cuphead_builder/test_cuphead_value_address.py'
       - 'tools/cuphead_builder/native/**'
@@ -157,4 +158,7 @@ jobs:
                 tools.cuphead_builder.test_cuphead_raycast_mathf_abs -v
             python -m tools.cuphead_builder.cuphead_raycast_compile_probe "$workspace/damage-proof" \
               "$workspace/Assembly-CSharp.dll" --cc arm-none-eabi-gcc
+            CUPHEAD_PRIVATE_AUDIT="$workspace/damage-proof" \
+              CUPHEAD_ORIGINAL_GAME_ASSEMBLY="$workspace/Assembly-CSharp.dll" ARM11_CC=arm-none-eabi-gcc \
+              python -m unittest tools.cuphead_builder.test_cuphead_player_input_awake -v
           fi

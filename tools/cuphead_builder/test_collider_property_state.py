@@ -56,6 +56,20 @@ int main(void) {
     unsigned char *other=cup_u_create_named_gameobject(cup_rt_intern_string(0,0));
     CHECK(other && tr);
     unsigned char *other_t=cup_u_get_transform(other,CUP_NATIVE_TRANSFORM);
+    unsigned char *script=cup_rt_new(0x02001234u,4);
+    unsigned char *unproven=cup_rt_new(0x02004321u,4);
+    uint32_t layout=77u;
+    CHECK(script && unproven && cup_u_register(script,owner) && cup_u_register(unproven,other));
+    CHECK(!cup_u_publish_monobehaviour_provenance(owner));
+    CHECK(!cup_u_publish_monobehaviour_provenance(tr) && !cup_u_publish_monobehaviour_provenance(box));
+    CHECK(!cup_u_set_monobehaviour_use_gui_layout(script,0));
+    CHECK(cup_u_publish_monobehaviour_provenance(script));
+    CHECK(!cup_u_read_monobehaviour_use_gui_layout(script,&layout) && layout==77);
+    CHECK(cup_u_set_monobehaviour_use_gui_layout(script,1) && !cup_u_set_monobehaviour_use_gui_layout(script,2));
+    CHECK(cup_u_read_monobehaviour_use_gui_layout(script,&layout) && layout==1);
+    CHECK(cup_u_set_monobehaviour_use_gui_layout(script,0));
+    CHECK(!cup_u_read_monobehaviour_use_gui_layout(unproven,&layout) && layout==1);
+    CHECK(cup_u_read_monobehaviour_use_gui_layout(script,&layout) && layout==0);
     uint32_t passes=77u;
     CHECK(!cup_u_filter_owned_boundary_box(box,body,tr,0x00100000u,1,&passes) && passes==77u);
     CHECK(cup_u_set_gameobject_layer(owner,20) && cup_u_publish_gameobject_active_self(owner,1));
@@ -80,6 +94,8 @@ int main(void) {
     CupTransformPoseWords world={{0x41a00000u,0xc3520000u,0u},
                                 {0u,0x80000000u,0u,0xbf800000u},
                                 {0x3f800000u,0x3f800000u,0x3f800000u}};
+    CupTransformPoseWords basis={{0u,0u,0u},{0u,0u,0u,0x3f800000u},
+                                {0x3f800000u,0x3f800000u,0x3f800000u}};
     CupBoundaryInterval2D interval={{987,987},{987,987}};
     const uint32_t offset[]={0xc0a00000u,0x3f800000u};
     CHECK(cup_u_publish_complete_world_pose(tr,&world));
@@ -89,6 +105,11 @@ int main(void) {
     CHECK(cup_u_publish_box_collider_geometry(box,offset,0x80000000u));
     CHECK(!cup_u_publish_box_collider_geometry(box,invalid,0));
     CHECK(!cup_u_read_aligned_boundary_interval(box,other_t,&interval));
+    CHECK(!cup_u_read_aligned_boundary_interval(box,tr,&interval)); /* parent basis unknown */
+    CHECK(cup_u_publish_complete_world_pose(other_t,&basis));
+    CHECK(!cup_u_read_complete_world_pose(tr,&world)); /* old child snapshot expired */
+    CHECK(cup_u_publish_complete_world_pose(tr,&world));
+    CHECK(cup_u_publish_complete_world_pose(other_t,&basis)); /* equal words preserve snapshot */
     CHECK(cup_u_read_aligned_boundary_interval(box,tr,&interval));
     CHECK(interval.min_xy[0]==-4985 && interval.max_xy[0]==5015);
     CHECK(interval.min_xy[1]==-409 && interval.max_xy[1]==-9);
@@ -105,6 +126,14 @@ int main(void) {
     CHECK(cup_u_publish_complete_world_pose(tr,&world));
     CHECK(cup_u_publish_transform_world_position(tr,CUP_NATIVE_TRANSFORM,world.position));
     CHECK(!cup_u_read_aligned_boundary_interval(box,tr,&interval));
+    CHECK(cup_u_publish_complete_world_pose(tr,&world));
+    basis.position[0]=0x3f800000u;
+    CHECK(cup_u_publish_transform_world_position(other_t,CUP_NATIVE_TRANSFORM,basis.position));
+    CHECK(!cup_u_read_complete_world_pose(tr,&world));
+    CHECK(!cup_u_read_aligned_boundary_interval(box,tr,&interval));
+    CHECK(cup_u_publish_complete_world_pose(other_t,&basis));
+    CHECK(cup_u_publish_complete_world_pose(tr,&world));
+    CHECK(cup_u_read_aligned_boundary_interval(box,tr,&interval));
     const CupOwnedBoundaryBox listed[]={{box,body,tr}};
     const CupOwnedBoundaryBox duplicate[]={{box,body,tr},{box,body,tr}};
     const uint32_t covered=0x80100000u;
@@ -115,6 +144,8 @@ int main(void) {
     CHECK(cup_u_confirm_empty_boundary_cast(listed,1,covered,0x80000000u,0,&empty) && empty==1u);
     CHECK(cup_u_confirm_empty_boundary_cast(listed,1,covered,0x80000000u,1,&empty) && empty==0u);
     CHECK(cup_u_finalize_destroy(owner));
+    CHECK(!cup_u_set_monobehaviour_use_gui_layout(script,1));
+    CHECK(!cup_u_read_monobehaviour_use_gui_layout(script,&layout) && layout==0);
     CHECK(!cup_u_read_aligned_boundary_interval(box,tr,&interval) && interval.max_xy[1]==-9);
     CHECK(!cup_u_confirm_empty_boundary_cast(listed,1,covered,0x80000000u,1,&empty) && empty==0u);
     CHECK(!cup_u_filter_owned_boundary_box(box,body,tr,0x80000000u,1,&passes) && passes==1u);

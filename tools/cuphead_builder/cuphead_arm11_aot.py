@@ -1451,7 +1451,7 @@ def scoped_string_accessor(operand):
 
 def lower_method(token, record, get_sig, methods, fields, enum32, ref_types, method_owners,
                  local_signatures, factories, object_sizes, arena_ref_writes, base_prefixes, test_types,
-                 unity_registry, lookup_types, store_types, value_types, closed_lists, externals, array_types, fixed_time, vector2_math, camera_values, core_quat, boxcast_replay, hit_access, managed_ascii_casing, core_rect, bounds_positions, bounds_slots_setup, nullable_float, setup_layer_names, transform_helpers, transform_parent_property, level_bounds_insert, level_world_activation, raycast_geometry, single_boxcast_proof, raycast_world_position_proof, raycast_owner_math_proof, raycast_platform_proof):
+                 unity_registry, lookup_types, store_types, value_types, closed_lists, externals, array_types, fixed_time, vector2_math, camera_values, core_quat, boxcast_replay, hit_access, managed_ascii_casing, core_rect, bounds_positions, bounds_slots_setup, nullable_float, setup_layer_names, transform_helpers, transform_parent_property, level_bounds_insert, level_world_activation, raycast_geometry, single_boxcast_proof, raycast_world_position_proof, raycast_owner_math_proof, raycast_platform_proof, player_input_awake_proof):
     require(record.get("body_status") == "decoded", "method body was not decoded")
     require(record.get("exception_handlers") == [], "exception handlers or unknown exception metadata")
     markers, result, instance = get_sig(token)
@@ -2477,6 +2477,14 @@ def lower_method(token, record, get_sig, methods, fields, enum32, ref_types, met
                 drops, adds = 2, 1
                 left, right = stack(2, required[0]), stack(1, required[1])
                 statement = f"{stack(2)} = !cup_u_equal({left}, {right});"
+            elif (player_input_awake_proof and token==PLAYER_INPUT_BASE_AWAKE and op=="call"
+                  and ins.get("offset")==player_input_awake_proof[0]
+                  and record.get("assembly")=="Assembly-CSharp.dll" and own_token=="0x0200035c"
+                  and unity_layer_member(operand,"UnityEngine.MonoBehaviour::set_useGUILayout","20010102")
+                  and operand.get("rid")==0x429):
+                drops, required = 2, ("self","value")
+                statement = (f"if (!cup_u_set_monobehaviour_use_gui_layout(self, {stack(1)})) "
+                             "{ __builtin_trap(); }")
             elif unity_registry and op == "call" and unity_equality(operand):
                 require(height >= 2 and all(is_ref(x) or x in ("self", "null") for x in types[-2:]),
                         "Unity Object equality requires two references")
@@ -2937,7 +2945,7 @@ def field_layout(owner_name, owner_token, operand, fields, enum32, ref_types, th
     return offset, width, marker
 
 
-def emit_c(methods, roots, fields=None, enum32=None, ref_types=None, method_owners=None, local_signatures=None, factories=(), object_sizes=None, arena_ref_writes=False, base_prefixes=None, unity_registry=False, value_types=None, closed_lists=None, external_types=None, array_types=None, proven_collision_arrays=None, fixed_time=None, vector2_math=None, camera_values=None, core_quat=None, settings_hot=None, boxcast_replay=False, hit_access=None, managed_strings=False, managed_ascii_casing=False, core_rect=None, bounds_positions=False, bounds_slots_setup=False, nullable_float=False, setup_layer_names=None, transform_helpers=None, transform_parent_property=False, level_bounds_insert=False, level_world_activation=False, raycast_geometry=None, single_boxcast_proof=None, raycast_world_position_proof=None, raycast_owner_math_proof=None, raycast_platform_proof=None):
+def emit_c(methods, roots, fields=None, enum32=None, ref_types=None, method_owners=None, local_signatures=None, factories=(), object_sizes=None, arena_ref_writes=False, base_prefixes=None, unity_registry=False, value_types=None, closed_lists=None, external_types=None, array_types=None, proven_collision_arrays=None, fixed_time=None, vector2_math=None, camera_values=None, core_quat=None, settings_hot=None, boxcast_replay=False, hit_access=None, managed_strings=False, managed_ascii_casing=False, core_rect=None, bounds_positions=False, bounds_slots_setup=False, nullable_float=False, setup_layer_names=None, transform_helpers=None, transform_parent_property=False, level_bounds_insert=False, level_world_activation=False, raycast_geometry=None, single_boxcast_proof=None, raycast_world_position_proof=None, raycast_owner_math_proof=None, raycast_platform_proof=None, player_input_awake_proof=None):
     """Lower selected methods and their same-module call closure."""
     signatures = {}
     definitions = {}
@@ -2984,6 +2992,20 @@ def emit_c(methods, roots, fields=None, enum32=None, ref_types=None, method_owne
     require(vector2_math is None or (externals.get(vector2_math) == "UnityEngine.Vector2"
                                      and value_types.get(vector2_math) == 8),
             "invalid verified Vector2 math ABI")
+    if player_input_awake_proof is not None:
+        require(isinstance(player_input_awake_proof,tuple) and len(player_input_awake_proof)==2
+                and all(type(n) is int and n>=0 for n in player_input_awake_proof)
+                and tuple(roots)==(PLAYER_INPUT_AWAKE,) and unity_registry and arena_ref_writes
+                and ref_types.get("0x02000ac9")=="PlayerInput"
+                and ref_types.get("0x0200035c")=="AbstractMonoBehaviour"
+                and ref_types.get("0x020009d2")=="AbstractPlayerController"
+                and base_prefixes.get("0x02000ac9")=="0x0200035c",
+                "original PlayerInput.Awake requires exact root, raw proof, and typed registry prefix")
+        check_player_input_awake_sites(methods,ref_types,player_input_awake_proof)
+        binding = (fields or {}).get("0x040048b7",{})
+        require(binding.get("owner_token")=="0x02000ac9" and binding.get("owner")=="PlayerInput"
+                and binding.get("symbol")=="PlayerInput::player" and binding.get("signature_hex")=="0612a748",
+                "original PlayerInput.Awake requires exact managed player field")
     if raycast_platform_proof is not None:
         require(isinstance(raycast_platform_proof,dict) and set(raycast_platform_proof)=={"offset","target","instantiation_hex"}
                 and raycast_platform_proof["target"]==RAYCAST_PLATFORM_TARGET
@@ -3192,7 +3214,7 @@ def emit_c(methods, roots, fields=None, enum32=None, ref_types=None, method_owne
                 continue
             definitions[token], deps = lower_method(token, methods[token], get_sig, methods, fields or {}, enum32,
                                                       ref_types, method_owners, local_signatures, all_factories,
-                                                      object_sizes or {}, arena_ref_writes, base_prefixes, test_types, unity_registry, lookup_types, store_types, value_types, closed_lists, externals, array_types, fixed_time, vector2_math, camera_values, core_quat, boxcast_replay, hit_access, managed_ascii_casing, core_rect, bounds_positions, bounds_slots_setup, nullable_float, setup_layer_names, transform_helpers, transform_parent_property, level_bounds_insert, level_world_activation, raycast_geometry, single_boxcast_proof, raycast_world_position_proof, raycast_owner_math_proof, raycast_platform_proof)
+                                                      object_sizes or {}, arena_ref_writes, base_prefixes, test_types, unity_registry, lookup_types, store_types, value_types, closed_lists, externals, array_types, fixed_time, vector2_math, camera_values, core_quat, boxcast_replay, hit_access, managed_ascii_casing, core_rect, bounds_positions, bounds_slots_setup, nullable_float, setup_layer_names, transform_helpers, transform_parent_property, level_bounds_insert, level_world_activation, raycast_geometry, single_boxcast_proof, raycast_world_position_proof, raycast_owner_math_proof, raycast_platform_proof, player_input_awake_proof)
         except Unsupported as exc:
             record = methods.get(token, {})
             raise Unsupported(f"{token:#010x} {record.get('type', '')}::{record.get('name', '')}: {exc}") from exc
@@ -3342,6 +3364,8 @@ def emit_c(methods, roots, fields=None, enum32=None, ref_types=None, method_owne
                           f"if (!cup_match_{k[2:]}(tag) || !cup_rt_store_ref(slot, obj, tag)) {{ __builtin_trap(); }} }}")
     if any("cup_u_read_component_gameobject(" in body for body in bodies):
         header.append("extern int cup_u_read_component_gameobject(const unsigned char *, unsigned char **);")
+    if player_input_awake_proof:
+        header.append("extern int cup_u_set_monobehaviour_use_gui_layout(const unsigned char *, u32);")
     if (raycast_geometry or raycast_owner_math_proof) and not (bounds_positions or bounds_slots_setup or level_bounds_insert):
         header.append("extern int cup_rt_matches_payload(const unsigned char *, u32, u32);")
     if any("cup_u_is_registered_gameobject(" in body for body in bodies):
@@ -3451,6 +3475,104 @@ def audit_raycast_owner_math(index, core, mscorlib):
             and ops[2]["operand"].get("rid")==0x75 and ops[5].get("operand")==ops[6].get("offset"),
             "original Mathf.Abs must round the scoped System.Math.Abs binary32 result")
     return (0x06000360,0x06003efe,0x060009ba)
+
+
+PLAYER_INPUT_AWAKE, PLAYER_INPUT_BASE_AWAKE = 0x06004247, 0x0600095f
+PLAYER_AWAKE_ABI = {
+    PLAYER_INPUT_AWAKE: ("0x02000ac9","PlayerInput",
+                         ("ldarg.0","call","ldarg.0","ldarg.0","call","stfld","ret")),
+    PLAYER_INPUT_BASE_AWAKE: ("0x0200035c","AbstractMonoBehaviour",("ldarg.0","ldc.i4.0","call","ret")),
+}
+
+
+def check_player_input_awake_sites(methods, types, proof=None):
+    for token,(owner,name,ops) in PLAYER_AWAKE_ABI.items():
+        row = methods.get(token,{})
+        require(row.get("assembly")=="Assembly-CSharp.dll" and row.get("declaring_type_token")==owner
+                and row.get("type")==name and row.get("name")=="Awake" and row.get("signature_hex")=="200001"
+                and row.get("is_static") is False and row.get("is_virtual") is True
+                and row.get("body_status")=="decoded" and row.get("exception_handlers")==[]
+                and not row.get("local_signature_hex")
+                and tuple(i["opcode"] for i in row.get("instructions",[]))==ops,
+                "original PlayerInput.Awake or its virtual managed base changed")
+    base = methods[PLAYER_INPUT_BASE_AWAKE]["instructions"][2]
+    lookup, store = methods[PLAYER_INPUT_AWAKE]["instructions"][4:6]
+    edge = methods[PLAYER_INPUT_AWAKE]["instructions"][1].get("operand",{})
+    field = store.get("operand",{})
+    member, spec = base.get("operand",{}), lookup.get("operand",{})
+    offset = (base["offset"],lookup["offset"])
+    require(edge.get("table")=="MethodDef" and edge.get("rid")==0x95f
+            and unity_layer_member(member,"UnityEngine.MonoBehaviour::set_useGUILayout","20010102")
+            and member.get("rid")==0x429 and spec.get("rid")==0x21b
+            and spec.get("scope_public_key_token")=="" and unity_component_type(spec,types)=="0x020009d2"
+            and field.get("table")=="Field" and field.get("rid")==0x48b7
+            and field.get("declaring_type_token")=="0x02000ac9" and field.get("symbol")=="PlayerInput::player"
+            and (proof is None or proof==offset), "original Awake scoped setter/lookup/store mismatch")
+    return offset
+
+
+def prove_player_input_awake(original_path, methods, types):
+    """Authenticate both exact original IL bodies, TypeDefs, and opaque Unity binding."""
+    try:
+        from .cuphead_collision_layout import Metadata, rows, blob, table_name, type_name, CilMethodBody, _DnfileMethodBodyReader
+    except ImportError:
+        from cuphead_collision_layout import Metadata, rows, blob, table_name, type_name, CilMethodBody, _DnfileMethodBodyReader
+    proof = check_player_input_awake_sites(methods,types)
+    md = Metadata(original_path)
+    try:
+        tables=md.game.net.mdtables
+        asm, classes, definitions, fields, members, specs = (rows(tables,n) for n in
+            ("Assembly","TypeDef","MethodDef","Field","MemberRef","MethodSpec"))
+        require(len(asm)==1 and str(asm[0].Name)=="Assembly-CSharp","Awake requires original Assembly-CSharp")
+        player,base,controller=(classes[i-1] for i in (0xac9,0x35c,0x9d2))
+        require(type_name(controller)=="AbstractPlayerController" and table_name(player.Extends)=="TypeDef"
+                and player.Extends.row is base,"wrong raw original PlayerInput inheritance")
+        field=fields[0x48b7-1]
+        require(str(field.Name)=="player" and not field.Flags.fdStatic and blob(field.Signature).hex()=="0612a748"
+                and any(e.row is field for e in player.FieldList),"wrong raw original PlayerInput player field")
+        expected = {PLAYER_INPUT_AWAKE:{1:0x0600095f,4:0x2b00021b,5:0x040048b7},
+                    PLAYER_INPUT_BASE_AWAKE:{2:0x0a000429}}
+        for token,(owner,name,_ops) in PLAYER_AWAKE_ABI.items():
+            row=methods[token]
+            raw=definitions[(token&0xffffff)-1]
+            raw_owner=classes[(int(owner,16)&0xffffff)-1]
+            require(type_name(raw_owner)==name and any(e.row is raw for e in raw_owner.MethodList)
+                    and str(raw.Name)=="Awake" and blob(raw.Signature).hex()=="200001"
+                    and raw.Flags.mdVirtual and not raw.Flags.mdStatic and int(raw.Rva)==row.get("rva"),
+                    "wrong raw original Awake method identity")
+            body=CilMethodBody(_DnfileMethodBodyReader(md.game,raw))
+            require(not body.exception_handlers and body.local_var_sig_tok is None
+                    and len(body.instructions)==len(row["instructions"])
+                    and all(int(i.offset)==a.get("offset") and i.opcode.name==a.get("opcode")
+                            and i.get_bytes().hex()==a.get("bytes") for i,a in zip(body.instructions,row["instructions"]))
+                    and all(getattr(body.instructions[i].operand,"value",None)==t for i,t in expected[token].items()),
+                    "wrong raw original Awake CIL")
+        spec=specs[0x21b-1]
+        sig=blob(spec.Instantiation)
+        require(sig==bytes.fromhex(methods[PLAYER_INPUT_AWAKE]["instructions"][4]["operand"]["instantiation_hex"])
+                and table_name(spec.Method)=="MemberRef","wrong raw Awake GetComponent specialization")
+        for member, name, mt, signature_hex in (
+                (members[0x429-1],"set_useGUILayout","UnityEngine.MonoBehaviour","20010102"),
+                (spec.Method.row,"GetComponent","UnityEngine.Component","3001001e00")):
+            require(str(member.Name)==name and blob(member.Signature).hex()==signature_hex
+                    and table_name(member.Class)=="TypeRef","wrong raw original Awake Unity member")
+            ref=member.Class.row
+            scope=ref.ResolutionScope
+            require(table_name(scope)=="AssemblyRef" and str(scope.row.Name)=="UnityEngine.CoreModule"
+                    and not blob(scope.row.PublicKey),"wrong raw original Awake Unity scope")
+            engine,owner,library=md.resolve_ref(tables,ref)
+            require(library=="UnityEngine.CoreModule" and type_name(owner)==mt,"wrong raw Awake Unity TypeDef")
+            targets=[e.row for e in owner.MethodList if str(e.row.Name)==name
+                     and blob(e.row.Signature).hex()==signature_hex and not e.row.Flags.mdStatic]
+            require(len(targets)==1,"wrong raw original Awake Unity overload")
+            if name=="set_useGUILayout":
+                raw=targets[0]
+                require(rows(engine,"TypeDef")[0x79-1] is owner and rows(engine,"MethodDef")[0xa28-1] is raw
+                        and raw.ImplFlags.miInternalCall and not raw.Rva,
+                        "original Awake setter is not the verified opaque CoreModule call")
+    finally:
+        md.close()
+    return proof
 
 
 RAYCAST_PLATFORM_SITE_RID = 0x88
@@ -4014,6 +4136,8 @@ def main(argv=None):
         raycast_geometry_proof = raycast_world_position_proof = None
         raycast_world_position = raycast_owner_math = raycast_platform_lookup = False
         raycast_platform_proof = None
+        player_input_awake = False
+        player_input_awake_proof = None
         raycast_owner_math_proof = None
         transform_helpers = None
         unity_vector2_math = False
@@ -4042,6 +4166,8 @@ def main(argv=None):
             require(type(unity_camera_values) is bool, "unity_camera_values must be Boolean")
             raycast_platform_lookup = layout.get("raycast_platform_lookup", False)
             require(type(raycast_platform_lookup) is bool, "raycast_platform_lookup must be Boolean")
+            player_input_awake = layout.get("player_input_awake", False)
+            require(type(player_input_awake) is bool, "player_input_awake must be Boolean")
             raycast_owner_math = layout.get("raycast_owner_math", False)
             require(type(raycast_owner_math) is bool, "raycast_owner_math must be Boolean")
             raycast_world_position = layout.get("raycast_world_position", False)
@@ -4247,7 +4373,11 @@ def main(argv=None):
                     and args.assembly == "Assembly-CSharp.dll" and 0x06003dae in methods,
                     "raycast platform lookup needs original raw managed DLL and fresh canonical audit")
             raycast_platform_proof = prove_raycast_platform_getcomponent(args.original_game_assembly,methods[0x06003dae])
-        if args.original_game_assembly is not None and (not raycast_platform_lookup or level_bounds_insert
+        if player_input_awake:
+            require(args.original_game_assembly is not None and args.type_index is not None
+                    and args.assembly == "Assembly-CSharp.dll", "PlayerInput.Awake needs original raw assembly and type index")
+            player_input_awake_proof = prove_player_input_awake(args.original_game_assembly,methods,ref_types)
+        if args.original_game_assembly is not None and (not (raycast_platform_lookup or player_input_awake) or level_bounds_insert
                                                         or level_world_activation or SETUP_COLLIDER in args.method):
             require(args.assembly == "Assembly-CSharp.dll" and SETUP_COLLIDER in methods,
                     "original game assembly requires decoded SetupCollider audit")
@@ -4262,7 +4392,7 @@ def main(argv=None):
             prove_setup_activation(args.original_game_assembly,methods[SETUP_COLLIDER])
         source = emit_c(methods, args.method, fields, enum32, ref_types,
                         method_owners, local_signatures, args.factory, object_sizes, arena_ref_writes, base_prefixes, unity_registry, value_types, closed_lists, externals, array_types, fixed_time=fixed_time, vector2_math=vector2_math, camera_values=camera_values, settings_hot=settings_hot,
-                        managed_strings=managed_strings, managed_ascii_casing=managed_ascii_casing, bounds_positions=bounds_positions, bounds_slots_setup=bounds_slots_setup, nullable_float=nullable_float, setup_layer_names=setup_layer_names, transform_helpers=transform_helpers, transform_parent_property=parent_property_proven, level_bounds_insert=level_bounds_insert, level_world_activation=activation_proven, raycast_geometry=raycast_geometry_proof, raycast_world_position_proof=raycast_world_position_proof, raycast_owner_math_proof=raycast_owner_math_proof, raycast_platform_proof=raycast_platform_proof)
+                        managed_strings=managed_strings, managed_ascii_casing=managed_ascii_casing, bounds_positions=bounds_positions, bounds_slots_setup=bounds_slots_setup, nullable_float=nullable_float, setup_layer_names=setup_layer_names, transform_helpers=transform_helpers, transform_parent_property=parent_property_proven, level_bounds_insert=level_bounds_insert, level_world_activation=activation_proven, raycast_geometry=raycast_geometry_proof, raycast_world_position_proof=raycast_world_position_proof, raycast_owner_math_proof=raycast_owner_math_proof, raycast_platform_proof=raycast_platform_proof, player_input_awake_proof=player_input_awake_proof)
         compile_object(source, args.output, shlex.split(args.cc))
     except (ValueError, OSError, KeyError, subprocess.CalledProcessError) as exc:
         parser.exit(1, f"ARM11 AOT: {exc}\n")
