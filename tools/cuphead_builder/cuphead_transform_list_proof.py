@@ -196,6 +196,23 @@ UNITY_COMPARE_OPS = ("nop ldarg.0 ldnull ceq stloc.0 ldarg.1 ldnull ceq stloc.1 
                      "ldarg.1 call ldc.i4.0 ceq stloc.2 br ldarg.0 ldarg.1 call stloc.2 br ldloc.2 ret")
 
 
+def resolves_local_method(link, owner, expected):
+    """A same-module MemberRef may name the exact generic MethodDef."""
+    if table_name(link)=="MethodDef":
+        return link.row is expected
+    if table_name(link)!="MemberRef" or link.row is None:
+        return False
+    member=link.row
+    if (table_name(member.Class)!="TypeDef" or member.Class.row is not owner
+            or str(member.Name)!=str(expected.Name)
+            or blob(member.Signature)!=blob(expected.Signature)):
+        return False
+    matches=[edge.row for edge in owner.MethodList
+             if str(edge.row.Name)==str(expected.Name)
+             and blob(edge.row.Signature)==blob(expected.Signature)]
+    return len(matches)==1 and matches[0] is expected
+
+
 def verify_mono(pe, methods):
     t=pe.net.mdtables
     def m(owner,rid,name,sig,ops=None,edges=None,branches=None):
@@ -207,8 +224,9 @@ def verify_mono(pe, methods):
     mono_member(t,0xf7,LIST,"_size","0608",b"\x01\x13\x00")
     spec=at(t,"MethodSpec",0x34)
     index=exact_method(t,ARRAY,0x479,"IndexOf","100104081d1e001e000808")
-    need(table_name(spec.Method)=="MethodDef" and spec.Method.row is index
-         and blob(spec.Instantiation)==b"\x0a\x01\x13\x00","transform_list_wrong_Mono_IndexOf_specialization")
+    need(blob(spec.Instantiation)==b"\x0a\x01\x13\x00","transform_list_wrong_Mono_IndexOf_generic_argument")
+    need(resolves_local_method(spec.Method,at(t,"TypeDef",ARRAY),index),
+         "transform_list_wrong_Mono_IndexOf_local_target")
     m(ARRAY,0x479,"IndexOf","100104081d1e001e000808",MONO_INDEX_OPS,
       {28:0x0a000031,36:0x1b00002f,38:0x0a000032},{32:46,39:42,48:33})
     need(blob(at(t,"TypeSpec",0x2f).Signature)==b"\x1e\x00","transform_list_wrong_Mono_method_type")

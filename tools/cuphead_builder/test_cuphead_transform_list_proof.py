@@ -20,6 +20,24 @@ def instruction(i):
 
 
 class TransformListProofTests(unittest.TestCase):
+    def test_only_exact_local_methoddef_or_equivalent_memberref_resolves(self):
+        def edge(table,row):
+            return NS(table=NS(name=table),row=row)
+        method=NS(Name="IndexOf",Signature=b"correct")
+        overload=NS(Name="IndexOf",Signature=b"different")
+        owner=NS(MethodList=[NS(row=method),NS(row=overload)])
+        member=NS(Class=edge("TypeDef",owner),Name="IndexOf",Signature=b"correct")
+        self.assertTrue(proof.resolves_local_method(edge("MethodDef",method),owner,method))
+        self.assertTrue(proof.resolves_local_method(edge("MemberRef",member),owner,method))
+        member.Class=edge("TypeRef",owner)
+        self.assertFalse(proof.resolves_local_method(edge("MemberRef",member),owner,method))
+        member.Class=edge("TypeDef",owner)
+        member.Signature=b"different"
+        self.assertFalse(proof.resolves_local_method(edge("MemberRef",member),owner,method))
+        member.Signature=b"correct"
+        owner.MethodList.append(NS(row=NS(Name="IndexOf",Signature=b"correct")))
+        self.assertFalse(proof.resolves_local_method(edge("MemberRef",member),owner,method))
+
     def test_refuses_missing_canonical_data(self):
         with self.assertRaisesRegex(proof.TransformListProofError,"fresh_canonical"):
             proof.prove_transform_list(Path("/unused"),Path("/missing"))
