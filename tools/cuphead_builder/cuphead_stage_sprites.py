@@ -7,10 +7,12 @@ from pathlib import Path
 import sys
 
 try:
+    from .cuphead_sprite_mesh import read_sprite_mesh
     from .cuphead_stage_atlas import BundleAtlases
     from .cuphead_stage_graph import LocalExternalResolver, resolve_reference
     from .cuphead_stage_index import StageIndexError, create_index, data_directory, select_scene
 except ImportError:
+    from cuphead_sprite_mesh import read_sprite_mesh
     from cuphead_stage_atlas import BundleAtlases
     from cuphead_stage_graph import LocalExternalResolver, resolve_reference
     from cuphead_stage_index import StageIndexError, create_index, data_directory, select_scene
@@ -124,7 +126,7 @@ def renderer_record(renderer, read, follow, dynamic=None):
 
     def appearance():
         result = {k: props[k] for k in ("m_SortingLayerID", "m_SortingOrder",
-                                       "m_FlipX", "m_FlipY", "m_Enabled") if k in props}
+                                       "m_FlipX", "m_FlipY", "m_Enabled", "m_DrawMode") if k in props}
         if "m_Color" in props:
             result["m_Color"] = vector(props["m_Color"], "rgba")
         return result
@@ -214,6 +216,30 @@ def plan(install, scene, loader=None, bundle_root=None):
         f"{part}: {reason}" for row in result for part, reason in row["problems"].items()).items()))
     if dynamic is not None:
         counts["asset_bundle_atlas_inventory"] = dynamic.index.summary()
+        mesh_cache, errors = {}, Counter()
+        for row in result:
+            sprite_data = row.get("sprite")
+            if not sprite_data:
+                continue
+            original = sprite_data["sprite"]
+            if original not in mesh_cache:
+                file, pid, expected = original
+                try:
+                    path = resolver.paths_by_name[file]
+                    require(resolver.cache[path].get(pid) == expected, "source sprite mesh identity mismatch")
+                    mesh_cache[original] = read_sprite_mesh(resolver.readers[path][pid])
+                except Exception as exc:
+                    mesh_cache[original] = str(exc) if isinstance(exc, StageIndexError) else type(exc).__name__
+            mesh = mesh_cache[original]
+            if isinstance(mesh, dict):
+                row["mesh"] = mesh
+            else:
+                errors[mesh] += 1
+        counts["sprite_mesh_metadata_resolved"] = sum("mesh" in row for row in result)
+        counts["sprite_local_uv0_resolved"] = sum(row.get("mesh", {}).get("sprite_raw_uv0") is not None
+                                                   for row in result)
+        counts["resolved_mesh_final_atlas_uv"] = 0
+        counts["sprite_mesh_issue_counts"] = dict(sorted(errors.items()))
     return {"scene": selection, "summary": counts, "renderers": result}
 
 
