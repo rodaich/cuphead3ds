@@ -75,6 +75,11 @@ uint32_t cup_rt_typeof(const unsigned char *object)
     return token;
 }
 
+int cup_rt_matches_payload(const unsigned char *object, uint32_t type_token, uint32_t bytes)
+{
+    return type_token && cup_rt_typeof(object) == type_token && get_u32(object - 4) == bytes;
+}
+
 int cup_rt_store_ref(unsigned char *slot, unsigned char *object, uint32_t type_token)
 {
     if (!slot || ((uintptr_t)slot & 3u) || !arena

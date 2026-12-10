@@ -10,6 +10,7 @@ uint32_t cup_rt_generation(void);
 unsigned char *cup_rt_new(uint32_t type_token, uint32_t payload_bytes);
 /* Reads the type tag of a live pointer issued by this arena; 0 is invalid. */
 uint32_t cup_rt_typeof(const unsigned char *object);
+int cup_rt_matches_payload(const unsigned char *object, uint32_t type_token, uint32_t bytes);
 /* Stores a typed native arena reference (or null); caller supplies a valid field slot. */
 int cup_rt_store_ref(unsigned char *slot, unsigned char *object, uint32_t type_token);
 
