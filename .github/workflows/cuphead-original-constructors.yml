@@ -14,6 +14,8 @@ on:
       - 'tools/cuphead_builder/cuphead_ground_action_proof.py'
       - 'tools/cuphead_builder/cuphead_ground_steam_proof.py'
       - 'tools/cuphead_builder/cuphead_player_find_binding.py'
+      - 'tools/cuphead_builder/cuphead_player_camera_start_proof.py'
+      - 'tools/cuphead_builder/test_cuphead_player_camera_start_proof.py'
       - 'tools/cuphead_builder/cuphead_player_startup_probe.py'
       - 'tools/cuphead_builder/cuphead_transform_list_proof.py'
       - 'tools/cuphead_builder/cuphead_transform_list_growth_probe.py'
@@ -195,6 +197,7 @@ jobs:
             start_check startup-fixtures python -m unittest \
               tools.cuphead_builder.test_cuphead_player_input_awake \
               tools.cuphead_builder.test_cuphead_player_find_binding \
+              tools.cuphead_builder.test_cuphead_player_camera_start_proof \
               tools.cuphead_builder.test_cuphead_player_mode \
               tools.cuphead_builder.test_cuphead_startup_random \
               tools.cuphead_builder.test_cuphead_player_deferred_destroy_proof \
