@@ -57,7 +57,7 @@ class StageForestBindingTests(unittest.TestCase):
                "reference_slot_shapes":{"0x04000088":{"shape":"class","width":4,"raw_type_token":"0x01000118"}},
                "fields":{"0x04000088":{"owner_token":"0x02001234","symbol":"Game.Authored::linked",
                                        "offset":0,"object_size":8}}}
-        contracts=lambda:b.source_engine_reference_contracts(g,structural,(proof,),opt["assembly_sha256"])
+        contracts=lambda:b.source_direct_reference_contracts(g,structural,(proof,),opt["assembly_sha256"])
         self.assertEqual(contracts(),((0x02001234,"/linked",0,0x02fffffe),))
         self.assertEqual(b.bind_forest(g,**opt,reference_contracts=contracts()).fixups,((5,0,8),))
         src["references"][-2].update(file_id=1,status="resolved_external")
@@ -68,6 +68,40 @@ class StageForestBindingTests(unittest.TestCase):
         proof["external_types"]["0x01000118"]="UnityEngine.Transform"
         proof["assembly_sha256"]="0"*64
         self.assertEqual(contracts(),())
+
+    def test_resolves_exact_managed_script_across_roots_and_checks_arm11_readback(self):
+        g,src,opt=sample()
+        opt.pop("reference_contracts")
+        other=next(row for row in g["objects"] if row["path_id"]==23)
+        other["references"].append(dict(field="/m_Component/1/component",file_id=0,path_id=7,
+                                        target_type="MonoBehaviour",status="resolved_local"))
+        m=dict(opt["managed_capabilities"][0])
+        m.update({"class":"Peer","typedef_token":0x02001235})
+        opt["managed_capabilities"]+=(m,)
+        opt["mono_scripts"][("resources.assets",31)]=("Assembly-CSharp","Game","Peer")
+        g["objects"].append(dict(path_id=7,type="MonoBehaviour",status="script_generated",fields={},references=[
+            dict(field="/m_GameObject",file_id=0,path_id=23,target_type="GameObject",status="resolved_local"),
+            dict(field="/m_Script",file_id=1,path_id=31,target_type="MonoScript",
+                 target_file="resources.assets",status="resolved_external")]))
+        src["references"][-2].update(path_id=7,target_type="MonoBehaviour")
+        src_layout={"assembly_sha256":opt["assembly_sha256"],
+                    "authoritative_component":opt["managed_capabilities"][0],
+                    "ref_types":{"0x02001235":"Game.Peer","0x02001234":"Game.Authored"},
+                    "reference_slot_shapes":{"0x04000088":{"shape":"class","width":4,"raw_type_token":"0x02001235"}},
+                    "fields":{"0x04000088":{"owner_token":"0x02001234","symbol":"Game.Authored::linked",
+                                            "offset":0,"object_size":8}}}
+        structural=b.bind_forest(g,**opt)
+        make=lambda:b.source_direct_reference_contracts(g,structural,(src_layout,),opt["assembly_sha256"])
+        self.assertEqual(make(),((0x02001234,"/linked",0,0x02001235),))
+        bound=b.bind_forest(g,**opt,reference_contracts=make())
+        self.assertEqual(bound.fixups,((5,0,9),))
+        if os.getenv("ARM11_CC"):
+            b.verify_scene_forest_arm11(bound,os.environ["ARM11_CC"])
+        src_layout["reference_slot_shapes"]["0x04000088"]["raw_type_token"]="0x02001234"
+        self.assertEqual(make(),()) # The MonoBehaviour’s script identity differs.
+        src_layout["reference_slot_shapes"]["0x04000088"]["raw_type_token"]="0x02001235"
+        src["references"][-2].update(file_id=1,status="resolved_external")
+        self.assertEqual(make(),()) # A lookalike ID in another file is never admitted.
 
     def test_refuses_namespace_alias_derived_tag_and_undecoded_field(self):
         for cause, change in (

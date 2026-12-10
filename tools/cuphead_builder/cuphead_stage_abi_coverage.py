@@ -15,7 +15,7 @@ try:
     from . import cuphead_prefab_binding as bind
     from .cuphead_levels_private_data import exclusive_write
     from .cuphead_prefab_engine_abi import probe_native_prefab_engine_sizes
-    from .cuphead_stage_forest_binding import bind_forest, render_private_forest_source, verify_scene_forest_arm11, source_engine_reference_contracts
+    from .cuphead_stage_forest_binding import bind_forest, render_private_forest_source, verify_scene_forest_arm11, source_direct_reference_contracts
     from .cuphead_stage_graph import stage_graph
     from .cuphead_stage_index import data_directory
     from .cuphead_stage_world_plan import build_plan, linked, refs, need, WorldPlanError
@@ -24,7 +24,7 @@ except ImportError:
     import cuphead_prefab_binding as bind
     from cuphead_levels_private_data import exclusive_write
     from cuphead_prefab_engine_abi import probe_native_prefab_engine_sizes
-    from cuphead_stage_forest_binding import bind_forest, render_private_forest_source, verify_scene_forest_arm11, source_engine_reference_contracts
+    from cuphead_stage_forest_binding import bind_forest, render_private_forest_source, verify_scene_forest_arm11, source_direct_reference_contracts
     from cuphead_stage_graph import stage_graph
     from cuphead_stage_index import data_directory
     from cuphead_stage_world_plan import build_plan, linked, refs, need, WorldPlanError
@@ -247,7 +247,7 @@ def main(argv=None):
             binding=dict(mono_scripts=scripts,managed_capabilities=(*proof.capabilities,*stage_storage.capabilities),
                          assembly_sha256=original,engine_sizes=native,player_input_layout=proof.player_input)
             batch=bind_forest(graph,**binding)
-            contracts=source_engine_reference_contracts(graph,batch,stage_storage.layouts,original)
+            contracts=source_direct_reference_contracts(graph,batch,stage_storage.layouts,original)
             if contracts:
                 batch=bind_forest(graph,**binding,reference_contracts=contracts)
             reference_fixup_count=len(batch.fixups)

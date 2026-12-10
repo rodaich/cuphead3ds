@@ -49,6 +49,20 @@ class RaycastCompileProbeTests(unittest.TestCase):
             "original camera Rect and inherited Transform ABI required")),
             "unsupported managed closure: method 0x06004228; reason camera_rect_abi")
 
+    def test_startup_fallback_coordinates_do_not_emit_untrusted_trace_details(self):
+        from tools.cuphead_builder import cuphead_player_startup_probe as startup
+        try:
+            startup.aot.emit_c({},[],managed_strings="private arbitrary value")
+        except startup.aot.Unsupported as exc:
+            self.assertRegex(startup.safe_compiler_site(exc),r"^; compiler source line [0-9]+$")
+            self.assertNotIn("private",startup.safe_compiler_site(exc))
+        else:
+            self.fail("invalid compiler input accepted")
+        try:
+            raise startup.aot.Unsupported("a private non-compiler exception")
+        except startup.aot.Unsupported as exc:
+            self.assertEqual(startup.safe_compiler_site(exc),"")
+
     def test_missing_canonical_files_are_refused_before_loading(self):
         with self.assertRaisesRegex(probe.aot.Unsupported, "canonical managed audit required"):
             probe.probe(Path("/nonexistent"), Path("/unused"), ["invalid"])

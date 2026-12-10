@@ -29,8 +29,8 @@ class SceneForestBatch:
     owner_names: tuple = field(repr=False)
 
 
-def source_engine_reference_contracts(graph,batch,layouts,assembly_sha256):
-    """Prove direct serialized references to exact cold engine wrappers.
+def source_direct_reference_contracts(graph,batch,layouts,assembly_sha256):
+    """Prove direct serialized references to exact cold wrappers.
 
     Only accept a field when every instance in the structural batch has an
     explicit local PPtr or authored null. Nonserialized fields, arrays,
@@ -58,15 +58,27 @@ def source_engine_reference_contracts(graph,batch,layouts,assembly_sha256):
                 continue
             ref=shape.get("raw_type_token")
             kind=supported.get(layout.get("external_types",{}).get(ref))
+            if kind is not None:
+                target_tag=ENGINE_TAGS[kind]
+            elif (isinstance(ref,str) and re.fullmatch(r"0x02[0-9a-f]{6}",ref)
+                  and ref in layout.get("ref_types",{})):
+                # A same-image concrete TypeDef can bind to the exact registered
+                # MonoScript on the target. A base declaration never implies
+                # assignability, and no external managed class is inferred.
+                target_tag=int(ref,16)
+                if target_tag>=0x02b00000 or target_tag not in rows_by_tag:
+                    continue
+                kind="MonoBehaviour"
+            else:
+                continue
             slot=layout.get("fields",{}).get(field,{})
             owner,off,size=slot.get("owner_token"),slot.get("offset"),slot.get("object_size")
-            if (kind is None or owner!=f"0x{tag:08x}" or
+            if (owner!=f"0x{tag:08x}" or
                 type(off) is not int or off<0 or off%4 or type(size) is not int or off+4>size):
                 continue
             name=slot.get("symbol","").rpartition("::")[2]
             if not re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]*",name) or name.startswith("m_"):
                 continue
-            target_tag=ENGINE_TAGS[kind]
             path="/"+name
             observed=False
             for node,actual_size in rows_by_tag[tag]:

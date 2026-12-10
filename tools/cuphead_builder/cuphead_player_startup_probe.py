@@ -131,6 +131,18 @@ def enroll_map_startup(proof, fields, refs, object_sizes, provisional_fields=Non
         table.update(changed)
 
 
+def safe_compiler_site(exc):
+    """Coordinates of the trusted compiler source, not those of the game."""
+    trace=exc.__traceback__
+    line=None
+    while trace is not None:
+        frame=trace.tb_frame
+        if frame.f_globals is vars(aot) and frame.f_code is not aot.require.__code__:
+            line=trace.tb_lineno
+        trace=trace.tb_next
+    return f"; compiler source line {line}" if type(line) is int and 0<line<=100_000 else ""
+
+
 def probe(folder,dll,compiler,private_original=None):
     index=json.loads((folder/"CUPHEAD-MANAGED-TYPE-INDEX.json").read_text(encoding="utf-8"))
     methods=aot.read_methods(folder/"CUPHEAD-MANAGED-METHODS.jsonl",GAME)
@@ -396,6 +408,8 @@ def probe(folder,dll,compiler,private_original=None):
                         dialogue_progress_proof=dialogue_progress)
     except aot.Unsupported as exc:
         summary=safe_frontier(exc)
+        if "reason " not in summary:
+            summary+=safe_compiler_site(exc)
         return summary+("; proof "+weapon_rejection if weapon_rejection and "method 0x06003e6d" in summary else "")
     with tempfile.TemporaryDirectory(prefix="cuphead-startup-dry-") as tmp:
         obj=Path(tmp)/"startup.o"
