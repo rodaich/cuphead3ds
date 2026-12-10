@@ -27,4 +27,14 @@ int cup_u_publish_transform_parent(const unsigned char *child, const unsigned ch
 int cup_u_read_transform_parent(const unsigned char *child, uint32_t transform_type, unsigned char **out);
 unsigned char *cup_u_get_transform_parent(const unsigned char *child, uint32_t transform_type);
 
+/* Publish one parent-first batch after registering its exact owner wrappers.
+ * The array is read-only for the duration. Reject an invalid batch atomically.
+ * Parent indices refer only to this batch; UINT32_MAX is the explicit root. */
+typedef struct {
+    const unsigned char *transform;
+    uint32_t parent_index;
+} CupTransformBoot;
+int cup_u_publish_transform_hierarchy(const CupTransformBoot *rows, uint32_t count_rows,
+                                      uint32_t transform_type);
+
 #endif

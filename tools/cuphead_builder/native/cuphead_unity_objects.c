@@ -212,3 +212,28 @@ unsigned char *cup_u_get_transform_parent(const unsigned char *child, uint32_t t
         __builtin_trap();
     return out;
 }
+
+int cup_u_publish_transform_hierarchy(const CupTransformBoot *rows, uint32_t count_rows,
+                                      uint32_t transform_type)
+{
+    sync();
+    if (!rows || !count_rows || count_rows > MAX_OBJECTS)
+        return 0;
+    unsigned verified[MAX_OBJECTS];
+    for (uint32_t i = 0; i < count_rows; ++i) {
+        unsigned found = live_transform(rows[i].transform, transform_type);
+        uint32_t parent = rows[i].parent_index;
+        if (found == count || (parent != UINT32_MAX && parent >= i))
+            return 0;
+        for (uint32_t j = 0; j < i; ++j)
+            if (verified[j] == found || entries[verified[j]].owner == entries[found].owner)
+                return 0;
+        verified[i] = found;
+    }
+    for (uint32_t i = 0; i < count_rows; ++i) {
+        uint32_t parent = rows[i].parent_index;
+        entries[verified[i]].parent = parent == UINT32_MAX ? MAX_OBJECTS : verified[parent];
+        entries[verified[i]].has_parent = 1;
+    }
+    return 1;
+}

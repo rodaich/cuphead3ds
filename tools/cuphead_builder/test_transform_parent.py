@@ -65,7 +65,11 @@ int main(void) {
     CHECK(!cup_u_publish_transform_parent(tb,ta,TRANSFORM));
     CHECK(cup_u_publish_transform_parent(ta,0,TRANSFORM));
     CHECK(cup_aot_06000001(ta) == 0);
-    CHECK(cup_u_publish_transform_parent(tb,ta,TRANSFORM));
+    CupTransformBoot tree[2] = {{ta, UINT32_MAX}, {tb, 1u}};
+    CHECK(!cup_u_publish_transform_hierarchy(tree,2,TRANSFORM));
+    CHECK(!cup_u_read_transform_parent(tb,TRANSFORM,&out) && out == a);
+    tree[1].parent_index = 0;
+    CHECK(cup_u_publish_transform_hierarchy(tree,2,TRANSFORM));
     CHECK(!cup_u_publish_transform_parent(ta,tb,TRANSFORM));
     CHECK(!cup_u_publish_transform_parent(tb,tb,TRANSFORM));
     CHECK(!cup_u_publish_transform_parent(tb,a,TRANSFORM));

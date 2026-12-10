@@ -18,12 +18,14 @@ from pathlib import Path
 try:
     from .cuphead_level_contract import collision_owner_summary, prove_veggies_boot_contract
     from .cuphead_physics_settings import read_settings
+    from .cuphead_parent_boot import ParentBootError, plan_parents
     from .cuphead_script_schema import ManagedScriptSchemas, ScriptSchemaError
     from .cuphead_stage_closure import expand_stage_closure
     from .cuphead_stage_index import StageIndexError, create_index, data_directory, select_scene
 except ImportError:
     from cuphead_level_contract import collision_owner_summary, prove_veggies_boot_contract
     from cuphead_physics_settings import read_settings
+    from cuphead_parent_boot import ParentBootError, plan_parents
     from cuphead_script_schema import ManagedScriptSchemas, ScriptSchemaError
     from cuphead_stage_closure import expand_stage_closure
     from cuphead_stage_index import StageIndexError, create_index, data_directory, select_scene
@@ -436,8 +438,18 @@ def stage_graph(install: Path, selector: str, *, loader=None, resolve_externals=
         except Exception as exc:
             physics_settings = {"status": "original_query_settings_unverified",
                                 "reason": str(exc) if isinstance(exc, StageIndexError) else type(exc).__name__}
+    parent_boot, parent_boot_status = None, None
+    if physics_only:
+        try:
+            parent_boot = plan_parents(result)
+            parent_boot_status = {"status": "verified_serialized_local_hierarchy",
+                                  "nodes": len(parent_boot),
+                                  "roots": sum(row["parent_index"] is None for row in parent_boot)}
+        except ParentBootError as exc:
+            parent_boot_status = {"status": str(exc)}
     return {
         "schema": 1, "scene": selection, "serialized_file": level_path.name,
+        **({"parent_boot_plan": parent_boot} if physics_only else {}),
         "external_files": externals, "objects": result, "transform_roots": roots,
         "external_targets": [resolver.targets[key] for key in sorted(resolver.targets)] if resolver else [],
         "graph_issues": issues, "external_closure": closure,
@@ -455,6 +467,7 @@ def stage_graph(install: Path, selector: str, *, loader=None, resolve_externals=
                         "original_boot_contract": boot_contract,
                         "collider_owner_evidence": collision_owner_summary(level_path.name, result, closure),
                         "original_query_settings": physics_settings,
+                        "original_parent_boot": parent_boot_status,
                     }} if physics_only else {}),
                     "typetree_errors": failures, "script_header_only": headers,
                     "script_generated": sum(node["status"] == "script_generated" for node in result),
