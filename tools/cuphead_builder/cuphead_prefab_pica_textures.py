@@ -15,12 +15,14 @@ import stat
 
 try:
     from . import cuphead_prefab_sprite_links as links
+    from .cuphead_bundle_texture_payload import BundleTextureError, BundleTextureSource
     from .cuphead_pica_texture import PicaTextureError, _byte_count, pack_decoded_rgba8
     from .cuphead_prefab_texture_routes import texture_routes
     from .cuphead_stage_graph import LocalExternalResolver
     from .cuphead_stage_index import data_directory
 except ImportError:
     import cuphead_prefab_sprite_links as links
+    from cuphead_bundle_texture_payload import BundleTextureError, BundleTextureSource
     from cuphead_pica_texture import PicaTextureError, _byte_count, pack_decoded_rgba8
     from cuphead_prefab_texture_routes import texture_routes
     from cuphead_stage_graph import LocalExternalResolver
@@ -109,7 +111,7 @@ def _bounded_companion(resolver, source, name, offset, size):
         raise PayloadError("unverified_stream_namespace") from None
 
 
-def _payload(source, tree, resolver, size):
+def _payload(tree, size, read_companion):
     inline = tree.get("image data") if "image data" in tree else tree.get("image_data")
     require(not ("image_data" in tree and "image data" in tree) and type(inline) is bytes,
             "unverified_inline_payload")
@@ -125,21 +127,33 @@ def _payload(source, tree, resolver, size):
                 "unverified_texture_byte_span")
         return "inline",inline
     require(length == size and name, "unverified_texture_byte_span")
-    return "companion",_bounded_companion(resolver,source,name,offset,length)
+    return "companion",read_companion(name,offset,length)
 
 
-def prepare_texture(identity,resolver):
-    """Return ('inline'|'companion', PicaRgba8) for an exact resolved identity."""
+def prepare_texture(identity,resolver,bundle_source=None):
+    """Return the private payload provenance and PICA base-level bytes."""
     if isinstance(identity,(list,tuple)) and len(identity) == 4:
-        raise PayloadError("unsupported_bundle_texture_payload")
+        require(bundle_source is not None,"unverified_bundle_texture_lineage")
+        try:
+            return bundle_source.read_texture(tuple(identity),lambda *body: _prepare(*body, prefix="bundle_"))
+        except BundleTextureError as exc:
+            raise PayloadError(str(exc)) from None
+        except PayloadError:
+            raise
+        except Exception:
+            raise PayloadError("unverified_bundle_texture_lineage") from None
     try:
         identity = links.identity(identity,"Texture2D")
         source,tree = links.read(identity,resolver)  # strict full typetree parse
         row = resolver.readers[source][identity[1]]
     except Exception:
         raise PayloadError("unverified_texture_identity") from None
+    return _prepare(tree,row,lambda n,o,l:_bounded_companion(resolver,source,n,o,l))
+
+
+def _prepare(tree,row,read_companion,prefix=""):
     width,height,fmt,base_size,full_size = _source_shape(tree,row)
-    origin,encoded = _payload(source,tree,resolver,full_size)
+    origin,encoded = _payload(tree,full_size,read_companion)
     try:
         # Invoke UnityPy's decoder directly on validated bytes. The convenient
         # Texture2D.image property would open ResourceReader paths on its own.
@@ -148,12 +162,12 @@ def prepare_texture(identity,resolver):
                                  row.platform,flip=False)
         if fmt == 3 and image.mode == "RGB":
             image = image.convert("RGBA")  # RGB24 has no stored alpha.
-        return origin,pack_decoded_rgba8(image,authored_size=(width,height))
+        return prefix+origin,pack_decoded_rgba8(image,authored_size=(width,height))
     except Exception:
         raise PayloadError("texture_rgba8_decode_unverified") from None
 
 
-def inspect(rows,resolver):
+def inspect(rows,resolver,bundle_source=None):
     texture_ids = set()
     for _,sprite,__,materials in rows:
         if sprite is not None:
@@ -169,7 +183,7 @@ def inspect(rows,resolver):
     packed_bytes = 0
     for identity in texture_ids:
         try:
-            origin,native = prepare_texture(identity,resolver)
+            origin,native = prepare_texture(identity,resolver,bundle_source)
         except PayloadError as exc:
             counts[str(exc)] += 1
         else:
@@ -194,7 +208,13 @@ def main(argv=None):
         require(type(private.get("schema")) is int and private["schema"] == 1,
                 "unverified_private_texture_plan")
         resolver=LocalExternalResolver(data_directory(args.installation),UnityPy.load)
-        report=inspect(texture_routes(resolver,private["plan"],args.bundle_root),resolver)
+        bundle_source=None
+        def factory(root,tags):
+            nonlocal bundle_source
+            bundle_source=BundleTextureSource(root,tags)
+            return bundle_source
+        routes=texture_routes(resolver,private["plan"],args.bundle_root,atlas_factory=factory)
+        report=inspect(routes,resolver,bundle_source)
     except Exception:
         print('{"status":"original_player_pica_texture_inventory_unverified"}')
         return 1

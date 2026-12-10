@@ -113,7 +113,7 @@ class PrefabPicaTextureTests(unittest.TestCase):
         facts = bridge.inspect(rows,self.resolver(fixture(raw)))
         self.assertEqual(facts["distinct_resolved_textures"],2)
         self.assertEqual(facts["payload_result_counts"],
-                         {"packed_inline":1,"unsupported_bundle_texture_payload":1})
+                         {"packed_inline":1,"unverified_bundle_texture_lineage":1})
         self.assertEqual(facts["packed_base_level_bytes"],256)
         self.assertNotIn("private-property",repr(facts))
         self.assertNotIn(NAME,repr(facts))

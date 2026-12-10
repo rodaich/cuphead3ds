@@ -1,0 +1,146 @@
+"""Real synthetic UnityFS binary feeds the strict builder texture path."""
+import struct
+
+import tempfile
+import unittest
+
+try:
+    from . import cuphead_prefab_pica_textures as bridge
+    from .cuphead_pica_texture import pack_rgba8
+    from .test_cuphead_prefab_pica_textures import fixture
+    from .test_stage_atlas import render_pair
+except ImportError:
+    import cuphead_prefab_pica_textures as bridge
+    from cuphead_pica_texture import pack_rgba8
+    from test_cuphead_prefab_pica_textures import fixture
+    from test_stage_atlas import render_pair
+
+
+CAB="CAB-private-fixture"
+COMPANION=CAB+".resS"
+TEXID=("players", CAB, 77, "Texture2D")
+TAG="private-atlas-tag"
+PAYLOAD=bytes((i*13+7)&255 for i in range(256))
+VERSION="2017.4.40f1"
+
+
+def atlas():
+    return {"m_Name":"fixture", "m_Tag":TAG,"m_IsVariant":False,"m_PackedSprites":[],
+            "m_PackedSpriteNamesToIndex":[],"m_RenderDataMap":[(render_pair(), {
+                "texture":{"m_FileID":0,"m_PathID":77},"alphaTexture":{"m_FileID":0,"m_PathID":0},
+                "textureRect":{"x":0.0,"y":0.0,"width":8.0,"height":8.0},
+                "textureRectOffset":{"x":0.0,"y":0.0},"atlasRectOffset":{"x":0.0,"y":0.0},
+                "uvTransform":{"x":1.0,"y":1.0,"z":0.0,"w":0.0},
+                "downscaleMultiplier":1.0,"settingsRaw":0})]}
+
+
+def serialized(tree):
+    from UnityPy.helpers.Tpk import get_typetree_node
+    from UnityPy.helpers.TypeTreeHelper import write_typetree
+    from UnityPy.helpers.UnityVersion import UnityVersion
+    from UnityPy.streams import EndianBinaryWriter
+    meta=EndianBinaryWriter(endian="<")
+    data=EndianBinaryWriter(endian="<")
+    meta.write_string_to_null(VERSION)
+    meta.write_int(19)
+    meta.write_boolean(False)
+    classes=(687078895,28)
+    meta.write_int(len(classes))
+    for cid in classes:
+        meta.write_int(cid)
+        meta.write_boolean(False)
+        meta.write_short(-1)
+        meta.write(bytes(16))
+    meta.write_int(len(classes))
+    version=UnityVersion.from_str(VERSION)
+    for i,(cid,obj,pid) in enumerate(zip(classes,(atlas(),tree),(91,77))):
+        data.align_stream(16)
+        offset=data.Position
+        write_typetree(obj,get_typetree_node(cid,version),data)
+        meta.align_stream()
+        meta.write_long(pid)
+        meta.write_u_int(offset)
+        meta.write_u_int(data.Position-offset)
+        meta.write_int(i)
+    meta.write_int(0)
+    meta.write_int(0)
+    meta.write_string_to_null("")
+    offset=(20+len(meta.bytes)+15)&~15
+    return (struct.pack(">4I",len(meta.bytes),offset+len(data.bytes),17,offset)
+            + bytes(4) + meta.bytes + bytes(offset-20-len(meta.bytes)) + data.bytes)
+
+
+def unityfs(members):
+    # A v6 UnityFS archive with a single raw block and an exact directory.
+    prefix=b"UnityFS\0"+struct.pack(">I",6)+b"5.x.x\0"+VERSION.encode()+b"\0"
+    payload=b"".join(raw for _,raw in members)
+    directory=bytes(16)+struct.pack(">IIIHI",1,len(payload),len(payload),0,len(members))
+    offset=0
+    for name,raw in members:
+        directory+=struct.pack(">QQI",offset,len(raw),0)+name.encode()+b"\0"
+        offset+=len(raw)
+    header=struct.pack(">QIII",len(prefix)+20+len(directory)+len(payload),
+                       len(directory),len(directory),64)
+    return prefix+header+directory+payload
+
+
+class BundleTextureTests(unittest.TestCase):
+    def setUp(self):
+        try:
+            import UnityPy
+        except ImportError:
+            self.skipTest("UnityPy unavailable")
+        tmp=tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.root=Path(tmp.name)
+        self.bundle=self.root/"players"
+
+    def make(self,name=None,resource=COMPANION,offset=7,others=()):
+        tree=fixture(PAYLOAD if name is None else b"")
+        if name is not None:
+            tree["m_CompleteImageSize"]=len(PAYLOAD)
+            tree["m_StreamData"]={"offset":offset,"size":len(PAYLOAD),"path":name}
+        members=[(CAB,serialized(tree))]
+        if resource is not None:
+            members.append((resource,b"\xaa"*7+PAYLOAD+b"\xbb"*9))
+        self.bundle.write_bytes(unityfs([*members,*others]))
+        return bridge.BundleTextureSource(self.root,{TAG})
+
+    def admit(self,source):
+        _,tex,alpha,_=source.texture_row([TAG],render_pair())
+        self.assertEqual(tex,TEXID)
+        self.assertIsNone(alpha)
+
+    def test_real_bundle_stream_and_inline_have_same_pica_bytes(self):
+        for name,origin in ((None,"bundle_inline"),(COMPANION,"bundle_companion"),
+                            (f"archive:/{CAB}/{COMPANION}","bundle_companion")):
+            with self.subTest(origin=origin):
+                source=self.make(name)
+                with self.assertRaisesRegex(bridge.PayloadError,"unverified_bundle_texture_lineage"):
+                    bridge.prepare_texture(TEXID,None,source)
+                self.admit(source)
+                provenance,tiled=bridge.prepare_texture(TEXID,None,source)
+                self.assertEqual(provenance,origin)
+                self.assertEqual(tiled,pack_rgba8(8,8,PAYLOAD))
+
+    def test_other_resource_alias_and_oob_refuse(self):
+        wrong=f"archive:/CAB-another/{COMPANION}"
+        for name in (wrong,COMPANION.upper(),"../"+COMPANION,"archive:/"+COMPANION):
+            source=self.make(name)
+            self.admit(source)
+            with self.assertRaisesRegex(bridge.PayloadError,"unverified_bundle_stream_namespace"):
+                bridge.prepare_texture(TEXID,None,source)
+        source=self.make(COMPANION,offset=18)
+        self.admit(source)
+        with self.assertRaisesRegex(bridge.PayloadError,"unverified_texture_byte_span"):
+            bridge.prepare_texture(TEXID,None,source)
+
+    def test_container_duplicates_and_replacement_fail_closed(self):
+        source=self.make(COMPANION,others=((COMPANION.upper(),b"extra"),))
+        with self.assertRaisesRegex(ValueError,"incomplete"):
+            self.admit(source)
+        source=self.make(COMPANION)
+        self.admit(source)
+        self.bundle.write_bytes(self.bundle.read_bytes()+b"x")
+        with self.assertRaisesRegex(bridge.PayloadError,"unverified_bundle_lineage"):
+            bridge.prepare_texture(TEXID,None,source)
