@@ -1,0 +1,36 @@
+#ifndef CUPHEAD_SPRITE_PROJECTION_H
+#define CUPHEAD_SPRITE_PROJECTION_H
+
+#include "cuphead_unity_objects.h"
+#include "cuphead_unity_scene_view_state.h"
+
+#define CUP_SPRITE_PROJECT_LIMIT 768u
+
+/* Supplied only by a renderer/scene provider that independently verified the
+ * source matrices and the intended GPU viewport and clip-space convention.
+ * Camera/Transform reads alone cannot establish matrix, aspect, row origin,
+ * negative Z, depth range, handedness, or parent-induced sprite shear.
+ *
+ * Three row-major affine rows for each matrix. Both implicit last rows are
+ * exactly (0,0,0,1); perspective and reflection guessed from TRS are out.
+ * Snapshots bind matrices to the actual camera/sprite owners and frame.
+ */
+typedef struct {
+    uint32_t generation, width, height;
+    uint64_t frame;
+    const unsigned char *camera,*camera_transform,*renderer,*renderer_transform;
+    CupCameraAuthoredState camera_state;
+    CupTransformPoseWords camera_pose,renderer_pose;
+    uint32_t sprite_local_to_world[3][4];
+    uint32_t world_to_gpu_clip[3][4];
+} CupSpriteOrthoProjection;
+
+/* Local sprite XYZ words are supplied by the verified mesh/geometry provider.
+ * The caller supplies non-overlapping projection, vertex and output storage.
+ * Returns orthographic clip vectors with w=1, or refuses without publishing
+ * any outputs. No implicit culling beyond authored layer/enable selection,
+ * texture/UV work, sprite ordered submission, or hardware drawing. */
+int cup_u_project_orthographic_sprite(const CupSpriteOrthoProjection *,uint32_t width,uint32_t height,
+    uint64_t frame,const uint32_t (*local_xyz)[3],uint32_t count,float (*clip)[4]);
+
+#endif

@@ -1,4 +1,7 @@
 import json
+import os
+import shutil
+import subprocess
 from pathlib import Path
 import tempfile
 from types import SimpleNamespace as Row
@@ -41,3 +44,68 @@ class StagePCMArchiveTests(unittest.TestCase):
             with self.assertRaisesRegex(SpriteLinkError,"unverified_clip_link"):
                 stage.pack((*rows,Row(clip=Link("missing_local"))),None,out)
             self.assertFalse(out.exists())
+
+    @unittest.skipUnless(os.name!="nt" and shutil.which("cc"),"requires Unix C compiler")
+    def test_generated_catalog_feeds_checked_ndsp_blocks_without_double_submission(self):
+        rows,_=self.rows()
+        with tempfile.TemporaryDirectory() as tmp, patch.object(stage,"decode_source_clip",
+            side_effect=(PCM16(22050,1,4097,b"\x10\x11"*4097),PCM16(32000,2,14,b"\x08\x09\x0a\x0b"*14))):
+            tmp=Path(tmp)
+            out=tmp/"private"
+            stage.pack(rows,None,out)
+            native=Path(__file__).with_name("native")
+            test=tmp/"test.c"
+            test.write_text(r"""
+#include "root-pack-audio.inc"
+#include "cuphead_object_arena.h"
+static unsigned tries,accepted,busy=1;
+static _Alignas(8) unsigned char arena[8192],scratch[16384];
+CupNdspPcm16Result cup_ndsp_pcm16_open(uint32_t channel,uint32_t rate,uint32_t channels,uint32_t capacity,uint32_t *token) {
+    if (channel!=3 || (rate!=22050 && rate!=32000) || (channels!=1 && channels!=2) || !capacity)
+        return CUP_NDSP_PCM16_INVALID;
+    *token=5;return CUP_NDSP_PCM16_OK;
+}
+CupNdspPcm16Result cup_ndsp_pcm16_submit(uint32_t token,const void *data,uint32_t bytes,uint32_t frames) {
+    if (token!=5 || !frames || !bytes || !data) return CUP_NDSP_PCM16_INVALID;
+    ++tries;
+    if (busy) {busy=0;return CUP_NDSP_PCM16_BUSY;}
+    ++accepted;
+    return CUP_NDSP_PCM16_OK;
+}
+CupNdspPcm16Result cup_ndsp_pcm16_close(uint32_t token) {
+    if (token!=5) return CUP_NDSP_PCM16_INVALID;
+    if (busy) {busy=0;return CUP_NDSP_PCM16_BUSY;}
+    return CUP_NDSP_PCM16_OK;
+}
+int main(int argc,char **argv) {
+    CupStagePcmFile state={0};
+    if (argc!=2 || !cup_rt_bind_arena(arena,sizeof arena)) return 1;
+    const uint32_t g=cup_rt_generation();
+    if (cup_stage_pcm_file_open(&state,g,argv[1],&cup_root_pack_pcm_catalog,0,3,scratch,sizeof scratch)
+            !=CUP_NDSP_PCM16_OK) return 2;
+    if (cup_stage_pcm_file_pump(&state)!=CUP_NDSP_PCM16_BUSY || state.next!=0 ||
+        cup_stage_pcm_file_pump(&state)!=CUP_NDSP_PCM16_OK || state.next!=1 ||
+        cup_stage_pcm_file_pump(&state)!=CUP_NDSP_PCM16_OK || state.next!=2 ||
+        cup_stage_pcm_file_pump(&state)!=CUP_STAGE_PCM_EOF || tries!=3 || accepted!=2) return 3;
+    busy=1;
+    if (cup_stage_pcm_file_close(&state)!=CUP_NDSP_PCM16_BUSY ||
+        cup_stage_pcm_file_close(&state)!=CUP_NDSP_PCM16_OK) return 4;
+    if (cup_stage_pcm_file_open(&state,g,argv[1],&cup_root_pack_pcm_catalog,1,3,scratch,sizeof scratch)
+            !=CUP_NDSP_PCM16_OK ||
+        cup_stage_pcm_file_pump(&state)!=CUP_NDSP_PCM16_OK ||
+        cup_stage_pcm_file_close(&state)!=CUP_NDSP_PCM16_OK) return 5;
+    FILE *bad=fopen(argv[1],"r+b");
+    if (!bad || fputc(0,bad)==EOF || fclose(bad)) return 6;
+    if (cup_stage_pcm_file_open(&state,g,argv[1],&cup_root_pack_pcm_catalog,0,3,scratch,sizeof scratch)
+            !=CUP_NDSP_PCM16_OK ||
+        cup_stage_pcm_file_pump(&state)!=CUP_NDSP_PCM16_BACKEND_ERROR ||
+        state.next!=0 || tries!=4 || cup_stage_pcm_file_close(&state)!=CUP_NDSP_PCM16_OK) return 7;
+    return 0;
+}
+""",encoding="ascii")
+            exe=tmp/"test"
+            subprocess.run(["cc","-std=c11","-Wall","-Wextra","-Werror","-O2","-fsanitize=undefined",
+                "-fno-sanitize-recover=undefined","-I",str(native),"-I",str(out),str(test),
+                *(str(native/name) for name in ("cuphead_stage_pcm_file_3ds.c","cuphead_sha256.c","cuphead_object_arena.c")),
+                "-o",str(exe)],check=True)
+            subprocess.run([str(exe),str(out/stage.ARCHIVE)],check=True)

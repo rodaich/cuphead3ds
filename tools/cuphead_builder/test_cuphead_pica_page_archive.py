@@ -112,7 +112,7 @@ int main(int argc,char **argv)
    .replace("@a@","{"+",".join(map(str,a.payload))+"}")
    .replace("@b@","{"+",".join(map(str,b.payload))+"}"),encoding="ascii")
             subprocess.run([cc,"-std=c11","-Wall","-Wextra","-Werror","-fsanitize=undefined","-I",str(NATIVE),
-                            str(c),*(str(NATIVE/n) for n in ("cuphead_pica_page_archive.c",
+                            str(c),*(str(NATIVE/n) for n in ("cuphead_pica_page_archive.c", "cuphead_sha256.c",
                               "cuphead_pica_page_residency.c","cuphead_pica_tex_upload.c")),
                             "-o",str(exe)],check=True)
             subprocess.run([str(exe),str(correct),str(corrupt),str(truncated)],check=True)

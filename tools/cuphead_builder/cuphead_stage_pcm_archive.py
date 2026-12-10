@@ -14,6 +14,8 @@ from .cuphead_stage_audio_links import decode_source_clip, need, validated_sourc
 MAX_TOTAL_PCM_BYTES=64<<20
 ARCHIVE="root-pack-audio.pcm16"
 CATALOG="root-pack-audio.json"
+NATIVE="root-pack-audio.inc"
+FRAMES_PER_BLOCK=4096
 
 
 def clip_requests(rows):
@@ -33,11 +35,28 @@ def clip_requests(rows):
     return tuple(index)
 
 
+def native_catalog(end,entries,blocks):
+    lines=['/* PRIVATE: compile only with the matching original clip bank. */',
+           '#include "cuphead_stage_pcm_file_3ds.h"',
+           "static const CupStagePcmDiskBlock root_pack_audio_blocks[]={"]
+    for offset,size,frames,digest in blocks:
+        hexes=",".join(f"0x{n:02x}u" for n in bytes.fromhex(digest))
+        lines.append(f"    {{{offset}u,{size}u,{frames}u,{{{hexes}}}}},")
+    lines.extend(("};","static const CupStagePcmDiskClip root_pack_audio_clips[]={"))
+    for clip in entries:
+        line=",".join(f"{clip[key]}u" for key in ("first_block","block_count","rate","channels","frames"))
+        lines.append("    {"+line+"},")
+    lines.extend(("};","const CupStagePcmDiskCatalog cup_root_pack_pcm_catalog={",
+                  f"    {end}u,{len(blocks)}u,{len(entries)}u,root_pack_audio_blocks,root_pack_audio_clips",
+                  "};",""))
+    return "\n".join(lines).encode("ascii")
+
+
 def pack(rows,resolver,directory,verify_scene=None):
     keys=clip_requests(rows)
     directory.mkdir(mode=0o700,exist_ok=False)
-    output,catalog=(directory/ARCHIVE,directory/CATALOG)
-    entries=[]
+    output,catalog,compiled=(directory/ARCHIVE,directory/CATALOG,directory/NATIVE)
+    entries,blocks=[],[]
     end=0
     try:
         with os.fdopen(os.open(output,os.O_CREAT|os.O_EXCL|os.O_WRONLY,0o600),"wb") as bank:
@@ -49,17 +68,25 @@ def pack(rows,resolver,directory,verify_scene=None):
                      0<expected==len(pcm.data)<=MAX_PCM_BYTES and
                      end<=MAX_TOTAL_PCM_BYTES-expected,"stage_pcm_bad_frame_extent")
                 need(bank.write(pcm.data)==expected,"stage_pcm_short_write")
+                first=len(blocks)
+                stride=pcm.channels*2
+                for start in range(0,pcm.frames,FRAMES_PER_BLOCK):
+                    count=min(FRAMES_PER_BLOCK,pcm.frames-start)
+                    chunk=memoryview(pcm.data)[start*stride:(start+count)*stride]
+                    blocks.append((end+start*stride,len(chunk),count,sha256(chunk).hexdigest()))
                 entries.append({"clip":key,"offset":end,"bytes":expected,"rate":pcm.rate,
                                 "channels":pcm.channels,"frames":pcm.frames,
+                                "first_block":first,"block_count":len(blocks)-first,
                                 "sha256":sha256(pcm.data).hexdigest()})
                 end+=expected
         if verify_scene is not None:
             verify_scene()
-        exclusive_write(catalog,json.dumps({"schema":1,"build_index":12,
+        exclusive_write(compiled,native_catalog(end,entries,blocks))
+        exclusive_write(catalog,json.dumps({"schema":2,"build_index":12,
                         "encoding":"interleaved_pcm16le","bytes":end,"entries":entries},
                         ensure_ascii=True,separators=(",",":")).encode("ascii"))
     except BaseException:
-        for path in (output,catalog):
+        for path in (output,catalog,compiled):
             path.unlink(missing_ok=True)
         directory.rmdir()
         raise
