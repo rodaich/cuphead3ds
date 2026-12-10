@@ -20,12 +20,17 @@ int cup_level_stats_event_invoke(const CupLevelStatsEvent *event,CupLevelStatsAc
  * fields inherited by VeggiesLevel. Accesses the actual managed words,
  * not the portable sidecar above. All providers for these slots must use
  * the same single-threaded arena; Combine/Remove do not invoke handlers. */
-typedef struct {
+typedef struct CupLevelStatsPayload {
     uint32_t concrete_tag,payload_bytes,win_offset,lose_offset;
 } CupLevelStatsPayload;
 
 int cup_level_stats_payload_update(const CupLevelStatsPayload *layout,uint32_t generation,
     unsigned char *level,uint32_t method,unsigned char *target,int add);
+/* State-changing leaf for a separately constructed original Action. This
+ * preserves the IL order: .ctor precedes callvirt's Level null check. The
+ * caller passes the original Level.Current value, not a cached substitute. */
+int cup_level_stats_payload_update_action(const CupLevelStatsPayload *layout,uint32_t generation,
+    unsigned char *level,uint32_t method,unsigned char *action,int add);
 int cup_level_stats_payload_invoke(const CupLevelStatsPayload *layout,uint32_t generation,
     unsigned char *level,uint32_t method,CupLevelStatsActionVisit visit,void *context);
 

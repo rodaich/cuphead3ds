@@ -36,21 +36,26 @@ def need(ok, label):
         raise StatsLevelEventsError(label)
 
 
+def verify_event_caller(token,record):
+    rid,name,digest,expected=next(row for row in FINGERPRINTS if (0x06000000|row[0])==token)
+    ins=record["instructions"]
+    need(tuple(record.get(k) for k in ("assembly","declaring_type_token","name","signature_hex","exception_handlers"))
+         ==(GAME,"0x02000ad3",name,"200001",[]) and
+         sha256(bytes.fromhex("".join(x["bytes"] for x in ins))).hexdigest()==digest,
+         "stats_level_event_caller_changed")
+    for i,token in expected.items():
+        op=ins[i].get("operand") or {}
+        want={0x06:"MethodDef",0x0a:"MemberRef"}[token>>24]
+        need((op.get("table"),op.get("rid"))==(want,token&0xffffff),"stats_level_event_operand_changed")
+    need(all(tuple(ins[i]["operand"].get(k) for k in ("signature_hex","scope_assembly","scope_public_key_token"))
+             ==("2002011c18","System.Core","b77a5c561934e089")
+             for i,t in expected.items() if t==0x0a000151),"stats_level_event_action_scope")
+
+
 def prove_archive(methods):
-    for rid,name,digest,expected in FINGERPRINTS:
-        record=methods[0x06000000|rid]
-        ins=record["instructions"]
-        need(tuple(record.get(k) for k in ("assembly","declaring_type_token","name","signature_hex","exception_handlers"))
-             ==(GAME,"0x02000ad3",name,"200001",[]) and
-             sha256(bytes.fromhex("".join(x["bytes"] for x in ins))).hexdigest()==digest,
-             "stats_level_event_caller_changed")
-        for i,token in expected.items():
-            op=ins[i].get("operand") or {}
-            want={0x06:"MethodDef",0x0a:"MemberRef"}[token>>24]
-            need((op.get("table"),op.get("rid"))==(want,token&0xffffff),"stats_level_event_operand_changed")
-        need(all(tuple(ins[i]["operand"].get(k) for k in ("signature_hex","scope_assembly","scope_public_key_token"))
-                 ==("2002011c18","System.Core","b77a5c561934e089")
-                 for i,t in expected.items() if t==0x0a000151),"stats_level_event_action_scope")
+    for rid,_,_,_ in FINGERPRINTS:
+        token=0x06000000|rid
+        verify_event_caller(token,methods[token])
     for rid in (0x42cd,0x42ce):
         callback=methods[0x06000000|rid]["instructions"]
         need(tuple((i["opcode"],i["bytes"]) for i in callback)==(

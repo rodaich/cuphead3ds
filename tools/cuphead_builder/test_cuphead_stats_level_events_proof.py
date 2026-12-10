@@ -4,6 +4,7 @@ from pathlib import Path
 import unittest
 
 from tools.cuphead_builder import cuphead_stats_level_events_proof as p
+from tools.cuphead_builder import cuphead_arm11_aot as aot
 from tools.cuphead_builder.cuphead_arm11_aot import read_methods
 from tools.cuphead_builder.cuphead_collision_layout import Metadata
 from tools.cuphead_builder.test_cuphead_player_camera_levelinit import audit
@@ -57,6 +58,31 @@ class StatsLevelEventsProofTests(unittest.TestCase):
         altered[key]=changed
         with self.assertRaisesRegex(p.StatsLevelEventsError,"stats_level_event_operand_changed"):
             p.prove_archive(altered)
+
+    @unittest.skipUnless(audit(),"requires authorized original method audit")
+    def test_aot_passes_both_original_subscriptions_without_skipping_remaining_loadout(self):
+        game=read_methods(audit(),p.GAME)
+        root=0x060042c8
+        methods={k:game[k] for k in (root,0x06001269,0x0600126a,0x06000e87,0x06000e99)}
+        methods[0x060012c4]={}  # Proof anchor, not the direction of this test.
+        proof=dict(original_find_player_controllers_verified=True,controller_type=0x020009d2,
+                   call_offset=1,level_current={"getter":0x06001269,"setter":0x0600126a,"field":0x04001bda})
+        refs={"0x02000ad3":"PlayerStatsManager","0x02000491":"Level","0x020009d2":"AbstractPlayerController",
+              "0x02000734":"PlanePlayerLoadout","0x0200040b":"PlayerData"}
+        def compile_stats():
+            return aot.emit_c(methods,[root],ref_types=refs,unity_registry=True,player_find_proof=proof)
+        with self.assertRaisesRegex(aot.Unsupported,"IL_23c876 ldftn"):
+            compile_stats()
+        # Exercise the compiler contract with an isolated receipt fixture.
+        # The separate test below verifies this receipt against original DLLs.
+        proof["stats_level_events"]=dict(verified_closed_action_subscriptions=2,verified_symmetric_cleanup=2,
+                                       covers_levelinit_execution=False,covers_callback_execution=False)
+        with self.assertRaisesRegex(aot.Unsupported,"IL_23c8a2 callvirt.*0x0200040e"):
+            compile_stats()
+        methods[root]=copy.deepcopy(game[root])
+        methods[root]["instructions"][8]["operand"]["scope_assembly"]="Different.System.Core"
+        with self.assertRaisesRegex(aot.Unsupported,"original stats event caller changed"):
+            compile_stats()
 
     @unittest.skipUnless(os.getenv("CUPHEAD_ORIGINAL_GAME_ASSEMBLY") and audit(),
                          "requires linked original assemblies")

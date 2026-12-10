@@ -792,6 +792,12 @@ PLAYER_DEATH_ACCESSORS={
     0x060042be: ("remove_OnPlayerDeathEvent","remove","22a7185bf7f02d81c42caab2d9df61396e8bb0dfc9bd7b058c96ea57564ef6d8"),
 }
 PLAYER_DEATH_READS=(0x23d648,0x23d653)
+PLAYER_STATS_ACTION_SITES={
+    0x060042c8:((0x23c876,0x060042cd,0x060012dc,1),(0x23c88c,0x060042ce,0x060012e0,1)),
+    0x060042c9:((0x23cb80,0x060042cd,0x060012dd,0),(0x23cb96,0x060042ce,0x060012e1,0)),
+}
+PLAYER_STATS_ACTION="ref:0x02f002a1"
+
 PLAYER_DEATH_FIELD_ACCESSES={
     0x060042bd:((0x23c52d,"ldfld"),(0x23c536,"ldflda")),
     0x060042be:((0x23c565,"ldfld"),(0x23c56e,"ldflda")),
@@ -2052,6 +2058,17 @@ def lower_method(token, record, get_sig, methods, fields, enum32, ref_types, met
         return (declaration(token,get_sig(token))+" { "
                 f"if (!cup_player_death_field_{op}(self,arg0)) __builtin_trap(); }}"), set()
 
+    stats_action_sites={}
+    if player_find_proof and "stats_level_events" in player_find_proof and token in PLAYER_STATS_ACTION_SITES:
+        from tools.cuphead_builder.cuphead_stats_level_events_proof import verify_event_caller
+        try:
+            verify_event_caller(token,record)
+        except (ValueError,KeyError,TypeError,StopIteration):
+            raise Unsupported("original stats event caller changed") from None
+        for site,callback,accessor,is_add in PLAYER_STATS_ACTION_SITES[token]:
+            for delta,stage in ((0,0),(6,1),(11,2)):
+                stats_action_sites[site+delta]=(stage,callback,accessor,is_add)
+
     death_factory=player_find_proof.get("player_death_factory") if player_find_proof and token==0x06003cab else None
     if death_factory:
         require(tuple(record.get(k) for k in ("assembly","declaring_type_token","type","name","signature_hex","is_static","is_virtual"))==
@@ -2347,6 +2364,10 @@ def lower_method(token, record, get_sig, methods, fields, enum32, ref_types, met
 
         try:
             typed_top = types[-1] if height and isinstance(types[-1], str) else ""
+            if typed_top.startswith("stats-action-method:") or typed_top==PLAYER_STATS_ACTION:
+                event_site=stats_action_sites.get(ins["offset"])
+                require(event_site and event_site[0]==(2 if typed_top==PLAYER_STATS_ACTION else 1),
+                        "original stats Action escaped its immediate event binding")
             if typed_top.startswith("player-revive-method:"):
                 slot=int(typed_top.split(":",1)[1],16)
                 require(revive and ins["offset"]-revive_delta==PLAYER_REVIVE_SITES[slot][1]
@@ -2565,6 +2586,32 @@ def lower_method(token, record, get_sig, methods, fields, enum32, ref_types, met
                                      f"{dest}=cup_rt_intern_string(id,{len(name)}u); break; }}")
                     statement=(f"switch (arg0) {{ {' '.join(cases)} default: __builtin_trap(); }} "
                                f"if (!{dest}) __builtin_trap();")
+            elif event_site:=stats_action_sites.get(ins["offset"]):
+                stage,callback,accessor,is_add=event_site
+                # No unrestricted function pointers or delegate objects escape
+                # this exact closure/add-remove sequence.
+                level="ref:0x02000491"
+                brand=f"stats-action-method:{callback:08x}"
+                if stage==0:
+                    require(types==(level,"self") and op=="ldftn" and
+                            ins.get("bytes")=="fe06"+callback.to_bytes(4,"little").hex(),
+                            "original stats Action target changed")
+                    adds,pushed=1,(brand,)
+                elif stage==1:
+                    require(types==(level,"self",brand) and op=="newobj" and
+                            ins.get("bytes")=="735101000a","original stats Action constructor changed")
+                    drops,adds,required,pushed=2,1,("self",brand),(PLAYER_STATS_ACTION,)
+                    action=stack(2,PLAYER_STATS_ACTION)
+                    statement=(f"{action}=cup_delegate_bind_level_stats_action(self,0x{callback:08x}u); "
+                               f"if (!{action}) __builtin_trap();")
+                else:
+                    require(types==(level,PLAYER_STATS_ACTION) and op=="callvirt" and
+                            ins.get("bytes")=="6f"+accessor.to_bytes(4,"little").hex(),
+                            "original stats event accessor changed")
+                    drops,required=2,(level,PLAYER_STATS_ACTION)
+                    statement=("if (!cup_level_stats_payload_update_action(cup_root_pack_level_stats_payload,"
+                               f"cup_rt_generation(),{stack(2,level)},0x{callback:08x}u,"
+                               f"{stack(1,PLAYER_STATS_ACTION)},{is_add})) __builtin_trap();")
             elif playerid_names and ins["offset"]==0x212199 and "player_object_name" in player_find_proof:
                 require(op=="call" and ins.get("bytes")=="282b04000a" and types==("self",string_kind)
                         and unity_layer_member(operand,"UnityEngine.Object::set_name","2001010e")
@@ -5505,6 +5552,14 @@ def emit_c(methods, roots, fields=None, enum32=None, ref_types=None, method_owne
                  clamp.get("signature_hex"),clamp.get("scope_assembly"),clamp.get("scope_public_key_token")) ==
                 ("metadata_token","MemberRef",0x1f9,"UnityEngine.Mathf::Clamp","000308080808",
                  "UnityEngine.CoreModule",""),"invalid original PlayerData Mathf.Clamp overload")
+    if player_find_proof is not None and "stats_level_events" in player_find_proof:
+        require(player_find_proof["stats_level_events"]=={
+                    "verified_closed_action_subscriptions":2,"verified_symmetric_cleanup":2,
+                    "covers_levelinit_execution":False,"covers_callback_execution":False} and
+                "level_current" in player_find_proof and unity_registry and
+                ref_types.get("0x02000ad3")=="PlayerStatsManager" and
+                ref_types.get("0x02000491")=="Level" and PLAYER_STATS_ACTION[4:] not in ref_types,
+                "invalid original stats Level event proof")
     if player_find_proof is not None and "level_current" in player_find_proof:
         require(player_find_proof["level_current"]=={"getter":0x06001269,"setter":0x0600126a,"field":0x04001bda}
                 and {0x06001269,0x0600126a}<=methods.keys() and ref_types.get("0x02000491")=="Level",
@@ -5886,6 +5941,13 @@ def emit_c(methods, roots, fields=None, enum32=None, ref_types=None, method_owne
     if any("cup_ref(" in x for x in bodies):
         header += ['_Static_assert(sizeof(void *) == 4, "32-bit native object references required");',
                    "static inline unsigned char *cup_ref(u32 v) { return (unsigned char *)(__UINTPTR_TYPE__)v; }"]
+    if any("cup_level_stats_payload_update_action(" in x for x in bodies):
+        header.extend(("struct CupLevelStatsPayload;",
+                       "extern const struct CupLevelStatsPayload *const cup_root_pack_level_stats_payload;",
+                       "extern unsigned char *cup_delegate_bind_level_stats_action(unsigned char *,u32);",
+                       "extern u32 cup_rt_generation(void);",
+                       "extern int cup_level_stats_payload_update_action(const struct CupLevelStatsPayload *,"
+                       "u32,unsigned char *,u32,unsigned char *,int);"))
     if any("cup_rt_try_read_initialized_settings(" in x for x in bodies):
         header.append("extern int cup_rt_try_read_initialized_settings(unsigned char **cached, u32 *generation);")
         header.append("extern u32 cup_rt_generation(void);")

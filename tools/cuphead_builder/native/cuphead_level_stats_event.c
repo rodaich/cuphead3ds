@@ -76,23 +76,33 @@ static int correct_method(unsigned char *target,uint32_t method,void *context,in
     return !invoke && method==*(const uint32_t *)context;
 }
 
-int cup_level_stats_payload_update(const CupLevelStatsPayload *layout,uint32_t generation,
-    unsigned char *level,uint32_t method,unsigned char *target,int add)
+int cup_level_stats_payload_update_action(const CupLevelStatsPayload *layout,uint32_t generation,
+    unsigned char *level,uint32_t method,unsigned char *action,int add)
 {
     unsigned char *slot=managed_slot(layout,generation,level,method);
-    if (!slot || (add!=0 && add!=1)) return 0;
+    if (!slot || (add!=0 && add!=1) || !action ||
+        !cup_delegate_visit_level_stats_action(action,correct_method,&method,0))
+        return 0;
     unsigned char *current=read_action(slot);
     if (current && !cup_delegate_visit_level_stats_action(current,correct_method,&method,0))
         return 0;
-    unsigned char *closure=cup_delegate_bind_level_stats_action(target,method),*next;
-    if (!closure || !(add?cup_delegate_combine(CUP_LEVEL_STATS_ACTION_TAG,current,closure,&next):
-                         cup_delegate_remove(CUP_LEVEL_STATS_ACTION_TAG,current,closure,&next)))
+    unsigned char *next;
+    if (!(add?cup_delegate_combine(CUP_LEVEL_STATS_ACTION_TAG,current,action,&next):
+              cup_delegate_remove(CUP_LEVEL_STATS_ACTION_TAG,current,action,&next)))
         return 0;
     /* Under exclusive arena access no code can mutate this word between
      * snapshot and store. Validate this invariant rather than use C atomics
      * on unpacked managed byte storage. */
     return generation==cup_rt_generation() && read_action(slot)==current &&
         cup_rt_store_ref(slot,next,CUP_LEVEL_STATS_ACTION_TAG);
+}
+
+int cup_level_stats_payload_update(const CupLevelStatsPayload *layout,uint32_t generation,
+    unsigned char *level,uint32_t method,unsigned char *target,int add)
+{
+    if (!managed_slot(layout,generation,level,method) || (add!=0 && add!=1)) return 0;
+    unsigned char *action=cup_delegate_bind_level_stats_action(target,method);
+    return action && cup_level_stats_payload_update_action(layout,generation,level,method,action,add);
 }
 
 int cup_level_stats_payload_invoke(const CupLevelStatsPayload *layout,uint32_t generation,

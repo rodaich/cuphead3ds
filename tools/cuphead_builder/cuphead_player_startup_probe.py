@@ -13,6 +13,7 @@ import tempfile
 
 try:
     from . import cuphead_arm11_aot as aot, cuphead_coin_progress_aot as coin
+    from .cuphead_stats_level_events_proof import prove as prove_stats_level_events
     from . import cuphead_level_manager_aot as level_progress
     from .cuphead_collision_layout import Metadata
     from .cuphead_player_find_binding import GAME, ROOT, prove_player_find_binding
@@ -59,6 +60,7 @@ try:
     from .cuphead_dialoguer_initialize_proof import prove_dialoguer_initialize
 except ImportError:
     import cuphead_arm11_aot as aot
+    from tools.cuphead_builder.cuphead_stats_level_events_proof import prove as prove_stats_level_events
     from tools.cuphead_builder import cuphead_coin_progress_aot as coin
     from tools.cuphead_builder import cuphead_level_manager_aot as level_progress
     from cuphead_collision_layout import Metadata
@@ -178,6 +180,11 @@ def probe(folder,dll,compiler,private_original=None):
     md=Metadata(dll)
     try:
         fields,refs,prefixes=dry_slots(index,md.game.net.mdtables)
+        if "level_current" in binding:
+            try:
+                binding["stats_level_events"]=prove_stats_level_events(md,methods)
+            except (ValueError,KeyError,OSError):
+                pass  # The separate linked original check reports refusals; never emit an unproved delegate.
         provisional_map_fields={k: dict(f) for k,f in fields.items() if f["owner_token"]==aot.MAP_PROGRESS_OWNER}
         if "save_index" in binding:
             try:

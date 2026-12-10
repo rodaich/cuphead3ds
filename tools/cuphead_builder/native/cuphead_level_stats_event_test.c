@@ -86,6 +86,12 @@ int main(void)
         !cup_level_stats_payload_update(&layout,generation,level,CUP_LEVEL_STATS_WIN,first,1) ||
         !cup_level_stats_payload_update(&layout,generation,level,CUP_LEVEL_STATS_LOSE,second,1))
         return 12;
+    unsigned char *one=cup_delegate_bind_level_stats_action(first,CUP_LEVEL_STATS_WIN);
+    if (!one || cup_level_stats_payload_update_action(&layout,generation,0,CUP_LEVEL_STATS_WIN,one,1) ||
+        cup_level_stats_payload_update_action(&layout,generation,level,CUP_LEVEL_STATS_LOSE,one,1) ||
+        !cup_level_stats_payload_update_action(&layout,generation,level,CUP_LEVEL_STATS_WIN,one,1) ||
+        !cup_level_stats_payload_update_action(&layout,generation,level,CUP_LEVEL_STATS_WIN,one,0))
+        return 16;
     uint32_t ref=level[4]|(uint32_t)level[5]<<8|(uint32_t)level[6]<<16|(uint32_t)level[7]<<24;
     if (cup_rt_typeof((const unsigned char *)(uintptr_t)ref)!=CUP_LEVEL_STATS_ACTION_TAG)
         return 13;
