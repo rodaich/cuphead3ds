@@ -93,7 +93,7 @@ class StageManagedStorageTests(unittest.TestCase):
         root.TypeName="MonoBehaviour"
         raw.scoped=m.RawStorage.scoped.__get__(raw)
         root.ResolutionScope=link("AssemblyRef",Row(Name="DifferentEngine"))
-        with self.assertRaisesRegex(m.StageStorageError,"unsupported_reference_scope"):
+        with self.assertRaisesRegex(m.StageStorageError,"declared_reference_module_mismatch"):
             raw.build((m.ASSEMBLY,"","FixtureSprite"),(canon,))
 
 
@@ -192,3 +192,41 @@ class StageManagedStorageTests(unittest.TestCase):
             images["UnityEngine.AudioModule.dll"].TypeRef.rows=[object_ref,system_ref]
             with self.assertRaisesRegex(m.StageStorageError,"engine_reference_inheritance_unverified"):
                 raw.build((m.ASSEMBLY,"","FixtureSprite"),(canon,))
+
+    def test_nested_typeref_must_match_exact_declaring_chain_and_outright_reject_clr_guess(self):
+        raw,_,_,_=fixture()
+        def ref(ns,name,scope):
+            return Row(TypeNamespace=ns,TypeName=name,ResolutionScope=scope)
+        def linked(ns,name):
+            return Row(TypeNamespace=ns,TypeName=name)
+        module=Row(Name="UnityEngine.ParticleSystemModule")
+        outer=ref("UnityEngine","FixtureRoot",link("AssemblyRef",module))
+        nested=ref("","FixtureNested",link("TypeRef",outer))
+        raw.refs.extend((outer,nested))
+        raw.ref_ids={id(r):i for i,r in enumerate(raw.refs,1)}
+        source=linked("UnityEngine","FixtureRoot")
+        target=linked("","FixtureNested")
+        fake_owner=linked("UnityEngine","Other")
+        edge=Row(EnclosingClass=Row(row=source),NestedClass=Row(row=target))
+        raw_table=Row(TypeDef=Row(rows=[source,target,fake_owner]),NestedClass=Row(rows=[edge]))
+        def scoped(ref,module,name):
+            self.assertIs(ref,outer)
+            self.assertEqual((module,name),("UnityEngine.ParticleSystemModule","UnityEngine.FixtureRoot"))
+            return raw_table,source
+        raw.scoped=scoped
+        visited=[]
+        raw.prove_engine_object=lambda *args:visited.append(args)
+        self.assertEqual(raw.resolve_reference((3<<2)|1),
+                         ("0x01000003","UnityEngine.FixtureRoot+FixtureNested"))
+        self.assertEqual(visited,[(raw_table,target,str(module.Name))])
+        edge.EnclosingClass.row=fake_owner
+        with self.assertRaisesRegex(m.StageStorageError,"nested_reference_linked_owner_unverified"):
+            raw.resolve_reference((3<<2)|1)
+        outer.ResolutionScope.row.Name="mscorlib"
+        with self.assertRaisesRegex(m.StageStorageError,"nested_reference_clr_storage_unverified") as err:
+            raw.resolve_reference((3<<2)|1)
+        self.assertEqual(err.exception.private["scope_kind"],"TypeRef")
+        self.assertNotIn("FixtureNested",str(err.exception))
+        nested.ResolutionScope=link("ModuleRef",Row(Name="opaque.netmodule"))
+        with self.assertRaisesRegex(m.StageStorageError,"unsupported_module_ref_typeref"):
+            raw.resolve_reference((3<<2)|1)

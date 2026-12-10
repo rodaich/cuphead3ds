@@ -2013,8 +2013,27 @@ def lower_method(token, record, get_sig, methods, fields, enum32, ref_types, met
     startdead=player_find_proof.get("player_startdead") if player_find_proof and (token==0x06003d66 or plane_dead) else None
     startdead_position=player_find_proof.get("player_startdead_position") if startdead else None
     arcade_death=player_find_proof.get("arcade_player_death") if player_find_proof and token==0x06003b90 else None
-    revive=player_find_proof.get("player_revive_slots") if startdead or arcade_death else None
-    revive_delta=arcade_death["revive_delta"] if arcade_death else startdead_delta
+    level_death=player_find_proof.get("level_player_death") if player_find_proof and token==0x06003d64 else None
+    revive=player_find_proof.get("player_revive_slots") if startdead or arcade_death or level_death else None
+    scoped_death=arcade_death or level_death
+    revive_delta=scoped_death["revive_delta"] if scoped_death else startdead_delta
+    if level_death:
+        require(tuple(record.get(k) for k in ("assembly","declaring_type_token","type","name","signature_hex",
+                                              "is_static","is_virtual","local_signature_hex"))==
+                ("Assembly-CSharp.dll","0x02000a1d","LevelPlayerController","OnDeath","20010111ab20",
+                 False,True,"070411211121112112a824")
+                and all(isinstance(i.get("bytes"),str) and re.fullmatch(r"(?:[0-9a-f]{2})+",i["bytes"]) for i in items)
+                and sha256(bytes.fromhex("".join(i["bytes"] for i in items))).hexdigest()==
+                "f9a447cef068b192244bfd372a7ef3ff7a6759af2e17ef9b901132c07e645355",
+                "original scoped LevelPlayerController.OnDeath body changed")
+        ins_at={i["offset"]:i for i in items}
+        for off,op,dest in ((0x21d0cb,"brfalse",0x21d106),(0x21d15d,"bne.un",0x21d167)):
+            require(ins_at[off].get("opcode")==op and ins_at[off].get("operand")==dest,
+                    "original ground OnDeath branch changed")
+        for off,op,arg in ((0x21d0d0,"ldloca.s","local(0x0000)"),(0x21d0df,"ldloca.s","local(0x0001)"),
+                           (0x21d0f2,"ldloca.s","local(0x0002)"),(0x21d0fa,"ldc.r4",2.0)):
+            require((ins_at[off].get("opcode"),ins_at[off].get("operand"))==(op,arg),
+                    "original ground OnDeath vector borrow inputs changed")
     if arcade_death:
         require(tuple(record.get(k) for k in ("assembly","declaring_type_token","type","name","signature_hex",
                                               "is_static","is_virtual","local_signature_hex"))==
@@ -2261,6 +2280,23 @@ def lower_method(token, record, get_sig, methods, fields, enum32, ref_types, met
                 pos_api=nullable_world_position_member(operand)
                 require(op=="callvirt" and pos_api=="get_position" and ins.get("bytes")=="6f7001000a",
                         "original revive event world position call changed")
+            if level_death:
+                site=ins["offset"]
+                if site in level_death["world"]:
+                    pos_api=nullable_world_position_member(operand)
+                    require((op,ins["bytes"],pos_api)==("callvirt","6f7001000a","get_position"),
+                            "original ground OnDeath world position changed")
+                elif site in (*level_death["y_read"],level_death["y_store"]):
+                    pos_api=nullable_world_position_member(operand)
+                    reading=site in level_death["y_read"]
+                    require((op,ins["bytes"],pos_api)==(("ldfld" if reading else "stfld"),
+                            ("7b" if reading else "7d")+"a701000a","field_1")
+                            and camera==("component","0x01000008",1),
+                            "original ground OnDeath Vector3.y read/write changed")
+                elif site==level_death["project"]:
+                    require(op=="call" and ins["bytes"]=="28fd01000a" and
+                            camera==("convert","val:0x01000008","val:0x0100000b") and operand.get("rid")==0x1fd,
+                            "original ground OnDeath Vector2 projection changed")
             if arcade_death and ins["offset"]==arcade_death["world_site"]:
                 pos_api=nullable_world_position_member(operand)
                 require((op,ins.get("bytes"),pos_api)==("callvirt","6f7001000a","get_position"),
@@ -2336,7 +2372,14 @@ def lower_method(token, record, get_sig, methods, fields, enum32, ref_types, met
                     and all(borrow_parts(k)==("local",0,"0x01000008") for k in borrows)
                     and ((ins["offset"]-startdead_delta in (0x21d21e,0x21d224,0x21d229,0x21d22a) and len(borrows)==1)
                          or (ins["offset"]-startdead_delta==0x21d21f and len(borrows)==2)))
-                require(startdead_borrow or nullable_borrow or position_borrow or rect_borrow or direct_read or building_vector or component_store or core_store or native_args or euler_normalize,
+                # Exact straight-line reflected position flow. Only the
+                # three named local handles may be live below call operands;
+                # no ABI call, branch, alias store or return receives a borrow.
+                ground_borrow=False
+                if level_death and 0x21d0d2<=ins["offset"]<=0x21d101:
+                    expected={0x21d0d3:(0,0),0x21d0e1:(0,1),0x21d0f4:(0,2)}.get(ins["offset"],(0,))
+                    ground_borrow=tuple(borrow_parts(b) for b in borrows)==tuple(("local",k,"0x01000008") for k in expected)
+                require(ground_borrow or startdead_borrow or nullable_borrow or position_borrow or rect_borrow or direct_read or building_vector or component_store or core_store or native_args or euler_normalize,
                         "value address may only be consumed by an immediate field read or audited getter/Vector2 operation")
             if playerid_names and ins["offset"] in (0x21218c,0x21218e,0x212194):
                 site=ins["offset"]
@@ -2606,6 +2649,17 @@ def lower_method(token, record, get_sig, methods, fields, enum32, ref_types, met
                             types[-2:]==("self","null"),"original main revive explicit null clear changed")
                     drops,required=2,("self","null")
                     statement="if (!cup_player_revive_field_clear_after_dispatch(self)) __builtin_trap();"
+            elif level_death and ins["offset"]==level_death["center_site"]:
+                center=level_death["center_method"]
+                vec="val:0x01000008"
+                require(op=="callvirt" and ins["bytes"]=="6f1f3b0006" and types[-1:]==("self",)
+                        and isinstance(operand,dict) and tuple(operand.get(k) for k in ("kind","table","rid","symbol"))==
+                        ("metadata_token","MethodDef",0x3b1f,"AbstractPlayerController::get_center")
+                        and get_sig(center)==((),vec,True),"original ground OnDeath get_center dispatch changed")
+                dependencies.add(center)
+                drops,adds,required,pushed=1,1,("self",),(vec,)
+                statement=(f"if (!cup_u_is_registered_component(self,0x02000a1du)) __builtin_trap(); "
+                           f"{stack(1,vec)}={export_name(center)}(self);")
             elif revive and ins["offset"]-revive_delta in PLAYER_REVIVE_AT:
                 slot,step=PLAYER_REVIVE_AT[ins["offset"]-revive_delta]
                 require(isinstance(operand,dict) and (operand.get("kind"),operand.get("table"))==
@@ -4922,6 +4976,17 @@ def emit_c(methods, roots, fields=None, enum32=None, ref_types=None, method_owne
                     "method":0x06003d66,"owner":0x02000a1d,"sites":(0x21d205,0x21d20b),
                     "core":(0x06000360,0x06000489),"disabled":0,"covers_original_death_effect":False},
                 "invalid original StartDead owner and activation proof")
+    if player_find_proof is not None and "level_player_death" in player_find_proof:
+        center=methods.get(0x06003d5d,{})
+        require(all(k in player_find_proof for k in ("player_startdead","player_startdead_position","player_revive_slots"))
+                and ref_types.get("0x02000a1d")=="LevelPlayerController" and
+                tuple(center.get(k) for k in ("assembly","declaring_type_token","name","signature_hex","is_virtual"))==
+                ("Assembly-CSharp.dll","0x02000a1d","get_center","20001121",True)
+                and player_find_proof["level_player_death"]=={
+                    "method":0x06003d64,"owner":0x02000a1d,"world":(0x21d0ba,0x21d0ec),
+                    "y_read":(0x21d0d3,0x21d0e1,0x21d0f4),"y_store":0x21d101,"project":0x21d119,
+                    "center_site":0x21d0d9,"center_declaration":0x06003b1f,"center_method":0x06003d5d,
+                    "revive_delta":-0x129},"invalid original ground LevelPlayerController.OnDeath proof")
     if player_find_proof is not None and "arcade_player_death" in player_find_proof:
         require(all(k in player_find_proof for k in ("player_startdead","player_startdead_position","player_revive_slots"))
                 and ref_types.get("0x020009dd")=="ArcadePlayerController"

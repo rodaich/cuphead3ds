@@ -95,9 +95,11 @@ class RawStorage:
         if key in self.external_cache:
             return self.external_cache[key]
         scope=ref.ResolutionScope
-        need(table_name(scope)=="AssemblyRef" and scope.row is not None
-             and str(scope.row.Name)==module and type_name(ref)==expected_name,
-             "unsupported_reference_scope_kind_or_module")
+        kind=table_name(scope)
+        need(kind=="AssemblyRef" and scope.row is not None,
+             "unexpected_nested_reference_scope" if kind=="TypeRef" else "unsupported_direct_reference_scope_kind")
+        need(str(scope.row.Name)==module,"declared_reference_module_mismatch")
+        need(type_name(ref)==expected_name,"declared_reference_name_mismatch")
         expected=identity(scope.row)
         if module=="mscorlib":
             need(expected[-1]==STRONG_MONO,"unsigned_clr_scope")
@@ -114,6 +116,42 @@ class RawStorage:
         need(len(targets)==1,"linked_reference_typedef_not_unique")
         self.external_cache[key]=(table,targets[0])
         return self.external_cache[key]
+
+    def nested_engine_reference(self,row):
+        """Walk original TypeRefs and linked NestedClass ownership together."""
+        parts=[]
+        visited=set()
+        current=row
+        while table_name(current.ResolutionScope)=="TypeRef":
+            parent=current.ResolutionScope.row
+            need(id(current) not in visited and len(parts)<8 and id(parent) in self.ref_ids
+                 and not str(current.TypeNamespace or "") and str(current.TypeName or ""),
+                 "nested_reference_source_chain_unverified")
+            visited.add(id(current))
+            parts.append(str(current.TypeName))
+            current=parent
+        scope=current.ResolutionScope
+        declared=str(scope.row.Name) if table_name(scope)=="AssemblyRef" and scope.row is not None else ""
+        need(declared,"nested_reference_terminal_scope_kind_unverified")
+        if declared=="mscorlib":
+            raise StageStorageError("nested_reference_clr_storage_unverified")
+        root=type_name(current)
+        need(declared in ENGINE_OBJECT_IMAGE_SCOPES and root.startswith("UnityEngine."),
+             "nested_reference_external_image_unverified")
+        table,target=self.scoped(current,declared,root)
+        defs={id(row) for row in rows(table,"TypeDef")}
+        constraints={id(row.Owner.row) for row in rows(table,"GenericParam")}
+        edges=rows(table,"NestedClass")
+        need(parts and id(target) not in constraints,"nested_reference_open_generic_unverified")
+        for part in reversed(parts):
+            choices=[edge.NestedClass.row for edge in edges if edge.EnclosingClass.row is target
+                     and id(edge.NestedClass.row) in defs and str(edge.NestedClass.row.TypeName)==part
+                     and not str(edge.NestedClass.row.TypeNamespace or "")]
+            need(len(choices)==1,"nested_reference_linked_owner_unverified")
+            target=choices[0]
+            need(id(target) not in constraints,"nested_reference_open_generic_unverified")
+        self.prove_engine_object(table,target,declared)
+        return root+"+"+"+".join(reversed(parts))
 
     def is_reference(self,row):
         need(id(row) not in self.generic,"unsupported_generic_storage")
@@ -168,12 +206,19 @@ class RawStorage:
         declared=str(scope.row.Name) if table_name(scope)=="AssemblyRef" and scope.row is not None else ""
         detail={"type_token":tok,"type_name":name,"scope_kind":table_name(scope),"assembly":declared}
         try:
+            if table_name(scope)=="TypeRef":
+                return tok,self.nested_engine_reference(row)
             module=ENGINE_REF_SCOPES.get(name)
             if name in CLR_REFERENCE_TYPES:
                 module="mscorlib"
             fallback=module is None
             if fallback:
-                need(bool(declared),"unsupported_reference_scope_kind_or_module")
+                if not declared:
+                    kind=table_name(scope)
+                    raise StageStorageError({"Module":"unsupported_module_local_typeref",
+                                             "ModuleRef":"unsupported_module_ref_typeref",
+                                             "AssemblyRef":"unresolved_assembly_ref_typeref"}.get(
+                                                 kind,"unsupported_direct_reference_scope_kind"))
                 if declared=="mscorlib":
                     raise StageStorageError("unsupported_reference_clr_class")
                 # Both the source AssemblyRef and the linked raw class must
