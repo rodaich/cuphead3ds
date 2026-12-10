@@ -19,9 +19,17 @@ static unsigned char *component(uint32_t tag, unsigned char **owner)
 int main(void)
 {
     unsigned char *out=storage;
+    uint32_t flag=77u;
+    CHECK(!cup_u_read_player1_is_mugman(&flag) && flag==77u);
+    CHECK(!cup_u_write_player1_is_mugman(1u));
     CHECK(!cup_u_read_player_manager_players(&out) && out==storage);
     CHECK(!cup_u_new_player_manager_players());
     CHECK(cup_rt_bind_arena(storage,sizeof storage));
+    CHECK(!cup_u_read_player1_is_mugman(0));
+    CHECK(cup_u_read_player1_is_mugman(&flag) && flag==0u);
+    CHECK(cup_u_write_player1_is_mugman(1u));
+    CHECK(!cup_u_write_player1_is_mugman(2u));
+    CHECK(cup_u_read_player1_is_mugman(&flag) && flag==1u);
     CHECK(!cup_u_read_player_manager_players(&out) && out==storage);
     unsigned char *first=cup_u_new_player_manager_players();
     CHECK(first && cup_rt_typeof(first)==CUP_PLAYER_MANAGER_PLAYERS_TAG);
@@ -71,7 +79,12 @@ int main(void)
     CHECK(cup_u_player_manager_players_add(second,0,0));
     CHECK(cup_u_player_manager_players_add(second,1,0));
     CHECK(cup_u_player_manager_players_get(second,1,&out) && !out);
+    CHECK(cup_u_read_player1_is_mugman(&flag) && flag==1u);
+    CHECK(cup_u_write_player1_is_mugman(0u));
+    CHECK(cup_u_read_player1_is_mugman(&flag) && flag==0u);
+    CHECK(cup_u_write_player1_is_mugman(1u));
     CHECK(cup_rt_bind_arena(another_arena,sizeof another_arena));
+    CHECK(cup_u_read_player1_is_mugman(&flag) && flag==0u);
     CHECK(!cup_u_read_player_manager_players(&out) && !out);
     CHECK(!cup_u_publish_player_manager_players(second));
     unsigned char *third=cup_u_new_player_manager_players();

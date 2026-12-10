@@ -21,6 +21,7 @@ typedef struct {
 int cup_player_death_bind_targets(const CupPlayerDeathTarget *targets,uint32_t count);
 int cup_player_death_resolve(unsigned char *receiver,CupPlayerDeathBinding *out);
 unsigned char *cup_player_death_delegate_new(unsigned char *receiver,const CupPlayerDeathBinding *binding);
+int cup_player_death_delegate_validate(unsigned char *snapshot);
 int cup_player_death_delegate_invoke(unsigned char *snapshot,uint32_t player_id_bits);
 
 /* Own the sidecar at a stable address. Only the bound original event user

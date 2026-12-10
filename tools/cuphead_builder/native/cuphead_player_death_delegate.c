@@ -75,6 +75,11 @@ static int dispatch(unsigned char *receiver,uint32_t method,uint32_t player,int 
     return 1;
 }
 
+int cup_player_death_delegate_validate(unsigned char *snapshot)
+{
+    return cup_delegate_check_death_i4(snapshot,dispatch);
+}
+
 int cup_player_death_delegate_invoke(unsigned char *snapshot,uint32_t player_id_bits)
 {
     return cup_delegate_invoke_death_i4(snapshot,player_id_bits,dispatch);

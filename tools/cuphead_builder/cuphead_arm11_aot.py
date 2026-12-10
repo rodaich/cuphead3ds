@@ -729,6 +729,18 @@ PLAYERDATA_PUZZLE_LIST_CALLS = {
 }
 
 
+PLAYER_MUGMAN_READS={
+    0x06003d0a: (0x21b088,0x21b0a2),
+    0x060040b8: (0x2313ff,0x231445),
+    0x06003a10: (0x20e6f1,),
+}
+PLAYER_MUGMAN_WRITE=(0x06003a10,0x20e6e1)
+PLAYER_MUGMAN_CALLERS={
+    0x06003d0a: ("0x02000a11","LevelPlayerAnimationController","LevelInit","200001"),
+    0x060040b8: ("0x02000a91","PlanePlayerAnimationController","LevelInit","200001"),
+    0x06003a10: ("0x020009aa","SlotSelectScreen","EnterGame","200001"),
+}
+
 PLAYER_MANAGER_DICT_TAG="0x02b0000d"
 PLAYER_MANAGER_DICT_SPEC="151225020812a748"
 PLAYER_MANAGER_DICT_READS={
@@ -2110,6 +2122,26 @@ def lower_method(token, record, get_sig, methods, fields, enum32, ref_types, met
                 drops,required=2,("self",string_kind)
                 statement=(f"if (!cup_u_set_player_controller_object_name(self,{stack(1,string_kind)})) "
                            "__builtin_trap();")
+            elif (player_find_proof and "player_mugman_flag" in player_find_proof and
+                  ((token,ins["offset"])==PLAYER_MUGMAN_WRITE or ins["offset"] in PLAYER_MUGMAN_READS.get(token,()))):
+                write=(token,ins["offset"])==PLAYER_MUGMAN_WRITE
+                require(record.get("assembly")=="Assembly-CSharp.dll" and record.get("is_static") is False
+                        and tuple(record.get(k) for k in ("declaring_type_token","type","name","signature_hex"))==
+                        PLAYER_MUGMAN_CALLERS[token] and (op,ins.get("bytes"))==
+                        (("stsfld","80ca480004") if write else ("ldsfld","7eca480004"))
+                        and isinstance(operand,dict)
+                        and tuple(operand.get(k) for k in ("kind","table","rid","symbol","declaring_type_token"))==
+                        ("metadata_token","Field",0x48ca,"PlayerManager::player1IsMugman","0x02000acb"),
+                        "original PlayerManager.player1IsMugman field site changed")
+                if write:
+                    require(i>=1 and items[i-1].get("offset")==0x20e6dc
+                            and items[i-1].get("opcode")=="callvirt" and items[i-1].get("bytes")=="6f1a3a0006",
+                            "original character choice setter no longer follows the slot getter")
+                    drops,required=1,("value",)
+                    statement=f"if (!cup_u_write_player1_is_mugman({stack(1)})) __builtin_trap();"
+                else:
+                    adds,pushed=1,("value",)
+                    statement=f"if (!cup_u_read_player1_is_mugman(&{stack(0)})) __builtin_trap();"
             elif player_manager_store and (ins["offset"] in PLAYER_MANAGER_DICT_READS.get(token,())
                                           or (token,ins["offset"])==(0x06004255,0x23aacb)):
                 site=ins["offset"]
@@ -4245,6 +4277,15 @@ def emit_c(methods, roots, fields=None, enum32=None, ref_types=None, method_owne
                         for k,v in shape.items() if k!="controller_field")
                 and not (set(shape["new_controller"])&set(shape["new_bool"])),
                 "invalid original player array site bindings")
+    if player_find_proof is not None and "player_mugman_flag" in player_find_proof:
+        proof=player_find_proof["player_mugman_flag"]
+        require(isinstance(proof,dict) and tuple(proof.get(k) for k in
+                ("field","owner","field_signature","cctor","default_zero","levelinit_reads","sole_writer",
+                 "writer_value_getter","writer_value_field","writer_read","covers_cross_assembly_writes"))==
+                (0x040048ca,0x02000acb,"0602",0x06004280,True,
+                 {k:v for k,v in PLAYER_MUGMAN_READS.items() if k!=PLAYER_MUGMAN_WRITE[0]},
+                 PLAYER_MUGMAN_WRITE,0x06003a1a,0x04004258,(0x06003a10,0x20e6f1),False),
+                "invalid original PlayerManager character choice proof")
     if player_find_proof is not None and "player_manager_store" in player_find_proof:
         proof=player_find_proof["player_manager_store"]
         require(unity_registry and arena_ref_writes and ref_types.get("0x020009d2")=="AbstractPlayerController"
@@ -4928,6 +4969,8 @@ def emit_c(methods, roots, fields=None, enum32=None, ref_types=None, method_owne
     if any("cup_u_checked_component_cast(" in body for body in bodies):
         header.append("extern int cup_u_checked_component_cast(unsigned char *, int (*)(u32), unsigned char **);")
     for symbol,proto in (
+        ("cup_u_read_player1_is_mugman","int cup_u_read_player1_is_mugman(u32 *);"),
+        ("cup_u_write_player1_is_mugman","int cup_u_write_player1_is_mugman(u32);"),
         ("cup_u_read_player_manager_players","int cup_u_read_player_manager_players(unsigned char **);"),
         ("cup_u_new_player_manager_players","unsigned char *cup_u_new_player_manager_players(void);"),
         ("cup_u_publish_player_manager_players","int cup_u_publish_player_manager_players(unsigned char *);"),

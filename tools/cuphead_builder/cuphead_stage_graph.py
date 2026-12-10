@@ -362,7 +362,8 @@ def generate_script_payload(obj, header, types, externals, readers, resolver, sc
 
 def stage_graph(install: Path, selector: str, *, loader=None, resolve_externals=False, expand_externals=False,
                 generate_script_fields=False, physics_only=False, verify_player_template=False,
-                player_template_compiler=None, private_player_template=None, verify_solo_spawn=False) -> dict:
+                player_template_compiler=None, private_player_template=None, verify_solo_spawn=False,
+                private_scene_scripts=None) -> dict:
     if (player_template_compiler or private_player_template or verify_solo_spawn) and not verify_player_template:
         raise StageIndexError("native player-template check needs the verified original prefab planner")
     if verify_player_template and not (physics_only and generate_script_fields):
@@ -403,7 +404,7 @@ def stage_graph(install: Path, selector: str, *, loader=None, resolve_externals=
     private_scalars = {} if private_player_template is not None else None
     private_animators = {} if verify_player_template else None
     resolver = LocalExternalResolver(data, loader, schemas, physics_only, private_scalars, private_animators) if (
-        resolve_externals or expand_externals or schemas) else None
+        resolve_externals or expand_externals or schemas or private_scene_scripts is not None) else None
     readers = {obj.path_id: obj for obj in objects}
     script_failures = Counter()
     for obj in sorted(objects, key=lambda item: item.path_id):
@@ -450,6 +451,34 @@ def stage_graph(install: Path, selector: str, *, loader=None, resolve_externals=
             node.update(status="typetree_error", error_type=type(exc).__name__)
         result.append(node)
 
+    if private_scene_scripts is not None:
+        # Bounded MonoScript-only read, never expand unrelated resources for
+        # this identity lookup and never attach these rows to the public report.
+        for node in result:
+            if node["type"]!="MonoBehaviour":
+                continue
+            hits=[r for r in node["references"] if r["field"]=="/m_Script" and r.get("target_type")=="MonoScript"]
+            if len(hits)!=1:
+                continue
+            edge=hits[0]
+            pid=edge["path_id"]
+            try:
+                if edge["file_id"]==0 and edge["status"]=="resolved_local":
+                    file=level_path.name
+                    obj=readers[pid]
+                elif edge["file_id"]>0 and edge["status"]=="resolved_external":
+                    file=edge["target_file"]
+                    obj=resolver.readers[resolver.paths_by_name[file]][pid]
+                else:
+                    continue
+                key=(file,pid)
+                if key not in private_scene_scripts:
+                    tree=obj.read_typetree(check_read=True)
+                    keys=("m_AssemblyName","m_Namespace","m_ClassName")
+                    if obj.type.name=="MonoScript" and all(type(tree.get(k)) is str for k in keys):
+                        private_scene_scripts[key]=tuple(tree[k] for k in keys)
+            except Exception:
+                pass  # Unreadable MonoScript is absent, not inferred.
     roots, issues = graph_relations(result)
     unresolved = sum(n for status, n in edge_status.items() if status not in {"null", "resolved_local", "resolved_external"})
     unresolved_reasons = Counter(

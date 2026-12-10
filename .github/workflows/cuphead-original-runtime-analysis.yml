@@ -13,6 +13,8 @@ on:
       - tools/cuphead_builder/cuphead_stage_timing.py
       - tools/cuphead_builder/cuphead_stage_graph.py
       - tools/cuphead_builder/cuphead_stage_world_plan.py
+      - tools/cuphead_builder/cuphead_stage_forest_binding.py
+      - tools/cuphead_builder/test_cuphead_stage_forest_binding.py
       - tools/cuphead_builder/test_cuphead_stage_world_plan.py
       - tools/cuphead_builder/cuphead_stage_audio.py
       - tools/cuphead_builder/cuphead_parent_native.py
@@ -200,10 +202,13 @@ jobs:
 
       - name: Validate ordered Root Pack world structure before native allocation
         continue-on-error: true
+        env:
+          ARM11_CC: arm-none-eabi-gcc
         run: |
           set -euo pipefail
           GAME="$(cat /tmp/cuphead-game-path.txt)"
-          python -m unittest tools.cuphead_builder.test_cuphead_stage_world_plan -v
+          python -m unittest tools.cuphead_builder.test_cuphead_stage_world_plan \
+            tools.cuphead_builder.test_cuphead_stage_forest_binding -v
           python -m tools.cuphead_builder.cuphead_stage_world_plan "$GAME" \
             --private-output "$RUNNER_TEMP/private-root-pack-world-plan.json"
 

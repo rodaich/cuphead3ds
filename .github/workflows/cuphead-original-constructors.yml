@@ -255,6 +255,9 @@ jobs:
               tools.cuphead_builder.test_cuphead_player_death_event_proof \
               tools.cuphead_builder.test_cuphead_player_manager_store_proof \
               tools.cuphead_builder.test_cuphead_player_manager_aot \
+              tools.cuphead_builder.test_cuphead_player_mugman_flag_proof \
+              tools.cuphead_builder.test_cuphead_player_mugman_aot \
+              tools.cuphead_builder.test_cuphead_player_death_field \
               tools.cuphead_builder.test_cuphead_player_manager_players \
               tools.cuphead_builder.test_cuphead_player_object_name_proof \
               tools.cuphead_builder.test_cuphead_player_levelinit_proof \

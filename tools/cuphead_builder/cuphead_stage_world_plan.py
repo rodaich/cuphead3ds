@@ -136,8 +136,10 @@ def build_plan(graph):
         t, = own_transform
         tr = nodes[t]
         tf, tp = tr["fields"], refs(tr)
-        need(tr["status"] == "decoded" and integer(tf.get("m_RootOrder"), -0x80000000, 0x7FFFFFFF),
-             "stage_world_transform_state_unverified")
+        need(tr["status"] == "decoded", "stage_world_transform_typetree_unverified")
+        need("m_RootOrder" in tf, "stage_world_authored_root_order_missing")
+        need(integer(tf["m_RootOrder"], -0x80000000, 0x7FFFFFFF),
+             "stage_world_authored_root_order_not_int32")
         parent = linked(tp.get("/m_Father"), nodes, TRANSFORMS, allow_null=True)
         children = [linked(p, nodes, TRANSFORMS) for p in slots(tp, "/m_Children/", CHILD_SLOT)]
         need(len(children) == len(set(children)), "stage_world_repeated_child")

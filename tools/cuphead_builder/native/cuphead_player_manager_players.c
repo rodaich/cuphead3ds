@@ -6,6 +6,27 @@
 enum { BYTES=16, GENERATION=0, STATE=4, VALUES=8, PUBLISHED=4 };
 static unsigned char *published;
 static uint32_t published_generation;
+static uint32_t character_choice_generation;
+static uint32_t character_choice_value;
+
+int cup_u_read_player1_is_mugman(uint32_t *value)
+{
+    const uint32_t generation=cup_rt_generation();
+    if (!value || !generation)
+        return 0;
+    *value=generation==character_choice_generation ? character_choice_value : 0;
+    return 1;
+}
+
+int cup_u_write_player1_is_mugman(uint32_t value)
+{
+    const uint32_t generation=cup_rt_generation();
+    if (!generation || value>1u)
+        return 0;
+    character_choice_value=value;
+    character_choice_generation=generation;
+    return 1;
+}
 
 static uint32_t word(const unsigned char *p)
 {

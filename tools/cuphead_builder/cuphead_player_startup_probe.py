@@ -27,6 +27,7 @@ try:
     from .cuphead_player_object_name_proof import prove_original_controller_object_name
     from .cuphead_player_manager_store_proof import prove_player_manager_store
     from .cuphead_player_death_slot_proof import prove_player_death_slot
+    from .cuphead_player_mugman_flag_proof import prove_player_mugman_flag
     from .cuphead_playerinventory_layout import PlayerInventoryLayoutError, enroll_inventory_startup, prove_inventory_startup
     from .cuphead_transform_list_proof import TransformListProofError
     from .cuphead_progress_startup_sites import prove_original_progress_startup
@@ -50,6 +51,7 @@ except ImportError:
     from cuphead_player_object_name_proof import prove_original_controller_object_name
     from cuphead_player_manager_store_proof import prove_player_manager_store
     from cuphead_player_death_slot_proof import prove_player_death_slot
+    from cuphead_player_mugman_flag_proof import prove_player_mugman_flag
     from cuphead_playerinventory_layout import PlayerInventoryLayoutError, enroll_inventory_startup, prove_inventory_startup
     from cuphead_transform_list_proof import TransformListProofError
     from cuphead_progress_startup_sites import prove_original_progress_startup
@@ -172,6 +174,11 @@ def probe(folder,dll,compiler,private_original=None):
                 binding["player_death_slot"]=prove_player_death_slot(md,methods)
             except (ValueError,KeyError,OSError):
                 pass  # Do not dispatch OnDeath to an unverified receiver.
+            try:
+                binding["player_mugman_flag"]=prove_player_mugman_flag(md,methods)
+            except (ValueError,KeyError,OSError):
+                pass  # No character selection slot if raw field/writer identity disagrees.
+
     finally:
         md.close()
     allowed=aot.EXTERNAL_SCOPES

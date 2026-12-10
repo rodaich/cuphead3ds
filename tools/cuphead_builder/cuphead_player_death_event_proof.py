@@ -4,10 +4,12 @@ from hashlib import sha256
 try:
     from .cuphead_collision_layout import blob, rows, table_name, type_name
     from .cuphead_levels_values_proof import signed_member
+    from .cuphead_player_support_layout import STATS, layout_from_metadata
     from .cuphead_transform_list_proof import CLR, GAME, at, exact_body, exact_method
 except ImportError:
     from cuphead_collision_layout import blob, rows, table_name, type_name
     from cuphead_levels_values_proof import signed_member
+    from cuphead_player_support_layout import STATS, layout_from_metadata
     from cuphead_transform_list_proof import CLR, GAME, at, exact_body, exact_method
 
 OWNER, DELEGATE, FIELD, CAS = 0x02000ad3, 0x02000ada, 0x04004919, 0x2b0002bd
@@ -93,3 +95,29 @@ def prove_player_death_event(md, game, mono_audit):
     return {"owner":OWNER,"field":FIELD,"delegate":DELEGATE,"add":ADD,"remove":REMOVE,
             "cas":CAS,"native_cas":0x060038c4,"invoke":INVOKE,"dispatch_sites":expected,
             "covers_managed_field_layout":False,"covers_event_execution":False}
+
+def checked_player_death_field_layout(layout):
+    """Cross-check the independently bound exact ARM32 class member."""
+    field_key=f"0x{FIELD:08x}"
+    shape=layout.get("reference_slot_shapes",{}).get(field_key,{})
+    field=layout.get("fields",{}).get(field_key,{})
+    payload=layout.get("object_sizes",{}).get(STATS)
+    offset=field.get("offset")
+    need(layout.get("assembly")==GAME and
+         layout.get("authoritative_component",{}).get("typedef_token")==OWNER and
+         layout.get("authoritative_component",{}).get("instance_payload_bytes")==payload and
+         field.get("owner_token")==STATS and field.get("symbol")=="PlayerStatsManager::OnPlayerDeathEvent" and
+         field.get("signature_hex")=="0612ab68" and field.get("object_size")==payload and
+         type(payload) is int and 4<=payload<=65532 and not payload&3 and
+         type(offset) is int and 0<=offset<=payload-4 and not offset&3 and
+         shape.get("shape")=="class" and shape.get("raw_type_token")==f"0x{DELEGATE:08x}" and shape.get("width")==4,
+         "player_death_event_field_layout_unverified")
+    return {"owner":OWNER,"field":FIELD,"delegate":DELEGATE,"payload_bytes":payload,"offset":offset}
+
+
+def prove_player_death_field_abi(md, game, mono_audit):
+    """Bind the raw event metadata and native member layout from one image."""
+    prove_player_death_event(md,game,mono_audit)
+    digest=sha256(bytes(md.game.__data__)).hexdigest()
+    layout=layout_from_metadata(md,digest,STATS)
+    return checked_player_death_field_layout(layout)

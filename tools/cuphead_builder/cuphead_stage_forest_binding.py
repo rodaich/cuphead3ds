@@ -1,0 +1,143 @@
+"""Private Root Pack to native forest binding; no lifecycle or external fixups."""
+from dataclasses import dataclass, field
+import hashlib
+import re
+
+try:
+    from .cuphead_prefab_binding import ENGINE_TAGS, UINT32_MAX, size_ok, register_authoritative_components
+    from .cuphead_stage_world_plan import build_plan, linked, refs, need
+    from .cuphead_stage_graph import stage_graph
+    from .cuphead_stage_index import data_directory
+except ImportError:
+    from cuphead_prefab_binding import ENGINE_TAGS, UINT32_MAX, size_ok, register_authoritative_components
+    from cuphead_stage_world_plan import build_plan, linked, refs, need
+    from cuphead_stage_graph import stage_graph
+    from cuphead_stage_index import data_directory
+
+
+@dataclass(frozen=True)
+class SceneForestBatch:
+    roots: int
+    owners: tuple = field(repr=False)
+    components: tuple = field(repr=False)
+    slots: tuple = field(repr=False)
+    fixups: tuple = field(repr=False)
+    member_paths: tuple = field(repr=False)
+    script_identities: tuple = field(repr=False)
+
+
+def bind_forest(graph, *, mono_scripts, managed_capabilities, assembly_sha256, engine_sizes,
+                reference_contracts=()):
+    """Build exact CupPrefab rows from one raw scene graph and independent ABIs.
+
+    Reference contracts are (declaring native tag, exact PPtr field path,
+    payload offset, concrete target tag); a contract applies to every
+    instance of that type. Only addresses inside the admitted forest or
+    canonical null may be entered in the native fixup transaction.
+    """
+    plan=build_plan(graph)
+    nodes={n["path_id"]:n for n in graph["objects"]}
+    owner_rows=[o for group in plan["roots"] for o in group["owners"]]
+    owner_paths=[o["game_object"] for o in owner_rows]
+    transform_indices={o["transform"]:i for i,o in enumerate(owner_rows)}
+    managed={}
+    need(type(assembly_sha256) is str and re.fullmatch(r"[0-9a-f]{64}",assembly_sha256)
+         and type(mono_scripts) is dict,"stage_forest_bad_layout_provenance")
+    register_authoritative_components(managed_capabilities,assembly_sha256,managed)
+    need(type(engine_sizes) is dict and set(engine_sizes)<=set(ENGINE_TAGS)
+         and all(size_ok(s) for s in engine_sizes.values()),"stage_forest_bad_engine_layouts")
+
+    def engine(kind):
+        need(kind in engine_sizes,"stage_forest_unmapped_engine_type")
+        return ENGINE_TAGS[kind],engine_sizes[kind]
+
+    owners,components,component_paths,identities=[],[],[],[]
+    file=plan["serialized_file"]
+    for i,row in enumerate(owner_rows):
+        parent=row["parent"]
+        p=UINT32_MAX if parent is None else transform_indices[parent]
+        need(p==UINT32_MAX or p<i,"stage_forest_bad_owner_parent")
+        t=row["transform_type"]
+        owners.append((engine("GameObject")[1],p,int(row["active_self"]),
+                       1 if t=="Transform" else 2,row["layer"],
+                       tuple(tuple(row[k]) for k in ("position_words","rotation_words","scale_words"))))
+        for comp in row["components"]:
+            path,kind=comp["path_id"],comp["type"]
+            key=None
+            if kind=="MonoBehaviour":
+                ptr=refs(nodes[path]).get("/m_Script",{})
+                f,pid=ptr.get("file_id"),ptr.get("path_id")
+                status=ptr.get("status")
+                namespace=file if f==0 and status=="resolved_local" else ptr.get("target_file")
+                need(type(f) is int and (f==0 and status=="resolved_local" or f>0 and status=="resolved_external")
+                     and type(pid) is int and pid!=0 and isinstance(namespace,str) and namespace
+                     and ptr.get("target_type")=="MonoScript","stage_forest_unverified_script_pointer")
+                if f==0:
+                    linked(ptr,nodes,{"MonoScript"})
+                else:
+                    need(namespace!=file,"stage_forest_unverified_external_script_namespace")
+                key=(namespace,pid)
+                v=mono_scripts.get(key)
+                need(type(v) is tuple and len(v)==3 and all(type(k) is str for k in v)
+                     and v[0] and v[2],"stage_forest_unverified_script_metadata")
+                identity=("Assembly-CSharp.dll" if v[0]=="Assembly-CSharp" else v[0],*v[1:])
+                need(identity in managed,"stage_forest_unmapped_managed_type")
+                tag,size=managed[identity]
+            else:
+                tag,size=engine(kind)
+            components.append((i,tag,size))
+            component_paths.append(path)
+            identities.append(key)
+    paths=tuple(owner_paths+component_paths)
+    lookup={path:i for i,path in enumerate(paths)}
+    tags=[ENGINE_TAGS["GameObject"]]*len(owners)+[row[1] for row in components]
+    slots,fixups,seen,fields=[],[],set(),set()
+    for tag,field_path,offset,target_tag in reference_contracts:
+        need(type(tag) is int and 0x02000000<tag<0x02b00000 and type(offset) is int
+             and offset>=0 and offset%4==0 and type(target_tag) is int and target_tag in tags
+             and type(field_path) is str and field_path.startswith("/")
+             and field_path not in ("/m_GameObject","/m_Script")
+             and (tag,offset) not in seen and (tag,field_path) not in fields,
+             "stage_forest_bad_reference_contract")
+        seen.add((tag,offset))
+        fields.add((tag,field_path))
+        matches=[(j,c[2]) for j,c in enumerate(components) if c[1]==tag]
+        need(matches and len({s for _,s in matches})==1 and offset+4<=matches[0][1],
+             "stage_forest_bad_reference_layout")
+        slot_index=len(slots)
+        slots.append((tag,matches[0][1],offset,target_tag))
+        for j,_ in matches:
+            path=component_paths[j]
+            need(nodes[path]["status"] in ("decoded","script_generated"),"stage_forest_unverified_script_payload")
+            ptr=refs(nodes[path]).get(field_path)
+            need(isinstance(ptr,dict) and type(ptr.get("file_id")) is int
+                 and type(ptr.get("path_id")) is int,"stage_forest_bad_serialized_reference")
+            dest=linked(ptr,nodes,allow_null=True)
+            need(dest is None or dest in lookup and tags[lookup[dest]]==target_tag,
+                 "stage_forest_incompatible_reference_target")
+            fixups.append((lookup[path],slot_index,UINT32_MAX if dest is None else lookup[dest]))
+    need(len(slots)<=1024 and len(fixups)<=1024,"stage_forest_reference_capacity")
+    return SceneForestBatch(len(plan["roots"]),tuple(owners),tuple(components),tuple(slots),tuple(fixups),
+                            paths,tuple(identities))
+
+
+def bind_original_root_pack(installation, **abi):
+    """Read original private source; never accept a caller-provided MonoScript map."""
+    data=data_directory(installation)
+    source=data/"level12"
+    managed=data/"Managed"
+    original=managed/"Assembly-CSharp.dll"
+    need(source.is_file() and not source.is_symlink(),"stage_forest_unverified_serialized_file")
+    need(managed.is_dir() and not managed.is_symlink() and original.is_file() and not original.is_symlink(),
+         "stage_forest_unverified_managed_file")
+    def digest(path):
+        with path.open("rb") as fh:
+            return hashlib.file_digest(fh,"sha256").hexdigest()
+    before=digest(source)
+    image=digest(original)
+    need(image==abi.get("assembly_sha256"),"stage_forest_wrong_abi_source")
+    scripts={}
+    graph=stage_graph(installation,"12",generate_script_fields=True,private_scene_scripts=scripts)
+    need(before==digest(source),"stage_forest_serialized_file_changed")
+    need(image==digest(original),"stage_forest_managed_file_changed")
+    return bind_forest(graph,mono_scripts=scripts,**abi)
