@@ -2,6 +2,8 @@
 import os
 from pathlib import Path
 from types import SimpleNamespace as Row
+
+from tools.cuphead_builder import cuphead_puzzle_list_remove_proof as remove
 import unittest
 
 try:
@@ -64,6 +66,28 @@ class PlayerDataListProofTests(unittest.TestCase):
         with self.assertRaisesRegex(p.TransformListProofError,"wrong_original_method"):
             p.check_mono_object(tables,cls)
 
+    def test_exact_int32_equatable_signature(self):
+        def checked(sig,table="TypeSpec"):
+            link=Row(table=Row(name=table),row=Row(Signature=Row(value=bytes.fromhex(sig))))
+            return remove.is_exact_int_equatable(link)
+        self.assertTrue(checked("1512380108"))
+        self.assertTrue(checked("151238011118"))
+        self.assertFalse(checked("15123801111c"))
+        self.assertFalse(checked("151238011119"))
+        self.assertFalse(checked("1512380108","TypeRef"))
+
+    @unittest.skipUnless(os.getenv("CUPHEAD_LOCAL_ARCHIVE"),"needs archived original method index")
+    def test_original_archive_copy_clear_shift_and_comparer_body_digests(self):
+        log=Path(os.environ["CUPHEAD_LOCAL_ARCHIVE"])/"methods.jsonl"
+        methods=read_methods(log,p.CLR)
+        for rid in remove.BODY_SHA256:
+            code=[bytes.fromhex(x["bytes"]) for x in methods[0x06000000|rid]["instructions"]]
+            with self.subTest(rid=rid):
+                remove.bytes_match(rid,code)
+                code[-1]=b"\x00"
+                with self.assertRaises(remove.PuzzleListRemoveProofError):
+                    remove.bytes_match(rid,code)
+
     @unittest.skipUnless(os.getenv("CUPHEAD_PRIVATE_AUDIT") and os.getenv("CUPHEAD_ORIGINAL_GAME_ASSEMBLY"),
                          "needs untouched linked original assemblies")
     def test_exact_original_playerdata_lists(self):
@@ -87,6 +111,28 @@ class PlayerDataListProofTests(unittest.TestCase):
         self.assertEqual(result["puzzle_int32_sites"]["remove"],(0x92725,))
         self.assertEqual(result["puzzle_native_prefix"]["second_capacity"],8)
         self.assertFalse(result["covers_mutator_runtime"])
+
+    @unittest.skipUnless(os.getenv("CUPHEAD_PRIVATE_AUDIT") and os.getenv("CUPHEAD_ORIGINAL_GAME_ASSEMBLY"),
+                         "needs untouched linked original assemblies")
+    def test_exact_original_int32_remove_chain(self):
+        md=None
+        try:
+            log=Path(os.environ["CUPHEAD_PRIVATE_AUDIT"])/"CUPHEAD-MANAGED-METHODS.jsonl"
+            md=Metadata(Path(os.environ["CUPHEAD_ORIGINAL_GAME_ASSEMBLY"]))
+            game,mono=(read_methods(log,name) for name in (p.GAME,p.CLR))
+            assembly=md.load(md.directory/p.CLR)
+            direct=remove.prove_puzzle_native_remove(assembly,mono)
+            result=p.prove_playerdata_lists(md,md.game.net.mdtables,game,mono)
+            self.assertEqual(result.get("puzzle_native_remove"),direct)
+        except (p.PlayerDataListProofError,remove.PuzzleListRemoveProofError,p.TransformListProofError) as exc:
+            self.fail(str(exc))
+        except Exception:
+            self.fail("puzzle_remove_original_fixture_unavailable")
+        finally:
+            if md is not None:
+                md.close()
+        self.assertEqual(direct,{"closed_spec":"1512050108","remove_method":0x06000d4c,"first_match":True,
+                                 "clears_tail":True,"managed_exception_dispatch":False})
 
 
 if __name__=="__main__":

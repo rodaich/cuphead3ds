@@ -725,6 +725,7 @@ PLAYERDATA_PUZZLE_LIST_CALLS = {
     0x92703:("count",0x185,"get_Count","200008",1,True),
     0x92717:("item",0x186,"get_Item","2001130008",2,True),
     0x92720:("item",0x186,"get_Item","2001130008",2,True),
+    0x92725:("remove",0x24f,"Remove","2001021300",2,True),
 }
 
 
@@ -744,6 +745,10 @@ def playerdata_puzzle_call(proof,ins,operand):
         "managed_exception_dispatch":False,"remove_authenticated":False}
         and site in proof["puzzle_int32_sites"].get(operation,()),
         "unverified original PlayerData Int32 list call")
+    if operation=="remove":
+        require(proof.get("puzzle_native_remove")=={"closed_spec":PLAYERDATA_INT32_LIST_SPEC,
+                "remove_method":0x06000d4c,"first_match":True,"clears_tail":True,
+                "managed_exception_dispatch":False},"unverified original PlayerData Int32 list Remove")
     inventory_member_site(ins,operand,"callvirt",rid,name,sig,PLAYERDATA_INT32_LIST_SPEC)
     return ("get_item" if operation=="item" else operation),depth,result
 
@@ -2362,6 +2367,17 @@ def lower_method(token, record, get_sig, methods, fields, enum32, ref_types, met
                 drops,adds,required,pushed=2,1,("value","value"),("value",)
                 statement=(f"{{ u32 draw; if (cup_u_startup_random_range({stack(2)}, {stack(1)}, &draw)!=1) "
                            f"{{ __builtin_trap(); }} {stack(2)}=draw; }}")
+            elif (playerdata_lists and "puzzle_random" in player_find_proof and token==0x06000e89
+                  and ins["offset"]==0x92708):
+                require(op=="call" and ins.get("bytes")=="287201000a" and types[-2:]==("value","value")
+                        and isinstance(operand,dict) and
+                        tuple(operand.get(k) for k in ("kind","table","rid","symbol",
+                            "signature_hex","scope_assembly","scope_public_key_token"))==
+                        ("metadata_token","MemberRef",0x172,"UnityEngine.Random::Range","0002080808",
+                         "UnityEngine.CoreModule",""),"unverified original PlayerData puzzle RNG call")
+                drops,adds,required,pushed=2,1,("value","value"),("value",)
+                statement=(f"{{ u32 draw; if (cup_u_playerdata_puzzle_random_range({stack(2)},{stack(1)},&draw)!=1)"
+                           f" __builtin_trap(); {stack(2)}=draw; }}")
             elif (playerdata_lists and "puzzle_layout" in player_find_proof and token==0x06000e89
                   and "puzzle_array" in player_find_proof["playerdata_lists"]
                   and ins["offset"] in PLAYERDATA_PUZZLE_ARRAY):
@@ -4122,6 +4138,13 @@ def emit_c(methods, roots, fields=None, enum32=None, ref_types=None, method_owne
             require("puzzle_layout" in player_find_proof and puzzle_array=={
                 "element":0x01000090,"field":0x040017cf,"count":3,"sites":tuple(PLAYERDATA_PUZZLE_ARRAY)},
                 "invalid original PlayerData puzzle array proof")
+    if player_find_proof is not None and "puzzle_random" in player_find_proof:
+        require("puzzle_array" in player_find_proof.get("playerdata_lists",{}) and
+                player_find_proof["puzzle_random"]=={"caller":0x06000e89,"callsite":0x92708,
+                    "member":0x0a000172,"wrapper":0x06000b40,"native_draw":0x06000b41,"draw_count":3,
+                    "min_inclusive":0,"max_exclusive":"current_closed_int32_list_size",
+                    "state_word_count":4,"covers_native_state_transitions":False},
+                "invalid original PlayerData puzzle native RNG proof")
     if player_find_proof is not None and "save_slot" in player_find_proof:
         shape=player_find_proof["save_slot"]
         slot=methods.get(0x06000e88,{})
@@ -4667,6 +4690,7 @@ def emit_c(methods, roots, fields=None, enum32=None, ref_types=None, method_owne
         ("cup_u_playerdata_int32_list_add","int cup_u_playerdata_int32_list_add(unsigned char *, u32);"),
         ("cup_u_playerdata_int32_list_count","int cup_u_playerdata_int32_list_count(const unsigned char *, u32 *);"),
         ("cup_u_playerdata_int32_list_get_item","int cup_u_playerdata_int32_list_get_item(const unsigned char *, u32, u32 *);"),
+        ("cup_u_playerdata_int32_list_remove","int cup_u_playerdata_int32_list_remove(unsigned char *, u32, u32 *);"),
         ("cup_u_read_save_slot_array","int cup_u_read_save_slot_array(unsigned char **);"),
         ("cup_u_publish_save_slot_array","int cup_u_publish_save_slot_array(unsigned char *);"),
         ("cup_u_save_slot_array_length","int cup_u_save_slot_array_length(unsigned char *,u32 *);"),
@@ -4693,6 +4717,8 @@ def emit_c(methods, roots, fields=None, enum32=None, ref_types=None, method_owne
         header.append("extern int cup_u_instantiate_player(unsigned char *, u32, unsigned char **);")
     if any("cup_u_checked_component_cast(" in body for body in bodies):
         header.append("extern int cup_u_checked_component_cast(unsigned char *, int (*)(u32), unsigned char **);")
+    if any("cup_u_playerdata_puzzle_random_range(" in body for body in bodies):
+        header.append("extern int cup_u_playerdata_puzzle_random_range(u32, u32, u32 *);")
     if any("cup_u_startup_random_range(" in body for body in bodies):
         header.append("extern int cup_u_startup_random_range(u32, u32, u32 *);")
     if any("cup_rt_player_multiplayer_read(" in body for body in bodies):

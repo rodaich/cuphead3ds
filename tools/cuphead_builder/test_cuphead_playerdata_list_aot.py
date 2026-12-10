@@ -53,6 +53,21 @@ def fixture():
     return methods,receipt,opts
 
 
+def fixture_puzzle_array(receipt):
+    receipt.update(
+        puzzle_layout={"playerdata_puzzle_layout_verified":True,"owner":0x0200040b,"field":0x040017cf,
+                       "offset":16,"payload_bytes":104,"int32_array_stride":4},
+        save_slot={"original_playerdata_slot_verified":True,"method":0x06000e88,
+                   "save_files_reads":(0x92614,0x9261e,0x92649,0x92666,0x92677,0x9268a,0x92696),
+                   "key_array_reads":(0x92625,0x92631,0x9265a),
+                   "new_typed_array":0x92638,"save_files_publish":0x9263d},
+        save_index={"getter":0x06000e83,"setter":0x06000e84,"cctor":0x06000edc,
+                    "index_field":0x040017bb,"keys_field":0x040017b7,
+                    "clamp_member":0x0a0001f9,"key_count":3})
+    receipt["playerdata_lists"]["puzzle_array"]={"element":0x01000090,"field":0x040017cf,
+        "count":3,"sites":tuple(aot.PLAYERDATA_PUZZLE_ARRAY)}
+
+
 class PlayerDataListAotTests(unittest.TestCase):
     @staticmethod
     def emit(roots=(ZONE_ROOT,PUZZLE_ROOT), config=None):
@@ -148,18 +163,7 @@ class PlayerDataListAotTests(unittest.TestCase):
                 dict(offset=0x92738,opcode="ret",bytes="2a")]
         methods.update({PUZZLE_ROOT:dict(original,instructions=ops),
                         0x06000e88:game[0x06000e88],0x06000e83:game[0x06000e83]})
-        receipt.update(
-            puzzle_layout={"playerdata_puzzle_layout_verified":True,"owner":0x0200040b,"field":0x040017cf,
-                           "offset":16,"payload_bytes":104,"int32_array_stride":4},
-            save_slot={"original_playerdata_slot_verified":True,"method":0x06000e88,
-                       "save_files_reads":(0x92614,0x9261e,0x92649,0x92666,0x92677,0x9268a,0x92696),
-                       "key_array_reads":(0x92625,0x92631,0x9265a),
-                       "new_typed_array":0x92638,"save_files_publish":0x9263d},
-            save_index={"getter":0x06000e83,"setter":0x06000e84,"cctor":0x06000edc,
-                        "index_field":0x040017bb,"keys_field":0x040017b7,
-                        "clamp_member":0x0a0001f9,"key_count":3})
-        receipt["playerdata_lists"]["puzzle_array"]={"element":0x01000090,"field":0x040017cf,
-            "count":3,"sites":tuple(aot.PLAYERDATA_PUZZLE_ARRAY)}
+        fixture_puzzle_array(receipt)
         source=self.emit((PUZZLE_ROOT,),(methods,receipt,opts))
         self.assertIn("cup_u_new_playerdata_puzzle(s_1);",source)
         self.assertIn("cup_u_write_playerdata_puzzle(self,p_1)",source)
@@ -171,6 +175,81 @@ class PlayerDataListAotTests(unittest.TestCase):
         ops[2]["operand"]=dict(ops[2]["operand"],rid=0x91)
         with self.assertRaisesRegex(aot.Unsupported,"unverified original PlayerData puzzle allocation"):
             self.emit((PUZZLE_ROOT,),(methods,receipt,opts))
+
+    @unittest.skipUnless(os.getenv("ARM11_CC") and (os.getenv("CUPHEAD_LOCAL_ARCHIVE") or os.getenv("CUPHEAD_PRIVATE_AUDIT")),
+                         "needs ARM11 toolchain and authorized original methods")
+    def test_original_puzzle_body_runs_with_controlled_draw_fixture(self):
+        cc=shlex.split(os.environ["ARM11_CC"])
+        native=Path(__file__).with_name("native")
+        archive=os.getenv("CUPHEAD_LOCAL_ARCHIVE")
+        log=(Path(archive)/"methods.jsonl" if archive else
+             Path(os.environ["CUPHEAD_PRIVATE_AUDIT"])/"CUPHEAD-MANAGED-METHODS.jsonl")
+        game=aot.read_methods(log,"Assembly-CSharp.dll")
+        methods,receipt,opts=fixture()
+        methods.update({token:game[token] for token in (PUZZLE_ROOT,0x06000e88,0x06000e83)})
+        fixture_puzzle_array(receipt)
+        receipt["puzzle_random"]={"caller":0x06000e89,"callsite":0x92708,"member":0x0a000172,
+            "wrapper":0x06000b40,"native_draw":0x06000b41,"draw_count":3,"min_inclusive":0,
+            "max_exclusive":"current_closed_int32_list_size","state_word_count":4,
+            "covers_native_state_transitions":False}
+        proof=receipt["playerdata_lists"]
+        proof["puzzle_int32_sites"].update(add=(0x926b4,0x926bb,0x926c2,0x926c9,0x926d0,0x926d7,0x926de,0x926e5),
+            count=(0x92703,),item=(0x92717,0x92720),remove=(0x92725,))
+        proof["puzzle_native_prefix"]={"closed_spec":"1512050108","first_capacity":4,"second_capacity":8,
+            "mono_tokens":(0x06000d1d,0x06000d5b,0x06000d5c),"managed_exception_dispatch":False,
+            "remove_authenticated":False}
+        with self.assertRaisesRegex(aot.Unsupported,"Int32 list Remove"):
+            self.emit((PUZZLE_ROOT,),(methods,receipt,opts))
+        proof["puzzle_native_remove"]={"closed_spec":"1512050108","remove_method":0x06000d4c,
+            "first_match":True,"clears_tail":True,"managed_exception_dispatch":False}
+        src=self.emit((PUZZLE_ROOT,),(methods,receipt,opts))
+        with tempfile.TemporaryDirectory() as tmp:
+            p=Path(tmp); obj=p/"puzzle.o"; ld=p/"entry.ld"; elf=p/"check.elf"; c=p/"main.c"
+            aot.compile_object(src,obj,cc)
+            c.write_text("""
+#include "cuphead_object_arena.h"
+#include "cuphead_startup_random.h"
+#include "cuphead_save_slot_array.h"
+static _Alignas(8) unsigned char arena[1024];
+extern void cup_aot_06000e89(unsigned char *);
+static unsigned draws;
+static unsigned char *actor;
+static int replay(void *state,uint32_t min,uint32_t max,uint32_t *out) {
+    unsigned char *dest=0;
+    if (state!=actor || draws>=3 || min!=0 || max!=8-draws ||
+        !cup_u_read_playerdata_puzzle(actor,&dest) || !dest) return 0;
+    // List mutates 0..7 -> [0,1,2,4,5,6,7] -> [0,1,2,4,5,7].
+    const unsigned indices[3]={3,5,0};
+    const unsigned previous[3]={3,6,0};
+    if (draws) {
+        unsigned char *prior=cup_rt_array_element(dest,CUP_PLAYERDATA_PUZZLE_ARRAY_TAG,draws-1);
+        if (!prior || prior[0]!=previous[draws-1]) return 0;
+    }
+    *out=indices[draws++];
+    return 1;
+}
+int main(void) {
+    if (!cup_rt_bind_arena(arena,sizeof arena)) return 1;
+    actor=cup_rt_new(0x0200040bu,104);
+    if (!actor || !cup_u_bind_startup_random(replay,actor)) return 2;
+    cup_aot_06000e89(actor);
+    unsigned char *dest=0;
+    if (draws!=3 || !cup_u_read_playerdata_puzzle(actor,&dest)) return 3;
+    const unsigned expected[3]={3,6,0};
+    for (unsigned i=0;i<3;i++) {
+        unsigned char *word=cup_rt_array_element(dest,CUP_PLAYERDATA_PUZZLE_ARRAY_TAG,i);
+        if (!word || word[0]!=expected[i] || word[1] || word[2] || word[3]) return 4;
+    }
+    return 0;
+}
+""",encoding="ascii")
+            ld.write_text("ENTRY(main)\nSECTIONS { . = 0x10000; .text : { *(.text*) } }\n",encoding="ascii")
+            subprocess.run([*cc,"-march=armv6k","-marm","-mfloat-abi=hard","-mfpu=vfp","-ffreestanding",
+                "-nostdlib","-O2",f"-I{native}",f"-Wl,-e,main,-T,{ld}",str(c),str(obj),
+                *[str(native/name) for name in ("cuphead_object_arena.c","cuphead_startup_random.c",
+                                               "cuphead_save_slot_array.c","cuphead_playerdata_list.c")],
+                "-o",str(elf)],check=True)
+            arm.FixedTimeTests.run_elf(self,elf)
 
     @unittest.skipUnless(os.getenv("ARM11_CC"),"set ARM11_CC")
     def test_link_generated_constructor_prefixes_and_execute_arm11(self):

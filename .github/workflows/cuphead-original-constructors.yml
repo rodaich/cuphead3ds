@@ -240,6 +240,7 @@ jobs:
               tools.cuphead_builder.test_cuphead_playerdata_dialogue_proof \
               tools.cuphead_builder.test_cuphead_dialoguer_initialize \
               tools.cuphead_builder.test_cuphead_playerdata_list_proof \
+              tools.cuphead_builder.test_cuphead_playerdata_list_aot \
               tools.cuphead_builder.test_cuphead_puzzle_random_proof \
               tools.cuphead_builder.test_cuphead_level_current \
               tools.cuphead_builder.test_cuphead_spawn_position_aot \

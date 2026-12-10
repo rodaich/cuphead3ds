@@ -3,12 +3,14 @@
 try:
     from .cuphead_collision_layout import Metadata, blob, identity, rows, table_name, type_name
     from .cuphead_playerdata_layout import signed_mscorlib
+    from .cuphead_puzzle_list_remove_proof import PuzzleListRemoveProofError, prove_puzzle_native_remove
     from .cuphead_transform_list_proof import (
         GAME, CLR, LIST, TransformListProofError, at, exact_body, exact_method, mono_member, same_assembly,
     )
 except ImportError:
     from cuphead_collision_layout import Metadata, blob, identity, rows, table_name, type_name
     from cuphead_playerdata_layout import signed_mscorlib
+    from cuphead_puzzle_list_remove_proof import PuzzleListRemoveProofError, prove_puzzle_native_remove
     from cuphead_transform_list_proof import (
         GAME, CLR, LIST, TransformListProofError, at, exact_body, exact_method, mono_member, same_assembly,
     )
@@ -197,7 +199,7 @@ def prove_playerdata_lists(md,tables,game,mono_methods):
         puzzle,_=exact_body(md.game,game,OWNER,PUZZLE_INIT&0xffffff,"CreateCursePuzzleVariables","200001")
         puzzle_sites=prove_puzzle_sites(puzzle)
         prove_mono_storage(mono,mono_methods)
-        return {"original_playerdata_lists_verified":True,
+        result={"original_playerdata_lists_verified":True,
                 "zone_ctor_method":ZONE_CTOR,"zone_ctor_site":zone_site,"zone_ctor_member":0x0a000000|ZONE_MEMBER,
                 "zone_element_type":0x02000000|ZONE,"zone_store_field":USED_ZONES,
                 "puzzle_init_method":PUZZLE_INIT,"puzzle_int32_sites":puzzle_sites,
@@ -207,6 +209,11 @@ def prove_playerdata_lists(md,tables,game,mono_methods):
                 "initial_count":0,"initial_capacity":0,"initial_version":0,
                 "puzzle_native_prefix":prove_puzzle_native_prefix(mono,mono_methods),
                 "covers_mutator_runtime":False,"covers_save_loading":False}
+        try:
+            result["puzzle_native_remove"]=prove_puzzle_native_remove(mono,mono_methods)
+        except (PuzzleListRemoveProofError,TransformListProofError,KeyError):
+            pass  # Refuse Remove without silently widening the signed prefix.
+        return result
     except PlayerDataListProofError:
         raise
     except TransformListProofError as exc:

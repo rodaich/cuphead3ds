@@ -11,4 +11,6 @@ typedef int (*CupUnityRandomInt)(void *state, uint32_t min, uint32_t max, uint32
 int cup_u_bind_startup_random(CupUnityRandomInt draw, void *state);
 int cup_u_startup_random_range(uint32_t min, uint32_t max, uint32_t *out);
 
+int cup_u_playerdata_puzzle_random_range(uint32_t min, uint32_t max, uint32_t *out);
+
 #endif

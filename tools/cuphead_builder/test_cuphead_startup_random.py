@@ -55,7 +55,7 @@ extern uint32_t cup_aot_06000aa3(void);
 static int draw(void *state, uint32_t min, uint32_t max, uint32_t *out) {
     unsigned *i=state;
     uint32_t ignored=7;
-    if (min || max!=2 || cup_u_startup_random_range(0,2,&ignored) || ignored!=7) return 0;
+    if (min || (max!=2 && max!=8) || cup_u_playerdata_puzzle_random_range(0,8,&ignored) || cup_u_startup_random_range(0,2,&ignored) || ignored!=7) return 0;
     *out=(*i)++;
     return 1;
 }
@@ -70,6 +70,9 @@ int main(void) {
     if (cup_u_startup_random_range(0,2,&out) || out!=7 || count!=3) return 4;
     if (!cup_rt_bind_arena(arena,sizeof arena) || cup_u_startup_random_range(0,2,&out)
         || out!=7 || count!=3 || !cup_u_bind_startup_random(draw,&count)) return 5;
+    if (cup_u_playerdata_puzzle_random_range(0,9,&out) || cup_u_playerdata_puzzle_random_range(1,8,&out) ||
+        !cup_u_playerdata_puzzle_random_range(0,8,&out) || out!=3 || count!=4 ||
+        cup_u_startup_random_range(0,8,&out)) return 6;
     return 0;
 }
 """,encoding="ascii")

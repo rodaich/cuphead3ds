@@ -22,6 +22,7 @@ try:
     from .cuphead_playerdata_layout import PlayerDataLayoutError, prove_playerdata_layout, puzzle_layout_receipt
     from .cuphead_playerdata_child_layout import ChildLayoutError, prove_playerdata_child_layouts
     from .cuphead_playerdata_list_proof import CLR, PlayerDataListProofError, prove_playerdata_lists
+    from .cuphead_puzzle_random_proof import CORE, PuzzleRandomProofError, prove_original_puzzle_random
     from .cuphead_playerinventory_layout import PlayerInventoryLayoutError, enroll_inventory_startup, prove_inventory_startup
     from .cuphead_transform_list_proof import TransformListProofError
     from .cuphead_progress_startup_sites import prove_original_progress_startup
@@ -40,6 +41,7 @@ except ImportError:
     from cuphead_playerdata_layout import PlayerDataLayoutError, prove_playerdata_layout, puzzle_layout_receipt
     from cuphead_playerdata_child_layout import ChildLayoutError, prove_playerdata_child_layouts
     from cuphead_playerdata_list_proof import CLR, PlayerDataListProofError, prove_playerdata_lists
+    from cuphead_puzzle_random_proof import CORE, PuzzleRandomProofError, prove_original_puzzle_random
     from cuphead_playerinventory_layout import PlayerInventoryLayoutError, enroll_inventory_startup, prove_inventory_startup
     from cuphead_transform_list_proof import TransformListProofError
     from cuphead_progress_startup_sites import prove_original_progress_startup
@@ -111,6 +113,12 @@ def probe(folder,dll,compiler,private_original=None):
                     binding["playerdata_lists"]=prove_playerdata_lists(md,md.game.net.mdtables,methods,mono)
                 except PlayerDataListProofError:
                     pass  # Never bind a collection by name or unchecked audit metadata.
+                if "playerdata_lists" in binding:
+                    try:
+                        core=aot.read_methods(folder/"CUPHEAD-MANAGED-METHODS.jsonl",CORE)
+                        binding["puzzle_random"]=prove_original_puzzle_random(md,methods,core)
+                    except (PuzzleRandomProofError, TransformListProofError, ValueError, KeyError, OSError):
+                        pass  # No provider bound from a refused native range proof.
                 try:
                     inventory=prove_inventory_startup(md,methods,mono)
                 except (PlayerInventoryLayoutError,TransformListProofError,PlayerDataLayoutError,PlayerDataListProofError):
