@@ -104,6 +104,9 @@ typedef struct {
  * as provided by the trusted installer; all wrappers must be fresh in this
  * registry. A rejected batch has no registered effects. This does not allocate,
  * read/render assets, fix serialized references or execute Unity lifecycle. */
+/* Same checked registration, but with an exact authored root count. */
+int cup_u_register_scene_forest(const CupPrefabOwnerBoot *owners, uint32_t owner_count,
+    const CupPrefabComponentBoot *components, uint32_t component_count, uint32_t expected_roots);
 int cup_u_register_prefab_structure(const CupPrefabOwnerBoot *owners, uint32_t owner_count,
                                     const CupPrefabComponentBoot *components, uint32_t component_count);
 

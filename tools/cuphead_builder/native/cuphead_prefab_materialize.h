@@ -31,6 +31,16 @@ int cup_u_materialize_prefab_with_authored_state(uint32_t expected_generation,
     const CupPrefabScalarSlot *, uint32_t, const CupPrefabScalarWrite *, uint32_t,
     unsigned char **owner_handles, unsigned char **component_handles);
 
+/* Native structural transaction for an already verified scene plan.
+ * Unlike prefab registration, several independent roots are allowed and
+ * their number must match exactly. Same-batch references can cross roots.
+ * This does not publish scene membership or run authored lifecycle methods. */
+int cup_u_materialize_scene_forest(uint32_t expected_generation,
+    const CupPrefabOwnerSpec *, uint32_t, const CupPrefabComponentSpec *, uint32_t, uint32_t expected_roots,
+    const CupPrefabReferenceSlot *, uint32_t, const CupPrefabReferenceFixup *, uint32_t,
+    const CupPrefabScalarSlot *, uint32_t, const CupPrefabScalarWrite *, uint32_t,
+    unsigned char **owner_handles, unsigned char **component_handles);
+
 /* Prepare only already source-verified rows resolved by the trusted loader to
  * its exact native type IDs and production payload sizes. Owners are parent
  * first; components are in authored order, grouped by owner; each needs one

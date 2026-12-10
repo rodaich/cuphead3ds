@@ -8,7 +8,7 @@ typedef struct {
     const CupPrefabComponentSpec *components;
     CupPrefabOwnerBoot *owner_rows;
     CupPrefabComponentBoot *component_rows;
-    uint32_t owner_count, component_count;
+    uint32_t owner_count, component_count, root_count;
     uint32_t generation, slot_count, fixup_count;
     const CupPrefabReferenceSlot *slots;
     const CupPrefabReferenceFixup *fixups;
@@ -114,13 +114,13 @@ static int publish_structure(unsigned char *const *fresh, uint32_t count, void *
         return 0;
     if ((p->scalar_count || p->write_count) && !restore_scalars(p,fresh,count))
         return 0;
-    return cup_u_register_prefab_structure(p->owner_rows, p->owner_count,
-                                           p->component_rows, p->component_count);
+    return cup_u_register_scene_forest(p->owner_rows,p->owner_count,
+        p->component_rows,p->component_count,p->root_count);
 }
 
-int cup_u_materialize_prefab_with_authored_state(uint32_t expected_generation,
+int cup_u_materialize_scene_forest(uint32_t expected_generation,
     const CupPrefabOwnerSpec *owners, uint32_t owner_count,
-    const CupPrefabComponentSpec *components, uint32_t component_count,
+    const CupPrefabComponentSpec *components, uint32_t component_count, uint32_t expected_roots,
     const CupPrefabReferenceSlot *slots, uint32_t slot_count,
     const CupPrefabReferenceFixup *fixups, uint32_t fixup_count,
     const CupPrefabScalarSlot *scalars, uint32_t scalar_count,
@@ -128,7 +128,7 @@ int cup_u_materialize_prefab_with_authored_state(uint32_t expected_generation,
     unsigned char **owner_handles, unsigned char **component_handles)
 {
     if (!owners || !components || !owner_handles || !component_handles ||
-        !owner_count || owner_count > CUP_ARENA_FRESH_LIMIT/2 ||
+        !expected_roots || expected_roots > owner_count || owner_count > CUP_ARENA_FRESH_LIMIT/2 ||
         component_count < owner_count || component_count > CUP_ARENA_FRESH_LIMIT-owner_count)
         return 0;
     const uint32_t total = owner_count + component_count;
@@ -155,7 +155,7 @@ int cup_u_materialize_prefab_with_authored_state(uint32_t expected_generation,
     for (uint32_t i = 0; i < owner_count; ++i)
         if (!(seen[i/32] & (UINT32_C(1) << (i % 32))))
             return 0;
-    PrefabPublication p = {owners, components, owner_rows, component_rows, owner_count, component_count,
+    PrefabPublication p = {owners, components, owner_rows, component_rows, owner_count, component_count, expected_roots,
                            expected_generation,slot_count,fixup_count,slots,fixups,
                            scalars,writes,scalar_count,write_count};
     if (!cup_rt_publish_fresh_batch(expected_generation, specs, total, publish_structure, &p))
@@ -165,6 +165,19 @@ int cup_u_materialize_prefab_with_authored_state(uint32_t expected_generation,
     for (uint32_t i = 0; i < component_count; ++i)
         component_handles[i] = component_rows[i].component;
     return 1;
+}
+
+int cup_u_materialize_prefab_with_authored_state(uint32_t expected_generation,
+    const CupPrefabOwnerSpec *owners, uint32_t owner_count,
+    const CupPrefabComponentSpec *components, uint32_t component_count,
+    const CupPrefabReferenceSlot *slots, uint32_t slot_count,
+    const CupPrefabReferenceFixup *fixups, uint32_t fixup_count,
+    const CupPrefabScalarSlot *scalars, uint32_t scalar_count,
+    const CupPrefabScalarWrite *writes, uint32_t write_count,
+    unsigned char **owner_handles, unsigned char **component_handles)
+{
+    return cup_u_materialize_scene_forest(expected_generation,owners,owner_count,components,component_count,1,
+        slots,slot_count,fixups,fixup_count,scalars,scalar_count,writes,write_count,owner_handles,component_handles);
 }
 
 int cup_u_materialize_prefab_with_fixups(uint32_t expected_generation,

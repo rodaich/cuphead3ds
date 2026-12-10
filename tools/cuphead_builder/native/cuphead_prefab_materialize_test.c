@@ -88,5 +88,27 @@ int main(void)
         out_owner[0] != arena+24 || cup_rt_typeof(other_arena+8))
         return 7;
 
+    /* Scene forests use the same fresh transaction but the prefab API
+       remains single-root. Exact cross-root references are patched before
+       publication. Reject a root-count mismatch without consuming memory. */
+    generation = cup_rt_generation();
+    owners[1].parent_owner_index = UINT32_MAX;
+    unsigned char *forest_owners[2]={0}, *forest_components[4]={0};
+    uint32_t checkpoint=cup_rt_allocation_checkpoint();
+    if (cup_u_materialize_prefab_structure(generation,owners,2,components,4,
+                                           forest_owners,forest_components) ||
+        cup_u_materialize_scene_forest(generation,owners,2,components,4,1,
+            slots,3,fixups,3,0,0,0,0,forest_owners,forest_components) ||
+        forest_owners[0] || forest_components[2] ||
+        cup_rt_allocation_checkpoint()!=checkpoint)
+        return 10;
+    if (!cup_u_materialize_scene_forest(generation,owners,2,components,4,2,
+            slots,3,fixups,3,0,0,0,0,forest_owners,forest_components) ||
+        !cup_u_read_transform_parent(forest_components[1],CUP_NATIVE_TRANSFORM,&parent) || parent ||
+        !cup_u_read_transform_parent(forest_components[3],CUP_NATIVE_TRANSFORM,&parent) || parent ||
+        reference_word(forest_components[0]+4)!=(uintptr_t)forest_components[3] ||
+        reference_word(forest_components[2]+8)!=(uintptr_t)forest_owners[1] ||
+        !cup_u_is_registered_gameobject(forest_owners[1],CUP_NATIVE_GAMEOBJECT))
+        return 11;
     return 0;
 }

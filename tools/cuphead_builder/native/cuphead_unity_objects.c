@@ -2,6 +2,7 @@
 #include "cuphead_object_arena.h"
 #include "cuphead_unity_create.h"
 #include "cuphead_managed_string.h"
+#include "cuphead_unity_name_internal.h"
 
 #define MAX_OBJECTS 256u
 
@@ -671,29 +672,35 @@ int cup_u_reparent_leaf_into_identity(const unsigned char *child, const unsigned
     return 1;
 }
 
-int cup_u_register_prefab_structure(const CupPrefabOwnerBoot *owners, uint32_t owner_count,
-                                    const CupPrefabComponentBoot *components, uint32_t component_count)
+int cup_u_register_scene_forest(const CupPrefabOwnerBoot *owners, uint32_t owner_count,
+    const CupPrefabComponentBoot *components, uint32_t component_count, uint32_t expected_roots)
 {
     sync();
-    if (!owners || !components || !owner_count || owner_count > MAX_OBJECTS-count ||
-        component_count < owner_count || component_count > MAX_OBJECTS-count-owner_count)
+    if (!owners || !components || !expected_roots || expected_roots > owner_count ||
+        owner_count > MAX_OBJECTS-count || component_count < owner_count ||
+        component_count > MAX_OBJECTS-count-owner_count)
         return 0;
+    uint32_t roots = 0;
     for (uint32_t i = 0; i < owner_count; ++i) {
         const CupPrefabOwnerBoot *row = &owners[i];
         const CupTransformPoseWords *pose = row->authored_local_pose;
         if (cup_rt_typeof(row->owner) != CUP_NATIVE_GAMEOBJECT || find(row->owner) != count ||
             cup_rt_typeof(row->transform) != CUP_NATIVE_TRANSFORM || find(row->transform) != count ||
-            row->active_self > 1 || row->layer >= 32 || (i == 0 ? row->parent_owner_index != UINT32_MAX
-                                          : row->parent_owner_index >= i) ||
+            row->active_self > 1 || row->layer >= 32 ||
+            (row->parent_owner_index != UINT32_MAX && row->parent_owner_index >= i) ||
             (row->transform_kind != CUP_U_TRANSFORM_PLAIN && row->transform_kind != CUP_U_TRANSFORM_RECT) ||
             !pose || !pose_vector_finite(pose->position,3) || !pose_vector_finite(pose->rotation,4) ||
             !pose_vector_finite(pose->scale,3) ||
             !((pose->rotation[0] | pose->rotation[1] | pose->rotation[2] | pose->rotation[3]) & 0x7fffffffu))
             return 0;
+        if (row->parent_owner_index == UINT32_MAX)
+            ++roots;
         for (uint32_t j = 0; j < i; ++j)
             if (row->owner == owners[j].owner || row->transform == owners[j].transform)
                 return 0;
     }
+    if (roots != expected_roots)
+        return 0;
     uint32_t transforms = 0;
     for (uint32_t i = 0; i < component_count; ++i) {
         const CupPrefabComponentBoot *row = &components[i];
@@ -746,6 +753,12 @@ int cup_u_register_prefab_structure(const CupPrefabOwnerBoot *owners, uint32_t o
     return 1;
 }
 
+int cup_u_register_prefab_structure(const CupPrefabOwnerBoot *owners, uint32_t owner_count,
+    const CupPrefabComponentBoot *components, uint32_t component_count)
+{
+    return cup_u_register_scene_forest(owners,owner_count,components,component_count,1);
+}
+
 int cup_u_set_gameobject_layer(const unsigned char *object, uint32_t layer)
 {
     sync();
@@ -791,14 +804,13 @@ int cup_u_register_named_gameobject(unsigned char *owner, unsigned char *transfo
  * narrow native bridge is used only at the authenticated LevelInit call.
  * A source-enrolled controller is already attached before LevelInit.
  * https://docs.unity3d.com/2017.4/Documentation/ScriptReference/Object-name.html */
-int cup_u_set_player_controller_object_name(const unsigned char *receiver, const unsigned char *name)
+int cup_u_commit_player_controller_object_name(const unsigned char *receiver, const unsigned char *name)
 {
     const uint32_t type = cup_rt_typeof(receiver);
     if (type != 0x02000a1du && type != 0x02000a99u && type != 0x020009ddu)
         return 0;
     unsigned char *owner;
-    uint32_t length;
-    if (!cup_u_read_component_gameobject(receiver,&owner) || !cup_rt_string_length(name,&length))
+    if (cup_rt_typeof(name)!=CUP_MANAGED_STRING_TAG || !cup_u_read_component_gameobject(receiver,&owner))
         return 0;
     const unsigned i=find(owner);
     if (i==count)
