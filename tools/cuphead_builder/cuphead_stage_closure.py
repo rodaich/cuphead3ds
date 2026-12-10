@@ -53,7 +53,7 @@ def expand_stage_closure(seeds, load_node, *, max_nodes=4096, max_edges=65536):
                 issues["decoded_type_mismatch"] += 1
                 continue
             status = node.get("status")
-            if status != "decoded":
+            if status not in {"decoded", "script_generated"}:
                 issues[status or "missing_decode_status"] += 1
             row = {"file": file, "path_id": pid, "type": node["type"], "status": status, "references": []}
             nodes.append(row)

@@ -12,6 +12,7 @@ on:
       - tools/cuphead_builder/cuphead_stage_index.py
       - tools/cuphead_builder/cuphead_stage_timing.py
       - tools/cuphead_builder/cuphead_stage_graph.py
+      - tools/cuphead_builder/cuphead_script_schema.py
       - tools/cuphead_builder/cuphead_stage_closure.py
       - tools/cuphead_builder/cuphead_stage_sprites.py
       - tools/cuphead_builder/cuphead_cil_backend.py
@@ -35,7 +36,7 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y p7zip-full
           python -m pip install --upgrade pip
-          python -m pip install UnityPy Pillow dnfile dncil
+          python -m pip install UnityPy==1.25.4 Pillow dnfile dncil
 
       - name: Download original Cuphead sources from configured secrets
         env:
@@ -142,7 +143,10 @@ jobs:
           print(matches[0]["build_index"])
           PY
           )"
-          python tools/cuphead_builder/cuphead_stage_graph.py "$GAME" --scene "$SELECTOR" --summary-only --expand-externals \
+          if ! python -m pip install TypeTreeGeneratorAPI==0.0.10; then
+            echo "Optional managed typetree generator unavailable; retaining verified MonoBehaviour headers."
+          fi
+          python tools/cuphead_builder/cuphead_stage_graph.py "$GAME" --scene "$SELECTOR" --summary-only --expand-externals --generate-script-fields \
             > "$RUNNER_TEMP/cuphead-original-stage-summary.json"
           cat "$RUNNER_TEMP/cuphead-original-stage-summary.json"
 

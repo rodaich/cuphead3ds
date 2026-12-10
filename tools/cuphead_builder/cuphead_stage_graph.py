@@ -16,9 +16,11 @@ from collections import Counter
 from pathlib import Path
 
 try:
+    from .cuphead_script_schema import ManagedScriptSchemas, ScriptSchemaError
     from .cuphead_stage_closure import expand_stage_closure
     from .cuphead_stage_index import StageIndexError, create_index, data_directory, select_scene
 except ImportError:
+    from cuphead_script_schema import ManagedScriptSchemas, ScriptSchemaError
     from cuphead_stage_closure import expand_stage_closure
     from cuphead_stage_index import StageIndexError, create_index, data_directory, select_scene
 
@@ -99,7 +101,8 @@ def external_table(serialized):
 
 
 class LocalExternalResolver:
-    def __init__(self, data, loader):
+    def __init__(self, data, loader, schemas=None):
+        self.schemas = schemas
         self.data, self.loader = data.resolve(strict=True), loader
         self.entries = {}
         for item in data.iterdir():
@@ -175,6 +178,13 @@ class LocalExternalResolver:
             if kind != "MonoBehaviour":
                 raise
             tree, status = script_header(obj), "script_header"
+            if self.schemas is not None:
+                try:
+                    tree, _ = generate_script_payload(obj, tree, self.cache[path], self.external_lists[path],
+                                                       self.readers[path], self, self.schemas)
+                    status = "script_generated"
+                except Exception:
+                    pass  # Closure records header-only as incomplete.
         if not isinstance(tree, dict):
             raise ValueError("typetree did not return a dictionary")
         refs = (resolve_reference(field, file_id, target, self.cache[path], self.external_lists[path], self)
@@ -296,7 +306,20 @@ def script_header(obj):
     return {k: head[k] for k in ("m_GameObject", "m_Script", "m_Enabled") if k in head}
 
 
-def stage_graph(install: Path, selector: str, *, loader=None, resolve_externals=False, expand_externals=False) -> dict:
+def generate_script_payload(obj, header, types, externals, readers, resolver, schemas):
+    pointer = header["m_Script"]
+    ref = resolve_reference("/m_Script", pointer["m_FileID"], pointer["m_PathID"], types, externals, resolver)
+    status = ref["status"]
+    if status not in {"resolved_local", "resolved_external"} or ref.get("target_type") != "MonoScript":
+        raise ScriptSchemaError("monoscript_reference_unverified")
+    if status == "resolved_external":
+        path = resolver.paths_by_name[ref["target_file"]]
+        readers = resolver.readers[path]
+    return schemas.decode(obj, readers[ref["path_id"]])
+
+
+def stage_graph(install: Path, selector: str, *, loader=None, resolve_externals=False, expand_externals=False,
+                generate_script_fields=False) -> dict:
     if loader is None:
         try:
             import UnityPy
@@ -327,11 +350,15 @@ def stage_graph(install: Path, selector: str, *, loader=None, resolve_externals=
         raise StageIndexError(f"cannot read selected Unity scene: {type(exc).__name__}") from exc
 
     result, edge_status = [], Counter()
-    resolver = LocalExternalResolver(data, loader) if resolve_externals or expand_externals else None
+    schemas = ManagedScriptSchemas(data) if generate_script_fields else None
+    resolver = LocalExternalResolver(data, loader, schemas) if resolve_externals or expand_externals or schemas else None
+    readers = {obj.path_id: obj for obj in objects}
+    script_failures = Counter()
     for obj in sorted(objects, key=lambda item: item.path_id):
         kind = object_types[obj.path_id]
         node = {"path_id": obj.path_id, "type": kind, "status": "decoded", "fields": {}, "references": []}
         try:
+            generated_keys = ()
             parser = getattr(obj, "parse_as_dict", None) or obj.read_typetree
             try:
                 tree = parser()
@@ -340,13 +367,25 @@ def stage_graph(install: Path, selector: str, *, loader=None, resolve_externals=
                     raise
                 tree = script_header(obj)
                 node["status"] = "script_header"
+                if schemas is not None:
+                    try:
+                        decoded, keys = generate_script_payload(obj, tree, object_types, externals, readers,
+                                                                resolver, schemas)
+                        # Prove the values can be kept in the local graph before
+                        # dropping the conservative header-only fallback.
+                        plain({key: decoded[key] for key in keys})
+                        tree, generated_keys = decoded, keys
+                        node["status"] = "script_generated"
+                    except Exception as exc:
+                        reason = str(exc) if isinstance(exc, ScriptSchemaError) else type(exc).__name__
+                        script_failures[reason] += 1
             if not isinstance(tree, dict):
                 raise ValueError("typetree did not return a dictionary")
             refs = [resolve_reference(field, file_id, pid, object_types, externals, resolver)
                     for field, file_id, pid in pptrs(tree)]
             node["references"] = refs
             edge_status.update(ref["status"] for ref in refs)
-            wanted = TYPE_FIELDS.get(kind, set()) | COMMON_COMPONENT_FIELDS
+            wanted = TYPE_FIELDS.get(kind, set()) | COMMON_COMPONENT_FIELDS | set(generated_keys)
             if kind in COLLIDERS:
                 wanted |= COLLIDER_FIELDS
             node["fields"] = {key: plain(tree[key]) for key in sorted(wanted & tree.keys())}
@@ -379,7 +418,10 @@ def stage_graph(install: Path, selector: str, *, loader=None, resolve_externals=
                     if not closure else closure["queued_unexpanded"],
                     "externals_walked": None if closure is None else len(closure["nodes"]),
                     "external_issue_counts": None if closure is None else closure["issue_counts"],
-                    "typetree_errors": failures, "script_header_only": headers, "local_closed": (
+                    "typetree_errors": failures, "script_header_only": headers,
+                    "script_generated": sum(node["status"] == "script_generated" for node in result),
+                    "script_generation_issue_counts": dict(sorted(script_failures.items())),
+                    "local_closed": (
                         failures == 0 and headers == 0 and not issues and
                         all(status in {"null", "resolved_local", "unresolved_external", "resolved_external"} for status in edge_status)
                     ), "fully_closed": (unresolved == 0 and failures == 0 and headers == 0 and not issues
@@ -397,12 +439,14 @@ def main(argv=None) -> int:
                         help="check exact local .assets file references without expanding their graph")
     parser.add_argument("--expand-externals", action="store_true",
                         help="walk verified local external references with explicit depth/budget failures")
+    parser.add_argument("--generate-script-fields", action="store_true",
+                        help="recover stripped Unity 2017 MonoBehaviour schemas from the local Managed DLLs")
     parser.add_argument("--require-closed", action="store_true",
                         help="fail if any dependency, object or hierarchy is unproven")
     args = parser.parse_args(argv)
     try:
         graph = stage_graph(args.installation, args.scene, resolve_externals=args.resolve_externals,
-                            expand_externals=args.expand_externals)
+                            expand_externals=args.expand_externals, generate_script_fields=args.generate_script_fields)
     except (OSError, StageIndexError) as exc:
         print(f"stage graph: {exc}", file=sys.stderr)
         return 1
