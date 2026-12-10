@@ -225,6 +225,15 @@ jobs:
       - uses: actions/checkout@v4
       - name: Install Citro2D
         run: dkp-pacman -S --needed --noconfirm citro2d
+      - name: Compile the native PICA200 texture upload adapter with devkitARM
+        run: |
+          set -eu
+          for source in cuphead_pica_tex_upload cuphead_pica_tex_citro3d; do
+            "${DEVKITPRO}/devkitARM/bin/arm-none-eabi-gcc" \
+              -std=gnu11 -Wall -Wextra -Werror -D__3DS__ -march=armv6k -mfloat-abi=hard -mfpu=vfp \
+              -isystem "${DEVKITPRO}/libctru/include" \
+              -c "tools/cuphead_builder/native/${source}.c" -o "/tmp/${source}.o"
+          done
       - name: Build standalone Cuphead renderer
         run: make -C cuphead_preview
       - name: Upload preview 3DSX
