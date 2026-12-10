@@ -62,3 +62,15 @@ and distinguishes [its CPU projection convention from platform GPU projections](
 The verified observation keeps those matrices in Unity's CPU convention.
 Do not pass them to the PICA renderer as GPU clip matrices without independent
 depth, viewport orientation and calibration evidence.
+
+### Original scene membership order
+
+`CupheadUnitySceneQueryObservation.cs` accepts only the array returned by
+the exact original query and independently scoped live objects from the
+same loaded Root Pack scene and frame. It records same-scene root order,
+component active flags, raw HideFlags, and the returned component slots.
+It does not launch the game, resolve names to source identities or infer
+membership from serialized IDs. Only the verified matching current active
+set may use the resulting order; a different set or conflicting capture
+must not be substituted. The output is private and the observer has not
+been run in the original game.
