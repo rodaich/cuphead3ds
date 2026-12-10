@@ -14,12 +14,13 @@ jobs:
       - name: Install ARM toolchain
         run: |
           sudo apt-get update
-          sudo apt-get install -y --no-install-recommends gcc-arm-none-eabi binutils-arm-none-eabi
+          sudo apt-get install -y --no-install-recommends gcc-arm-none-eabi binutils-arm-none-eabi qemu-user
       - name: Run host and ARM object tests
         working-directory: tools/cuphead_builder
         env:
           ARM_CC: arm-none-eabi-gcc
           ARM_READELF: arm-none-eabi-readelf
+          ARM_QEMU: qemu-arm
         run: |
           ulimit -c 0
-          python3 -m unittest -v test_reference_ops test_scalar_ops test_arm_object
+          python3 -m unittest -v test_reference_ops test_scalar_ops test_arm_object test_arm_execution
