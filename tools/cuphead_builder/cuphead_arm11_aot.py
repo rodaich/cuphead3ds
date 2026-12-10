@@ -601,6 +601,15 @@ def unity_camera_member(operand, camera_values, vector2, value_types):
             return ("component", camera_values[owner], names.index(member))
         if member == ".ctor" and sig == f"20{len(names):02x}01" + "0c" * len(names):
             return ("ctor", camera_values[owner], len(names))
+    if owner == "UnityEngine.Quaternion" and member == "op_Multiply":
+        try:
+            args, result, instance = signature(operand, {}, {}, value_types)
+        except ValueError:
+            return None
+        quat = "val:" + camera_values["UnityEngine.Quaternion"]
+        vec = "val:" + camera_values["UnityEngine.Vector3"]
+        if not instance and args == (quat, vec) and result == vec:
+            return ("rotate", quat, vec)
     if owner == "UnityEngine.Vector2" and member == "op_Implicit":
         try:
             args, result, instance = signature(operand, {}, {}, value_types)
@@ -653,7 +662,7 @@ def unity_transform_rotation(operand, quaternion):
 
 def lower_method(token, record, get_sig, methods, fields, enum32, ref_types, method_owners,
                  local_signatures, factories, object_sizes, arena_ref_writes, base_prefixes, test_types,
-                 unity_registry, lookup_types, store_types, value_types, closed_lists, externals, array_types, fixed_time, vector2_math, camera_values):
+                 unity_registry, lookup_types, store_types, value_types, closed_lists, externals, array_types, fixed_time, vector2_math, camera_values, core_quat):
     require(record.get("body_status") == "decoded", "method body was not decoded")
     require(record.get("exception_handlers") == [], "exception handlers or unknown exception metadata")
     markers, result, instance = get_sig(token)
@@ -741,7 +750,17 @@ def lower_method(token, record, get_sig, methods, fields, enum32, ref_types, met
                     and (op in ("call", "callvirt", "ldc.r4")
                          or bool(re.fullmatch(r"ldarg(?:\.[0-3])?|ldc\.i4(?:\.s|\.m1|\.[0-8])?", op))))
                 component_store = op == "stfld" and member in {"UnityEngine.Vector2::x", "UnityEngine.Vector2::y"}
-                require(direct_read or building_vector or component_store,
+                # The raw CoreModule multiply has a live destination
+                # Vector3 address while it reads input component addresses.
+                # This never lets managed addresses enter an ABI or branch.
+                core_store = (core_quat and place == "local" and owner == core_quat["vec"]
+                    and record.get("init_locals") is True
+                    and ((len(borrows) == 1
+                          and (op in {"ldarga", "ldarga.s", "ldc.r4", "add", "sub", "mul", "stfld"}
+                               or bool(re.fullmatch(r"ldloc(?:\.[0-3s])?", op))))
+                         or (len(borrows) == 2 and is_borrow(types[-1]) and op == "ldfld"
+                             and borrow_parts(borrows[1])[0] == "arg")))
+                require(direct_read or building_vector or component_store or core_store,
                         "value address may only be consumed by an immediate field read or audited getter/Vector2 operation")
             if op == "nop":
                 pass
@@ -867,7 +886,11 @@ def lower_method(token, record, get_sig, methods, fields, enum32, ref_types, met
                 require(height >= obj_depth, "evaluation stack underflow")
                 objkind = types[-obj_depth]
                 borrowed = is_borrow(objkind)
-                require(objkind == "self" or is_ref(objkind) or (borrowed and op == "ldfld"),
+                scoped_store = (borrowed and op == "stfld" and core_quat
+                                and borrow_parts(objkind)[0] == "local"
+                                and borrow_parts(objkind)[2] == core_quat["vec"]
+                                and record.get("init_locals") is True)
+                require(objkind == "self" or is_ref(objkind) or (borrowed and op == "ldfld") or scoped_store,
                         "field access requires a typed receiver")
                 owner_token = (borrow_parts(objkind)[2] if borrowed else own_token if objkind == "self"
                                else objkind[4:])
@@ -888,6 +911,8 @@ def lower_method(token, record, get_sig, methods, fields, enum32, ref_types, met
                 kind = marker if is_ref(marker) else value_kind(marker)
                 if borrowed:
                     require(kind in ("value", "float") or is_value(kind), "value borrow cannot read a reference field")
+                if scoped_store:
+                    require(kind == "float" and width == 4, "CoreModule Vector3 stores require one binary32 slot")
                 obj = stack(obj_depth, objkind)
                 guard = f"if (!{obj}) __builtin_trap();\n    " if is_ref(objkind) else ""
                 slot = f"({obj} + {offset}u)"
@@ -1114,6 +1139,12 @@ def lower_method(token, record, get_sig, methods, fields, enum32, ref_types, met
                     factories.add(ctor)
                 pushed = (kind,)
                 dependencies.add(ctor)
+            elif op == "call" and camera and camera[0] == "rotate":
+                drops, adds = 2, 1
+                quat, vec = camera[1:]
+                required, pushed = (quat, vec), (vec,)
+                statement = (f"cup_u_quaternion_mul_vector3({stack(2, vec)}.w, "
+                             f"{stack(2, quat)}.w, {stack(1, vec)}.w);")
             elif op == "call" and camera and camera[0] == "convert":
                 drops = adds = 1
                 src, dst = camera[1:]
@@ -1404,7 +1435,7 @@ def field_layout(owner_name, owner_token, operand, fields, enum32, ref_types, th
     return offset, width, marker
 
 
-def emit_c(methods, roots, fields=None, enum32=None, ref_types=None, method_owners=None, local_signatures=None, factories=(), object_sizes=None, arena_ref_writes=False, base_prefixes=None, unity_registry=False, value_types=None, closed_lists=None, external_types=None, array_types=None, proven_collision_arrays=None, fixed_time=None, vector2_math=None, camera_values=None):
+def emit_c(methods, roots, fields=None, enum32=None, ref_types=None, method_owners=None, local_signatures=None, factories=(), object_sizes=None, arena_ref_writes=False, base_prefixes=None, unity_registry=False, value_types=None, closed_lists=None, external_types=None, array_types=None, proven_collision_arrays=None, fixed_time=None, vector2_math=None, camera_values=None, core_quat=None):
     """Lower selected methods and their same-module call closure."""
     signatures = {}
     definitions = {}
@@ -1418,6 +1449,11 @@ def emit_c(methods, roots, fields=None, enum32=None, ref_types=None, method_owne
     require(vector2_math is None or (externals.get(vector2_math) == "UnityEngine.Vector2"
                                      and value_types.get(vector2_math) == 8),
             "invalid verified Vector2 math ABI")
+    core_quat = core_quat or {}
+    require(not core_quat or (set(core_quat) == {"vec", "quat"} and len(roots) == 1
+                and value_types.get(core_quat["vec"]) == 12 and value_types.get(core_quat["quat"]) == 16
+                and all(re.fullmatch(r"0x02[0-9a-f]{6}", t) for t in core_quat.values())),
+            "invalid CoreModule quaternion helper aggregate ABI")
     camera_values = camera_values or {}
     require(not camera_values or (vector2_math is not None and camera_values.keys() == CAMERA_VALUE_FIELDS.keys()
                 and all(externals.get(tok) == name and value_types.get(tok) == 4 * len(CAMERA_VALUE_FIELDS[name])
@@ -1450,6 +1486,7 @@ def emit_c(methods, roots, fields=None, enum32=None, ref_types=None, method_owne
     require(all((token.startswith("0x02") and size in (4, 8))
                 or (externals.get(token) == "UnityEngine.Vector2" and size == 8)
                 or (token in camera_values.values() and size in (12, 16))
+                or token in core_quat.values()
                 for token, size in value_types.items()), "unverified external value type or aggregate ABI")
     require(all(not token.startswith("0x01") or externals.get(token) in EXTERNAL_REF_NAMES
                 for token in ref_types), "unverified external reference type")
@@ -1482,7 +1519,7 @@ def emit_c(methods, roots, fields=None, enum32=None, ref_types=None, method_owne
             get_sig(token)
             definitions[token], deps = lower_method(token, methods[token], get_sig, methods, fields or {}, enum32,
                                                       ref_types, method_owners, local_signatures, all_factories,
-                                                      object_sizes or {}, arena_ref_writes, base_prefixes, test_types, unity_registry, lookup_types, store_types, value_types, closed_lists, externals, array_types, fixed_time, vector2_math, camera_values)
+                                                      object_sizes or {}, arena_ref_writes, base_prefixes, test_types, unity_registry, lookup_types, store_types, value_types, closed_lists, externals, array_types, fixed_time, vector2_math, camera_values, core_quat)
         except Unsupported as exc:
             record = methods.get(token, {})
             raise Unsupported(f"{token:#010x} {record.get('type', '')}::{record.get('name', '')}: {exc}") from exc
@@ -1528,6 +1565,8 @@ def emit_c(methods, roots, fields=None, enum32=None, ref_types=None, method_owne
     if any("cup_ref(" in x for x in bodies):
         header += ['_Static_assert(sizeof(void *) == 4, "32-bit native object references required");',
                    "static inline unsigned char *cup_ref(u32 v) { return (unsigned char *)(__UINTPTR_TYPE__)v; }"]
+    if any("cup_u_quaternion_mul_vector3(" in x for x in bodies):
+        header.append("extern void cup_u_quaternion_mul_vector3(u32 *out, const u32 *quat, const u32 *vec);")
     wrappers = [ctor_factory(t, methods[t], get_sig(t), fields or {}, ref_types, method_owners, object_sizes or {})
                 for t in sorted(all_factories)]
     for token, size in sorted(value_types.items()):
@@ -1586,6 +1625,68 @@ def emit_c(methods, roots, fields=None, enum32=None, ref_types=None, method_owne
     return "\n\n".join(["\n".join(header + decls), *(definitions[t] for t in sorted(definitions)), *wrappers]) + "\n"
 
 
+def core_quaternion_source(methods, index):
+    """Emit the exact pure CoreModule body, with an explicit cross-module ABI."""
+    assembly = "UnityEngine.CoreModule.dll"
+    values, fields, tokens = {}, {}, {}
+    for name, components in CAMERA_VALUE_FIELDS.items():
+        candidates = [row for row in index["classes"] if row.get("assembly") == assembly
+                      and row.get("full_name") == name]
+        require(len(candidates) == 1 and candidates[0].get("base_type") == "System.ValueType"
+                and candidates[0].get("layout_kind") == "sequential",
+                f"quaternion helper requires an audited CoreModule sequential {name}")
+        row, size = candidates[0], 4 * len(components)
+        token = row["metadata_token"]
+        tokens[name], values[token] = token, size
+        metadata = row.get("field_metadata") or []
+        require(all(type(item.get("static")) is bool for item in metadata),
+                "missing audited camera field flags")
+        instance = [item for item in metadata if not item["static"]]
+        require([(f.get("name"), f.get("signature_hex")) for f in instance] == [(c, "060c") for c in components],
+                f"{name} CoreModule layout must exactly match ordered binary32 fields")
+        for i, f in enumerate(instance):
+            require(re.fullmatch(r"0x04[0-9a-f]{6}", f["metadata_token"]) and f["metadata_token"] not in fields,
+                    "invalid or duplicate CoreModule field")
+            fields[f["metadata_token"]] = dict(owner=name, owner_token=token,
+                symbol=f"{name}::{f['name']}", signature_hex=f["signature_hex"], offset=4*i, object_size=size)
+    quat, vec = tokens["UnityEngine.Quaternion"], tokens["UnityEngine.Vector3"]
+    expected = (("val:" + quat, "val:" + vec), "val:" + vec, False)
+    matches = []
+    for token, row in methods.items():
+        if row.get("assembly") == assembly and row.get("declaring_type_token") == quat and row.get("name") == "op_Multiply":
+            try:
+                if signature(row, {}, {}, values) == expected:
+                    matches.append((token, row))
+            except ValueError:
+                continue
+    require(len(matches) == 1, "missing or ambiguous CoreModule Quaternion-vector multiplication overload")
+    token, record = matches[0]
+    require(record.get("body_status") == "decoded" and record.get("init_locals") is True
+            and record.get("exception_handlers") == [] and record.get("is_static") is True
+            and record.get("instructions")
+            and all(re.fullmatch(r"(?:nop|ldarga(?:\.s)?|ldfld|ldloca(?:\.s)?|(?:ldloc|stloc)(?:\.[0-3s])?"
+                                 r"|ldc\.r4|mul|add|sub|stfld|br(?:\.s)?|ret)", i.get("opcode", ""))
+                    for i in record["instructions"]),
+            "quaternion multiply is not an audited pure binary32 body")
+    source = emit_c({token: record}, [token], fields=fields, value_types=values,
+                    core_quat={"vec": vec, "quat": quat})
+    body_name = "cup_core_quaternion_vector_body"
+    vec_type = ctype("val:" + vec)
+    # The original MethodDef RID is only unique within its own module.
+    # Keep it private so it cannot collide with the same game-module RID.
+    source = source.replace(f"{vec_type} {export_name(token)}(", f"static {vec_type} {body_name}(")
+    return source + quaternion_adapter(body_name, quat, vec)
+
+
+def quaternion_adapter(body_name, quat, vec):
+    q_type, v_type = ctype("val:" + quat), ctype("val:" + vec)
+    return (f"void cup_u_quaternion_mul_vector3(u32 *out, const u32 *q, const u32 *v) {{\n"
+            f"    {q_type} qv = {{{{q[0], q[1], q[2], q[3]}}}};\n"
+            f"    {v_type} vv = {{{{v[0], v[1], v[2]}}}};\n"
+            f"    {v_type} result = {body_name}(qv, vv);\n"
+            "    out[0] = result.w[0]; out[1] = result.w[1]; out[2] = result.w[2];\n}\n")
+
+
 def compile_object(source, output, compiler):
     output = Path(output)
     require(bool(compiler), "compiler command is empty")
@@ -1608,12 +1709,22 @@ def main(argv=None):
     parser.add_argument("--method", type=method_id, action="append", default=[])
     parser.add_argument("--factory", type=method_id, action="append", default=[],
                         help="emit a native factory for an audited, bound class constructor")
+    parser.add_argument("--unity-quaternion-vector-helper", action="store_true",
+                        help="emit independently audited pure CoreModule Quaternion-vector rotation")
     parser.add_argument("--output", type=Path, required=True)
     parser.add_argument("--layout", type=Path, help="optional field binding JSON for the selected assembly")
     parser.add_argument("--type-index", type=Path, help="managed type index from a fresh local audit")
     parser.add_argument("--cc", default=os.environ.get("ARM11_CC", "arm-none-eabi-gcc"))
     args = parser.parse_args(argv)
     try:
+        if args.unity_quaternion_vector_helper:
+            require(args.type_index is not None and not (args.layout or args.method or args.factory)
+                    and args.assembly == "UnityEngine.CoreModule.dll",
+                    "helper requires --assembly UnityEngine.CoreModule.dll and --type-index only")
+            index = json.loads(args.type_index.read_text(encoding="utf-8"))
+            source = core_quaternion_source(read_methods(args.methods_jsonl, args.assembly), index)
+            compile_object(source, args.output, shlex.split(args.cc))
+            return 0
         fields = None
         enum32 = None
         ref_types, method_owners, local_signatures, object_sizes = {}, {}, {}, {}

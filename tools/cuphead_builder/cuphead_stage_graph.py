@@ -16,10 +16,12 @@ from collections import Counter
 from pathlib import Path
 
 try:
+    from .cuphead_level_contract import prove_veggies_boot_contract
     from .cuphead_script_schema import ManagedScriptSchemas, ScriptSchemaError
     from .cuphead_stage_closure import expand_stage_closure
     from .cuphead_stage_index import StageIndexError, create_index, data_directory, select_scene
 except ImportError:
+    from cuphead_level_contract import prove_veggies_boot_contract
     from cuphead_script_schema import ManagedScriptSchemas, ScriptSchemaError
     from cuphead_stage_closure import expand_stage_closure
     from cuphead_stage_index import StageIndexError, create_index, data_directory, select_scene
@@ -423,6 +425,8 @@ def stage_graph(install: Path, selector: str, *, loader=None, resolve_externals=
         seeds = (ref for node in result for ref in node["references"] if ref["status"] == "resolved_external")
         closure = expand_stage_closure(seeds, resolver.load_node,
                                        include_target=PHYSICS_FRONTIER.__contains__ if physics_only else None)
+    boot_contract = (prove_veggies_boot_contract(level_path.name, result, closure)
+                     if physics_only and selection["scene_path"].endswith("/scene_level_veggies.unity") else None)
     return {
         "schema": 1, "scene": selection, "serialized_file": level_path.name,
         "external_files": externals, "objects": result, "transform_roots": roots,
@@ -439,6 +443,7 @@ def stage_graph(install: Path, selector: str, *, loader=None, resolve_externals=
                         "external_types": dict(sorted(Counter(row["type"] for row in closure["nodes"]).items())),
                         "excluded_reference_types": closure["excluded_reference_types"],
                         "selected_frontier_complete": closure["selected_frontier_complete"],
+                        "original_boot_contract": boot_contract,
                     }} if physics_only else {}),
                     "typetree_errors": failures, "script_header_only": headers,
                     "script_generated": sum(node["status"] == "script_generated" for node in result),

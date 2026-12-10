@@ -1,0 +1,70 @@
+import unittest
+
+try:
+    from .cuphead_level_contract import prove_veggies_boot_contract
+except ImportError:
+    from cuphead_level_contract import prove_veggies_boot_contract
+
+
+def ref(field, pid, kind, file=None):
+    result = {"field": field, "path_id": pid, "target_type": kind,
+              "status": "resolved_external" if file else "resolved_local"}
+    if file:
+        result["target_file"] = file
+    return result
+
+
+def node(pid, kind, refs=(), file=None, **fields):
+    result = {"path_id": pid, "type": kind, "references": list(refs), "fields": fields}
+    if file:
+        result["file"] = file
+    return result
+
+
+def script(file, pid, name, assembly="Assembly-CSharp.dll"):
+    return node(pid, "MonoScript", file=file, m_ClassName=name, m_Namespace="", m_AssemblyName=assembly)
+
+
+class LevelContractTests(unittest.TestCase):
+    def setup_graph(self):
+        a, b = "sharedassets12.assets", "resources.assets"
+        local = [
+            node(1, "GameObject", m_IsActive=True),
+            node(2, "MonoBehaviour", [
+                ref("/m_GameObject", 1, "GameObject"),
+                ref("/m_Script", 10, "MonoScript", a),
+                ref("/LevelResources", 20, "MonoBehaviour", b)]),
+        ]
+        closure = {"nodes": [
+            script(a, 10, "VeggiesLevel"), script(a, 21, "LevelResources"), script(a, 30, "LevelPlayerController"),
+            script(a, 31, "LevelPlayerMotor"),
+            node(20, "MonoBehaviour", [ref("/m_Script", 21, "MonoScript", a),
+                                      ref("/levelPlayer", 30, "MonoBehaviour")], file=b),
+            node(30, "MonoBehaviour", [ref("/m_Script", 30, "MonoScript", a),
+                                      ref("/m_GameObject", 32, "GameObject")], file=b),
+            node(32, "GameObject", [ref("/m_Component/0/component", 30, "MonoBehaviour"),
+                                    ref("/m_Component/1/component", 33, "MonoBehaviour"),
+                                    ref("/m_Component/2/component", 34, "BoxCollider2D"),
+                                    ref("/m_Component/3/component", 35, "CircleCollider2D")], file=b),
+            node(33, "MonoBehaviour", [ref("/m_Script", 31, "MonoScript", a),
+                                      ref("/m_GameObject", 32, "GameObject")], file=b),
+            node(34, "BoxCollider2D", [ref("/m_GameObject", 32, "GameObject")], file=b),
+            node(35, "CircleCollider2D", [ref("/m_GameObject", 1, "GameObject")], file=b),
+        ]}
+        return local, closure
+
+    def test_exact_boot_template_is_not_a_live_instance(self):
+        out = prove_veggies_boot_contract("level12", *self.setup_graph())
+        self.assertEqual(out["status"], "original_level_player_template_verified")
+        self.assertEqual(out["owner_verified_collider_counts"], {"BoxCollider2D": 1})
+        self.assertEqual(out["owner_verified_script_counts"], {"LevelPlayerMotor": 1})
+        self.assertFalse(out["covers_runtime_instantiation"])
+
+    def test_names_without_exact_scopes_or_reverse_edges_do_not_prove_template(self):
+        local, closure = self.setup_graph()
+        closure["nodes"][0]["fields"]["m_AssemblyName"] = "Other.dll"
+        self.assertEqual(prove_veggies_boot_contract("level12", local, closure)["level_candidates"], 0)
+        local, closure = self.setup_graph()
+        closure["nodes"][6]["references"].pop(0)
+        self.assertEqual(prove_veggies_boot_contract("level12", local, closure)["status"],
+                         "original_player_controller_reverse_link_unverified")

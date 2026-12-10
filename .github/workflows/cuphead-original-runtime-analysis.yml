@@ -12,6 +12,7 @@ on:
       - tools/cuphead_builder/cuphead_stage_index.py
       - tools/cuphead_builder/cuphead_stage_timing.py
       - tools/cuphead_builder/cuphead_stage_graph.py
+      - tools/cuphead_builder/cuphead_level_contract.py
       - tools/cuphead_builder/cuphead_script_schema.py
       - tools/cuphead_builder/cuphead_stage_closure.py
       - tools/cuphead_builder/cuphead_stage_sprites.py
