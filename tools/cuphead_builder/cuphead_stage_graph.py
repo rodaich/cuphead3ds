@@ -18,7 +18,7 @@ from pathlib import Path
 try:
     from .cuphead_level_contract import collision_owner_summary, extract_private_veggies_bounds, prove_veggies_boot_contract
     from .cuphead_physics_settings import read_settings
-    from .cuphead_parent_boot import ParentBootError, plan_parents
+    from .cuphead_parent_boot import ParentBootError, plan_active_self, plan_parents
     from .cuphead_parent_native import check_parent_boot
     from .cuphead_script_schema import ManagedScriptSchemas, ScriptSchemaError
     from .cuphead_stage_closure import expand_stage_closure
@@ -26,7 +26,7 @@ try:
 except ImportError:
     from cuphead_level_contract import collision_owner_summary, extract_private_veggies_bounds, prove_veggies_boot_contract
     from cuphead_physics_settings import read_settings
-    from cuphead_parent_boot import ParentBootError, plan_parents
+    from cuphead_parent_boot import ParentBootError, plan_active_self, plan_parents
     from cuphead_parent_native import check_parent_boot
     from cuphead_script_schema import ManagedScriptSchemas, ScriptSchemaError
     from cuphead_stage_closure import expand_stage_closure
@@ -517,7 +517,15 @@ def main(argv=None) -> int:
     if args.execute_arm11_parent_plan:
         result = graph["summary"]["physics_frontier"]["original_parent_boot"]
         try:
-            result["arm11"] = check_parent_boot(graph["parent_boot_plan"], args.execute_arm11_parent_plan)
+            rows = graph["parent_boot_plan"]
+            if rows is None:
+                raise ParentBootError("unverified_original_parent_plan")
+            try:
+                flags = plan_active_self(rows, graph["objects"])
+            except ParentBootError as exc:
+                flags = None
+                result["original_activity"] = {"status": str(exc)}
+            result["arm11"] = check_parent_boot(rows, args.execute_arm11_parent_plan, flags)
         except Exception as exc:
             result["arm11"] = {"status": str(exc) if isinstance(exc, ParentBootError) else type(exc).__name__}
     if args.private_bounds_json:

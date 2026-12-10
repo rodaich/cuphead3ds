@@ -1,9 +1,12 @@
+import os
 import unittest
 
 try:
-    from .cuphead_parent_boot import ParentBootError, plan_parents
+    from .cuphead_parent_native import check_parent_boot
+    from .cuphead_parent_boot import ParentBootError, plan_active_self, plan_parents
 except ImportError:
-    from cuphead_parent_boot import ParentBootError, plan_parents
+    from cuphead_parent_native import check_parent_boot
+    from cuphead_parent_boot import ParentBootError, plan_active_self, plan_parents
 
 
 def reference(pid, t, state="resolved_local"):
@@ -46,3 +49,23 @@ class ParentBootTests(unittest.TestCase):
         nodes[0]["hierarchy"]["children"] = [reference(91, "Transform")]
         with self.assertRaisesRegex(ParentBootError, "transform_cycle"):
             plan_parents(nodes)
+
+
+    def test_activity_uses_decoded_owner_and_exact_boolean(self):
+        nodes = scene()
+        rows = plan_parents(nodes)
+        nodes[2].update(status="decoded", fields={"m_IsActive": True})
+        nodes[3].update(status="decoded", fields={"m_IsActive": 0})
+        self.assertEqual(plan_active_self(rows, nodes), [0, 1])
+        for invalid in (None, -1, 2, "0", 0.0):
+            nodes[3]["fields"]["m_IsActive"] = invalid
+            with self.assertRaisesRegex(ParentBootError, "unverified_original_gameobject_active_self"):
+                plan_active_self(rows, nodes)
+
+    def test_active_self_and_hierarchy_on_arm11(self):
+        cc = os.getenv("ARM11_CC")
+        if not cc:
+            self.skipTest("set ARM11_CC")
+        self.assertEqual(check_parent_boot(plan_parents(scene()), cc, [0, 1]),
+                         {"verified_native_parent_rows": 2, "verified_native_activity_rows": 2,
+                          "covers_runtime_instantiation": False, "covers_setactive_lifecycle": False})

@@ -71,3 +71,17 @@ def plan_parents(local_nodes):
         queue.extend(child_links[pid])
     require(len(ordered) == len(pending), "transform_cycle_or_unreachable_root")
     return ordered
+
+
+def plan_active_self(rows, local_nodes):
+    owners = {node["path_id"]: node for node in local_nodes if node["type"] == "GameObject"}
+    flags = []
+    for row in rows:
+        node = owners.get(row["owner_path_id"], {})
+        fields = node.get("fields")
+        raw = fields.get("m_IsActive") if isinstance(fields, dict) else None
+        require(node.get("status") == "decoded" and
+                (type(raw) is bool or (type(raw) is int and raw in (0, 1))),
+                "unverified_original_gameobject_active_self")
+        flags.append(int(raw))
+    return flags

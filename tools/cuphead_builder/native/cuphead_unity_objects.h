@@ -49,6 +49,14 @@ int cup_u_read_transform_world_position(const unsigned char *transform, uint32_t
 int cup_u_set_gameobject_layer(const unsigned char *object, uint32_t layer);
 int cup_u_read_gameobject_layer(const unsigned char *object, uint32_t *layer);
 
+/* Publish a source-verified or engine-owned activeSelf value. No callbacks,
+ * rendering/physics registration or GameObject.SetActive are performed here.
+ * Effective activity requires an authoritative path and every owner's flag. */
+int cup_u_publish_gameobject_active_self(const unsigned char *owner, uint32_t active);
+int cup_u_read_gameobject_active_self(const unsigned char *owner, uint32_t *active);
+int cup_u_read_transform_owner_active_in_hierarchy(const unsigned char *transform,
+                                                    uint32_t transform_type, uint32_t *active);
+
 int cup_u_is_registered_gameobject(const unsigned char *object, uint32_t type);
 int cup_u_is_registered_component(const unsigned char *object, uint32_t type);
 #endif

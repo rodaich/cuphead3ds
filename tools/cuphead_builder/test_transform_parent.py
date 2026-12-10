@@ -74,13 +74,36 @@ int main(void) {
     CHECK(!cup_u_publish_transform_parent(tb,tb,TRANSFORM));
     CHECK(!cup_u_publish_transform_parent(tb,a,TRANSFORM));
     CHECK(cup_aot_06000001(tb) == ta);
+    uint32_t active = 77;
+    CHECK(!cup_u_read_gameobject_active_self(a,&active) && active == 77);
+    CHECK(!cup_u_read_transform_owner_active_in_hierarchy(tb,TRANSFORM,&active) && active == 77);
+    CHECK(!cup_u_publish_gameobject_active_self(a,2));
+    CHECK(!cup_u_publish_gameobject_active_self(tb,1));
+    CHECK(cup_u_publish_gameobject_active_self(b,1));
+    CHECK(cup_u_read_gameobject_active_self(b,&active) && active == 1);
+    CHECK(!cup_u_read_transform_owner_active_in_hierarchy(tb,TRANSFORM,&active) && active == 1);
+    CHECK(cup_u_publish_gameobject_active_self(a,0));
+    CHECK(cup_u_read_transform_owner_active_in_hierarchy(tb,TRANSFORM,&active) && active == 0);
+    CHECK(cup_u_read_gameobject_active_self(b,&active) && active == 1);
+    CHECK(cup_u_publish_gameobject_active_self(a,1));
+    CHECK(cup_u_read_transform_owner_active_in_hierarchy(tb,TRANSFORM,&active) && active == 1);
+    CHECK(cup_u_publish_gameobject_active_self(b,0));
+    CHECK(cup_u_read_transform_owner_active_in_hierarchy(tb,TRANSFORM,&active) && active == 0);
+    CHECK(cup_u_publish_gameobject_active_self(b,1));
+    CHECK(cup_u_publish_gameobject_active_self(a,0));
+    CHECK(cup_u_publish_transform_parent(tb,0,TRANSFORM));
+    CHECK(cup_u_read_transform_owner_active_in_hierarchy(tb,TRANSFORM,&active) && active == 1);
+    CHECK(cup_u_publish_transform_parent(tb,ta,TRANSFORM));
     CHECK(cup_u_finalize_destroy(a));
+    CHECK(!cup_u_publish_gameobject_active_self(a,1));
+    CHECK(!cup_u_read_transform_owner_active_in_hierarchy(tb,TRANSFORM,&active) && active == 1);
     CHECK(!cup_u_read_transform_parent(tb,TRANSFORM,&out) && out == a);
     CHECK(cup_rt_bind_arena(storage, sizeof storage));
     CHECK(cup_rt_new(0x02000001u,4) == a && cup_rt_new(0x02000001u,4) == b);
     CHECK(cup_rt_new(TRANSFORM,4) == ta && cup_rt_new(TRANSFORM,4) == tb);
     CHECK(cup_u_register(a,a) && cup_u_register(b,b) && cup_u_register(ta,a) && cup_u_register(tb,b));
     CHECK(!cup_u_read_transform_parent(tb,TRANSFORM,&out) && out == a);
+    CHECK(!cup_u_read_gameobject_active_self(b,&active) && active == 1);
     return 0;
 }
 """)

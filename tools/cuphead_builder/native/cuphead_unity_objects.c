@@ -15,6 +15,7 @@ typedef struct {
     unsigned has_parent, parent;
     unsigned has_world_position;
     unsigned has_layer, layer;
+    unsigned has_active_self, active_self;
     uint32_t world_rotation[4], world_position[3];
 } Entry;
 
@@ -59,6 +60,7 @@ int cup_u_register(unsigned char *object, unsigned char *game_object)
     entry->has_parent = 0;
     entry->has_world_position = 0;
     entry->has_layer = 0;
+    entry->has_active_self = 0;
     ++count;
     return 1;
 }
@@ -223,6 +225,53 @@ int cup_u_read_transform_parent(const unsigned char *child, uint32_t transform_t
     unsigned p = entries[c].parent;
     *out = p == MAX_OBJECTS ? 0 : entries[p].object;
     return 1;
+}
+
+int cup_u_publish_gameobject_active_self(const unsigned char *owner, uint32_t active)
+{
+    sync();
+    unsigned i = find(owner);
+    if (i == count || entries[i].owner != i || !entries[i].alive || active > 1)
+        return 0;
+    entries[i].active_self = active;
+    entries[i].has_active_self = 1;
+    return 1;
+}
+
+int cup_u_read_gameobject_active_self(const unsigned char *owner, uint32_t *active)
+{
+    sync();
+    unsigned i = find(owner);
+    if (!active || i == count || entries[i].owner != i || !entries[i].alive ||
+        !entries[i].has_active_self)
+        return 0;
+    *active = entries[i].active_self;
+    return 1;
+}
+
+int cup_u_read_transform_owner_active_in_hierarchy(const unsigned char *transform,
+                                                    uint32_t transform_type, uint32_t *active)
+{
+    sync();
+    if (!active)
+        return 0;
+    unsigned node = live_component(transform, transform_type);
+    uint32_t value = 1;
+    for (unsigned steps = 0; steps < count; ++steps) {
+        if (node >= count || live_component(entries[node].object, transform_type) != node ||
+            !entries[node].has_parent)
+            return 0;
+        const Entry *owner = &entries[entries[node].owner];
+        if (!owner->has_active_self)
+            return 0;
+        value &= owner->active_self;
+        node = entries[node].parent;
+        if (node == MAX_OBJECTS) {
+            *active = value;
+            return 1;
+        }
+    }
+    return 0;
 }
 
 unsigned char *cup_u_get_transform_parent(const unsigned char *child, uint32_t transform_type)
