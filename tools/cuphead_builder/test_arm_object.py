@@ -35,6 +35,7 @@ def fixture_source():
               "symbol": "Fixture.Object"}
     add(record("000112041204", [("ldarg.0", None), ("isinst", target), ("ret", None)]))
     add(switch_fixture())
+    add(record("000112041204", [("ldarg.0", None), ("castclass", target), ("ret", None)]))
     source = aot.emit_c(methods, list(methods), ref_types=REFS)
 
     return methods, source
@@ -49,7 +50,7 @@ class ArmObjectTests(unittest.TestCase):
             subprocess.run(["cc", "-std=c11", "-Wall", "-Wextra", "-Werror",
                             "-O2", "-fno-fast-math", "-c", str(c), "-o", str(obj)], check=True)
             self.assertGreater(obj.stat().st_size, 0)
-            self.assertEqual(len(methods), 22)
+            self.assertEqual(len(methods), 23)
 
     def test_armv6k_object_abi(self):
         compiler = shlex.split(os.environ.get("ARM_CC", "arm-none-eabi-gcc"))
