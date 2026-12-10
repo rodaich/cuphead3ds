@@ -450,6 +450,10 @@ def compare(op, lhs, rhs):
     return f"{lhs} {cmp} {rhs}"
 
 
+PLAYER_FIND_ELEMENT="0x020009d2"
+PLAYER_FIND_ARRAY="0x02d00002"
+
+
 def declaring_type(token, record, method_owners):
     audited = record.get("declaring_type_token")
     supplied = method_owners.get(f"0x{token:08x}")
@@ -474,7 +478,7 @@ def nonvirtual_instance(record):
     return True
 
 
-def locals_signature(token, record, enum32, overrides, ref_types=None, value_types=None):
+def locals_signature(token, record, enum32, overrides, ref_types=None, value_types=None, player_find_array=False):
     audited = record.get("local_signature_hex")
     supplied = overrides.get(f"0x{token:08x}")
     require(audited is None or supplied is None or audited == supplied,
@@ -493,6 +497,12 @@ def locals_signature(token, record, enum32, overrides, ref_types=None, value_typ
                     "System.String local requires the checked native string ABI")
             marker = "ref:" + MANAGED_STRING_TAG
             index += 1
+        elif index < len(blob) and blob[index]==0x1d and player_find_array:
+            require(index+1<len(blob) and blob[index+1]==0x12,"original player array needs a class element")
+            element,index=class_token_at(blob,index+2)
+            require(element==PLAYER_FIND_ELEMENT and element in (ref_types or {}),
+                    "original player array element is not the exact controller TypeDef")
+            marker="ref:"+PLAYER_FIND_ARRAY
         elif index < len(blob) and blob[index] == 0x12:
             class_token, index = class_token_at(blob, index + 1, allow_external=True)
             require(class_token in (ref_types or {}), f"unbound local reference type {class_token}")
@@ -1452,7 +1462,7 @@ def scoped_string_accessor(operand):
 
 def lower_method(token, record, get_sig, methods, fields, enum32, ref_types, method_owners,
                  local_signatures, factories, object_sizes, arena_ref_writes, base_prefixes, test_types,
-                 unity_registry, lookup_types, store_types, value_types, closed_lists, externals, array_types, fixed_time, vector2_math, camera_values, core_quat, boxcast_replay, hit_access, managed_ascii_casing, core_rect, bounds_positions, bounds_slots_setup, nullable_float, setup_layer_names, transform_helpers, transform_parent_property, level_bounds_insert, level_world_activation, raycast_geometry, single_boxcast_proof, raycast_world_position_proof, raycast_owner_math_proof, raycast_platform_proof, player_input_awake_proof, raycast_color_proof, raycast_debug_proof, platform_addchild_dispatch):
+                 unity_registry, lookup_types, store_types, value_types, closed_lists, externals, array_types, fixed_time, vector2_math, camera_values, core_quat, boxcast_replay, hit_access, managed_ascii_casing, core_rect, bounds_positions, bounds_slots_setup, nullable_float, setup_layer_names, transform_helpers, transform_parent_property, level_bounds_insert, level_world_activation, raycast_geometry, single_boxcast_proof, raycast_world_position_proof, raycast_owner_math_proof, raycast_platform_proof, player_input_awake_proof, raycast_color_proof, raycast_debug_proof, platform_addchild_dispatch, player_find_proof):
     require(record.get("body_status") == "decoded", "method body was not decoded")
     require(record.get("exception_handlers") == [], "exception handlers or unknown exception metadata")
     markers, result, instance = get_sig(token)
@@ -1467,7 +1477,12 @@ def lower_method(token, record, get_sig, methods, fields, enum32, ref_types, met
     require(all(type(x) is int and x >= 0 for x in offsets)
             and all(a < b for a, b in zip(offsets, offsets[1:])), "invalid instruction offsets")
     positions = {offset: i for i, offset in enumerate(offsets)}
-    locals_ = locals_signature(token, record, enum32, local_signatures, ref_types, value_types)
+    player_find_array=(player_find_proof is not None and token==0x060012c4
+                       and record.get("assembly")=="Assembly-CSharp.dll"
+                       and declaring_type(token,record,method_owners)=="0x02000491"
+                       and record.get("type")=="Level" and record.get("name")=="CreatePlayers"
+                       and record.get("signature_hex")=="200001")
+    locals_ = locals_signature(token, record, enum32, local_signatures, ref_types, value_types, player_find_array)
     edges, reads, writes = {}, {}, {}
     switch_labels = set()
     states = {0: ()}
@@ -1968,6 +1983,28 @@ def lower_method(token, record, get_sig, methods, fields, enum32, ref_types, met
             elif op == "ldfld" and height and types[-1] == "collider-projection":
                 drops = adds = 1
                 required,pushed = ("collider-projection",),("float",)
+            elif op=="ldelem.ref" and player_find_array:
+                kind="ref:"+PLAYER_FIND_ARRAY
+                result="ref:"+PLAYER_FIND_ELEMENT
+                require(height>=2 and types[-2:]==(kind,"value"),"original ldelem.ref needs the controller array")
+                drops,adds=2,1
+                required,pushed=(kind,"value"),(result,)
+                lookup_types.add(PLAYER_FIND_ELEMENT)
+                base,index=stack(2,kind),stack(1)
+                dest=stack(2,result)
+                statement=(f"{{ unsigned char *slot=cup_rt_checked_mapped_element({base}, {PLAYER_FIND_ARRAY}u, {index}, 4u, 0u); "
+                           "if (!slot) { __builtin_trap(); } "
+                           "u32 key=(u32)slot[0]|(u32)slot[1]<<8|(u32)slot[2]<<16|(u32)slot[3]<<24; "
+                           "unsigned char *obj=(unsigned char *)(__UINTPTR_TYPE__)key; "
+                           f"if (obj && !cup_match_{PLAYER_FIND_ELEMENT[2:]}(cup_rt_typeof(obj))) {{ __builtin_trap(); }} "
+                           f"{dest}=obj; }}")
+            elif op=="ldlen" and player_find_array:
+                kind="ref:"+PLAYER_FIND_ARRAY
+                require(height and types[-1]==kind,"original ldlen needs the controller array")
+                drops,adds=1,1
+                required,pushed=(kind,),("value",)
+                statement=(f"if (!cup_rt_read_mapped_array_count({stack(1,kind)}, {PLAYER_FIND_ARRAY}u, 4u, 0u,"
+                           f" &{stack(1)})) {{ __builtin_trap(); }}")
             elif op == "ldelema" and hit_access:
                 hit = hit_access["hit"]
                 require(exact_hit_typeref(operand, hit), "ldelema requires the exact audited RaycastHit2D TypeRef")
@@ -2760,6 +2797,21 @@ def lower_method(token, record, get_sig, methods, fields, enum32, ref_types, met
             elif op == "call" and verified_object_base_call(operand):
                 require(instance and record.get("name") == ".ctor", "base Object constructor requires a .ctor receiver")
                 drops, required = 1, ("self",)
+            elif (op=="call" and player_find_array and isinstance(operand,dict)
+                  and operand.get("kind")=="metadata_token" and operand.get("table")=="MethodSpec"
+                  and operand.get("rid")==0xb2):
+                require(ins.get("offset")==player_find_proof["call_offset"]
+                        and operand.get("declaring_symbol")=="UnityEngine.Object::FindObjectsOfType"
+                        and operand.get("scope_assembly")=="UnityEngine.CoreModule"
+                        and operand.get("scope_public_key_token")==""
+                        and operand.get("instantiation_hex")=="0a0112a748"
+                        and operand.get("signature_hex")=="1001001d1e00",
+                        "unproved original FindObjectsOfType specialized call")
+                kind="ref:"+PLAYER_FIND_ARRAY
+                adds,pushed=1,(kind,)
+                lookup_types.add(PLAYER_FIND_ELEMENT)
+                statement=(f"if (!cup_u_find_active_components(cup_match_{PLAYER_FIND_ELEMENT[2:]},"
+                           f" {PLAYER_FIND_ARRAY}u, &{stack(0,kind)})) {{ __builtin_trap(); }}")
             elif (op=="callvirt" and token==0x06003db0 and own_token=="0x02000a1f"
                   and record.get("assembly")=="Assembly-CSharp.dll" and record.get("type")=="LevelPlayerMotor"
                   and record.get("name")=="OnGrounded" and record.get("signature_hex")=="200001"
@@ -2989,7 +3041,7 @@ def field_layout(owner_name, owner_token, operand, fields, enum32, ref_types, th
     return offset, width, marker
 
 
-def emit_c(methods, roots, fields=None, enum32=None, ref_types=None, method_owners=None, local_signatures=None, factories=(), object_sizes=None, arena_ref_writes=False, base_prefixes=None, unity_registry=False, value_types=None, closed_lists=None, external_types=None, array_types=None, proven_collision_arrays=None, fixed_time=None, vector2_math=None, camera_values=None, core_quat=None, settings_hot=None, boxcast_replay=False, hit_access=None, managed_strings=False, managed_ascii_casing=False, core_rect=None, bounds_positions=False, bounds_slots_setup=False, nullable_float=False, setup_layer_names=None, transform_helpers=None, transform_parent_property=False, level_bounds_insert=False, level_world_activation=False, raycast_geometry=None, single_boxcast_proof=None, raycast_world_position_proof=None, raycast_owner_math_proof=None, raycast_platform_proof=None, player_input_awake_proof=None, raycast_color_proof=None, raycast_debug_proof=None, platform_addchild_dispatch=None):
+def emit_c(methods, roots, fields=None, enum32=None, ref_types=None, method_owners=None, local_signatures=None, factories=(), object_sizes=None, arena_ref_writes=False, base_prefixes=None, unity_registry=False, value_types=None, closed_lists=None, external_types=None, array_types=None, proven_collision_arrays=None, fixed_time=None, vector2_math=None, camera_values=None, core_quat=None, settings_hot=None, boxcast_replay=False, hit_access=None, managed_strings=False, managed_ascii_casing=False, core_rect=None, bounds_positions=False, bounds_slots_setup=False, nullable_float=False, setup_layer_names=None, transform_helpers=None, transform_parent_property=False, level_bounds_insert=False, level_world_activation=False, raycast_geometry=None, single_boxcast_proof=None, raycast_world_position_proof=None, raycast_owner_math_proof=None, raycast_platform_proof=None, player_input_awake_proof=None, raycast_color_proof=None, raycast_debug_proof=None, platform_addchild_dispatch=None, player_find_proof=None):
     """Lower selected methods and their same-module call closure."""
     signatures = {}
     definitions = {}
@@ -3034,6 +3086,14 @@ def emit_c(methods, roots, fields=None, enum32=None, ref_types=None, method_owne
                 "raycast Color needs exact audited red constructor/ABI")
         value_types = {**value_types,RAYCAST_COLOR:16}
         externals = {**externals,RAYCAST_COLOR:"UnityEngine.Color"}
+    if player_find_proof is not None:
+        require(unity_registry and isinstance(player_find_proof,dict) and
+                player_find_proof.get("original_find_player_controllers_verified") is True and
+                type(player_find_proof.get("call_offset")) is int and player_find_proof["call_offset"]>=0
+                and player_find_proof.get("controller_type")==int(PLAYER_FIND_ELEMENT,16)
+                and ref_types.get(PLAYER_FIND_ELEMENT)=="AbstractPlayerController"
+                and PLAYER_FIND_ARRAY not in ref_types and 0x060012c4 in methods,
+                "invalid original player scene query proof")
     if platform_addchild_dispatch is not None:
         require(unity_registry and isinstance(platform_addchild_dispatch,dict)
                 and set(platform_addchild_dispatch)=={"offset","declaration","targets","abstract_receiver_types"}
@@ -3314,7 +3374,7 @@ def emit_c(methods, roots, fields=None, enum32=None, ref_types=None, method_owne
                 continue
             definitions[token], deps = lower_method(token, methods[token], get_sig, methods, fields or {}, enum32,
                                                       ref_types, method_owners, local_signatures, all_factories,
-                                                      object_sizes or {}, arena_ref_writes, base_prefixes, test_types, unity_registry, lookup_types, store_types, value_types, closed_lists, externals, array_types, fixed_time, vector2_math, camera_values, core_quat, boxcast_replay, hit_access, managed_ascii_casing, core_rect, bounds_positions, bounds_slots_setup, nullable_float, setup_layer_names, transform_helpers, transform_parent_property, level_bounds_insert, level_world_activation, raycast_geometry, single_boxcast_proof, raycast_world_position_proof, raycast_owner_math_proof, raycast_platform_proof, player_input_awake_proof, raycast_color_proof, raycast_debug_proof, platform_addchild_dispatch)
+                                                      object_sizes or {}, arena_ref_writes, base_prefixes, test_types, unity_registry, lookup_types, store_types, value_types, closed_lists, externals, array_types, fixed_time, vector2_math, camera_values, core_quat, boxcast_replay, hit_access, managed_ascii_casing, core_rect, bounds_positions, bounds_slots_setup, nullable_float, setup_layer_names, transform_helpers, transform_parent_property, level_bounds_insert, level_world_activation, raycast_geometry, single_boxcast_proof, raycast_world_position_proof, raycast_owner_math_proof, raycast_platform_proof, player_input_awake_proof, raycast_color_proof, raycast_debug_proof, platform_addchild_dispatch, player_find_proof)
         except Unsupported as exc:
             record = methods.get(token, {})
             raise Unsupported(f"{token:#010x} {record.get('type', '')}::{record.get('name', '')}: {exc}") from exc
@@ -3466,6 +3526,10 @@ def emit_c(methods, roots, fields=None, enum32=None, ref_types=None, method_owne
         header.append("extern int cup_u_read_component_gameobject(const unsigned char *, unsigned char **);")
     if player_input_awake_proof:
         header.append("extern int cup_u_set_monobehaviour_use_gui_layout(const unsigned char *, u32);")
+    if any("cup_u_find_active_components(" in body for body in bodies):
+        header.append("extern int cup_u_find_active_components(int (*accept_type)(u32), u32, unsigned char **);")
+    if any("cup_rt_read_mapped_array_count(" in body for body in bodies):
+        header.append("extern int cup_rt_read_mapped_array_count(const unsigned char *, u32, u32, u32, u32 *);")
     if any("cup_u_debug_draw_line(" in body for body in bodies):
         header.append("extern int cup_u_debug_draw_line(const u32 *, const u32 *, const u32 *, u32, u32);")
     if (raycast_geometry or raycast_owner_math_proof) and not (bounds_positions or bounds_slots_setup or level_bounds_insert):

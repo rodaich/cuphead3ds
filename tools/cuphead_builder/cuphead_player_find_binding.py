@@ -141,7 +141,8 @@ def prove_player_find_binding(original, canonical_audit_dir):
              and operand.get("signature_hex")==FIND_SIGNATURE and operand.get("instantiation_hex")==arg.hex()
              and operand.get("scope_assembly")=="UnityEngine.CoreModule" and operand.get("scope_public_key_token")=="",
              "player_find_canonical_scope_mismatch")
-        return {"original_find_player_controllers_verified": True,
+        return {"original_find_player_controllers_verified": True,"call_offset":int(gc[3]["offset"]),
+                "controller_type":CONTROLLER,
                 "opaque_world_query_bound": False, "covers_runtime_instantiation": False}
     finally:
         md.close()
