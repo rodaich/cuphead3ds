@@ -131,7 +131,7 @@ def _identity(row,kind=None):
     return tuple(row)
 
 
-def inspect_plan(plan, source):
+def inspect_plan(plan, source, *, on_clip=None):
     if (not isinstance(plan,dict) or plan.get("status")!="verified_original_player_template_structure"
         or plan.get("covers_runtime_instantiation") is not False):
         raise AnimatorLinksError("source_animator_plan_unverified")
@@ -208,6 +208,10 @@ def inspect_plan(plan, source):
             counts[f"animator_avatar_{avatar_state}"]+=1
             if controller is not None:
                 walk_controller(controller)
+
+    if on_clip is not None:
+        for identity in sorted(clips):
+            on_clip(identity)
 
     return {"status":"original_animator_dependency_inventory",**dict(counts),
             "distinct_verified_clip_targets":len(clips),"covers_playback":False}

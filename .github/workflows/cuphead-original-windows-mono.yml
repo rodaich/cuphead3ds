@@ -1,0 +1,57 @@
+name: Cuphead original Windows Mono enum probe
+
+on:
+  workflow_dispatch:
+    inputs:
+      framework:
+        description: Bundled Mono profile
+        type: choice
+        options: ['v2.0.50727', 'v4.0.30319']
+        default: 'v2.0.50727'
+  push:
+    branches: [feat/cuphead-diagnostic-driven-builder]
+    paths:
+      - '.github/workflows/cuphead-original-windows-mono.yml'
+      - 'tools/cuphead_builder/cuphead_levels_mono_runtime_probe.py'
+      - 'tools/cuphead_builder/cuphead_levels_mono_inputs.py'
+
+permissions:
+  contents: read
+
+jobs:
+  linked-original:
+    runs-on: windows-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+          architecture: x64
+      - run: python -m pip install dnfile dncil
+      - id: sources
+        name: Stage three original binaries privately
+        env:
+          CUPHEAD_INSTALLATION_URL: ${{ secrets.CUPHEAD_INSTALLATION_URL }}
+        shell: pwsh
+        run: python -m tools.cuphead_builder.cuphead_levels_mono_inputs "$env:RUNNER_TEMP/cuphead-mono-private"
+      - uses: actions/setup-python@v5
+        if: steps.sources.outputs.arch == 'x86'
+        with:
+          python-version: '3.11'
+          architecture: x86
+      - if: steps.sources.outputs.arch == 'x86'
+        run: python -m pip install dnfile dncil
+      - name: Check the original typed array, unsigned order, and independent clones
+        env:
+          MONO_FRAMEWORK: ${{ inputs.framework || 'v2.0.50727' }}
+        shell: pwsh
+        run: python -m tools.cuphead_builder.cuphead_levels_mono_runtime_probe "$env:RUNNER_TEMP/cuphead-mono-private" --framework "$env:MONO_FRAMEWORK"
+      - name: Remove all original files
+        if: always()
+        shell: pwsh
+        run: |
+          $privatePath = Join-Path $env:RUNNER_TEMP 'cuphead-mono-private'
+          if (Test-Path -LiteralPath $privatePath) {
+            Remove-Item -LiteralPath $privatePath -Recurse -Force
+          }

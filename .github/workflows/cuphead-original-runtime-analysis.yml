@@ -28,6 +28,7 @@ on:
       - tools/cuphead_builder/cuphead_prefab_sprite_runtime.py
       - tools/cuphead_builder/cuphead_prefab_animator_source.py
       - tools/cuphead_builder/cuphead_prefab_animator_links.py
+      - tools/cuphead_builder/cuphead_animation_clip_channels.py
       - tools/cuphead_builder/cuphead_original_player_prefab_registry.py
       - tools/cuphead_builder/cuphead_player_animation_layout.py
       - tools/cuphead_builder/cuphead_player_manager_layout.py
@@ -427,6 +428,14 @@ jobs:
           GAME="$(cat /tmp/cuphead-game-path.txt)"
           python -m tools.cuphead_builder.cuphead_prefab_sprite_runtime "$GAME" \
             "$RUNNER_TEMP/private-veggies-player-template.json" --cc arm-none-eabi-gcc
+
+      - name: Read original player animation channels without exporting them
+        continue-on-error: true
+        run: |
+          set -euo pipefail
+          GAME="$(cat /tmp/cuphead-game-path.txt)"
+          python -m tools.cuphead_builder.cuphead_animation_clip_channels "$GAME" \
+            "$RUNNER_TEMP/private-veggies-player-template.json"
 
       - name: Require fresh original fixture outcomes
         if: always()
