@@ -6,9 +6,11 @@ import os
 try:
     from .cuphead_pica_texture import _byte_count, PicaRgba8
     from .cuphead_prefab_pica_textures import prepare_atlas_pages
+    from .cuphead_pica_atlas_pages import plan as plan_atlas
 except ImportError:
     from cuphead_pica_texture import _byte_count, PicaRgba8
     from cuphead_prefab_pica_textures import prepare_atlas_pages
+    from cuphead_pica_atlas_pages import plan as plan_atlas
 
 MAX_BYTES=1 << 29
 MAX_ROWS=4096
@@ -71,17 +73,24 @@ def write_archive(path,pages):
     return tuple(rows)
 
 
-def write_original_atlas_archive(path,textures,resolver,bundle_source=None):
+def write_original_atlas_archive(path,textures,resolver,bundle_source=None,*,observe_page=None):
     """Pack original linked texture identities to the already allocated file/key namespace."""
     def items():
         for base_key,identity,dimensions in textures:
             keyed(base_key,3)
             _,pages=prepare_atlas_pages(identity,dimensions,resolver,bundle_source)
-            pixels=0
-            for i,(plan,data) in enumerate(pages):
-                yield (*base_key,i),data
-                pixels+=plan.core_rect[2]*plan.core_rect[3]
-            need(pixels==dimensions[0]*dimensions[1],"unverified_private_pica_archive_coverage")
+            wanted=plan_atlas(*dimensions)
+            count=0
+            for i,(page,data) in enumerate(pages):
+                need(i<len(wanted) and page==wanted[i] and
+                     (data.width,data.height)==page.source_rect[2:],
+                     "unverified_private_pica_archive_geometry")
+                key=(*base_key,i)
+                yield key,data
+                if observe_page is not None:
+                    observe_page(key,page)
+                count+=1
+            need(count==len(wanted),"unverified_private_pica_archive_coverage")
     return write_archive(path,items())
 
 

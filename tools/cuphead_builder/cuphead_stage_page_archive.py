@@ -63,11 +63,17 @@ def write_bundle(directory,requests,bindings,resolver,bundle_source,check_source
     directory.mkdir(mode=0o700,exist_ok=False)
     archive,catalog,routes=(directory/name for name in FILES)
     try:
-        pages=write_original_atlas_archive(archive,requests,resolver,bundle_source)
+        geometry=[]
+        def observe(key,page):
+            geometry.append((key,page.source_rect,page.core_rect,page.sampling_halo,page.clipped_halo_lrtb))
+        pages=write_original_atlas_archive(archive,requests,resolver,bundle_source,observe_page=observe)
         if check_source is not None:
             check_source()
         exclusive_write(catalog,c_catalog(pages).encode("ascii"))
-        exclusive_write(routes,json.dumps({"schema":1,"build_index":12,"texture_links":bindings,
+        exclusive_write(routes,json.dumps({"schema":2,"build_index":12,"texture_links":bindings,
+                           "coordinate_basis":"original_decoded_scanlines",
+                           "geometry_fields":["page_key","source_rect","core_rect","halo","clipped_halo_lrtb"],
+                           "page_geometry":geometry,
                            "texture_dimensions":[(key,size) for key,_,size in requests]},
                            separators=(",",":")).encode("ascii"))
     except BaseException:

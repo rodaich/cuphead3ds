@@ -9,6 +9,7 @@ from unittest.mock import patch
 
 from tools.cuphead_builder import cuphead_stage_page_archive as stage
 from tools.cuphead_builder.cuphead_pica_texture import PicaRgba8
+from tools.cuphead_builder.cuphead_pica_atlas_pages import plan as atlas_plan
 from tools.cuphead_builder.cuphead_prefab_sprite_links import Link, SpriteLinkError
 
 
@@ -45,7 +46,7 @@ class StagePageArchiveTests(unittest.TestCase):
         def packed(key,dimensions,resolver,source):
             self.assertIs(source,bundle)
             w,h=dimensions
-            return "fixture",[(Row(core_rect=(0,0,w,h)),PicaRgba8(w,h,bytes(w*h*4)))]
+            return "fixture",[(page,PicaRgba8(w,h,bytes(w*h*4))) for page in atlas_plan(w,h)]
         with tempfile.TemporaryDirectory() as tmp, patch(
                 "tools.cuphead_builder.cuphead_pica_page_archive.prepare_atlas_pages",side_effect=packed):
             out=Path(tmp)/"first"
@@ -61,5 +62,8 @@ class StagePageArchiveTests(unittest.TestCase):
             self.assertEqual(stat.S_IMODE((out/stage.FILES[0]).stat().st_mode)&0o077,0)
             manifest=json.loads((out/stage.FILES[2]).read_text())
             self.assertEqual(manifest["build_index"],12)
+            self.assertEqual(manifest["coordinate_basis"],"original_decoded_scanlines")
+            self.assertEqual(manifest["page_geometry"][1][1:],
+                             [[0,0,8,16],[0,0,8,16],1,[1,1,1,1]])
             with self.assertRaises(FileExistsError):
                 stage.write_bundle(out,requests,binds,None,bundle)
