@@ -1,0 +1,77 @@
+#include "cuphead_scene_destination_async.h"
+#include "cuphead_object_arena.h"
+
+enum { ACTIVE=1, DONE, FAILED };
+
+int cup_scene_destination_start(CupSceneDestinationAsync *op,
+    const CupSceneDestinationBackend *backend, const CupVerifiedSceneHandoff *authored,
+    uint32_t site, uint32_t level, uint32_t scene, const unsigned char *runtime_name)
+{
+    uint32_t g=cup_rt_generation(), index, handle=0;
+    if (!op || op->busy || op->state || !g || !backend || !backend->load_async
+        || !backend->get_done || !backend->get_bundle_counter || !backend->get_progress
+        || !backend->update_progress || !backend->set_done_loading
+        || !cup_u_resolve_original_scene_destination(authored,site,level,scene,runtime_name,&index))
+        return 0;
+    op->busy=1;
+    op->backend=*backend;
+    op->generation=g;
+    const int started=op->backend.load_async(op->backend.context,index,&handle);
+    op->busy=0;
+    if (started!=1 || !handle || g!=cup_rt_generation()) {
+        op->state=FAILED;
+        return 0;
+    }
+    op->handle=handle;
+    op->state=ACTIVE;
+    return 1;
+}
+
+CupSceneAsyncStep cup_scene_destination_step(CupSceneDestinationAsync *op,uint32_t frame)
+{
+    if (!op || op->busy || !op->state)
+        return CUP_SCENE_ASYNC_REJECT;
+    if (op->generation!=cup_rt_generation())
+        op->state=FAILED;
+    if (op->state==FAILED)
+        return CUP_SCENE_ASYNC_FAIL;
+    if (op->state==DONE)
+        return CUP_SCENE_ASYNC_DONE;
+    if (op->yielded && frame<=op->last_yield_frame)
+        return frame==op->last_yield_frame ? CUP_SCENE_ASYNC_WAIT : CUP_SCENE_ASYNC_REJECT;
+
+    CupSceneDestinationBackend *b=&op->backend;
+    uint32_t done=2, bits=0;
+    int32_t count=0;
+    op->busy=1;
+    /* Original short-circuit: do not read AssetBundleLoader.loadCounter until
+     * Unity's destination op says isDone. Signed counter > 0 still waits. */
+    if (b->get_done(b->context,op->handle,&done)!=1 || done>1
+        || op->generation!=cup_rt_generation())
+        goto fail;
+    if (done) {
+        if (b->get_bundle_counter(b->context,&count)!=1 || op->generation!=cup_rt_generation())
+            goto fail;
+        if (count<=0) {
+            if (b->set_done_loading(b->context)!=1 || op->generation!=cup_rt_generation())
+                goto fail;
+            op->state=DONE;
+            op->busy=0;
+            return CUP_SCENE_ASYNC_DONE;
+        }
+    }
+    /* Preserve exact binary32 progress from the genuine operation. Do not
+     * infer completion from a progress scalar, even at 1.0. */
+    if (b->get_progress(b->context,op->handle,&bits)!=1 || (bits>UINT32_C(0x3f800000) && bits!=UINT32_C(0x80000000))
+        || op->generation!=cup_rt_generation()
+        || b->update_progress(b->context,bits)!=1 || op->generation!=cup_rt_generation())
+        goto fail;
+    op->last_yield_frame=frame;
+    op->yielded=1;
+    op->busy=0;
+    return CUP_SCENE_ASYNC_WAIT;
+fail:
+    op->state=FAILED;
+    op->busy=0;
+    return CUP_SCENE_ASYNC_FAIL;
+}

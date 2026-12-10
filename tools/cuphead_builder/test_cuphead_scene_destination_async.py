@@ -1,0 +1,36 @@
+"""Exact final async scene polling boundary, not a complete SceneLoader."""
+import os
+from pathlib import Path
+import shlex
+import shutil
+import subprocess
+import tempfile
+import unittest
+
+from tools.cuphead_builder import test_cuphead_fixed_time as arm
+
+NATIVE=Path(__file__).with_name("native")
+SOURCES=[str(NATIVE/name) for name in ("cuphead_scene_destination_async_test.c","cuphead_scene_destination_async.c",
+                                      "cuphead_scene_handoff.c","cuphead_managed_string.c","cuphead_object_arena.c")]
+
+
+class SceneDestinationAsyncTests(unittest.TestCase):
+    def test_native_host_original_order_and_failure(self):
+        cc=shutil.which("gcc") or shutil.which("clang")
+        if not cc or os.name=="nt":
+            self.skipTest("requires a Unix native C compiler")
+        with tempfile.TemporaryDirectory() as tmp:
+            exe=Path(tmp)/"scene-async"
+            subprocess.run([cc,"-std=c11","-Wall","-Wextra","-Werror","-O2","-no-pie","-fsanitize=undefined",
+                            f"-I{NATIVE}",*SOURCES,"-o",str(exe)],check=True)
+            subprocess.run([str(exe)],check=True)
+
+    @unittest.skipUnless(os.getenv("ARM11_CC"),"requires ARM11 compiler")
+    def test_native_arm11_original_order_and_failure(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path=Path(tmp); ld=path/"entry.ld"; elf=path/"scene-async.elf"
+            ld.write_text("ENTRY(main)\nSECTIONS { . = 0x10000; .text : { *(.text*) } }\n",encoding="ascii")
+            subprocess.run([*shlex.split(os.environ["ARM11_CC"]),"-march=armv6k","-marm","-mfloat-abi=hard",
+                            "-mfpu=vfp","-ffreestanding","-nostdlib","-O2",f"-I{NATIVE}",
+                            f"-Wl,-e,main,-T,{ld}",*SOURCES,"-o",str(elf)],check=True)
+            arm.FixedTimeTests.run_elf(self,elf,instruction_budget=1000000)
