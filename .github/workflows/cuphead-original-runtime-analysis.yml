@@ -68,6 +68,8 @@ on:
       - tools/cuphead_builder/cuphead_pica_atlas_pages.py
       - tools/cuphead_builder/cuphead_original_scene_handoff.py
       - tools/cuphead_builder/cuphead_dialoguer_resource.py
+      - tools/cuphead_builder/cuphead_dialoguer_float_projection.py
+      - tools/cuphead_builder/test_cuphead_dialoguer_float_projection.py
       - tools/cuphead_builder/native/cuphead_scene_handoff.c
       - tools/cuphead_builder/cuphead_pica_texture.py
       - tools/cuphead_builder/cuphead_prefab_sprite_runtime.py
@@ -401,6 +403,16 @@ jobs:
           GAME="$(cat /tmp/cuphead-game-path.txt)"
           python -m tools.cuphead_builder.cuphead_dialoguer_resource "$GAME" \
             build/cuphead-full-runtime-audit/CUPHEAD-MANAGED-METHODS.jsonl
+
+      - name: Verify the original Dialoguer global float conversion semantics
+        continue-on-error: true
+        run: |
+          set -euo pipefail
+          GAME="$(cat /tmp/cuphead-game-path.txt)"
+          export CUPHEAD_PRIVATE_AUDIT="$PWD/build/cuphead-full-runtime-audit"
+          export CUPHEAD_ORIGINAL_GAME_ASSEMBLY="$GAME/Cuphead_Data/Managed/Assembly-CSharp.dll"
+          test -f "$CUPHEAD_ORIGINAL_GAME_ASSEMBLY"
+          python -m unittest -v tools.cuphead_builder.test_cuphead_dialoguer_float_projection
 
       - name: Validate original collider enum constants and Bounds insertion
         continue-on-error: true
