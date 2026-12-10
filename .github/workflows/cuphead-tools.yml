@@ -136,6 +136,7 @@ jobs:
             tools.cuphead_builder.test_cuphead_chalice_array_accessors \
             tools.cuphead_builder.test_cuphead_player_mode \
             tools.cuphead_builder.test_cuphead_startup_random \
+            tools.cuphead_builder.test_cuphead_player_factory_cast \
             tools.cuphead_builder.test_cuphead_prefab_materialize \
             tools.cuphead_builder.test_cuphead_boundary_sweep \
             tools.cuphead_builder.test_cuphead_transform_growth_aot -v

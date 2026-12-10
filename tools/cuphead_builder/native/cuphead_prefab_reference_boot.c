@@ -1,4 +1,4 @@
-#include "cuphead_prefab_reference_boot.h"
+#include "cuphead_prefab_reference_internal.h"
 #include "cuphead_object_arena.h"
 #include "cuphead_unity_create.h"
 #include "cuphead_unity_objects.h"
@@ -41,11 +41,8 @@ int cup_u_publish_prefab_reference_fixups(
     const CupPrefabReferenceSlot *slots, uint32_t slot_count,
     const CupPrefabReferenceFixup *fixups, uint32_t fixup_count)
 {
-    Pending pending[MAX_FIXUPS];
     if (!generation || generation != cup_rt_generation()
-        || !root || !members || !member_count || member_count > MAX_MEMBERS
-        || slot_count > MAX_SLOTS || fixup_count > MAX_FIXUPS
-        || (slot_count && !slots) || (fixup_count && !fixups))
+        || !root || !members || !member_count || member_count > MAX_MEMBERS)
         return 0;
 
     int includes_root = 0;
@@ -73,6 +70,21 @@ int cup_u_publish_prefab_reference_fixups(
                 return 0;
     }
     if (!includes_root)
+        return 0;
+    return cup_u_apply_verified_prefab_slots(generation,members,member_count,
+                                             slots,slot_count,fixups,fixup_count);
+}
+
+int cup_u_apply_verified_prefab_slots(uint32_t generation,
+    const CupPrefabReferenceMember *members, uint32_t member_count,
+    const CupPrefabReferenceSlot *slots, uint32_t slot_count,
+    const CupPrefabReferenceFixup *fixups, uint32_t fixup_count)
+{
+    Pending pending[MAX_FIXUPS];
+    if (!generation || generation != cup_rt_generation()
+        || !members || !member_count || member_count > MAX_MEMBERS
+        || slot_count > MAX_SLOTS || fixup_count > MAX_FIXUPS
+        || (slot_count && !slots) || (fixup_count && !fixups))
         return 0;
 
     for (uint32_t i = 0; i < slot_count; ++i) {

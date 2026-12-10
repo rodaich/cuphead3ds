@@ -14,7 +14,8 @@ except ImportError:
 
 NATIVE=Path(__file__).with_name("native")
 SOURCES=[str(NATIVE/name) for name in ("cuphead_prefab_materialize_test.c","cuphead_prefab_materialize.c",
-                                      "cuphead_object_arena.c","cuphead_unity_objects.c")]
+                                      "cuphead_prefab_reference_boot.c","cuphead_object_arena.c",
+                                      "cuphead_unity_objects.c")]
 
 
 class PrefabMaterializationTests(unittest.TestCase):
@@ -24,7 +25,7 @@ class PrefabMaterializationTests(unittest.TestCase):
             self.skipTest("requires a Unix native C compiler")
         with tempfile.TemporaryDirectory() as tmp:
             exe=Path(tmp)/"prefab"
-            subprocess.run([cc,"-std=c11","-Wall","-Wextra","-Werror","-O2","-fsanitize=undefined",
+            subprocess.run([cc,"-std=c11","-Wall","-Wextra","-Werror","-O2","-no-pie","-fsanitize=undefined",
                             f"-I{NATIVE}",*SOURCES,"-o",str(exe)],check=True)
             self.assertEqual(subprocess.run([str(exe)],check=False).returncode,0)
 

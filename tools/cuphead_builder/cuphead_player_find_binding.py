@@ -234,6 +234,41 @@ def prove_startup_random_range(md, tables, game, core, root_ops):
     return {"offset":0x7dd74,"member":RANDOM_RANGE_INTS}
 
 
+FACTORY, RETRO_LEVEL, LEVEL = 0x06003b0f, 0x02000251, 0x02000491
+
+
+def factory_retro_cast(tables, pe, game, root_ops):
+    need(any(i.opcode.name=="call" and getattr(i.operand,"value",None)==FACTORY
+             for i in root_ops),"player_factory_missing_original_caller")
+    source=checked_method(tables,CONTROLLER,FACTORY,"AbstractPlayerController","Create",
+                          "000312a74811ab20112d11ab40",True)
+    current=checked_method(tables,LEVEL,0x06001269,"Level","get_Current","0000129244",True)
+    need(not current.Flags.mdVirtual,"player_factory_current_wrong_dispatch")
+    td=rows(tables,"TypeDef")
+    retro,level=get(td,RETRO_LEVEL),get(td,LEVEL)
+    field=get(rows(tables,"Field"),0x04000d03)
+    need(type_name(retro)=="RetroArcadeLevel" and type_name(level)=="Level"
+         and table_name(retro.Extends)=="TypeDef" and retro.Extends.row is level
+         and str(field.Name)=="playerPrefab" and blob(field.Signature).hex()=="0612a774"
+         and not field.Flags.fdStatic and any(e.row is field for e in retro.FieldList),
+         "player_factory_retro_layout_changed")
+    ops,raw=checked_body(pe,source,game[FACTORY],"000312a74811ab20112d11ab40","Create",GAME,"070112a748",
+                         {},keep_raw=True)
+    positions={i["offset"]:n for n,i in enumerate(ops)}
+    at=positions.get(0x211cc4,-1)
+    need(at>=1 and at+1<len(ops) and
+         tuple(i["opcode"] for i in ops[at-1:at+2])==("call","castclass","ldfld")
+         and tuple(getattr(i.operand,"value",None) for i in raw[at-1:at+2])==
+             (0x06001269,RETRO_LEVEL,0x04000d03),"player_factory_wrong_retro_cast")
+    branches=raw[1].operand
+    need(ops[0]["opcode"]=="ldarg.2" and ops[1]["opcode"]=="switch"
+         and isinstance(branches,list) and len(branches)==3
+         and branches[2]==ops[at-1]["offset"]
+         and ops[1].get("operand")==[str(i) for i in branches],
+         "player_factory_wrong_retro_dispatch")
+    return {"offset":0x211cc4,"type":RETRO_LEVEL}
+
+
 def prove_player_find_binding(original, canonical_audit_dir, verify_arrays=False):
     folder=Path(canonical_audit_dir)
     log=folder/"CUPHEAD-MANAGED-METHODS.jsonl"
@@ -318,6 +353,7 @@ def prove_player_find_binding(original, canonical_audit_dir, verify_arrays=False
             result["chalice_accessors"]=chalice_array_accessors(md.game,tables,game,raw)
             result["multiplayer_read"]=multiplayer_read(tables,raw,gc)
             result["random_range"]=prove_startup_random_range(md,tables,game,core,raw)
+            result["factory_retro_cast"]=factory_retro_cast(tables,md.game,game,raw)
         return result
     finally:
         md.close()

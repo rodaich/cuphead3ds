@@ -2353,6 +2353,25 @@ def lower_method(token, record, get_sig, methods, fields, enum32, ref_types, met
                 switch_labels.update(destinations)
                 cases = " ".join(f"case {case}u: goto L{dest};" for case, dest in enumerate(destinations))
                 statement = f"switch ({stack(1)}) {{ {cases} default: break; }}"
+            elif (op=="castclass" and token==0x06003b0f and player_find_proof
+                  and player_find_proof.get("factory_retro_cast",{}).get("offset")==ins.get("offset")):
+                origin,target_ref="0x02000491","0x02000251"
+                require(record.get("assembly")=="Assembly-CSharp.dll" and
+                        (own_token,record.get("type"),record.get("name"),record.get("signature_hex"))==
+                        ("0x020009d2","AbstractPlayerController","Create","000312a74811ab20112d11ab40") and
+                        isinstance(operand,dict) and
+                        (operand.get("kind"),operand.get("table"),operand.get("rid"),operand.get("symbol"))==
+                        ("metadata_token","TypeDef",0x251,"RetroArcadeLevel") and
+                        height and types[-1]=="ref:"+origin,
+                        "unverified original factory RetroArcadeLevel cast")
+                old_kind,new_kind=types[-1],"ref:"+target_ref
+                drops,adds,required,pushed=1,1,(old_kind,),(new_kind,)
+                lookup_types.add(target_ref)
+                # CLR null remains null; a bad non-null cast traps because CLR
+                # InvalidCastException lowering is not implemented here.
+                statement=(f"{{ unsigned char *out; if (!cup_u_checked_component_cast({stack(1, old_kind)}, "
+                           f"cup_match_{target_ref[2:]}, &out)) {{ __builtin_trap(); }} "
+                           f"{stack(1, new_kind)}=out; }}")
             elif op == "isinst":
                 require(height and (types[-1] in {"self", "null"} or is_ref(types[-1])), "isinst requires an object")
                 require(isinstance(operand, dict) and operand.get("kind") == "metadata_token"
@@ -3342,6 +3361,11 @@ def emit_c(methods, roots, fields=None, enum32=None, ref_types=None, method_owne
                         for k,v in shape.items() if k!="controller_field")
                 and not (set(shape["new_controller"])&set(shape["new_bool"])),
                 "invalid original player array site bindings")
+    if player_find_proof is not None and "factory_retro_cast" in player_find_proof:
+        require(player_find_proof["factory_retro_cast"]=={"offset":0x211cc4,"type":0x02000251} and
+                ref_types.get("0x02000251")=="RetroArcadeLevel" and ref_types.get("0x02000491")=="Level" and
+                base_prefixes.get("0x02000251")=="0x02000491" and 0x06003b0f in methods,
+                "invalid original factory castclass proof")
     if player_find_proof is not None and "random_range" in player_find_proof:
         require(player_find_proof["random_range"]=={"offset":0x7dd74,"member":0x0a000172}
                 and 0x06000aa3 in methods,"invalid original Rand.Bool integer Range proof")
@@ -3811,6 +3835,8 @@ def emit_c(methods, roots, fields=None, enum32=None, ref_types=None, method_owne
                           f"if (!cup_match_{k[2:]}(tag) || !cup_rt_store_ref(slot, obj, tag)) {{ __builtin_trap(); }} }}")
     if any("cup_u_read_component_gameobject(" in body for body in bodies):
         header.append("extern int cup_u_read_component_gameobject(const unsigned char *, unsigned char **);")
+    if any("cup_u_checked_component_cast(" in body for body in bodies):
+        header.append("extern int cup_u_checked_component_cast(unsigned char *, int (*)(u32), unsigned char **);")
     if any("cup_u_startup_random_range(" in body for body in bodies):
         header.append("extern int cup_u_startup_random_range(u32, u32, u32 *);")
     if any("cup_rt_player_multiplayer_read(" in body for body in bodies):
