@@ -20,6 +20,7 @@ try:
     from .cuphead_playerdata_slot_proof import SaveSlotProofError, prove_save_slot
     from .cuphead_playerdata_layout import PlayerDataLayoutError, prove_playerdata_layout, puzzle_layout_receipt
     from .cuphead_playerdata_child_layout import ChildLayoutError, prove_playerdata_child_layouts
+    from .cuphead_playerdata_list_proof import CLR, PlayerDataListProofError, prove_playerdata_lists
 except ImportError:
     import cuphead_arm11_aot as aot
     from cuphead_collision_layout import Metadata
@@ -30,6 +31,7 @@ except ImportError:
     from cuphead_playerdata_slot_proof import SaveSlotProofError, prove_save_slot
     from cuphead_playerdata_layout import PlayerDataLayoutError, prove_playerdata_layout, puzzle_layout_receipt
     from cuphead_playerdata_child_layout import ChildLayoutError, prove_playerdata_child_layouts
+    from cuphead_playerdata_list_proof import CLR, PlayerDataListProofError, prove_playerdata_lists
 
 
 def probe(folder,dll,compiler):
@@ -63,6 +65,11 @@ def probe(folder,dll,compiler):
                 # Only raw-proven layouts below may be allocated in this dry probe.
                 fields.update(layout["fields"])
                 object_sizes.update(layout["object_sizes"])
+                try:
+                    mono=aot.read_methods(folder/"CUPHEAD-MANAGED-METHODS.jsonl",CLR)
+                    binding["playerdata_lists"]=prove_playerdata_lists(md,md.game.net.mdtables,methods,mono)
+                except PlayerDataListProofError:
+                    pass  # Never bind a collection by name or unchecked audit metadata.
                 try:
                     child_layouts=prove_playerdata_child_layouts(md,md.game.net.mdtables)
                 except ChildLayoutError:

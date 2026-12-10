@@ -457,6 +457,55 @@ PLAYER_BOOL_ARRAY="0x02c00002"
 GROUND_ACTION_TAG="0x02f002a0"
 TRANSFORM_LIST_SPEC="15120501120d"
 GROWING_TRANSFORM_LIST="0x02b00001"
+PLAYERDATA_ZONE_LIST="0x02b00003"
+PLAYERDATA_INT32_LIST="0x02b00004"
+PLAYERDATA_ZONE_LIST_SPEC="1512050111a4cc"
+PLAYERDATA_INT32_LIST_SPEC="1512050108"
+PLAYERDATA_INT32_LIST_LOCALS="0704151205010815120501080808"
+PLAYERDATA_LIST_CTORS={
+    0x06000e82:(0x92525,0x67c,"737c06000a",PLAYERDATA_ZONE_LIST_SPEC,PLAYERDATA_ZONE_LIST,"zone",".ctor"),
+    0x06000e89:(0x926ac,0x183,"738301000a",PLAYERDATA_INT32_LIST_SPEC,PLAYERDATA_INT32_LIST,"int32","CreateCursePuzzleVariables"),
+}
+
+
+def playerdata_list_ctor_site(token, record, ins, operand):
+    site, member, code, spec, tag, helper, name = PLAYERDATA_LIST_CTORS[token]
+    require((record.get("assembly"),record.get("declaring_type_token"),record.get("type"),
+             record.get("name"),record.get("signature_hex"),record.get("is_static")) ==
+            ("Assembly-CSharp.dll","0x0200040b","PlayerData",name,"200001",False)
+            and ins.get("offset")==site and ins.get("opcode")=="newobj" and ins.get("bytes")==code
+            and isinstance(operand,dict)
+            and (operand.get("kind"),operand.get("table"),operand.get("rid"),operand.get("signature_hex")) ==
+            ("metadata_token","MemberRef",member,"200001")
+            and operand.get("symbol") in ("::.ctor","System.Collections.Generic.List`1::.ctor"),
+            "unverified PlayerData closed List constructor site")
+    # The startup probe proves the raw MemberRef before attaching a receipt.
+    # Legacy sidecar rows omit these owner fields; if present, they must agree.
+    keys=("declaring_symbol","scope_assembly","scope_public_key_token","owner_type_spec_hex")
+    require(not any(k in operand for k in keys) or tuple(operand.get(k) for k in keys)==
+            ("System.Collections.Generic.List`1::.ctor","mscorlib","b77a5c561934e089",spec),
+            "unverified PlayerData closed List constructor scope")
+    return tag,helper
+
+
+def validate_playerdata_list_proof(proof, fields, object_sizes, ref_types, closed_lists, array_types, value_types):
+    owner="0x0200040b"
+    zone_field=(fields or {}).get("0x040017d2",{})
+    native_tags={PLAYERDATA_ZONE_LIST,PLAYERDATA_INT32_LIST,"0x02e00008"}
+    require(isinstance(proof,dict) and proof.get("original_playerdata_lists_verified") is True
+            and tuple(proof.get(k) for k in ("zone_ctor_method","zone_ctor_site","zone_ctor_member","zone_element_type",
+                "zone_store_field","puzzle_init_method","mono_ctor","mono_cctor","mono_get_count","element_width",
+                "initial_count","initial_capacity","initial_version")) ==
+            (0x06000e82,0x92525,0x0a00067c,0x02000933,0x040017d2,0x06000e89,0x06000d09,0x06000d0d,0x06000d5b,4,0,0,0)
+            and isinstance(proof.get("puzzle_int32_sites"),dict) and proof["puzzle_int32_sites"].get("ctor")== (0x926ac,)
+            and proof.get("element_has_references") is False and proof.get("covers_mutator_runtime") is False
+            and ref_types.get(owner)=="PlayerData" and (object_sizes or {}).get(owner)==104
+            and tuple(zone_field.get(k) for k in ("owner","owner_token","symbol","signature_hex","object_size","offset"))==
+            ("PlayerData",owner,"PlayerData::usedChessBossZones","06"+PLAYERDATA_ZONE_LIST_SPEC,104,28)
+            and not (native_tags & (set(ref_types)|set(value_types or {})
+                |{a["tag"] for a in (array_types or {}).values()}|{v.get("tag") for v in closed_lists.values()})),
+            "invalid original PlayerData closed value-list proof or layout")
+
 
 
 def declaring_type(token, record, method_owners):
@@ -483,12 +532,16 @@ def nonvirtual_instance(record):
     return True
 
 
-def locals_signature(token, record, enum32, overrides, ref_types=None, value_types=None, player_find_array=False):
+def locals_signature(token, record, enum32, overrides, ref_types=None, value_types=None, player_find_array=False, playerdata_list_locals=False):
     audited = record.get("local_signature_hex")
     supplied = overrides.get(f"0x{token:08x}")
     require(audited is None or supplied is None or audited == supplied,
             "local signature conflicts with managed metadata")
     data = audited if audited is not None else supplied
+    if playerdata_list_locals:
+        require(token==0x06000e89 and audited==PLAYERDATA_INT32_LIST_LOCALS,
+                "unverified original PlayerData Int32 list locals")
+        return ("ref:"+PLAYERDATA_INT32_LIST,"ref:"+PLAYERDATA_INT32_LIST,0x08,0x08)
     if not data:
         return ()
     blob = bytes.fromhex(data)
@@ -1504,7 +1557,9 @@ def lower_method(token, record, get_sig, methods, fields, enum32, ref_types, met
                        and declaring_type(token,record,method_owners)=="0x02000491"
                        and record.get("type")=="Level" and record.get("name")=="CreatePlayers"
                        and record.get("signature_hex")=="200001")
-    locals_ = locals_signature(token, record, enum32, local_signatures, ref_types, value_types, player_find_array)
+    playerdata_lists=player_find_proof is not None and "playerdata_lists" in player_find_proof
+    locals_ = locals_signature(token, record, enum32, local_signatures, ref_types, value_types, player_find_array,
+                               playerdata_list_locals=playerdata_lists and token==0x06000e89)
     player_arrays=player_find_proof.get("arrays",{}) if player_find_array else {}
     chalice=player_find_proof.get("chalice_accessors",{}) if player_find_proof else {}
     chalice_field=chalice.get("field") if token in (chalice.get("getter"),chalice.get("setter")) else None
@@ -2291,6 +2346,19 @@ def lower_method(token, record, get_sig, methods, fields, enum32, ref_types, met
                 else:
                     drops, required = 2, (types[-2], "float")
                     statement = f"{local} = cup_u32({stack(1, 'float')});"
+            elif (playerdata_lists and token==0x06000e82 and op=="stfld" and ins["offset"]==0x9252a):
+                kind="ref:"+PLAYERDATA_ZONE_LIST
+                binding=fields["0x040017d2"]
+                require(ins.get("bytes")=="7dd2170004" and height>=2 and types[-2:]==("self",kind)
+                        and isinstance(operand,dict) and
+                        (operand.get("kind"),operand.get("table"),operand.get("rid"),operand.get("declaring_type_token"),
+                         operand.get("symbol"))==
+                        ("metadata_token","Field",0x17d2,"0x0200040b","PlayerData::usedChessBossZones"),
+                        "unverified original PlayerData Zone list field store")
+                drops,required=2,("self",kind)
+                statement=(f"{{ u32 bytes; if (!cup_rt_read_payload_size({stack(2,'self')}, 0x0200040bu, &bytes) "
+                           f"|| bytes!=104u || !cup_rt_store_ref({stack(2,'self')} + {binding['offset']}u, "
+                           f"{stack(1,kind)}, {PLAYERDATA_ZONE_LIST}u)) {{ __builtin_trap(); }} }}")
             elif op in {"ldfld", "stfld"}:
                 obj_depth = 1 if op == "ldfld" else 2
                 require(height >= obj_depth, "evaluation stack underflow")
@@ -2570,6 +2638,13 @@ def lower_method(token, record, get_sig, methods, fields, enum32, ref_types, met
                 dest = stack(1, kind)
                 statement = (f"{dest} = cup_u_create_named_gameobject({stack(1, types[-1])}); "
                              f"if (!{dest}) {{ __builtin_trap(); }}")
+            elif (playerdata_lists and op=="newobj" and token in PLAYERDATA_LIST_CTORS and
+                  ins["offset"]==PLAYERDATA_LIST_CTORS[token][0]):
+                tag,helper=playerdata_list_ctor_site(token,record,ins,operand)
+                kind="ref:"+tag
+                adds,pushed=1,(kind,)
+                dest=stack(0,kind)
+                statement=f"{dest} = cup_u_new_playerdata_{helper}_list(); if (!{dest}) {{ __builtin_trap(); }}"
             elif op == "newobj" and (list_binding := closed_list_ctor(operand, closed_lists)):
                 token_ = list_binding["tag"]
                 kind = "ref:" + token_
@@ -3574,6 +3649,10 @@ def emit_c(methods, roots, fields=None, enum32=None, ref_types=None, method_owne
                 "0x02e00007" not in (value_types or {}) and
                 all(a.get("tag")!="0x02e00007" for a in (array_types or {}).values()),
                 "invalid original PlayerData puzzle layout")
+    if player_find_proof is not None and "playerdata_lists" in player_find_proof:
+        require(arena_ref_writes,"PlayerData list proof needs checked arena writes")
+        validate_playerdata_list_proof(player_find_proof["playerdata_lists"],fields,object_sizes,ref_types,
+                                       closed_lists,array_types,value_types)
     if player_find_proof is not None and "save_slot" in player_find_proof:
         shape=player_find_proof["save_slot"]
         slot=methods.get(0x06000e88,{})
@@ -4103,6 +4182,8 @@ def emit_c(methods, roots, fields=None, enum32=None, ref_types=None, method_owne
     if any("cup_u_read_component_gameobject(" in body for body in bodies):
         header.append("extern int cup_u_read_component_gameobject(const unsigned char *, unsigned char **);")
     for symbol,prototype in (
+        ("cup_u_new_playerdata_zone_list","unsigned char *cup_u_new_playerdata_zone_list(void);"),
+        ("cup_u_new_playerdata_int32_list","unsigned char *cup_u_new_playerdata_int32_list(void);"),
         ("cup_u_read_save_slot_array","int cup_u_read_save_slot_array(unsigned char **);"),
         ("cup_u_publish_save_slot_array","int cup_u_publish_save_slot_array(unsigned char *);"),
         ("cup_u_save_slot_array_length","int cup_u_save_slot_array_length(unsigned char *,u32 *);"),
@@ -4152,6 +4233,8 @@ def emit_c(methods, roots, fields=None, enum32=None, ref_types=None, method_owne
         header.append("extern int cup_u_schedule_gameobject_destroy_zero_delay(unsigned char *);")
     if any("cup_u_find_active_components(" in body for body in bodies):
         header.append("extern int cup_u_find_active_components(int (*accept_type)(u32), u32, unsigned char **);")
+    if any("cup_rt_read_payload_size(" in body for body in bodies):
+        header.append("extern int cup_rt_read_payload_size(const unsigned char *, u32, u32 *);")
     if any("cup_rt_read_mapped_array_count(" in body for body in bodies):
         header.append("extern int cup_rt_read_mapped_array_count(const unsigned char *, u32, u32, u32, u32 *);")
     if any("cup_u_debug_draw_line(" in body for body in bodies):

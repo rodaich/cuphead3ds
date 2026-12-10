@@ -89,3 +89,13 @@ int cup_u_read_initial_playerdata_list(enum CupPlayerDataListType kind,
     out->version = 0;
     return 1;
 }
+
+unsigned char *cup_u_new_playerdata_zone_list(void)
+{
+    return cup_u_new_playerdata_list(CUP_PLAYERDATA_LIST_ZONE);
+}
+
+unsigned char *cup_u_new_playerdata_int32_list(void)
+{
+    return cup_u_new_playerdata_list(CUP_PLAYERDATA_LIST_INT32);
+}

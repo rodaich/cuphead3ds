@@ -32,6 +32,9 @@ int cup_u_init_playerdata_list_class(enum CupPlayerDataListType type);
 int cup_u_construct_playerdata_list(enum CupPlayerDataListType type, unsigned char *list);
 /* AOT newobj convenience adapter. Type init precedes object allocation. */
 unsigned char *cup_u_new_playerdata_list(enum CupPlayerDataListType type);
+/* Fixed ABI entry points selected only by the exact AOT admission rule. */
+unsigned char *cup_u_new_playerdata_zone_list(void);
+unsigned char *cup_u_new_playerdata_int32_list(void);
 
 typedef struct {
     const unsigned char *items;
