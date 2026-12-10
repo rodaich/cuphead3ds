@@ -39,6 +39,11 @@ static int enumerate(int (*accept)(uint32_t),const CupSceneComponentRow **rows,
         cup_u_find_active_components(allowed,TAG,&unexpected))
         return 0;
     ++queries;
+    if (complete==CUP_SCENE_QUERY_NULL) {
+        *rows=0;
+        *count=0;
+        return complete;
+    }
     *rows=context;
     *count=5;
     return complete;
@@ -98,9 +103,11 @@ int main(void) {
     CHECK(cup_rt_read_mapped_array_count(arr,TAG,4,0,&count) && count==0);
     unsigned char *lookalike=cup_rt_new(TAG,4);
     CHECK(lookalike && !cup_rt_read_mapped_array_count(lookalike,TAG,4,0,&count) && count==0);
+    complete=CUP_SCENE_QUERY_NULL;
+    CHECK(cup_u_find_active_components(allowed,TAG,&arr) && !arr && queries==3);
     CHECK(cup_rt_bind_arena(mem,sizeof mem));
     old=arr;
-    CHECK(!cup_u_find_active_components(allowed,TAG,&arr) && queries==2 && arr==old);
+    CHECK(!cup_u_find_active_components(allowed,TAG,&arr) && queries==3 && arr==old);
     CHECK(!cup_u_materialize_active_components(0,0,gen,TAG,allowed,&arr) && arr==old);
     return 0;
 }

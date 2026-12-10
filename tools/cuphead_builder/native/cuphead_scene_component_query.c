@@ -73,8 +73,12 @@ int cup_u_find_active_components(int (*accept_type)(uint32_t), uint32_t referenc
     uint32_t count=UINT32_MAX;
     searching=1;
     int complete=scene(accept_type,&rows,&count,scene_context);
-    int ok=complete==1 && cup_u_materialize_active_components(rows,count,generation,
-                                                               reference_array_tag,accept_type,result);
+    int ok=complete==CUP_SCENE_QUERY_COMPLETE && cup_u_materialize_active_components(
+        rows,count,generation,reference_array_tag,accept_type,result);
+    if (complete==CUP_SCENE_QUERY_NULL && rows==0 && count==0 && generation==cup_rt_generation()) {
+        *result=0;
+        ok=1;
+    }
     searching=0;
     return ok;
 }

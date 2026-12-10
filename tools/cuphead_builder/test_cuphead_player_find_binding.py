@@ -1,0 +1,43 @@
+"""Original startup query proof checks. No scene result is generated."""
+import copy
+import os
+from pathlib import Path
+import unittest
+
+try:
+    from . import cuphead_player_find_binding as bind
+except ImportError:
+    import cuphead_player_find_binding as bind
+
+
+class PlayerFindBindingTests(unittest.TestCase):
+    def test_requires_fresh_source(self):
+        with self.assertRaisesRegex(bind.PlayerFindProofError,"fresh_canonical"):
+            bind.prove_player_find_binding("/unused",Path("/missing"))
+
+    @unittest.skipUnless(os.getenv("CUPHEAD_PRIVATE_AUDIT"),"set CUPHEAD_PRIVATE_AUDIT")
+    def test_actual_original_shapes_and_branch_targets(self):
+        folder=Path(os.environ["CUPHEAD_PRIVATE_AUDIT"])
+        log=folder/"CUPHEAD-MANAGED-METHODS.jsonl"
+        if not log.is_file():
+            log=folder/"methods.jsonl"
+        game=bind.aot.read_methods(log,bind.GAME)
+        core=bind.aot.read_methods(log,bind.CORE)
+        raw=[game[bind.ROOT]["instructions"],core[bind.WRAPPER]["instructions"],core[bind.CONVERT]["instructions"]]
+        bind.check_shapes(*raw)
+        changed=copy.deepcopy(raw)
+        changed[2][29]["operand"]=changed[2][30]["offset"]
+        with self.assertRaisesRegex(bind.PlayerFindProofError,"array_conversion_changed"):
+            bind.check_shapes(*changed)
+        changed=copy.deepcopy(raw)
+        changed[0][10]["opcode"]="ldelem.i4"
+        with self.assertRaisesRegex(bind.PlayerFindProofError,"array_consumer_changed"):
+            bind.check_shapes(*changed)
+
+    @unittest.skipUnless(os.getenv("CUPHEAD_ORIGINAL_GAME_ASSEMBLY") and os.getenv("CUPHEAD_PRIVATE_AUDIT"),
+                         "requires original raw DLL and fresh canonical audit")
+    def test_exact_original_raw_binding(self):
+        out=bind.prove_player_find_binding(os.environ["CUPHEAD_ORIGINAL_GAME_ASSEMBLY"],
+                                           os.environ["CUPHEAD_PRIVATE_AUDIT"])
+        self.assertTrue(out["original_find_player_controllers_verified"])
+        self.assertFalse(out["opaque_world_query_bound"])

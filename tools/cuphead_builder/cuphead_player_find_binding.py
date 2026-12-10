@@ -1,0 +1,168 @@
+"""Prove the original CreatePlayers FindObjectsOfType closure; no engine results synthesized."""
+import argparse
+from pathlib import Path
+
+try:
+    from . import cuphead_arm11_aot as aot
+    from .cuphead_collision_layout import Metadata, rows, blob, table_name, type_name
+    from .cuphead_deep_scan import CilMethodBody, _DnfileMethodBodyReader
+except ImportError:
+    import cuphead_arm11_aot as aot
+    from cuphead_collision_layout import Metadata, rows, blob, table_name, type_name
+    from cuphead_deep_scan import CilMethodBody, _DnfileMethodBodyReader
+
+GAME, CORE = "Assembly-CSharp.dll", "UnityEngine.CoreModule.dll"
+ROOT, WRAPPER, NATIVE, CONVERT = 0x060012c4, 0x06000fac, 0x06000f8e, 0x06000c6c
+CONTROLLER, GAME_SPEC, CONVERT_SPEC = 0x020009d2, 0x2b0000b2, 0x2b000010
+GAME_LOCALS, WRAPPER_LOCALS, CONVERT_LOCALS = "070612a7481d12a74808112111211121", "07011d1e00", "07031d1e001d1e0008"
+FIND_SIGNATURE, CONVERT_SIGNATURE = "1001001d1e00", "1001011d1e001d12830c"
+WRAPPER_OPS = ("nop","ldtoken","call","call","call","stloc.0","br","ldloc.0","ret")
+CONVERT_OPS = ("nop","ldarg.0","brtrue","ldnull","stloc.0","br","ldarg.0","ldlen","conv.i4","newarr",
+               "stloc.1","ldc.i4.0","stloc.2","br","ldloc.1","ldloc.2","ldarg.0","ldloc.2","ldelem.ref",
+               "unbox.any","stelem","ldloc.2","ldc.i4.1","add","stloc.2","ldloc.2","ldloc.1","ldlen",
+               "conv.i4","blt","ldloc.1","stloc.0","br","ldloc.0","ret")
+GAME_PREFIX = ("ldarg.0","ldc.i4.1","call","call","stloc.1","ldc.i4.0","stloc.2","br",
+               "ldloc.1","ldloc.2","ldelem.ref","stloc.0","ldloc.0","callvirt","call","ldloc.2",
+               "ldc.i4.1","add","stloc.2","ldloc.2","ldloc.1","ldlen","conv.i4","blt")
+
+
+class PlayerFindProofError(ValueError):
+    pass
+
+
+def need(test, reason):
+    if not test:
+        raise PlayerFindProofError(reason)
+
+
+def get(table, token):
+    rid = token & 0xffffff
+    need(0 < rid <= len(table), "player_find_token_out_of_range")
+    return table[rid-1]
+
+
+def checked_method(tables, owner, token, typename, name, signature, static):
+    cls = get(rows(tables,"TypeDef"),owner)
+    method = get(rows(tables,"MethodDef"),token)
+    need(type_name(cls)==typename and str(method.Name)==name and blob(method.Signature).hex()==signature
+         and bool(method.Flags.mdStatic)==static and any(e.row is method for e in cls.MethodList),
+         "player_find_wrong_method_identity")
+    return method
+
+
+def checked_body(pe, method, record, signature, name, scope, locals_hex, owners):
+    need(record.get("assembly")==scope and record.get("name")==name and record.get("signature_hex")==signature
+         and record.get("rva")==int(method.Rva) and record.get("body_status")=="decoded"
+         and record.get("exception_handlers")==[] and record.get("local_signature_hex")==locals_hex,
+         "player_find_canonical_record_mismatch")
+    value=CilMethodBody(_DnfileMethodBodyReader(pe,method))
+    sig=value.local_var_sig_tok
+    need(not value.exception_handlers and sig is not None and sig.table==0x11
+         and blob(get(rows(pe.net.mdtables,"StandAloneSig"),sig.value).Signature).hex()==locals_hex,
+         "player_find_local_signature_mismatch")
+    decoded=record.get("instructions") or []
+    need(len(value.instructions)==len(decoded),"player_find_body_size_mismatch")
+    for i,a in zip(value.instructions,decoded):
+        need(i.opcode.name==a.get("opcode") and int(i.offset)==a.get("offset")
+             and i.get_bytes().hex()==a.get("bytes"),"player_find_compiled_body_mismatch")
+        if type(i.operand) is int:
+            need(i.operand==a.get("operand"),"player_find_decoded_branch_or_constant_mismatch")
+    for index,token in owners.items():
+        need(getattr(value.instructions[index].operand,"value",None)==token,"player_find_raw_operand_mismatch")
+    return decoded
+
+
+def check_shapes(game, wrapper, convert):
+    need(tuple(i["opcode"] for i in game[:len(GAME_PREFIX)])==GAME_PREFIX
+         and game[7].get("operand")==game[19]["offset"] and game[23].get("operand")==game[8]["offset"],
+         "player_find_original_array_consumer_changed")
+    need(tuple(i["opcode"] for i in wrapper)==WRAPPER_OPS and wrapper[6].get("operand")==wrapper[7]["offset"],
+         "player_find_generic_wrapper_changed")
+    need(tuple(i["opcode"] for i in convert)==CONVERT_OPS
+         and all(convert[a].get("operand")==convert[b]["offset"] for a,b in ((2,6),(5,33),(13,25),(29,14),(32,33))),
+         "player_find_array_conversion_changed")
+
+
+def prove_player_find_binding(original, canonical_audit_dir):
+    folder=Path(canonical_audit_dir)
+    log=folder/"CUPHEAD-MANAGED-METHODS.jsonl"
+    need(log.is_file(),"player_find_needs_fresh_canonical_audit")
+    game,core=(aot.read_methods(log,n) for n in (GAME,CORE))
+    md=Metadata(Path(original))
+    try:
+        tables=md.game.net.mdtables
+        assemblies=rows(tables,"Assembly")
+        need(len(assemblies)==1 and str(assemblies[0].Name)=="Assembly-CSharp"
+             and type_name(get(rows(tables,"TypeDef"),CONTROLLER))=="AbstractPlayerController",
+             "player_find_wrong_original_module")
+        caller=checked_method(tables,0x02000491,ROOT,"Level","CreatePlayers","200001",False)
+        gc=checked_body(md.game,caller,game[ROOT],"200001","CreatePlayers",GAME,GAME_LOCALS,
+                        {3:GAME_SPEC,13:0x0a00015c,14:0x0a00016e})
+        spec=get(rows(tables,"MethodSpec"),GAME_SPEC)
+        arg=blob(spec.Instantiation)
+        need(arg==b"\x0a\x01\x12\xa7\x48" and table_name(spec.Method)=="MemberRef",
+             "player_find_wrong_controller_specialization")
+        member=spec.Method.row
+        need(str(member.Name)=="FindObjectsOfType" and blob(member.Signature).hex()==FIND_SIGNATURE
+             and table_name(member.Class)=="TypeRef", "player_find_wrong_generic_member")
+        ref=member.Class.row
+        scope=ref.ResolutionScope
+        need(table_name(scope)=="AssemblyRef" and str(scope.row.Name)=="UnityEngine.CoreModule"
+             and not blob(scope.row.PublicKey),"player_find_wrong_Unity_scope")
+        engine,obj,lib=md.resolve_ref(tables,ref)
+        need(lib=="UnityEngine.CoreModule" and obj is get(rows(engine,"TypeDef"),0x020000c3),
+             "player_find_wrong_Unity_owner")
+        engine_pe=md.load(md.directory/CORE)
+        getter=checked_method(engine,0x020000c3,WRAPPER,"UnityEngine.Object","FindObjectsOfType",FIND_SIGNATURE,True)
+        call=checked_method(engine,0x020000c3,NATIVE,"UnityEngine.Object","FindObjectsOfType","00011d12830c121d",True)
+        need(not call.Rva and call.ImplFlags.miInternalCall,"player_find_expected_opaque_native_call")
+        wr=checked_body(engine_pe,getter,core[WRAPPER],FIND_SIGNATURE,"FindObjectsOfType",CORE,WRAPPER_LOCALS,
+                        {1:0x1b000001,2:0x0a00000f,3:NATIVE,4:CONVERT_SPEC})
+        t=get(rows(engine,"TypeSpec"),0x1b000001)
+        need(blob(t.Signature)==b"\x1e\x00","player_find_wrong_generic_parameter")
+        system_type=get(rows(engine,"MemberRef"),0x0a00000f)
+        need(table_name(system_type.Class)=="TypeRef" and type_name(system_type.Class.row)=="System.Type"
+             and str(system_type.Name)=="GetTypeFromHandle" and blob(system_type.Signature).hex()=="0001121d1129",
+             "player_find_wrong_Type_GetTypeFromHandle")
+        clr=system_type.Class.row.ResolutionScope
+        need(table_name(clr)=="AssemblyRef" and str(clr.row.Name)=="mscorlib"
+             and blob(clr.row.PublicKey).hex()=="b77a5c561934e089","player_find_wrong_CLR_scope")
+        convert=get(rows(engine,"MethodSpec"),CONVERT_SPEC)
+        cv=checked_method(engine,0x02000098,CONVERT,"UnityEngine.Resources","ConvertObjects",CONVERT_SIGNATURE,True)
+        need(blob(convert.Instantiation)==b"\x0a\x01\x1e\x00"
+             and table_name(convert.Method)=="MethodDef" and convert.Method.row is cv,
+             "player_find_wrong_array_conversion_specialization")
+        cn=checked_body(engine_pe,cv,core[CONVERT],CONVERT_SIGNATURE,"ConvertObjects",CORE,CONVERT_LOCALS,
+                        {9:0x1b000001,19:0x1b000001,20:0x1b000001})
+        check_shapes(gc,wr,cn)
+        operand=gc[3].get("operand") or {}
+        need(operand.get("table")=="MethodSpec" and operand.get("rid")==0xb2
+             and operand.get("declaring_symbol")=="UnityEngine.Object::FindObjectsOfType"
+             and operand.get("signature_hex")==FIND_SIGNATURE and operand.get("instantiation_hex")==arg.hex()
+             and operand.get("scope_assembly")=="UnityEngine.CoreModule" and operand.get("scope_public_key_token")=="",
+             "player_find_canonical_scope_mismatch")
+        return {"original_find_player_controllers_verified": True,
+                "opaque_world_query_bound": False, "covers_runtime_instantiation": False}
+    finally:
+        md.close()
+
+
+def main():
+    parser=argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("canonical_audit",type=Path)
+    parser.add_argument("original_game_dll",type=Path)
+    args=parser.parse_args()
+    try:
+        prove_player_find_binding(args.original_game_dll,args.canonical_audit)
+    except PlayerFindProofError as exc:
+        print(str(exc))
+        return 2
+    except Exception:
+        print("player_find_proof_preparation_failed")
+        return 2
+    print("PASS: original FindObjectsOfType wrapper and ordered typed array conversion; no world query executed")
+    return 0
+
+
+if __name__=="__main__":
+    raise SystemExit(main())
