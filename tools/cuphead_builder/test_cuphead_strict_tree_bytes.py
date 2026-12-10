@@ -29,13 +29,30 @@ class StrictTreeBytesTests(unittest.TestCase):
         self.assertEqual(exact_tree_bytes(typ,data,"<"),{"bits":[True,False,True],"dialogues":[
             {"name":"A","id":9},{"name":"","id":11}]})
         for raw,label in (
-            (data[:-1],"extent"),(data+b"\0","extent"),(struct.pack("<i",0x7fffffff)+data[4:],"budget"),
+            (data[:-1],"stock_scalar_underrun"),(data+b"\0","trailing_bytes"),(struct.pack("<i",0x7fffffff)+data[4:],"budget"),
             (data[:4]+b"\x03"+data[5:],"boolean"),(data[:16]+b"\xff"+data[17:],"text"),
         ):
             with self.subTest(label=label),self.assertRaisesRegex(TreeBytesError,f"payload_local_{label}_unverified"):
                 exact_tree_bytes(typ,raw,"<")
         with self.assertRaisesRegex(TreeBytesError,"schema"):
             exact_tree_bytes(node("Base","Base",node("bad","ReferencedObject",node("id","int"))),b"1234","<")
+
+    def test_fixed_bounds_labels_identify_serialization_group_not_bytes(self):
+        tree=node("Base","Root",node("data","ScriptData",
+            vector("dialogues",node("data","Dialogue",
+                vector("phases",node("data","Phase",node("unused_private_name","string")))))))
+        prefix=struct.pack("<ii",1,1)
+        for raw,label in (
+            (prefix+struct.pack("<i",-1),"phases_negative_text_length"),
+            (prefix+struct.pack("<i",5)+b"A","phases_text_underrun"),
+            (prefix+struct.pack("<i",1)+b"A","phases_pad_underrun"),
+            (struct.pack("<ii",1,-1),"phases_negative_vector_length"),
+            (struct.pack("<ii",2,0)[:6],"phases_scalar_underrun"),
+            (struct.pack("<i",9)+b"A","dialogues_vector_extent"),
+        ):
+            with self.subTest(label=label),self.assertRaises(TreeBytesError) as got:
+                exact_tree_bytes(tree,raw,"<")
+            self.assertEqual(str(got.exception),f"payload_local_{label}_unverified")
 
     def test_linked_path_preserves_stock_header_when_boost_reports_an_error(self):
         try:

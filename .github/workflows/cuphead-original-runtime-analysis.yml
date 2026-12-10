@@ -13,10 +13,18 @@ on:
       - tools/cuphead_builder/cuphead_stage_timing.py
       - tools/cuphead_builder/cuphead_stage_graph.py
       - tools/cuphead_builder/cuphead_stage_world_plan.py
+      - tools/cuphead_builder/cuphead_stage_sprite_sources.py
+      - tools/cuphead_builder/test_cuphead_stage_sprite_sources.py
       - tools/cuphead_builder/cuphead_script_schema.py
       - tools/cuphead_builder/cuphead_strict_tree_bytes.py
       - tools/cuphead_builder/test_cuphead_strict_tree_bytes.py
       - tools/cuphead_builder/cuphead_stage_abi_coverage.py
+      - tools/cuphead_builder/cuphead_stage_view_state.py
+      - tools/cuphead_builder/cuphead_stage_audio_source_state.py
+      - tools/cuphead_builder/test_cuphead_stage_audio_source_state.py
+      - tools/cuphead_builder/native/cuphead_unity_audio_source_state.c
+      - tools/cuphead_builder/test_cuphead_stage_view_state.py
+      - tools/cuphead_builder/native/cuphead_unity_scene_view_state.c
       - tools/cuphead_builder/test_cuphead_stage_abi_coverage.py
       - tools/cuphead_builder/cuphead_stage_forest_binding.py
       - tools/cuphead_builder/test_cuphead_stage_forest_binding.py
@@ -226,6 +234,27 @@ jobs:
           python -m tools.cuphead_builder.cuphead_stage_abi_coverage "$GAME" \
             --private-gaps "$RUNNER_TEMP/private-root-pack-abi-gaps.json"
 
+      - name: Exercise original Root Pack listener and camera authored state in ARM11
+        continue-on-error: true
+        env:
+          ARM11_CC: arm-none-eabi-gcc
+        run: |
+          set -euo pipefail
+          GAME="$(cat /tmp/cuphead-game-path.txt)"
+          python -m unittest tools.cuphead_builder.test_cuphead_stage_view_state \
+            tools.cuphead_builder.test_cuphead_prefab_engine_abi -v
+          python -m tools.cuphead_builder.cuphead_stage_view_state "$GAME" --cc "$ARM11_CC"
+
+      - name: Verify scoped original Root Pack AudioSource scalar state in ARM11
+        continue-on-error: true
+        env:
+          ARM11_CC: arm-none-eabi-gcc
+        run: |
+          set -euo pipefail
+          GAME="$(cat /tmp/cuphead-game-path.txt)"
+          python -m unittest tools.cuphead_builder.test_cuphead_stage_audio_source_state -v
+          python -m tools.cuphead_builder.cuphead_stage_audio_source_state "$GAME" --cc "$ARM11_CC"
+
       - name: Verify original ground layer and project tag in ARM11 registry
         continue-on-error: true
         env:
@@ -243,6 +272,18 @@ jobs:
           python tools/cuphead_builder/cuphead_stage_sprites.py "$GAME" \
             --scene 12 --summary-only --bundle-root "$GAME/Cuphead_Data/StreamingAssets/AssetBundles" > "$RUNNER_TEMP/cuphead-original-graphics-summary.json"
           cat "$RUNNER_TEMP/cuphead-original-graphics-summary.json"
+
+      - name: Validate original Root Pack renderer source rows for native loading
+        continue-on-error: true
+        env:
+          ARM11_CC: arm-none-eabi-gcc
+        run: |
+          set -euo pipefail
+          GAME="$(cat /tmp/cuphead-game-path.txt)"
+          python -m unittest tools.cuphead_builder.test_cuphead_stage_sprite_sources -v
+          python -m tools.cuphead_builder.cuphead_stage_sprite_sources "$GAME" \
+            "$RUNNER_TEMP/private-root-pack-world-plan.json" \
+            --bundle-root "$GAME/Cuphead_Data/StreamingAssets/AssetBundles"
 
       - name: Resolve original Veggies level-local jump audio bank references
         continue-on-error: true

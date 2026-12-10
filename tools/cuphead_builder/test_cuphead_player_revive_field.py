@@ -42,4 +42,5 @@ class PlayerReviveFieldTests(unittest.TestCase):
                             "-mfloat-abi=hard","-mfpu=vfp","-ffreestanding","-nostdlib",
                             "-std=c11","-O2","-Wall","-Wextra","-Werror",
                             f"-Wl,-e,main,-T,{ld}",*SOURCES,"-o",str(binary)],check=True)
-            arm.FixedTimeTests.run_elf(self,binary)
+            # Allow the bounded arena-exhaustion and registry walks with GCC as well as Clang.
+            arm.FixedTimeTests.run_elf(self,binary,instruction_budget=300000)

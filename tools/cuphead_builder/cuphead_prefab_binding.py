@@ -22,6 +22,8 @@ ENGINE_TAGS = {
     "Rigidbody2D": 0x02fffff7,
     "SpriteRenderer": 0x02fffff6,
     "Animator": 0x02fffff5,
+    "AudioListener": 0x02fffff0,
+    "Camera": 0x02fffff1,
 }
 # Original managed TypeDef identities already established by the local audit;
 # they are cross-checks, not fallback allocations or guessed payload sizes.

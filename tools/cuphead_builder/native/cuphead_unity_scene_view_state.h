@@ -1,0 +1,21 @@
+#ifndef CUPHEAD_UNITY_SCENE_VIEW_STATE_H
+#define CUPHEAD_UNITY_SCENE_VIEW_STATE_H
+#include <stdint.h>
+
+#define CUP_NATIVE_AUDIO_LISTENER UINT32_C(0x02fffff0)
+#define CUP_NATIVE_CAMERA UINT32_C(0x02fffff1)
+
+typedef struct {
+    uint32_t enabled,orthographic;
+    uint32_t orthographic_size,fov,near_clip,far_clip,depth,culling_mask;
+} CupCameraAuthoredState;
+
+/* Authored component state storage only. Camera rendering, projection matrix,
+ * render texture links and AudioListener spatial mixing are separate services. */
+uint32_t cup_u_audio_listener_payload_bytes(void);
+uint32_t cup_u_camera_payload_bytes(void);
+int cup_u_publish_audio_listener_enabled(unsigned char *,uint32_t);
+int cup_u_read_audio_listener_enabled(const unsigned char *,uint32_t *);
+int cup_u_publish_camera_state(unsigned char *,const CupCameraAuthoredState *);
+int cup_u_read_camera_state(const unsigned char *,CupCameraAuthoredState *);
+#endif

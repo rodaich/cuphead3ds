@@ -4,9 +4,9 @@ from contextlib import contextmanager
 import re
 
 try:
-    from .cuphead_strict_tree_bytes import MAX_BYTES, TreeBytesError, exact_tree_bytes
+    from .cuphead_strict_tree_bytes import MAX_BYTES, TREE_EXTENT_PHASES, TreeBytesError, exact_tree_bytes
 except ImportError:
-    from cuphead_strict_tree_bytes import MAX_BYTES, TreeBytesError, exact_tree_bytes
+    from cuphead_strict_tree_bytes import MAX_BYTES, TREE_EXTENT_PHASES, TreeBytesError, exact_tree_bytes
 
 HEADER = ("m_GameObject", "m_Enabled", "m_Script", "m_Name")
 ASSEMBLY_NAME = re.compile(r"[A-Za-z0-9_][A-Za-z0-9_.-]*")
@@ -24,10 +24,10 @@ SCHEMA_PHASES = frozenset({
     "generator_load_assembly_unverified", "generator_lookup_unverified",
     "monobehaviour_stock_unverified", "stock_header_decode_unverified",
     "generator_tree_merge_unverified", "payload_decode_unverified",
-    "payload_byte_extent_unverified", "payload_local_input_unverified", "payload_local_extent_unverified",
+    "payload_byte_extent_unverified", "payload_local_input_unverified",
     "payload_local_budget_unverified", "payload_local_schema_unverified", "payload_local_boolean_unverified",
     "payload_local_text_unverified", "payload_local_reader_unverified",
-})
+}) | TREE_EXTENT_PHASES
 
 
 @contextmanager

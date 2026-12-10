@@ -6,6 +6,7 @@
 #include "cuphead_unity_physics_state.h"
 #include "cuphead_unity_sprite_state.h"
 #include "cuphead_unity_animator_state.h"
+#include "cuphead_unity_scene_view_state.h"
 #ifdef CUP_PREFAB_ABI_HOST_REPORT
 #include <stdio.h>
 #endif
@@ -21,13 +22,14 @@ static CupPrefabOwnerSpec owners[] = {
 static CupPrefabComponentSpec components[] = {
     {0,CUP_NATIVE_TRANSFORM,0}, {0,CUP_NATIVE_BOX_COLLIDER_2D,0},
     {0,CUP_NATIVE_RIGIDBODY_2D,0}, {1,CUP_NATIVE_TRANSFORM,0},
-    {1,CUP_NATIVE_SPRITE_RENDERER,0}, {1,CUP_NATIVE_ANIMATOR,0}
+    {1,CUP_NATIVE_SPRITE_RENDERER,0}, {1,CUP_NATIVE_ANIMATOR,0},
+    {1,CUP_NATIVE_AUDIO_LISTENER,0},{1,CUP_NATIVE_CAMERA,0}
 };
 
 int main(void)
 {
-    unsigned char *owner_row[2], *component_row[6];
-    uint32_t sizes[6], check, sprite_bytes, animator_bytes;
+    unsigned char *owner_row[2], *component_row[8];
+    uint32_t sizes[8], check, sprite_bytes, animator_bytes;
     if (!cup_rt_bind_arena(arena,sizeof(arena)))
         return 1;
     unsigned char *label = cup_rt_intern_string(name,3);
@@ -51,7 +53,10 @@ int main(void)
 
     sizes[5] = components[5].payload_bytes = cup_u_animator_payload_bytes();
 
-    if (!cup_u_materialize_prefab_structure(cup_rt_generation(),owners,2,components,6,
+    sizes[6] = components[6].payload_bytes = cup_u_audio_listener_payload_bytes();
+    sizes[7] = components[7].payload_bytes = cup_u_camera_payload_bytes();
+
+    if (!cup_u_materialize_prefab_structure(cup_rt_generation(),owners,2,components,8,
                                            owner_row,component_row)
         || !cup_u_transform_is_plain(component_row[0])
         || cup_u_transform_is_plain(component_row[3])
@@ -121,24 +126,55 @@ int main(void)
         || animator_out.culling_mode_bits!=0x80000000u || animator_out.update_mode_bits!=2u)
         return 11;
     animator_in.enabled = 1;
+    uint32_t listener_value=31, listener_bytes, camera_bytes;
+    unsigned char *listener=component_row[6], *camera=component_row[7], *view_owner=0;
+    CupCameraAuthoredState camera_in={1,1,0x80000000u,0x42700000u,0x3f800000u,0x447a0000u,0u,0x80000001u};
+    CupCameraAuthoredState camera_out;
+    camera_out.enabled=31;
+    if (!cup_rt_read_payload_size(listener,CUP_NATIVE_AUDIO_LISTENER,&listener_bytes) ||
+        !cup_rt_read_payload_size(camera,CUP_NATIVE_CAMERA,&camera_bytes) ||
+        listener_bytes!=sizes[6] || camera_bytes!=sizes[7] ||
+        !cup_u_read_component_gameobject(camera,&view_owner) || view_owner!=owner_row[1] ||
+        !cup_u_read_component_gameobject(listener,&view_owner) || view_owner!=owner_row[1] ||
+        cup_u_read_audio_listener_enabled(listener,&listener_value) || listener_value!=31 ||
+        cup_u_read_camera_state(camera,&camera_out) || camera_out.enabled!=31 ||
+        cup_u_publish_audio_listener_enabled(camera,0) || cup_u_publish_camera_state(listener,&camera_in) ||
+        cup_u_publish_audio_listener_enabled(listener,2) ||
+        !cup_u_publish_audio_listener_enabled(listener,0) ||
+        !cup_u_read_audio_listener_enabled(listener,&listener_value) || listener_value!=0 ||
+        !cup_u_publish_camera_state(camera,&camera_in) ||
+        !cup_u_read_camera_state(camera,&camera_out) ||
+        camera_out.enabled!=1 || camera_out.orthographic!=1 || camera_out.orthographic_size!=0x80000000u ||
+        camera_out.fov!=camera_in.fov || camera_out.near_clip!=camera_in.near_clip ||
+        camera_out.far_clip!=camera_in.far_clip || camera_out.depth!=camera_in.depth ||
+        camera_out.culling_mask!=0x80000001u)
+        return 13;
+    camera_in.depth=0x7f800000u;
+    if (cup_u_publish_camera_state(camera,&camera_in) || !cup_u_read_camera_state(camera,&camera_out) ||
+        camera_out.depth!=0u || !cup_u_finalize_destroy(camera) ||
+        cup_u_read_camera_state(camera,&camera_out) || cup_u_publish_camera_state(camera,&camera_in))
+        return 14;
     if (!cup_u_finalize_destroy(animator) || cup_u_read_animator_settings(animator,&animator_out)
         || cup_u_publish_animator_settings(animator,&animator_in)
         || !cup_rt_bind_arena(arena,sizeof(arena)) || cup_u_read_animator_settings(animator,&animator_out)
-        || cup_u_read_sprite_renderer_appearance(wrong_abi,&readback))
+        || cup_u_read_sprite_renderer_appearance(wrong_abi,&readback)
+        || cup_u_read_audio_listener_enabled(listener,&listener_value))
         return 12;
 #ifdef CUP_PREFAB_ABI_HOST_REPORT
     printf("GameObject %08x %u\nTransform %08x %u\nRectTransform %08x %u\n"
-           "BoxCollider2D %08x %u\nRigidbody2D %08x %u\nSpriteRenderer %08x %u\nAnimator %08x %u\n",
+           "BoxCollider2D %08x %u\nRigidbody2D %08x %u\nSpriteRenderer %08x %u\nAnimator %08x %u\nAudioListener %08x %u\nCamera %08x %u\n",
            (unsigned)CUP_NATIVE_GAMEOBJECT,(unsigned)sizes[0],
            (unsigned)CUP_NATIVE_TRANSFORM,(unsigned)sizes[1],
            (unsigned)CUP_NATIVE_TRANSFORM,(unsigned)check,
            (unsigned)CUP_NATIVE_BOX_COLLIDER_2D,(unsigned)sizes[2],
            (unsigned)CUP_NATIVE_RIGIDBODY_2D,(unsigned)sizes[3],
            (unsigned)CUP_NATIVE_SPRITE_RENDERER,(unsigned)sprite_bytes,
-           (unsigned)CUP_NATIVE_ANIMATOR,(unsigned)animator_bytes);
+           (unsigned)CUP_NATIVE_ANIMATOR,(unsigned)animator_bytes,
+           (unsigned)CUP_NATIVE_AUDIO_LISTENER,(unsigned)listener_bytes,
+           (unsigned)CUP_NATIVE_CAMERA,(unsigned)camera_bytes);
 #else
     /* Host witness is used to produce sizes. This ARM target guards parity. */
-    if (sizes[0]!=4 || sizes[1]!=4 || sizes[2]!=28 || sizes[3]!=20 || sprite_bytes!=28 || animator_bytes!=12)
+    if (sizes[0]!=4 || sizes[1]!=4 || sizes[2]!=28 || sizes[3]!=20 || sprite_bytes!=28 || animator_bytes!=12 || listener_bytes!=4 || camera_bytes!=28)
         return 6;
 #endif
     return 0;
