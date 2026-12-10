@@ -23,4 +23,4 @@ jobs:
           ARM_QEMU: qemu-arm
         run: |
           ulimit -c 0
-          python3 -m unittest -v test_reference_ops test_scalar_ops test_arm_object test_arm_execution test_switch_ops
+          python3 -m unittest -v test_reference_ops test_scalar_ops test_arm_object test_arm_execution test_switch_ops test_cast_ops
