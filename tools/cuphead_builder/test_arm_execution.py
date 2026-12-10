@@ -49,6 +49,7 @@ int run(void) {
         cup_aot_06000016(2) != 10 || cup_aot_06000016(3) != 99 ||
         cup_aot_06000016(0xffffffffu) != 99) return 22;
     if (cup_aot_06000017(&good) != &good || cup_aot_06000017(0)) return 23;
+    if (cup_aot_06000018(1u, 7u) != 7u) return 24;
     return 0;
 }
 """
@@ -93,7 +94,7 @@ class ArmExecutionTests(unittest.TestCase):
             result = subprocess.run([emulator, "-cpu", "arm1176", str(exe)], timeout=30)
             self.assertEqual(result.returncode, 0,
                              f"ARM1176 test failed (fixture index {result.returncode})")
-            print("ARM1176 execution: all 23 synthetic functions returned expected results")
+            print("ARM1176 execution: all 24 synthetic functions returned expected results")
 
 
 if __name__ == "__main__":
