@@ -16,18 +16,25 @@ try:
     from .cuphead_player_find_binding import GAME, ROOT, prove_player_find_binding
     from .cuphead_player_deferred_destroy_proof import OriginalDeferredDestroyError, prove_original_deferred_destroy
     from .cuphead_raycast_compile_probe import dry_slots, safe_frontier
+    from .cuphead_playerdata_save_index_proof import SaveIndexProofError, prove_original_playerdata_save_index
 except ImportError:
     import cuphead_arm11_aot as aot
     from cuphead_collision_layout import Metadata
     from cuphead_player_find_binding import GAME, ROOT, prove_player_find_binding
     from cuphead_player_deferred_destroy_proof import OriginalDeferredDestroyError, prove_original_deferred_destroy
     from cuphead_raycast_compile_probe import dry_slots, safe_frontier
+    from cuphead_playerdata_save_index_proof import SaveIndexProofError, prove_original_playerdata_save_index
 
 
 def probe(folder,dll,compiler):
     index=json.loads((folder/"CUPHEAD-MANAGED-TYPE-INDEX.json").read_text(encoding="utf-8"))
     methods=aot.read_methods(folder/"CUPHEAD-MANAGED-METHODS.jsonl",GAME)
     binding=prove_player_find_binding(dll,folder,verify_arrays=True)
+    try:
+        binding["save_index"]=prove_original_playerdata_save_index(dll,folder)
+    except SaveIndexProofError:
+        # Independent raw test reports the reason; never bind a default index.
+        pass
     try:
         cleanup=prove_original_deferred_destroy(dll,folder)
     except OriginalDeferredDestroyError:

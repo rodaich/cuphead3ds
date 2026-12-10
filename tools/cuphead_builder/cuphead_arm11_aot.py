@@ -1968,6 +1968,23 @@ def lower_method(token, record, get_sig, methods, fields, enum32, ref_types, met
                 drops,adds,required,pushed=2,1,("value","value"),("value",)
                 statement=(f"{{ u32 draw; if (cup_u_startup_random_range({stack(2)}, {stack(1)}, &draw)!=1) "
                            f"{{ __builtin_trap(); }} {stack(2)}=draw; }}")
+            elif (player_find_proof and "save_index" in player_find_proof and token == 0x06000e83
+                  and op in ("ldsfld", "ldlen", "call")):
+                # The exact adjacent readonly key-array read and ldlen are
+                # represented as a checked length, not a manufactured array.
+                if op == "ldsfld":
+                    adds, pushed = 1, ("value",)
+                    slot = 0 if i == 0 else 1
+                    statement = (f"if (!cup_u_read_playerdata_static({slot}u, &{stack(0)})) "
+                                 "{ __builtin_trap(); }")
+                elif op == "ldlen":
+                    require(height and types[-1] == "value", "verified key length requires the static read")
+                else:
+                    drops, adds = 3, 1
+                    required, pushed = ("value",)*3, ("value",)
+                    x, low, high = stack(3), stack(2), stack(1)
+                    statement = (f"if (({x} ^ 0x80000000u) < ({low} ^ 0x80000000u)) {x} = {low}; "
+                                 f"else if (({x} ^ 0x80000000u) > ({high} ^ 0x80000000u)) {x} = {high};")
             elif (player_find_proof and "level_current" in player_find_proof and
                   (token,op) in ((0x06001269,"ldsfld"),(0x0600126a,"stsfld"))):
                 reading=op=="ldsfld"
@@ -3448,6 +3465,31 @@ def emit_c(methods, roots, fields=None, enum32=None, ref_types=None, method_owne
                 ref_types.get("0x01000003")==externals.get("0x01000003")=="UnityEngine.Transform" and
                 externals.get("0x01000008")=="UnityEngine.Vector3" and value_types.get("0x01000008")==12,
                 "invalid original player factory spawn position proof")
+    if player_find_proof is not None and "save_index" in player_find_proof:
+        save_get = methods.get(0x06000e83, {})
+        steps = save_get.get("instructions") or []
+        owner = "0x0200040b"
+        require(player_find_proof["save_index"] == {"getter":0x06000e83,"setter":0x06000e84,
+                "cctor":0x06000edc,"index_field":0x040017bb,"keys_field":0x040017b7,
+                "clamp_member":0x0a0001f9,"key_count":3} and
+                (save_get.get("assembly"),save_get.get("declaring_type_token"),
+                 save_get.get("type"),save_get.get("name"),save_get.get("signature_hex"),
+                 save_get.get("is_static"),save_get.get("body_status"),save_get.get("exception_handlers")) ==
+                ("Assembly-CSharp.dll",owner,"PlayerData","get_CurrentSaveFileIndex","000008",True,"decoded",[])
+                and [(x.get("offset"),x.get("opcode")) for x in steps] ==
+                [(0x925b4,"ldsfld"),(0x925b9,"ldc.i4.0"),(0x925ba,"ldsfld"),(0x925bf,"ldlen"),
+                 (0x925c0,"conv.i4"),(0x925c1,"ldc.i4.1"),(0x925c2,"sub"),(0x925c3,"call"),(0x925c8,"ret")],
+                "invalid original PlayerData save-index getter")
+        for index,rid,name in ((0,0x17bb,"_CurrentSaveFileIndex"),(2,0x17b7,"SAVE_FILE_KEYS")):
+            field=steps[index].get("operand") or {}
+            require((field.get("kind"),field.get("table"),field.get("rid"),field.get("declaring_type_token"),
+                     field.get("symbol")) == ("metadata_token","Field",rid,owner,"PlayerData::"+name),
+                    "invalid original PlayerData static field")
+        clamp=steps[7].get("operand") or {}
+        require((clamp.get("kind"),clamp.get("table"),clamp.get("rid"),clamp.get("symbol"),
+                 clamp.get("signature_hex"),clamp.get("scope_assembly"),clamp.get("scope_public_key_token")) ==
+                ("metadata_token","MemberRef",0x1f9,"UnityEngine.Mathf::Clamp","000308080808",
+                 "UnityEngine.CoreModule",""),"invalid original PlayerData Mathf.Clamp overload")
     if player_find_proof is not None and "level_current" in player_find_proof:
         require(player_find_proof["level_current"]=={"getter":0x06001269,"setter":0x0600126a,"field":0x04001bda}
                 and {0x06001269,0x0600126a}<=methods.keys() and ref_types.get("0x02000491")=="Level",
@@ -3934,6 +3976,8 @@ def emit_c(methods, roots, fields=None, enum32=None, ref_types=None, method_owne
                           f"if (!cup_match_{k[2:]}(tag) || !cup_rt_store_ref(slot, obj, tag)) {{ __builtin_trap(); }} }}")
     if any("cup_u_read_component_gameobject(" in body for body in bodies):
         header.append("extern int cup_u_read_component_gameobject(const unsigned char *, unsigned char **);")
+    if any("cup_u_read_playerdata_static(" in body for body in bodies):
+        header.append("extern int cup_u_read_playerdata_static(u32, u32 *);")
     if any("cup_u_read_level_current(" in body for body in bodies):
         header.append("extern int cup_u_read_level_current(int (*)(u32), unsigned char **);")
     if any("cup_u_write_level_current(" in body for body in bodies):
