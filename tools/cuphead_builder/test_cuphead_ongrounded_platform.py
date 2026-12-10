@@ -56,7 +56,7 @@ class OnGroundedPlatformTests(unittest.TestCase):
         if not (audit and dll):
             self.skipTest("fresh original managed audit and raw DLL required")
         data=aot.read_methods(Path(audit)/"CUPHEAD-MANAGED-METHODS.jsonl",GAME)
-        proof=aot.prove_raycast_platform_getcomponent(dll,data[0x06003dae],data[ROOT])
+        proof=aot.prove_raycast_platform_getcomponent(Path(dll),data[0x06003dae],data[ROOT])
         self.assertGreater(proof["grounded_offset"],proof["offset"])
 
     def test_raw_gate_checks_the_inline_receiver_and_local(self):

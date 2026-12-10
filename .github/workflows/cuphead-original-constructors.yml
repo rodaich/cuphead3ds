@@ -17,6 +17,7 @@ on:
       - 'tools/cuphead_builder/cuphead_motion_smoke.py'
       - 'tools/cuphead_builder/test_cuphead_fixed_time.py'
       - 'tools/cuphead_builder/test_cuphead_player_input_awake.py'
+      - 'tools/cuphead_builder/test_cuphead_ongrounded_platform.py'
       - 'tools/cuphead_builder/test_cuphead_rewired_aot.py'
       - 'tools/cuphead_builder/test_cuphead_value_address.py'
       - 'tools/cuphead_builder/native/**'
