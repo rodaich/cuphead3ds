@@ -88,6 +88,12 @@ on:
 permissions:
   contents: write
 
+# Keep the running private-source verification, then check the newest queued
+# revision rather than starting overlapping copies of the original downloads.
+concurrency:
+  group: cuphead-original-source-${{ github.ref }}
+  cancel-in-progress: false
+
 jobs:
   analyze-original-installation:
     runs-on: ubuntu-24.04
@@ -106,6 +112,7 @@ jobs:
           python -m pip install UnityPy==1.25.4 Pillow dnfile dncil pyelftools unicorn
 
       - name: Download original Cuphead sources from configured secrets
+        timeout-minutes: 25
         env:
           CUPHEAD_INSTALLATION_URL: ${{ secrets.CUPHEAD_INSTALLATION_URL }}
           CUPHEAD_ASSETBUNDLE_URL: ${{ secrets.CUPHEAD_ASSETBUNDLE_URL }}
@@ -115,19 +122,30 @@ jobs:
           test -n "$CUPHEAD_ASSETBUNDLE_URL" || { echo "::error::Missing CUPHEAD_ASSETBUNDLE_URL"; exit 2; }
           mkdir -p /tmp/cuphead-private /tmp/cuphead-install /tmp/cuphead-assets build/cuphead-full-runtime-audit
           python - <<'PY'
-          import os, pathlib, urllib.request
+          import os, pathlib, time, urllib.error, urllib.request
           root = pathlib.Path("/tmp/cuphead-private")
+          deadline = time.monotonic() + 22 * 60
           for label in ("CUPHEAD_INSTALLATION_URL", "CUPHEAD_ASSETBUNDLE_URL"):
               url = os.environ[label].strip()
               target = root / (label.lower() + ".download")
-              request = urllib.request.Request(url, headers={"User-Agent": "Cuphead3DS-runtime-analysis/1.0"})
               total = 0
-              with urllib.request.urlopen(request, timeout=180) as response, target.open("wb") as out:
-                  while True:
-                      chunk = response.read(4 * 1024 * 1024)
-                      if not chunk: break
-                      out.write(chunk); total += len(chunk)
-              if not total: raise SystemExit(label + " returned an empty download")
+              try:
+                  request = urllib.request.Request(url, headers={"User-Agent": "Cuphead3DS-runtime-analysis/1.0"})
+                  with urllib.request.urlopen(request, timeout=120) as response, target.open("xb") as out:
+                      while time.monotonic() < deadline:
+                          chunk = response.read(4 * 1024 * 1024)
+                          if not chunk:
+                              break
+                          out.write(chunk)
+                          total += len(chunk)
+                      else:
+                          raise TimeoutError()
+              except urllib.error.HTTPError as error:
+                  raise SystemExit(f"{label}: private source returned HTTP {error.code}") from None
+              except (OSError, ValueError, TimeoutError):
+                  raise SystemExit(f"{label}: private source transfer failed or exceeded its budget") from None
+              if not total:
+                  raise SystemExit(f"{label}: private source returned no data")
               print(label + ": downloaded", total, "bytes")
           PY
 
