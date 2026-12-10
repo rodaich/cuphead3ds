@@ -69,6 +69,21 @@ class StageManagedStorageTests(unittest.TestCase):
             raw.build(("Impostor.dll","","FixtureSprite"),(canon,))
 
 
+    def test_closed_reference_base_cannot_abort_whole_inventory(self):
+        raw,_,_,child=fixture()
+        child.Extends=link("TypeSpec",Row(Signature=b"\x15\x12\x09\x01\x08"))
+        with self.assertRaisesRegex(m.StageStorageError,"^unsupported_reference_base_shape$"):
+            raw.resolve_reference(0x35d<<2)
+        reference=Row(TypeNamespace="System",TypeName="Object",
+                      ResolutionScope=link("AssemblyRef",Row(Name="mscorlib")))
+        raw.refs.append(reference)
+        raw.scoped=lambda r,mod,n:(raw.tables,child)
+        with self.assertRaisesRegex(m.StageStorageError,"^unsupported_reference_base_shape$"):
+            raw.resolve_reference((2<<2)|1)
+        child.Extends=link("TypeRef",Row(TypeNamespace="System",TypeName="ValueType"))
+        with self.assertRaisesRegex(m.StageStorageError,"^misdeclared_reference_storage$"):
+            raw.resolve_reference((2<<2)|1)
+
     def test_direct_engine_root_keeps_only_its_own_fields(self):
         raw,canon,parent,child=fixture()
         child.Extends=parent.Extends

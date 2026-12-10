@@ -174,6 +174,8 @@ def safe_storage_failure(exc):
     trace=exc.__traceback__
     scope={"prove_observed_stage_storage":"storage_driver","__init__":"storage_initialization",
            "build":"managed_layout","resolve_reference":"reference_resolution",
+           "parent_type_name":"reference_base_type","is_reference":"direct_reference_class",
+           "nested_engine_reference":"nested_reference_class","prove_engine_object":"engine_reference_inheritance",
            "resolve_closed_container":"closed_reference_resolution","scoped":"signed_reference_scope",
            "prove_system_core_action":"signed_action_definition","identity":"assembly_identity",
            "field_shape":"field_signature","compare_canonical":"canonical_layout_agreement"}

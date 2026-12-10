@@ -123,6 +123,19 @@ jobs:
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           python -m tools.cuphead_builder.cuphead_player_startup_probe "$env:CUPHEAD_PRIVATE_AUDIT" "$game" "--cc=$env:ARM11_CC" --private-original "$privatePath"
           exit $LASTEXITCODE
+      - name: Verify the exact linked player camera initialization on ARM11
+        if: steps.cursor.outcome == 'success'
+        continue-on-error: true
+        shell: pwsh
+        run: |
+          $privatePath = Join-Path $env:RUNNER_TEMP 'cuphead-mono-private'
+          $env:CUPHEAD_PRIVATE_AUDIT = Join-Path $privatePath 'raw-audit'
+          $env:CUPHEAD_ORIGINAL_GAME_ASSEMBLY = Join-Path $privatePath 'Cuphead_Data/Managed/Assembly-CSharp.dll'
+          $env:ARM11_CC = 'clang --target=arm-none-eabi -fuse-ld=lld -Wno-unused-command-line-argument'
+          $audit = Join-Path $env:CUPHEAD_PRIVATE_AUDIT 'CUPHEAD-MANAGED-METHODS.jsonl'
+          if (!(Test-Path -LiteralPath $audit -PathType Leaf)) { exit 1 }
+          python -m unittest -v tools.cuphead_builder.test_cuphead_player_camera_levelinit
+          exit $LASTEXITCODE
       - name: Execute original level progress with the privately generated enum data
         if: steps.cursor.outcome == 'success'
         continue-on-error: true

@@ -58,6 +58,21 @@ def token(value):
     return f"0x{value:08x}"
 
 
+def parent_type_name(row):
+    # Extends is a TypeDefOrRef coded index. A TypeSpec contains only a
+    # signature; reading it as a named row aborts the entire inventory.
+    parent=getattr(row,"Extends",None)
+    target=getattr(parent,"row",None)
+    if target is None:
+        need(parent is None or getattr(parent,"row_index",None)==0,
+             "unresolved_reference_base")
+        return None
+    need(table_name(parent) in ("TypeDef","TypeRef"),"unsupported_reference_base_shape")
+    need(hasattr(target,"TypeNamespace") and hasattr(target,"TypeName"),
+         "unresolved_reference_base")
+    return type_name(target)
+
+
 class RawStorage:
     """Authenticate metadata once, then prove the subset reached from source."""
     def __init__(self,md,digest):
@@ -155,8 +170,7 @@ class RawStorage:
 
     def is_reference(self,row):
         need(id(row) not in self.generic,"unsupported_generic_storage")
-        extends=getattr(row.Extends,"row",None)
-        need(extends is None or type_name(extends) not in ("System.ValueType","System.Enum"),
+        need(parent_type_name(row) not in ("System.ValueType","System.Enum"),
              "misdeclared_reference_storage")
 
     def prove_engine_object(self,table,target,module):
@@ -251,8 +265,7 @@ class RawStorage:
             table,target=self.scoped(row,module,name)
             need(not any(g.Owner.row is target for g in rows(table,"GenericParam")),
                  "unsupported_generic_storage")
-            parent=getattr(target.Extends,"row",None)
-            need(parent is None or type_name(parent) not in ("System.ValueType","System.Enum"),
+            need(parent_type_name(target) not in ("System.ValueType","System.Enum"),
                  "misdeclared_reference_storage")
             if core_action:
                 self.prove_system_core_action(table,target)
