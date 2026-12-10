@@ -17,6 +17,9 @@ on:
       - tools/cuphead_builder/cuphead_level_contract.py
       - tools/cuphead_builder/cuphead_script_schema.py
       - tools/cuphead_builder/cuphead_playerinput_layout.py
+      - tools/cuphead_builder/cuphead_original_prefab_coverage.py
+      - tools/cuphead_builder/cuphead_original_player_prefab_registry.py
+      - tools/cuphead_builder/cuphead_player_animation_layout.py
       - tools/cuphead_builder/cuphead_playerinput_source_probe.py
       - tools/cuphead_builder/cuphead_stage_closure.py
       - tools/cuphead_builder/cuphead_stage_sprites.py
@@ -358,6 +361,15 @@ jobs:
           set -euo pipefail
           GAME="$(cat /tmp/cuphead-game-path.txt)"
           python -m tools.cuphead_builder.cuphead_playerinput_source_probe \
+            "$RUNNER_TEMP/private-veggies-player-template.json" \
+            build/cuphead-full-runtime-audit/CUPHEAD-MANAGED-TYPE-INDEX.json \
+            "$GAME/Cuphead_Data/Managed/Assembly-CSharp.dll"
+
+      - name: Count original prefab payload coverage without publishing component identities
+        run: |
+          set -euo pipefail
+          GAME="$(cat /tmp/cuphead-game-path.txt)"
+          python -m tools.cuphead_builder.cuphead_original_prefab_coverage \
             "$RUNNER_TEMP/private-veggies-player-template.json" \
             build/cuphead-full-runtime-audit/CUPHEAD-MANAGED-TYPE-INDEX.json \
             "$GAME/Cuphead_Data/Managed/Assembly-CSharp.dll"

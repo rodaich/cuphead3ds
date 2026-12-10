@@ -26,7 +26,7 @@ int main(void) {
         cup_u_read_save_slot_array(&out) || out!=arena) return 2;
     ready=1;
     if (!cup_u_read_save_slot_array(&out) || out) return 3;
-    unsigned char *a=cup_u_new_save_slot_array(3), *v=cup_rt_new(0x0200040b,4),
+    unsigned char *a=cup_u_new_save_slot_array(3), *v=cup_rt_new(0x0200040b,104),
         *wrong=cup_rt_new(0x0200040c,4), *malformed=cup_rt_new_mapped_array(CUP_PLAYERDATA_ARRAY_TAG,3,8,0);
     if (!a || !v || !wrong || !malformed || cup_u_publish_save_slot_array(malformed) ||
         writes || !cup_u_publish_save_slot_array(a) || writes!=1 ||
@@ -38,6 +38,18 @@ int main(void) {
         cup_u_load_save_slot(a,UINT32_MAX,&out) || out!=v ||
         !cup_u_publish_save_slot_array(0) || writes!=2 ||
         !cup_u_read_save_slot_array(&out) || out) return 5;
+    unsigned char *puzzle=cup_rt_new_array(CUP_PLAYERDATA_PUZZLE_ARRAY_TAG,3,4),
+        *empty=cup_rt_new_array(CUP_PLAYERDATA_PUZZLE_ARRAY_TAG,0,4);
+    if (!puzzle || !empty || !cup_u_read_playerdata_puzzle(v,&out) || out ||
+        cup_u_read_playerdata_puzzle(wrong,&out) || out ||
+        !cup_rt_store_ref(v+16,puzzle,CUP_PLAYERDATA_PUZZLE_ARRAY_TAG) ||
+        !cup_u_read_playerdata_puzzle(v,&out) || out!=puzzle ||
+        !cup_u_playerdata_puzzle_length(out,&count) || count!=3 ||
+        !cup_u_playerdata_puzzle_length(empty,&count) || count!=0) return 7;
+    puzzle[4]=8;
+    if (cup_u_playerdata_puzzle_length(puzzle,&count) || count ||
+        cup_u_read_playerdata_puzzle(v,&out) || out!=puzzle) return 8;
+    out=0;
     storage=wrong;
     if (cup_u_read_save_slot_array(&out) || out ||
         !cup_rt_bind_arena(other,sizeof other) ||

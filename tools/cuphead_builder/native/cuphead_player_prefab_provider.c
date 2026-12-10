@@ -43,9 +43,10 @@ static int clone_player(void *context, unsigned char *prototype, uint32_t actor_
             goto fail;
     {
         unsigned char *owner_handles[plan->owner_count], *component_handles[plan->component_count];
-        if (!cup_u_materialize_prefab_with_fixups(generation,
+        if (!cup_u_materialize_prefab_with_authored_state(generation,
                 plan->owners,plan->owner_count,plan->components,plan->component_count,
                 plan->slots,plan->slot_count,plan->fixups,plan->fixup_count,
+                plan->scalars,plan->scalar_count,plan->writes,plan->write_count,
                 owner_handles,component_handles))
             goto fail;
         /* Past allocation/Unity-object registration the operation cannot

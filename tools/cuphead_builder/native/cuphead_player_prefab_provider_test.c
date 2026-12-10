@@ -15,7 +15,13 @@ static CupPrefabComponentSpec components[] = {
 };
 static const CupPrefabReferenceSlot slots[] = {{CUP_PLAYER_GROUND_TYPE,12,4,CUP_NATIVE_TRANSFORM}};
 static const CupPrefabReferenceFixup fixups[] = {{2,0,1}};
-static const CupPlayerPrefabPlan plan = {owners,components,slots,fixups,1,2,1,1,1};
+static CupPrefabScalarSlot scalar_slots[] = {
+    {CUP_PLAYER_GROUND_TYPE,12,8,CUP_PREFAB_F32},
+    {CUP_PLAYER_GROUND_TYPE,12,0,CUP_PREFAB_BOOL}
+};
+static CupPrefabScalarWrite scalar_writes[] = {{2,0,0x80000000u},{2,1,1}};
+static const CupPlayerPrefabPlan plan = {owners,components,slots,fixups,1,2,1,1,1,
+    scalar_slots,scalar_writes,2,2};
 
 static int preflight(void *ctx,const unsigned char *p,uint32_t type,uint32_t gen,const CupPlayerPrefabPlan **out)
 {
@@ -39,7 +45,8 @@ static uint32_t word(const unsigned char *p)
 static int restore(void *ctx,const CupPlayerPrefabInstance *i)
 {
     if (ctx!=&mode || i->plan!=&plan || i->generation!=cup_rt_generation() ||
-        (calls&3)!=1 || word(i->components[1]+4)!=(uintptr_t)i->components[0])
+        (calls&3)!=1 || word(i->components[1]+4)!=(uintptr_t)i->components[0] ||
+        word(i->components[1]+8)!=0x80000000u || i->components[1][0]!=1)
         return 0;
     ++calls;
     i->components[1][0]=42;
@@ -85,6 +92,17 @@ int main(void)
     if (cup_u_instantiate_player(asset,CUP_PLAYER_GROUND_TYPE,&out) || out!=arena ||
         cup_rt_allocation_checkpoint()!=checkpoint || calls!=1) return 4;
     components[1].owner_index=0; calls=0;
+    scalar_writes[1].bits=2;
+    if (cup_u_instantiate_player(asset,CUP_PLAYER_GROUND_TYPE,&out) || out!=arena ||
+        cup_rt_allocation_checkpoint()!=checkpoint || calls!=1) return 12;
+    scalar_writes[1].bits=1;
+    scalar_slots[1].offset=4; calls=0;
+    if (cup_u_instantiate_player(asset,CUP_PLAYER_GROUND_TYPE,&out) || out!=arena ||
+        cup_rt_allocation_checkpoint()!=checkpoint || calls!=1) return 13;
+    scalar_slots[1].offset=8; calls=0;
+    if (cup_u_instantiate_player(asset,CUP_PLAYER_GROUND_TYPE,&out) || out!=arena ||
+        cup_rt_allocation_checkpoint()!=checkpoint || calls!=1) return 14;
+    scalar_slots[1].offset=0; calls=0;
     if (!cup_u_instantiate_player(asset,CUP_PLAYER_GROUND_TYPE,&out) ||
         out==arena || out==asset || out[0]!=72 || calls!=4) return 5;
     unsigned char *first=out;

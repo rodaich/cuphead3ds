@@ -1968,6 +1968,19 @@ def lower_method(token, record, get_sig, methods, fields, enum32, ref_types, met
                 drops,adds,required,pushed=2,1,("value","value"),("value",)
                 statement=(f"{{ u32 draw; if (cup_u_startup_random_range({stack(2)}, {stack(1)}, &draw)!=1) "
                            f"{{ __builtin_trap(); }} {stack(2)}=draw; }}")
+            elif (player_find_proof and "puzzle_layout" in player_find_proof and token == 0x06000e88
+                  and op=="ldfld" and ins["offset"] in (0x9266d,0x9267e)):
+                actor="ref:0x0200040b"
+                puzzle="ref:0x02e00007"
+                require(height and types[-1]==actor and isinstance(operand,dict) and
+                        (operand.get("kind"),operand.get("table"),operand.get("rid"),
+                         operand.get("declaring_type_token"),operand.get("symbol")) ==
+                        ("metadata_token","Field",0x17cf,"0x0200040b","PlayerData::curseCharmPuzzleOrder"),
+                        "unverified exact PlayerData puzzle field read")
+                drops,adds=1,1
+                required,pushed=(actor,),(puzzle,)
+                statement=(f"if (!cup_u_read_playerdata_puzzle({stack(1,actor)}, &{stack(1,puzzle)})) "
+                           "{ __builtin_trap(); }")
             elif (player_find_proof and "save_slot" in player_find_proof and token == 0x06000e88
                   and op in ("ldsfld", "ldlen", "newarr", "stsfld", "ldelem.ref", "stelem.ref")):
                 shape=player_find_proof["save_slot"]
@@ -2003,6 +2016,13 @@ def lower_method(token, record, get_sig, methods, fields, enum32, ref_types, met
                     drops,adds=1,1
                     required,pushed=(kind,),("value",)
                     statement=(f"if (!cup_u_save_slot_array_length({stack(1,kind)}, &{stack(1)})) "
+                               "{ __builtin_trap(); }")
+                elif op=="ldlen" and site==0x92683 and "puzzle_layout" in player_find_proof:
+                    puzzle="ref:0x02e00007"
+                    require(height and types[-1]==puzzle,"original puzzle length needs the exact Int32 array")
+                    drops,adds=1,1
+                    required,pushed=(puzzle,),("value",)
+                    statement=(f"if (!cup_u_playerdata_puzzle_length({stack(1,puzzle)}, &{stack(1)})) "
                                "{ __builtin_trap(); }")
                 elif op=="newarr":
                     require(site==shape["new_typed_array"] and height and types[-1]=="value" and
@@ -3528,6 +3548,15 @@ def emit_c(methods, roots, fields=None, enum32=None, ref_types=None, method_owne
                 ref_types.get("0x01000003")==externals.get("0x01000003")=="UnityEngine.Transform" and
                 externals.get("0x01000008")=="UnityEngine.Vector3" and value_types.get("0x01000008")==12,
                 "invalid original player factory spawn position proof")
+    if player_find_proof is not None and "puzzle_layout" in player_find_proof:
+        puzzle=player_find_proof["puzzle_layout"]
+        require("save_slot" in player_find_proof and isinstance(puzzle,dict) and
+                puzzle.get("playerdata_puzzle_layout_verified") is True and
+                tuple(puzzle.get(k) for k in ("owner","field","offset","payload_bytes","int32_array_stride")) ==
+                (0x0200040b,0x040017cf,16,104,4) and "0x02e00007" not in ref_types and
+                "0x02e00007" not in (value_types or {}) and
+                all(a.get("tag")!="0x02e00007" for a in (array_types or {}).values()),
+                "invalid original PlayerData puzzle layout")
     if player_find_proof is not None and "save_slot" in player_find_proof:
         shape=player_find_proof["save_slot"]
         slot=methods.get(0x06000e88,{})
@@ -4059,6 +4088,8 @@ def emit_c(methods, roots, fields=None, enum32=None, ref_types=None, method_owne
         ("cup_u_save_slot_array_length","int cup_u_save_slot_array_length(unsigned char *,u32 *);"),
         ("cup_u_new_save_slot_array","unsigned char *cup_u_new_save_slot_array(u32);"),
         ("cup_u_load_save_slot","int cup_u_load_save_slot(unsigned char *,u32,unsigned char **);"),
+        ("cup_u_read_playerdata_puzzle","int cup_u_read_playerdata_puzzle(unsigned char *,unsigned char **);"),
+        ("cup_u_playerdata_puzzle_length","int cup_u_playerdata_puzzle_length(const unsigned char *,u32 *);"),
         ("cup_u_store_save_slot","int cup_u_store_save_slot(unsigned char *,u32,unsigned char *);"),
     ):
         if any(symbol+"(" in body for body in bodies):

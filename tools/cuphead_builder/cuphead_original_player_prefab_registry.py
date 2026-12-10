@@ -1,6 +1,6 @@
 """Compose private, original-DLL player ABI evidence for prefab enrollment.
 
-Only the three proved managed types are supplied here. The native GameObject
+Only the four proved managed types are supplied here. The native GameObject
 and component service sizes must come from the runtime's explicit registry.
 No serialized row can add its own type or supply a managed allocation size.
 """
@@ -9,12 +9,14 @@ import re
 
 try:
     from .cuphead_collision_layout import Metadata
+    from .cuphead_player_animation_layout import layout_from_metadata as animation_layout
     from .cuphead_player_controller_layout import layout_from_metadata as controller_layout
     from .cuphead_player_motor_layout import layout_from_metadata as motor_layout
     from .cuphead_playerinput_layout import ABI as INPUT_ABI, playerinput_layout_from_metadata as input_layout
     from .cuphead_prefab_binding import bind_player_prefab, PrefabBindingError, register_authoritative_components
 except ImportError:
     from cuphead_collision_layout import Metadata
+    from cuphead_player_animation_layout import layout_from_metadata as animation_layout
     from cuphead_player_controller_layout import layout_from_metadata as controller_layout
     from cuphead_player_motor_layout import layout_from_metadata as motor_layout
     from cuphead_playerinput_layout import ABI as INPUT_ABI, playerinput_layout_from_metadata as input_layout
@@ -23,8 +25,8 @@ from pathlib import Path
 
 
 ASSEMBLY = "Assembly-CSharp.dll"
-IDENTITIES = ("0x02000a1d", "0x02000a1f", "0x02000ac9")
-NAMES = ("LevelPlayerController", "LevelPlayerMotor", "PlayerInput")
+IDENTITIES = ("0x02000a1d", "0x02000a1f", "0x02000ac9", "0x02000a11")
+NAMES = ("LevelPlayerController", "LevelPlayerMotor", "PlayerInput", "LevelPlayerAnimationController")
 MAPS = ("object_sizes", "inherited_prefixes", "fields", "reference_slot_shapes")
 
 
@@ -34,6 +36,12 @@ class OriginalPlayerRegistry:
     controller: dict = field(repr=False)
     motor: dict = field(repr=False)
     player_input: dict = field(repr=False)
+    animation: dict = field(repr=False)
+
+    @property
+    def capabilities(self):
+        return tuple(layout["authoritative_component"]
+                     for layout in (self.controller, self.motor, self.animation))
 
 
 def require(ok, reason):
@@ -42,7 +50,7 @@ def require(ok, reason):
 
 
 def compose_player_registry(original_dll, digest):
-    """Authenticate all three payloads against a single raw Metadata handle."""
+    """Authenticate all four payloads against a single raw Metadata handle."""
     path = Path(original_dll)
     require(isinstance(digest, str) and re.fullmatch(r"[0-9a-f]{64}", digest),
             "prefab_registry_bad_digest")
@@ -59,6 +67,7 @@ def compose_player_registry(original_dll, digest):
             (controller_layout, "prefab_registry_original_controller_abi_unverified"),
             (motor_layout, "prefab_registry_original_motor_abi_unverified"),
             (input_layout, "prefab_registry_original_input_abi_unverified"),
+            (animation_layout, "prefab_registry_original_animation_abi_unverified"),
         ):
             try:
                 layouts.append(prove(meta, digest))
@@ -95,10 +104,9 @@ def compose_player_registry(original_dll, digest):
                     and cap.get("namespace") == "" and cap.get("class") == name
                     and cap.get("instance_payload_bytes") == size,
                     "prefab_registry_bad_component")
-    controller, motor, player_input = layouts
-    caps = (controller["authoritative_component"], motor["authoritative_component"])
-    register_authoritative_components(caps, digest, {})
-    return OriginalPlayerRegistry(digest, controller, motor, player_input)
+    registry = OriginalPlayerRegistry(digest,*layouts)
+    register_authoritative_components(registry.capabilities, digest, {})
+    return registry
 
 
 def bind_with_original_player_registry(plan, original_dll, digest, *, engine_sizes,
@@ -114,6 +122,4 @@ def bind_with_original_player_registry(plan, original_dll, digest, *, engine_siz
     return bind_player_prefab(
         plan, engine_sizes=engine_sizes, managed_layouts=(registry.player_input,),
         assembly_sha256=digest,
-        authoritative_components=(registry.controller["authoritative_component"],
-                                  registry.motor["authoritative_component"],
-                                  *other_verified_components))
+        authoritative_components=(*registry.capabilities,*other_verified_components))

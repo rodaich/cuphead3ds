@@ -12,6 +12,9 @@ typedef struct {
     uint32_t generation, slot_count, fixup_count;
     const CupPrefabReferenceSlot *slots;
     const CupPrefabReferenceFixup *fixups;
+    const CupPrefabScalarSlot *scalars;
+    const CupPrefabScalarWrite *writes;
+    uint32_t scalar_count, write_count;
 } PrefabPublication;
 
 static int bind_fresh_slots(PrefabPublication *p, unsigned char *const *fresh, uint32_t count)
@@ -32,6 +35,53 @@ static int bind_fresh_slots(PrefabPublication *p, unsigned char *const *fresh, u
     }
     return cup_u_apply_verified_prefab_slots(p->generation,members,count,
                                              p->slots,p->slot_count,p->fixups,p->fixup_count);
+}
+
+static uint32_t scalar_width(uint32_t kind)
+{
+    return kind == CUP_PREFAB_BOOL ? 1u :
+        (kind == CUP_PREFAB_I32 || kind == CUP_PREFAB_F32 ? 4u : 0u);
+}
+
+static int overlaps(uint32_t a, uint32_t aw, uint32_t b, uint32_t bw)
+{
+    return a <= b ? b-a < aw : a-b < bw;
+}
+
+static int restore_scalars(const PrefabPublication *p, unsigned char *const *fresh, uint32_t count)
+{
+    enum { FIELD_LIMIT = 1024 };
+    if (p->scalar_count > FIELD_LIMIT || p->write_count > FIELD_LIMIT ||
+        p->slot_count > FIELD_LIMIT || (p->write_count > 0 && (!p->scalars || !p->writes)) ||
+        (p->scalar_count > 0 && !p->scalars) || (p->slot_count > 0 && !p->slots))
+        return 0;
+    for (uint32_t i=0;i<p->write_count;++i) {
+        const CupPrefabScalarWrite *w=&p->writes[i];
+        if (w->source_index < p->owner_count || w->source_index >= count ||
+            w->slot_index >= p->scalar_count)
+            return 0;
+        const CupPrefabScalarSlot *s=&p->scalars[w->slot_index];
+        const CupPrefabComponentSpec *c=&p->components[w->source_index-p->owner_count];
+        uint32_t width=scalar_width(s->kind);
+        if (s->source_tag <= 0x02000000u || s->source_tag >= 0x02b00000u ||
+            s->source_tag!=c->exact_native_tag || s->source_payload_bytes!=c->payload_bytes ||
+            !width || s->offset > c->payload_bytes || width > c->payload_bytes-s->offset ||
+            (width==4u && (s->offset&3u)) || (width==1u && w->bits>1u))
+            return 0;
+        for (uint32_t j=0;j<p->slot_count;++j)
+            if (p->slots[j].source_tag==c->exact_native_tag &&
+                overlaps(s->offset,width,p->slots[j].offset,4u))
+                return 0;
+        for (uint32_t j=0;j<i;++j)
+            if (p->writes[j].source_index==w->source_index) {
+                const CupPrefabScalarSlot *prior=&p->scalars[p->writes[j].slot_index];
+                if (overlaps(s->offset,width,prior->offset,scalar_width(prior->kind)))
+                    return 0;
+            }
+        for (uint32_t b=0;b<width;++b)
+            fresh[w->source_index][s->offset+b]=(unsigned char)(w->bits>>(8*b));
+    }
+    return 1;
 }
 
 static int publish_structure(unsigned char *const *fresh, uint32_t count, void *context)
@@ -62,15 +112,19 @@ static int publish_structure(unsigned char *const *fresh, uint32_t count, void *
        payload; a later structural refusal rewinds and clears the private batch. */
     if ((p->slot_count || p->fixup_count) && !bind_fresh_slots(p,fresh,count))
         return 0;
+    if ((p->scalar_count || p->write_count) && !restore_scalars(p,fresh,count))
+        return 0;
     return cup_u_register_prefab_structure(p->owner_rows, p->owner_count,
                                            p->component_rows, p->component_count);
 }
 
-int cup_u_materialize_prefab_with_fixups(uint32_t expected_generation,
+int cup_u_materialize_prefab_with_authored_state(uint32_t expected_generation,
     const CupPrefabOwnerSpec *owners, uint32_t owner_count,
     const CupPrefabComponentSpec *components, uint32_t component_count,
     const CupPrefabReferenceSlot *slots, uint32_t slot_count,
     const CupPrefabReferenceFixup *fixups, uint32_t fixup_count,
+    const CupPrefabScalarSlot *scalars, uint32_t scalar_count,
+    const CupPrefabScalarWrite *writes, uint32_t write_count,
     unsigned char **owner_handles, unsigned char **component_handles)
 {
     if (!owners || !components || !owner_handles || !component_handles ||
@@ -102,7 +156,8 @@ int cup_u_materialize_prefab_with_fixups(uint32_t expected_generation,
         if (!(seen[i/32] & (UINT32_C(1) << (i % 32))))
             return 0;
     PrefabPublication p = {owners, components, owner_rows, component_rows, owner_count, component_count,
-                           expected_generation,slot_count,fixup_count,slots,fixups};
+                           expected_generation,slot_count,fixup_count,slots,fixups,
+                           scalars,writes,scalar_count,write_count};
     if (!cup_rt_publish_fresh_batch(expected_generation, specs, total, publish_structure, &p))
         return 0;
     for (uint32_t i = 0; i < owner_count; ++i)
@@ -110,6 +165,17 @@ int cup_u_materialize_prefab_with_fixups(uint32_t expected_generation,
     for (uint32_t i = 0; i < component_count; ++i)
         component_handles[i] = component_rows[i].component;
     return 1;
+}
+
+int cup_u_materialize_prefab_with_fixups(uint32_t expected_generation,
+    const CupPrefabOwnerSpec *owners, uint32_t owner_count,
+    const CupPrefabComponentSpec *components, uint32_t component_count,
+    const CupPrefabReferenceSlot *slots, uint32_t slot_count,
+    const CupPrefabReferenceFixup *fixups, uint32_t fixup_count,
+    unsigned char **owner_handles, unsigned char **component_handles)
+{
+    return cup_u_materialize_prefab_with_authored_state(expected_generation,owners,owner_count,
+        components,component_count,slots,slot_count,fixups,fixup_count,0,0,0,0,owner_handles,component_handles);
 }
 
 int cup_u_materialize_prefab_structure(uint32_t expected_generation,

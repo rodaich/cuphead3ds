@@ -30,10 +30,10 @@ def proof(token, name):
 
 class LinkedOriginalRegistryTests(unittest.TestCase):
     @unittest.skipUnless(os.getenv("CUPHEAD_ORIGINAL_GAME_ASSEMBLY"), "requires linked original DLLs")
-    def test_combine_the_three_original_components(self):
+    def test_combine_the_four_original_components(self):
         path = Path(os.environ["CUPHEAD_ORIGINAL_GAME_ASSEMBLY"])
         registry = reg.compose_player_registry(path,sha256(path.read_bytes()).hexdigest())
-        for layout, token, name in zip((registry.controller,registry.motor,registry.player_input),
+        for layout, token, name in zip((registry.controller,registry.motor,registry.player_input,registry.animation),
                                        reg.IDENTITIES,reg.NAMES):
             self.assertEqual(layout["ref_types"][token],name)
 
@@ -46,7 +46,7 @@ class OriginalPlayerRegistryTests(unittest.TestCase):
         self.metadata = self.mock("Metadata").return_value
         self.proofs = [proof(token,name) for token,name in zip(reg.IDENTITIES,reg.NAMES)]
         self.layout_fn = [self.mock(api,return_value=row) for api,row in
-                          zip(("controller_layout","motor_layout","input_layout"),self.proofs)]
+                          zip(("controller_layout","motor_layout","input_layout","animation_layout"),self.proofs)]
 
     def mock(self, name, **kwargs):
         p = patch.object(reg,name,**kwargs)
@@ -60,7 +60,7 @@ class OriginalPlayerRegistryTests(unittest.TestCase):
         self.assertIs(out,sentinel.bound)
         binding.assert_called_once_with(sentinel.plan,engine_sizes=sentinel.engine,
             managed_layouts=(self.proofs[2],),assembly_sha256=DIGEST,
-            authoritative_components=tuple(p["authoritative_component"] for p in self.proofs[:2]))
+            authoritative_components=tuple(p["authoritative_component"] for i,p in enumerate(self.proofs) if i!=2))
         for fn in self.layout_fn:
             fn.assert_called_once_with(self.metadata,DIGEST)
         self.metadata.close.assert_called_once_with()
@@ -82,7 +82,7 @@ class OriginalPlayerRegistryTests(unittest.TestCase):
 
     def test_fails_closed_without_revealing_raw_metadata_errors(self):
         binder = self.mock("bind_player_prefab")
-        for fn, component in zip(self.layout_fn, ("controller", "motor", "input")):
+        for fn, component in zip(self.layout_fn, ("controller", "motor", "input", "animation")):
             fn.side_effect = ValueError("private source")
             with self.subTest(component=component):
                 label = f"^prefab_registry_original_{component}_abi_unverified$"
@@ -90,7 +90,7 @@ class OriginalPlayerRegistryTests(unittest.TestCase):
                     reg.bind_with_original_player_registry({},self.dll,DIGEST,engine_sizes={})
             fn.side_effect = None
         binder.assert_not_called()
-        self.assertEqual(self.metadata.close.call_count,3)
+        self.assertEqual(self.metadata.close.call_count,4)
 
     def test_missing_metadata_error_is_fixed(self):
         with patch.object(reg, "Metadata", side_effect=ValueError("private source")):

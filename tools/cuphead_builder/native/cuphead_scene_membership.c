@@ -125,7 +125,12 @@ int cup_u_scene_membership_remove(uint32_t generation, const unsigned char *root
 static int fill_order(int (*accept)(uint32_t), uint32_t *count)
 {
     uint32_t n=0, permutation[CAPACITY];
-    uint32_t seen[CAPACITY/32]={0};
+    /* The bare ARM11 link has no libc. GCC may turn a stack aggregate
+     * initializer into a call to memset even in freestanding mode. */
+    uint32_t seen[CAPACITY/32];
+    volatile uint32_t *clear=seen;
+    for (uint32_t i=0; i<CAPACITY/32; ++i)
+        clear[i]=0;
     for (uint32_t i=0; i<used; ++i) {
         CupSceneComponentRow *row=&members[i].row;
         CupSceneMembershipComponent c={row->component,row->transform,row->excluded_by_dontsave};

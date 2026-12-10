@@ -18,6 +18,7 @@ try:
     from .cuphead_raycast_compile_probe import dry_slots, safe_frontier
     from .cuphead_playerdata_save_index_proof import SaveIndexProofError, prove_original_playerdata_save_index
     from .cuphead_playerdata_slot_proof import SaveSlotProofError, prove_save_slot
+    from .cuphead_playerdata_layout import PlayerDataLayoutError, prove_playerdata_puzzle_layout
 except ImportError:
     import cuphead_arm11_aot as aot
     from cuphead_collision_layout import Metadata
@@ -26,6 +27,7 @@ except ImportError:
     from cuphead_raycast_compile_probe import dry_slots, safe_frontier
     from cuphead_playerdata_save_index_proof import SaveIndexProofError, prove_original_playerdata_save_index
     from cuphead_playerdata_slot_proof import SaveSlotProofError, prove_save_slot
+    from cuphead_playerdata_layout import PlayerDataLayoutError, prove_playerdata_puzzle_layout
 
 
 def probe(folder,dll,compiler):
@@ -51,6 +53,11 @@ def probe(folder,dll,compiler):
                 binding["save_slot"] = prove_save_slot(md,md.game.net.mdtables,methods)
             except SaveSlotProofError:
                 pass  # Separate private CI test identifies the refusal.
+        if "save_slot" in binding:
+            try:
+                binding["puzzle_layout"]=prove_playerdata_puzzle_layout(md,md.game.net.mdtables,methods)
+            except PlayerDataLayoutError:
+                pass  # Keep precise previous frontier; report from independent raw check.
     finally:
         md.close()
     allowed=aot.EXTERNAL_SCOPES

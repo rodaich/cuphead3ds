@@ -10,6 +10,9 @@ typedef struct {
     const CupPrefabReferenceFixup *fixups;
     uint32_t owner_count, component_count, slot_count, fixup_count;
     uint32_t actor_component_index;
+    const CupPrefabScalarSlot *scalars;
+    const CupPrefabScalarWrite *writes;
+    uint32_t scalar_count, write_count;
 } CupPlayerPrefabPlan;
 
 typedef struct {

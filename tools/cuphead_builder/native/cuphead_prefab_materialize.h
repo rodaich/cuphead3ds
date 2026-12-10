@@ -13,6 +13,24 @@ typedef struct {
     uint32_t owner_index, exact_native_tag, payload_bytes;
 } CupPrefabComponentSpec;
 
+enum { CUP_PREFAB_BOOL = 1, CUP_PREFAB_I32 = 2, CUP_PREFAB_F32 = 3 };
+typedef struct {
+    uint32_t source_tag, source_payload_bytes, offset, kind;
+} CupPrefabScalarSlot;
+typedef struct {
+    uint32_t source_index, slot_index, bits;
+} CupPrefabScalarWrite;
+
+/* Only exact independently verified serialized field slots may be supplied.
+ * Managed ClassDef scalar writes and same-clone fixups are committed together,
+ * before any Unity wrapper registration. Values are raw little-endian words,
+ * except Boolean requires a canonical 0/1. No default fields are fabricated. */
+int cup_u_materialize_prefab_with_authored_state(uint32_t expected_generation,
+    const CupPrefabOwnerSpec *, uint32_t, const CupPrefabComponentSpec *, uint32_t,
+    const CupPrefabReferenceSlot *, uint32_t, const CupPrefabReferenceFixup *, uint32_t,
+    const CupPrefabScalarSlot *, uint32_t, const CupPrefabScalarWrite *, uint32_t,
+    unsigned char **owner_handles, unsigned char **component_handles);
+
 /* Prepare only already source-verified rows resolved by the trusted loader to
  * its exact native type IDs and production payload sizes. Owners are parent
  * first; components are in authored order, grouped by owner; each needs one
