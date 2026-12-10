@@ -12,6 +12,7 @@ on:
       - tools/cuphead_builder/cuphead_stage_index.py
       - tools/cuphead_builder/cuphead_stage_timing.py
       - tools/cuphead_builder/cuphead_stage_graph.py
+      - tools/cuphead_builder/cuphead_stage_closure.py
       - tools/cuphead_builder/cuphead_cil_backend.py
       - tools/cuphead_builder/test_cuphead_cil_backend.py
 
@@ -140,7 +141,7 @@ jobs:
           print(matches[0]["build_index"])
           PY
           )"
-          python tools/cuphead_builder/cuphead_stage_graph.py "$GAME" --scene "$SELECTOR" --summary-only --resolve-externals \
+          python tools/cuphead_builder/cuphead_stage_graph.py "$GAME" --scene "$SELECTOR" --summary-only --expand-externals \
             > "$RUNNER_TEMP/cuphead-original-stage-summary.json"
           cat "$RUNNER_TEMP/cuphead-original-stage-summary.json"
 
