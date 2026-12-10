@@ -26,3 +26,58 @@ jobs:
           name: synthetic-arm11-smoke
           path: tools/cuphead_builder/synthetic-output/synthetic-smoke.3dsx
           if-no-files-found: error
+
+  azahar-smoke:
+    needs: homebrew
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: synthetic-arm11-smoke
+          path: smoke
+      - name: Install emulator test tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends xvfb xauth libxcb-cursor0 libgl1-mesa-dri libegl1 imagemagick tesseract-ocr
+          curl -fsSL https://api.github.com/repos/azahar-emu/azahar/releases/latest > release.json
+          url=$(jq -er '.assets[] | select(.name=="azahar.AppImage") | .browser_download_url' release.json)
+          curl -fL --retry 3 "$url" -o azahar.AppImage
+          chmod +x azahar.AppImage
+      - name: Launch standalone synthetic 3DSX and verify result
+        shell: bash
+        run: |
+          mkdir -p evidence
+          export XDG_CONFIG_HOME="$PWD/evidence/config"
+          export XDG_DATA_HOME="$PWD/evidence/data"
+          export LIBGL_ALWAYS_SOFTWARE=1
+          export APPIMAGE_EXTRACT_AND_RUN=1
+          export SDL_AUDIODRIVER=dummy
+          xvfb-run -a --server-args="-screen 0 1280x900x24" bash -e -c '
+            ./azahar.AppImage "$PWD/smoke/synthetic-smoke.3dsx" > evidence/emulator.log 2>&1 &
+            pid=$!
+            trap "kill $pid 2>/dev/null || true" EXIT
+            for attempt in $(seq 1 45); do
+              sleep 2
+              import -window root evidence/screen.png || true
+              tesseract evidence/screen.png evidence/screen --psm 11 2>/dev/null || true
+              if grep -R -a -F -q --include="*.log" --include="*.txt" "SYNTHETIC_ARM11_PASS_21" evidence || grep -Eiq "PASS:.*all.*21.*functions" evidence/screen.txt; then
+                echo "Verified synthetic 3DSX success marker in Azahar"
+                exit 0
+              fi
+              if ! kill -0 "$pid" 2>/dev/null; then break; fi
+            done
+            echo "No verified success marker found"
+            tail -60 evidence/emulator.log
+            exit 1
+          '
+      - name: Upload emulator evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: synthetic-azahar-evidence
+          path: |
+            evidence/emulator.log
+            evidence/screen.png
+            evidence/screen.txt
+            evidence/data/**/log/*
