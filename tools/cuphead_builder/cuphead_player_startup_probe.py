@@ -23,6 +23,8 @@ try:
     from .cuphead_playerdata_list_proof import CLR, PlayerDataListProofError, prove_playerdata_lists
     from .cuphead_playerinventory_layout import PlayerInventoryLayoutError, enroll_inventory_startup, prove_inventory_startup
     from .cuphead_transform_list_proof import TransformListProofError
+    from .cuphead_progress_startup_sites import prove_original_progress_startup
+    from .cuphead_level_progress_managers import ProgressManagerError
 except ImportError:
     import cuphead_arm11_aot as aot
     from cuphead_collision_layout import Metadata
@@ -36,6 +38,22 @@ except ImportError:
     from cuphead_playerdata_list_proof import CLR, PlayerDataListProofError, prove_playerdata_lists
     from cuphead_playerinventory_layout import PlayerInventoryLayoutError, enroll_inventory_startup, prove_inventory_startup
     from cuphead_transform_list_proof import TransformListProofError
+    from cuphead_progress_startup_sites import prove_original_progress_startup
+    from cuphead_level_progress_managers import ProgressManagerError
+
+
+def enroll_map_startup(proof, fields, refs, object_sizes):
+    """Enroll only MapDataManager; other constructors need their own runtime."""
+    owner = aot.MAP_PROGRESS_OWNER
+    layout = proof["layouts"]
+    map_fields = {key: val for key, val in layout["fields"].items() if val["owner_token"] == owner}
+    # Check the whole update before changing any of the caller's tables.
+    updates = ((fields, map_fields), (refs, {owner: "MapDataManager"}),
+               (object_sizes, {owner: layout["object_sizes"][owner]}))
+    if any(key in table and table[key] != val for table, changed in updates for key, val in changed.items()):
+        raise ProgressManagerError("progress_startup_map_layout_conflict")
+    for table, changed in updates:
+        table.update(changed)
 
 
 def probe(folder,dll,compiler):
@@ -54,6 +72,7 @@ def probe(folder,dll,compiler):
         # compile-only probe useful without substituting an immediate destroy.
         cleanup=None
     object_sizes={}
+    map_progress=None
     md=Metadata(dll)
     try:
         fields,refs,prefixes=dry_slots(index,md.game.net.mdtables)
@@ -69,8 +88,8 @@ def probe(folder,dll,compiler):
                 # Only raw-proven layouts below may be allocated in this dry probe.
                 fields.update(layout["fields"])
                 object_sizes.update(layout["object_sizes"])
+                mono=aot.read_methods(folder/"CUPHEAD-MANAGED-METHODS.jsonl",CLR)
                 try:
-                    mono=aot.read_methods(folder/"CUPHEAD-MANAGED-METHODS.jsonl",CLR)
                     binding["playerdata_lists"]=prove_playerdata_lists(md,md.game.net.mdtables,methods,mono)
                 except PlayerDataListProofError:
                     pass  # Never bind a collection by name or unchecked audit metadata.
@@ -88,6 +107,14 @@ def probe(folder,dll,compiler):
                 else:
                     fields.update(child_layouts["fields"])
                     object_sizes.update(child_layouts["object_sizes"])
+                try:
+                    progress=prove_original_progress_startup(md,methods,mono)
+                    enroll_map_startup(progress,fields,refs,object_sizes)
+                except (ProgressManagerError, PlayerInventoryLayoutError, TransformListProofError,
+                        PlayerDataLayoutError, PlayerDataListProofError):
+                    pass  # The dedicated raw fixture reports why the Map binding was refused.
+                else:
+                    map_progress=progress
             except PlayerDataLayoutError:
                 pass  # Keep precise previous frontier; report from independent raw check.
     finally:
@@ -108,7 +135,7 @@ def probe(folder,dll,compiler):
         code=aot.emit_c(methods,[ROOT],fields=fields,enum32=enums,ref_types=refs,base_prefixes=prefixes,
                         unity_registry=True,arena_ref_writes=True,external_types=external,object_sizes=object_sizes,
                         value_types=values,vector2_math=vec2,camera_values=camera,player_find_proof=binding,
-                        deferred_destroy_proof=cleanup)
+                        deferred_destroy_proof=cleanup,map_progress_proof=map_progress)
     except aot.Unsupported as exc:
         return safe_frontier(exc)
     with tempfile.TemporaryDirectory(prefix="cuphead-startup-dry-") as tmp:

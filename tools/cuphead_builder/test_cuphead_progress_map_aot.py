@@ -12,11 +12,15 @@ try:
     from . import cuphead_progress_startup_sites as progression
     from . import test_cuphead_fixed_time as arm
     from .cuphead_collision_layout import Metadata
+    from .cuphead_player_startup_probe import enroll_map_startup
+    from .cuphead_level_progress_managers import ProgressManagerError
 except ImportError:
     import cuphead_arm11_aot as aot
     import cuphead_progress_startup_sites as progression
     import test_cuphead_fixed_time as arm
     from cuphead_collision_layout import Metadata
+    from cuphead_player_startup_probe import enroll_map_startup
+    from cuphead_level_progress_managers import ProgressManagerError
 
 
 CTOR=0x06000f0d
@@ -55,13 +59,29 @@ def fixture_methods():
 
 
 def emit(methods, proof, binding=True):
-    fields={k:v for k,v in proof["layouts"]["fields"].items() if v["owner_token"]==OWNER}
-    return aot.emit_c(methods,[CTOR],factories=(CTOR,),fields=fields,object_sizes={OWNER:8},
-                      ref_types={OWNER:"MapDataManager"},enum32={"0x020002f8":"08"},
+    fields,refs,sizes={},{},{}
+    enroll_map_startup(proof,fields,refs,sizes)
+    return aot.emit_c(methods,[CTOR],factories=(CTOR,),fields=fields,object_sizes=sizes,
+                      ref_types=refs,enum32={"0x020002f8":"08"},
                       arena_ref_writes=True,map_progress_proof=proof if binding else None)
 
 
 class MapProgressAotTests(unittest.TestCase):
+    def test_startup_enrolls_only_map_and_rejects_conflicts_atomically(self):
+        proof=fixture_proof()
+        proof["layouts"]["fields"]["0x0400180a"]={"owner_token":"0x02000412"}
+        proof["layouts"]["object_sizes"]["0x02000412"]=12
+        fields,refs,sizes={}, {}, {OWNER:12}
+        with self.assertRaisesRegex(ProgressManagerError,"progress_startup_map_layout_conflict"):
+            enroll_map_startup(proof,fields,refs,sizes)
+        self.assertEqual((fields,refs,sizes),({},{},{OWNER:12}))
+        sizes.clear()
+        enroll_map_startup(proof,fields,refs,sizes)
+        enroll_map_startup(proof,fields,refs,sizes)
+        self.assertEqual(set(fields),{"0x04001821","0x04001822"})
+        self.assertEqual(refs,{OWNER:"MapDataManager"})
+        self.assertEqual(sizes,{OWNER:8})
+
     def test_map_ctor_requires_proved_scoped_sites_and_layout(self):
         game=fixture_methods()
         proof=fixture_proof()
