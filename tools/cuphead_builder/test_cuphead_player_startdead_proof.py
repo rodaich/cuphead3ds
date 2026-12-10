@@ -52,6 +52,26 @@ class PlayerStartDeadProofTests(unittest.TestCase):
         partial={p.METHOD:start,0x060012c4:{}}  # deliberately do not provide the later transform method
         with self.assertRaisesRegex(aot.Unsupported,"IL_21d211 call"):
             aot.emit_c(partial,[p.METHOD],**options)
+        # Give the compiler the original accessor signatures and checked test
+        # receiver shapes. The later effect factory is deliberately absent;
+        # a hard failure there is not a claim that StartDead is executable.
+        partial.update({t:methods[t] for t in (0x06000956,0x06003b14,0x06003b10,0x06003b11,0x060042a8)})
+        options["external_types"]["0x01000003"]="UnityEngine.Transform"
+        options["ref_types"].update({"0x01000003":"UnityEngine.Transform","0x0200035c":"AbstractMonoBehaviour",
+                                     "0x02000ac9":"PlayerInput","0x02000ad3":"PlayerStatsManager"})
+        options["enum32"]={"0x02000ac8":"08"}
+        options["base_prefixes"]={"0x02000a1d":"0x020009d2","0x020009d2":"0x0200035c"}
+        with self.assertRaisesRegex(aot.Unsupported,"IL_21d216 callvirt"):
+            aot.emit_c(partial,[p.METHOD],**options)
+        receipt["player_startdead_position"]=dict(method=p.METHOD,world_site=0x21d216,
+            y_sites=(0x21d21f,0x21d22a),conversion_site=0x21d242,offset_bits=0x447a0000,local=0)
+        with self.assertRaisesRegex(aot.Unsupported,"IL_21d230 ldfld"):
+            aot.emit_c(partial,[p.METHOD],**options)
+        options["fields"]={"0x040044af":dict(owner="LevelPlayerController",owner_token="0x02000a1d",
+                    symbol="LevelPlayerController::deathEffect",signature_hex="0612a824",offset=0,object_size=4)}
+        with self.assertRaisesRegex(aot.Unsupported,"IL_21d254 callvirt"):
+            aot.emit_c(partial,[p.METHOD],**options)
+        receipt.pop("player_startdead_position")
         receipt.pop("player_startdead")
         with self.assertRaisesRegex(aot.Unsupported,"IL_21d205 call"):
             aot.emit_c(partial,[p.METHOD],**options)

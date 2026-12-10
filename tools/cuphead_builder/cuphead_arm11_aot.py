@@ -27,6 +27,7 @@ TOKEN_MAX = 0x06FFFFFF
 # These are native Unity registry type tags, not managed TypeRef tokens.
 UNITY_COMPONENT_TAGS = {
     "UnityEngine.Transform": "0x02fffffeu",
+    "UnityEngine.SpriteRenderer": "0x02fffff6u",
     "UnityEngine.Collider2D": "0x02fffffdu",
     "UnityEngine.BoxCollider2D": "0x02fffffcu",
     "UnityEngine.Rigidbody2D": "0x02fffff7u",
@@ -147,6 +148,8 @@ EXTERNAL_SCOPES = {
     "UnityEngine.Quaternion": "UnityEngine.CoreModule",
     "UnityEngine.GameObject": "UnityEngine.CoreModule",
     "UnityEngine.Transform": "UnityEngine.CoreModule",
+    "UnityEngine.SpriteRenderer": "UnityEngine.CoreModule",
+    "UnityEngine.Material": "UnityEngine.CoreModule",
     "UnityEngine.Collider2D": "UnityEngine.Physics2DModule",
     "UnityEngine.BoxCollider2D": "UnityEngine.Physics2DModule",
     "UnityEngine.Rigidbody2D": "UnityEngine.Physics2DModule",
@@ -1900,7 +1903,16 @@ def lower_method(token, record, get_sig, methods, fields, enum32, ref_types, met
         return (declaration(token,get_sig(token))+" { "
                 f"if (!cup_player_death_field_{op}(self,arg0)) __builtin_trap(); }}"), set()
 
+    sprite_choice=player_find_proof.get("player_sprite_links") if player_find_proof and token==0x06003d0b else None
+    if sprite_choice:
+        require(tuple(record.get(k) for k in ("assembly","declaring_type_token","type","name","signature_hex","is_static","is_virtual"))==
+                ("Assembly-CSharp.dll","0x02000a11","LevelPlayerAnimationController","SetSprites","20010102",False,False)
+                and all(isinstance(i.get("bytes"),str) and re.fullmatch(r"(?:[0-9a-f]{2})+",i["bytes"]) for i in items)
+                and sha256(bytes.fromhex("".join(i["bytes"] for i in items))).hexdigest()==
+                "8f4c4695ccbfcec4b94a92ada506884e0dcfa275c26b2de640505311b46fb67c",
+                "original scoped player SetSprites body changed")
     startdead=player_find_proof.get("player_startdead") if player_find_proof and token==0x06003d66 else None
+    startdead_position=player_find_proof.get("player_startdead_position") if startdead else None
     if startdead:
         require(tuple(record.get(k) for k in ("assembly","declaring_type_token","type","name","signature_hex","is_static","is_virtual"))==
                 ("Assembly-CSharp.dll","0x02000a1d","LevelPlayerController","StartDead","200001",False,False)
@@ -2066,6 +2078,22 @@ def lower_method(token, record, get_sig, methods, fields, enum32, ref_types, met
                 pos_api = "get_position"
             member = unity_vector2_member(operand) if vector2_math else None
             camera = unity_camera_member(operand, camera_values, vector2_math, value_types)
+            if startdead_position:
+                site=ins["offset"]
+                if site in (0x21d216,0x21d22a):
+                    pos_api=nullable_world_position_member(operand)
+                    require((op,ins.get("bytes"),pos_api)=={
+                        0x21d216:("callvirt","6f7001000a","get_position"),
+                        0x21d22a:("stfld","7da701000a","field_1"),
+                    }[site],"original StartDead position operand changed")
+                elif site==0x21d21f:
+                    require(op=="ldfld" and ins.get("bytes")=="7ba701000a" and
+                            nullable_world_position_member(operand)=="field_1" and
+                            camera==("component","0x01000008",1),"original StartDead y operand changed")
+                elif site==0x21d242:
+                    require(op=="call" and ins.get("bytes")=="28fd01000a" and
+                            camera==("convert","val:0x01000008","val:0x0100000b") and
+                            operand.get("rid")==0x1fd,"original StartDead Vector2 projection changed")
             borrows = [kind for kind in types if is_borrow(kind)]
             if borrows:
                 place, _, owner = borrow_parts(borrows[0])
@@ -2113,7 +2141,11 @@ def lower_method(token, record, get_sig, methods, fields, enum32, ref_types, met
                              and borrow_parts(borrows[1])[2] == NULLABLE_F32_TAG)))
                 if owner == BOUNDS_ABI["rect"] and bounds:
                     require(rect_borrow, "Rect address may not escape the original Bounds operations")
-                require(nullable_borrow or position_borrow or rect_borrow or direct_read or building_vector or component_store or core_store or native_args or euler_normalize,
+                startdead_borrow=(startdead_position and place=="local" and owner=="0x01000008"
+                    and all(borrow_parts(k)==("local",0,"0x01000008") for k in borrows)
+                    and ((ins["offset"] in (0x21d21e,0x21d224,0x21d229,0x21d22a) and len(borrows)==1)
+                         or (ins["offset"]==0x21d21f and len(borrows)==2)))
+                require(startdead_borrow or nullable_borrow or position_borrow or rect_borrow or direct_read or building_vector or component_store or core_store or native_args or euler_normalize,
                         "value address may only be consumed by an immediate field read or audited getter/Vector2 operation")
             if playerid_names and ins["offset"] in (0x21218c,0x21218e,0x212194):
                 site=ins["offset"]
@@ -2213,6 +2245,41 @@ def lower_method(token, record, get_sig, methods, fields, enum32, ref_types, met
                     drops,required=3,types[-3:]
                     statement=(f"if (!cup_u_player_manager_players_{action}({stack(3,kind)},{stack(2)},"
                                f"{stack(1,types[-1])})) __builtin_trap();")
+            elif sprite_choice and ins["offset"] in (0x21b0df,0x21b0ee,0x21b0fa,0x21b10c,0x21b122,0x21b133,0x21b138):
+                site=ins["offset"]
+                game_obj,renderer,material=("ref:0x01000012","ref:0x01000010","ref:0x01000013")
+                if site in (0x21b0df,0x21b0ee,0x21b0fa):
+                    require((op,ins.get("bytes"),types)==("callvirt","6f5d01000a",(game_obj,"value"))
+                            and unity_layer_member(operand,"UnityEngine.GameObject::SetActive","20010102")
+                            and operand.get("rid")==0x15d,"original SetSprites activation changed")
+                    drops,required=2,(game_obj,"value")
+                    statement=(f"if (!cup_u_set_gameobject_active_scoped({stack(2,game_obj)},{stack(1)})) "
+                               "__builtin_trap();")
+                elif site in (0x21b10c,0x21b122):
+                    require(op=="callvirt" and ins.get("bytes")=="6f1b00002b" and types==("self",game_obj)
+                            and isinstance(operand,dict) and tuple(operand.get(k) for k in ("kind","table","rid"))==
+                            ("metadata_token","MethodSpec",0x1b),"original SetSprites SpriteRenderer lookup changed")
+                    drops,adds,required,pushed=1,1,(game_obj,),(renderer,)
+                    statement=(f"if (!cup_u_sprite_sites_get_component({stack(1,game_obj)},&{stack(1,renderer)})) "
+                               "__builtin_trap();")
+                elif site==0x21b133:
+                    require((op,ins.get("bytes"),types)==("callvirt","6ff402000a",("self",renderer))
+                            and unity_layer_member(operand,"UnityEngine.Renderer::get_material","2000124d")
+                            and operand.get("rid")==0x2f4,"original SetSprites material instancing call changed")
+                    drops,adds,required,pushed=1,1,(renderer,),(material,)
+                    statement=(f"if (!cup_u_sprite_sites_get_material({stack(1,renderer)},&{stack(1,material)})) "
+                               "__builtin_trap();")
+                else:
+                    require((op,ins.get("bytes"),types)==("stfld","7d5b440004",("self",material))
+                            and isinstance(operand,dict) and operand.get("rid")==0x445b,
+                            "original SetSprites material field store changed")
+                    target,width,marker=field_layout("LevelPlayerAnimationController",own_token,operand,fields,
+                        enum32,ref_types,False,value_types,closed_lists,externals,array_types)
+                    require(arena_ref_writes and width==4 and marker==material,
+                            "original SetSprites instance field ABI changed")
+                    drops,required=2,("self",material)
+                    statement=(f"if (!cup_rt_store_ref(self+{target}u,{stack(1,material)},0x02fffff2u)) "
+                               "__builtin_trap();")
             elif startdead and ins["offset"] in startdead["sites"]:
                 game_object="ref:0x01000012"
                 if ins["offset"]==0x21d205:
@@ -4397,6 +4464,22 @@ def emit_c(methods, roots, fields=None, enum32=None, ref_types=None, method_owne
         require(unity_registry and "playerid_names" in player_find_proof and player_find_proof["player_object_name"]==
                 {"caller":0x06003b31,"site":0x212199,"member":0x0a00042b,"engine":0x06000f90},
                 "invalid original controller Object.set_name proof")
+    if player_find_proof is not None and "player_sprite_links" in player_find_proof:
+        p=player_find_proof["player_sprite_links"]
+        require(isinstance(p,dict) and unity_registry and arena_ref_writes and
+                ref_types.get("0x02000a11")=="LevelPlayerAnimationController" and
+                all(ref_types.get(t)==externals.get(t)==n for t,n in
+                    (("0x01000010","UnityEngine.SpriteRenderer"),("0x01000012","UnityEngine.GameObject"),
+                     ("0x01000013","UnityEngine.Material"))) and
+                tuple(p.get(k) for k in ("caller","set_active_member","set_active_sites","set_active_icall",
+                    "component_spec","component_sites","component_wrapper","component_icall","sprite_renderer_type",
+                    "renderer_get","renderer_set","renderer_field","get_material_site","get_material_member",
+                    "get_material_wrapper","get_material_icall","material_type","material_field","material_semantics"))==
+                (0x06003d0b,0x0a00015d,((0x21b0df,0x04004437,"argument"),(0x21b0ee,0x04004438,"not_argument"),
+                    (0x21b0fa,0x04004439,"false")),0x06000489,0x2b00001b,((0x21b10c,0x04004437),(0x21b122,0x04004438)),
+                    0x0600046a,0x06000469,0x01000010,0x06003ce5,0x06003ce6,0x04004452,
+                    0x21b133,0x0a0002f4,0x060005d5,0x0600059f,0x01000013,0x0400445b,"renderer_instance_not_shared"),
+                "invalid original SetSprites renderer and material proof")
     if player_find_proof is not None and "player_startdead" in player_find_proof:
         require(ref_types.get("0x02000a1d")=="LevelPlayerController"
                 and ref_types.get("0x01000012")=="UnityEngine.GameObject"
@@ -4405,6 +4488,14 @@ def emit_c(methods, roots, fields=None, enum32=None, ref_types=None, method_owne
                     "method":0x06003d66,"owner":0x02000a1d,"sites":(0x21d205,0x21d20b),
                     "core":(0x06000360,0x06000489),"disabled":0,"covers_original_death_effect":False},
                 "invalid original StartDead owner and activation proof")
+    if player_find_proof is not None and "player_startdead_position" in player_find_proof:
+        proof=player_find_proof["player_startdead_position"]
+        require("player_startdead" in player_find_proof and isinstance(proof,dict) and
+                tuple(proof.get(k) for k in ("method","world_site","y_sites","conversion_site","offset_bits","local"))==
+                (0x06003d66,0x21d216,(0x21d21f,0x21d22a),0x21d242,0x447a0000,0) and
+                (camera_values or {}).get("UnityEngine.Vector3")=="0x01000008" and
+                vector2_math=="0x0100000b" and ref_types.get("0x01000003")=="UnityEngine.Transform",
+                "invalid original StartDead position proof")
     if player_find_proof is not None and "player_death_field" in player_find_proof:
         proof=player_find_proof["player_death_field"]
         require(isinstance(proof,dict) and
@@ -5014,6 +5105,10 @@ def emit_c(methods, roots, fields=None, enum32=None, ref_types=None, method_owne
             header.append(f"static void cup_store_{k[2:]}(unsigned char *slot, unsigned char *obj) {{ "
                           f"u32 tag = obj ? cup_rt_typeof(obj) : {k}u; "
                           f"if (!cup_match_{k[2:]}(tag) || !cup_rt_store_ref(slot, obj, tag)) {{ __builtin_trap(); }} }}")
+    if any("cup_u_sprite_sites_get_component(" in body for body in bodies):
+        header.append("extern int cup_u_sprite_sites_get_component(unsigned char *,unsigned char **);")
+    if any("cup_u_sprite_sites_get_material(" in body for body in bodies):
+        header.append("extern int cup_u_sprite_sites_get_material(const unsigned char *,unsigned char **);")
     if any("cup_u_set_gameobject_active_scoped(" in body for body in bodies):
         header.append("extern int cup_u_set_gameobject_active_scoped(const unsigned char *,u32);")
     if any("cup_u_read_component_gameobject(" in body for body in bodies):

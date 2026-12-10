@@ -1,0 +1,203 @@
+"""Count exact ABI evidence for the private original Root Pack forest.
+
+This is an inventory, not a loader. Never substitutes a storage class, treats
+a script name as an ABI, publishes the private gap details, or invents order.
+"""
+import argparse
+from collections import Counter
+from dataclasses import dataclass, field, replace
+import hashlib
+import json
+from pathlib import Path
+
+try:
+    from . import cuphead_original_player_prefab_registry as registry
+    from . import cuphead_prefab_binding as bind
+    from .cuphead_levels_private_data import exclusive_write
+    from .cuphead_prefab_engine_abi import probe_native_prefab_engine_sizes
+    from .cuphead_stage_graph import stage_graph
+    from .cuphead_stage_index import data_directory
+    from .cuphead_stage_world_plan import build_plan, linked, refs, need, WorldPlanError
+except ImportError:
+    import cuphead_original_player_prefab_registry as registry
+    import cuphead_prefab_binding as bind
+    from cuphead_levels_private_data import exclusive_write
+    from cuphead_prefab_engine_abi import probe_native_prefab_engine_sizes
+    from cuphead_stage_graph import stage_graph
+    from cuphead_stage_index import data_directory
+    from cuphead_stage_world_plan import build_plan, linked, refs, need, WorldPlanError
+
+
+@dataclass(frozen=True)
+class StageAbiCoverage:
+    owner_count: int
+    component_count: int
+    root_count: int
+    root_without_source_ordinal: int
+    covered_native_rows: int
+    covered_managed_rows: int
+    managed_payload_unverified_rows: int
+    script_identity_unverified_rows: int
+    missing_native: tuple = field(repr=False)
+    missing_managed: tuple = field(repr=False)
+
+    def safe_counts(self):
+        native_gap=sum(n for _,n in self.missing_native)
+        managed_gap=sum(n for _,n in self.missing_managed)
+        return dict(status="original_root_pack_abi_inventory",owner_count=self.owner_count,
+                    component_count=self.component_count,root_count=self.root_count,
+                    roots_missing_serialized_ordinal=self.root_without_source_ordinal,
+                    covered_native_rows=self.covered_native_rows,
+                    covered_managed_rows=self.covered_managed_rows,
+                    managed_payload_unverified_rows=self.managed_payload_unverified_rows,
+                    script_identity_unverified_rows=self.script_identity_unverified_rows,
+                    missing_native_rows=native_gap,missing_native_types=len(self.missing_native),
+                    missing_managed_rows=managed_gap,missing_managed_types=len(self.missing_managed),
+                    all_wrapper_abis_verified=not (native_gap or managed_gap or self.script_identity_unverified_rows),
+                    covers_admission=False,covers_component_state=False,covers_query_order=False)
+
+
+def exact_script_key(node,nodes,serialized_file,mono_scripts):
+    ptr=refs(node).get("/m_Script")
+    if not isinstance(ptr,dict) or ptr.get("target_type")!="MonoScript":
+        return None
+    fid,pid=ptr.get("file_id"),ptr.get("path_id")
+    if type(fid) is not int or type(pid) is not int or pid==0:
+        return None
+    if fid==0 and ptr.get("status")=="resolved_local":
+        try:
+            linked(ptr,nodes,{"MonoScript"})
+        except WorldPlanError:
+            return None
+        namespace=serialized_file
+    elif fid>0 and ptr.get("status")=="resolved_external":
+        namespace=ptr.get("target_file")
+        if (type(namespace) is not str or not namespace or namespace==serialized_file or
+                "/" in namespace or chr(92) in namespace):
+            return None
+    else:
+        return None
+    v=mono_scripts.get((namespace,pid))
+    if not (type(v) is tuple and len(v)==3 and all(type(s) is str for s in v) and v[0] and v[2]):
+        return None
+    return ("Assembly-CSharp.dll" if v[0]=="Assembly-CSharp" else v[0],v[1],v[2])
+
+
+def inventory(graph,*,mono_scripts,proof,engine_sizes):
+    """Separate missing layout, unread identity, and missing authored state."""
+    plan=build_plan(graph)
+    nodes={n["path_id"]:n for n in graph["objects"]}
+    managed=bind.managed_layout_index((proof.player_input,),proof.assembly_sha256)
+    bind.register_authoritative_components(proof.capabilities,proof.assembly_sha256,managed)
+    need(type(mono_scripts) is dict and type(engine_sizes) is dict and set(engine_sizes)<=set(bind.ENGINE_TAGS)
+         and all(bind.size_ok(n) for n in engine_sizes.values()),"stage_abi_invalid_native_catalog")
+    missing_native,missing_managed=Counter(),Counter()
+    known_native=known_managed=unread_identity=unread_payload=total_components=owner_count=0
+
+    def native(kind):
+        nonlocal known_native
+        if kind in engine_sizes:
+            known_native+=1
+        else:
+            missing_native[kind]+=1
+
+    for root in plan["roots"]:
+        for owner in root["owners"]:
+            owner_count+=1
+            native("GameObject")
+            for component in owner["components"]:
+                total_components+=1
+                kind=component["type"]
+                if kind!="MonoBehaviour":
+                    native(kind)
+                    continue
+                node=nodes[component["path_id"]]
+                if node["status"] not in ("decoded","script_generated"):
+                    unread_payload+=1
+                identity=exact_script_key(node,nodes,plan["serialized_file"],mono_scripts)
+                if identity is None:
+                    unread_identity+=1
+                elif identity in managed:
+                    known_managed+=1
+                else:
+                    missing_managed[identity]+=1
+    need(owner_count+total_components==known_native+known_managed+unread_identity+
+         sum(missing_native.values())+sum(missing_managed.values()),"stage_abi_partition_unverified")
+    return StageAbiCoverage(owner_count,total_components,len(plan["roots"]),
+                            sum(g["owners"][0]["root_order"] is None for g in plan["roots"]),
+                            known_native,known_managed,unread_payload,unread_identity,
+                            tuple(sorted(missing_native.items())),tuple(sorted(missing_managed.items())))
+
+
+def authenticate_scene_extensions(graph,scripts,dll,proof):
+    """Enroll only known raw-layout extensions that actually occur in the scene."""
+    scopes=set()
+    nodes={row["path_id"]:row for row in graph["objects"]}
+    for row in graph["objects"]:
+        if row["type"]=="MonoBehaviour":
+            scope=exact_script_key(row,nodes,graph["serialized_file"],scripts)
+            if scope is not None:
+                scopes.add(scope)
+    selected=[(token,registry.NESTED_CONFIG[token][0]) for token in registry.EXTENSION_CTORS
+              if (registry.ASSEMBLY,"",registry.NESTED_CONFIG[token][0]) in scopes]
+    if not selected:
+        return proof
+    meta=registry.Metadata(dll)
+    try:
+        extensions=[]
+        for token,name in selected:
+            try:
+                layout=registry.nested_layout(meta,proof.assembly_sha256,token)
+            except ValueError:
+                continue  # Report genuinely unproven ABI, never a guessed wrapper.
+            extensions.append((token,name,layout))
+        return replace(proof,extensions=tuple(extensions))
+    finally:
+        meta.close()
+
+
+def source_digest(path):
+    need(path.is_file() and not path.is_symlink(),"stage_abi_unverified_input")
+    with path.open("rb") as fh:
+        return hashlib.file_digest(fh,"sha256").hexdigest()
+
+
+def main(argv=None):
+    p=argparse.ArgumentParser(description=__doc__)
+    p.add_argument("installation",type=Path)
+    p.add_argument("--private-gaps",type=Path)
+    args=p.parse_args(argv)
+    phase="source"
+    try:
+        data=data_directory(args.installation)
+        managed=data/"Managed"
+        need(managed.is_dir() and not managed.is_symlink(),"stage_abi_wrong_managed_directory")
+        dll=managed/registry.ASSEMBLY
+        scene=data/"level12"
+        original=source_digest(dll)
+        serialized=source_digest(scene)
+        phase="managed_catalog"
+        proof=registry.compose_player_registry(dll,original)
+        phase="native_catalog"
+        native=probe_native_prefab_engine_sizes()
+        phase="scene_graph"
+        scripts={}
+        graph=stage_graph(args.installation,"12",generate_script_fields=True,private_scene_scripts=scripts)
+        phase="scene_extensions"
+        proof=authenticate_scene_extensions(graph,scripts,dll,proof)
+        need(original==source_digest(dll) and serialized==source_digest(scene),"stage_abi_source_changed")
+        phase="inventory"
+        out=inventory(graph,mono_scripts=scripts,proof=proof,engine_sizes=native)
+        if args.private_gaps:
+            phase="private_output"
+            exclusive_write(args.private_gaps,json.dumps({"missing_managed":out.missing_managed,
+                "missing_native":out.missing_native},sort_keys=True).encode("utf-8"))
+    except Exception:
+        print(json.dumps(dict(status="original_root_pack_abi_inventory_unverified",stage=phase)))
+        return 1
+    print(json.dumps(out.safe_counts(),sort_keys=True))
+    return 0
+
+
+if __name__=="__main__":
+    raise SystemExit(main())

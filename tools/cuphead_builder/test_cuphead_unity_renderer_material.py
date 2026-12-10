@@ -14,7 +14,7 @@ except ImportError:
 
 NATIVE=Path(__file__).with_name("native")
 SOURCES=[str(NATIVE/name) for name in ("cuphead_unity_renderer_material_test.c",
-    "cuphead_unity_renderer_material.c","cuphead_unity_sprite_links.c","cuphead_unity_sprite_state.c",
+    "cuphead_unity_renderer_material.c","cuphead_unity_sprite_sites.c","cuphead_unity_sprite_links.c","cuphead_unity_sprite_state.c",
     "cuphead_unity_objects.c","cuphead_object_arena.c")]
 
 
