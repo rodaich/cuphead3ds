@@ -51,6 +51,17 @@ def nullable_f32_member(operand):
     return None
 
 
+TRANSFORM_HELPERS = {0x06000a11: "ResetScale", 0x06000a13: "ResetLocalPosition",
+                     0x06000a15: "ResetLocalRotation", 0x06000a17: "ResetLocalTransforms",
+                     0x06000a1a: "SetEulerAngles"}
+TRANSFORM_WRITES = {
+    "set_eulerAngles": "cup_u_set_transform_euler_angles",
+    "set_localPosition": "cup_u_set_transform_local_position",
+    "set_localEulerAngles": "cup_u_set_transform_local_euler_angles",
+    "set_localScale": "cup_u_set_transform_local_scale",
+}
+
+
 def nullable_world_position_member(operand):
     if (not isinstance(operand, dict) or operand.get("kind") != "metadata_token"
             or operand.get("table") != "MemberRef" or operand.get("scope_assembly") != "UnityEngine.CoreModule"
@@ -58,6 +69,13 @@ def nullable_world_position_member(operand):
         return None
     exact = {"UnityEngine.Transform::get_position": (0x170, "20001121", "get_position"),
              "UnityEngine.Transform::set_position": (0x17c, "2001011121", "set_position"),
+             "UnityEngine.Transform::get_eulerAngles": (0x496, "20001121", "get_eulerAngles"),
+             "UnityEngine.Transform::set_eulerAngles": (0x493, "2001011121", "set_eulerAngles"),
+             "UnityEngine.Transform::set_localPosition": (0x362, "2001011121", "set_localPosition"),
+             "UnityEngine.Transform::set_localEulerAngles": (0x494, "2001011121", "set_localEulerAngles"),
+             "UnityEngine.Transform::set_localScale": (0x1b1, "2001011121", "set_localScale"),
+             "UnityEngine.Vector3::get_zero": (0x174, "00001121", "zero"),
+             "UnityEngine.Vector3::get_one": (0x492, "00001121", "one"),
              **{f"UnityEngine.Vector3::{name}": (rid, "060c", f"field_{i}")
                 for i, (name, rid) in enumerate((("x", 0x19b), ("y", 0x1a7), ("z", 0x495)))}}
     match = exact.get(operand.get("symbol"))
@@ -1146,7 +1164,7 @@ def scoped_string_accessor(operand):
 
 def lower_method(token, record, get_sig, methods, fields, enum32, ref_types, method_owners,
                  local_signatures, factories, object_sizes, arena_ref_writes, base_prefixes, test_types,
-                 unity_registry, lookup_types, store_types, value_types, closed_lists, externals, array_types, fixed_time, vector2_math, camera_values, core_quat, boxcast_replay, hit_access, managed_ascii_casing, core_rect, bounds_positions, bounds_slots_setup, nullable_float, setup_layer_names):
+                 unity_registry, lookup_types, store_types, value_types, closed_lists, externals, array_types, fixed_time, vector2_math, camera_values, core_quat, boxcast_replay, hit_access, managed_ascii_casing, core_rect, bounds_positions, bounds_slots_setup, nullable_float, setup_layer_names, transform_helpers):
     require(record.get("body_status") == "decoded", "method body was not decoded")
     require(record.get("exception_handlers") == [], "exception handlers or unknown exception metadata")
     markers, result, instance = get_sig(token)
@@ -1247,15 +1265,21 @@ def lower_method(token, record, get_sig, methods, fields, enum32, ref_types, met
             bounds_ctor = bounds_slots_setup and token in BOUNDS_CTORS
             bounds_api = bounds_member(operand) if bounds or bounds_ctor else None
             nullable_api = nullable_f32_member(operand) if nullable_float else None
-            position_helper = (nullable_float and token == 0x06000a18 and record.get("assembly") == "Assembly-CSharp.dll"
-                               and record.get("type") == "TransformExtensions" and record.get("name") == "SetPosition")
+            transform_helper = bool(transform_helpers and token in TRANSFORM_HELPERS
+                                    and record.get("name") == TRANSFORM_HELPERS[token])
+            ordinary_position = nullable_float and token == 0x06000a18 and record.get("name") == "SetPosition"
+            position_helper = ((ordinary_position or transform_helper)
+                               and record.get("assembly") == "Assembly-CSharp.dll"
+                               and record.get("type") == "TransformExtensions")
             if position_helper:
                 require(unity_registry and externals.get(BOUNDS_ABI["transform"]) == "UnityEngine.Transform"
                         and ref_types.get(BOUNDS_ABI["transform"]) == "UnityEngine.Transform"
                         and externals.get(BOUNDS_ABI["vec3"]) == "UnityEngine.Vector3"
                         and value_types.get(BOUNDS_ABI["vec3"]) == 12,
-                        "original SetPosition requires registered Transform and audited Vector3")
+                        "original TransformExtensions require registered Transform and audited Vector3")
             pos_api = nullable_world_position_member(operand) if position_helper else None
+            if not transform_helper and pos_api not in {"get_position", "set_position", "field_0", "field_1", "field_2"}:
+                pos_api = None
             member = unity_vector2_member(operand) if vector2_math else None
             camera = unity_camera_member(operand, camera_values, vector2_math, value_types)
             borrows = [kind for kind in types if is_borrow(kind)]
@@ -1460,6 +1484,26 @@ def lower_method(token, record, get_sig, methods, fields, enum32, ref_types, met
                 reads[i] = index
                 drops, required = 2, (types[-2], "float")
                 statement = f"local_{index}.w[{pos_api[-1]}] = cup_u32({stack(1, 'float')});"
+            elif op == "call" and pos_api in {"zero", "one"}:
+                vec = "val:" + BOUNDS_ABI["vec3"]
+                adds, pushed = 1, (vec,)
+                dest = stack(0, vec)
+                statement = " ".join(f"{dest}.w[{i}] = 0x{w:08x}u;" for i, w in enumerate(transform_helpers[pos_api]))
+            elif op == "callvirt" and pos_api in {"get_eulerAngles", *TRANSFORM_WRITES}:
+                transform, vec = "ref:" + BOUNDS_ABI["transform"], "val:" + BOUNDS_ABI["vec3"]
+                depth = 1 if pos_api == "get_eulerAngles" else 2
+                receiver = stack(depth, transform)
+                guard = f"if (!cup_u_is_registered_component({receiver}, 0x02fffffeu)) {{ __builtin_trap(); }} "
+                if depth == 1:
+                    drops = adds = 1
+                    required, pushed = (transform,), (vec,)
+                    call = f"cup_u_read_transform_euler_angles({receiver}, {stack(1,vec)}.w)"
+                else:
+                    drops, required = 2, (transform, vec)
+                    call = f"{TRANSFORM_WRITES[pos_api]}({receiver}, {stack(1,vec)}.w)"
+                # Unavailable/destroyed providers fail closed. The provider owns
+                # actual Unity Transform behavior, not just publication of words.
+                statement = guard + f"if (!{call}) {{ __builtin_trap(); }}"
             elif op == "callvirt" and pos_api in {"get_position", "set_position"}:
                 transform, vec = "ref:" + BOUNDS_ABI["transform"], "val:" + BOUNDS_ABI["vec3"]
                 if pos_api == "get_position":
@@ -2410,7 +2454,7 @@ def field_layout(owner_name, owner_token, operand, fields, enum32, ref_types, th
     return offset, width, marker
 
 
-def emit_c(methods, roots, fields=None, enum32=None, ref_types=None, method_owners=None, local_signatures=None, factories=(), object_sizes=None, arena_ref_writes=False, base_prefixes=None, unity_registry=False, value_types=None, closed_lists=None, external_types=None, array_types=None, proven_collision_arrays=None, fixed_time=None, vector2_math=None, camera_values=None, core_quat=None, settings_hot=None, boxcast_replay=False, hit_access=None, managed_strings=False, managed_ascii_casing=False, core_rect=None, bounds_positions=False, bounds_slots_setup=False, nullable_float=False, setup_layer_names=None):
+def emit_c(methods, roots, fields=None, enum32=None, ref_types=None, method_owners=None, local_signatures=None, factories=(), object_sizes=None, arena_ref_writes=False, base_prefixes=None, unity_registry=False, value_types=None, closed_lists=None, external_types=None, array_types=None, proven_collision_arrays=None, fixed_time=None, vector2_math=None, camera_values=None, core_quat=None, settings_hot=None, boxcast_replay=False, hit_access=None, managed_strings=False, managed_ascii_casing=False, core_rect=None, bounds_positions=False, bounds_slots_setup=False, nullable_float=False, setup_layer_names=None, transform_helpers=None):
     """Lower selected methods and their same-module call closure."""
     signatures = {}
     definitions = {}
@@ -2422,6 +2466,13 @@ def emit_c(methods, roots, fields=None, enum32=None, ref_types=None, method_owne
             "bounded ASCII casing requires the checked native string ABI")
     if managed_strings:
         ref_types = {**ref_types, MANAGED_STRING_TAG: "System.String"}
+    if transform_helpers is not None:
+        require(isinstance(transform_helpers, dict) and set(transform_helpers) == {"zero", "one"}
+                and transform_helpers["zero"] == (0, 0, 0)
+                and transform_helpers["one"] == (0x3f800000, 0x3f800000, 0x3f800000)
+                and unity_registry and (external_types or {}).get(BOUNDS_ABI["vec3"]) == "UnityEngine.Vector3"
+                and (value_types or {}).get(BOUNDS_ABI["vec3"]) == 12,
+                "Transform helpers need audited CoreModule constants and registered Vector3 ABI")
     if setup_layer_names is not None:
         require(managed_strings and unity_registry and enum32.get(LAYER_ENUM) == "08"
                 and SETUP_COLLIDER in methods and isinstance(setup_layer_names, dict),
@@ -2558,7 +2609,7 @@ def emit_c(methods, roots, fields=None, enum32=None, ref_types=None, method_owne
                 or (externals.get(token) == "UnityEngine.Vector2" and size == 8)
                 or (token in camera_values.values() and size in (12, 16))
                 or token in core_quat.values() or (bounds_positions and token in (BOUNDS_ABI["rect"], BOUNDS_ABI["vec3"]))
-                or (nullable_float and token == BOUNDS_ABI["vec3"]) or (core_rect and token == core_rect['rect'])
+                or ((nullable_float or transform_helpers) and token == BOUNDS_ABI["vec3"]) or (core_rect and token == core_rect['rect'])
                 or (hit_access and token == hit_access["hit"] and size == 36)
                 for token, size in value_types.items()), "unverified external value type or aggregate ABI")
     require(all(not token.startswith("0x01") or externals.get(token) in EXTERNAL_REF_NAMES
@@ -2596,7 +2647,7 @@ def emit_c(methods, roots, fields=None, enum32=None, ref_types=None, method_owne
                 continue
             definitions[token], deps = lower_method(token, methods[token], get_sig, methods, fields or {}, enum32,
                                                       ref_types, method_owners, local_signatures, all_factories,
-                                                      object_sizes or {}, arena_ref_writes, base_prefixes, test_types, unity_registry, lookup_types, store_types, value_types, closed_lists, externals, array_types, fixed_time, vector2_math, camera_values, core_quat, boxcast_replay, hit_access, managed_ascii_casing, core_rect, bounds_positions, bounds_slots_setup, nullable_float, setup_layer_names)
+                                                      object_sizes or {}, arena_ref_writes, base_prefixes, test_types, unity_registry, lookup_types, store_types, value_types, closed_lists, externals, array_types, fixed_time, vector2_math, camera_values, core_quat, boxcast_replay, hit_access, managed_ascii_casing, core_rect, bounds_positions, bounds_slots_setup, nullable_float, setup_layer_names, transform_helpers)
         except Unsupported as exc:
             record = methods.get(token, {})
             raise Unsupported(f"{token:#010x} {record.get('type', '')}::{record.get('name', '')}: {exc}") from exc
@@ -2744,6 +2795,13 @@ def emit_c(methods, roots, fields=None, enum32=None, ref_types=None, method_owne
     if bounds_slots_setup:
         header += ["extern unsigned char *cup_rt_new_bounds_slots(void);",
                    "extern int cup_rt_matches_payload(const unsigned char *, u32, u32);"]
+    if any("cup_u_is_registered_component(" in body for body in bodies):
+        header.append("extern int cup_u_is_registered_component(const unsigned char *, u32);")
+    if any("cup_u_read_transform_euler_angles(" in body for body in bodies):
+        header.append("extern int cup_u_read_transform_euler_angles(const unsigned char *, u32 *);")
+    for writer in TRANSFORM_WRITES.values():
+        if any(writer + "(" in body for body in bodies):
+            header.append(f"extern int {writer}(unsigned char *, const u32 *);")
     if nullable_float and any("cup_u_read_transform_world_position(" in body for body in bodies):
         header.append("extern int cup_u_read_transform_world_position(const unsigned char *, u32, u32 *);")
     if not bounds_positions and any("cup_u_set_transform_position(" in body for body in bodies):
@@ -2784,6 +2842,61 @@ def core_camera_layout(index):
             fields[f["metadata_token"]] = dict(owner=name, owner_token=token,
                 symbol=f"{name}::{f['name']}", signature_hex=f["signature_hex"], offset=4*i, object_size=size)
     return tokens, values, fields
+
+
+def audit_transform_reset_constants(index, methods):
+    """Read Vector3.{zero,one} from their original static initializer and getters."""
+    types = [r for r in index["classes"] if r.get("assembly") == "UnityEngine.CoreModule.dll"
+             and r.get("full_name") == "UnityEngine.Vector3"]
+    owner = "0x02000070"
+    require(len(types) == 1 and types[0].get("metadata_token") == owner
+            and types[0].get("layout_kind") == "sequential" and types[0].get("base_type") == "System.ValueType",
+            "reset constants need the original sequential CoreModule Vector3")
+    metadata = types[0].get("field_metadata", [])
+    require(all(type(f.get("static")) is bool for f in metadata)
+            and [(f.get("name"), f.get("signature_hex")) for f in metadata if not f["static"]]
+            == [(c, "060c") for c in ("x","y","z")],
+            "original reset vectors require ordered binary32 components")
+    def body(token, name, sig):
+        r = methods.get(token, {})
+        require(r.get("assembly") == "UnityEngine.CoreModule.dll" and r.get("declaring_type_token") == owner
+                and r.get("type") == "UnityEngine.Vector3" and r.get("name") == name and r.get("signature_hex") == sig
+                and r.get("body_status") == "decoded" and r.get("exception_handlers") == [],
+                "missing exact original CoreModule Vector3::" + name)
+        return r.get("instructions") or []
+    def field(ins, rid, name, operation):
+        op = ins.get("operand")
+        return (ins.get("opcode") == operation and isinstance(op, dict) and op.get("kind") == "metadata_token"
+                and op.get("table") == "Field" and op.get("rid") == rid and op.get("declaring_type_token") == owner
+                and op.get("symbol") == "UnityEngine.Vector3::" + name)
+    ctor = [i for i in body(0x060008c4, ".ctor", "2003010c0c0c") if i["opcode"] != "nop"]
+    require([i["opcode"] for i in ctor] == ["ldarg.0","ldarg.1","stfld","ldarg.0","ldarg.2","stfld",
+                                           "ldarg.0","ldarg.3","stfld","ret"]
+            and all(field(ctor[2+3*i], 0xbe+i,c,"stfld") for i,c in enumerate(("x","y","z"))),
+            "Vector3 constructor does not preserve three exact components")
+    init = body(0x06000908, ".cctor", "000001")
+    constants = {}
+    for i, name in enumerate(("zero", "one")):
+        rid = 0xc1+i
+        seek = [f for f in metadata if f.get("metadata_token") == f"0x04{rid:06x}"]
+        require(len(seek) == 1 and seek[0].get("static") is True and seek[0].get("name") == name+"Vector"
+                and seek[0].get("signature_hex") == "061181c0", "exact static Vector3 constant field missing")
+        getter = [x for x in body(0x060008f2+i, "get_"+name, "00001181c0") if x["opcode"] != "nop"]
+        require([x["opcode"] for x in getter] == ["ldsfld","stloc.0","br","ldloc.0","ret"]
+                and field(getter[0],rid,name+"Vector","ldsfld") and getter[2]["operand"] == getter[3]["offset"],
+                "unverified original Vector3 constant getter")
+        ops = init[i*5:i*5+5]
+        require([x["opcode"] for x in ops] == ["ldc.r4"]*3+["newobj","stsfld"]
+                and field(ops[4],rid,name+"Vector","stsfld")
+                and isinstance(ops[3].get("operand"), dict) and ops[3]["operand"].get("table") == "MethodDef"
+                and ops[3]["operand"].get("rid") == 0x8c4,
+                "unverified original Vector3 static initializer")
+        require(sum(field(ins,rid,name+"Vector","stsfld") for ins in init) == 1,
+                "original Vector3 constant is written more than once")
+        raw = [bytes.fromhex(x.get("bytes") or "") for x in ops[:3]]
+        require(all(len(bits)==5 and bits[0]==0x22 for bits in raw), "missing original Vector3 float literal bytes")
+        constants[name] = tuple(int.from_bytes(bits[1:],"little") for bits in raw)
+    return constants
 
 
 def audit_nullable_float(index, mscorlib_methods):
@@ -3091,7 +3204,8 @@ def main(argv=None):
         unity_fixed_time = False
         settings_hot_path = False
         settings_hot = None
-        bounds_positions = bounds_slots_setup = nullable_float = False
+        bounds_positions = bounds_slots_setup = nullable_float = transform_reset = False
+        transform_helpers = None
         unity_vector2_math = False
         unity_camera_values = False
         fixed_time = vector2_math = camera_values = None
@@ -3116,6 +3230,8 @@ def main(argv=None):
                     for k, n in value_types.items()), "invalid value_types binding")
             unity_camera_values = layout.get("unity_camera_values", False)
             require(type(unity_camera_values) is bool, "unity_camera_values must be Boolean")
+            transform_reset = layout.get("transform_helpers", False)
+            require(type(transform_reset) is bool, "transform_helpers must be Boolean")
             nullable_float = layout.get("nullable_float", False)
             require(type(nullable_float) is bool, "nullable_float must be Boolean")
             bounds_slots_setup = layout.get("bounds_slots_setup", False)
@@ -3173,12 +3289,15 @@ def main(argv=None):
             if unity_camera_values:
                 require(vector2_math is not None, "camera values require audited Vector2 math")
                 camera_values = audit_camera_values(index, externals, value_types)
-            check_value_types(value_types, index, args.assembly, verified, fields or {}, externals, camera_values, bounds_positions, nullable_float)
+            check_value_types(value_types, index, args.assembly, verified, fields or {}, externals, camera_values, bounds_positions, nullable_float or transform_reset)
             type_defs = {c.get("metadata_token") for c in index["classes"] if c["assembly"] == args.assembly}
             require(not managed_strings or MANAGED_STRING_TAG not in type_defs,
                     "native string tag collides with an audited TypeDef")
             require(all(isinstance(v, dict) and v.get("tag") not in type_defs for v in closed_lists.values()),
                     "native list tag collides with an audited TypeDef")
+            if transform_reset:
+                require(args.assembly == "Assembly-CSharp.dll", "Transform helpers require the original game assembly")
+                transform_helpers = audit_transform_reset_constants(index, read_methods(args.methods_jsonl,"UnityEngine.CoreModule.dll"))
             if nullable_float:
                 require(args.assembly == "Assembly-CSharp.dll" and NULLABLE_F32_TAG not in type_defs,
                         "Nullable<Single> requires exact original assembly without reserved-tag conflicts")
@@ -3238,6 +3357,7 @@ def main(argv=None):
         require(not unity_vector2_math or vector2_math is not None, "Vector2 math requires an audited type index")
         require(not unity_camera_values or camera_values is not None, "camera values require an audited type index")
         require(not settings_hot_path or settings_hot is not None, "settings hot path requires an audited type index")
+        require(not transform_reset or transform_helpers is not None, "Transform helpers require original CoreModule metadata")
         require(not nullable_float or args.type_index is not None, "Nullable<Single> requires audited CoreLib metadata")
         methods = read_methods(args.methods_jsonl, args.assembly)
         setup_layer_names = None
@@ -3247,7 +3367,7 @@ def main(argv=None):
             setup_layer_names = prove_setup_layer_names(args.original_game_assembly, methods[SETUP_COLLIDER])
         source = emit_c(methods, args.method, fields, enum32, ref_types,
                         method_owners, local_signatures, args.factory, object_sizes, arena_ref_writes, base_prefixes, unity_registry, value_types, closed_lists, externals, array_types, fixed_time=fixed_time, vector2_math=vector2_math, camera_values=camera_values, settings_hot=settings_hot,
-                        managed_strings=managed_strings, managed_ascii_casing=managed_ascii_casing, bounds_positions=bounds_positions, bounds_slots_setup=bounds_slots_setup, nullable_float=nullable_float, setup_layer_names=setup_layer_names)
+                        managed_strings=managed_strings, managed_ascii_casing=managed_ascii_casing, bounds_positions=bounds_positions, bounds_slots_setup=bounds_slots_setup, nullable_float=nullable_float, setup_layer_names=setup_layer_names, transform_helpers=transform_helpers)
         compile_object(source, args.output, shlex.split(args.cc))
     except (ValueError, OSError, KeyError, subprocess.CalledProcessError) as exc:
         parser.exit(1, f"ARM11 AOT: {exc}\n")
