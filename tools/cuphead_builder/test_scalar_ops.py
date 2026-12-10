@@ -84,7 +84,7 @@ class ScalarOps(unittest.TestCase):
 
     def test_reject_invalid_types(self):
         for op, signature, nargs in (("and", "00020c0c0c", 2), ("add", "000208080c", 2),
-                                     ("conv.i1", "0001080c", 1), ("div", "00020c0c0c", 2)):
+                                     ("conv.i1", "0001080c", 1), ("div.un", "00020c0c0c", 2)):
             with self.subTest(op=op, signature=signature):
                 with self.assertRaises(aot.Unsupported):
                     aot.emit_c({TOKEN: fixture(op, signature, nargs)}, [TOKEN])

@@ -537,9 +537,48 @@ def rewired_get_axis(operand):
             and operand.get("scope_public_key_token") == "")
 
 
+def audit_vector2_math(index, externals, value_types):
+    tokens = [token for token, name in externals.items() if name == "UnityEngine.Vector2"]
+    require(len(tokens) == 1 and value_types.get(tokens[0]) == 8,
+            "Vector2 math requires one bound 8-byte Unity Vector2 TypeRef")
+    records = [row for row in index["classes"]
+               if row.get("assembly") == "UnityEngine.CoreModule.dll"
+               and row.get("full_name") == "UnityEngine.Vector2"]
+    require(len(records) == 1 and records[0].get("base_type") == "System.ValueType"
+            and records[0].get("layout_kind") == "sequential",
+            "Vector2 math requires exact audited Unity CoreModule sequential layout")
+    fields = records[0].get("field_metadata", [])
+    require(all(type(f.get("static")) is bool for f in fields)
+            and [(f.get("name"), f.get("signature_hex")) for f in fields if not f["static"]]
+            == [("x", "060c"), ("y", "060c")],
+            "Vector2 math requires exactly the audited x/y binary32 fields")
+    return tokens[0]
+
+
+UNITY_VECTOR2_MEMBERS = {
+    "UnityEngine.Vector2::.ctor": "2002010c0c",
+    "UnityEngine.Vector2::get_magnitude": "20000c",
+    "UnityEngine.Vector2::x": "060c",
+    "UnityEngine.Vector2::y": "060c",
+    "UnityEngine.Mathf::Abs": "00010c0c",
+    "UnityEngine.Mathf::Sqrt": "00010c0c",
+}
+
+
+def unity_vector2_member(operand):
+    if (isinstance(operand, dict) and operand.get("kind") == "metadata_token"
+            and operand.get("table") == "MemberRef"
+            and operand.get("scope_assembly") == "UnityEngine.CoreModule"
+            and operand.get("scope_public_key_token") == ""):
+        name = operand.get("symbol")
+        if name in UNITY_VECTOR2_MEMBERS and operand.get("signature_hex") == UNITY_VECTOR2_MEMBERS[name]:
+            return name
+    return None
+
+
 def lower_method(token, record, get_sig, methods, fields, enum32, ref_types, method_owners,
                  local_signatures, factories, object_sizes, arena_ref_writes, base_prefixes, test_types,
-                 unity_registry, lookup_types, store_types, value_types, closed_lists, externals, array_types, fixed_time):
+                 unity_registry, lookup_types, store_types, value_types, closed_lists, externals, array_types, fixed_time, vector2_math):
     require(record.get("body_status") == "decoded", "method body was not decoded")
     require(record.get("exception_handlers") == [], "exception handlers or unknown exception metadata")
     markers, result, instance = get_sig(token)
@@ -615,9 +654,19 @@ def lower_method(token, record, get_sig, methods, fields, enum32, ref_types, met
             return positions[operand]
 
         try:
-            if any(is_borrow(kind) for kind in types):
-                require(is_borrow(types[-1]) and op in ("ldfld", "call"),
-                        "value address may only be consumed by an immediate field read or audited getter")
+            member = unity_vector2_member(operand) if vector2_math else None
+            borrows = [kind for kind in types if is_borrow(kind)]
+            if borrows:
+                place, _, owner = borrow_parts(borrows[0])
+                direct_read = is_borrow(types[-1]) and op in ("ldfld", "call")
+                # Permit only a straight-line evaluation above a single
+                # local Vector2 borrow, for the audited in-place ctor.
+                building_vector = (place == "local" and owner == vector2_math
+                    and (op in ("call", "callvirt", "ldc.r4")
+                         or bool(re.fullmatch(r"ldarg(?:\.[0-3])?|ldc\.i4(?:\.s|\.m1|\.[0-8])?", op))))
+                component_store = op == "stfld" and member in {"UnityEngine.Vector2::x", "UnityEngine.Vector2::y"}
+                require(direct_read or building_vector or component_store,
+                        "value address may only be consumed by an immediate field read or audited getter/Vector2 operation")
             if op == "nop":
                 pass
             elif op == "ldarg" or op in {f"ldarg.{k}" for k in range(4)}:
@@ -667,7 +716,8 @@ def lower_method(token, record, get_sig, methods, fields, enum32, ref_types, met
                 kind = value_kind(locals_[index])
                 if op in ("ldloca", "ldloca.s"):
                     require(is_value(kind), "only a bound value local may be borrowed")
-                    reads[i] = index
+                    if kind[4:] != vector2_math:
+                        reads[i] = index
                     adds, pushed = 1, (f"addr:local:{index}:{kind[4:]}",)
                 elif op.startswith("ldloc"):
                     reads[i] = index
@@ -711,6 +761,23 @@ def lower_method(token, record, get_sig, methods, fields, enum32, ref_types, met
                         "Unity fixed timestep is only bound at the audited CupheadTime getter")
                 adds, pushed = 1, ("float",)
                 statement = f"{stack(0, 'float')} = cup_u_read_fixed_delta_time();"
+            elif op in {"ldfld", "stfld"} and member in {"UnityEngine.Vector2::x", "UnityEngine.Vector2::y"}:
+                depth = 1 if op == "ldfld" else 2
+                require(height >= depth and is_borrow(types[-depth]),
+                        "Vector2 component requires an addressed value")
+                place, index, owner = borrow_parts(types[-depth])
+                require(place == "local" and owner == vector2_math,
+                        "Vector2 component requires a verified local")
+                reads[i] = index
+                word = 0 if member.endswith("::x") else 1
+                local = f"local_{index}.w[{word}]"
+                if op == "ldfld":
+                    drops = adds = 1
+                    required, pushed = (types[-1],), ("float",)
+                    statement = f"{stack(1, 'float')} = cup_f32({local});"
+                else:
+                    drops, required = 2, (types[-2], "float")
+                    statement = f"{local} = cup_u32({stack(1, 'float')});"
             elif op in {"ldfld", "stfld"}:
                 obj_depth = 1 if op == "ldfld" else 2
                 require(height >= obj_depth, "evaluation stack underflow")
@@ -721,6 +788,9 @@ def lower_method(token, record, get_sig, methods, fields, enum32, ref_types, met
                 owner_token = (borrow_parts(objkind)[2] if borrowed else own_token if objkind == "self"
                                else objkind[4:])
                 if borrowed:
+                    place, index, _ = borrow_parts(objkind)
+                    if place == "local":
+                        reads[i] = index
                     require(isinstance(operand, dict) and operand.get("declaring_type_token") == owner_token,
                             "borrowed value field must declare the same TypeDef")
                     rid = operand.get("rid")
@@ -822,6 +892,11 @@ def lower_method(token, record, get_sig, methods, fields, enum32, ref_types, met
                     if op.startswith("conv.i"):
                         narrowed = f"(({narrowed} ^ 0x{sign:x}u) - 0x{sign:x}u)"
                     statement = f"{slot} = {narrowed};"
+            elif op == "div" and height >= 2 and types[-2:] == ("float", "float"):
+                drops, adds = 2, 1
+                required, pushed = ("float", "float"), ("float",)
+                lhs, rhs = stack(2, "float"), stack(1, "float")
+                statement = f"{lhs} = {lhs} / {rhs};"
             elif op in {"div", "div.un", "rem", "rem.un"}:
                 require(height >= 2 and types[-2:] == ("value", "value"),
                         "integer division requires two int32 operands")
@@ -913,6 +988,12 @@ def lower_method(token, record, get_sig, methods, fields, enum32, ref_types, met
                 slot = stack(0, kind)
                 statement = (f"{slot} = cup_ref_list_create({token_}u, {list_binding['capacity']}u); "
                              f"if (!{slot}) {{ __builtin_trap(); }}")
+            elif op == "newobj" and member == "UnityEngine.Vector2::.ctor":
+                drops, adds = 2, 1
+                kind = "val:" + vector2_math
+                required, pushed = ("float", "float"), (kind,)
+                dest = stack(2, kind)
+                statement = f"{dest}.w[0] = cup_u32({stack(2, 'float')}); {dest}.w[1] = cup_u32({stack(1, 'float')});"
             elif op == "newobj":
                 require(isinstance(operand, dict) and operand.get("kind") == "metadata_token"
                         and operand.get("table") == "MethodDef", "newobj requires a same-module constructor")
@@ -942,6 +1023,30 @@ def lower_method(token, record, get_sig, methods, fields, enum32, ref_types, met
                     factories.add(ctor)
                 pushed = (kind,)
                 dependencies.add(ctor)
+            elif op == "call" and member == "UnityEngine.Vector2::.ctor":
+                require(height >= 3 and is_borrow(types[-3]), "Vector2 constructor requires an addressed local")
+                place, index, owner = borrow_parts(types[-3])
+                require(place == "local" and owner == vector2_math, "Vector2 constructor requires a verified local")
+                drops, required = 3, (types[-3], "float", "float")
+                writes[i] = index
+                statement = (f"local_{index}.w[0] = cup_u32({stack(2, 'float')}); "
+                             f"local_{index}.w[1] = cup_u32({stack(1, 'float')});")
+            elif op == "call" and member == "UnityEngine.Vector2::get_magnitude":
+                require(height and is_borrow(types[-1]), "Vector2 magnitude requires an addressed local")
+                place, index, owner = borrow_parts(types[-1])
+                require(place == "local" and owner == vector2_math, "Vector2 magnitude requires a verified local")
+                reads[i] = index
+                drops = adds = 1
+                required, pushed = (types[-1],), ("float",)
+                statement = f"{stack(1, 'float')} = cup_vector2_magnitude(local_{index}.w[0], local_{index}.w[1]);"
+            elif op == "call" and member in {"UnityEngine.Mathf::Abs", "UnityEngine.Mathf::Sqrt"}:
+                drops = adds = 1
+                required = pushed = ("float",)
+                f = stack(1, "float")
+                # This Unity version's Mathf.Abs uses mscorlib's ordered
+                # negative test; its Sqrt widens to double then narrows.
+                statement = (f"{f} = ({f} < 0.0f) ? -{f} : {f};" if member.endswith("::Abs")
+                             else f"{f} = cup_unity_sqrt({f});")
             elif op == "call" and (zero_type := unity_vector2_zero(operand, externals, value_types)):
                 kind = "val:" + zero_type
                 adds, pushed = 1, (kind,)
@@ -1004,7 +1109,9 @@ def lower_method(token, record, get_sig, methods, fields, enum32, ref_types, met
                 guard = ""
                 if height and is_borrow(types[-1]):
                     kind = types[-1]
-                    _, _, owner = borrow_parts(kind)
+                    place, index, owner = borrow_parts(kind)
+                    if place == "local":
+                        reads[i] = index
                     target = methods[callee]
                     body = target.get("instructions") or []
                     require(op == "call" and receiver and callee_args == 0
@@ -1186,7 +1293,7 @@ def field_layout(owner_name, owner_token, operand, fields, enum32, ref_types, th
     return offset, width, marker
 
 
-def emit_c(methods, roots, fields=None, enum32=None, ref_types=None, method_owners=None, local_signatures=None, factories=(), object_sizes=None, arena_ref_writes=False, base_prefixes=None, unity_registry=False, value_types=None, closed_lists=None, external_types=None, array_types=None, proven_collision_arrays=None, fixed_time=None):
+def emit_c(methods, roots, fields=None, enum32=None, ref_types=None, method_owners=None, local_signatures=None, factories=(), object_sizes=None, arena_ref_writes=False, base_prefixes=None, unity_registry=False, value_types=None, closed_lists=None, external_types=None, array_types=None, proven_collision_arrays=None, fixed_time=None, vector2_math=None):
     """Lower selected methods and their same-module call closure."""
     signatures = {}
     definitions = {}
@@ -1197,6 +1304,9 @@ def emit_c(methods, roots, fields=None, enum32=None, ref_types=None, method_owne
     value_types = value_types or {}
     closed_lists = closed_lists or {}
     externals = external_types or {}
+    require(vector2_math is None or (externals.get(vector2_math) == "UnityEngine.Vector2"
+                                     and value_types.get(vector2_math) == 8),
+            "invalid verified Vector2 math ABI")
     array_types = array_types or {}
     for element, binding in array_types.items():
         require(re.fullmatch(r"0x02[0-9a-f]{6}", element) and element in value_types
@@ -1255,7 +1365,7 @@ def emit_c(methods, roots, fields=None, enum32=None, ref_types=None, method_owne
             get_sig(token)
             definitions[token], deps = lower_method(token, methods[token], get_sig, methods, fields or {}, enum32,
                                                       ref_types, method_owners, local_signatures, all_factories,
-                                                      object_sizes or {}, arena_ref_writes, base_prefixes, test_types, unity_registry, lookup_types, store_types, value_types, closed_lists, externals, array_types, fixed_time)
+                                                      object_sizes or {}, arena_ref_writes, base_prefixes, test_types, unity_registry, lookup_types, store_types, value_types, closed_lists, externals, array_types, fixed_time, vector2_math)
         except Unsupported as exc:
             record = methods.get(token, {})
             raise Unsupported(f"{token:#010x} {record.get('type', '')}::{record.get('name', '')}: {exc}") from exc
@@ -1266,7 +1376,7 @@ def emit_c(methods, roots, fields=None, enum32=None, ref_types=None, method_owne
     bodies = [definitions[t] for t in sorted(definitions)]
     if any("float " in x or "cup_f32(" in x or "cup_u32(" in x for x in bodies):
         header += ['_Static_assert(sizeof(float) == 4 && __FLT_RADIX__ == 2 && __FLT_MANT_DIG__ == 24 && __FLT_MAX_EXP__ == 128, "IEEE binary32 required");']
-    if any("cup_f32(" in x or "cup_i32_to_f32(" in x for x in bodies):
+    if any("cup_f32(" in x or "cup_i32_to_f32(" in x or "cup_vector2_magnitude(" in x for x in bodies):
         header += ["static inline float cup_f32(u32 b) { union { u32 bits; float f; } v = { .bits = b }; return v.f; }"]
     if any("cup_i32_to_f32(" in x for x in bodies):
         # Construct nearest-even binary32 from the signed int32 stack bits.
@@ -1283,6 +1393,12 @@ def emit_c(methods, roots, fields=None, enum32=None, ref_types=None, method_owne
                       "return cup_f32(sign | ((top + 127u) << 23) | (sig & 0x007fffffu)); }")
     if any("cup_u32(" in x for x in bodies):
         header += ["static inline u32 cup_u32(float f) { union { u32 bits; float f; } v = { .f = f }; return v.bits; }"]
+    if any("cup_vector2_magnitude(" in x or "cup_unity_sqrt(" in x for x in bodies):
+        header.append("static inline float cup_unity_sqrt(float x) { return (float)__builtin_sqrt((double)x); }")
+    if any("cup_vector2_magnitude(" in x for x in bodies):
+        header.append("static inline float cup_vector2_magnitude(u32 a, u32 b) { "
+                      "float x = cup_f32(a), y = cup_f32(b); "
+                      "return cup_unity_sqrt(x*x + y*y); }")
     for op, operator, sign in (("div", "/", "(a ^ b)"), ("rem", "%", "a")):
         if any(f"cup_signed_{op}(" in body for body in bodies):
             # Perform signed arithmetic through unsigned magnitudes; avoid
@@ -1359,7 +1475,7 @@ def compile_object(source, output, compiler):
         c.write_text(source, encoding="utf-8")
         subprocess.run([*compiler, "-march=armv6k", "-marm", "-mfloat-abi=hard",
                         "-mfpu=vfp", "-ffreestanding", "-fno-stack-protector",
-                        "-fno-unwind-tables", "-fno-asynchronous-unwind-tables", "-O2", "-fno-fast-math", "-ffp-contract=off",
+                        "-fno-unwind-tables", "-fno-asynchronous-unwind-tables", "-O2", "-fno-fast-math", "-ffp-contract=off", "-fno-math-errno",
                         "-std=c11", "-Wall", "-Wextra", "-Werror", "-c", str(c),
                         "-o", str(obj)], check=True)
         obj.replace(output)
@@ -1389,7 +1505,8 @@ def main(argv=None):
         externals = {}
         array_types = {}
         unity_fixed_time = False
-        fixed_time = None
+        unity_vector2_math = False
+        fixed_time = vector2_math = None
         if args.layout:
             layout = json.loads(args.layout.read_text(encoding="utf-8"))
             require(isinstance(layout, dict) and layout.get("assembly") == args.assembly
@@ -1409,6 +1526,8 @@ def main(argv=None):
             require(isinstance(value_types, dict) and all(re.fullmatch(r"0x0[12][0-9a-f]{6}", k)
                     and k != "0x02000000" and type(n) is int and n in (4, 8)
                     for k, n in value_types.items()), "invalid value_types binding")
+            unity_vector2_math = layout.get("unity_vector2_math", False)
+            require(type(unity_vector2_math) is bool, "unity_vector2_math must be Boolean")
             unity_fixed_time = layout.get("unity_fixed_time", False)
             require(type(unity_fixed_time) is bool, "unity_fixed_time must be Boolean")
             unity_registry = layout.get("unity_registry", False)
@@ -1445,6 +1564,8 @@ def main(argv=None):
                     "explicit enum bindings disagree with the managed type index")
             check_prefixes(base_prefixes, index, args.assembly, ref_types)
             check_value_types(value_types, index, args.assembly, verified, fields or {}, externals)
+            if unity_vector2_math:
+                vector2_math = audit_vector2_math(index, externals, value_types)
             type_defs = {c.get("metadata_token") for c in index["classes"] if c["assembly"] == args.assembly}
             require(all(isinstance(v, dict) and v.get("tag") not in type_defs for v in closed_lists.values()),
                     "native list tag collides with an audited TypeDef")
@@ -1463,8 +1584,9 @@ def main(argv=None):
         require(not (args.factory or object_sizes or arena_ref_writes or base_prefixes or unity_registry or value_types or closed_lists or externals or array_types) or args.type_index is not None,
                 "allocation or inheritance requires a fresh audited type index")
         require(not unity_fixed_time or fixed_time is not None, "fixed time requires a fresh audited type index")
+        require(not unity_vector2_math or vector2_math is not None, "Vector2 math requires an audited type index")
         source = emit_c(read_methods(args.methods_jsonl, args.assembly), args.method, fields, enum32, ref_types,
-                        method_owners, local_signatures, args.factory, object_sizes, arena_ref_writes, base_prefixes, unity_registry, value_types, closed_lists, externals, array_types, fixed_time=fixed_time)
+                        method_owners, local_signatures, args.factory, object_sizes, arena_ref_writes, base_prefixes, unity_registry, value_types, closed_lists, externals, array_types, fixed_time=fixed_time, vector2_math=vector2_math)
         compile_object(source, args.output, shlex.split(args.cc))
     except (ValueError, OSError, KeyError, subprocess.CalledProcessError) as exc:
         parser.exit(1, f"ARM11 AOT: {exc}\n")
