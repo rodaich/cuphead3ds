@@ -1,5 +1,7 @@
 """Bounded PlayerCoinManager .ctor AOT; no general boxing or exception runtime."""
 import json
+import os
+import tempfile
 from pathlib import Path
 
 try:
@@ -10,6 +12,7 @@ try:
     from .cuphead_levels_mono_runtime_probe import inputs
     from .cuphead_levels_private_data import render_source, source_digests
     from .cuphead_levels_values_proof import prove_original_levels
+    from .cuphead_playerdata_layout import prove_playerdata_layout
     from .cuphead_progress_startup_sites import CLR, prove_original_progress_startup
     from .cuphead_transform_list_proof import exact_body
 except ImportError:
@@ -20,6 +23,7 @@ except ImportError:
     from cuphead_levels_mono_runtime_probe import inputs
     from cuphead_levels_private_data import render_source, source_digests
     from cuphead_levels_values_proof import prove_original_levels
+    from cuphead_playerdata_layout import prove_playerdata_layout
     from cuphead_progress_startup_sites import CLR, prove_original_progress_startup
     from cuphead_transform_list_proof import exact_body
 
@@ -96,6 +100,8 @@ def emit_checked(methods, proof, cursor, payload, enum_receipt, observed):
     check_current_receipt(observed,enum_receipt)
     native_entry=aot.emit_c(methods,[ENTRY],
         ref_types={ENTRY_TYPE:"LevelAndCoins"},object_sizes={ENTRY_TYPE:12})
+    # Keep this emitted leaf separate from the same method in a later larger closure.
+    native_entry=native_entry.replace("cup_aot_06000f08","cup_private_coin_leaf_06000f08")
     return native_entry+"""
 extern unsigned char *cup_progress_ref_list_create(int);
 extern int cup_progress_ref_list_add(int,unsigned char *,unsigned char *);
@@ -137,7 +143,7 @@ body:
     if (!cup_levels_enumerator_current_bits(cursor,&bits)) goto fault;
     entry=cup_rt_new(0x02000413u,12u);
     if (!entry) goto fault;
-    cup_aot_06000f08(entry);
+    cup_private_coin_leaf_06000f08(entry);
     entry[0]=(unsigned char)bits;
     entry[1]=(unsigned char)(bits>>8);
     entry[2]=(unsigned char)(bits>>16);
@@ -155,13 +161,22 @@ cleanup:
     if (!cup_coin_finally_is_exact_nondisposable(cursor) || failed) __builtin_trap();
     return;
 }
+unsigned char *cup_new_private_original_coin_manager(void) {
+    unsigned char *object=cup_rt_new(0x02000412u,16u);
+    if (!object) return 0;
+    cup_aot_06000ef7(object);
+    return object;
+}
 """
 
 
-def emit_verified(root, methods_audit, enum_receipt, observed):
-    """Authenticate originals and both private Windows runtime witnesses."""
+def prepare_coin_startup(root, methods_audit, enum_receipt, observed, expected_game=None):
+    """Verify raw startup plus both Windows witnesses; return private build units."""
+
     digests=source_digests(root)
     _,game_path,_=inputs(root)
+    need(expected_game is None or Path(expected_game).resolve(strict=True)==game_path.resolve(strict=True),
+         "coin_original_game_image_mismatch")
     md=Metadata(game_path)
     try:
         game=aot.read_methods(Path(methods_audit),GAME)
@@ -175,7 +190,47 @@ def emit_verified(root, methods_audit, enum_receipt, observed):
         payload=prove_progress_payloads(md,md.game.net.mdtables)
         exact_body(md.game,game,0x413,0xf08,".ctor","200001","ldarg.0 call ret",{1:0x0a00018c})
         source=emit_checked(game,proof,cursor,payload,raw_enum,raw_current)
+        parent=prove_playerdata_layout(md,md.game.net.mdtables,game)
+        fields={f"0x{0x04000000|rid:08x}":parent["fields"][f"0x{0x04000000|rid:08x}"]
+                for rid in (0x17e3,0x17e4)}
+        binding={"verified_private_coin_native_source":True,"type":OWNER,"payload_bytes":16,
+                 "parent_digest":aot.coin_body_digest(game[aot.COIN_PARENT_CTOR]),
+                 "callee_digest":aot.coin_body_digest(game[COIN]),
+                 "parent_store_offsets":{int(k,16)&0xffffff:v["offset"] for k,v in fields.items()}}
         need(source_digests(root)==digests,"coin_source_changed")
-        return source,private_unit
+        return binding,fields,source,private_unit
     finally:
         md.close()
+
+def emit_verified(root, methods_audit, enum_receipt, observed):
+    """Keep one standalone original test entry point on the full private gate."""
+    _,_,source,private_unit=prepare_coin_startup(root,methods_audit,enum_receipt,observed)
+    return source,private_unit
+
+
+def enroll_coin_startup(prepared, fields, refs, object_sizes):
+    binding, verified_fields, _, _=prepared
+    need(all(fields.get(k)==v for k,v in verified_fields.items())
+         and refs.get(aot.COIN_PARENT_OWNER)=="PlayerData" and object_sizes.get(aot.COIN_PARENT_OWNER)==104
+         and refs.get(OWNER,"PlayerCoinManager")=="PlayerCoinManager"
+         and object_sizes.get(OWNER,16)==16,
+         "coin_integration_playerdata_layout_mismatch")
+    refs[OWNER]="PlayerCoinManager"
+    object_sizes[OWNER]=16
+    return binding
+
+
+def compile_coin_objects(prepared, destination, compiler):
+    """Private coin object and source data object for the same runtime image."""
+    _,_,source,private_unit=prepared
+    p=Path(destination)
+    coin,levels=p/"original-coin-progress.o",p/"private-original-levels.o"
+    aot.compile_object(source,coin,compiler)
+    # Do not leave generated original constants or publicly visible output files.
+    native=Path(__file__).with_name("native")
+    with tempfile.TemporaryDirectory(dir=p,prefix="private-coin-build-") as temp:
+        source_path=Path(temp)/"private-original-levels.c"
+        with os.fdopen(os.open(source_path,os.O_WRONLY|os.O_CREAT|os.O_EXCL,0o600),"wb") as out:
+            out.write(private_unit)
+        aot.compile_object(source_path.read_text(encoding="ascii"),levels,[*compiler,"-I"+str(native)])
+    return coin,levels

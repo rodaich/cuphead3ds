@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import argparse
 from collections import deque
+from hashlib import sha256
 import json
 import os
 import re
@@ -514,6 +515,77 @@ def inventory_member_site(ins, operand, opcode, rid, name, signature, spec):
     require(not any(k in operand for k in keys) or tuple(operand.get(k) for k in keys)==
             (method,"mscorlib","b77a5c561934e089",spec),
             "unverified original inventory closed list scope")
+
+
+COIN_PARENT_CTOR=0x06000e82
+COIN_PROGRESS_CTOR=0x06000ef7
+COIN_PARENT_SITES={0x9254d:(0x92552,0x17e3,"coinManager"),
+                   0x92558:(0x9255d,0x17e4,"levelCoinManager")}
+COIN_PROGRESS_OWNER="0x02000412"
+COIN_PARENT_OWNER="0x0200040b"
+
+
+def coin_body_digest(record):
+    """Tie the narrow binding to exactly the audited metadata and IL sidecar."""
+    keys=("assembly","type","declaring_type_token","name","signature_hex","rva","is_static","is_virtual",
+          "body_status","local_signature_hex","exception_handlers","instructions")
+    return sha256(json.dumps([record.get(k) for k in keys],sort_keys=True,separators=(",",":")).encode()).hexdigest()
+
+
+def coin_progress_site(record, ins, position, fields):
+    items=record.get("instructions") or []
+    offset=ins.get("offset")
+    require(offset in COIN_PARENT_SITES and position>0 and len(items)>position+1,
+            "unverified original coin manager creation site")
+    store_offset, field, symbol=COIN_PARENT_SITES[offset]
+    base,store=items[position-1],items[position+1]
+    operand=ins.get("operand")
+    f=store.get("operand")
+    require(base.get("offset")==offset-1 and base.get("opcode")=="ldarg.0" and base.get("bytes")=="02"
+            and ins.get("opcode")=="newobj" and ins.get("bytes")=="73f70e0006" and isinstance(operand,dict)
+            and tuple(operand.get(k) for k in ("kind","table","rid","symbol"))==
+            ("metadata_token","MethodDef",0xef7,"PlayerCoinManager::.ctor")
+            and store.get("offset")==store_offset and store.get("opcode")=="stfld"
+            and store.get("bytes")=="7d"+(0x04000000|field).to_bytes(4,"little").hex()
+            and isinstance(f,dict) and tuple(f.get(k) for k in ("kind","table","rid","declaring_type_token","symbol"))==
+            ("metadata_token","Field",field,COIN_PARENT_OWNER,"PlayerData::"+symbol)
+            and (fields or {}).get(f"0x{0x04000000|field:08x}",{}).get("signature_hex")=="06129048",
+            "unverified original coin manager creation site or corresponding store")
+
+
+def validate_coin_progress_binding(proof, methods, fields, object_sizes, ref_types):
+    parent=methods.get(COIN_PARENT_CTOR,{})
+    callee=methods.get(COIN_PROGRESS_CTOR,{})
+    require(isinstance(proof,dict) and proof.get("verified_private_coin_native_source") is True
+            and proof.get("parent_digest")==coin_body_digest(parent)
+            and proof.get("callee_digest")==coin_body_digest(callee)
+            and proof.get("type")==COIN_PROGRESS_OWNER and proof.get("payload_bytes")==16
+            and (object_sizes or {}).get(COIN_PROGRESS_OWNER)==16
+            and (object_sizes or {}).get(COIN_PARENT_OWNER)==104
+            and ref_types.get(COIN_PROGRESS_OWNER)=="PlayerCoinManager" and ref_types.get(COIN_PARENT_OWNER)=="PlayerData",
+            "invalid original private coin manager registration")
+    require(tuple(parent.get(k) for k in ("assembly","type","declaring_type_token","name","signature_hex","is_static","body_status"))==
+            ("Assembly-CSharp.dll","PlayerData",COIN_PARENT_OWNER,".ctor","200001",False,"decoded")
+            and parent.get("exception_handlers")==[]
+            and tuple(callee.get(k) for k in ("assembly","type","declaring_type_token","name","signature_hex","is_static","body_status"))==
+            ("Assembly-CSharp.dll","PlayerCoinManager",COIN_PROGRESS_OWNER,".ctor","200001",False,"decoded")
+            and callee.get("exception_handlers")==[{"handler_type":"2","try_start":60,"try_end":118,
+                                                     "handler_start":118,"handler_end":138}],
+            "invalid original private coin ctor/caller scope")
+    offsets=proof.get("parent_store_offsets",{})
+    require(offsets=={0x17e3:72,0x17e4:76},
+            "invalid original private coin manager parent layout")
+    seen=set()
+    for i, ins in enumerate(parent.get("instructions") or []):
+        if ins.get("offset") in COIN_PARENT_SITES:
+            coin_progress_site(parent,ins,i,fields)
+            _,rid,symbol=COIN_PARENT_SITES[ins["offset"]]
+            require((fields or {}).get(f"0x{0x04000000|rid:08x}")=={
+                        "owner":"PlayerData","owner_token":COIN_PARENT_OWNER,"symbol":"PlayerData::"+symbol,
+                        "signature_hex":"06129048","offset":offsets[rid],"object_size":104},
+                    "invalid original private coin manager parent field binding")
+            seen.add(ins["offset"])
+    require(seen==set(COIN_PARENT_SITES),"missing original private coin manager site")
 
 
 MAP_PROGRESS_CTOR=0x06000f0d
@@ -1641,7 +1713,7 @@ def scoped_string_accessor(operand):
 
 def lower_method(token, record, get_sig, methods, fields, enum32, ref_types, method_owners,
                  local_signatures, factories, object_sizes, arena_ref_writes, base_prefixes, test_types,
-                 unity_registry, lookup_types, store_types, value_types, closed_lists, externals, array_types, fixed_time, vector2_math, camera_values, core_quat, boxcast_replay, hit_access, managed_ascii_casing, core_rect, bounds_positions, bounds_slots_setup, nullable_float, setup_layer_names, transform_helpers, transform_parent_property, level_bounds_insert, level_world_activation, raycast_geometry, single_boxcast_proof, raycast_world_position_proof, raycast_owner_math_proof, raycast_platform_proof, player_input_awake_proof, raycast_color_proof, raycast_debug_proof, platform_addchild_dispatch, player_find_proof, ground_action_proof, transform_contains_proof, deferred_destroy_proof, transform_growth_proof, map_progress_proof):
+                 unity_registry, lookup_types, store_types, value_types, closed_lists, externals, array_types, fixed_time, vector2_math, camera_values, core_quat, boxcast_replay, hit_access, managed_ascii_casing, core_rect, bounds_positions, bounds_slots_setup, nullable_float, setup_layer_names, transform_helpers, transform_parent_property, level_bounds_insert, level_world_activation, raycast_geometry, single_boxcast_proof, raycast_world_position_proof, raycast_owner_math_proof, raycast_platform_proof, player_input_awake_proof, raycast_color_proof, raycast_debug_proof, platform_addchild_dispatch, player_find_proof, ground_action_proof, transform_contains_proof, deferred_destroy_proof, transform_growth_proof, map_progress_proof, coin_progress_binding):
     require(record.get("body_status") == "decoded", "method body was not decoded")
     require(record.get("exception_handlers") == [], "exception handlers or unknown exception metadata")
     markers, result, instance = get_sig(token)
@@ -2776,6 +2848,14 @@ def lower_method(token, record, get_sig, methods, fields, enum32, ref_types, met
                 dest = stack(1, kind)
                 statement = (f"{dest} = cup_u_create_named_gameobject({stack(1, types[-1])}); "
                              f"if (!{dest}) {{ __builtin_trap(); }}")
+            elif (coin_progress_binding is not None and token==COIN_PARENT_CTOR and op=="newobj"
+                  and ins["offset"] in COIN_PARENT_SITES):
+                coin_progress_site(record,ins,i,fields)
+                require(height and types[-1]=="self","unverified original coin manager receiver stack")
+                kind="ref:"+COIN_PROGRESS_OWNER
+                adds,pushed=1,(kind,)
+                dest=stack(0,kind)
+                statement=f"{dest}=cup_new_private_original_coin_manager(); if (!{dest}) __builtin_trap();"
             elif map_ctor and op=="newobj" and ins["offset"]==0x94e45:
                 inventory_member_site(ins,operand,"newobj",0x693,".ctor","200001",MAP_PROGRESS_LIST_SPEC)
                 kind="ref:"+MAP_PROGRESS_LIST_TAG
@@ -3674,7 +3754,7 @@ def field_layout(owner_name, owner_token, operand, fields, enum32, ref_types, th
     return offset, width, marker
 
 
-def emit_c(methods, roots, fields=None, enum32=None, ref_types=None, method_owners=None, local_signatures=None, factories=(), object_sizes=None, arena_ref_writes=False, base_prefixes=None, unity_registry=False, value_types=None, closed_lists=None, external_types=None, array_types=None, proven_collision_arrays=None, fixed_time=None, vector2_math=None, camera_values=None, core_quat=None, settings_hot=None, boxcast_replay=False, hit_access=None, managed_strings=False, managed_ascii_casing=False, core_rect=None, bounds_positions=False, bounds_slots_setup=False, nullable_float=False, setup_layer_names=None, transform_helpers=None, transform_parent_property=False, level_bounds_insert=False, level_world_activation=False, raycast_geometry=None, single_boxcast_proof=None, raycast_world_position_proof=None, raycast_owner_math_proof=None, raycast_platform_proof=None, player_input_awake_proof=None, raycast_color_proof=None, raycast_debug_proof=None, platform_addchild_dispatch=None, player_find_proof=None, ground_action_proof=None, transform_contains_proof=None, deferred_destroy_proof=None, transform_growth_proof=None, map_progress_proof=None):
+def emit_c(methods, roots, fields=None, enum32=None, ref_types=None, method_owners=None, local_signatures=None, factories=(), object_sizes=None, arena_ref_writes=False, base_prefixes=None, unity_registry=False, value_types=None, closed_lists=None, external_types=None, array_types=None, proven_collision_arrays=None, fixed_time=None, vector2_math=None, camera_values=None, core_quat=None, settings_hot=None, boxcast_replay=False, hit_access=None, managed_strings=False, managed_ascii_casing=False, core_rect=None, bounds_positions=False, bounds_slots_setup=False, nullable_float=False, setup_layer_names=None, transform_helpers=None, transform_parent_property=False, level_bounds_insert=False, level_world_activation=False, raycast_geometry=None, single_boxcast_proof=None, raycast_world_position_proof=None, raycast_owner_math_proof=None, raycast_platform_proof=None, player_input_awake_proof=None, raycast_color_proof=None, raycast_debug_proof=None, platform_addchild_dispatch=None, player_find_proof=None, ground_action_proof=None, transform_contains_proof=None, deferred_destroy_proof=None, transform_growth_proof=None, map_progress_proof=None, coin_progress_binding=None):
     """Lower selected methods and their same-module call closure."""
     signatures = {}
     definitions = {}
@@ -3809,6 +3889,9 @@ def emit_c(methods, roots, fields=None, enum32=None, ref_types=None, method_owne
                 "0x02e00007" not in (value_types or {}) and
                 all(a.get("tag")!="0x02e00007" for a in (array_types or {}).values()),
                 "invalid original PlayerData puzzle layout")
+    if coin_progress_binding is not None:
+        require(arena_ref_writes,"coin progression requires checked arena writes")
+        validate_coin_progress_binding(coin_progress_binding,methods,fields,object_sizes,ref_types)
     if map_progress_proof is not None:
         require(arena_ref_writes,"map progression requires checked arena writes")
         validate_map_progress_proof(map_progress_proof,methods,fields,object_sizes,ref_types,
@@ -4190,7 +4273,7 @@ def emit_c(methods, roots, fields=None, enum32=None, ref_types=None, method_owne
                 continue
             definitions[token], deps = lower_method(token, methods[token], get_sig, methods, fields or {}, enum32,
                                                       ref_types, method_owners, local_signatures, all_factories,
-                                                      object_sizes or {}, arena_ref_writes, base_prefixes, test_types, unity_registry, lookup_types, store_types, value_types, closed_lists, externals, array_types, fixed_time, vector2_math, camera_values, core_quat, boxcast_replay, hit_access, managed_ascii_casing, core_rect, bounds_positions, bounds_slots_setup, nullable_float, setup_layer_names, transform_helpers, transform_parent_property, level_bounds_insert, level_world_activation, raycast_geometry, single_boxcast_proof, raycast_world_position_proof, raycast_owner_math_proof, raycast_platform_proof, player_input_awake_proof, raycast_color_proof, raycast_debug_proof, platform_addchild_dispatch, player_find_proof, ground_action_proof, transform_contains_proof, deferred_destroy_proof, transform_growth_proof, map_progress_proof)
+                                                      object_sizes or {}, arena_ref_writes, base_prefixes, test_types, unity_registry, lookup_types, store_types, value_types, closed_lists, externals, array_types, fixed_time, vector2_math, camera_values, core_quat, boxcast_replay, hit_access, managed_ascii_casing, core_rect, bounds_positions, bounds_slots_setup, nullable_float, setup_layer_names, transform_helpers, transform_parent_property, level_bounds_insert, level_world_activation, raycast_geometry, single_boxcast_proof, raycast_world_position_proof, raycast_owner_math_proof, raycast_platform_proof, player_input_awake_proof, raycast_color_proof, raycast_debug_proof, platform_addchild_dispatch, player_find_proof, ground_action_proof, transform_contains_proof, deferred_destroy_proof, transform_growth_proof, map_progress_proof, coin_progress_binding)
         except Unsupported as exc:
             record = methods.get(token, {})
             raise Unsupported(f"{token:#010x} {record.get('type', '')}::{record.get('name', '')}: {exc}") from exc
@@ -4350,6 +4433,7 @@ def emit_c(methods, roots, fields=None, enum32=None, ref_types=None, method_owne
     if any("cup_u_read_component_gameobject(" in body for body in bodies):
         header.append("extern int cup_u_read_component_gameobject(const unsigned char *, unsigned char **);")
     for symbol,prototype in (
+        ("cup_new_private_original_coin_manager","unsigned char *cup_new_private_original_coin_manager(void);"),
         ("cup_progress_ref_list_create","unsigned char *cup_progress_ref_list_create(int);"),
         ("cup_u_new_playerdata_weapon_list","unsigned char *cup_u_new_playerdata_weapon_list(void);"),
         ("cup_u_new_playerdata_super_list","unsigned char *cup_u_new_playerdata_super_list(void);"),

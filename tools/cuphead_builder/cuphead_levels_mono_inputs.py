@@ -17,9 +17,13 @@ LIMIT_MODULE = 64 * 1024**2
 GAME = PurePosixPath("Cuphead_Data/Managed/Assembly-CSharp.dll")
 CLR = PurePosixPath("Cuphead_Data/Managed/mscorlib.dll")
 RUNTIMES = tuple(PurePosixPath(x.as_posix()) for x in CANDIDATES)
+STARTUP_REQUIRED = tuple(GAME.with_name(name) for name in
+                         ("UnityEngine.CoreModule.dll", "UnityEngine.Physics2DModule.dll"))
+STARTUP_OPTIONAL = tuple(GAME.with_name(name) for name in
+                         ("System.Core.dll", "Assembly-CSharp-firstpass.dll"))
 
 
-def matching(paths):
+def matching(paths, startup_modules=False):
     table = {}
     suffix = "/" + GAME.as_posix().casefold()
     for entry in paths:
@@ -30,7 +34,8 @@ def matching(paths):
     if len(table)!=1 or len(next(iter(table.values())))!=1:
         raise ValueError("game image missing or ambiguous")
     prefix = next(iter(table))
-    cases = {part.as_posix().casefold():part for part in (GAME, CLR, *RUNTIMES)}
+    extras = (*STARTUP_REQUIRED, *STARTUP_OPTIONAL) if startup_modules else ()
+    cases = {part.as_posix().casefold():part for part in (GAME, CLR, *RUNTIMES, *extras)}
     result = {}
     for entry in paths:
         norm = entry.replace("\\","/").casefold()
@@ -43,10 +48,12 @@ def matching(paths):
             result[part] = entry
     if GAME not in result or CLR not in result or sum(x in result for x in RUNTIMES)!=1:
         raise ValueError("exact bundled runtime missing or ambiguous")
+    if startup_modules and any(part not in result for part in STARTUP_REQUIRED):
+        raise ValueError("exact startup dependency missing")
     return result
 
 
-def stage(root, url):
+def stage(root, url, startup_modules=False):
     if urllib.parse.urlsplit(url).scheme!="https" or not urllib.parse.urlsplit(url).hostname:
         raise ValueError("invalid installation URL")
     root.mkdir(mode=0o700)
@@ -64,7 +71,8 @@ def stage(root, url):
                 out.write(data)
         listed = subprocess.run(["7z","l","-slt","--",str(archive)],check=True,capture_output=True,
                                 timeout=30,encoding="utf-8",errors="strict")
-        for target, entry in matching([x[7:] for x in listed.stdout.splitlines() if x.startswith("Path = ")]).items():
+        entries = [x[7:] for x in listed.stdout.splitlines() if x.startswith("Path = ")]
+        for target, entry in matching(entries, startup_modules=startup_modules).items():
             dest = root.joinpath(*target.parts)
             dest.parent.mkdir(parents=True,exist_ok=True)
             # Use an exact 7z selector; only ever write to controlled canonical paths.
@@ -89,10 +97,10 @@ def stage(root, url):
 def main(argv=None):
     argv = sys.argv[1:] if argv is None else argv
     try:
-        if len(argv)!=1:
+        if len(argv) not in (1, 2) or (len(argv) == 2 and argv[1] != "--startup-modules"):
             raise ValueError("fixed private root required")
         url = os.environ.pop("CUPHEAD_INSTALLATION_URL","").strip()
-        arch = stage(Path(argv[0]),url)
+        arch = stage(Path(argv[0]),url,startup_modules=len(argv)==2)
         if gh_output := os.environ.get("GITHUB_OUTPUT"):
             with Path(gh_output).open("a",encoding="utf-8") as out:
                 print("arch="+arch,file=out)

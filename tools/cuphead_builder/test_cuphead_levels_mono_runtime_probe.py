@@ -158,6 +158,22 @@ class ProbeTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             acquire.matching([*selected.values(),"Outer/MonoBleedingEdge/EmbedRuntime/mono-2.0-bdwgc.dll"])
 
+    def test_startup_dependencies_share_the_exact_managed_directory(self):
+        base = ["Outer/" + part.as_posix() for part in (acquire.GAME, acquire.CLR, acquire.RUNTIMES[0])]
+        core, physics = ["Outer/" + part.as_posix() for part in acquire.STARTUP_REQUIRED]
+        optional = "outer/" + acquire.STARTUP_OPTIONAL[0].as_posix()
+        decoy = "Elsewhere/" + acquire.STARTUP_REQUIRED[1].as_posix()
+        unknown = "Outer/Cuphead_Data/Managed/Unrelated.dll"
+        with self.assertRaisesRegex(ValueError, "exact startup dependency missing"):
+            acquire.matching([*base, core, decoy], startup_modules=True)
+        all_paths = [*base, core, physics, optional, decoy, unknown]
+        self.assertEqual(set(acquire.matching(all_paths)), {acquire.GAME, acquire.CLR, acquire.RUNTIMES[0]})
+        selected = acquire.matching(all_paths, startup_modules=True)
+        self.assertEqual(len(selected), 6)
+        self.assertEqual(selected[acquire.STARTUP_REQUIRED[1]], physics)
+        with self.assertRaisesRegex(ValueError, "image path ambiguous"):
+            acquire.matching([*all_paths, physics.swapcase()], startup_modules=True)
+
     def test_pe_classification_and_refusal(self):
         with tempfile.TemporaryDirectory() as tmp:
             dll=Path(tmp)/"runtime.dll"

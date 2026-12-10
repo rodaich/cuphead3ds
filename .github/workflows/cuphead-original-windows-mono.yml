@@ -15,7 +15,9 @@ on:
       - 'tools/cuphead_builder/cuphead_levels_mono_runtime_probe.py'
       - 'tools/cuphead_builder/cuphead_levels_mono_inputs.py'
       - 'tools/cuphead_builder/cuphead_levels_private_data.py'
-      - 'tools/cuphead_builder/cuphead_levels_private_data.py'
+      - 'tools/cuphead_builder/cuphead_coin_progress_aot.py'
+      - 'tools/cuphead_builder/cuphead_player_startup_probe.py'
+      - 'tools/cuphead_builder/test_cuphead_coin_startup_link.py'
 
 permissions:
   contents: read
@@ -32,11 +34,11 @@ jobs:
           architecture: x64
       - run: python -m pip install dnfile dncil
       - id: sources
-        name: Stage three original binaries privately
+        name: Stage exact original modules privately
         env:
           CUPHEAD_INSTALLATION_URL: ${{ secrets.CUPHEAD_INSTALLATION_URL }}
         shell: pwsh
-        run: python -m tools.cuphead_builder.cuphead_levels_mono_inputs "$env:RUNNER_TEMP/cuphead-mono-private"
+        run: python -m tools.cuphead_builder.cuphead_levels_mono_inputs "$env:RUNNER_TEMP/cuphead-mono-private" --startup-modules
       - uses: actions/setup-python@v5
         if: steps.sources.outputs.arch == 'x86'
         with:
@@ -85,9 +87,12 @@ jobs:
           $env:CUPHEAD_PRIVATE_CURSOR_RECEIPT = Join-Path $privatePath 'cursor-receipt.json'
           $env:ARM11_CC = 'clang --target=arm-none-eabi -fuse-ld=lld -Wno-unused-command-line-argument'
           New-Item -ItemType Directory -Path $env:CUPHEAD_PRIVATE_AUDIT | Out-Null
-          python -c "import os; from pathlib import Path; from tools.cuphead_builder.cuphead_deep_scan import scan_managed_assemblies; scan_managed_assemblies(Path(os.environ['CUPHEAD_ORIGINAL_INSTALL_ROOT'])/'Cuphead_Data'/'Managed', Path(os.environ['CUPHEAD_PRIVATE_AUDIT']))"
+          python -c "import json, os; from pathlib import Path; from tools.cuphead_builder.cuphead_deep_scan import scan_managed_assemblies; out=Path(os.environ['CUPHEAD_PRIVATE_AUDIT']); idx=scan_managed_assemblies(Path(os.environ['CUPHEAD_ORIGINAL_INSTALL_ROOT'])/'Cuphead_Data'/'Managed', out); (out/'CUPHEAD-MANAGED-TYPE-INDEX.json').write_text(json.dumps(idx),encoding='utf-8')"
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          python -m unittest -v tools.cuphead_builder.test_cuphead_coin_progress_aot.CoinProgressAotTests.test_exact_linked_original_coin_progression_on_arm11
+          python -m unittest -v tools.cuphead_builder.test_cuphead_coin_progress_aot tools.cuphead_builder.test_cuphead_coin_startup_link
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $game = Join-Path $privatePath 'Cuphead_Data/Managed/Assembly-CSharp.dll'
+          python -m tools.cuphead_builder.cuphead_player_startup_probe "$env:CUPHEAD_PRIVATE_AUDIT" "$game" "--cc=$env:ARM11_CC" --private-original "$privatePath"
           exit $LASTEXITCODE
       - name: Remove all original files
         if: always()
