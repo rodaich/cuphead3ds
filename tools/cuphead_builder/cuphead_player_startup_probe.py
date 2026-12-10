@@ -35,6 +35,7 @@ try:
     from .cuphead_player_animation_layout import layout_from_metadata as prove_animation_layout
     from .cuphead_player_startdead_position_proof import prove_player_startdead_position
     from .cuphead_player_death_factory_proof import prove_player_death_factory
+    from .cuphead_player_revive_slots_proof import prove_player_revive_slots
     from .cuphead_playerinventory_layout import PlayerInventoryLayoutError, enroll_inventory_startup, prove_inventory_startup
     from .cuphead_transform_list_proof import TransformListProofError
     from .cuphead_progress_startup_sites import prove_original_progress_startup
@@ -65,6 +66,7 @@ except ImportError:
     from cuphead_player_animation_layout import layout_from_metadata as prove_animation_layout
     from cuphead_player_startdead_position_proof import prove_player_startdead_position
     from cuphead_player_death_factory_proof import prove_player_death_factory
+    from cuphead_player_revive_slots_proof import prove_player_revive_slots
     from cuphead_playerinventory_layout import PlayerInventoryLayoutError, enroll_inventory_startup, prove_inventory_startup
     from cuphead_transform_list_proof import TransformListProofError
     from cuphead_progress_startup_sites import prove_original_progress_startup
@@ -211,6 +213,11 @@ def probe(folder,dll,compiler,private_original=None):
                     binding["player_death_factory"]=prove_player_death_factory(md,methods,core_methods)
                 except (ValueError,KeyError,OSError):
                     pass  # Do not substitute the prototype or skip original Init.
+                try:
+                    binding["player_revive_slots"]=prove_player_revive_slots(md,methods)
+                except (ValueError,KeyError,OSError):
+                    pass  # Never dispatch a revive callback by declaration name alone.
+
 
             try:
                 sprite_proof=prove_level_player_sprite_links(md,methods,core_methods)

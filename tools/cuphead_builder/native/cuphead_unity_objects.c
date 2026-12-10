@@ -804,11 +804,8 @@ int cup_u_register_named_gameobject(unsigned char *owner, unsigned char *transfo
  * narrow native bridge is used only at the authenticated LevelInit call.
  * A source-enrolled controller is already attached before LevelInit.
  * https://docs.unity3d.com/2017.4/Documentation/ScriptReference/Object-name.html */
-int cup_u_commit_player_controller_object_name(const unsigned char *receiver, const unsigned char *name)
+static int commit_component_object_name(const unsigned char *receiver, const unsigned char *name)
 {
-    const uint32_t type = cup_rt_typeof(receiver);
-    if (type != 0x02000a1du && type != 0x02000a99u && type != 0x020009ddu)
-        return 0;
     unsigned char *owner;
     if (cup_rt_typeof(name)!=CUP_MANAGED_STRING_TAG || !cup_u_read_component_gameobject(receiver,&owner))
         return 0;
@@ -817,6 +814,18 @@ int cup_u_commit_player_controller_object_name(const unsigned char *receiver, co
         return 0;
     entries[i].name=name;
     return 1;
+}
+
+int cup_u_commit_player_controller_object_name(const unsigned char *receiver, const unsigned char *name)
+{
+    const uint32_t type=cup_rt_typeof(receiver);
+    return (type==0x02000a1du || type==0x02000a99u || type==0x020009ddu) &&
+        commit_component_object_name(receiver,name);
+}
+
+int cup_u_commit_death_effect_object_name(const unsigned char *receiver,const unsigned char *name)
+{
+    return cup_rt_typeof(receiver)==0x02000a09u && commit_component_object_name(receiver,name);
 }
 
 int cup_u_read_named_gameobject(const unsigned char *owner, const unsigned char **name)

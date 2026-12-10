@@ -4,6 +4,7 @@
 #include <stdint.h>
 
 #define CUP_ON_PLAYER_DEATH_HANDLER_TAG UINT32_C(0x02000ada)
+#define CUP_ON_REVIVE_HANDLER_TAG UINT32_C(0x020009d3)
 
 /* Closed non-static delegates with one managed-reference argument and void
  * result. C callback thunks must use this exact ABI, and a canonical thunk
@@ -27,5 +28,11 @@ typedef int (*CupDelegateI4Dispatch)(unsigned char *target,uint32_t method,uint3
 unsigned char *cup_delegate_bind_death_i4(unsigned char *target,uint32_t method);
 int cup_delegate_check_death_i4(unsigned char *snapshot,CupDelegateI4Dispatch dispatch);
 int cup_delegate_invoke_death_i4(unsigned char *snapshot,uint32_t argument,CupDelegateI4Dispatch dispatch);
+
+/* Reserved method-backed Vector3 leaves never use the scalar or reference
+ * callback ABI. The scoped Vec3 adapter owns typed thunk dispatch. */
+typedef int (*CupDelegateMethodVisit)(unsigned char *target,uint32_t method,void *context,int invoke);
+unsigned char *cup_delegate_bind_revive_vec3(unsigned char *target,uint32_t method);
+int cup_delegate_visit_revive_vec3(unsigned char *snapshot,CupDelegateMethodVisit visit,void *context,int invoke);
 
 #endif

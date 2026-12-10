@@ -1,5 +1,7 @@
 """Check the original StartDead owner/activation prefix without replacing the tail."""
 import os
+import shlex
+import tempfile
 from pathlib import Path
 from types import SimpleNamespace
 import unittest
@@ -71,6 +73,44 @@ class PlayerStartDeadProofTests(unittest.TestCase):
                     symbol="LevelPlayerController::deathEffect",signature_hex="0612a824",offset=0,object_size=4)}
         with self.assertRaisesRegex(aot.Unsupported,"IL_21d254 callvirt"):
             aot.emit_c(partial,[p.METHOD],**options)
+        options["enum32"]["0x02000ad0"]="08"
+        options["ref_types"]["0x020009d3"]="OnReviveHandler"
+        factory=0x06003cab
+        partial[factory]=methods[factory]
+        with self.assertRaisesRegex(aot.Unsupported,"IL_21d25d ldvirtftn"):
+            aot.emit_c(partial,[p.METHOD],**options)
+        slots=(0x06003b37,0x06003b3a)
+        partial.update({key:methods[key] for key in slots})
+        receipt["player_revive_slots"]=dict(caller=p.METHOD,effect=0x02000a09,delegate=0x020009d3,ctor=0x06003b3c,
+            invoke=0x06003b3d,signature_hex="2001011121",sites=aot.PLAYER_REVIVE_SITES,event_add=aot.PLAYER_REVIVE_EVENTS,
+            targets={slot:{r:slot for r in (0x02000a1d,0x02000a99,0x020009dd)} for slot in slots},
+            covers_event_slot_runtime=False,covers_callback_execution=False)
+        with self.assertRaisesRegex(aot.Unsupported,"IL_21d268 callvirt"):
+            aot.emit_c(partial,[p.METHOD],**options)
+        partial[0x06003cad]=methods[0x06003cad]
+        with self.assertRaisesRegex(aot.Unsupported,"IL_21d27b callvirt"):
+            aot.emit_c(partial,[p.METHOD],**options)
+        # Compile original StartDead with ABI-shaped synthetic dependencies.
+        # This verifies the cross-module call adapters, not the original
+        # event providers, effect prefab, or callback bodies.
+        partial[0x06003caf]=methods[0x06003caf]
+        blank={0x06000956,0x06003b10,0x06003b11,factory}
+        scalar={0x06003b14,0x060042a8}
+        for key in blank|scalar|{*slots,0x06003cad,0x06003caf}:
+            r=dict(partial[key],local_signature_hex="")
+            ops=[dict(offset=1,opcode="ret")]
+            if key in blank|scalar:
+                ops.insert(0,dict(offset=0,opcode="ldnull" if key in blank else "ldc.i4.0"))
+            r["instructions"]=ops
+            partial[key]=r
+        image=aot.emit_c(partial,[p.METHOD],**options)
+        self.assertIn("cup_install_original_player_revive_targets",image)
+        self.assertIn("cup_player_revive_bind_targets(authored,6u)",image)
+        self.assertEqual(image.count("=cup_player_revive_delegate_new(self,&revive_binding)"),2)
+        if os.getenv("ARM11_CC"):
+            with tempfile.TemporaryDirectory() as tmp:
+                aot.compile_object(image,Path(tmp)/"revive-closure.o",shlex.split(os.environ["ARM11_CC"]))
+        receipt.pop("player_revive_slots")
         receipt.pop("player_startdead_position")
         receipt.pop("player_startdead")
         with self.assertRaisesRegex(aot.Unsupported,"IL_21d205 call"):

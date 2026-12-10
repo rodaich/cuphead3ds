@@ -13,4 +13,6 @@ int cup_rt_string_length(const unsigned char *string, uint32_t *count);
 int cup_rt_string_is_null_or_empty(const unsigned char *string, uint32_t *result);
 int cup_rt_string_char_at(const unsigned char *string, uint32_t index, uint16_t *unit);
 
+int cup_rt_copy_string_units(const unsigned char *string,uint16_t *units,uint32_t count);
+
 #endif

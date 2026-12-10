@@ -13,7 +13,7 @@ typedef struct {
 typedef struct {
     unsigned char *target;
     uint32_t method;
-} I4Closure;
+} MethodClosure;
 
 #define PREFIX_BYTES ((uint32_t)sizeof(uint32_t))
 #define REF_BYTES ((uint32_t)sizeof(unsigned char *))
@@ -56,22 +56,27 @@ static Closure closure_of(const unsigned char *leaf)
     return c;
 }
 
-static I4Closure i4_closure_of(const unsigned char *leaf)
+static MethodClosure method_closure_of(const unsigned char *leaf)
 {
-    I4Closure c;
+    MethodClosure c;
     copy_out(&c, leaf + PREFIX_BYTES, sizeof c);
     return c;
 }
 
-static int valid_i4_leaf(const unsigned char *leaf)
+static int valid_method_leaf(uint32_t tag,const unsigned char *leaf)
 {
     uint32_t bytes;
-    if (!cup_rt_read_payload_size(leaf,CUP_ON_PLAYER_DEATH_HANDLER_TAG,&bytes) ||
-        bytes != PREFIX_BYTES + sizeof(I4Closure) || count_of(leaf)!=1)
+    if (!cup_rt_read_payload_size(leaf,tag,&bytes) ||
+        bytes != PREFIX_BYTES + sizeof(MethodClosure) || count_of(leaf)!=1)
         return 0;
-    const I4Closure c=i4_closure_of(leaf);
+    const MethodClosure c=method_closure_of(leaf);
     return (c.method & 0xff000000u)==0x06000000u && (c.method & 0x00ffffffu) &&
         cup_rt_typeof(c.target)!=0;
+}
+
+static int method_backed(uint32_t tag)
+{
+    return tag==CUP_ON_PLAYER_DEATH_HANDLER_TAG || tag==CUP_ON_REVIVE_HANDLER_TAG;
 }
 
 static int valid(uint32_t tag, unsigned char *handle)
@@ -80,26 +85,26 @@ static int valid(uint32_t tag, unsigned char *handle)
         return 0;
     if (!handle)
         return 1;
-    if (tag!=CUP_ON_PLAYER_DEATH_HANDLER_TAG)
+    if (!method_backed(tag))
         return cup_rt_typeof(handle)==tag && count_of(handle)!=0;
     uint32_t bytes;
     if (!cup_rt_read_payload_size(handle,tag,&bytes) || bytes<PREFIX_BYTES)
         return 0;
     const uint32_t n=count_of(handle);
     if(n==1)
-        return valid_i4_leaf(handle);
+        return valid_method_leaf(tag,handle);
     if(n<2 || (bytes-PREFIX_BYTES)%REF_BYTES || n!=(bytes-PREFIX_BYTES)/REF_BYTES)
         return 0;
     for(uint32_t i=0;i<n;++i)
-        if(!valid_i4_leaf(leaf_at(handle,n,i)))
+        if(!valid_method_leaf(tag,leaf_at(handle,n,i)))
             return 0;
     return 1;
 }
 
 static int equal_leaf(uint32_t tag,const unsigned char *left,const unsigned char *right)
 {
-    if(tag==CUP_ON_PLAYER_DEATH_HANDLER_TAG) {
-        const I4Closure a=i4_closure_of(left), b=i4_closure_of(right);
+    if(method_backed(tag)) {
+        const MethodClosure a=method_closure_of(left), b=method_closure_of(right);
         return a.target==b.target && a.method==b.method;
     }
     const Closure a=closure_of(left), b=closure_of(right);
@@ -123,7 +128,7 @@ static void save_leaf(unsigned char *v, uint32_t index, unsigned char *leaf)
 
 unsigned char *cup_delegate_bind(uint32_t tag, unsigned char *target, CupDelegateCall call)
 {
-    if (tag==CUP_ON_PLAYER_DEATH_HANDLER_TAG || !call || !cup_rt_typeof(target))
+    if (method_backed(tag) || !call || !cup_rt_typeof(target))
         return 0;
     unsigned char *result = cup_rt_new(tag, PREFIX_BYTES + (uint32_t)sizeof(Closure));
     if (result) {
@@ -135,18 +140,28 @@ unsigned char *cup_delegate_bind(uint32_t tag, unsigned char *target, CupDelegat
     return result;
 }
 
-unsigned char *cup_delegate_bind_death_i4(unsigned char *target, uint32_t method)
+static unsigned char *bind_method(uint32_t tag,unsigned char *target,uint32_t method)
 {
     if ((method & 0xff000000u)!=0x06000000u || !(method & 0x00ffffffu) || !cup_rt_typeof(target))
         return 0;
-    unsigned char *result=cup_rt_new(CUP_ON_PLAYER_DEATH_HANDLER_TAG,PREFIX_BYTES+(uint32_t)sizeof(I4Closure));
+    unsigned char *result=cup_rt_new(tag,PREFIX_BYTES+(uint32_t)sizeof(MethodClosure));
     if(result) {
         uint32_t one=1;
-        I4Closure c={target,method};
+        MethodClosure c={target,method};
         copy_in(result,&one,sizeof one);
         copy_in(result+PREFIX_BYTES,&c,sizeof c);
     }
     return result;
+}
+
+unsigned char *cup_delegate_bind_death_i4(unsigned char *target,uint32_t method)
+{
+    return bind_method(CUP_ON_PLAYER_DEATH_HANDLER_TAG,target,method);
+}
+
+unsigned char *cup_delegate_bind_revive_vec3(unsigned char *target,uint32_t method)
+{
+    return bind_method(CUP_ON_REVIVE_HANDLER_TAG,target,method);
 }
 
 int cup_delegate_combine(uint32_t tag, unsigned char *left, unsigned char *right, unsigned char **out)
@@ -216,7 +231,7 @@ int cup_delegate_remove(uint32_t tag, unsigned char *source, unsigned char *valu
 
 int cup_delegate_invoke(uint32_t tag, unsigned char *snapshot, unsigned char *argument)
 {
-    if (tag==CUP_ON_PLAYER_DEATH_HANDLER_TAG || !snapshot || !valid(tag,snapshot))
+    if (method_backed(tag) || !snapshot || !valid(tag,snapshot))
         return 0;
     uint32_t n = count_of(snapshot);
     for (uint32_t i = 0; i < n; ++i) {
@@ -233,7 +248,7 @@ int cup_delegate_check_death_i4(unsigned char *snapshot,CupDelegateI4Dispatch di
         return 0;
     const uint32_t generation=cup_rt_generation(), n=count_of(snapshot);
     for(uint32_t i=0;i<n;++i) {
-        const I4Closure c=i4_closure_of(leaf_at(snapshot,n,i));
+        const MethodClosure c=method_closure_of(leaf_at(snapshot,n,i));
         if(dispatch(c.target,c.method,0,0)!=1 || generation!=cup_rt_generation())
             return 0;
     }
@@ -248,9 +263,28 @@ int cup_delegate_invoke_death_i4(unsigned char *snapshot,uint32_t argument,CupDe
         return 0;
     const uint32_t generation=cup_rt_generation(), n=count_of(snapshot);
     for(uint32_t i=0;i<n;++i) {
-        const I4Closure c=i4_closure_of(leaf_at(snapshot,n,i));
+        const MethodClosure c=method_closure_of(leaf_at(snapshot,n,i));
         if(dispatch(c.target,c.method,argument,1)!=1 || generation!=cup_rt_generation())
             return 0;
     }
+    return 1;
+}
+
+int cup_delegate_visit_revive_vec3(unsigned char *snapshot,CupDelegateMethodVisit visit,void *context,int invoke)
+{
+    if (!visit || !snapshot || !valid(CUP_ON_REVIVE_HANDLER_TAG,snapshot))
+        return 0;
+    const uint32_t generation=cup_rt_generation(), n=count_of(snapshot);
+    for (uint32_t i=0;i<n;++i) {
+        const MethodClosure c=method_closure_of(leaf_at(snapshot,n,i));
+        if (visit(c.target,c.method,context,0)!=1 || generation!=cup_rt_generation())
+            return 0;
+    }
+    if (invoke)
+        for (uint32_t i=0;i<n;++i) {
+            const MethodClosure c=method_closure_of(leaf_at(snapshot,n,i));
+            if (visit(c.target,c.method,context,1)!=1 || generation!=cup_rt_generation())
+                return 0;
+        }
     return 1;
 }

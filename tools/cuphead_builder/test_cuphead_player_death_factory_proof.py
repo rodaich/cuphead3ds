@@ -56,6 +56,8 @@ class DeathFactoryProofTests(TestCase):
                  external_types={"0x0100000b":"UnityEngine.Vector2"},value_types={"0x0100000b":8})
         with self.assertRaisesRegex(aot.Unsupported,"IL_1c8b0d callvirt"):
             aot.emit_c(methods,[p.FACTORY],**cfg)
+        with self.assertRaisesRegex(aot.Unsupported,"IL_1c8b30 callvirt"):
+            aot.emit_c(methods,[p.FACTORY],managed_strings=True,**cfg)
         receipt.pop("player_death_factory")
         with self.assertRaisesRegex(aot.Unsupported,"IL_1c8b05 call"):
             aot.emit_c(methods,[p.FACTORY],**cfg)

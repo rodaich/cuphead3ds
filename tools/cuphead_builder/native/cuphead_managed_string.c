@@ -69,6 +69,16 @@ int cup_rt_string_char_at(const unsigned char *obj, uint32_t index, uint16_t *un
     return 1;
 }
 
+int cup_rt_copy_string_units(const unsigned char *string,uint16_t *units,uint32_t count)
+{
+    uint32_t actual;
+    if ((count && !units) || !cup_rt_string_length(string,&actual) || actual!=count)
+        return 0;
+    for (uint32_t i=0;i<count;++i)
+        units[i]=load_unit(string,i);
+    return 1;
+}
+
 unsigned char *cup_rt_intern_string(const uint16_t *units, uint32_t count)
 {
     sync_arena();

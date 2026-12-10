@@ -732,6 +732,10 @@ PLAYERDATA_PUZZLE_LIST_CALLS = {
 }
 
 
+PLAYER_REVIVE_SITES={0x06003b37:(0x21d25d,0x21d263,0x21d268),0x06003b3a:(0x21d270,0x21d276,0x21d27b)}
+PLAYER_REVIVE_NAMES={0x06003b37:"OnPreRevive",0x06003b3a:"OnRevive"}
+PLAYER_REVIVE_EVENTS={0x06003b37:0x06003cad,0x06003b3a:0x06003caf}
+PLAYER_REVIVE_AT={site:(slot,j) for slot,sites in PLAYER_REVIVE_SITES.items() for j,site in enumerate(sites[:2])}
 PLAYER_DEATH_ACCESSORS={
     0x060042bd: ("add_OnPlayerDeathEvent","add","1847aa875d79a2c0c95bd50a5dcd3e76ff63f01ac6123b9ec578db6567d44c9f"),
     0x060042be: ("remove_OnPlayerDeathEvent","remove","22a7185bf7f02d81c42caab2d9df61396e8bb0dfc9bd7b058c96ea57564ef6d8"),
@@ -1921,6 +1925,7 @@ def lower_method(token, record, get_sig, methods, fields, enum32, ref_types, met
                 "original scoped player SetSprites body changed")
     startdead=player_find_proof.get("player_startdead") if player_find_proof and token==0x06003d66 else None
     startdead_position=player_find_proof.get("player_startdead_position") if startdead else None
+    revive=player_find_proof.get("player_revive_slots") if startdead else None
     if startdead:
         require(tuple(record.get(k) for k in ("assembly","declaring_type_token","type","name","signature_hex","is_static","is_virtual"))==
                 ("Assembly-CSharp.dll","0x02000a1d","LevelPlayerController","StartDead","200001",False,False)
@@ -2037,6 +2042,11 @@ def lower_method(token, record, get_sig, methods, fields, enum32, ref_types, met
 
         try:
             typed_top = types[-1] if height and isinstance(types[-1], str) else ""
+            if typed_top.startswith("player-revive-method:"):
+                slot=int(typed_top.split(":",1)[1],16)
+                require(revive and ins["offset"]==PLAYER_REVIVE_SITES[slot][1]
+                        and types==("ref:0x02000a09","self",typed_top),
+                        "original revive method receipt escaped the immediate delegate constructor")
             if "player-death-method" in types:
                 require(ins["offset"]==0x2121da and types==("ref:0x02000ad3","self","player-death-method"),
                         "original player death method receipt escaped its immediate delegate construction")
@@ -2261,6 +2271,32 @@ def lower_method(token, record, get_sig, methods, fields, enum32, ref_types, met
                 drops,adds,required,pushed=1,1,("self",),(kind,)
                 statement=(f"if (!cup_u_instantiate_death_effect(self,&{stack(1,kind)})) "
                            "__builtin_trap();")
+            elif death_factory and ins["offset"] in (0x1c8b0d,0x1c8b1c,0x1c8b21):
+                kind="ref:0x02000a09"
+                string="ref:"+MANAGED_STRING_TAG
+                require(ref_types.get(MANAGED_STRING_TAG)=="System.String" and op=="callvirt",
+                        "original death effect name requires checked managed strings")
+                if ins["offset"]==0x1c8b0d:
+                    require(types==(kind,kind) and ins.get("bytes")=="6f6001000a" and
+                            unity_layer_member(operand,"UnityEngine.Object::get_name","20000e") and
+                            operand.get("rid")==0x160,"original death effect Object.name read changed")
+                    drops,adds,required,pushed=1,1,(kind,),(string,)
+                    statement=(f"if (!cup_u_read_death_effect_name({stack(1,kind)},&{stack(1,string)})) "
+                               "__builtin_trap();")
+                elif ins["offset"]==0x1c8b1c:
+                    require(types==(kind,string,string,string) and ins.get("bytes")=="6f2a04000a" and
+                            scoped_mscorlib_member(operand,"System.String::Replace","20020e0e0e") and
+                            operand.get("rid")==0x42a,"original death effect ordinal replacement changed")
+                    drops,adds,required,pushed=3,1,(string,string,string),(string,)
+                    statement=(f"if (!cup_u_replace_death_effect_clone_suffix({stack(3,string)},{stack(2,string)},"
+                               f"{stack(1,string)},&{stack(3,string)})) __builtin_trap();")
+                else:
+                    require(types==(kind,string) and ins.get("bytes")=="6f2b04000a" and
+                            unity_layer_member(operand,"UnityEngine.Object::set_name","2001010e") and
+                            operand.get("rid")==0x42b,"original death effect Object.name write changed")
+                    drops,required=2,(kind,string)
+                    statement=(f"if (!cup_u_set_death_effect_name({stack(2,kind)},{stack(1,string)})) "
+                               "__builtin_trap();")
             elif sprite_choice and ins["offset"] in (0x21b0df,0x21b0ee,0x21b0fa,0x21b10c,0x21b122,0x21b133,0x21b138):
                 site=ins["offset"]
                 game_obj,renderer,material=("ref:0x01000012","ref:0x01000010","ref:0x01000013")
@@ -2335,6 +2371,37 @@ def lower_method(token, record, get_sig, methods, fields, enum32, ref_types, met
                     drops,required=2,(kind,"value")
                     ptr=stack(2,kind)
                     statement=f"if (!{ptr} || !cup_player_death_delegate_invoke({ptr},{stack(1)})) __builtin_trap();"
+            elif revive and ins["offset"] in PLAYER_REVIVE_AT:
+                slot,step=PLAYER_REVIVE_AT[ins["offset"]]
+                require(isinstance(operand,dict) and (operand.get("kind"),operand.get("table"))==
+                        ("metadata_token","MethodDef"),"original revive method operand changed")
+                marker=f"player-revive-method:{slot:08x}"
+                if step==0:
+                    require(op=="ldvirtftn" and ins.get("bytes")=="fe07"+slot.to_bytes(4,"little").hex() and
+                            (operand.get("rid"),operand.get("symbol"))==(slot&0xffffff,
+                                "AbstractPlayerController::"+PLAYER_REVIVE_NAMES[slot]) and
+                            types==("ref:0x02000a09","self","self"),"original revive slot stack changed")
+                    drops,adds,required,pushed=1,1,("self",),(marker,)
+                    dependencies.update(revive["targets"][slot].values())
+                    statement=f"if (!cup_player_revive_resolve(0x{slot:08x}u,self,&revive_binding)) __builtin_trap();"
+                else:
+                    site=PLAYER_REVIVE_SITES[slot][2]
+                    event=PLAYER_REVIVE_EVENTS[slot]
+                    require(op=="newobj" and ins.get("bytes")=="733c3b0006" and
+                            (operand.get("rid"),operand.get("symbol"))==(0x3b3c,"OnReviveHandler::.ctor") and
+                            types==("ref:0x02000a09","self",marker) and i+1<len(items) and
+                            (items[i+1].get("offset"),items[i+1].get("opcode"),items[i+1].get("bytes"))==
+                            (site,"callvirt","6f"+event.to_bytes(4,"little").hex()) and
+                            isinstance(items[i+1].get("operand"),dict) and
+                            tuple(items[i+1]["operand"].get(k) for k in ("kind","table","rid","symbol"))==
+                            ("metadata_token","MethodDef",event&0xffffff,
+                             "PlayerDeathEffect::add_"+PLAYER_REVIVE_NAMES[slot]+"Event"),
+                            "original revive delegate construction or event changed")
+                    kind="ref:0x020009d3"
+                    drops,adds,required,pushed=2,1,("self",marker),(kind,)
+                    dest=stack(2,kind)
+                    statement=(f"{dest}=cup_player_revive_delegate_new(self,&revive_binding); "
+                               f"if (!{dest}) __builtin_trap();")
             elif player_death and ins["offset"] in (0x2121d4,0x2121da):
                 require(isinstance(operand,dict) and
                         (operand.get("kind"),operand.get("table"))==("metadata_token","MethodDef"),
@@ -4210,6 +4277,8 @@ def lower_method(token, record, get_sig, methods, fields, enum32, ref_types, met
         lines.append(f"    if (!cup_rt_matches_payload(self, {BOUNDS_ABI['owner']}u, {size}u)) __builtin_trap();")
     if instance:
         lines.append("    if (!self) __builtin_trap();")
+    if revive and any("cup_player_revive_resolve(" in ins for ins in code.values()):
+        lines.append("    CupPlayerReviveBinding revive_binding = {0};")
     if player_death and any("cup_player_death_resolve(" in ins for ins in code.values()):
         lines.append("    CupPlayerDeathBinding death_binding = {0};")
     lines.extend(f"    (void)arg{i};" for i in range(nargs))
@@ -4521,6 +4590,20 @@ def emit_c(methods, roots, fields=None, enum32=None, ref_types=None, method_owne
                 (camera_values or {}).get("UnityEngine.Vector3")=="0x01000008" and
                 vector2_math=="0x0100000b" and ref_types.get("0x01000003")=="UnityEngine.Transform",
                 "invalid original StartDead position proof")
+    if player_find_proof is not None and "player_revive_slots" in player_find_proof:
+        p=player_find_proof["player_revive_slots"]
+        require(isinstance(p,dict) and "player_startdead" in player_find_proof and
+                ref_types.get("0x020009d3")=="OnReviveHandler" and
+                ref_types.get("0x02000a09")=="PlayerDeathEffect" and
+                tuple(p.get(k) for k in ("caller","effect","delegate","ctor","invoke","signature_hex","sites",
+                    "event_add","covers_event_slot_runtime","covers_callback_execution"))==
+                (0x06003d66,0x02000a09,0x020009d3,0x06003b3c,0x06003b3d,"2001011121",
+                    PLAYER_REVIVE_SITES,PLAYER_REVIVE_EVENTS,False,False) and
+                p.get("targets")=={slot:{receiver:slot for receiver in (0x02000a1d,0x02000a99,0x020009dd)}
+                    for slot in PLAYER_REVIVE_SITES} and
+                all(tuple(methods.get(slot,{}).get(k) for k in ("assembly","declaring_type_token","name","signature_hex","is_static"))==
+                    ("Assembly-CSharp.dll","0x020009d2",name,"2001011121",False) for slot,name in PLAYER_REVIVE_NAMES.items()),
+                "invalid original player revive slot proof")
     if player_find_proof is not None and "player_death_field" in player_find_proof:
         proof=player_find_proof["player_death_field"]
         require(isinstance(proof,dict) and
@@ -5130,6 +5213,10 @@ def emit_c(methods, roots, fields=None, enum32=None, ref_types=None, method_owne
             header.append(f"static void cup_store_{k[2:]}(unsigned char *slot, unsigned char *obj) {{ "
                           f"u32 tag = obj ? cup_rt_typeof(obj) : {k}u; "
                           f"if (!cup_match_{k[2:]}(tag) || !cup_rt_store_ref(slot, obj, tag)) {{ __builtin_trap(); }} }}")
+    if any("cup_u_read_death_effect_name(" in body for body in bodies):
+        header += ["extern int cup_u_read_death_effect_name(const unsigned char *,unsigned char **);",
+                   "extern int cup_u_replace_death_effect_clone_suffix(const unsigned char *,const unsigned char *,const unsigned char *,unsigned char **);",
+                   "extern int cup_u_set_death_effect_name(const unsigned char *,const unsigned char *);"]
     if any("cup_u_instantiate_death_effect(" in body for body in bodies):
         header.append("extern int cup_u_instantiate_death_effect(const unsigned char *,unsigned char **);")
     if any("cup_u_sprite_sites_get_component(" in body for body in bodies):
@@ -5282,6 +5369,28 @@ def emit_c(methods, roots, fields=None, enum32=None, ref_types=None, method_owne
         wrappers.append("int cup_install_original_player_death_field(void) { "
                         f"static const CupPlayerDeathFieldABI abi={{ {words} }}; "
                         "return cup_player_death_bind_field(&abi); }")
+    if any("cup_player_revive_resolve(" in body for body in bodies):
+        header.extend((
+            "typedef struct CupReviveVector3 {u32 w[3];} CupReviveVector3;",
+            "typedef void (*CupPlayerReviveThunk)(unsigned char *,CupReviveVector3);",
+            "typedef struct {u32 slot,receiver_tag,method; CupPlayerReviveThunk thunk;} CupPlayerReviveTarget;",
+            "typedef struct {unsigned char *receiver; u32 generation,slot,method;} CupPlayerReviveBinding;",
+            "extern int cup_player_revive_bind_targets(const CupPlayerReviveTarget *,u32);",
+            "extern int cup_player_revive_resolve(u32,unsigned char *,CupPlayerReviveBinding *);",
+            "extern unsigned char *cup_player_revive_delegate_new(unsigned char *,const CupPlayerReviveBinding *);",
+        ))
+        targets=player_find_proof["player_revive_slots"]["targets"]
+        require(all(get_sig(m)==(("val:0x01000008",),1,True) for group in targets.values() for m in group.values()),
+                "original player revive target has wrong by-value Vector3 ABI")
+        for m in sorted({m for group in targets.values() for m in group.values()}):
+            wrappers.append(f"static void cup_revive_{m:08x}(unsigned char *self,CupReviveVector3 position) {{ "
+                            "cup_v_01000008 value={{position.w[0],position.w[1],position.w[2]}}; "
+                            f"{export_name(m)}(self,value); }}")
+        rows=", ".join(f"{{0x{slot:08x}u,0x{rec:08x}u,0x{m:08x}u,cup_revive_{m:08x}}}"
+                      for slot,group in sorted(targets.items()) for rec,m in sorted(group.items()))
+        wrappers.append("int cup_install_original_player_revive_targets(void) { "
+                        f"static const CupPlayerReviveTarget authored[6]={{ {rows} }}; "
+                        "return cup_player_revive_bind_targets(authored,6u); }")
     if any("cup_player_death_resolve(" in body for body in bodies):
         header.extend((
             "typedef void (*CupPlayerDeathThunk)(unsigned char *,u32);",
