@@ -165,6 +165,7 @@ jobs:
                 tools.cuphead_builder.test_cuphead_raycast_mathf_abs \
                 tools.cuphead_builder.test_cuphead_raycast_color \
                 tools.cuphead_builder.test_cuphead_ongrounded_platform \
+                tools.cuphead_builder.test_cuphead_platform_dispatch \
                 tools.cuphead_builder.test_cuphead_platform_virtual_slot \
                 tools.cuphead_builder.test_cuphead_raycast_debug -v
             python -m tools.cuphead_builder.cuphead_raycast_compile_probe "$workspace/damage-proof" \

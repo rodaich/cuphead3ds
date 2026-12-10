@@ -6,7 +6,10 @@ from types import SimpleNamespace as NS
 import unittest
 from unittest.mock import patch
 
-from . import cuphead_platform_virtual_slot as slot
+try:
+    from . import cuphead_platform_virtual_slot as slot
+except ImportError:
+    import cuphead_platform_virtual_slot as slot
 
 
 def link(row, table="TypeDef", rid=1):
@@ -109,7 +112,10 @@ class PlatformVirtualSlotTests(unittest.TestCase):
         audit, dll = (os.getenv(k) for k in ("CUPHEAD_PRIVATE_AUDIT", "CUPHEAD_ORIGINAL_GAME_ASSEMBLY"))
         if not (audit and dll):
             self.skipTest("fresh original managed audit and raw DLL required")
-        from .cuphead_arm11_aot import read_methods
+        try:
+            from .cuphead_arm11_aot import read_methods
+        except ImportError:
+            from cuphead_arm11_aot import read_methods
         dataset = read_methods(Path(audit) / "CUPHEAD-MANAGED-METHODS.jsonl", "Assembly-CSharp.dll")
         p = slot.prove_original_platform_addchild(Path(dll), dataset[slot.GROUNDED])
         self.assertEqual(p["targets"][slot.OWNER], slot.DECLARATION)
