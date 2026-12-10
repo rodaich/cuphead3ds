@@ -149,6 +149,25 @@ jobs:
           if (!(Test-Path -LiteralPath $env:CUPHEAD_LEVELS_NATIVE_SOURCE -PathType Leaf)) { exit 1 }
           python -m unittest -v tools.cuphead_builder.test_cuphead_level_manager_aot.LevelManagerTests.test_linked_original_manager_with_scoped_native_providers
           exit $LASTEXITCODE
+      - uses: actions/setup-python@v5
+        if: steps.cursor.outcome == 'success' && steps.sources.outputs.arch == 'x86'
+        with:
+          python-version: '3.11'
+          architecture: x86
+      - name: Check original Mono Single.TryParse for the dialogue data
+        if: steps.cursor.outcome == 'success'
+        continue-on-error: true
+        shell: pwsh
+        run: |
+          python -m pip install dnfile dncil
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $privatePath = Join-Path $env:RUNNER_TEMP 'cuphead-mono-private'
+          $env:CUPHEAD_ORIGINAL_INSTALL_ROOT = $privatePath
+          $env:CUPHEAD_PRIVATE_AUDIT = Join-Path $privatePath 'raw-audit'
+          $audit = Join-Path $env:CUPHEAD_PRIVATE_AUDIT 'CUPHEAD-MANAGED-METHODS.jsonl'
+          if (!(Test-Path -LiteralPath $audit -PathType Leaf)) { exit 1 }
+          python -m unittest -v tools.cuphead_builder.test_cuphead_dialoguer_float_projection.DialoguerFloatProjectionTests.test_bundled_mono_provider_invokes_the_exact_signed_leaf
+          exit $LASTEXITCODE
       - name: Remove all original files
         if: always()
         shell: pwsh

@@ -174,6 +174,26 @@ class ProbeTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "image path ambiguous"):
             acquire.matching([*all_paths, physics.swapcase()], startup_modules=True)
 
+    def test_camera_layout_dependencies_are_opt_in_exact_managed_siblings(self):
+        base = ["Outer/" + p.as_posix() for p in
+                (acquire.GAME, acquire.CLR, acquire.RUNTIMES[0], *acquire.STARTUP_REQUIRED)]
+        camera = acquire.CAMERA_LAYOUT_DEPENDENCIES
+        self.assertEqual([p.name for p in camera],
+                         ["UnityEngine.AnimationModule.dll", "UnityEngine.PhysicsModule.dll"])
+        wanted = ["outer/" + p.as_posix().swapcase() for p in camera]
+        paths = [*base, *wanted, *("Other/" + p.as_posix() for p in camera),
+                 "outer/Cuphead_Data/Managed/backup/UnityEngine.AnimationModule.dll",
+                 "outer/Cuphead_Data/Managed/UnityEngine.PhysicsModule.dll.bak"]
+        self.assertTrue(set(camera).isdisjoint(acquire.matching(paths)))
+        selected = acquire.matching(paths, startup_modules=True)
+        self.assertEqual(set(selected), {acquire.GAME, acquire.CLR, acquire.RUNTIMES[0],
+                                         *acquire.STARTUP_REQUIRED, *camera})
+        self.assertEqual([selected[p] for p in camera], wanted)
+        self.assertTrue(set(camera).isdisjoint(acquire.matching(base, startup_modules=True)))
+        for path in wanted:
+            with self.assertRaisesRegex(ValueError, "image path ambiguous"):
+                acquire.matching([*paths, path.swapcase()], startup_modules=True)
+
     def test_pe_classification_and_refusal(self):
         with tempfile.TemporaryDirectory() as tmp:
             dll=Path(tmp)/"runtime.dll"

@@ -19,8 +19,14 @@ CLR = PurePosixPath("Cuphead_Data/Managed/mscorlib.dll")
 RUNTIMES = tuple(PurePosixPath(x.as_posix()) for x in CANDIDATES)
 STARTUP_REQUIRED = tuple(GAME.with_name(name) for name in
                          ("UnityEngine.CoreModule.dll", "UnityEngine.Physics2DModule.dll"))
-STARTUP_OPTIONAL = tuple(GAME.with_name(name) for name in
-                         ("System.Core.dll", "Assembly-CSharp-firstpass.dll"))
+# The original inherited camera layout authenticates its Animator and
+# 3D Rigidbody TypeRefs in the real linked assemblies. Copy only these named
+# siblings for startup analysis; absent modules still fail the raw ABI proof.
+CAMERA_LAYOUT_DEPENDENCIES = tuple(GAME.with_name(name) for name in
+                                   ("UnityEngine.AnimationModule.dll", "UnityEngine.PhysicsModule.dll"))
+STARTUP_OPTIONAL = (*tuple(GAME.with_name(name) for name in
+                           ("System.Core.dll", "Assembly-CSharp-firstpass.dll")),
+                    *CAMERA_LAYOUT_DEPENDENCIES)
 
 
 def matching(paths, startup_modules=False):

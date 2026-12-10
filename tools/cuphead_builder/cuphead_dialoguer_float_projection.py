@@ -84,3 +84,48 @@ def project_original(install,methods,signed_mono_try_parse,loader=None):
     finally:
         md.close()
     return project_float_words(payload,signed_mono_try_parse)
+
+
+class BundledMonoFloatParser:
+    """Build-time provider restricted to the pre-authenticated original Mono domain."""
+
+    def __init__(self,api,corlib,domain):
+        from .cuphead_levels_mono_runtime_probe import available, exact_class
+        need(available(api,"mono_get_method","mono_string_new_utf16","mono_runtime_invoke",
+                       "mono_object_get_class","mono_object_unbox","mono_gchandle_new",
+                       "mono_gchandle_get_target","mono_gchandle_free"),
+             "dialoguer_float_mono_exports_unavailable")
+        self.api,self.domain=api,domain
+        self.method=api.mono_get_method(corlib,0x0600029a,None)
+        self.boolean=exact_class(api,corlib,0x02000022,b"System",b"Boolean")
+        need(domain and self.method and self.boolean,"dialoguer_float_mono_token_unverified")
+
+    def __call__(self,text):
+        import ctypes as c
+        need(type(text) is bytes and len(text)<=65536 and len(text)%2==0,
+             "dialoguer_float_mono_input_unverified")
+        size=len(text)//2
+        chars=(c.c_uint16*max(size,1))()
+        for i in range(size):
+            chars[i]=int.from_bytes(text[i*2:i*2+2],"little")
+        api=self.api
+        managed=api.mono_string_new_utf16(self.domain,chars,size)
+        need(managed,"dialoguer_float_mono_string_unavailable")
+        pin=api.mono_gchandle_new(managed,1)
+        need(pin,"dialoguer_float_mono_string_pin_failed")
+        try:
+            managed=api.mono_gchandle_get_target(pin)
+            need(managed,"dialoguer_float_mono_string_lost")
+            out=c.c_uint32(0xabcd1357)
+            args=(c.c_void_p*2)(managed,c.addressof(out))
+            thrown=c.c_void_p()
+            box=api.mono_runtime_invoke(self.method,None,args,c.byref(thrown))
+            need(box and not thrown.value and api.mono_object_get_class(box)==self.boolean,
+                 "dialoguer_float_mono_invoke_unverified")
+            value=api.mono_object_unbox(box)
+            need(value,"dialoguer_float_mono_boolean_missing")
+            result=c.c_uint8.from_address(value).value
+            need(result in (0,1),"dialoguer_float_mono_boolean_unverified")
+            return bool(result),out.value
+        finally:
+            api.mono_gchandle_free(pin)

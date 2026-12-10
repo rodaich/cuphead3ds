@@ -69,6 +69,7 @@ SIGNATURES = {
     "mono_class_get_type": (P, P),
     "mono_type_get_object": (P, P, P),
     "mono_runtime_invoke": (P, P, P, c.POINTER(P), c.POINTER(P)),
+    "mono_string_new_utf16": (P, P, c.POINTER(c.c_uint16), I),
     "mono_gchandle_new": (U, P, I),
     "mono_gchandle_get_target": (P, U),
     "mono_gchandle_free": (None, U),
@@ -401,7 +402,7 @@ def checked_calls(api, game_image, corlib, domain, words, *, cursor=False):
                 api.mono_gchandle_free(h)
 
 
-def run_child(root, framework, *, cursor=False):
+def run_child(root, framework, *, cursor=False, scoped_observer=None):
     require(os.name=="nt", "windows_required")
     dll, game, clr = inputs(root)
     require(architecture(dll)==("x64" if c.sizeof(c.c_void_p)==8 else "x86"),
@@ -438,6 +439,8 @@ def run_child(root, framework, *, cursor=False):
             loaded = api.mono_image_get_filename(image) if image else None
             require(loaded and Path(loaded.decode("utf-8")).samefile(game), "mono_game_image_path_mismatch")
             checked_calls(api,image,corlib,domain,words,cursor=cursor)
+            if scoped_observer is not None:
+                return scoped_observer(api,corlib,domain)
         finally:
             if available(api,"mono_jit_cleanup"):
                 api.mono_jit_cleanup(domain)
