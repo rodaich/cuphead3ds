@@ -20,4 +20,11 @@ int cup_u_publish_transform_rotation(const unsigned char *transform, uint32_t tr
 int cup_u_read_transform_rotation(const unsigned char *transform, uint32_t transform_type,
                                   uint32_t world_xyzw[4]);
 
+/* Parent is known only after an authoritative scene or runtime update.
+ * NULL parent means a verified root. Unpublished/inconsistent data is rejected. */
+int cup_u_publish_transform_parent(const unsigned char *child, const unsigned char *parent,
+                                   uint32_t transform_type);
+int cup_u_read_transform_parent(const unsigned char *child, uint32_t transform_type, unsigned char **out);
+unsigned char *cup_u_get_transform_parent(const unsigned char *child, uint32_t transform_type);
+
 #endif

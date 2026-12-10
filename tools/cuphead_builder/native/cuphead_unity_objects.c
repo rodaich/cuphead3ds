@@ -9,6 +9,7 @@ typedef struct {
     uint32_t type;
     unsigned alive;
     unsigned has_world_rotation;
+    unsigned has_parent, parent;
     uint32_t world_rotation[4];
 } Entry;
 
@@ -48,6 +49,7 @@ int cup_u_register(unsigned char *object, unsigned char *game_object)
     entry->type = type;
     entry->alive = 1;
     entry->has_world_rotation = 0;
+    entry->has_parent = 0;
     ++count;
     return 1;
 }
@@ -156,4 +158,57 @@ int cup_u_read_transform_rotation(const unsigned char *transform, uint32_t trans
     for (unsigned i = 0; i < 4; ++i)
         world_xyzw[i] = entry->world_rotation[i];
     return 1;
+}
+
+static unsigned live_transform(const unsigned char *obj, uint32_t transform_type)
+{
+    unsigned i = find(obj);
+    if (i == count || !transform_type || entries[i].type != transform_type || !entries[i].alive
+        || entries[i].owner >= count || entries[i].owner == i || !entries[entries[i].owner].alive
+        || entries[entries[i].owner].owner != entries[i].owner || cup_rt_typeof(obj) != transform_type)
+        return count;
+    return i;
+}
+
+static int parent_path_valid(unsigned i, unsigned forbidden, uint32_t transform_type)
+{
+    for (unsigned steps = 0; i != MAX_OBJECTS; ++steps) {
+        if (steps >= count || i >= count || i == forbidden
+            || live_transform(entries[i].object, transform_type) != i || !entries[i].has_parent)
+            return 0;
+        i = entries[i].parent;
+    }
+    return 1;
+}
+
+int cup_u_publish_transform_parent(const unsigned char *child, const unsigned char *parent,
+                                   uint32_t transform_type)
+{
+    sync();
+    unsigned c = live_transform(child, transform_type);
+    unsigned p = parent ? live_transform(parent, transform_type) : MAX_OBJECTS;
+    if (c == count || (parent && p == count) || !parent_path_valid(p, c, transform_type))
+        return 0;
+    entries[c].parent = p;
+    entries[c].has_parent = 1;
+    return 1;
+}
+
+int cup_u_read_transform_parent(const unsigned char *child, uint32_t transform_type, unsigned char **out)
+{
+    sync();
+    unsigned c = live_transform(child, transform_type);
+    if (!out || c == count || !parent_path_valid(c, MAX_OBJECTS, transform_type))
+        return 0;
+    unsigned p = entries[c].parent;
+    *out = p == MAX_OBJECTS ? 0 : entries[p].object;
+    return 1;
+}
+
+unsigned char *cup_u_get_transform_parent(const unsigned char *child, uint32_t transform_type)
+{
+    unsigned char *out;
+    if (!cup_u_read_transform_parent(child, transform_type, &out))
+        __builtin_trap();
+    return out;
 }

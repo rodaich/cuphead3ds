@@ -677,6 +677,23 @@ def unity_vector2_member(operand):
     return None
 
 
+def unity_transform_parent(operand, externals):
+    if (not isinstance(operand, dict) or operand.get("kind") != "metadata_token"
+        or operand.get("table") != "MemberRef" or operand.get("symbol") != "UnityEngine.Transform::get_parent"
+        or operand.get("scope_assembly") != "UnityEngine.CoreModule" or operand.get("scope_public_key_token") != ""):
+        return None
+    try:
+        signature = bytes.fromhex(operand.get("signature_hex") or "")
+        if not signature.startswith(b"\x20\x00\x12"):
+            return None
+        token, end = class_token_at(signature, 3, allow_external=True)
+        if end == len(signature) and externals.get(token) == "UnityEngine.Transform":
+            return token
+    except (TypeError, ValueError):
+        pass
+    return None
+
+
 def unity_transform_rotation(operand, quaternion):
     if (not quaternion or not isinstance(operand, dict)
             or operand.get("kind") != "metadata_token" or operand.get("table") != "MemberRef"
@@ -1492,6 +1509,14 @@ def lower_method(token, record, get_sig, methods, fields, enum32, ref_types, met
                 else:
                     lookup_types.add(component_type)
                     statement = f"{stack(1, result_kind)} = cup_u_get_component({stack(1, types[-1])}, cup_match_{component_type[2:]});"
+            elif op == "callvirt" and unity_registry and (parent_type := unity_transform_parent(operand, externals)):
+                pointer = "ref:" + parent_type
+                require(height and types[-1] == pointer, "Transform.get_parent requires the exact scoped receiver")
+                drops = adds = 1
+                required = pushed = (pointer,)
+                dest = stack(1, pointer)
+                tag = UNITY_COMPONENT_TAGS["UnityEngine.Transform"]
+                statement = f"{dest} = cup_u_get_transform_parent({dest}, {tag});"
             elif op == "callvirt" and unity_registry and unity_transform_rotation(
                     operand, camera_values.get("UnityEngine.Quaternion")):
                 require(height and is_ref(types[-1]) and externals.get(types[-1][4:]) == "UnityEngine.Transform",
@@ -1933,6 +1958,8 @@ def emit_c(methods, roots, fields=None, enum32=None, ref_types=None, method_owne
         header.append("extern int cup_u_replay_boxcast_nonalloc(const u32 origin[2], const u32 size[2], "
                       "float angle, const u32 direction[2], unsigned char *hits, float distance, "
                       "u32 mask, u32 *returned);")
+    if any("cup_u_get_transform_parent(" in x for x in bodies):
+        header.append("extern unsigned char *cup_u_get_transform_parent(const unsigned char *child, u32 transform_type);")
     if any("cup_u_read_transform_rotation(" in x for x in bodies):
         header.append("extern int cup_u_read_transform_rotation(const unsigned char *transform, "
                       "u32 transform_type, u32 world_xyzw[4]);")
