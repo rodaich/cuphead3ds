@@ -44,7 +44,10 @@ class StageAudioLinksTests(unittest.TestCase):
                    (3,"AudioSource",self.state),(4,"AudioSource",self.second),
                    (67,"AudioClip",{}),(68,"AudioClip",{})],
                    [Row(path="sharedassets12.assets",guid=bytes(16),type=0)])
-        self.table("sharedassets12.assets",[(67,"AudioClip",self.clip),(68,"AudioMixerGroup",{})],[])
+        self.group={"m_AudioMixer":ptr(69),"m_Children":[]}
+        self.mixer={"m_MasterGroup":ptr(68)}
+        self.table("sharedassets12.assets",[(67,"AudioClip",self.clip),(68,"AudioMixerGroupController",self.group),
+                                             (69,"AudioMixerController",self.mixer)],[])
         self.plan={"schema":1,"status":"verified_original_root_pack_structure","build_index":12,
                    "serialized_file":"level12","roots":[{"owners":[{"game_object":1,"components":[
                         {"type":k,"path_id":pid,"source_status":"decoded"}
@@ -60,7 +63,7 @@ class StageAudioLinksTests(unittest.TestCase):
                 self.assertTrue(check_read)
                 return tree
             return read
-        self.tables[name]=Row(file=source,objects=[Row(assets_file=source,path_id=pid,type=Row(name=kind),
+        self.tables[name]=Row(file=source,objects=[Row(assets_file=source,path_id=pid,type=Row(name=kind,value=(audio.GROUP_CLASSES|audio.MIXER_CLASSES).get(kind)),
              parse_as_dict=reader(tree)) for pid,kind,tree in rows])
 
     def rows(self):
@@ -71,7 +74,7 @@ class StageAudioLinksTests(unittest.TestCase):
         rows,resolver=self.rows()
         bound,assets=audio.bind_stage_audio_indices(self.forest,rows)
         self.assertEqual([row[:4] for row in bound],[(0,1,1,2),(0,2,0,2)])
-        self.assertEqual(assets,(("sharedassets12.assets",67,"AudioClip"),("sharedassets12.assets",68,"AudioMixerGroup")))
+        self.assertEqual(assets,(("sharedassets12.assets",67,"AudioClip"),("sharedassets12.assets",68,"AudioMixerGroupController")))
         pcm=audio.decode_source_clip(assets[0],resolver)
         self.assertEqual((pcm.rate,pcm.frames,pcm.data),(22050,2,b"\x11\x22\x33\x44"))
         self.assertNotIn("sharedassets",repr(rows))
@@ -89,6 +92,15 @@ class StageAudioLinksTests(unittest.TestCase):
         self.owner["m_Component"].reverse()
         with self.assertRaisesRegex(SpriteLinkError,"stage_audio_unverified_owner_slot"):
             self.rows()
+
+    def test_serialized_mixer_group_must_be_reachable_from_its_own_master(self):
+        self.mixer["m_MasterGroup"]=ptr(67)
+        rows,_=self.rows()
+        self.assertEqual(rows[0].mixer.status,"unverified_mixer_group_graph")
+        self.mixer["m_MasterGroup"]=ptr(68)
+        self.group["m_Children"]=[ptr(68)]
+        rows,_=self.rows()
+        self.assertEqual(rows[0].mixer.status,"unverified_mixer_group_graph")
 
     @unittest.skipUnless(os.getenv("ARM11_CC"),"requires ARM compiler")
     def test_compiled_source_indices_bind_exact_native_clip_and_mixer(self):

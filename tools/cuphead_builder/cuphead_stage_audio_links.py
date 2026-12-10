@@ -17,6 +17,55 @@ SCENE = "level12"
 AUDIO_TAG = 0x02ffffef
 NULL_ASSET = 0
 EXACT = {"resolved_local", "resolved_external", "explicit_null"}
+GROUP_CLASSES={"AudioMixerGroup":273,"AudioMixerGroupController":243}
+MIXER_CLASSES={"AudioMixer":240,"AudioMixerController":241}
+
+
+def follow_serialized_mixer_class(path,pointer,classes,resolver):
+    for kind,class_id in classes.items():
+        link=follow(path,pointer,kind,resolver)
+        if link.status=="explicit_null":
+            return link
+        if link.status=="wrong_target_class":
+            continue
+        if link.status in EXACT:
+            target=namespace(resolver,link.target[0])
+            obj=resolver.readers[target][link.target[1]]
+            if getattr(obj.type,"value",None)!=class_id:
+                return Link("wrong_target_class")
+        return link
+    return Link("wrong_target_class")
+
+
+def verified_mixer_group(link,resolver):
+    """Authenticate the serialized group class and its mixer-master graph."""
+    if link.target is None:
+        return link
+    try:
+        def mixer_ref(path,pointer):
+            return follow_serialized_mixer_class(path,pointer,MIXER_CLASSES,resolver).target
+        source,group=read(link.target,resolver)
+        mixer=mixer_ref(source,group.get("m_AudioMixer"))
+        need(mixer is not None,"stage_audio_mixer_malformed_group")
+        source,tree=read(mixer,resolver)
+        master=follow_serialized_mixer_class(source,tree.get("m_MasterGroup"),GROUP_CLASSES,resolver).target
+        pending,seen=[master],set()
+        while pending:
+            key=pending.pop()
+            need(key is not None and key not in seen and len(seen)<128,"stage_audio_mixer_malformed_tree")
+            seen.add(key)
+            group_source,data=read(key,resolver)
+            need(mixer_ref(group_source,data.get("m_AudioMixer"))==mixer,"stage_audio_mixer_wrong_group_owner")
+            children=data.get("m_Children")
+            need(type(children) is list and len(children)<=128-len(seen)-len(pending),
+                 "stage_audio_mixer_malformed_tree")
+            pending.extend(follow_serialized_mixer_class(group_source,p,GROUP_CLASSES,resolver).target
+                           for p in children)
+        need(link.target in seen,"stage_audio_mixer_group_unreachable")
+        return link
+    except (ValueError,KeyError,TypeError,OSError):
+        return Link("unverified_mixer_group_graph")
+
 
 
 @dataclass(frozen=True)
@@ -32,7 +81,7 @@ class AudioSourceLink:
 def source_rows(plan, resolver, count=EXPECTED_AUTHORED_ROWS):
     need(plan.get("schema")==1 and plan.get("status")=="verified_original_root_pack_structure" and
          plan.get("serialized_file")==SCENE and plan.get("build_index")==12,"stage_audio_wrong_scene")
-    seen,result=set(),[]
+    seen,result,mixer_cache=set(),[],{}
     for root in plan["roots"]:
         for entry in root["owners"]:
             owner=(SCENE,entry["game_object"],"GameObject")
@@ -53,7 +102,10 @@ def source_rows(plan, resolver, count=EXPECTED_AUTHORED_ROWS):
                      "stage_audio_unverified_owner_slot")
                 seen.add(key)
                 clip=follow(path,tree.get("m_audioClip"),"AudioClip",resolver)
-                mixer=follow(path,tree.get("OutputAudioMixerGroup"),"AudioMixerGroup",resolver)
+                mx=follow_serialized_mixer_class(path,tree.get("OutputAudioMixerGroup"),GROUP_CLASSES,resolver)
+                if mx not in mixer_cache:
+                    mixer_cache[mx]=verified_mixer_group(mx,resolver)
+                mixer=mixer_cache[mx]
                 # Keep unresolved states distinct; never form runnable nulls
                 # from a missing pointer or a namespace we cannot authenticate.
                 result.append(AudioSourceLink(owner,key,slot,clip,mixer,scalar_words(tree)))
@@ -84,15 +136,15 @@ def bind_stage_audio_indices(forest, rows):
         j,tag,pid=owner_lists[i][row.slot]
         need(tag==AUDIO_TAG and pid==row.component[1] and j not in used,"stage_audio_invalid_source_slot")
         used.add(j)
-        def asset(link,kind):
+        def asset(link,kinds):
             need(link.status in EXACT,"stage_audio_unresolved_asset")
             if link.status=="explicit_null":
                 need(link.target is None,"stage_audio_invalid_null_asset")
                 return NULL_ASSET
-            need(type(link.target) is tuple and len(link.target)==3 and link.target[2]==kind,
+            need(type(link.target) is tuple and len(link.target)==3 and link.target[2] in kinds,
                  "stage_audio_wrong_asset_class")
             return asset_ids.setdefault(link.target,len(asset_ids)+1)
-        bound.append((i,j,asset(row.clip,"AudioClip"),asset(row.mixer,"AudioMixerGroup"),row.scalars))
+        bound.append((i,j,asset(row.clip,("AudioClip",)),asset(row.mixer,GROUP_CLASSES),row.scalars))
     need(used=={j for j,(_,tag,_) in enumerate(forest.components) if tag==AUDIO_TAG},
          "stage_audio_incomplete_forest_coverage")
     return tuple(bound),tuple(asset_ids)
