@@ -162,6 +162,7 @@ jobs:
           python tools/cuphead_builder/cuphead_stage_graph.py "$GAME" --scene 12 \
             --summary-only --expand-externals --generate-script-fields --physics-links \
             --execute-arm11-parent-plan arm-none-eabi-gcc \
+            --verify-player-template \
             --private-bounds-json "$RUNNER_TEMP/private-veggies-bounds.json" \
             > "$RUNNER_TEMP/cuphead-original-physics-links.json"
           cat "$RUNNER_TEMP/cuphead-original-physics-links.json"
