@@ -44,7 +44,9 @@ class PlayerPrefabAwakeTests(unittest.TestCase):
             path = Path(tmp)/"plan.json"
             self.assertTrue(summarize_player_template(fixture()[0],private_output=path)["private_plan_written"])
             self.assertEqual(prefab_roles(read_private_plan(path)), prefab_roles(plan))
-            self.assertEqual(path.stat().st_mode & 0o777, 0o600)
+            # Windows uses the destination directory ACL; stat mode is not a POSIX privacy check.
+            if os.name != "nt":
+                self.assertEqual(path.stat().st_mode & 0o777, 0o600)
             again = summarize_player_template(fixture()[0],private_output=path)
             self.assertFalse(again["private_plan_written"])
             self.assertEqual(prefab_roles(read_private_plan(path)), prefab_roles(plan))
