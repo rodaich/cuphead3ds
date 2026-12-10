@@ -123,3 +123,40 @@ def prove_playerdata_child_layouts(md,tables):
         raise
     except Exception:
         raise ChildLayoutError("playerdata_child_original_metadata_unavailable") from None
+
+
+LOADOUT_ROOTS=(0x06000e99,0x06000ee4)
+LOADOUT_PLAYER_ID=0x02000ac8
+
+
+def prove_loadout_access(md,game):
+    """Pin the existing PlayerData reference and PlayerId-specific getters."""
+    from tools.cuphead_builder.cuphead_playerdata_layout import prove_playerdata_layout
+    from tools.cuphead_builder.cuphead_transform_list_proof import exact_body, exact_method
+    pe=md.game
+    tables=pe.net.mdtables
+    player,child=prove_playerdata_layout(md,tables,game),prove_playerdata_child_layouts(md,tables)
+    loadouts=player["reference_slot_shapes"].get("0x040017db")
+    need(loadouts=={"shape":"class","raw_type_token":"0x0200040e","width":4} and
+         {k:v for k,v in child["reference_slots"].items()
+          if child["fields"][k]["owner_token"]=="0x0200040e"}==
+         dict.fromkeys(("0x040017f5","0x040017f6"),"0x0200040f"),
+         "player_loadout_wrong_storage_shape")
+    ids=at(rows(tables,"TypeDef"),LOADOUT_PLAYER_ID&0xffffff)
+    values=[f.row for f in ids.FieldList if not f.row.Flags.fdStatic]
+    need(type_name(ids)=="PlayerId" and table_name(ids.Extends)=="TypeRef" and
+         len(values)==1 and str(values[0].Name)=="value__" and blob(values[0].Signature)==b"\x06\x08",
+         "player_loadout_wrong_player_id_storage")
+    signed_mscorlib(md,ids.Extends.row,"System.Enum")
+    for owner,rid,name,sig in ((0x40b,0xe99,"get_Loadouts","2000129038"),
+                               (0x40e,0xee4,"GetPlayerLoadout","200112903c11ab20")):
+        leaf=exact_method(tables,owner,rid,name,sig)
+        need(not (leaf.Flags.mdStatic or leaf.Flags.mdVirtual),"player_loadout_wrong_method_shape")
+    exact_body(pe,game,0x40b,0xe99,"get_Loadouts","2000129038",
+               "ldarg.0 ldfld ret",{1:0x040017db})
+    exact_body(pe,game,0x40e,0xee4,"GetPlayerLoadout","200112903c11ab20",
+               "ldarg.1 brfalse ldarg.1 ldc.i4.1 beq br ldarg.0 ldfld ret ldarg.0 ldfld ret ldnull ret",
+               {7:0x040017f5,10:0x040017f6},{1:6,4:9,5:12})
+    return {"fields":{**child["fields"],"0x040017db":player["fields"]["0x040017db"]},
+            "object_sizes":{**child["object_sizes"],**player["object_sizes"]},
+            "covers_save_loading":False}

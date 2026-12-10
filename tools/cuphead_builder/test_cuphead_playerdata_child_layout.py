@@ -10,12 +10,14 @@ try:
     from . import cuphead_playerdata_child_layout as child, cuphead_arm11_aot as aot
     from .cuphead_playerdata_save_index_proof import body
     from . import test_cuphead_fixed_time as arm
+    from .test_cuphead_player_camera_levelinit import audit as original_audit
     from .cuphead_collision_layout import Metadata
 except ImportError:
     import cuphead_playerdata_child_layout as child
     import cuphead_arm11_aot as aot
     from cuphead_playerdata_save_index_proof import body
     import test_cuphead_fixed_time as arm
+    from test_cuphead_player_camera_levelinit import audit as original_audit
     from cuphead_collision_layout import Metadata
 
 
@@ -79,6 +81,73 @@ class ChildLayoutTests(unittest.TestCase):
             self.run_original_constructors(source,proof["fields"],original_values)
         except Exception:
             self.fail("original_child_arm11_constructor_not_verified")
+
+    @unittest.skipUnless(os.getenv("ARM11_CC") and original_audit(),
+                         "requires authorized original methods and ARM11_CC")
+    def test_archived_original_loadout_selection_and_null_behavior_arm11(self):
+        methods=aot.read_methods(original_audit(),child.GAME)
+        rows=(("0x040017f5","playerOne",bytes.fromhex("0612903c")),
+              ("0x040017f6","playerTwo",bytes.fromhex("0612903c")))
+        size,fields,refs=child.payload(0x40e,rows,self.fail)
+        self.assertEqual((size,set(refs.values())),(8,{"0x0200040f"}))
+        # This isolated fixture supplies only the PlayerData parent offset.
+        # The independent private test uses the original full parent ABI.
+        fields["0x040017db"]=dict(owner="PlayerData",owner_token="0x0200040b",symbol="PlayerData::loadouts",
+                                  signature_hex="06129038",offset=16,object_size=24)
+        parents={"0x0200040b":24,"0x0200040e":size,"0x0200040f":20}
+        self.run_original_loadout_reads(methods,fields,parents)
+
+    @unittest.skipUnless(os.getenv("CUPHEAD_ORIGINAL_GAME_ASSEMBLY") and os.getenv("ARM11_CC") and original_audit(),
+                         "requires original linked PlayerData layout")
+    def test_linked_original_loadout_reads_and_two_distinct_players_arm11(self):
+        methods=aot.read_methods(original_audit(),child.GAME)
+        md=Metadata(Path(os.environ["CUPHEAD_ORIGINAL_GAME_ASSEMBLY"]))
+        try:
+            proof=child.prove_loadout_access(md,methods)
+        finally:
+            md.close()
+        self.assertFalse(proof["covers_save_loading"])
+        self.run_original_loadout_reads(methods,proof["fields"],proof["object_sizes"])
+
+    def run_original_loadout_reads(self, methods, fields, sizes):
+        refs={"0x0200040b":"PlayerData","0x0200040e":"PlayerLoadouts","0x0200040f":"PlayerLoadout"}
+        source=aot.emit_c(methods,child.LOADOUT_ROOTS,fields=fields,ref_types=refs,
+                           enum32={"0x02000ac8":"08"},arena_ref_writes=True,object_sizes=sizes)
+        parent_size=sizes["0x0200040b"]
+        parent_offset=fields["0x040017db"]["offset"]
+        native=Path(__file__).with_name("native")
+        cc=shlex.split(os.environ["ARM11_CC"])
+        with tempfile.TemporaryDirectory() as tmp:
+            folder=Path(tmp)
+            obj,main,ld,elf=(folder/n for n in ("save.o","test.c","test.ld","test.elf"))
+            ld.write_text("ENTRY(main)\nSECTIONS { . = 0x10000; .text : { *(.text*) } }\n")
+            main.write_text(r"""
+#include "cuphead_object_arena.h"
+extern unsigned char *cup_aot_06000e99(unsigned char *);
+extern unsigned char *cup_aot_06000ee4(unsigned char *,unsigned);
+static _Alignas(8) unsigned char arena[1024];
+int main(void) {
+    if (!cup_rt_bind_arena(arena,sizeof arena)) return 1;
+    unsigned char *slot=cup_rt_new(0x0200040bu,@size@),*loadouts=cup_rt_new(0x0200040eu,8);
+    unsigned char *p1=cup_rt_new(0x0200040fu,20),*p2=cup_rt_new(0x0200040fu,20);
+    if (!slot || !loadouts || !p1 || !p2 || p1==p2 || cup_aot_06000e99(slot)) return 2;
+    if (!cup_rt_store_ref(slot+@offset@,loadouts,0x0200040eu) ||
+        !cup_rt_store_ref(loadouts,p1,0x0200040fu) || !cup_rt_store_ref(loadouts+4,p2,0x0200040fu))
+        return 3;
+    unsigned char *actual=cup_aot_06000e99(slot);
+    if (actual!=loadouts || cup_aot_06000ee4(actual,0)!=p1 || cup_aot_06000ee4(actual,1)!=p2 ||
+        cup_aot_06000ee4(actual,2) || cup_aot_06000ee4(actual,0xffffffffu)) return 4;
+    if (!cup_rt_store_ref(loadouts,0,0x0200040fu) || cup_aot_06000ee4(actual,0) ||
+        cup_aot_06000ee4(actual,1)!=p2) return 5;
+    return 0;
+}
+""".replace("@size@",str(parent_size)).replace("@offset@",str(parent_offset)),encoding="ascii")
+            aot.compile_object(source,obj,cc)
+            subprocess.run([*cc,"-march=armv6k","-marm","-mfloat-abi=hard","-mfpu=vfp","-ffreestanding",
+                            "-nostdlib","-std=c11","-O2","-Wall","-Wextra","-Werror",f"-Wl,-e,main,-T,{ld}",
+                            "-I",str(native),str(main),str(obj),str(native/"cuphead_object_arena.c"),
+                            "-o",str(elf)],check=True)
+            arm.FixedTimeTests.run_elf(self,elf)
 
     def run_original_constructors(self, source, fields, original_values):
         cc = shlex.split(os.environ["ARM11_CC"])

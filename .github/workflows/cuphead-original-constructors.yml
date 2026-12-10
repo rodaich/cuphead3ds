@@ -29,6 +29,7 @@ on:
       - 'tools/cuphead_builder/cuphead_player_camera_levelinit_proof.py'
       - 'tools/cuphead_builder/test_cuphead_player_camera_levelinit.py'
       - 'tools/cuphead_builder/cuphead_player_startup_probe.py'
+      - 'tools/cuphead_builder/*cuphead_playerdata_child_layout.py'
       - 'tools/cuphead_builder/*stats_level_events_proof.py'
       - 'tools/cuphead_builder/test_cuphead_level_stats_event.py'
       - 'tools/cuphead_builder/native/cuphead_level_stats_event*'
