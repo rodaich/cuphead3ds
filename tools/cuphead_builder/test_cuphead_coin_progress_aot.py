@@ -10,8 +10,10 @@ try:
     from . import cuphead_coin_progress_aot as p
     from . import test_cuphead_fixed_time as arm
 except ImportError:
-    import cuphead_coin_progress_aot as p
-    import test_cuphead_fixed_time as arm
+    # unittest discovery from the repository root imports this file as a
+    # top-level test. Keep its dependencies in their package context.
+    from tools.cuphead_builder import cuphead_coin_progress_aot as p
+    from tools.cuphead_builder import test_cuphead_fixed_time as arm
 
 
 def fixture():
