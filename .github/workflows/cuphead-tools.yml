@@ -228,7 +228,7 @@ jobs:
       - name: Compile the native PICA200 texture and sprite draw adapters
         run: |
           set -eu
-          for source in cuphead_pica_tex_upload cuphead_pica_tex_citro3d cuphead_pica_sprite_draw; do
+          for source in cuphead_pica_tex_upload cuphead_pica_tex_citro3d cuphead_pica_sprite_draw cuphead_pica_page_residency; do
             "${DEVKITPRO}/devkitARM/bin/arm-none-eabi-gcc" \
               -std=gnu11 -Wall -Wextra -Werror -D__3DS__ -march=armv6k -mfloat-abi=hard -mfpu=vfp \
               -isystem "${DEVKITPRO}/libctru/include" \

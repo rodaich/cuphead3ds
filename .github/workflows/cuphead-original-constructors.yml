@@ -24,6 +24,8 @@ on:
       - 'tools/cuphead_builder/cuphead_player_camera_start_proof.py'
       - 'tools/cuphead_builder/test_cuphead_player_camera_start_proof.py'
       - 'tools/cuphead_builder/cuphead_player_startup_probe.py'
+      - 'tools/cuphead_builder/cuphead_dialoguer_initialize_proof.py'
+      - 'tools/cuphead_builder/test_cuphead_dialoguer_initialize.py'
       - 'tools/cuphead_builder/cuphead_level_manager_aot.py'
       - 'tools/cuphead_builder/test_cuphead_level_manager_aot.py'
       - 'tools/cuphead_builder/cuphead_transform_list_proof.py'
@@ -234,6 +236,7 @@ jobs:
               tools.cuphead_builder.test_cuphead_levels_values_proof \
               tools.cuphead_builder.test_cuphead_levels_enumerator \
               tools.cuphead_builder.test_cuphead_playerdata_dialogue_proof \
+              tools.cuphead_builder.test_cuphead_dialoguer_initialize \
               tools.cuphead_builder.test_cuphead_playerdata_list_proof \
               tools.cuphead_builder.test_cuphead_level_current \
               tools.cuphead_builder.test_cuphead_spawn_position_aot \
