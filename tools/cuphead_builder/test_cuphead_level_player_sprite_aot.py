@@ -2,14 +2,17 @@
 import os
 from pathlib import Path
 import shlex
+import subprocess
 import tempfile
 import unittest
 
 try:
     from . import cuphead_arm11_aot as aot
+    from . import test_cuphead_fixed_time as arm
     from . import cuphead_level_player_sprite_links_proof as p
 except ImportError:
     import cuphead_arm11_aot as aot
+    import test_cuphead_fixed_time as arm
     import cuphead_level_player_sprite_links_proof as p
 
 
@@ -52,6 +55,16 @@ class PlayerSpriteAotTests(unittest.TestCase):
             aot.emit_c(methods,[p.SET_SPRITES],**options)
         if os.getenv("ARM11_CC"):
             with tempfile.TemporaryDirectory() as d:
-                path=Path(d)/"sprites.o"
-                aot.compile_object(source,path,shlex.split(os.environ["ARM11_CC"]))
-                self.assertGreater(path.stat().st_size,0)
+                root=Path(d)
+                obj,ld,elf=(root/name for name in ("sprites.o","entry.ld","check.elf"))
+                cc=shlex.split(os.environ["ARM11_CC"])
+                aot.compile_object(source,obj,cc)
+                ld.write_text("ENTRY(main)\nSECTIONS { . = 0x10000; .text : { *(.text*) } }\n")
+                native=Path(__file__).with_name("native")
+                sources=("cuphead_level_player_sprite_aot_test","cuphead_gameobject_activation",
+                         "cuphead_unity_renderer_material","cuphead_unity_sprite_sites","cuphead_unity_sprite_links",
+                         "cuphead_unity_sprite_state","cuphead_unity_objects","cuphead_object_arena")
+                subprocess.run([*cc,"-march=armv6k","-marm","-mfloat-abi=hard","-mfpu=vfp","-ffreestanding",
+                                "-nostdlib","-std=c11","-O2","-Wall","-Wextra","-Werror",f"-Wl,-e,main,-T,{ld}",
+                                *[str(native/(name+".c")) for name in sources],str(obj),"-o",str(elf)],check=True)
+                arm.FixedTimeTests.run_elf(self,elf,instruction_budget=300000)

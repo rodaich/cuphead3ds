@@ -1903,6 +1903,14 @@ def lower_method(token, record, get_sig, methods, fields, enum32, ref_types, met
         return (declaration(token,get_sig(token))+" { "
                 f"if (!cup_player_death_field_{op}(self,arg0)) __builtin_trap(); }}"), set()
 
+    death_factory=player_find_proof.get("player_death_factory") if player_find_proof and token==0x06003cab else None
+    if death_factory:
+        require(tuple(record.get(k) for k in ("assembly","declaring_type_token","type","name","signature_hex","is_static","is_virtual"))==
+                ("Assembly-CSharp.dll","0x02000a09","PlayerDeathEffect","Create","200612a82411ab2012ab24112d0811ab4002",False,False)
+                and all(isinstance(i.get("bytes"),str) and re.fullmatch(r"(?:[0-9a-f]{2})+",i["bytes"]) for i in items)
+                and sha256(bytes.fromhex("".join(i["bytes"] for i in items))).hexdigest()==
+                "1ba6c28201735aef0181e42a12c93c9d84776545af2b50f4a0a92684c8163409",
+                "original scoped death effect factory changed")
     sprite_choice=player_find_proof.get("player_sprite_links") if player_find_proof and token==0x06003d0b else None
     if sprite_choice:
         require(tuple(record.get(k) for k in ("assembly","declaring_type_token","type","name","signature_hex","is_static","is_virtual"))==
@@ -2245,6 +2253,14 @@ def lower_method(token, record, get_sig, methods, fields, enum32, ref_types, met
                     drops,required=3,types[-3:]
                     statement=(f"if (!cup_u_player_manager_players_{action}({stack(3,kind)},{stack(2)},"
                                f"{stack(1,types[-1])})) __builtin_trap();")
+            elif death_factory and ins["offset"]==0x1c8b05:
+                kind="ref:0x02000a09"
+                require((op,ins.get("bytes"),types)==("call","289302002b",("self",)) and
+                        isinstance(operand,dict) and tuple(operand.get(k) for k in ("kind","table","rid"))==
+                        ("metadata_token","MethodSpec",0x293),"original death effect typed clone call changed")
+                drops,adds,required,pushed=1,1,("self",),(kind,)
+                statement=(f"if (!cup_u_instantiate_death_effect(self,&{stack(1,kind)})) "
+                           "__builtin_trap();")
             elif sprite_choice and ins["offset"] in (0x21b0df,0x21b0ee,0x21b0fa,0x21b10c,0x21b122,0x21b133,0x21b138):
                 site=ins["offset"]
                 game_obj,renderer,material=("ref:0x01000012","ref:0x01000010","ref:0x01000013")
@@ -4464,6 +4480,15 @@ def emit_c(methods, roots, fields=None, enum32=None, ref_types=None, method_owne
         require(unity_registry and "playerid_names" in player_find_proof and player_find_proof["player_object_name"]==
                 {"caller":0x06003b31,"site":0x212199,"member":0x0a00042b,"engine":0x06000f90},
                 "invalid original controller Object.set_name proof")
+    if player_find_proof is not None and "player_death_factory" in player_find_proof:
+        p=player_find_proof["player_death_factory"]
+        require(isinstance(p,dict) and ref_types.get("0x02000a09")=="PlayerDeathEffect" and
+                tuple(p.get(k) for k in ("factory","type","template_field","instantiate_site","method_spec",
+                    "wrapper","null_check","native_clone","name_get","name_set","name_replace","name_empty",
+                    "init","init_site","covers_prefab_materialization","covers_factory_execution"))==
+                (0x06003cab,0x02000a09,0x040044af,0x1c8b05,0x2b000293,0x06000fa7,0x06000fae,0x06000f82,
+                    0x0a000160,0x0a00042b,0x0a00042a,0x0a00000e,0x06003cb3,0x1c8b30,False,False),
+                "invalid original death effect typed clone proof")
     if player_find_proof is not None and "player_sprite_links" in player_find_proof:
         p=player_find_proof["player_sprite_links"]
         require(isinstance(p,dict) and unity_registry and arena_ref_writes and
@@ -5105,6 +5130,8 @@ def emit_c(methods, roots, fields=None, enum32=None, ref_types=None, method_owne
             header.append(f"static void cup_store_{k[2:]}(unsigned char *slot, unsigned char *obj) {{ "
                           f"u32 tag = obj ? cup_rt_typeof(obj) : {k}u; "
                           f"if (!cup_match_{k[2:]}(tag) || !cup_rt_store_ref(slot, obj, tag)) {{ __builtin_trap(); }} }}")
+    if any("cup_u_instantiate_death_effect(" in body for body in bodies):
+        header.append("extern int cup_u_instantiate_death_effect(const unsigned char *,unsigned char **);")
     if any("cup_u_sprite_sites_get_component(" in body for body in bodies):
         header.append("extern int cup_u_sprite_sites_get_component(unsigned char *,unsigned char **);")
     if any("cup_u_sprite_sites_get_material(" in body for body in bodies):

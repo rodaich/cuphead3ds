@@ -13,6 +13,9 @@ on:
       - tools/cuphead_builder/cuphead_stage_timing.py
       - tools/cuphead_builder/cuphead_stage_graph.py
       - tools/cuphead_builder/cuphead_stage_world_plan.py
+      - tools/cuphead_builder/cuphead_script_schema.py
+      - tools/cuphead_builder/cuphead_strict_tree_bytes.py
+      - tools/cuphead_builder/test_cuphead_strict_tree_bytes.py
       - tools/cuphead_builder/cuphead_stage_abi_coverage.py
       - tools/cuphead_builder/test_cuphead_stage_abi_coverage.py
       - tools/cuphead_builder/cuphead_stage_forest_binding.py

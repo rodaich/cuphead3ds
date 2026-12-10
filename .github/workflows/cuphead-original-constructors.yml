@@ -260,6 +260,9 @@ jobs:
               tools.cuphead_builder.test_cuphead_gameobject_activation \
               tools.cuphead_builder.test_cuphead_player_startdead_proof \
               tools.cuphead_builder.test_cuphead_player_startdead_position_proof \
+              tools.cuphead_builder.test_cuphead_player_death_factory_proof \
+              tools.cuphead_builder.test_cuphead_player_revive_slots_proof \
+              tools.cuphead_builder.test_cuphead_death_effect_instantiate \
               tools.cuphead_builder.test_cuphead_level_player_sprite_aot \
               tools.cuphead_builder.test_cuphead_level_player_sprite_links_proof \
               tools.cuphead_builder.test_cuphead_unity_renderer_material \

@@ -3,6 +3,11 @@ from collections import Counter
 from contextlib import contextmanager
 import re
 
+try:
+    from .cuphead_strict_tree_bytes import MAX_BYTES, TreeBytesError, exact_tree_bytes
+except ImportError:
+    from cuphead_strict_tree_bytes import MAX_BYTES, TreeBytesError, exact_tree_bytes
+
 HEADER = ("m_GameObject", "m_Enabled", "m_Script", "m_Name")
 ASSEMBLY_NAME = re.compile(r"[A-Za-z0-9_][A-Za-z0-9_.-]*")
 VERSION = re.compile(r"2017\.\d+\.\d+[abfp]\d+")
@@ -19,7 +24,9 @@ SCHEMA_PHASES = frozenset({
     "generator_load_assembly_unverified", "generator_lookup_unverified",
     "monobehaviour_stock_unverified", "stock_header_decode_unverified",
     "generator_tree_merge_unverified", "payload_decode_unverified",
-    "payload_byte_extent_unverified",
+    "payload_byte_extent_unverified", "payload_local_input_unverified", "payload_local_extent_unverified",
+    "payload_local_budget_unverified", "payload_local_schema_unverified", "payload_local_boolean_unverified",
+    "payload_local_text_unverified", "payload_local_reader_unverified",
 })
 
 
@@ -62,14 +69,28 @@ def stock_plus_suffix(stock, generated):
     return root, keys
 
 
-def decode_strict(obj, stock, generated):
+def decode_strict(obj, stock, generated, *, linked_dialoguer=False):
     with schema_phase("stock_header_decode_unverified"):
         header = obj.read_typetree(nodes=stock, check_read=False)
     require(isinstance(header, dict) and set(HEADER) <= header.keys(), "invalid_stock_header")
     with schema_phase("generator_tree_merge_unverified"):
         tree, keys = stock_plus_suffix(stock, generated)
-    with schema_phase("payload_decode_unverified"):
-        decoded = obj.read_typetree(nodes=tree, check_read=True)
+    if linked_dialoguer:
+        # The accelerated UnityPy reader may fail on a generated nested tree.
+        # Use bounded object-local bytes for this one exact managed identity.
+        with schema_phase("payload_local_reader_unverified"):
+            size=obj.byte_size
+            require(type(size) is int and 0<size<=MAX_BYTES and type(obj.byte_start) is int
+                    and obj.byte_start>=0 and obj.byte_start%4==0,"payload_local_input_unverified")
+            data=obj.get_raw_data()
+            require(type(data) is bytes and len(data)==size,"payload_local_input_unverified")
+            try:
+                decoded=exact_tree_bytes(tree,data,obj.reader.endian)
+            except TreeBytesError as exc:
+                raise ScriptSchemaError(str(exc)) from None
+    else:
+        with schema_phase("payload_decode_unverified"):
+            decoded = obj.read_typetree(nodes=tree, check_read=True)
     require(isinstance(decoded, dict) and set(HEADER).union(keys) <= decoded.keys()
             and all(decoded[key] == header[key] for key in HEADER), "generated_payload_mismatch")
     return decoded, keys
@@ -144,4 +165,6 @@ class ManagedScriptSchemas:
             stock = get_typetree_node(ClassIDType.MonoBehaviour, obj.version)
         with schema_phase("generator_lookup_unverified"):
             generated = self.generators[version].get_nodes_up(binding[0] + ".dll", qualified)
-        return decode_strict(obj, stock, generated)
+        linked_dialoguer=(binding[0]=="Assembly-CSharp" and
+                          qualified=="DialoguerEditor.DialogueEditorMasterObjectWrapper")
+        return decode_strict(obj, stock, generated, linked_dialoguer=linked_dialoguer)

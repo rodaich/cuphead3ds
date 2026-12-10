@@ -212,15 +212,16 @@ class StageGraphTests(unittest.TestCase):
         make_serialized_settings(self.data / "globalgamemanagers",
                                  ["Assets/Z.unity", "Assets/A.unity"])
         make_level(self.data / "level1")
-        graph=stage_graph(self.root,"1")
-        tr=next(row for row in graph["objects"] if row["type"]=="Transform")
-        self.assertNotIn("m_RootOrder",tr["fields"])
-        self.assertEqual(tr.get("root_order_storage"),RELEASE_ROOT_ORDER_ABSENT)
         cmd = [sys.executable, str(Path(__file__).with_name("cuphead_stage_graph.py")),
                str(self.root), "--scene", "assets/a.unity"]
         valid = subprocess.run(cmd, text=True, capture_output=True, timeout=20)
         self.assertEqual(valid.returncode, 0, valid.stderr)
         report = json.loads(valid.stdout)
+        # UnityPy file handles are scoped to the finished subprocess, so
+        # cleanup can also remove these files on Windows.
+        tr=next(row for row in report["objects"] if row["type"]=="Transform")
+        self.assertNotIn("m_RootOrder",tr["fields"])
+        self.assertEqual(tr.get("root_order_storage"),RELEASE_ROOT_ORDER_ABSENT)
         self.assertEqual(report["summary"]["types"], {"BoxCollider2D": 1, "GameObject": 1, "Transform": 1})
         self.assertEqual(report["transform_roots"], [2])
         self.assertEqual(report["objects"][2]["fields"]["m_Size"], {"x": 2.0, "y": 3.0})

@@ -1,0 +1,79 @@
+"""Independently bounded release typetree decoding against authored Unity bytes."""
+import struct
+from types import SimpleNamespace
+import unittest
+
+try:
+    from .cuphead_strict_tree_bytes import ALIGN, TreeBytesError, exact_tree_bytes
+    from .cuphead_script_schema import ScriptSchemaError, decode_strict
+except ImportError:
+    from cuphead_strict_tree_bytes import ALIGN, TreeBytesError, exact_tree_bytes
+    from cuphead_script_schema import ScriptSchemaError, decode_strict
+
+
+def node(name,typ,*children,align=False):
+    return SimpleNamespace(m_Name=name,m_Type=typ,m_Children=children,m_MetaFlag=ALIGN if align else 0)
+
+
+def vector(name,item):
+    return node(name,"vector",node("Array","Array",node("size","int"),item))
+
+
+class StrictTreeBytesTests(unittest.TestCase):
+    def test_bounded_nested_arrays_and_alignment(self):
+        typ=node("Base","Root",
+            vector("bits",node("data","bool",align=True)),
+            vector("dialogues",node("data","Dialogue",node("name","string"),node("id","int"))))
+        data=(struct.pack("<i",3)+bytes((1,0,1,0))+struct.pack("<i",2)+
+              struct.pack("<i",1)+b"A\0\0\0"+struct.pack("<i",9)+struct.pack("<ii",0,11))
+        self.assertEqual(exact_tree_bytes(typ,data,"<"),{"bits":[True,False,True],"dialogues":[
+            {"name":"A","id":9},{"name":"","id":11}]})
+        for raw,label in (
+            (data[:-1],"extent"),(data+b"\0","extent"),(struct.pack("<i",0x7fffffff)+data[4:],"budget"),
+            (data[:4]+b"\x03"+data[5:],"boolean"),(data[:16]+b"\xff"+data[17:],"text"),
+        ):
+            with self.subTest(label=label),self.assertRaisesRegex(TreeBytesError,f"payload_local_{label}_unverified"):
+                exact_tree_bytes(typ,raw,"<")
+        with self.assertRaisesRegex(TreeBytesError,"schema"):
+            exact_tree_bytes(node("Base","Base",node("bad","ReferencedObject",node("id","int"))),b"1234","<")
+
+    def test_linked_path_preserves_stock_header_when_boost_reports_an_error(self):
+        try:
+            from UnityPy.enums import ClassIDType
+            from UnityPy.helpers.Tpk import get_typetree_node
+            from UnityPy.helpers.TypeTreeNode import TypeTreeNode
+            from UnityPy.helpers.TypeTreeHelper import read_typetree, write_typetree
+            from UnityPy.helpers.UnityVersion import UnityVersion
+            from UnityPy.streams import EndianBinaryReader, EndianBinaryWriter
+        except ImportError:
+            self.skipTest("UnityPy unavailable")
+        stock=get_typetree_node(ClassIDType.MonoBehaviour,UnityVersion.from_str("2017.4.40f1"))
+        suffix=TypeTreeNode(1,"ScriptData","data",-1,1,
+            [TypeTreeNode(2,"string","title",-1,1,[]),TypeTreeNode(2,"SInt32","count",4,1,[])])
+        generated=TypeTreeNode(0,stock.m_Type,stock.m_Name,-1,1,[*stock.m_Children,suffix])
+        value={"m_GameObject":{"m_FileID":0,"m_PathID":0},"m_Script":{"m_FileID":1,"m_PathID":12},
+               "m_Enabled":1,"m_Name":"","data":{"title":"ação","count":12}}
+        writer=EndianBinaryWriter(endian="<")
+        write_typetree(value,generated,writer)
+        class Object:
+            byte_size=len(writer.bytes)
+            byte_start=0
+            reader=SimpleNamespace(endian="<")
+
+            def get_raw_data(self):
+                return writer.bytes
+
+            def read_typetree(self,nodes,check_read):
+                if check_read:
+                    raise RuntimeError("private raw payload omitted by the public label")
+                return read_typetree(nodes,EndianBinaryReader(writer.bytes,endian="<"),byte_size=self.byte_size,
+                                     check_read=False)
+
+        obj=Object()
+        decoded,keys=decode_strict(obj,stock,generated,linked_dialoguer=True)
+        self.assertEqual((decoded,keys),(value,["data"]))
+        with self.assertRaisesRegex(ScriptSchemaError,"^payload_decode_unverified$"):
+            decode_strict(obj,stock,generated)
+        obj.byte_start=1
+        with self.assertRaisesRegex(ScriptSchemaError,"^payload_local_input_unverified$"):
+            decode_strict(obj,stock,generated,linked_dialoguer=True)
