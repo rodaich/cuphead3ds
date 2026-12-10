@@ -1,0 +1,54 @@
+"""Strict source fields remain private and only matching raw ABI gets writes."""
+from types import SimpleNamespace
+import unittest
+try:
+    from . import cuphead_prefab_scalar_source as src
+    from .cuphead_prefab_binding import PrefabBindingError
+except ImportError:
+    import cuphead_prefab_scalar_source as src
+    from cuphead_prefab_binding import PrefabBindingError
+
+
+class PrefabScalarSourceTests(unittest.TestCase):
+    def fixture(self):
+        owner=("local",1,"GameObject")
+        original=("local",2,"MonoBehaviour")
+        field=lambda name,sig,offset:dict(symbol="Inherited::"+name,signature_hex=sig,offset=offset)
+        fake=lambda token,name:dict(assembly_sha256="A",ref_types={token:name},object_sizes={token:64},
+                                     fields={"a":field("first","060c",4),"b":field("flag","0602",0),
+                                             "c":field("third","0608",16),"d":field("no","061c",20)})
+        layouts=[fake(t,n) for t,n in zip(src.IDENTITIES,src.NAMES)]
+        proof=SimpleNamespace(assembly_sha256="A",controller=layouts[0],motor=layouts[1],
+                              player_input=layouts[2],animation=layouts[3])
+        comp=dict(identity=original,metadata_status="script_generated",
+                  script=("Assembly-CSharp","",src.NAMES[0],("local",3,"MonoScript")))
+        words=src.source_scalars({"first":-0.0,"flag":True,"third":-2,"no":7,"ptr":{}},
+                                 ("first","flag","third","no","ptr"))
+        plan=dict(owners=[dict(owner=owner,components=[comp])],
+                  private_strict_scalar_sources=[dict(identity=original,words=words)])
+        return plan,proof
+
+    def test_exact_types_preserve_raw_bits_and_ignore_unsupported_fields(self):
+        plan,proof=self.fixture()
+        found=src.bind_scalar_rows(plan,proof)
+        self.assertEqual(found.slots,((0x02000a1d,64,4,3),(0x02000a1d,64,0,1),(0x02000a1d,64,16,2)))
+        self.assertEqual(found.writes,((1,0,0x80000000),(1,1,1),(1,2,0xfffffffe)))
+        self.assertEqual((found.captured_component_count,found.unbound_word_count),(1,1))
+        self.assertNotIn("2147483648",repr(found))
+
+    def test_snapshot_can_never_override_header_or_sneak_in_outside_target(self):
+        plan,proof=self.fixture()
+        plan["owners"][0]["components"][0]["metadata_status"]="script_header"
+        with self.assertRaisesRegex(PrefabBindingError,"not_strict_source"):
+            src.bind_scalar_rows(plan,proof)
+        plan,proof=self.fixture()
+        plan["private_strict_scalar_sources"][0]["identity"]=("other",2,"MonoBehaviour")
+        with self.assertRaisesRegex(PrefabBindingError,"not_in_exact_plan"):
+            src.bind_scalar_rows(plan,proof)
+
+    def test_shadowed_and_type_inconsistent_fields_are_not_guessed(self):
+        plan,proof=self.fixture()
+        proof.controller["fields"]["shadow"]={"symbol":"Child::first","signature_hex":"060c","offset":24}
+        plan["private_strict_scalar_sources"][0]["words"]["flag"]=(2,1)
+        self.assertEqual(src.bind_scalar_rows(plan,proof).writes,((1,0,0xfffffffe),))
+        self.assertEqual(src.source_scalars(dict(a=0.1,b=float("inf"),c=1<<32),("a","b","c")),{})

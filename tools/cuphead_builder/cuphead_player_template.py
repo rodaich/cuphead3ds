@@ -255,7 +255,7 @@ def plan_private_player_template(graph, load_missing=None):
             "covers_reference_materialization": False, "covers_runtime_instantiation": False}
 
 def summarize_player_template(graph, load_missing=None, native_check=None, private_output=None,
-                              source_spawn_check=None):
+                              source_spawn_check=None, private_scalar_sources=None):
     """Safe counts only. Detailed plan remains in memory."""
     try:
         plan = plan_private_player_template(graph, load_missing)
@@ -269,6 +269,12 @@ def summarize_player_template(graph, load_missing=None, native_check=None, priva
               "pointer_class_counts": dict(sorted(pointers.items())),
               "covers_reference_materialization": False, "covers_runtime_instantiation": False}
     if private_output is not None:
+        if private_scalar_sources is not None:
+            plan["private_strict_scalar_sources"]=[
+                {"identity": c["identity"], "words": private_scalar_sources[c["identity"]]}
+                for c in components if c["metadata_status"]=="script_generated" and
+                c["identity"] in private_scalar_sources
+            ]
         try:
             fd = os.open(private_output, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
             with os.fdopen(fd, "w", encoding="utf-8") as stream:

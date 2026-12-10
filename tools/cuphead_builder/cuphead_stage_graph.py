@@ -18,6 +18,7 @@ from pathlib import Path
 try:
     from .cuphead_level_contract import collision_owner_summary, extract_private_veggies_bounds, prove_veggies_boot_contract
     from .cuphead_player_template import PlayerTemplateError, summarize_player_template
+    from .cuphead_prefab_scalar_source import source_scalars
     from .cuphead_original_player_spawn import OriginalSpawnError, private_original_solo_spawn, read_raw_spawn_methods
     from .cuphead_player_template_native import PlayerTemplateNativeError, check_player_template_native
     from .cuphead_level_pose import summarize_veggies_anchor_pose
@@ -30,6 +31,7 @@ try:
 except ImportError:
     from cuphead_level_contract import collision_owner_summary, extract_private_veggies_bounds, prove_veggies_boot_contract
     from cuphead_player_template import PlayerTemplateError, summarize_player_template
+    from cuphead_prefab_scalar_source import source_scalars
     from cuphead_original_player_spawn import OriginalSpawnError, private_original_solo_spawn, read_raw_spawn_methods
     from cuphead_player_template_native import PlayerTemplateNativeError, check_player_template_native
     from cuphead_level_pose import summarize_veggies_anchor_pose
@@ -121,8 +123,9 @@ def external_table(serialized):
 
 
 class LocalExternalResolver:
-    def __init__(self, data, loader, schemas=None, physics_only=False):
+    def __init__(self, data, loader, schemas=None, physics_only=False, private_scalars=None):
         self.schemas = schemas
+        self.private_scalars = private_scalars
         self.physics_only = physics_only
         self.data, self.loader = data.resolve(strict=True), loader
         self.entries = {}
@@ -201,8 +204,11 @@ class LocalExternalResolver:
             tree, status = script_header(obj), "script_header"
             if self.schemas is not None:
                 try:
-                    tree, _ = generate_script_payload(obj, tree, self.cache[path], self.external_lists[path],
+                    tree, keys = generate_script_payload(obj, tree, self.cache[path], self.external_lists[path],
                                                        self.readers[path], self, self.schemas)
+                    if self.private_scalars is not None:
+                        source=(filename,pid,kind)
+                        self.private_scalars[source]=source_scalars(tree,keys)
                     status = "script_generated"
                 except Exception:
                     pass  # Closure records header-only as incomplete.
@@ -387,7 +393,8 @@ def stage_graph(install: Path, selector: str, *, loader=None, resolve_externals=
 
     result, edge_status = [], Counter()
     schemas = ManagedScriptSchemas(data) if generate_script_fields else None
-    resolver = LocalExternalResolver(data, loader, schemas, physics_only) if (
+    private_scalars = {} if private_player_template is not None else None
+    resolver = LocalExternalResolver(data, loader, schemas, physics_only, private_scalars) if (
         resolve_externals or expand_externals or schemas) else None
     readers = {obj.path_id: obj for obj in objects}
     script_failures = Counter()
@@ -413,6 +420,9 @@ def stage_graph(install: Path, selector: str, *, loader=None, resolve_externals=
                         plain({key: decoded[key] for key in keys})
                         tree, generated_keys = decoded, keys
                         node["status"] = "script_generated"
+                        if private_scalars is not None:
+                            source=(level_path.name,obj.path_id,kind)
+                            private_scalars[source]=source_scalars(tree,keys)
                     except Exception as exc:
                         reason = str(exc) if isinstance(exc, ScriptSchemaError) else type(exc).__name__
                         script_failures[reason] += 1
@@ -504,6 +514,7 @@ def stage_graph(install: Path, selector: str, *, loader=None, resolve_externals=
             load_player_structure,
             native_structure if player_template_compiler else None, private_output=private_player_template,
             source_spawn_check=solo_spawn_counts if verify_solo_spawn else None,
+            private_scalar_sources=private_scalars,
         )
     else:
         template_summary = None

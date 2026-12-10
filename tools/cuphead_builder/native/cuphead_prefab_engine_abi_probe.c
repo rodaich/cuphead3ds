@@ -1,0 +1,83 @@
+/* Standalone witness executable. No original game or scene data is required. */
+#include "cuphead_managed_string.h"
+#include "cuphead_object_arena.h"
+#include "cuphead_prefab_materialize.h"
+#include "cuphead_unity_create.h"
+#include "cuphead_unity_physics_state.h"
+#ifdef CUP_PREFAB_ABI_HOST_REPORT
+#include <stdio.h>
+#endif
+
+static _Alignas(8) unsigned char arena[1024];
+static const uint16_t name[] = { 'a','b','i' };
+static const uint32_t size_xy[] = { 0x3f800000u, 0x40000000u };
+
+static CupPrefabOwnerSpec owners[] = {
+    {0,UINT32_MAX,1,CUP_U_TRANSFORM_PLAIN,1,{{0,0,0},{0,0,0,0x3f800000u},{0x3f800000u,0x3f800000u,0x3f800000u}}},
+    {0,0,1,CUP_U_TRANSFORM_RECT,1,{{0,0,0},{0,0,0,0x3f800000u},{0x3f800000u,0x3f800000u,0x3f800000u}}}
+};
+static CupPrefabComponentSpec components[] = {
+    {0,CUP_NATIVE_TRANSFORM,0}, {0,CUP_NATIVE_BOX_COLLIDER_2D,0},
+    {0,CUP_NATIVE_RIGIDBODY_2D,0}, {1,CUP_NATIVE_TRANSFORM,0}
+};
+
+int main(void)
+{
+    unsigned char *owner_row[2], *component_row[4];
+    uint32_t sizes[4], check;
+    if (!cup_rt_bind_arena(arena,sizeof(arena)))
+        return 1;
+    unsigned char *label = cup_rt_intern_string(name,3);
+    unsigned char *owner = cup_u_create_named_gameobject(label);
+    if (!owner)
+        return 2;
+    unsigned char *transform = cup_u_get_transform(owner,CUP_NATIVE_TRANSFORM);
+    unsigned char *box = cup_u_add_box_collider_2d(owner);
+    unsigned char *body = cup_u_add_rigidbody_2d(owner);
+    if (!cup_rt_read_payload_size(owner,CUP_NATIVE_GAMEOBJECT,&sizes[0])
+        || !cup_rt_read_payload_size(transform,CUP_NATIVE_TRANSFORM,&sizes[1])
+        || !cup_rt_read_payload_size(box,CUP_NATIVE_BOX_COLLIDER_2D,&sizes[2])
+        || !cup_rt_read_payload_size(body,CUP_NATIVE_RIGIDBODY_2D,&sizes[3]))
+        return 3;
+
+    owners[0].payload_bytes = owners[1].payload_bytes = sizes[0];
+    components[0].payload_bytes = components[3].payload_bytes = sizes[1];
+    components[1].payload_bytes = sizes[2];
+    components[2].payload_bytes = sizes[3];
+
+    if (!cup_u_materialize_prefab_structure(cup_rt_generation(),owners,2,components,4,
+                                           owner_row,component_row)
+        || !cup_u_transform_is_plain(component_row[0])
+        || cup_u_transform_is_plain(component_row[3])
+        || cup_u_get_transform(owner_row[1],CUP_NATIVE_TRANSFORM)!=component_row[3]
+        || !cup_rt_read_payload_size(component_row[3],CUP_NATIVE_TRANSFORM,&check) || check!=sizes[1]
+        || !cup_u_set_box_collider_size(component_row[1],size_xy)
+        || !cup_u_set_box_collider_trigger(component_row[1],0)
+        || !cup_u_set_rigidbody_gravity_scale(component_row[2],0x3f800000u)
+        || !cup_u_set_rigidbody_drag(component_row[2],0)
+        || !cup_u_set_rigidbody_angular_drag(component_row[2],0)
+        || !cup_u_set_rigidbody_kinematic(component_row[2],0))
+        return 4;
+
+    CupBoxCollider2DState box_state;
+    CupRigidbody2DState body_state;
+    if (!cup_u_read_box_collider_state(component_row[1],&box_state)
+        || box_state.size_xy[0]!=size_xy[0] || box_state.size_xy[1]!=size_xy[1] || box_state.is_trigger
+        || !cup_u_read_rigidbody_state(component_row[2],&body_state)
+        || body_state.gravity_scale!=0x3f800000u || body_state.is_kinematic)
+        return 5;
+#ifdef CUP_PREFAB_ABI_HOST_REPORT
+    printf("GameObject %08x %u\nTransform %08x %u\nRectTransform %08x %u\n"
+           "BoxCollider2D %08x %u\nRigidbody2D %08x %u\n",
+           (unsigned)CUP_NATIVE_GAMEOBJECT,(unsigned)sizes[0],
+           (unsigned)CUP_NATIVE_TRANSFORM,(unsigned)sizes[1],
+           (unsigned)CUP_NATIVE_TRANSFORM,(unsigned)check,
+           (unsigned)CUP_NATIVE_BOX_COLLIDER_2D,(unsigned)sizes[2],
+           (unsigned)CUP_NATIVE_RIGIDBODY_2D,(unsigned)sizes[3]);
+#else
+    /* Host witness is used to produce sizes. This ARM target guards parity. */
+    if (sizes[0]!=4 || sizes[1]!=4 || sizes[2]!=28 || sizes[3]!=20)
+        return 6;
+#endif
+    return 0;
+}

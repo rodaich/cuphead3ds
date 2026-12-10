@@ -20,7 +20,6 @@ INT32 = 0x01000090
 FIELD_DIGEST = "f7992da0842ff77f6202ca21d6f73ca67d26598e50e4c8db8d0d264e6ba78fc5"
 ENUMS = {0x24cc:"Zone",0x0f80:"Filter"}
 LIST_SIG = bytes.fromhex("061512050111a4cc")
-LIST_CODED = 0x205
 BASE_KEY, SLOT_KEY = f"0x{OWNER:08x}", f"0x{PUZZLE_ORDER:08x}"
 
 
@@ -39,8 +38,15 @@ def at(rows_, rid):
 
 
 def signed_mscorlib(md, ref, target):
+    expected_type={
+        "System.Object":"playerdata_layout_wrong_object_type",
+        "System.Enum":"playerdata_layout_wrong_enum_base_type",
+        "System.Int32":"playerdata_layout_wrong_int32_type",
+        "System.Collections.Generic.List`1":"playerdata_layout_wrong_list_type",
+    }.get(target)
     scope=ref.ResolutionScope
-    need(type_name(ref)==target and table_name(scope)=="AssemblyRef","playerdata_layout_wrong_clr_type")
+    need(expected_type is not None and type_name(ref)==target and table_name(scope)=="AssemblyRef",
+         expected_type or "playerdata_layout_unknown_clr_type")
     signature=identity(scope.row)
     need(signature[0]=="mscorlib" and signature[-1]==bytes.fromhex("b77a5c561934e089"),
          "playerdata_layout_wrong_clr_scope")
@@ -52,6 +58,18 @@ def signed_mscorlib(md, ref, target):
     need(len(asm)==1 and identity(asm[0])==signature and len(definitions)==1,
          "playerdata_layout_wrong_linked_clr_type")
     return definitions[0],mt
+
+
+def decode_zone_list(sig):
+    """Decode FIELD GENERICINST CLASS List`1 <VALUETYPE Zone> from original bytes."""
+    need(sig[:3]==b"\x06\x15\x12","playerdata_layout_wrong_list_signature")
+    list_coded,next_pos=coded_index(sig,3)
+    count,argument=coded_index(sig,next_pos)
+    need((list_coded&3)==1 and (list_coded>>2)>0 and count==1 and
+         sig[argument:argument+1]==b"\x11","playerdata_layout_wrong_list_signature")
+    enum_coded,end=coded_index(sig,argument+1)
+    need(enum_coded==0x24cc and end==len(sig),"playerdata_layout_wrong_list_argument")
+    return list_coded>>2,enum_coded
 
 
 def layout_rows(field_records, class_ref, enum_i4, closed_list, *, expected_digest=FIELD_DIGEST):
@@ -77,7 +95,7 @@ def layout_rows(field_records, class_ref, enum_i4, closed_list, *, expected_dige
             elif raw==b"\x06\x1d\x08":
                 shape,target="int32_szarray",f"0x{INT32:08x}"
             elif raw==LIST_SIG:
-                closed_list()
+                closed_list(*decode_zone_list(raw))
                 shape,target="list_enum_i4",None
             elif raw[:2] in (b"\x06\x11",b"\x06\x12"):
                 coded,end=coded_index(raw,2)
@@ -151,13 +169,13 @@ def prove_playerdata_layout(md,tables,game):
                  and not vals[0].Flags.fdHasFieldRVA and not vals[0].Flags.fdLiteral,
                  "playerdata_layout_wrong_enum_storage")
 
-        def closed_list():
-            ref=at(typerefs,LIST_CODED>>2)
+        def closed_list(rid, enum_coded):
+            ref=at(typerefs,rid)
             definition,linked=signed_mscorlib(md,ref,"System.Collections.Generic.List`1")
             need(sum(table_name(row.Owner)=="TypeDef" and row.Owner.row is definition and row.Number==0
                      for row in rows(linked,"GenericParam"))==1,
                  "playerdata_layout_wrong_generic_reference")
-            enum_i4(0x24cc)
+            enum_i4(enum_coded)
 
         out=layout_rows(records,class_ref,enum_i4,closed_list)
         span=out["fields"].get(SLOT_KEY,{})
