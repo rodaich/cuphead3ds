@@ -270,15 +270,18 @@ def check_value_types(bindings, index, assembly, enum32, fields, externals=None)
 def normalize(op):
     if op.endswith(".s") and op[:-2] in BRANCH - {"switch"}:
         return op[:-2]
-    if op == "ldarg.s":
-        return "ldarg"
+    if op in {"ldarg.s", "starg.s"}:
+        return op[:-2]
     return op
 
 
 def load_arg(index, operand):
     # Old dumps stringify dncil.Argument as “argument(0x0000)”.
     if isinstance(operand, str) and operand.startswith("argument(") and operand.endswith(")"):
-        operand = int(operand[9:-1], 0)
+        try:
+            operand = int(operand[9:-1], 0)
+        except ValueError as exc:
+            raise Unsupported("invalid argument index") from exc
     require(type(operand) is int and 0 <= operand < index, "invalid argument index")
     return operand
 
@@ -567,6 +570,16 @@ def lower_method(token, record, get_sig, methods, fields, enum32, ref_types, met
                     kind = value_kind(markers[param])
                     pushed = (kind,)
                     statement = f"{stack(0, kind)} = arg{param};"
+            elif op == "starg":
+                index = load_arg(nargs + int(instance), operand)
+                require(not instance or index != 0, "starg cannot replace the receiver in this backend")
+                require(height >= 1, "evaluation stack underflow")
+                param = index - int(instance)
+                marker = markers[param]
+                require(marker != 0x02, "boolean argument stores require explicit storage-width semantics")
+                kind = value_kind(marker)
+                drops, required = 1, (kind,)
+                statement = f"arg{param} = {stack(1, types[-1])};"
             elif op in {"ldc.i4", "ldc.i4.s", "ldc.i4.m1", *(f"ldc.i4.{k}" for k in range(9))}:
                 if op.endswith(".m1"):
                     number = -1
