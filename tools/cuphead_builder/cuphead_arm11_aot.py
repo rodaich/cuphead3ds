@@ -516,6 +516,49 @@ def inventory_member_site(ins, operand, opcode, rid, name, signature, spec):
             "unverified original inventory closed list scope")
 
 
+MAP_PROGRESS_CTOR=0x06000f0d
+MAP_PROGRESS_OWNER="0x02000417"
+MAP_PROGRESS_LIST_TAG="0x02b0000a"
+MAP_PROGRESS_ARRAY_TAG="0x02d0000a"
+MAP_PROGRESS_LIST_SPEC="15120501129054"
+MAP_PROGRESS_CODE=(
+    (0x94e37,"ldarg.0","02"), (0x94e38,"ldc.i4.3","19"), (0x94e39,"stfld","7d21180004"),
+    (0x94e3e,"ldarg.0","02"), (0x94e3f,"call","288c01000a"), (0x94e44,"ldarg.0","02"),
+    (0x94e45,"newobj","739306000a"), (0x94e4a,"stfld","7d22180004"), (0x94e4f,"ret","2a"),
+)
+
+
+def validate_map_progress_proof(proof, methods, fields, object_sizes, ref_types,
+                                closed_lists, array_types, value_types):
+    require(isinstance(proof,dict) and proof.get("proves_runtime_enumeration") is False
+            and proof.get("list_sites",{}).get((MAP_PROGRESS_CTOR,0x94e45))==(0x0a000693,0x04001822),
+            "invalid original map progression source receipt")
+    layouts=proof.get("layouts",{})
+    require(isinstance(layouts,dict) and layouts.get("object_sizes",{}).get(MAP_PROGRESS_OWNER)==8
+            and layouts.get("closed_list_slots",{}).get("0x04001822")==
+            {"spec":MAP_PROGRESS_LIST_SPEC,"element":"0x02000415"}
+            and ref_types.get(MAP_PROGRESS_OWNER)=="MapDataManager"
+            and (object_sizes or {}).get(MAP_PROGRESS_OWNER)==8,
+            "invalid original map progression layout")
+    for f,symbol,sig,offset in (("0x04001821","currentMap","06118be0",0),
+                                ("0x04001822","mapData","06"+MAP_PROGRESS_LIST_SPEC,4)):
+        expect={"owner":"MapDataManager","owner_token":MAP_PROGRESS_OWNER,"symbol":"MapDataManager::"+symbol,
+                "signature_hex":sig,"offset":offset,"object_size":8}
+        require((fields or {}).get(f)==expect and layouts.get("fields",{}).get(f)==expect,
+                "invalid original map progression field layout")
+    rec=methods.get(MAP_PROGRESS_CTOR,{})
+    require(tuple(rec.get(k) for k in ("assembly","type","declaring_type_token","name","signature_hex",
+                                      "is_static","body_status","exception_handlers"))==
+            ("Assembly-CSharp.dll","MapDataManager",MAP_PROGRESS_OWNER,".ctor","200001",False,"decoded",[])
+            and not rec.get("local_signature_hex")
+            and tuple((x.get("offset"),x.get("opcode"),x.get("bytes"))
+                      for x in rec.get("instructions",()))==MAP_PROGRESS_CODE,
+            "invalid original map progression constructor body")
+    require(not ({MAP_PROGRESS_LIST_TAG,MAP_PROGRESS_ARRAY_TAG}&(set(ref_types)|set(value_types or {})
+                 |{v.get("tag") for v in closed_lists.values()}|{v.get("tag") for v in (array_types or {}).values()})),
+            "map progression type tags collide with unrelated binding")
+
+
 def validate_player_inventory_proof(proof, methods, fields, object_sizes, ref_types,
                                     closed_lists, array_types, value_types):
     list_fields={0x04000000|rid:(offset,sig) for _,_,_,sig,rid,_,offset,_,_ in INVENTORY_LISTS}
@@ -1598,7 +1641,7 @@ def scoped_string_accessor(operand):
 
 def lower_method(token, record, get_sig, methods, fields, enum32, ref_types, method_owners,
                  local_signatures, factories, object_sizes, arena_ref_writes, base_prefixes, test_types,
-                 unity_registry, lookup_types, store_types, value_types, closed_lists, externals, array_types, fixed_time, vector2_math, camera_values, core_quat, boxcast_replay, hit_access, managed_ascii_casing, core_rect, bounds_positions, bounds_slots_setup, nullable_float, setup_layer_names, transform_helpers, transform_parent_property, level_bounds_insert, level_world_activation, raycast_geometry, single_boxcast_proof, raycast_world_position_proof, raycast_owner_math_proof, raycast_platform_proof, player_input_awake_proof, raycast_color_proof, raycast_debug_proof, platform_addchild_dispatch, player_find_proof, ground_action_proof, transform_contains_proof, deferred_destroy_proof, transform_growth_proof):
+                 unity_registry, lookup_types, store_types, value_types, closed_lists, externals, array_types, fixed_time, vector2_math, camera_values, core_quat, boxcast_replay, hit_access, managed_ascii_casing, core_rect, bounds_positions, bounds_slots_setup, nullable_float, setup_layer_names, transform_helpers, transform_parent_property, level_bounds_insert, level_world_activation, raycast_geometry, single_boxcast_proof, raycast_world_position_proof, raycast_owner_math_proof, raycast_platform_proof, player_input_awake_proof, raycast_color_proof, raycast_debug_proof, platform_addchild_dispatch, player_find_proof, ground_action_proof, transform_contains_proof, deferred_destroy_proof, transform_growth_proof, map_progress_proof):
     require(record.get("body_status") == "decoded", "method body was not decoded")
     require(record.get("exception_handlers") == [], "exception handlers or unknown exception metadata")
     markers, result, instance = get_sig(token)
@@ -1620,6 +1663,7 @@ def lower_method(token, record, get_sig, methods, fields, enum32, ref_types, met
                        and record.get("signature_hex")=="200001")
     playerdata_lists=player_find_proof is not None and "playerdata_lists" in player_find_proof
     inventory_ctor=(player_find_proof is not None and "inventory" in player_find_proof and token==INVENTORY_CTOR)
+    map_ctor=(map_progress_proof is not None and token==MAP_PROGRESS_CTOR)
     locals_ = locals_signature(token, record, enum32, local_signatures, ref_types, value_types, player_find_array,
                                playerdata_list_locals=playerdata_lists and token==0x06000e89)
     player_arrays=player_find_proof.get("arrays",{}) if player_find_array else {}
@@ -2408,6 +2452,16 @@ def lower_method(token, record, get_sig, methods, fields, enum32, ref_types, met
                 else:
                     drops, required = 2, (types[-2], "float")
                     statement = f"{local} = cup_u32({stack(1, 'float')});"
+            elif map_ctor and op=="stfld" and ins["offset"]==0x94e4a:
+                kind="ref:"+MAP_PROGRESS_LIST_TAG
+                require(height>=2 and types[-2:]==("self",kind) and isinstance(operand,dict)
+                        and tuple(operand.get(k) for k in ("kind","table","rid","declaring_type_token","symbol"))==
+                        ("metadata_token","Field",0x1822,MAP_PROGRESS_OWNER,"MapDataManager::mapData"),
+                        "unverified original map progression list store")
+                drops,required=2,("self",kind)
+                statement=(f"{{ u32 bytes; if (!cup_rt_read_payload_size(self,{MAP_PROGRESS_OWNER}u,&bytes) "
+                           f"|| bytes!=8u || !cup_rt_store_ref(self+4u,{stack(1,kind)},{MAP_PROGRESS_LIST_TAG}u)) "
+                           "__builtin_trap(); }")
             elif (inventory_ctor and ((op=="stfld" and ins["offset"] in INVENTORY_LIST_FIELDS) or
                                       (op=="ldfld" and ins["offset"] in (0x9451b,0x9452b)))):
                 row=(INVENTORY_LIST_FIELDS[ins["offset"]] if op=="stfld" else INVENTORY_LISTS[0])
@@ -2722,6 +2776,13 @@ def lower_method(token, record, get_sig, methods, fields, enum32, ref_types, met
                 dest = stack(1, kind)
                 statement = (f"{dest} = cup_u_create_named_gameobject({stack(1, types[-1])}); "
                              f"if (!{dest}) {{ __builtin_trap(); }}")
+            elif map_ctor and op=="newobj" and ins["offset"]==0x94e45:
+                inventory_member_site(ins,operand,"newobj",0x693,".ctor","200001",MAP_PROGRESS_LIST_SPEC)
+                kind="ref:"+MAP_PROGRESS_LIST_TAG
+                adds,pushed=1,(kind,)
+                dest=stack(0,kind)
+                # CUP_PROGRESS_MAP_DATA is the independently typed arena kind 2.
+                statement=f"{dest}=cup_progress_ref_list_create(2); if (!{dest}) __builtin_trap();"
             elif inventory_ctor and op=="newobj" and ins["offset"] in INVENTORY_LIST_CTORS:
                 row=INVENTORY_LIST_CTORS[ins["offset"]]
                 _,rid,_,spec,_,_,_,tag,helper=row
@@ -3613,7 +3674,7 @@ def field_layout(owner_name, owner_token, operand, fields, enum32, ref_types, th
     return offset, width, marker
 
 
-def emit_c(methods, roots, fields=None, enum32=None, ref_types=None, method_owners=None, local_signatures=None, factories=(), object_sizes=None, arena_ref_writes=False, base_prefixes=None, unity_registry=False, value_types=None, closed_lists=None, external_types=None, array_types=None, proven_collision_arrays=None, fixed_time=None, vector2_math=None, camera_values=None, core_quat=None, settings_hot=None, boxcast_replay=False, hit_access=None, managed_strings=False, managed_ascii_casing=False, core_rect=None, bounds_positions=False, bounds_slots_setup=False, nullable_float=False, setup_layer_names=None, transform_helpers=None, transform_parent_property=False, level_bounds_insert=False, level_world_activation=False, raycast_geometry=None, single_boxcast_proof=None, raycast_world_position_proof=None, raycast_owner_math_proof=None, raycast_platform_proof=None, player_input_awake_proof=None, raycast_color_proof=None, raycast_debug_proof=None, platform_addchild_dispatch=None, player_find_proof=None, ground_action_proof=None, transform_contains_proof=None, deferred_destroy_proof=None, transform_growth_proof=None):
+def emit_c(methods, roots, fields=None, enum32=None, ref_types=None, method_owners=None, local_signatures=None, factories=(), object_sizes=None, arena_ref_writes=False, base_prefixes=None, unity_registry=False, value_types=None, closed_lists=None, external_types=None, array_types=None, proven_collision_arrays=None, fixed_time=None, vector2_math=None, camera_values=None, core_quat=None, settings_hot=None, boxcast_replay=False, hit_access=None, managed_strings=False, managed_ascii_casing=False, core_rect=None, bounds_positions=False, bounds_slots_setup=False, nullable_float=False, setup_layer_names=None, transform_helpers=None, transform_parent_property=False, level_bounds_insert=False, level_world_activation=False, raycast_geometry=None, single_boxcast_proof=None, raycast_world_position_proof=None, raycast_owner_math_proof=None, raycast_platform_proof=None, player_input_awake_proof=None, raycast_color_proof=None, raycast_debug_proof=None, platform_addchild_dispatch=None, player_find_proof=None, ground_action_proof=None, transform_contains_proof=None, deferred_destroy_proof=None, transform_growth_proof=None, map_progress_proof=None):
     """Lower selected methods and their same-module call closure."""
     signatures = {}
     definitions = {}
@@ -3748,6 +3809,10 @@ def emit_c(methods, roots, fields=None, enum32=None, ref_types=None, method_owne
                 "0x02e00007" not in (value_types or {}) and
                 all(a.get("tag")!="0x02e00007" for a in (array_types or {}).values()),
                 "invalid original PlayerData puzzle layout")
+    if map_progress_proof is not None:
+        require(arena_ref_writes,"map progression requires checked arena writes")
+        validate_map_progress_proof(map_progress_proof,methods,fields,object_sizes,ref_types,
+                                    closed_lists,array_types,value_types)
     if player_find_proof is not None and "inventory" in player_find_proof:
         require(arena_ref_writes,"inventory layout requires checked arena writes")
         validate_player_inventory_proof(player_find_proof["inventory"],methods,fields,object_sizes,
@@ -4125,7 +4190,7 @@ def emit_c(methods, roots, fields=None, enum32=None, ref_types=None, method_owne
                 continue
             definitions[token], deps = lower_method(token, methods[token], get_sig, methods, fields or {}, enum32,
                                                       ref_types, method_owners, local_signatures, all_factories,
-                                                      object_sizes or {}, arena_ref_writes, base_prefixes, test_types, unity_registry, lookup_types, store_types, value_types, closed_lists, externals, array_types, fixed_time, vector2_math, camera_values, core_quat, boxcast_replay, hit_access, managed_ascii_casing, core_rect, bounds_positions, bounds_slots_setup, nullable_float, setup_layer_names, transform_helpers, transform_parent_property, level_bounds_insert, level_world_activation, raycast_geometry, single_boxcast_proof, raycast_world_position_proof, raycast_owner_math_proof, raycast_platform_proof, player_input_awake_proof, raycast_color_proof, raycast_debug_proof, platform_addchild_dispatch, player_find_proof, ground_action_proof, transform_contains_proof, deferred_destroy_proof, transform_growth_proof)
+                                                      object_sizes or {}, arena_ref_writes, base_prefixes, test_types, unity_registry, lookup_types, store_types, value_types, closed_lists, externals, array_types, fixed_time, vector2_math, camera_values, core_quat, boxcast_replay, hit_access, managed_ascii_casing, core_rect, bounds_positions, bounds_slots_setup, nullable_float, setup_layer_names, transform_helpers, transform_parent_property, level_bounds_insert, level_world_activation, raycast_geometry, single_boxcast_proof, raycast_world_position_proof, raycast_owner_math_proof, raycast_platform_proof, player_input_awake_proof, raycast_color_proof, raycast_debug_proof, platform_addchild_dispatch, player_find_proof, ground_action_proof, transform_contains_proof, deferred_destroy_proof, transform_growth_proof, map_progress_proof)
         except Unsupported as exc:
             record = methods.get(token, {})
             raise Unsupported(f"{token:#010x} {record.get('type', '')}::{record.get('name', '')}: {exc}") from exc
@@ -4285,6 +4350,7 @@ def emit_c(methods, roots, fields=None, enum32=None, ref_types=None, method_owne
     if any("cup_u_read_component_gameobject(" in body for body in bodies):
         header.append("extern int cup_u_read_component_gameobject(const unsigned char *, unsigned char **);")
     for symbol,prototype in (
+        ("cup_progress_ref_list_create","unsigned char *cup_progress_ref_list_create(int);"),
         ("cup_u_new_playerdata_weapon_list","unsigned char *cup_u_new_playerdata_weapon_list(void);"),
         ("cup_u_new_playerdata_super_list","unsigned char *cup_u_new_playerdata_super_list(void);"),
         ("cup_u_new_playerdata_charm_list","unsigned char *cup_u_new_playerdata_charm_list(void);"),

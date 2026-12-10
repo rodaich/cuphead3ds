@@ -89,13 +89,11 @@ class PrefabSpriteLinksTests(unittest.TestCase):
         row, = self.rows()
         self.assertEqual(row.sprite.status, "unverified_external")
         self.externals[0].guid = bytes(16)
-        # A case-insensitive filesystem cannot create both names. Inject
-        # the same directory listing without relaxing collision handling.
-        entries = [*self.data.iterdir(), self.data / "SHAREDASSETS8.ASSETS"]
-        iterdir = Path.iterdir
-        with patch.object(Path, "iterdir",
-                          lambda path: iter(entries) if path == self.data else iterdir(path)):
-            row, = self.rows()
+        # Inject ambiguity after discovery: this fixture works on filesystems
+        # that cannot create two case-only names and never relaxes the resolver.
+        resolver = links.LocalExternalResolver(self.data,lambda p:self.files[Path(p).name])
+        resolver.entries["sharedassets8.assets"].append(self.data / "SHAREDASSETS8.ASSETS")
+        row, = links.renderers(self.plan,resolver)
         self.assertEqual(row.sprite.status, "unverified_external")
 
     def test_invalid_vector_is_not_an_authored_empty_array(self):
