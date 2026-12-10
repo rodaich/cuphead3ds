@@ -747,6 +747,23 @@ PLAYERDATA_PUZZLE_LIST_CALLS = {
 }
 
 
+PAUSE_STATE_READS={0x06003d64:(0x21d157,),0x06004105:(0x233a73,),0x06003ae9:(0x2109bc,),
+                   0x06003aea:(0x210a48,),0x06003aeb:(0x210ac1,)}
+PAUSE_STATE_WRITES={0x06003ae6:(0x21098c,0),0x06003ae9:(0x2109c9,1),0x06003aea:(0x210a54,0)}
+PAUSE_STATE_READERS={0x06003d64:("0x02000a1d","LevelPlayerController","OnDeath"),
+                     0x06004105:("0x02000a99","PlanePlayerController","OnDeath"),
+                     0x06003ae6:("0x020009ca","PauseManager","Reset"),
+                     0x06003ae9:("0x020009ca","PauseManager","Pause"),
+                     0x06003aea:("0x020009ca","PauseManager","Unpause"),
+                     0x06003aeb:("0x020009ca","PauseManager","Toggle")}
+PAUSE_STATE_BODY_SHA={
+    0x06003d64:"f9a447cef068b192244bfd372a7ef3ff7a6759af2e17ef9b901132c07e645355",
+    0x06004105:"a57cdee9c5b9f330c245e64605b2dabe592b93fa077f4f56b790974e67b7cd2f",
+    0x06003ae6:"542d691aff826c8b802d6a36ef8a0c005fcc623219a8b545ebca7fa1487c621d",
+    0x06003ae9:"325af095c6feac18d52fc5b07fb4c1f4e306ade406f4351e889602bcd6f2c571",
+    0x06003aea:"6b3cef0b7c753dbcf52ca1628077575e5a92740a12491892911adbd86a354d93",
+    0x06003aeb:"c5bcb3e428ceda7f7a69b12d26d9c4044741911a25b9742df5327aad62c6b4cb",
+}
 PLAYER_REVIVE_SITES={0x06003b37:(0x21d25d,0x21d263,0x21d268),0x06003b3a:(0x21d270,0x21d276,0x21d27b)}
 PLAYER_REVIVE_NAMES={0x06003b37:"OnPreRevive",0x06003b3a:"OnRevive"}
 PLAYER_REVIVE_POSITION={
@@ -1945,6 +1962,13 @@ def lower_method(token, record, get_sig, methods, fields, enum32, ref_types, met
                 and sha256(bytes.fromhex("".join(i["bytes"] for i in items))).hexdigest()==scope["body_sha256"],
                 "original scoped Dialoguer.Initialize body changed")
         return (declaration(token,get_sig(token))+" { if (!cup_dialoguer_initialize_bound()) __builtin_trap(); }"),set()
+    pause_slot=bool(player_find_proof and "pause_state" in player_find_proof and token in PAUSE_STATE_READERS)
+    if pause_slot:
+        require(record.get("assembly")=="Assembly-CSharp.dll" and
+                tuple(record.get(k) for k in ("declaring_type_token","type","name"))==PAUSE_STATE_READERS[token]
+                and all(isinstance(i.get("bytes"),str) and re.fullmatch(r"(?:[0-9a-f]{2})+",i["bytes"]) for i in items)
+                and sha256(bytes.fromhex("".join(i["bytes"] for i in items))).hexdigest()==PAUSE_STATE_BODY_SHA[token],
+                "original PauseManager.state scoped body changed")
     death_field=player_find_proof.get("player_death_field") if player_find_proof else None
     if death_field and (token in PLAYER_DEATH_ACCESSORS or token==0x060042e3):
         digest=(PLAYER_DEATH_ACCESSORS[token][2] if token in PLAYER_DEATH_ACCESSORS else
@@ -2573,6 +2597,34 @@ def lower_method(token, record, get_sig, methods, fields, enum32, ref_types, met
                     drops,required=2,(owner,"value")
                     statement=(f"if (!cup_u_set_gameobject_active_scoped({stack(2,owner)},{stack(1)})) "
                                "__builtin_trap();")
+            elif pause_slot and (ins["offset"] in PAUSE_STATE_READS.get(token,()) or
+                                  ins["offset"]==PAUSE_STATE_WRITES.get(token,(-1,0))[0]):
+                write=ins["offset"]==PAUSE_STATE_WRITES.get(token,(-1,0))[0]
+                require(isinstance(operand,dict) and
+                        tuple(operand.get(k) for k in ("kind","table","rid","symbol","declaring_type_token"))==
+                        ("metadata_token","Field",0x42a4,"PauseManager::state","0x020009ca") and
+                        (op,ins.get("bytes"))==(("stsfld","80a4420004") if write else ("ldsfld","7ea4420004")),
+                        "original PauseManager.state operand changed")
+                if write:
+                    word=PAUSE_STATE_WRITES[token][1]
+                    require(types[-1:]==("value",) and i>0 and items[i-1].get("opcode")==f"ldc.i4.{word}"
+                            and items[i-1].get("bytes")==f"{0x16+word:02x}",
+                            "original PauseManager.state writer changed")
+                    drops,required=1,("value",)
+                    statement=(f"if (!cup_u_pause_state_write(0x{ins['offset']:x}u,{stack(1)})) "
+                               "__builtin_trap();")
+                else:
+                    if token in (0x06003d64,0x06004105):
+                        require(i+4<len(items) and
+                                (items[i+1].get("opcode"),items[i+1].get("bytes"))==("ldc.i4.1","17") and
+                                items[i+2].get("opcode")=="bne.un" and items[i+2].get("operand")==items[i+4]["offset"] and
+                                (items[i+3].get("opcode"),items[i+3].get("bytes"))==("call","28ea3a0006") and
+                                isinstance(items[i+3].get("operand"),dict) and
+                                tuple(items[i+3]["operand"].get(k) for k in ("kind","table","rid","symbol"))==
+                                ("metadata_token","MethodDef",0x3aea,"PauseManager::Unpause"),
+                                "original player death no longer calls exact Unpause on Paused")
+                    adds,pushed=1,("value",)
+                    statement=f"if (!cup_u_pause_state_read(&{stack(0)})) __builtin_trap();"
             elif startdead and ins["offset"]-startdead_delta in startdead["sites"]:
                 game_object="ref:0x01000012"
                 if ins["offset"]-startdead_delta==0x21d205:
@@ -4976,6 +5028,12 @@ def emit_c(methods, roots, fields=None, enum32=None, ref_types=None, method_owne
                     "method":0x06003d66,"owner":0x02000a1d,"sites":(0x21d205,0x21d20b),
                     "core":(0x06000360,0x06000489),"disabled":0,"covers_original_death_effect":False},
                 "invalid original StartDead owner and activation proof")
+    if player_find_proof is not None and "pause_state" in player_find_proof:
+        require(enum32.get("0x020009cb")=="08" and player_find_proof["pause_state"]=={
+                    "field":0x040042a4,"owner":0x020009ca,"enum":0x020009cb,"values":(0,1),"cctor":0x06003aed,
+                    "reads":PAUSE_STATE_READS,"writes":PAUSE_STATE_WRITES,"requires_real_cctor":True,
+                    "covers_cross_assembly_writes":False,"covers_unpause_execution":False},
+                "invalid original PauseManager.state linked receipt")
     if player_find_proof is not None and "level_player_death" in player_find_proof:
         center=methods.get(0x06003d5d,{})
         require(all(k in player_find_proof for k in ("player_startdead","player_startdead_position","player_revive_slots"))
@@ -5625,6 +5683,10 @@ def emit_c(methods, roots, fields=None, enum32=None, ref_types=None, method_owne
         header += ["extern int cup_rt_store_ref(unsigned char *slot, unsigned char *object, u32 type_token);"]
     if any("cup_dialoguer_initialize_bound(" in x for x in bodies):
         header.append("extern int cup_dialoguer_initialize_bound(void);")
+    if any("cup_u_pause_state_read(" in body for body in bodies):
+        header.append("extern int cup_u_pause_state_read(u32 *);")
+    if any("cup_u_pause_state_write(" in body for body in bodies):
+        header.append("extern int cup_u_pause_state_write(u32,u32);")
     if any("cup_rt_string_length(" in x for x in bodies):
         header.append("extern int cup_rt_string_length(const unsigned char *string, u32 *count);")
     if any("cup_rt_string_char_at(" in x for x in bodies):

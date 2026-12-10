@@ -35,6 +35,7 @@ try:
     from .cuphead_plane_player_startdead_proof import prove_plane_player_startdead
     from .cuphead_arcade_player_death_proof import prove_arcade_player_death
     from .cuphead_level_player_death_proof import prove_level_player_death
+    from .cuphead_pause_state_proof import prove_pause_state
     from .cuphead_level_player_sprite_links_proof import prove_level_player_sprite_links
     from .cuphead_player_animation_layout import layout_from_metadata as prove_animation_layout
     from .cuphead_player_startdead_position_proof import prove_player_startdead_position
@@ -76,6 +77,7 @@ except ImportError:
     from cuphead_plane_player_startdead_proof import prove_plane_player_startdead
     from cuphead_arcade_player_death_proof import prove_arcade_player_death
     from cuphead_level_player_death_proof import prove_level_player_death
+    from cuphead_pause_state_proof import prove_pause_state
     from cuphead_level_player_sprite_links_proof import prove_level_player_sprite_links
     from cuphead_player_animation_layout import layout_from_metadata as prove_animation_layout
     from cuphead_player_startdead_position_proof import prove_player_startdead_position
@@ -274,6 +276,11 @@ def probe(folder,dll,compiler,private_original=None):
                     binding["level_player_death"]=prove_level_player_death(md,methods)
                 except (ValueError,KeyError,OSError):
                     pass  # No guessed ground center, collider geometry, or altered resurrection coordinates.
+            if "level_player_death" in binding:
+                try:
+                    binding["pause_state"]=prove_pause_state(md,methods,mono)
+                except (ValueError,KeyError,OSError):
+                    pass  # No assumed pause state or replacement for the original Unpause.
             try:
                 sprite_proof=prove_level_player_sprite_links(md,methods,core_methods)
                 shape=prove_animation_layout(md,sha256(bytes(md.game.__data__)).hexdigest())
