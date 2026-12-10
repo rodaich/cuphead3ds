@@ -1,17 +1,19 @@
 """Private Root Pack to native forest binding; no lifecycle or external fixups."""
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 import hashlib
 import re
 
 try:
     from .cuphead_levels_private_data import exclusive_write
     from .cuphead_prefab_binding import ENGINE_TAGS, UINT32_MAX, size_ok, register_authoritative_components, managed_layout_index
+    from .cuphead_prefab_scalar_source import KINDS, source_scalars
     from .cuphead_stage_world_plan import build_plan, linked, refs, need
     from .cuphead_stage_graph import stage_graph
     from .cuphead_stage_index import data_directory
 except ImportError:
     from cuphead_levels_private_data import exclusive_write
     from cuphead_prefab_binding import ENGINE_TAGS, UINT32_MAX, size_ok, register_authoritative_components, managed_layout_index
+    from cuphead_prefab_scalar_source import KINDS, source_scalars
     from cuphead_stage_world_plan import build_plan, linked, refs, need
     from cuphead_stage_graph import stage_graph
     from cuphead_stage_index import data_directory
@@ -27,6 +29,57 @@ class SceneForestBatch:
     member_paths: tuple = field(repr=False)
     script_identities: tuple = field(repr=False)
     owner_names: tuple = field(repr=False)
+    scalar_slots: tuple = field(default=(),repr=False)
+    scalar_writes: tuple = field(default=(),repr=False)
+
+
+def bind_source_scalars(graph,batch,layouts,assembly_sha256):
+    """Attach only exact-width words from freshly decoded custom script fields."""
+    nodes={node["path_id"]:node for node in graph["objects"]}
+    known={}
+    for layout in layouts:
+        cap=layout.get("authoritative_component",{})
+        tag,size=cap.get("typedef_token"),cap.get("instance_payload_bytes")
+        if (layout.get("assembly_sha256")!=assembly_sha256 or cap.get("assembly_sha256")!=assembly_sha256
+            or cap.get("abi")!="cuphead-arm32-source-component-v1"
+            or type(tag) is not int or not 0x02000000<tag<0x02b00000 or not size_ok(size)):
+            continue
+        need(tag not in known,"stage_forest_duplicate_scalar_layout")
+        candidates={}
+        for row in layout.get("fields",{}).values():
+            name=row.get("symbol","").rpartition("::")[2]
+            # A shadowed name is ambiguous even when the other field is
+            # not a scalar. Unity's tree supplies names, not CLR tokens.
+            if name in candidates:
+                candidates[name]=None
+                continue
+            kind=KINDS.get(row.get("signature_hex"))
+            offset=row.get("offset")
+            width=1 if kind==1 else 4
+            candidates[name]=((tag,size,offset,kind) if kind and type(offset) is int and
+                              0<=offset<=size-width and not offset%width and
+                              re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]*",name) and not name.startswith("m_")
+                              else None)
+        known[tag]=(size,candidates)
+    nc=len(batch.owners)
+    slots,writes,indices=[],[],{}
+    for i,(_,tag,size) in enumerate(batch.components):
+        if tag not in known:
+            continue
+        node=nodes[batch.member_paths[nc+i]]
+        verified_size,candidates=known[tag]
+        if node["status"]!="script_generated" or size!=verified_size:
+            continue
+        for name,(kind,bits) in sorted(source_scalars(node["fields"],node["fields"]).items()):
+            slot=candidates.get(name)
+            if slot is None or slot[3]!=kind:
+                continue
+            if slot not in indices:
+                indices[slot]=len(slots)
+                slots.append(slot)
+            writes.append((nc+i,indices[slot],bits))
+    need(len(slots)<=1024 and len(writes)<=1024,"stage_forest_scalar_capacity")
+    return replace(batch,scalar_slots=tuple(slots),scalar_writes=tuple(writes))
 
 
 def source_direct_reference_contracts(graph,batch,layouts,assembly_sha256):
@@ -236,6 +289,7 @@ def render_private_forest_source(batch):
     need(type(batch) is SceneForestBatch and 0<batch.roots<=len(batch.owners)<=256
          and len(batch.owners)<=len(batch.components)<=256
          and len(batch.slots)<=1024 and len(batch.fixups)<=1024
+         and len(batch.scalar_slots)<=1024 and len(batch.scalar_writes)<=1024
          and len(batch.owner_names)==len(batch.owners),
          "stage_forest_invalid_native_batch")
     def word(v):
@@ -261,6 +315,8 @@ def render_private_forest_source(batch):
     components=array("CupPrefabComponentSpec","component_specs",batch.components)
     slots=array("CupPrefabReferenceSlot","reference_slots",batch.slots)
     fixups=array("CupPrefabReferenceFixup","reference_fixups",batch.fixups)
+    scalar_slots=array("CupPrefabScalarSlot","scalar_slots",batch.scalar_slots)
+    scalar_writes=array("CupPrefabScalarWrite","scalar_writes",batch.scalar_writes)
     name_data, name_spans=[],[]
     for name in batch.owner_names:
         need(type(name) is tuple and len(name)<=2048 and all(type(x) is int and 0<=x<=65535 for x in name),
@@ -287,7 +343,7 @@ def render_private_forest_source(batch):
         "        if (!names[i]) return 0;",
         "    }",
         f"    return cup_u_materialize_scene_forest_with_names(generation,{owners},{components},",
-        f"        cup_root_pack_source_info.root_count,{slots},{fixups},0,0,0,0,names,owners,components);",
+        f"        cup_root_pack_source_info.root_count,{slots},{fixups},{scalar_slots},{scalar_writes},names,owners,components);",
         "}",
         "",
     ])
@@ -339,6 +395,21 @@ int main(void) {
     return 0;
 }
 """.replace("@owners@",str(owners)).replace("@components@",str(components))
+    if batch.scalar_writes:
+        checks=r"""
+    for (uint32_t i=0;i<sizeof(scalar_writes)/sizeof(scalar_writes[0]);++i) {
+        const CupPrefabScalarWrite *write=&scalar_writes[i];
+        const CupPrefabScalarSlot *slot=&scalar_slots[write->slot_index];
+        const unsigned char *field=verification_components[write->source_index-@owners@u]+slot->offset;
+        uint32_t value=field[0];
+        if (slot->kind!=CUP_PREFAB_BOOL)
+            for (uint32_t j=1;j<4;++j) value|=(uint32_t)field[j]<<(8u*j);
+        if (value!=write->bits) return 6;
+    }
+""".replace("@owners@",str(owners))
+        prefix,marker,tail=source.rpartition("    return 0;")
+        need(bool(marker),"stage_forest_missing_fixture_exit")
+        source=prefix+checks+marker+tail
     if batch.fixups:
         checks=r"""
     for (uint32_t i=0;i<sizeof(reference_fixups)/sizeof(reference_fixups[0]);++i) {

@@ -15,7 +15,7 @@ try:
     from . import cuphead_prefab_binding as bind
     from .cuphead_levels_private_data import exclusive_write
     from .cuphead_prefab_engine_abi import probe_native_prefab_engine_sizes
-    from .cuphead_stage_forest_binding import bind_forest, render_private_forest_source, verify_scene_forest_arm11, source_direct_reference_contracts
+    from .cuphead_stage_forest_binding import bind_forest, render_private_forest_source, verify_scene_forest_arm11, bind_source_scalars, source_direct_reference_contracts
     from .cuphead_stage_graph import stage_graph
     from .cuphead_stage_index import data_directory
     from .cuphead_stage_world_plan import build_plan, linked, refs, need, WorldPlanError
@@ -24,7 +24,7 @@ except ImportError:
     import cuphead_prefab_binding as bind
     from cuphead_levels_private_data import exclusive_write
     from cuphead_prefab_engine_abi import probe_native_prefab_engine_sizes
-    from cuphead_stage_forest_binding import bind_forest, render_private_forest_source, verify_scene_forest_arm11, source_direct_reference_contracts
+    from cuphead_stage_forest_binding import bind_forest, render_private_forest_source, verify_scene_forest_arm11, bind_source_scalars, source_direct_reference_contracts
     from cuphead_stage_graph import stage_graph
     from cuphead_stage_index import data_directory
     from cuphead_stage_world_plan import build_plan, linked, refs, need, WorldPlanError
@@ -239,7 +239,7 @@ def main(argv=None):
                 sort_keys=True).encode("utf-8"))
         complete=out.safe_counts()["all_wrapper_abis_verified"]
         structure_result="waiting_for_layouts" if args.verify_structure_cc else None
-        reference_fixup_count=None
+        reference_fixup_count=scalar_write_count=None
         if args.private_structure_c or (args.verify_structure_cc and complete):
             phase="private_structure_requires_complete_wrapper_abis"
             need(complete,"stage_abi_unproven_structure")
@@ -251,6 +251,8 @@ def main(argv=None):
             if contracts:
                 batch=bind_forest(graph,**binding,reference_contracts=contracts)
             reference_fixup_count=len(batch.fixups)
+            batch=bind_source_scalars(graph,batch,stage_storage.layouts,original)
+            scalar_write_count=len(batch.scalar_writes)
             if args.verify_structure_cc:
                 try:
                     verify_scene_forest_arm11(batch,args.verify_structure_cc)
@@ -272,6 +274,8 @@ def main(argv=None):
         result.update(stage_storage.safe_counts())
     if reference_fixup_count is not None:
         result["native_direct_serialized_reference_fixups"]=reference_fixup_count
+    if scalar_write_count is not None:
+        result["native_authored_scalar_writes"]=scalar_write_count
     if structure_result is not None:
         result["native_structure_materialization"]=structure_result
     print(json.dumps(result,sort_keys=True))

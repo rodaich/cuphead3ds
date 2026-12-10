@@ -69,6 +69,29 @@ class StageForestBindingTests(unittest.TestCase):
         proof["assembly_sha256"]="0"*64
         self.assertEqual(contracts(),())
 
+    def test_applies_exact_modeled_scalars_in_the_same_native_forest_transaction(self):
+        g,src,opt=sample()
+        opt.pop("reference_contracts")
+        structural=b.bind_forest(g,**opt)
+        src["fields"].update(enabledFlag=True,groundHeight=-0.0,decoy=7)
+        sha=opt["assembly_sha256"]
+        cap=opt["managed_capabilities"][0]
+        base={"offset":0,"symbol":"Authored::enabledFlag","signature_hex":"0602"}
+        z={"offset":4,"symbol":"Authored::groundHeight","signature_hex":"060c"}
+        proof={"assembly_sha256":sha,"authoritative_component":cap,"fields":{"f":base,"z":z}}
+        result=b.bind_source_scalars(g,structural,(proof,),sha)
+        self.assertEqual(result.scalar_slots,((0x02001234,8,0,1),(0x02001234,8,4,3)))
+        self.assertEqual(result.scalar_writes,((5,0,1),(5,1,0x80000000)))
+        if os.getenv("ARM11_CC"):
+            b.verify_scene_forest_arm11(result,os.environ["ARM11_CC"])
+        proof["fields"]["shadow"]={"offset":1,"symbol":"OtherBase::enabledFlag","signature_hex":"060e"}
+        self.assertEqual(b.bind_source_scalars(g,structural,(proof,),sha).scalar_writes,((5,0,0x80000000),))
+        src["fields"]["groundHeight"]=0  # Integer is not binary32 evidence for this field.
+        self.assertEqual(b.bind_source_scalars(g,structural,(proof,),sha).scalar_writes,())
+        src["status"]="script_header"
+        src["fields"]["groundHeight"]=-0.0
+        self.assertEqual(b.bind_source_scalars(g,structural,(proof,),sha).scalar_writes,())
+
     def test_resolves_exact_managed_script_across_roots_and_checks_arm11_readback(self):
         g,src,opt=sample()
         opt.pop("reference_contracts")
