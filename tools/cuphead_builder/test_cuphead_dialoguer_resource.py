@@ -7,10 +7,7 @@ from types import SimpleNamespace as Row
 import unittest
 from unittest.mock import patch
 
-try:
-    from . import cuphead_dialoguer_resource as p
-except ImportError:
-    import cuphead_dialoguer_resource as p
+from tools.cuphead_builder import cuphead_dialoguer_resource as p
 
 
 def ptr(fid,pid):
