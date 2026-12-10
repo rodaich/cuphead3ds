@@ -170,7 +170,28 @@ int main(void)
     if (cup_scene_destination_publish_world(&op,&world))
         return 16;
     world.loader_handle=77;
-    if (!cup_scene_destination_publish_world(&op,&world)
+    unsigned char *games[2];
+    if (!cup_u_read_component_gameobject(root1,&games[0]) ||
+        !cup_u_read_component_gameobject(root2,&games[1]))
+        return 17;
+    static const CupPrefabOwnerSpec owner_plan[2]={
+        {4,UINT32_MAX,1,CUP_U_TRANSFORM_PLAIN,0,{{0,0,0},{0,0,0,0x3f800000},{0x3f800000,0x3f800000,0x3f800000}}},
+        {4,UINT32_MAX,1,CUP_U_TRANSFORM_PLAIN,0,{{0,0,0},{0,0,0,0x3f800000},{0x3f800000,0x3f800000,0x3f800000}}}
+    };
+    static const CupPrefabComponentSpec components_plan[]={
+        {0,CUP_NATIVE_TRANSFORM,4},{0,ACTOR,4},{1,CUP_NATIVE_TRANSFORM,4},{1,ACTOR,4}
+    };
+    const CupSceneForestContract contract={37,2,2,4,owner_plan,components_plan};
+    unsigned char *components[]={root1,actor2,root2,actor1};
+    const uint8_t exclusion[]={0,0,0,0};
+    CupVerifiedSceneForestInstance instance={generation,77,2,4,games,components,0,order_scene,&calls};
+    if (cup_scene_destination_publish_forest(&op,&contract,&instance) || op.world_published)
+        return 18;
+    instance.excluded_by_dontsave=exclusion;
+    if (cup_scene_destination_publish_forest(&op,&contract,&instance) || op.world_published)
+        return 19;
+    components[1]=actor1;components[3]=actor2;
+    if (!cup_scene_destination_publish_forest(&op,&contract,&instance)
         || cup_scene_destination_publish_world(&op,&world)
         || !cup_u_find_active_components(accepts,ARRAY,&out)
         || !cup_rt_read_mapped_array_count(out,ARRAY,4,0,&n) || n!=2

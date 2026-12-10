@@ -20,7 +20,7 @@ typedef enum {
 typedef struct {
     CupSceneDestinationBackend backend;
     uint32_t generation, handle, build_index, last_yield_frame;
-    uint8_t state, yielded, busy;
+    uint8_t state, yielded, busy, world_published;
 } CupSceneDestinationAsync;
 
 /* Zero initialize operation storage. One instance implements only the final
@@ -38,7 +38,10 @@ int cup_scene_destination_start(CupSceneDestinationAsync *,
 int cup_scene_destination_accepts_world(const CupSceneDestinationAsync *op,
     uint32_t generation, uint32_t build_index, uint32_t loader_handle);
 
-/* First evaluation may run on the frame in which start occurred. A WAIT is
+/* The native backend may not claim isDone before the same destination
+ * has published its verified world. A premature claim fails closed before
+ * the bundle counter or doneLoading can be touched.
+ * First evaluation may run on the frame in which start occurred. A WAIT is
  * original yield null; reevaluating the same frame cannot call the backend.
  * Frame tokens increase monotonically within this operation. */
 CupSceneAsyncStep cup_scene_destination_step(CupSceneDestinationAsync *, uint32_t frame);

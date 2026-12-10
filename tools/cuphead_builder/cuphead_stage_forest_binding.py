@@ -196,6 +196,8 @@ def render_private_forest_source(batch):
     lines.extend([
         f"const CupRootPackStructureInfo cup_root_pack_source_info = "
         f"{{{batch.roots}u,{len(batch.owners)}u,{len(batch.components)}u}};",
+        "const CupSceneForestContract cup_root_pack_forest_contract = "
+        f"{{12u,{batch.roots}u,{len(batch.owners)}u,{len(batch.components)}u,owner_specs,component_specs}};",
         "int cup_root_pack_materialize_structure(uint32_t generation,",
         "    unsigned char **owners, uint32_t owner_count,",
         "    unsigned char **components, uint32_t component_count)",

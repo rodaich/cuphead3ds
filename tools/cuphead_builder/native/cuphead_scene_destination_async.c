@@ -31,7 +31,7 @@ int cup_scene_destination_start(CupSceneDestinationAsync *op,
 int cup_scene_destination_accepts_world(const CupSceneDestinationAsync *op,
     uint32_t generation,uint32_t build_index,uint32_t loader_handle)
 {
-    return op && op->state==ACTIVE && !op->busy && generation
+    return op && op->state==ACTIVE && !op->busy && !op->world_published && generation
         && generation==cup_rt_generation() && generation==op->generation
         && op->build_index==build_index && loader_handle && loader_handle==op->handle;
 }
@@ -59,6 +59,8 @@ CupSceneAsyncStep cup_scene_destination_step(CupSceneDestinationAsync *op,uint32
         || op->generation!=cup_rt_generation())
         goto fail;
     if (done) {
+        if (!op->world_published)
+            goto fail;
         if (b->get_bundle_counter(b->context,&count)!=1 || op->generation!=cup_rt_generation())
             goto fail;
         if (count<=0) {

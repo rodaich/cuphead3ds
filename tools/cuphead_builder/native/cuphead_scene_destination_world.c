@@ -1,10 +1,83 @@
 #include "cuphead_scene_destination_world.h"
+#include "cuphead_object_arena.h"
+#include "cuphead_unity_create.h"
 
-int cup_scene_destination_publish_world(const CupSceneDestinationAsync *op,
+int cup_scene_destination_publish_world(CupSceneDestinationAsync *op,
     const CupMaterializedSceneWorld *world)
 {
-    return world && cup_scene_destination_accepts_world(op,world->generation,
-                                                       world->build_index,world->loader_handle)
-        && cup_u_scene_membership_publish_world(world->generation,world->roots,world->root_count,
-                                                world->order,world->order_context);
+    if (!world || !cup_scene_destination_accepts_world(op,world->generation,
+                                                       world->build_index,world->loader_handle) ||
+        !cup_u_scene_membership_publish_world(world->generation,world->roots,world->root_count,
+                                              world->order,world->order_context))
+        return 0;
+    op->world_published=1;
+    return 1;
+}
+
+
+int cup_scene_destination_publish_forest(CupSceneDestinationAsync *op,
+    const CupSceneForestContract *p,const CupVerifiedSceneForestInstance *live)
+{
+    enum { CAPACITY=256 };
+    if (!p || !live || !p->owners || !p->components || !live->owners || !live->components ||
+        !live->excluded_by_dontsave || !live->order ||
+        !p->root_count || p->root_count>p->owner_count || p->owner_count>p->component_count ||
+        p->component_count>CAPACITY || p->owner_count!=live->owner_count ||
+        p->component_count!=live->component_count ||
+        !cup_scene_destination_accepts_world(op,live->generation,p->build_index,live->loader_handle))
+        return 0;
+    unsigned char *transforms[CAPACITY];
+    uint16_t owner_root[CAPACITY];
+    CupSceneWorldRoot roots[CAPACITY];
+    CupSceneMembershipComponent rows[CAPACITY];
+    uint32_t root_count=0;
+    for (uint32_t i=0;i<p->owner_count;++i) {
+        unsigned char *game=live->owners[i], *parent=0;
+        const CupPrefabOwnerSpec *src=&p->owners[i];
+        const uint32_t expected=src->parent_owner_index;
+        if ((expected!=UINT32_MAX && expected>=i) ||
+            !cup_rt_matches_payload(game,CUP_NATIVE_GAMEOBJECT,src->payload_bytes) ||
+            !cup_u_is_registered_gameobject(game,CUP_NATIVE_GAMEOBJECT))
+            return 0;
+        transforms[i]=cup_u_get_transform(game,CUP_NATIVE_TRANSFORM);
+        if (!cup_u_read_transform_parent(transforms[i],CUP_NATIVE_TRANSFORM,&parent) ||
+            parent!=(expected==UINT32_MAX?0:transforms[expected]))
+            return 0;
+        if (expected==UINT32_MAX) {
+            owner_root[i]=(uint16_t)root_count;
+            roots[root_count].root=transforms[i];
+            roots[root_count].components=0;
+            roots[root_count].count=0;
+            ++root_count;
+        } else {
+            owner_root[i]=owner_root[expected];
+            if (owner_root[i]!=root_count-1u)
+                return 0; /* Verified plan must group each parent-first tree. */
+        }
+    }
+    if (root_count!=p->root_count)
+        return 0;
+    uint32_t previous=0;
+    for (uint32_t i=0;i<p->component_count;++i) {
+        const CupPrefabComponentSpec *src=&p->components[i];
+        uint32_t oi=src->owner_index;
+        unsigned char *component=live->components[i],*owner=0;
+        if (oi>=p->owner_count || (i && oi<previous) ||
+            !cup_rt_matches_payload(component,src->exact_native_tag,src->payload_bytes) ||
+            !cup_u_read_component_gameobject(component,&owner) || owner!=live->owners[oi] ||
+            live->excluded_by_dontsave[i]>1u ||
+            (src->exact_native_tag==CUP_NATIVE_TRANSFORM && component!=transforms[oi]))
+            return 0;
+        previous=oi;
+        rows[i].component=component;
+        rows[i].transform=transforms[oi];
+        rows[i].excluded_by_dontsave=live->excluded_by_dontsave[i];
+        CupSceneWorldRoot *root=&roots[owner_root[oi]];
+        if (!root->count)
+            root->components=rows+i;
+        ++root->count;
+    }
+    const CupMaterializedSceneWorld receipt={live->generation,p->build_index,live->loader_handle,
+                                             roots,root_count,live->order,live->order_context};
+    return cup_scene_destination_publish_world(op,&receipt);
 }
