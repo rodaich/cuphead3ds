@@ -28,4 +28,9 @@ int cup_u_player_manager_players_get(const unsigned char *dictionary, uint32_t k
 int cup_u_read_player1_is_mugman(uint32_t *value);
 int cup_u_write_player1_is_mugman(uint32_t value);
 
+/* The original .cctor publishes one typed Boolean[2]; neither reads nor
+ * scene transitions may construct or reset it in the same arena. */
+int cup_u_publish_player_was_chalice(unsigned char *array);
+int cup_u_read_player_was_chalice(unsigned char **array);
+
 #endif

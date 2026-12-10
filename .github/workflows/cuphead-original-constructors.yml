@@ -29,6 +29,7 @@ on:
       - 'tools/cuphead_builder/cuphead_player_camera_levelinit_proof.py'
       - 'tools/cuphead_builder/test_cuphead_player_camera_levelinit.py'
       - 'tools/cuphead_builder/cuphead_player_startup_probe.py'
+      - 'tools/cuphead_builder/*cuphead_chalice_history*.py'
       - 'tools/cuphead_builder/*cuphead_playerdata_child_layout.py'
       - 'tools/cuphead_builder/*stats_level_events_proof.py'
       - 'tools/cuphead_builder/test_cuphead_level_stats_event.py'
@@ -314,7 +315,8 @@ jobs:
               tools.cuphead_builder.test_cuphead_transform_list_proof -v
             start_check level-stats-actions python -m unittest -v \
               tools.cuphead_builder.test_cuphead_stats_level_events_proof \
-              tools.cuphead_builder.test_cuphead_level_stats_event
+              tools.cuphead_builder.test_cuphead_level_stats_event \
+              tools.cuphead_builder.test_cuphead_chalice_history
             start_check controller-layout python -m unittest -v tools.cuphead_builder.test_cuphead_player_controller_layout
             start_check motor-layout python -m unittest -v tools.cuphead_builder.test_cuphead_player_motor_layout
             start_check animation-layout python -m unittest -v tools.cuphead_builder.test_cuphead_player_animation_layout

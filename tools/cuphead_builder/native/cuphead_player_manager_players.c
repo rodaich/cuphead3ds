@@ -125,3 +125,34 @@ int cup_u_player_manager_players_get(const unsigned char *dictionary,uint32_t ke
     *actor=value;
     return 1;
 }
+
+
+#define CHALICE_ARRAY_TAG UINT32_C(0x02c00002)
+static unsigned char *chalice_history;
+static uint32_t chalice_history_generation;
+
+static int chalice_history_shape(const unsigned char *p)
+{
+    return cup_rt_matches_payload(p,CHALICE_ARRAY_TAG,6u) && word(p)==2u;
+}
+
+int cup_u_publish_player_was_chalice(unsigned char *array)
+{
+    uint32_t generation=cup_rt_generation();
+    if (!generation || generation==chalice_history_generation || !chalice_history_shape(array) ||
+        array[4] || array[5])
+        return 0;
+    chalice_history=array;
+    chalice_history_generation=generation;
+    return 1;
+}
+
+int cup_u_read_player_was_chalice(unsigned char **array)
+{
+    uint32_t generation=cup_rt_generation();
+    if (!array || !generation || generation!=chalice_history_generation ||
+        !chalice_history_shape(chalice_history))
+        return 0;
+    *array=chalice_history;
+    return 1;
+}

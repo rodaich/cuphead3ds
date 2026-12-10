@@ -2088,6 +2088,21 @@ def lower_method(token, record, get_sig, methods, fields, enum32, ref_types, met
         except (ValueError,KeyError,TypeError):
             raise Unsupported("original Root Pack loss dispatch changed") from None
 
+    history_reads=history_ops=()
+    history_new=history_store=None
+    if (player_find_proof and "stats_chalice_history" in player_find_proof and
+            token in (0x06004280,0x06001290,0x0600425b,0x060042c8)):
+        from tools.cuphead_builder import cuphead_chalice_history_proof as history
+        try:
+            history.verify_scoped_caller(token,record)
+        except (ValueError,KeyError,TypeError,StopIteration):
+            raise Unsupported("original Chalice history caller changed") from None
+        if token==history.CCTOR:
+            history_new,history_store=history.NEW,history.STORE
+        else:
+            history_reads=history.ALL_USES[token]
+            history_ops=history.ARRAY_ACCESS[token]
+
     death_factory=player_find_proof.get("player_death_factory") if player_find_proof and token==0x06003cab else None
     if death_factory:
         require(tuple(record.get(k) for k in ("assembly","declaring_type_token","type","name","signature_hex","is_static","is_virtual"))==
@@ -3713,10 +3728,19 @@ def lower_method(token, record, get_sig, methods, fields, enum32, ref_types, met
             elif op == "ldfld" and height and types[-1] == "collider-projection":
                 drops = adds = 1
                 required,pushed = ("collider-projection",),("float",)
-            elif op=="newarr" and player_arrays and ins.get("offset") in (
-                    *player_arrays["new_controller"],*player_arrays["new_bool"]):
+            elif op=="ldsfld" and ins["offset"] in history_reads:
+                kind="ref:"+PLAYER_BOOL_ARRAY
+                adds,pushed=1,(kind,)
+                statement=f"if (!cup_u_read_player_was_chalice(&{stack(0,kind)})) {{ __builtin_trap(); }}"
+            elif op=="stsfld" and ins["offset"]==history_store:
+                kind="ref:"+PLAYER_BOOL_ARRAY
+                require(types==(kind,),"original Chalice history allocation escaped its initializer")
+                drops,required=1,(kind,)
+                statement=f"if (!cup_u_publish_player_was_chalice({stack(1,kind)})) {{ __builtin_trap(); }}"
+            elif op=="newarr" and (ins["offset"]==history_new or (player_arrays and ins["offset"] in
+                    (*player_arrays["new_controller"],*player_arrays["new_bool"]))):
                 require(height and types[-1]=="value","original array creation needs Int32 length")
-                is_bool=ins["offset"] in player_arrays["new_bool"]
+                is_bool=ins["offset"]==history_new or ins["offset"] in player_arrays["new_bool"]
                 require(isinstance(operand,dict) and operand.get("kind")=="metadata_token" and
                         ((is_bool and operand.get("table")=="TypeRef" and operand.get("symbol")=="System.Boolean")
                          or (not is_bool and operand.get("table")=="TypeDef"
@@ -3741,14 +3765,16 @@ def lower_method(token, record, get_sig, methods, fields, enum32, ref_types, met
                            f"unsigned char *obj={value}; u32 tag=obj ? cup_rt_typeof(obj) : {PLAYER_FIND_ELEMENT}u; "
                            f"if (!slot || !cup_match_{PLAYER_FIND_ELEMENT[2:]}(tag) || !cup_rt_store_ref(slot,obj,tag)) "
                            "{ __builtin_trap(); } }")
-            elif op=="stelem.i1" and player_arrays and ins.get("offset") in player_arrays["stelem.i1"]:
+            elif op=="stelem.i1" and ((ins["offset"],op) in history_ops or
+                                     (player_arrays and ins["offset"] in player_arrays["stelem.i1"])):
                 kind="ref:"+PLAYER_BOOL_ARRAY
                 require(height>=3 and types[-3:]==(kind,"value","value"),
                         "original stelem.i1 requires checked packed Boolean array and scalar value")
                 drops,required=3,types[-3:]
                 statement=(f"if (!cup_rt_store_cli_byte_element({stack(3,kind)},{PLAYER_BOOL_ARRAY}u,"
                            f"{stack(2)},{stack(1)})) {{ __builtin_trap(); }}")
-            elif op in {"ldelem.i1","ldelem.u1"} and player_arrays and ins.get("offset") in player_arrays[op]:
+            elif op in {"ldelem.i1","ldelem.u1"} and ((ins["offset"],op) in history_ops or
+                                        (player_arrays and ins["offset"] in player_arrays[op])):
                 kind="ref:"+PLAYER_BOOL_ARRAY
                 require(height>=2 and types[-2:]==(kind,"value"),"original array read needs packed Boolean array and index")
                 drops,adds=2,1
@@ -5595,6 +5621,12 @@ def emit_c(methods, roots, fields=None, enum32=None, ref_types=None, method_owne
                  clamp.get("signature_hex"),clamp.get("scope_assembly"),clamp.get("scope_public_key_token")) ==
                 ("metadata_token","MemberRef",0x1f9,"UnityEngine.Mathf::Clamp","000308080808",
                  "UnityEngine.CoreModule",""),"invalid original PlayerData Mathf.Clamp overload")
+    if player_find_proof is not None and "stats_chalice_history" in player_find_proof:
+        from tools.cuphead_builder.cuphead_chalice_history_proof import receipt
+        require(player_find_proof["stats_chalice_history"]==receipt() and
+                ref_types.get("0x02000acb")=="PlayerManager" and
+                all(t in methods for t in (0x06004280,0x06001290,0x0600425b,0x060042c8)),
+                "invalid original Chalice history storage proof")
     if player_find_proof is not None and "stats_invincibility" in player_find_proof:
         require(player_find_proof["stats_invincibility"]=={
                     "field":0x040048fd,"get":0x0600428d,"set":0x0600428e,
@@ -6131,7 +6163,7 @@ def emit_c(methods, roots, fields=None, enum32=None, ref_types=None, method_owne
     native_array_tags={v["tag"] for v in array_types.values()}
     if player_find_proof is not None:
         native_array_tags.add(PLAYER_FIND_ARRAY)
-        if "arrays" in player_find_proof:
+        if "arrays" in player_find_proof or "stats_chalice_history" in player_find_proof:
             native_array_tags.add(PLAYER_BOOL_ARRAY)
     for k in sorted(test_types | lookup_types | store_types):
         accepted = [p for p in sorted(set(ref_types) | {v["tag"] for v in closed_lists.values()} | native_array_tags)
@@ -6207,6 +6239,8 @@ def emit_c(methods, roots, fields=None, enum32=None, ref_types=None, method_owne
     if any("cup_u_checked_component_cast(" in body for body in bodies):
         header.append("extern int cup_u_checked_component_cast(unsigned char *, int (*)(u32), unsigned char **);")
     for symbol,proto in (
+        ("cup_u_read_player_was_chalice","int cup_u_read_player_was_chalice(unsigned char **);"),
+        ("cup_u_publish_player_was_chalice","int cup_u_publish_player_was_chalice(unsigned char *);"),
         ("cup_u_read_player1_is_mugman","int cup_u_read_player1_is_mugman(u32 *);"),
         ("cup_u_write_player1_is_mugman","int cup_u_write_player1_is_mugman(u32);"),
         ("cup_u_read_player_manager_players","int cup_u_read_player_manager_players(unsigned char **);"),

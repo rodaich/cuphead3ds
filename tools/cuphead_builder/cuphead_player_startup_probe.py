@@ -1,5 +1,6 @@
 """Private compile-only probe for the untouched original player startup."""
 import argparse
+from tools.cuphead_builder.cuphead_chalice_history_proof import prove_chalice_history
 from contextlib import redirect_stderr, redirect_stdout
 from hashlib import sha256
 import io
@@ -195,6 +196,10 @@ def probe(folder,dll,compiler,private_original=None):
                 binding["veggies_stats_loss"]=prove_veggies_loss_virtual(md,methods)
             except (ValueError,KeyError,OSError):
                 pass  # No virtual dispatch outside the proved original Root Pack type.
+        try:
+            binding["stats_chalice_history"]=prove_chalice_history(md,methods)
+        except (ValueError,KeyError,OSError):
+            pass  # Never substitute serialized or cold default character state.
         provisional_map_fields={k: dict(f) for k,f in fields.items() if f["owner_token"]==aot.MAP_PROGRESS_OWNER}
         if "save_index" in binding:
             try:

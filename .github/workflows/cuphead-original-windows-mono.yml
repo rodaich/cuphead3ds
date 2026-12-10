@@ -17,6 +17,7 @@ on:
       - 'tools/cuphead_builder/cuphead_levels_private_data.py'
       - 'tools/cuphead_builder/cuphead_coin_progress_aot.py'
       - 'tools/cuphead_builder/cuphead_player_startup_probe.py'
+      - 'tools/cuphead_builder/*cuphead_chalice_history*.py'
       - 'tools/cuphead_builder/cuphead_arm11_aot.py'
       - 'tools/cuphead_builder/oracles/CupheadUnityOrthographicObservation.cs'
       - 'tools/cuphead_builder/oracles/CupheadUnitySceneQueryObservation.cs'
@@ -148,7 +149,7 @@ jobs:
           $env:CUPHEAD_ORIGINAL_GAME_ASSEMBLY = Join-Path $privatePath 'Cuphead_Data/Managed/Assembly-CSharp.dll'
           $audit = Join-Path $env:CUPHEAD_PRIVATE_AUDIT 'CUPHEAD-MANAGED-METHODS.jsonl'
           if (!(Test-Path -LiteralPath $audit -PathType Leaf)) { exit 1 }
-          python -m unittest -v tools.cuphead_builder.test_cuphead_stats_level_events_proof
+          python -m unittest -v tools.cuphead_builder.test_cuphead_stats_level_events_proof tools.cuphead_builder.test_cuphead_chalice_history
           exit $LASTEXITCODE
       - name: Execute original level progress with the privately generated enum data
         if: steps.cursor.outcome == 'success'
