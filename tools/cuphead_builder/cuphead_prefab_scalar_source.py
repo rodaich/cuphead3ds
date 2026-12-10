@@ -48,9 +48,14 @@ def bind_scalar_rows(plan, proof):
     """
     layouts=proof.layouts
     need(len(layouts)==len(IDENTITIES),"prefab_scalar_layout_scope")
+    return _bind_scalar_rows(plan,proof.assembly_sha256,zip(IDENTITIES,NAMES,layouts))
+
+
+def _bind_scalar_rows(plan,digest,scoped_layouts):
+    """Internal, for caller-authenticated raw layouts plus an exact private plan."""
     known={}
-    for token,name,layout in zip(IDENTITIES,NAMES,layouts):
-        need(layout["assembly_sha256"]==proof.assembly_sha256 and layout["ref_types"][token]==name,
+    for token,name,layout in scoped_layouts:
+        need(layout["assembly_sha256"]==digest and layout["ref_types"][token]==name,
              "prefab_scalar_layout_scope")
         sizes=layout["object_sizes"]
         candidates={}

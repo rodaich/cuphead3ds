@@ -9,15 +9,17 @@ import unittest
 try:
     from . import cuphead_player_nested_layout as layout
     from .cuphead_collision_layout import Metadata
+    from .cuphead_prefab_scalar_source import execute_scalar_writes_arm11
 except ImportError:
     import cuphead_player_nested_layout as layout
     from cuphead_collision_layout import Metadata
+    from cuphead_prefab_scalar_source import execute_scalar_writes_arm11
 
 
 def fixture():
     labels = layout.MAPS
     result = {x: {} for x in labels}
-    result["object_sizes"][layout.LEVEL_COMPONENT] = 52
+    result["object_sizes"].update(layout.PARENT_SIZES)
     return result
 
 
@@ -57,6 +59,40 @@ class NestedLayoutTests(unittest.TestCase):
                     layout.append_exact_fields(result,layout.SHADOW,members,rejects_unknown_reference)
                 self.assertEqual(result,fixture())
 
+    def extension_fixture(self):
+        identity=("scope",11,"MonoBehaviour")
+        plan=dict(status="verified_original_player_template_structure",covers_runtime_instantiation=False,
+                  covers_reference_materialization=False,owners=[dict(components=[
+                      dict(identity=identity,ordinal=0,metadata_status="script_generated",
+                           script=("Assembly-CSharp","","PlayerScreenEffectController",("scope",12,"MonoScript")))
+                  ])],private_strict_scalar_sources=[dict(identity=identity,words={
+                      "dontCenter":(1,1),"spriteRenderers":(2,0),
+                  })])
+        asm=fixture()
+        asm.update(assembly_sha256="example",ref_types={layout.SCREEN_EFFECT:"PlayerScreenEffectController"})
+        layout.append_exact_fields(asm,layout.SCREEN_EFFECT,from_rows(layout.CONFIG[layout.SCREEN_EFFECT][2]),
+                                   rejects_unknown_reference)
+        return plan, [(layout.SCREEN_EFFECT,"PlayerScreenEffectController",asm)]
+
+    def test_extension_has_real_space_and_only_authored_bool_writes(self):
+        plan, proof = self.extension_fixture()
+        found=layout.extension_scalars(plan,"example",proof)
+        self.assertEqual(found.slots,((int(layout.SCREEN_EFFECT,16),40,32,1),))
+        self.assertEqual(found.writes,((1,0,1),))
+        self.assertEqual(found.unbound_word_count,1)
+        plan["private_strict_scalar_sources"].clear()
+        self.assertEqual(layout.extension_scalars(plan,"example",proof).writes,())
+        plan["owners"][0]["components"][0]["script"]=("SameNameAssembly","","PlayerScreenEffectController",
+                                                      ("scope",12,"MonoScript"))
+        with self.assertRaisesRegex(layout.NestedLayoutError,"unverified_scalar_scope"):
+            layout.extension_scalars(plan,"example",proof)
+
+    @unittest.skipUnless(os.getenv("ARM11_CC"),"set ARM11_CC")
+    def test_scope_checked_extension_write_executes_on_arm11(self):
+        plan, proof = self.extension_fixture()
+        self.assertEqual(execute_scalar_writes_arm11(layout.extension_scalars(plan,"example",proof),
+                                                      os.environ["ARM11_CC"]),1)
+
     def test_scopes_count_without_assuming_presence_or_accepting_same_named_other_assembly(self):
         plan = dict(status="verified_original_player_template_structure",covers_runtime_instantiation=False,
                     covers_reference_materialization=False,owners=[dict(components=[])])
@@ -88,19 +124,19 @@ class NestedLayoutTests(unittest.TestCase):
             old, = [c for c in data["classes"] if c["assembly"]==layout.GAME and c["metadata_token"]==which]
             self.assertEqual((old["namespace"],old["name"]),("",name))
             self.assertEqual(old["base_type"],
-                             "AbstractLevelPlayerComponent" if parent else "UnityEngine.MonoBehaviour")
+                             layout.PARENT_NAMES[parent] if parent else "UnityEngine.MonoBehaviour")
             members = tuple((int(f["metadata_token"],16)&0xffffff,f["name"],f["signature_hex"])
                             for f in old["field_metadata"] if not f["static"])
             self.assertEqual(members,exact)
 
     @unittest.skipUnless(os.getenv("CUPHEAD_ORIGINAL_GAME_ASSEMBLY"),"requires linked original engine and game")
-    def test_linked_original_recolor_and_shadow_layouts(self):
+    def test_linked_original_component_layouts_and_extension_ctor_edges(self):
         path = Path(os.environ["CUPHEAD_ORIGINAL_GAME_ASSEMBLY"])
         with path.open("rb") as f:
             digest = hashlib.file_digest(f,"sha256").hexdigest()
         md = Metadata(path)
         try:
-            for which, expected in ((layout.RECOLOR,4),(layout.SHADOW,76)):
+            for which, expected in layout.SIZES.items():
                 proof = layout.layout_from_metadata(md,digest,which)
                 self.assertEqual(proof["object_sizes"][which],expected)
                 self.assertFalse(proof["covers_runtime_instantiation"])

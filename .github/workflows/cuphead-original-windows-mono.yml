@@ -18,6 +18,8 @@ on:
       - 'tools/cuphead_builder/cuphead_coin_progress_aot.py'
       - 'tools/cuphead_builder/cuphead_player_startup_probe.py'
       - 'tools/cuphead_builder/test_cuphead_coin_startup_link.py'
+      - 'tools/cuphead_builder/cuphead_level_manager_aot.py'
+      - 'tools/cuphead_builder/test_cuphead_level_manager_aot.py'
 
 permissions:
   contents: read
@@ -93,6 +95,19 @@ jobs:
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           $game = Join-Path $privatePath 'Cuphead_Data/Managed/Assembly-CSharp.dll'
           python -m tools.cuphead_builder.cuphead_player_startup_probe "$env:CUPHEAD_PRIVATE_AUDIT" "$game" "--cc=$env:ARM11_CC" --private-original "$privatePath"
+          exit $LASTEXITCODE
+      - name: Execute original level progress with the privately generated enum data
+        if: steps.cursor.outcome == 'success'
+        continue-on-error: true
+        shell: pwsh
+        run: |
+          $privatePath = Join-Path $env:RUNNER_TEMP 'cuphead-mono-private'
+          $env:CUPHEAD_PRIVATE_AUDIT = Join-Path $privatePath 'raw-audit'
+          $env:CUPHEAD_LEVELS_NATIVE_SOURCE = Join-Path $privatePath 'levels-private.c'
+          $env:CUPHEAD_ORIGINAL_GAME_ASSEMBLY = Join-Path $privatePath 'Cuphead_Data/Managed/Assembly-CSharp.dll'
+          $env:ARM11_CC = 'clang --target=arm-none-eabi -fuse-ld=lld -Wno-unused-command-line-argument'
+          if (!(Test-Path -LiteralPath $env:CUPHEAD_LEVELS_NATIVE_SOURCE -PathType Leaf)) { exit 1 }
+          python -m unittest -v tools.cuphead_builder.test_cuphead_level_manager_aot.LevelManagerTests.test_linked_original_manager_with_scoped_native_providers
           exit $LASTEXITCODE
       - name: Remove all original files
         if: always()
