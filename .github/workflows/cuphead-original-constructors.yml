@@ -11,6 +11,7 @@ on:
       - 'tools/cuphead_builder/cuphead_deep_scan.py'
       - 'tools/cuphead_builder/cuphead_raycast_compile_probe.py'
       - 'tools/cuphead_builder/cuphead_raycast_debug.py'
+      - 'tools/cuphead_builder/cuphead_ground_action_proof.py'
       - 'tools/cuphead_builder/cuphead_player_find_binding.py'
       - 'tools/cuphead_builder/cuphead_player_startup_probe.py'
       - 'tools/cuphead_builder/cuphead_transform_list_proof.py'
@@ -166,6 +167,7 @@ jobs:
                 tools.cuphead_builder.test_cuphead_raycast_mathf_abs \
                 tools.cuphead_builder.test_cuphead_raycast_color \
                 tools.cuphead_builder.test_cuphead_ongrounded_platform \
+                tools.cuphead_builder.test_cuphead_grounded_action \
                 tools.cuphead_builder.test_cuphead_platform_dispatch \
                 tools.cuphead_builder.test_cuphead_platform_virtual_slot \
                 tools.cuphead_builder.test_cuphead_raycast_debug -v

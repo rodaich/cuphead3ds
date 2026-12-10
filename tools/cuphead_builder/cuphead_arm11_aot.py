@@ -150,6 +150,7 @@ EXTERNAL_SCOPES = {
     "UnityEngine.BoxCollider2D": "UnityEngine.Physics2DModule",
     "UnityEngine.Rigidbody2D": "UnityEngine.Physics2DModule",
     "Rewired.Player": "Rewired_Core",
+    "System.Action": "mscorlib",
 }
 CAMERA_VALUE_FIELDS = {"UnityEngine.Vector3": ("x", "y", "z"),
                        "UnityEngine.Quaternion": ("x", "y", "z", "w")}
@@ -452,6 +453,7 @@ def compare(op, lhs, rhs):
 
 PLAYER_FIND_ELEMENT="0x020009d2"
 PLAYER_FIND_ARRAY="0x02d00002"
+GROUND_ACTION_TAG="0x02f002a0"
 
 
 def declaring_type(token, record, method_owners):
@@ -1462,7 +1464,7 @@ def scoped_string_accessor(operand):
 
 def lower_method(token, record, get_sig, methods, fields, enum32, ref_types, method_owners,
                  local_signatures, factories, object_sizes, arena_ref_writes, base_prefixes, test_types,
-                 unity_registry, lookup_types, store_types, value_types, closed_lists, externals, array_types, fixed_time, vector2_math, camera_values, core_quat, boxcast_replay, hit_access, managed_ascii_casing, core_rect, bounds_positions, bounds_slots_setup, nullable_float, setup_layer_names, transform_helpers, transform_parent_property, level_bounds_insert, level_world_activation, raycast_geometry, single_boxcast_proof, raycast_world_position_proof, raycast_owner_math_proof, raycast_platform_proof, player_input_awake_proof, raycast_color_proof, raycast_debug_proof, platform_addchild_dispatch, player_find_proof):
+                 unity_registry, lookup_types, store_types, value_types, closed_lists, externals, array_types, fixed_time, vector2_math, camera_values, core_quat, boxcast_replay, hit_access, managed_ascii_casing, core_rect, bounds_positions, bounds_slots_setup, nullable_float, setup_layer_names, transform_helpers, transform_parent_property, level_bounds_insert, level_world_activation, raycast_geometry, single_boxcast_proof, raycast_world_position_proof, raycast_owner_math_proof, raycast_platform_proof, player_input_awake_proof, raycast_color_proof, raycast_debug_proof, platform_addchild_dispatch, player_find_proof, ground_action_proof):
     require(record.get("body_status") == "decoded", "method body was not decoded")
     require(record.get("exception_handlers") == [], "exception handlers or unknown exception metadata")
     markers, result, instance = get_sig(token)
@@ -2101,7 +2103,7 @@ def lower_method(token, record, get_sig, methods, fields, enum32, ref_types, met
                 if setup_dict_field:
                     require(objkind == "ref:" + BOUNDS_ABI["owner"],
                             "Bounds side map read requires a typed Bounds reference")
-                offset, width, marker = field_layout(owner_name, owner_token, operand, fields, enum32, ref_types, borrowed or is_ref(objkind), value_types, closed_lists, externals, array_types, bounds_dict=dict_field or setup_dict_field)
+                offset, width, marker = field_layout(owner_name, owner_token, operand, fields, enum32, ref_types, borrowed or is_ref(objkind), value_types, closed_lists, externals, array_types, bounds_dict=dict_field or setup_dict_field, ground_action_proof=ground_action_proof)
                 kind = marker if is_ref(marker) else value_kind(marker)
                 if borrowed:
                     require(kind in ("value", "float") or is_value(kind), "value borrow cannot read a reference field")
@@ -2797,6 +2799,18 @@ def lower_method(token, record, get_sig, methods, fields, enum32, ref_types, met
             elif op == "call" and verified_object_base_call(operand):
                 require(instance and record.get("name") == ".ctor", "base Object constructor requires a .ctor receiver")
                 drops, required = 1, ("self",)
+            elif (op=="callvirt" and token==0x06003db0 and own_token=="0x02000a1f"
+                  and record.get("assembly")=="Assembly-CSharp.dll" and record.get("type")=="LevelPlayerMotor"
+                  and record.get("name")=="OnGrounded" and record.get("signature_hex")=="200001"
+                  and scoped_mscorlib_member(operand,"System.Action::Invoke","200001")
+                  and operand.get("rid")==0x3c4):
+                require(ground_action_proof is not None and ins.get("offset")==ground_action_proof["invoke_offset"],
+                        "original OnGrounded Action.Invoke requires raw parameterless delegate proof")
+                kind="ref:"+ground_action_proof["reference"]
+                require(height and types[-1]==kind,"original OnGrounded Action.Invoke requires typed delegate")
+                drops,required=1,(kind,)
+                statement=(f"if (!cup_delegate_invoke({GROUND_ACTION_TAG}u, {stack(1,kind)}, 0)) "
+                           "{ __builtin_trap(); }")
             elif (op=="call" and player_find_array and isinstance(operand,dict)
                   and operand.get("kind")=="metadata_token" and operand.get("table")=="MethodSpec"
                   and operand.get("rid")==0xb2):
@@ -2965,7 +2979,7 @@ def lower_method(token, record, get_sig, methods, fields, enum32, ref_types, met
     return "\n".join([*lines, "}"]), dependencies
 
 
-def field_layout(owner_name, owner_token, operand, fields, enum32, ref_types, through_reference, value_types, closed_lists, externals, array_types, bounds_dict=False):
+def field_layout(owner_name, owner_token, operand, fields, enum32, ref_types, through_reference, value_types, closed_lists, externals, array_types, bounds_dict=False, ground_action_proof=None):
     """Validate explicit byte layout and the identity of the field's receiver."""
     require(isinstance(operand, dict) and operand.get("kind") == "metadata_token"
             and operand.get("table") == "Field", "requires a local FieldDef")
@@ -3014,6 +3028,12 @@ def field_layout(owner_name, owner_token, operand, fields, enum32, ref_types, th
         ext = externals.get(target)
         require(not target.startswith("0x01") or ext in EXTERNAL_REF_NAMES,
                 "unsupported external reference field type")
+        if ext == "System.Action":
+            require(ground_action_proof is not None and target==ground_action_proof["reference"]
+                    and rid==0x44d2 and metadata_owner==owner_token=="0x02000a1f"
+                    and owner_name=="LevelPlayerMotor" and binding.get("symbol")=="LevelPlayerMotor::OnGroundedEvent"
+                    and blob.hex()==ground_action_proof["field_signature"],
+                    "System.Action needs exact original OnGroundedEvent field proof")
         if ext == "Rewired.Player":
             require(owner_name == "PlayerInput" and operand.get("symbol") == "PlayerInput::<actions>k__BackingField"
                     and metadata_owner == owner_token, "Rewired.Player field must be the audited PlayerInput actions field")
@@ -3041,7 +3061,7 @@ def field_layout(owner_name, owner_token, operand, fields, enum32, ref_types, th
     return offset, width, marker
 
 
-def emit_c(methods, roots, fields=None, enum32=None, ref_types=None, method_owners=None, local_signatures=None, factories=(), object_sizes=None, arena_ref_writes=False, base_prefixes=None, unity_registry=False, value_types=None, closed_lists=None, external_types=None, array_types=None, proven_collision_arrays=None, fixed_time=None, vector2_math=None, camera_values=None, core_quat=None, settings_hot=None, boxcast_replay=False, hit_access=None, managed_strings=False, managed_ascii_casing=False, core_rect=None, bounds_positions=False, bounds_slots_setup=False, nullable_float=False, setup_layer_names=None, transform_helpers=None, transform_parent_property=False, level_bounds_insert=False, level_world_activation=False, raycast_geometry=None, single_boxcast_proof=None, raycast_world_position_proof=None, raycast_owner_math_proof=None, raycast_platform_proof=None, player_input_awake_proof=None, raycast_color_proof=None, raycast_debug_proof=None, platform_addchild_dispatch=None, player_find_proof=None):
+def emit_c(methods, roots, fields=None, enum32=None, ref_types=None, method_owners=None, local_signatures=None, factories=(), object_sizes=None, arena_ref_writes=False, base_prefixes=None, unity_registry=False, value_types=None, closed_lists=None, external_types=None, array_types=None, proven_collision_arrays=None, fixed_time=None, vector2_math=None, camera_values=None, core_quat=None, settings_hot=None, boxcast_replay=False, hit_access=None, managed_strings=False, managed_ascii_casing=False, core_rect=None, bounds_positions=False, bounds_slots_setup=False, nullable_float=False, setup_layer_names=None, transform_helpers=None, transform_parent_property=False, level_bounds_insert=False, level_world_activation=False, raycast_geometry=None, single_boxcast_proof=None, raycast_world_position_proof=None, raycast_owner_math_proof=None, raycast_platform_proof=None, player_input_awake_proof=None, raycast_color_proof=None, raycast_debug_proof=None, platform_addchild_dispatch=None, player_find_proof=None, ground_action_proof=None):
     """Lower selected methods and their same-module call closure."""
     signatures = {}
     definitions = {}
@@ -3086,6 +3106,21 @@ def emit_c(methods, roots, fields=None, enum32=None, ref_types=None, method_owne
                 "raycast Color needs exact audited red constructor/ABI")
         value_types = {**value_types,RAYCAST_COLOR:16}
         externals = {**externals,RAYCAST_COLOR:"UnityEngine.Color"}
+    if ground_action_proof is not None:
+        require(unity_registry and isinstance(ground_action_proof,dict)
+                and set(ground_action_proof)=={"reference","field_signature","invoke_offset","field_offsets"}
+                and isinstance(ground_action_proof["reference"],str)
+                and re.fullmatch(r"0x01[0-9a-f]{6}",ground_action_proof["reference"])
+                and ref_types.get(ground_action_proof["reference"])=="System.Action"
+                and externals.get(ground_action_proof["reference"])=="System.Action"
+                and GROUND_ACTION_TAG not in ref_types and 0x06003db0 in methods
+                and type(ground_action_proof["invoke_offset"]) is int,
+                "invalid original OnGrounded action proof")
+        action_field=(fields or {}).get("0x040044d2",{})
+        require(action_field.get("owner_token")=="0x02000a1f"
+                and action_field.get("symbol")=="LevelPlayerMotor::OnGroundedEvent"
+                and action_field.get("signature_hex")==ground_action_proof["field_signature"],
+                "missing exact original OnGrounded event field")
     if player_find_proof is not None:
         require(unity_registry and isinstance(player_find_proof,dict) and
                 player_find_proof.get("original_find_player_controllers_verified") is True and
@@ -3374,7 +3409,7 @@ def emit_c(methods, roots, fields=None, enum32=None, ref_types=None, method_owne
                 continue
             definitions[token], deps = lower_method(token, methods[token], get_sig, methods, fields or {}, enum32,
                                                       ref_types, method_owners, local_signatures, all_factories,
-                                                      object_sizes or {}, arena_ref_writes, base_prefixes, test_types, unity_registry, lookup_types, store_types, value_types, closed_lists, externals, array_types, fixed_time, vector2_math, camera_values, core_quat, boxcast_replay, hit_access, managed_ascii_casing, core_rect, bounds_positions, bounds_slots_setup, nullable_float, setup_layer_names, transform_helpers, transform_parent_property, level_bounds_insert, level_world_activation, raycast_geometry, single_boxcast_proof, raycast_world_position_proof, raycast_owner_math_proof, raycast_platform_proof, player_input_awake_proof, raycast_color_proof, raycast_debug_proof, platform_addchild_dispatch, player_find_proof)
+                                                      object_sizes or {}, arena_ref_writes, base_prefixes, test_types, unity_registry, lookup_types, store_types, value_types, closed_lists, externals, array_types, fixed_time, vector2_math, camera_values, core_quat, boxcast_replay, hit_access, managed_ascii_casing, core_rect, bounds_positions, bounds_slots_setup, nullable_float, setup_layer_names, transform_helpers, transform_parent_property, level_bounds_insert, level_world_activation, raycast_geometry, single_boxcast_proof, raycast_world_position_proof, raycast_owner_math_proof, raycast_platform_proof, player_input_awake_proof, raycast_color_proof, raycast_debug_proof, platform_addchild_dispatch, player_find_proof, ground_action_proof)
         except Unsupported as exc:
             record = methods.get(token, {})
             raise Unsupported(f"{token:#010x} {record.get('type', '')}::{record.get('name', '')}: {exc}") from exc
@@ -3526,6 +3561,8 @@ def emit_c(methods, roots, fields=None, enum32=None, ref_types=None, method_owne
         header.append("extern int cup_u_read_component_gameobject(const unsigned char *, unsigned char **);")
     if player_input_awake_proof:
         header.append("extern int cup_u_set_monobehaviour_use_gui_layout(const unsigned char *, u32);")
+    if any("cup_delegate_invoke(" in body for body in bodies):
+        header.append("extern int cup_delegate_invoke(u32, unsigned char *, unsigned char *);")
     if any("cup_u_find_active_components(" in body for body in bodies):
         header.append("extern int cup_u_find_active_components(int (*accept_type)(u32), u32, unsigned char **);")
     if any("cup_rt_read_mapped_array_count(" in body for body in bodies):

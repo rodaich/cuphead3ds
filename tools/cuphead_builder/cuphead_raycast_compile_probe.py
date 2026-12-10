@@ -20,11 +20,13 @@ try:
     from .cuphead_collision_layout import Metadata, blob, rows, table_name, type_name
     from .cuphead_raycast_debug import WRAPPER, prove_debug_draw_line
     from .cuphead_platform_virtual_slot import prove_original_platform_addchild
+    from .cuphead_ground_action_proof import prove_ground_action
 except ImportError:
     import cuphead_arm11_aot as aot
     from cuphead_collision_layout import Metadata, blob, rows, table_name, type_name
     from cuphead_raycast_debug import WRAPPER, prove_debug_draw_line
     from cuphead_platform_virtual_slot import prove_original_platform_addchild
+    from cuphead_ground_action_proof import prove_ground_action
 
 GAME = "Assembly-CSharp.dll"
 CORE = "UnityEngine.CoreModule.dll"
@@ -145,6 +147,7 @@ def probe(folder, dll, compiler):
                   raycast_color_proof=aot.audit_raycast_color(index,core),
                   raycast_debug_proof=prove_debug_draw_line(dll,game[WRAPPER]),
                   platform_addchild_dispatch=prove_original_platform_addchild(dll,game[0x06003db0]),
+                  ground_action_proof=prove_ground_action(dll,game[0x06003db0]),
                   single_boxcast_proof=aot.audit_single_boxcast_overload(physics))
     try:
         source = aot.emit_c(game, [ROOT], fields=fields, enum32=enum32, ref_types=refs,
