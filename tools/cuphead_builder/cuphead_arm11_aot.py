@@ -31,7 +31,7 @@ COMPARE = {
     **{op: (cmp, True) for op, cmp in (("bge", ">="), ("bgt", ">"), ("ble", "<="), ("blt", "<"))},
     **{op + ".un": (cmp, False) for op, cmp in (("bge", ">="), ("bgt", ">"), ("ble", "<="), ("blt", "<"))},
 }
-BRANCH = {"br", "brfalse", "brtrue"} | {op for op in COMPARE if op.startswith("b")}
+BRANCH = {"br", "brfalse", "brtrue", "switch"} | {op for op in COMPARE if op.startswith("b")}
 
 
 def require(ok, message):
@@ -268,7 +268,7 @@ def check_value_types(bindings, index, assembly, enum32, fields, externals=None)
 
 
 def normalize(op):
-    if op.endswith(".s") and op[:-2] in BRANCH:
+    if op.endswith(".s") and op[:-2] in BRANCH - {"switch"}:
         return op[:-2]
     if op == "ldarg.s":
         return "ldarg"
@@ -723,6 +723,18 @@ def lower_method(token, record, get_sig, methods, fields, enum32, ref_types, met
                 drops, adds = 2, 1
                 required, expr = predicate()
                 statement = f"{stack(2)} = {expr};"
+            elif op == "switch":
+                require(height >= 1 and types[-1] == "value",
+                        "switch requires an int32 selector")
+                require(isinstance(operand, list) and len(operand) <= 4096 and
+                        all(type(offset) is int and offset in positions for offset in operand),
+                        "invalid switch target table")
+                drops = 1
+                destinations = [positions[offset] for offset in operand]
+                successors = list(dict.fromkeys([i + 1, *destinations]))
+                cases = " ".join(f"case {case}u: goto L{dest};"
+                                 for case, dest in enumerate(destinations))
+                statement = f"switch ({stack(1)}) {{ {cases} default: break; }}"
             elif op in BRANCH:
                 dest = target()
                 if op == "br":
@@ -943,7 +955,13 @@ def lower_method(token, record, get_sig, methods, fields, enum32, ref_types, met
 
     verify_local_reads(edges, reads, writes, len(locals_), record.get("init_locals") is True)
     require(len(code) == len(items), "unreachable instructions are not supported")
-    labels = {positions[x["operand"]] for x in items if normalize(x["opcode"]) in BRANCH}
+    labels = set()
+    for item in items:
+        opcode = normalize(item["opcode"])
+        if opcode == "switch":
+            labels.update(positions[offset] for offset in item["operand"])
+        elif opcode in BRANCH:
+            labels.add(positions[item["operand"]])
     lines = [declaration(token, get_sig(token)) + " {"]
     if instance:
         lines.append("    if (!self) __builtin_trap();")
