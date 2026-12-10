@@ -1,0 +1,67 @@
+"""Test the strict source-layout subset without needing proprietary input."""
+import copy
+import hashlib
+from types import SimpleNamespace as Row
+import unittest
+
+from tools.cuphead_builder import cuphead_stage_managed_storage as m
+
+
+def link(kind,row):
+    return Row(table=Row(name=kind),row=row)
+
+
+def fixture():
+    def type_row(name,fields=(),parent=None):
+        flags=Row(tdAbstract=False,tdInterface=False,tdAutoLayout=True,tdExplicitLayout=False,tdSequentialLayout=False)
+        return Row(TypeNamespace="",TypeName=name,Flags=flags,Extends=parent,
+                   FieldList=[Row(row=f) for f in fields])
+    def field(name,sig):
+        return Row(Name=name,Signature=sig,Flags=Row(fdStatic=False,fdHasFieldRVA=False,fdLiteral=False))
+    own=(field("flag",b"\x06\x02"),field("other",b"\x06\x09"),field("scriptText",b"\x06\x0e"))
+    root=Row(TypeNamespace="UnityEngine",TypeName="MonoBehaviour")
+    parent=type_row("AbstractMonoBehaviour",own[:1],link("TypeRef",root))
+    child=type_row("FixtureSprite",own[1:],link("TypeDef",parent))
+    types=[type_row(f"Unrelated{i}") for i in range(0x35b)]+[parent,child]
+    tables=Row(TypeDef=Row(rows=types),TypeRef=Row(rows=[root]),Field=Row(rows=own),
+               Assembly=Row(rows=[Row(Name="Assembly-CSharp")]))
+    image=b"Controlled Fixture Only"
+    raw=m.RawStorage(Row(game=Row(net=Row(mdtables=tables),__data__=image)),hashlib.sha256(image).hexdigest())
+    raw.scoped=lambda ref,module,n: (tables,root) if (ref is root and module=="UnityEngine.CoreModule"
+                                                    and n=="UnityEngine.MonoBehaviour") else None
+    fields={"0x04000001":{"owner":"AbstractMonoBehaviour","owner_token":m.BASE,"symbol":"AbstractMonoBehaviour::flag",
+                        "signature_hex":"0602","offset":0,"object_size":4}}
+    canon={"object_sizes":{m.BASE:4},"fields":fields,"inherited_prefixes":{},"reference_slot_shapes":{}}
+    return raw,canon,parent,child
+
+
+class StageManagedStorageTests(unittest.TestCase):
+    def test_proved_parent_and_ordered_instance_alignment(self):
+        raw,canon,_,_=fixture()
+        out=raw.build((m.ASSEMBLY,"","FixtureSprite"),(canon,))
+        cap=out["authoritative_component"]
+        self.assertEqual(cap["instance_payload_bytes"],12)
+        self.assertEqual(cap["typedef_token"],0x0200035d)
+        self.assertEqual(out["fields"]["0x04000002"]["offset"],4)
+        self.assertEqual(out["fields"]["0x04000003"]["offset"],8)
+        self.assertEqual(out["reference_slot_shapes"]["0x04000003"]["shape"],"string")
+        self.assertFalse(out["covers_runtime_instantiation"])
+        self.assertNotIn("FixtureSprite",repr(m.StageStorageEvidence((out,),())))
+
+    def test_parent_drift_nonlocal_and_unproven_types_fail_closed(self):
+        raw,canon,parent,child=fixture()
+        wrong=copy.deepcopy(canon);wrong["fields"]["0x04000001"]["offset"]=1
+        with self.assertRaisesRegex(m.StageStorageError,"canonical_parent_conflict"):
+            raw.build((m.ASSEMBLY,"","FixtureSprite"),(wrong,))
+        for signature,reason in ((b"\x06\x15\x12\x01\x01\x08","unsupported_generic"),
+                                 (b"\x06\x0d","unsupported_field"),(b"\x06\x12\x09","unsupported_reference")):
+            child.FieldList[0].row.Signature=signature
+            with self.subTest(signature=signature), self.assertRaisesRegex(m.StageStorageError,reason):
+                raw.build((m.ASSEMBLY,"","FixtureSprite"),(canon,))
+        child.FieldList[0].row.Signature=b"\x06\x09"
+        child.Extends=link("TypeDef",child)
+        with self.assertRaisesRegex(m.StageStorageError,"unverified_component_inheritance"):
+            raw.build((m.ASSEMBLY,"","FixtureSprite"),(canon,))
+        child.Extends=link("TypeDef",parent)
+        with self.assertRaisesRegex(m.StageStorageError,"foreign_script_image"):
+            raw.build(("Impostor.dll","","FixtureSprite"),(canon,))

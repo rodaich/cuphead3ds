@@ -19,6 +19,8 @@ on:
       - tools/cuphead_builder/cuphead_strict_tree_bytes.py
       - tools/cuphead_builder/test_cuphead_strict_tree_bytes.py
       - tools/cuphead_builder/cuphead_stage_abi_coverage.py
+      - tools/cuphead_builder/cuphead_stage_managed_storage.py
+      - tools/cuphead_builder/test_cuphead_stage_managed_storage.py
       - tools/cuphead_builder/cuphead_stage_view_state.py
       - tools/cuphead_builder/cuphead_stage_audio_source_state.py
       - tools/cuphead_builder/test_cuphead_stage_audio_source_state.py
@@ -230,9 +232,10 @@ jobs:
         run: |
           set -euo pipefail
           GAME="$(cat /tmp/cuphead-game-path.txt)"
-          python -m unittest tools.cuphead_builder.test_cuphead_stage_abi_coverage -v
+          python -m unittest tools.cuphead_builder.test_cuphead_stage_abi_coverage \
+            tools.cuphead_builder.test_cuphead_stage_managed_storage -v
           python -m tools.cuphead_builder.cuphead_stage_abi_coverage "$GAME" \
-            --private-gaps "$RUNNER_TEMP/private-root-pack-abi-gaps.json"
+            --verify-scene-managed-layouts --private-gaps "$RUNNER_TEMP/private-root-pack-abi-gaps.json"
 
       - name: Exercise original Root Pack listener and camera authored state in ARM11
         continue-on-error: true

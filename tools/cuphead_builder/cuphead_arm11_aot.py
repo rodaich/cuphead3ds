@@ -734,6 +734,11 @@ PLAYERDATA_PUZZLE_LIST_CALLS = {
 
 PLAYER_REVIVE_SITES={0x06003b37:(0x21d25d,0x21d263,0x21d268),0x06003b3a:(0x21d270,0x21d276,0x21d27b)}
 PLAYER_REVIVE_NAMES={0x06003b37:"OnPreRevive",0x06003b3a:"OnRevive"}
+PLAYER_REVIVE_POSITION={
+    0x06003b37:(0x21226c,"06f0756358ede20b8ddbe0ff8f55c7cca18ad89243df34d92c8e2fa2a64c36b6"),
+    0x06003b3a:(0x212343,"c5c795f2193c7eb389f0b05989e6a166be40cad6364819151674b2117fbcd658"),
+}
+
 PLAYER_REVIVE_EVENTS={0x06003b37:0x06003cad,0x06003b3a:0x06003caf}
 PLAYER_REVIVE_AT={site:(slot,j) for slot,sites in PLAYER_REVIVE_SITES.items() for j,site in enumerate(sites[:2])}
 PLAYER_REVIVE_ACCESSORS={
@@ -1952,6 +1957,14 @@ def lower_method(token, record, get_sig, methods, fields, enum32, ref_types, met
     startdead=player_find_proof.get("player_startdead") if player_find_proof and token==0x06003d66 else None
     startdead_position=player_find_proof.get("player_startdead_position") if startdead else None
     revive=player_find_proof.get("player_revive_slots") if startdead else None
+    revive_position=PLAYER_REVIVE_POSITION.get(token) if player_find_proof and "player_revive_position" in player_find_proof else None
+    if revive_position:
+        require(tuple(record.get(k) for k in ("assembly","declaring_type_token","type","name","signature_hex","is_static","is_virtual"))==
+                ("Assembly-CSharp.dll","0x020009d2","AbstractPlayerController",PLAYER_REVIVE_NAMES[token],"2001011121",False,True)
+                and all(isinstance(i.get("bytes"),str) and re.fullmatch(r"(?:[0-9a-f]{2})+",i["bytes"]) for i in items)
+                and sha256(bytes.fromhex("".join(i["bytes"] for i in items))).hexdigest()==revive_position[1],
+                "original scoped revive root-position body changed")
+
     if startdead:
         require(tuple(record.get(k) for k in ("assembly","declaring_type_token","type","name","signature_hex","is_static","is_virtual"))==
                 ("Assembly-CSharp.dll","0x02000a1d","LevelPlayerController","StartDead","200001",False,False)
@@ -2402,6 +2415,14 @@ def lower_method(token, record, get_sig, methods, fields, enum32, ref_types, met
                     drops,required=2,(kind,"value")
                     ptr=stack(2,kind)
                     statement=f"if (!{ptr} || !cup_player_death_delegate_invoke({ptr},{stack(1)})) __builtin_trap();"
+            elif revive_position and ins["offset"]==revive_position[0]:
+                transform,vec="ref:0x01000003","val:0x01000008"
+                require(op=="callvirt" and ins.get("bytes")=="6f7c01000a" and
+                        nullable_world_position_member(operand)=="set_position" and types==(transform,vec),
+                        "original revive Transform setter changed")
+                drops,required=2,(transform,vec)
+                statement=(f"if (!cup_u_set_revive_root_position(self,{stack(2,transform)},{stack(1,vec)}.w)) "
+                           "__builtin_trap();")
             elif revive_dispatch and ins["offset"] in (revive_dispatch[2],revive_dispatch[3],revive_dispatch[4],revive_dispatch[6]):
                 _,field,first,reload,call,_,clear,_=revive_dispatch
                 slot=0x06003b37 if field==0x0400440c else 0x06003b3a
@@ -4664,6 +4685,12 @@ def emit_c(methods, roots, fields=None, enum32=None, ref_types=None, method_owne
                    argument="controller_center" if row[0]=="ReviveOutOfFrame" else "effect_world_position")
                    for m,row in PLAYER_REVIVE_DISPATCH.items()},
                 "invalid original player revive field proof")
+    if player_find_proof is not None and "player_revive_position" in player_find_proof:
+        require(player_find_proof["player_revive_position"]=={
+                    "sites":{m:r[0] for m,r in PLAYER_REVIVE_POSITION.items()},"member":0x17c,
+                    "core_wrapper":0x0600113b,"core_native":0x0600113d,"covers_live_physics":False} and
+                ref_types.get("0x01000003")=="UnityEngine.Transform" and value_types.get("0x01000008")==12,
+                "invalid original player revive position proof")
     if player_find_proof is not None and "player_revive_slots" in player_find_proof:
         p=player_find_proof["player_revive_slots"]
         require(isinstance(p,dict) and "player_startdead" in player_find_proof and
@@ -5291,6 +5318,8 @@ def emit_c(methods, roots, fields=None, enum32=None, ref_types=None, method_owne
         header += ["extern int cup_u_read_death_effect_name(const unsigned char *,unsigned char **);",
                    "extern int cup_u_replace_death_effect_clone_suffix(const unsigned char *,const unsigned char *,const unsigned char *,unsigned char **);",
                    "extern int cup_u_set_death_effect_name(const unsigned char *,const unsigned char *);"]
+    if any("cup_u_set_revive_root_position(" in body for body in bodies):
+        header.append("extern int cup_u_set_revive_root_position(const unsigned char *,unsigned char *,const u32 *);")
     if any("cup_u_instantiate_death_effect(" in body for body in bodies):
         header.append("extern int cup_u_instantiate_death_effect(const unsigned char *,unsigned char **);")
     if any("cup_u_sprite_sites_get_component(" in body for body in bodies):

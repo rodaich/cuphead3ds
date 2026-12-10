@@ -32,6 +32,11 @@ def prove_spawn_position(md,tables,game,core):
          and setter_operand(ops[i]["operand"]) and
          tuple(getattr(raw[i+j].operand,"value",None) for j in (-3,-1,0))==
          (0x06000956,0x0a0001f6,CALL),"spawn_position_factory_shape_changed")
+    return {"offset":SITE,**prove_core_position_setter(md,tables,core)}
+
+
+def prove_core_position_setter(md,tables,core):
+    """Shared proof of the exact original scoped Transform.by-value setter."""
     member=get(rows(tables,"MemberRef"),CALL)
     need(str(member.Name)=="set_position" and blob(member.Signature).hex()=="2001011121"
          and table_name(member.Class)=="TypeRef" and type_name(member.Class.row)=="UnityEngine.Transform",
@@ -63,4 +68,4 @@ def prove_spawn_position(md,tables,game,core):
          and table_name(vector.Extends)=="TypeRef" and type_name(vector.Extends.row)=="System.ValueType"
          and tuple((str(e.row.Name),blob(e.row.Signature).hex()) for e in vector.FieldList if not e.row.Flags.fdStatic)
              ==(("x","060c"),("y","060c"),("z","060c")),"spawn_position_vector_layout_changed")
-    return {"offset":SITE,"member":MEMBER,"core_wrapper":CORE_WRAPPER,"core_native":CORE_NATIVE}
+    return {"member":MEMBER,"core_wrapper":CORE_WRAPPER,"core_native":CORE_NATIVE}

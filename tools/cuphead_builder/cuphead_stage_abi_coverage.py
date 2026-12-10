@@ -83,12 +83,13 @@ def exact_script_key(node,nodes,serialized_file,mono_scripts):
     return ("Assembly-CSharp.dll" if v[0]=="Assembly-CSharp" else v[0],v[1],v[2])
 
 
-def inventory(graph,*,mono_scripts,proof,engine_sizes):
+def inventory(graph,*,mono_scripts,proof,engine_sizes,stage_managed_capabilities=()):
     """Separate missing layout, unread identity, and missing authored state."""
     plan=build_plan(graph)
     nodes={n["path_id"]:n for n in graph["objects"]}
     managed=bind.managed_layout_index((proof.player_input,),proof.assembly_sha256)
     bind.register_authoritative_components(proof.capabilities,proof.assembly_sha256,managed)
+    bind.register_authoritative_components(stage_managed_capabilities,proof.assembly_sha256,managed)
     need(type(mono_scripts) is dict and type(engine_sizes) is dict and set(engine_sizes)<=set(bind.ENGINE_TAGS)
          and all(bind.size_ok(n) for n in engine_sizes.values()),"stage_abi_invalid_native_catalog")
     missing_native,missing_managed=Counter(),Counter()
@@ -166,6 +167,7 @@ def main(argv=None):
     p=argparse.ArgumentParser(description=__doc__)
     p.add_argument("installation",type=Path)
     p.add_argument("--private-gaps",type=Path)
+    p.add_argument("--verify-scene-managed-layouts",action="store_true")
     args=p.parse_args(argv)
     phase="source"
     try:
@@ -185,17 +187,31 @@ def main(argv=None):
         graph=stage_graph(args.installation,"12",generate_script_fields=True,private_scene_scripts=scripts)
         phase="scene_extensions"
         proof=authenticate_scene_extensions(graph,scripts,dll,proof)
+        stage_storage=None
+        if args.verify_scene_managed_layouts:
+            phase="managed_scene_storage"
+            try:
+                from .cuphead_stage_managed_storage import prove_observed_stage_storage
+            except ImportError:
+                from cuphead_stage_managed_storage import prove_observed_stage_storage
+            stage_storage=prove_observed_stage_storage(graph,scripts,dll,proof)
         need(original==source_digest(dll) and serialized==source_digest(scene),"stage_abi_source_changed")
         phase="inventory"
-        out=inventory(graph,mono_scripts=scripts,proof=proof,engine_sizes=native)
+        out=inventory(graph,mono_scripts=scripts,proof=proof,engine_sizes=native,
+                      stage_managed_capabilities=stage_storage.capabilities if stage_storage else ())
         if args.private_gaps:
             phase="private_output"
             exclusive_write(args.private_gaps,json.dumps({"missing_managed":out.missing_managed,
-                "missing_native":out.missing_native},sort_keys=True).encode("utf-8"))
+                "missing_native":out.missing_native,
+                "unverified_stage_layouts":stage_storage.refusals if stage_storage else ()},
+                sort_keys=True).encode("utf-8"))
     except Exception:
         print(json.dumps(dict(status="original_root_pack_abi_inventory_unverified",stage=phase)))
         return 1
-    print(json.dumps(out.safe_counts(),sort_keys=True))
+    result=out.safe_counts()
+    if stage_storage:
+        result.update(stage_storage.safe_counts())
+    print(json.dumps(result,sort_keys=True))
     return 0
 
 

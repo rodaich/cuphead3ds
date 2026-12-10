@@ -1,0 +1,347 @@
+"""Private level12 MonoScript ARM32 payload layouts; no CLR behavior or admission."""
+from collections import Counter
+from dataclasses import dataclass, field
+import hashlib
+import re
+
+try:
+    from .cuphead_collision_layout import Metadata, blob, identity, rows, table_name, type_name
+    from .cuphead_playerinput_layout import ASSEMBLY, BASE, coded_index
+except ImportError:
+    from cuphead_collision_layout import Metadata, blob, identity, rows, table_name, type_name
+    from cuphead_playerinput_layout import ASSEMBLY, BASE, coded_index
+
+STRONG_MONO=bytes.fromhex("b77a5c561934e089")
+ENGINE_VALUE_WIDTHS={"UnityEngine.Vector2":8,"UnityEngine.Vector3":12}
+ENGINE_REF_SCOPES={
+    "UnityEngine.MonoBehaviour":"UnityEngine.CoreModule",
+    "UnityEngine.GameObject":"UnityEngine.CoreModule",
+    "UnityEngine.Transform":"UnityEngine.CoreModule",
+    "UnityEngine.RectTransform":"UnityEngine.CoreModule",
+    "UnityEngine.SpriteRenderer":"UnityEngine.CoreModule",
+    "UnityEngine.Sprite":"UnityEngine.CoreModule",
+    "UnityEngine.Camera":"UnityEngine.CoreModule",
+    "UnityEngine.Material":"UnityEngine.CoreModule",
+    "UnityEngine.Coroutine":"UnityEngine.CoreModule",
+    "UnityEngine.Animator":"UnityEngine.AnimationModule",
+    "UnityEngine.Rigidbody":"UnityEngine.PhysicsModule",
+    "UnityEngine.Rigidbody2D":"UnityEngine.Physics2DModule",
+    "UnityEngine.Collider2D":"UnityEngine.Physics2DModule",
+    "UnityEngine.CircleCollider2D":"UnityEngine.Physics2DModule",
+    "UnityEngine.BoxCollider2D":"UnityEngine.Physics2DModule",
+    "UnityEngine.AudioSource":"UnityEngine.AudioModule",
+}
+CLR_REFERENCE_TYPES={"System.Object","System.Action","System.Collections.IEnumerator"}
+SCALARS={2:1,3:2,4:1,5:1,6:2,7:2,8:4,9:4,12:4}
+
+
+class StageStorageError(ValueError):
+    """Fixed labels only; source identities never escape via diagnostics."""
+
+
+def need(ok,label):
+    if not ok:
+        raise StageStorageError(label)
+
+
+def token(value):
+    return f"0x{value:08x}"
+
+
+class RawStorage:
+    """Authenticate metadata once, then prove the subset reached from source."""
+    def __init__(self,md,digest):
+        self.md=md
+        self.tables=md.game.net.mdtables
+        self.types=rows(self.tables,"TypeDef")
+        self.refs=rows(self.tables,"TypeRef")
+        self.fields=rows(self.tables,"Field")
+        self.digest=digest
+        game=rows(self.tables,"Assembly")
+        need(type(digest) is str and re.fullmatch(r"[a-f0-9]{64}",digest)
+             and hashlib.sha256(bytes(md.game.__data__)).hexdigest()==digest
+             and len(game)==1 and str(game[0].Name)==ASSEMBLY[:-4],"wrong_game_image")
+        self.type_ids={id(row):i for i,row in enumerate(self.types,1)}
+        self.ref_ids={id(row):i for i,row in enumerate(self.refs,1)}
+        self.field_ids={id(row):i for i,row in enumerate(self.fields,1)}
+        self.generic={id(g.Owner.row) for g in rows(self.tables,"GenericParam")}
+        self.nested={id(n.NestedClass.row) for n in rows(self.tables,"NestedClass")}
+        self.explicit={id(n.Parent.row) for n in rows(self.tables,"ClassLayout")}
+        self.explicit_fields={id(n.Field.row) for n in rows(self.tables,"FieldLayout")}
+        self.external_cache={}
+        need(len(self.type_ids)==len(self.types) and len(self.field_ids)==len(self.fields),
+             "duplicate_metadata_rows")
+
+    def row(self,coded):
+        rid,kind=coded>>2,coded&3
+        need(kind in (0,1),"unsupported_reference_scope")
+        source=self.refs if kind else self.types
+        need(0<rid<=len(source),"unsupported_reference_scope")
+        return source[rid-1],kind,token((0x01000000 if kind else 0x02000000)|rid)
+
+    def scoped(self,ref,module,expected_name):
+        key=(id(ref),module,expected_name)
+        if key in self.external_cache:
+            return self.external_cache[key]
+        scope=ref.ResolutionScope
+        need(table_name(scope)=="AssemblyRef" and str(scope.row.Name)==module and type_name(ref)==expected_name,
+             "unsupported_reference_scope")
+        expected=identity(scope.row)
+        if module=="mscorlib":
+            need(expected[-1]==STRONG_MONO,"unsigned_clr_scope")
+        path=self.md.directory/(module+".dll")
+        need(path.is_file() and not path.is_symlink(),"unsupported_reference_scope")
+        table=self.md.load(path).net.mdtables
+        assemblies=rows(table,"Assembly")
+        targets=[r for r in rows(table,"TypeDef") if type_name(r)==expected_name]
+        need(len(assemblies)==len(targets)==1 and identity(assemblies[0])==expected,"unsupported_reference_scope")
+        self.external_cache[key]=(table,targets[0])
+        return self.external_cache[key]
+
+    def is_reference(self,row):
+        need(id(row) not in self.generic,"unsupported_generic_storage")
+        extends=getattr(row.Extends,"row",None)
+        need(extends is None or type_name(extends) not in ("System.ValueType","System.Enum"),
+             "misdeclared_reference_storage")
+
+    def resolve_reference(self,coded):
+        row,kind,tok=self.row(coded)
+        name=type_name(row)
+        if not kind:
+            self.is_reference(row)
+            return tok,name
+        module=ENGINE_REF_SCOPES.get(name)
+        if name in CLR_REFERENCE_TYPES:
+            module="mscorlib"
+        need(module is not None,"unsupported_reference_scope")
+        table,target=self.scoped(row,module,name)
+        need(not any(g.Owner.row is target for g in rows(table,"GenericParam")),
+             "unsupported_generic_storage")
+        parent=getattr(target.Extends,"row",None)
+        need(parent is None or type_name(parent) not in ("System.ValueType","System.Enum"),
+             "misdeclared_reference_storage")
+        return tok,name
+
+    def value_shape(self,coded):
+        row,kind,tok=self.row(coded)
+        name=type_name(row)
+        if kind:
+            width=ENGINE_VALUE_WIDTHS.get(name)
+            need(width is not None,"opaque_value_storage")
+            table,target=self.scoped(row,"UnityEngine.CoreModule",name)
+            parent=target.Extends
+            need(table_name(parent)=="TypeRef" and table_name(parent.row.ResolutionScope)=="AssemblyRef"
+                 and identity(parent.row.ResolutionScope.row)[-1]==STRONG_MONO,
+                 "opaque_value_storage")
+            self.scoped(parent.row,"mscorlib","System.ValueType")
+            got=self.md.value_layout(table,target)
+            need(got[:3]==(width,4,()) and got[3]==tuple((i,4) for i in range(0,width,4))
+                 and [str(f.row.Name) for f in target.FieldList if not f.row.Flags.fdStatic]==list("xyz"[:width//4]),
+                 "opaque_value_storage")
+            return width,4
+        parent=row.Extends
+        need(table_name(parent)=="TypeRef" and type_name(parent.row)=="System.Enum" and id(row) not in self.generic,
+             "opaque_value_storage")
+        self.scoped(parent.row,"mscorlib","System.Enum")
+        f=[e.row for e in row.FieldList if not e.row.Flags.fdStatic]
+        need(len(f)==1 and str(f[0].Name)=="value__" and blob(f[0].Signature)==b"\x06\x08"
+             and f[0].Flags.fdRTSpecialName and f[0].Flags.fdSpecialName and not f[0].Flags.fdHasFieldRVA
+             and not f[0].Flags.fdLiteral,"opaque_value_storage")
+        return 4,4
+
+    def row_fields(self,row):
+        previous=0
+        for entry in row.FieldList:
+            f=entry.row
+            rid=self.field_ids.get(id(f),0)
+            need(rid>previous,"noncanonical_field_order")
+            previous=rid
+            if f.Flags.fdStatic:
+                continue
+            need(not f.Flags.fdLiteral and not f.Flags.fdHasFieldRVA and id(f) not in self.explicit_fields,
+                 "noncanonical_instance_field")
+            name=str(f.Name)
+            need(bool(name),"noncanonical_instance_field")
+            yield token(0x04000000|rid),name,blob(f.Signature)
+
+    def build(self,scope,canonical):
+        asm,namespace,name=scope
+        need(asm==ASSEMBLY,"foreign_script_image")
+        matches=[t for t in self.types if str(t.TypeName)==name and str(t.TypeNamespace or "")==namespace
+                 and id(t) not in self.nested]
+        need(len(matches)==1,"unverified_script_typedef")
+        target=matches[0]
+        need(not target.Flags.tdAbstract and not target.Flags.tdInterface,"unverified_concrete_script")
+        cursor=target
+        chain=[]
+        visited=set()
+        while True:
+            rid=self.type_ids.get(id(cursor),0)
+            need(rid and rid not in visited and len(chain)<24,"unverified_component_inheritance")
+            visited.add(rid)
+            need(cursor.Flags.tdAutoLayout and not cursor.Flags.tdExplicitLayout and not cursor.Flags.tdSequentialLayout
+                 and not cursor.Flags.tdInterface and id(cursor) not in self.generic
+                 and id(cursor) not in self.explicit,"unverified_component_layout")
+            chain.append((token(0x02000000|rid),type_name(cursor),cursor))
+            parent=cursor.Extends
+            if chain[-1][:2]==(BASE,"AbstractMonoBehaviour"):
+                need(table_name(parent)=="TypeRef" and id(parent.row) in self.ref_ids,
+                     "unverified_component_inheritance")
+                self.scoped(parent.row,"UnityEngine.CoreModule","UnityEngine.MonoBehaviour")
+                break
+            need(table_name(parent)=="TypeDef" and parent.row is not None,"unverified_component_inheritance")
+            cursor=parent.row
+
+        layout={"fields":{},"object_sizes":{},"inherited_prefixes":{},"reference_slot_shapes":{},
+                "ref_types":{},"external_types":{}}
+        offset=0
+        previous=None
+
+        def resolve(kind,coded):
+            if kind==0x11:
+                width,alignment=self.value_shape(coded)
+                return width,alignment,None,None
+            tok,label=self.resolve_reference(coded)
+            layout["ref_types"][tok]=label
+            if coded&3:
+                layout["external_types"][tok]=label
+            return 4,4,tok,"class"
+
+        for owner,fullname,decl in reversed(chain):
+            need(owner not in layout["object_sizes"],"unverified_component_inheritance")
+            if previous is not None:
+                layout["inherited_prefixes"][owner]=previous
+            layout["ref_types"][owner]=fullname
+            own=[]
+            for member,field_name,sig in self.row_fields(decl):
+                need(member not in layout["fields"] and member not in [r[0] for r in own],
+                     "noncanonical_field_order")
+                width,alignment,raw_ref,ref_kind=field_shape(sig,resolve)
+                offset=(offset+alignment-1)&-alignment
+                own.append((member,field_name,sig,offset,width,raw_ref,ref_kind))
+                offset+=width
+                need(offset<=65532,"managed_storage_capacity")
+            offset=(offset+3)&-4
+            layout["object_sizes"][owner]=offset
+            for member,field_name,sig,off,width,raw_ref,ref_kind in own:
+                layout["fields"][member]={"owner":fullname,"owner_token":owner,"symbol":fullname+"::"+field_name,
+                                          "signature_hex":sig.hex(),"offset":off,"object_size":offset}
+                if ref_kind is not None:
+                    layout["reference_slot_shapes"][member]={"shape":ref_kind,"raw_type_token":raw_ref,"width":width}
+            previous=owner
+        compare_canonical(layout,canonical)
+        own_token=chain[0][0]
+        size=layout["object_sizes"][own_token]
+        need(0<size<=65532 and not size&3,"managed_storage_capacity")
+        layout.update(assembly=ASSEMBLY,assembly_sha256=self.digest,engine_root_payload_prefix=0,
+                      covers_runtime_instantiation=False,authoritative_component={
+            "abi":"cuphead-arm32-source-component-v1","assembly":ASSEMBLY,"assembly_sha256":self.digest,
+            "inherits_verified_engine_monobehaviour":True,"namespace":namespace,"class":name,
+            "typedef_token":int(own_token,16),"instance_payload_bytes":size})
+        return layout
+
+
+def field_shape(sig,resolve):
+    need(type(sig) is bytes and 2<=len(sig)<=32 and sig[0]==6,"unsupported_field_storage")
+    def element(pos,depth):
+        need(pos<len(sig) and depth<=4,"unsupported_field_storage")
+        k=sig[pos]
+        if k in SCALARS:
+            w=SCALARS[k]
+            return (w,w,None,None),pos+1
+        if k in (0x0e,0x1c):
+            return (4,4,None,"string" if k==0x0e else "object"),pos+1
+        if k in (0x11,0x12):
+            try:
+                coded,next_=coded_index(sig,pos+1)
+            except ValueError:
+                raise StageStorageError("unsupported_field_storage") from None
+            return resolve(k,coded),next_
+        if k==0x1d:
+            _,next_=element(pos+1,depth+1)
+            return (4,4,None,"szarray"),next_
+        raise StageStorageError("unsupported_generic_storage" if k==0x15 else "unsupported_field_storage")
+    shape,end=element(1,0)
+    need(end==len(sig),"unsupported_field_storage")
+    return shape
+
+
+def compare_canonical(new,known):
+    """Every shared prefix must preserve both field shape and native offset."""
+    shared=set(new["object_sizes"])
+    base_fields={key:value for key,value in new["fields"].items() if value["owner_token"]==BASE}
+    need(any(BASE in p["object_sizes"] for p in known),"canonical_parent_missing")
+    for old in known:
+        if BASE in old["object_sizes"]:
+            need({key:value for key,value in old["fields"].items() if value["owner_token"]==BASE}==base_fields,
+                 "canonical_parent_conflict")
+        common=shared & old["object_sizes"].keys()
+        for owner in common:
+            need(new["object_sizes"][owner]==old["object_sizes"][owner] and
+                 new["inherited_prefixes"].get(owner)==old["inherited_prefixes"].get(owner) and
+                 {k:x for k,x in old["fields"].items() if x["owner_token"]==owner}==
+                 {k:x for k,x in new["fields"].items() if x["owner_token"]==owner},
+                 "canonical_parent_conflict")
+        for key in new["fields"].keys() & old["fields"].keys():
+            need(new["fields"][key]==old["fields"][key] and
+                 new["reference_slot_shapes"].get(key)==old["reference_slot_shapes"].get(key),
+                 "canonical_parent_conflict")
+
+
+@dataclass(frozen=True)
+class StageStorageEvidence:
+    layouts: tuple=field(repr=False)
+    refusals: tuple=field(repr=False)
+
+    @property
+    def capabilities(self):
+        return tuple(layout["authoritative_component"] for layout in self.layouts)
+
+    def safe_counts(self):
+        return {"new_storage_types":len(self.layouts),"unverified_storage_types":len(self.refusals),
+                "storage_refusal_counts":dict(sorted(Counter(label for _,label in self.refusals).items())),
+                "covers_managed_constructor_execution":False}
+
+
+def prove_observed_stage_storage(graph,scripts,dll,proof):
+    """Prove only concrete MonoScript scopes actually observed in exact level12."""
+    try:
+        from .cuphead_stage_abi_coverage import exact_script_key
+        from .cuphead_stage_world_plan import build_plan
+    except ImportError:
+        from cuphead_stage_abi_coverage import exact_script_key
+        from cuphead_stage_world_plan import build_plan
+    plan=build_plan(graph)
+    nodes={n["path_id"]:n for n in graph["objects"]}
+    known=tuple(layout for _,_,layout in proof.scoped_layouts)
+    enrolled={(ASSEMBLY,layout.get("authoritative_component",{}).get("namespace",""),name)
+              for _,name,layout in proof.scoped_layouts}
+    want=set()
+    for root in plan["roots"]:
+        for owner in root["owners"]:
+            for component in owner["components"]:
+                if component["type"]!="MonoBehaviour":
+                    continue
+                n=nodes[component["path_id"]]
+                if n["status"] not in ("decoded","script_generated"):
+                    continue
+                exact=exact_script_key(n,nodes,plan["serialized_file"],scripts)
+                if exact is not None and exact not in enrolled:
+                    want.add(exact)
+    need(len(want)<=64,"managed_storage_capacity")
+    if not want:
+        return StageStorageEvidence((),())
+    meta=Metadata(dll)
+    try:
+        raw=RawStorage(meta,proof.assembly_sha256)
+        accepted=[]; rejected=[]
+        for item in sorted(want):
+            try:
+                accepted.append(raw.build(item,(*known,*accepted)))
+            except StageStorageError as exc:
+                rejected.append((item,str(exc)))
+            except ValueError:
+                rejected.append((item,"unverified_linked_layout"))
+        return StageStorageEvidence(tuple(accepted),tuple(rejected))
+    finally:
+        meta.close()
