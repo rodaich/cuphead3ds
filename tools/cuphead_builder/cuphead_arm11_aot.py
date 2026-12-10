@@ -2616,7 +2616,7 @@ def lower_method(token, record, get_sig, methods, fields, enum32, ref_types, met
                     drops,required=1,("self",)
                     dependencies.add(0x06001302)
                     statement=("if (!cup_level_stats_payload_accept(cup_root_pack_level_stats_payload,"
-                               "cup_rt_generation(),self)) __builtin_trap(); cup_aot_06001302(self);")
+                               "cup_rt_generation(),self)) { __builtin_trap(); } cup_aot_06001302(self);")
                 elif site in (0x4da9f,0x4daaa):
                     require(types==("self",),"original Root Pack loss event receiver changed")
                     drops,adds,required,pushed=1,1,("self",),(PLAYER_STATS_ACTION,)
@@ -3030,7 +3030,7 @@ def lower_method(token, record, get_sig, methods, fields, enum32, ref_types, met
                 target="0x0100000a" if collider else "0x02000a1f"
                 dest=stack(1,"ref:"+target)
                 drops,adds,required,pushed=1,1,("self",),("ref:"+target,)
-                predicate="cup_match_collider2d" if collider else "cup_match_"+target[2:]
+                predicate="cup_match_box_collider2d" if collider else "cup_match_"+target[2:]
                 if not collider:
                     lookup_types.add(target)
                 # Narrow closed Component<T> operation. The known live
@@ -5343,7 +5343,7 @@ def emit_c(methods, roots, fields=None, enum32=None, ref_types=None, method_owne
                 "invalid original ground center cached component field layout")
     if player_find_proof is not None and "ground_center_offset" in player_find_proof:
         require("player_startdead_position" in player_find_proof and unity_registry and
-                externals.get("0x0100000a")==ref_types.get("0x0100000a")=="UnityEngine.Collider2D" and
+                externals.get("0x0100000a")==ref_types.get("0x0100000a")=="UnityEngine.BoxCollider2D" and
                 value_types.get("0x01000008")==12 and value_types.get("0x0100000b")==8 and vector2_math=="0x0100000b" and
                 player_find_proof["ground_center_offset"]=={
                     "method":0x06003d5d,"sites":(0x21ce28,0x21ce3b),"member":0x0a0003b8,
@@ -6116,6 +6116,8 @@ def emit_c(methods, roots, fields=None, enum32=None, ref_types=None, method_owne
         header.append("extern u32 cup_rt_typeof(const unsigned char *object);")
     if any("cup_u_equal(" in x for x in bodies):
         header.append("extern u32 cup_u_equal(unsigned char *left, unsigned char *right);")
+    if any("cup_match_box_collider2d" in x for x in bodies):
+        header.append("static int cup_match_box_collider2d(u32 tag) { return tag == 0x02fffffcu; }")
     if collider_store or any("cup_match_collider2d" in x for x in bodies):
         header.append("static int cup_match_collider2d(u32 tag) { return tag == 0x02fffffdu || tag == 0x02fffffcu; }")
     if collider_store:
@@ -6378,7 +6380,7 @@ def emit_c(methods, roots, fields=None, enum32=None, ref_types=None, method_owne
     if any("cup_aot_visit_stats_loss" in x for x in bodies):
         wrappers.append("static int cup_aot_visit_stats_loss(unsigned char *self,u32 method,void *ctx,int call) { "
                         "(void)ctx; if (method!=0x060042ceu) return 0; "
-                        "if (call) cup_aot_060042ce(self); return 1; }")
+                        "if (call) { cup_aot_060042ce(self); } return 1; }")
     return "\n\n".join(["\n".join(header + decls), *(definitions[t] for t in sorted(definitions)), *wrappers]) + "\n"
 
 

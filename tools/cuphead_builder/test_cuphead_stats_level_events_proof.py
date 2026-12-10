@@ -111,8 +111,8 @@ class StatsLevelEventsProofTests(unittest.TestCase):
             main.write_text(r"""
 #include "cuphead_object_arena.h"
 #include "cuphead_level_stats_event.h"
-extern unsigned cup_aot_0600428d(void);
-extern void cup_aot_0600428e(unsigned);
+extern uint32_t cup_aot_0600428d(void);
+extern void cup_aot_0600428e(uint32_t);
 extern void cup_aot_060042cd(unsigned char *);
 extern void cup_aot_060042ce(unsigned char *);
 static _Alignas(8) unsigned char arena[4096], other[4096];
@@ -125,7 +125,7 @@ static int dispatch(unsigned char *target,uint32_t method,void *expected,int inv
     return 1;
 }
 int main(void) {
-    unsigned bits=5;
+    uint32_t bits=5;
     if (cup_stats_get_global_invincibility(&bits) || bits!=5 || !cup_rt_bind_arena(arena,sizeof arena))
         return 1;
     unsigned char *player=cup_rt_new(CUP_LEVEL_STATS_RECEIVER,4);
@@ -253,7 +253,7 @@ int main(void) {
             main.write_text(r"""
 #include "cuphead_object_arena.h"
 #include "cuphead_level_stats_event.h"
-extern unsigned cup_aot_0600428d(void);
+extern uint32_t cup_aot_0600428d(void);
 extern void cup_aot_060012f3(unsigned char *);
 static _Alignas(8) unsigned char arena[4096];
 static const CupLevelStatsPayload abi={0x020002edu,64u,12u,20u};

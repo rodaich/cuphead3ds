@@ -84,7 +84,8 @@ def prove_ground_center_offset(md,game,physics):
     need(scope==PHYSICS and owner is at(pt,"TypeDef",4) and type_name(owner)=="UnityEngine.Collider2D",
          "ground_center_offset_original_unity_scope_unverified")
     box=at(pt,"TypeDef",0x20)
-    need(type_name(box)=="UnityEngine.BoxCollider2D" and table_name(box.Extends)=="TypeDef" and
+    bp,linked_box,box_scope=md.resolve_ref(tables,at(tables,"TypeRef",10))
+    need(bp is pt and linked_box is box and box_scope==PHYSICS and type_name(box)=="UnityEngine.BoxCollider2D" and table_name(box.Extends)=="TypeDef" and
          box.Extends.row is owner,"ground_center_offset_box_inheritance_unverified")
     for rid,name in ((0x1fa,"x"),(0x22c,"y")):
         field=at(tables,"MemberRef",rid)

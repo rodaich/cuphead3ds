@@ -66,13 +66,15 @@ def prove_ground_center_components(md,game,core_archive):
          "ground_center_component_engine_root_unverified")
     behaviour=at(core,"TypeDef",0x1e)
     component=exact_chain(core,0x79,((0x1e,"UnityEngine.Behaviour"),(0x28,"UnityEngine.Component")))
-    pt,collider,physics=md.resolve_ref(t,at(t,"TypeRef",10))
-    need(table_name(collider.Extends)=="TypeRef","ground_center_component_collider_type_unverified")
-    cbase,cbeh,cscope=md.resolve_ref(pt,collider.Extends.row)
-    need(physics=="UnityEngine.Physics2DModule" and collider is at(pt,"TypeDef",4) and
-         type_name(collider)=="UnityEngine.Collider2D" and cbase is core and cbeh is behaviour and cscope==CORE,
+    pt,box,physics=md.resolve_ref(t,at(t,"TypeRef",10))
+    need(physics=="UnityEngine.Physics2DModule" and box is at(pt,"TypeDef",0x20) and
+         type_name(box)=="UnityEngine.BoxCollider2D",
          "ground_center_component_collider_type_unverified")
-    exact_chain(pt,0x20,((4,"UnityEngine.Collider2D"),))
+    collider=exact_chain(pt,0x20,((4,"UnityEngine.Collider2D"),))
+    need(table_name(collider.Extends)=="TypeRef","ground_center_component_collider_base_unverified")
+    cbase,cbeh,cscope=md.resolve_ref(pt,collider.Extends.row)
+    need(cbase is core and cbeh is behaviour and cscope==CORE,
+         "ground_center_component_collider_base_unverified")
     source=md.load(md.directory/(CORE+".dll"))
     need(source.net.mdtables is core,"ground_center_component_core_image_unverified")
     wrapper=exact_method(core,0x28,WRAPPER&0xffffff,"GetComponent","3001001e00")

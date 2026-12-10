@@ -37,4 +37,5 @@ class LevelStatsEventTests(unittest.TestCase):
                             "-mfloat-abi=hard","-mfpu=vfp","-ffreestanding","-nostdlib",
                             "-std=c11","-O2","-Wall","-Wextra","-Werror",
                             f"-Wl,-e,main,-T,{ld}",*SOURCES,"-o",str(elf)],check=True)
-            arm.run_elf(self,elf)
+            # Full checked arena scans and multicast validation vary by ARM compiler.
+            arm.run_elf(self,elf,instruction_budget=300000)

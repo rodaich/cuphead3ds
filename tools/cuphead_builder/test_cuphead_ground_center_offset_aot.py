@@ -31,7 +31,7 @@ def cfg(game, *, use_original_getters=True):
     methods.update({t:shared_methods[t] for t in (0x060012c4,0x06000956)})
     opts["base_prefixes"]["0x02000a1d"]="0x020009d2"
     box_ref="0x0100000a"
-    opts["external_types"][box_ref]=opts["ref_types"][box_ref]="UnityEngine.Collider2D"
+    opts["external_types"][box_ref]=opts["ref_types"][box_ref]="UnityEngine.BoxCollider2D"
     opts["ref_types"]["0x02000a1f"]="LevelPlayerMotor"
     for rid,owner,name,sig,token,offset,size,getter in FIELDS:
         symbol=owner+"::"+name
@@ -67,7 +67,7 @@ class GroundCenterOffsetAotTests(unittest.TestCase):
         code=aot.emit_c(methods,[CENTER],**opts)
         self.assertEqual(code.count("if (!cup_u_read_verified_box_collider_offset("),2)
         self.assertIn("cup_aot_06003d8c",code)
-        self.assertIn("cup_u_get_component(go,cup_match_collider2d)",code)
+        self.assertIn("cup_u_get_component(go,cup_match_box_collider2d)",code)
         self.assertIn("cup_u_get_component(go,cup_match_02000a1f)",code)
         target=next(i for i in methods[CENTER]["instructions"] if i["offset"]==0x21ce4e)
         saved=target["operand"]
@@ -104,6 +104,9 @@ int main(void) {
         !cup_u_register(actor,owner)) return 2;
     unsigned char *foreign=cup_rt_new(CUP_NATIVE_GAMEOBJECT,4u);
     if (!foreign || !cup_u_register(foreign,foreign) || !cup_u_add_box_collider_2d(foreign)) return 9;
+    /* An earlier same-owner Collider2D that isn't a BoxCollider2D is not T. */
+    unsigned char *other_collider=cup_rt_new(0x02fffffdu,4u);
+    if (!other_collider || !cup_u_register(other_collider,owner)) return 10;
     Vec3 got=cup_aot_06003d5d(actor);
     if (got.w[0] || got.w[1] || got.w[2]) return 3;
     unsigned char *box=cup_u_add_box_collider_2d(owner);
