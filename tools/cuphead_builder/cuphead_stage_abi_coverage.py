@@ -15,7 +15,7 @@ try:
     from . import cuphead_prefab_binding as bind
     from .cuphead_levels_private_data import exclusive_write
     from .cuphead_prefab_engine_abi import probe_native_prefab_engine_sizes
-    from .cuphead_stage_forest_binding import bind_forest, render_private_forest_source, verify_scene_forest_arm11, bind_source_scalars, source_direct_reference_contracts
+    from .cuphead_stage_forest_binding import bind_forest, bind_level_stats_payload, render_private_forest_source, verify_scene_forest_arm11, bind_source_scalars, source_direct_reference_contracts
     from .cuphead_stage_graph import stage_graph
     from .cuphead_stage_index import data_directory
     from .cuphead_stage_world_plan import build_plan, linked, refs, need, WorldPlanError
@@ -24,7 +24,7 @@ except ImportError:
     import cuphead_prefab_binding as bind
     from cuphead_levels_private_data import exclusive_write
     from cuphead_prefab_engine_abi import probe_native_prefab_engine_sizes
-    from cuphead_stage_forest_binding import bind_forest, render_private_forest_source, verify_scene_forest_arm11, bind_source_scalars, source_direct_reference_contracts
+    from cuphead_stage_forest_binding import bind_forest, bind_level_stats_payload, render_private_forest_source, verify_scene_forest_arm11, bind_source_scalars, source_direct_reference_contracts
     from cuphead_stage_graph import stage_graph
     from cuphead_stage_index import data_directory
     from cuphead_stage_world_plan import build_plan, linked, refs, need, WorldPlanError
@@ -254,19 +254,8 @@ def main(argv=None):
             reference_fixup_count=len(batch.fixups)
             batch=bind_source_scalars(graph,batch,stage_storage.layouts,original)
             scalar_write_count=len(batch.scalar_writes)
-            try:
-                from .cuphead_stats_level_events_proof import StatsLevelEventsError, prove_veggies_event_slots
-            except ImportError:
-                from tools.cuphead_builder.cuphead_stats_level_events_proof import StatsLevelEventsError, prove_veggies_event_slots
-            exact_veggies=[layout for layout in stage_storage.layouts
-                           if layout["authoritative_component"]["typedef_token"]==0x020002ed]
-            level_event_slots=0
-            if len(exact_veggies)==1:
-                try:
-                    prove_veggies_event_slots(exact_veggies[0],original)
-                    level_event_slots=2
-                except StatsLevelEventsError:
-                    pass  # Do not invent offsets or fail unrelated verified layouts.
+            batch=bind_level_stats_payload(batch,stage_storage.layouts,original)
+            level_event_slots=2 if batch.level_stats_payload else 0
             if args.verify_structure_cc:
                 try:
                     verify_scene_forest_arm11(batch,args.verify_structure_cc)

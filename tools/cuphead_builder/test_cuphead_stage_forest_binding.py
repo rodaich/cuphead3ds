@@ -1,3 +1,4 @@
+from dataclasses import replace
 import os
 from pathlib import Path
 import tempfile
@@ -10,6 +11,7 @@ from tools.cuphead_builder import cuphead_stage_forest_binding as b
 from tools.cuphead_builder.cuphead_prefab_binding import PrefabBindingError
 from tools.cuphead_builder.cuphead_stage_world_plan import build_plan, WorldPlanError
 from tools.cuphead_builder.test_cuphead_stage_world_plan import fixture
+from tools.cuphead_builder.test_cuphead_stats_level_events_proof import veggies_layout_fixture
 
 
 def sample():
@@ -180,6 +182,29 @@ int main(void) {
 """,os.environ["ARM11_CC"],
             extra_sources=("cuphead_prefab_materialize.c","cuphead_prefab_reference_boot.c",
                            "cuphead_managed_string.c"))
+
+    def test_private_event_descriptor_requires_one_exact_component_and_proof(self):
+        g,_,o=sample()
+        o.pop("reference_contracts")
+        batch=b.bind_forest(g,**o)
+        sha,layout=veggies_layout_fixture()
+        self.assertFalse(b.bind_level_stats_payload(batch,(layout,),sha).level_stats_payload)
+        parts=list(batch.components)
+        parts[1]=(0,0x020002ed,64)
+        batch=replace(batch,components=tuple(parts))
+        bound=b.bind_level_stats_payload(batch,(layout,),sha)
+        self.assertEqual(bound.level_stats_payload,(0x020002ed,64,12,20))
+        source=b.render_private_forest_source(bound)
+        self.assertIn(b"cup_root_pack_level_stats_payload = &level_stats_payload",source)
+        self.assertIn(b"cup_root_pack_level_stats_payload = 0;",b.render_private_forest_source(batch))
+        self.assertNotIn(sha.encode(),source)
+        if os.getenv("ARM11_CC"):
+            b.verify_scene_forest_arm11(bound,os.environ["ARM11_CC"])
+        self.assertFalse(b.bind_level_stats_payload(batch,(layout,layout),sha).level_stats_payload)
+        self.assertFalse(b.bind_level_stats_payload(batch,(layout,),"0"*64).level_stats_payload)
+        for wrong in ((0x020002ed,68,12,20),(0x020002ed,64,12,12),(0x020002ed,64,12,22)):
+            with self.assertRaisesRegex(WorldPlanError,"invalid_event_layout"):
+                b.render_private_forest_source(replace(bound,level_stats_payload=wrong))
 
     def test_private_export_refuses_overwrite_and_has_no_original_identities(self):
         g,_,o=sample()

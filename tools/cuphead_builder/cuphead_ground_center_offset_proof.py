@@ -76,8 +76,11 @@ def prove_ground_center_offset(md,game,physics):
     exact_body(md.game,game,0xa1f,GRAVITY&0xffffff,"get_GravityReversalMultiplier","20000c",
                "ldarg.0 call brfalse ldc.i4.m1 br ldc.i4.1 conv.r4 ret",{1:0x06003d86},{2:5,4:6})
     ref=at(tables,"MemberRef",MEMBER&0xffffff)
-    pt,owner,scope=linked_member_owner(md,tables,ref,at(tables,"TypeRef",10),"get_offset",
-                                      "2000112d","ground_center_offset_original_member_unverified")
+    need(str(ref.Name)=="get_offset" and blob(ref.Signature).hex()=="2000112d" and
+         table_name(ref.Class)=="TypeRef","ground_center_offset_original_member_unverified")
+    # Authenticate the MemberRef's own target below. The return type of
+    # get_collider is a different reference (BoxCollider2D).
+    pt,owner,scope=md.resolve_ref(tables,ref.Class.row)
     need(scope==PHYSICS and owner is at(pt,"TypeDef",4) and type_name(owner)=="UnityEngine.Collider2D",
          "ground_center_offset_original_unity_scope_unverified")
     box=at(pt,"TypeDef",0x20)

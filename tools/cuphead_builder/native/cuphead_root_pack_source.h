@@ -2,6 +2,7 @@
 #define CUPHEAD_ROOT_PACK_SOURCE_H
 #include <stdint.h>
 #include "cuphead_scene_destination_world.h"
+#include "cuphead_level_stats_event.h"
 
 typedef struct {
     uint32_t root_count, owner_count, component_count;
@@ -12,6 +13,9 @@ typedef struct {
  * SceneForestBatch, not to Unity's scene-wide query or callback order. */
 extern const CupRootPackStructureInfo cup_root_pack_source_info;
 extern const CupSceneForestContract cup_root_pack_forest_contract;
+/* Null unless both typed inherited event fields match the original forest.
+ * This describes layout only; it does not identify a live Level.Current. */
+extern const CupLevelStatsPayload *const cup_root_pack_level_stats_payload;
 
 /* Structure, authored names and same-forest fixups only. This does not
  * restore other authored state, admit a scene, or run lifecycle methods.

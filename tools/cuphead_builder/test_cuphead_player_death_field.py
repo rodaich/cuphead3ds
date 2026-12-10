@@ -45,7 +45,9 @@ class PlayerDeathFieldTests(unittest.TestCase):
                             "-mfloat-abi=hard","-mfpu=vfp","-ffreestanding","-nostdlib",
                             "-std=c11","-O2","-Wall","-Wextra","-Werror",
                             f"-Wl,-e,main,-T,{ld}",*SOURCES,"-o",str(binary)],check=True)
-            arm.FixedTimeTests.run_elf(self,binary)
+            # The exhaustion loop plus immutable delegate list validation
+            # needs the same bounded budget as the linked accessor fixture.
+            arm.FixedTimeTests.run_elf(self,binary,instruction_budget=300000)
 
     @unittest.skipUnless(os.getenv("ARM11_CC") and
         (os.getenv("CUPHEAD_LOCAL_ARCHIVE") or os.getenv("CUPHEAD_PRIVATE_AUDIT")),

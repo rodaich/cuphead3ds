@@ -158,7 +158,7 @@ def prove(md,methods):
          "stats_level_event_cas_type")
     refs=[i for i,row in enumerate(rows(t,"MemberRef"),1) if row is spec.Method.row]
     need(len(refs)==1,"stats_level_event_cas_reference")
-    cas_sig="1001031e00101e001e00"
+    cas_sig="1001031e00101e001e001e00"
     signed_member(t,mono_image,refs[0],"System.Threading.Interlocked","CompareExchange",cas_sig)
     leaf=exact_method(mono,0x611,0x38c4,"CompareExchange",cas_sig)
     need(leaf.Flags.mdStatic and leaf.ImplFlags.miInternalCall and not leaf.Rva,"stats_level_event_cas_runtime")

@@ -9,23 +9,29 @@ from tools.cuphead_builder.cuphead_collision_layout import Metadata
 from tools.cuphead_builder.test_cuphead_player_camera_levelinit import audit
 
 
+def veggies_layout_fixture():
+    sha="f"*64
+    base="0x02000491"
+    def slot(event,off):
+        return dict(owner="Level",owner_token=base,symbol="Level::"+event,
+                    signature_hex="061209",object_size=40,offset=off)
+    field_one,field_two="0x04001c23","0x04001c25"
+    shape=dict(shape="class",raw_type_token="0x01000002",width=4)
+    layout=dict(assembly_sha256=sha,authoritative_component={
+                "abi":"cuphead-arm32-source-component-v1","assembly":p.GAME,
+                "assembly_sha256":sha,"class":"VeggiesLevel","typedef_token":0x020002ed,
+                "inherits_verified_engine_monobehaviour":True,"instance_payload_bytes":64},
+                object_sizes={base:40,"0x020002ed":64},inherited_prefixes={"0x020002ed":base},
+                external_types={"0x01000002":"System.Action"},
+                fields={field_one:slot("OnWinEvent",12),field_two:slot("OnLoseEvent",20)},
+                reference_slot_shapes={field_one:shape,field_two:shape})
+    return sha,layout
+
+
 class StatsLevelEventsProofTests(unittest.TestCase):
     def test_level_slots_require_proved_concrete_lineage_and_exact_distinct_fields(self):
-        sha="f"*64
-        base="0x02000491"
-        def slot(event,off):
-            return dict(owner="Level",owner_token=base,symbol="Level::"+event,
-                        signature_hex="061209",object_size=40,offset=off)
-        field_one,field_two="0x04001c23","0x04001c25"
-        shape=dict(shape="class",raw_type_token="0x01000002",width=4)
-        layout=dict(assembly_sha256=sha,authoritative_component={
-                    "abi":"cuphead-arm32-source-component-v1","assembly":p.GAME,
-                    "assembly_sha256":sha,"class":"VeggiesLevel","typedef_token":0x020002ed,
-                    "inherits_verified_engine_monobehaviour":True,"instance_payload_bytes":64},
-                    object_sizes={base:40,"0x020002ed":64},inherited_prefixes={"0x020002ed":base},
-                    external_types={"0x01000002":"System.Action"},
-                    fields={field_one:slot("OnWinEvent",12),field_two:slot("OnLoseEvent",20)},
-                    reference_slot_shapes={field_one:shape,field_two:shape})
+        sha,layout=veggies_layout_fixture()
+        field_two="0x04001c25"
         self.assertEqual(p.prove_veggies_event_slots(layout,sha),(0x020002ed,64,12,20))
         layout["fields"][field_two]["offset"]=12
         with self.assertRaisesRegex(p.StatsLevelEventsError,"slots_alias"):

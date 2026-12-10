@@ -31,6 +31,27 @@ class SceneForestBatch:
     owner_names: tuple = field(repr=False)
     scalar_slots: tuple = field(default=(),repr=False)
     scalar_writes: tuple = field(default=(),repr=False)
+    level_stats_payload: tuple = field(default=(),repr=False)
+
+
+def bind_level_stats_payload(batch, layouts, assembly_sha256):
+    """Bind the event slots to the sole matching original forest component."""
+    try:
+        from .cuphead_stats_level_events_proof import StatsLevelEventsError, prove_veggies_event_slots
+    except ImportError:
+        from tools.cuphead_builder.cuphead_stats_level_events_proof import StatsLevelEventsError, prove_veggies_event_slots
+    exact = [layout for layout in layouts
+             if layout.get("authoritative_component", {}).get("typedef_token")==0x020002ed]
+    if len(exact)==1:
+        try:
+            slot = prove_veggies_event_slots(exact[0], assembly_sha256)
+        except StatsLevelEventsError:
+            pass
+        else:
+            matches = [(tag, size) for _, tag, size in batch.components if tag==slot[0]]
+            if matches==[slot[:2]]:
+                return replace(batch, level_stats_payload=slot)
+    return replace(batch, level_stats_payload=())
 
 
 def bind_source_scalars(graph,batch,layouts,assembly_sha256):
@@ -311,6 +332,20 @@ def render_private_forest_source(batch):
         lines.append("};")
         return f"{name},{len(rows)}u"
 
+    descriptor=batch.level_stats_payload
+    if descriptor:
+        need(type(descriptor) is tuple and len(descriptor)==4 and
+             all(type(x) is int for x in descriptor),
+             "stage_forest_invalid_event_layout")
+        tag,size,win,lose=descriptor
+        need(tag==0x020002ed and 8<=size<=65532 and not (size|win|lose)&3 and
+             0<=win<=size-4 and 0<=lose<=size-4 and win!=lose and
+             [(t,n) for _,t,n in batch.components if t==tag]==[(tag,size)],
+             "stage_forest_invalid_event_layout")
+        lines.append("static const CupLevelStatsPayload level_stats_payload = "+word(descriptor)+";")
+    lines.append("const CupLevelStatsPayload *const cup_root_pack_level_stats_payload = "+
+                 ("&level_stats_payload;" if descriptor else "0;"))
+
     owners=array("CupPrefabOwnerSpec","owner_specs",batch.owners)
     components=array("CupPrefabComponentSpec","component_specs",batch.components)
     slots=array("CupPrefabReferenceSlot","reference_slots",batch.slots)
@@ -407,6 +442,20 @@ int main(void) {
         if (value!=write->bits) return 6;
     }
 """.replace("@owners@",str(owners))
+        prefix,marker,tail=source.rpartition("    return 0;")
+        need(bool(marker),"stage_forest_missing_fixture_exit")
+        source=prefix+checks+marker+tail
+    if batch.level_stats_payload:
+        index=next(i for i,(_,tag,_) in enumerate(batch.components)
+                   if tag==batch.level_stats_payload[0])
+        checks=r"""
+    const CupLevelStatsPayload *layout=cup_root_pack_level_stats_payload;
+    const unsigned char *level=verification_components[@index@u];
+    if (!layout || !cup_rt_matches_payload(level,layout->concrete_tag,layout->payload_bytes))
+        return 7;
+    for (uint32_t j=0;j<4;++j)
+        if (level[layout->win_offset+j] || level[layout->lose_offset+j]) return 8;
+""".replace("@index@",str(index))
         prefix,marker,tail=source.rpartition("    return 0;")
         need(bool(marker),"stage_forest_missing_fixture_exit")
         source=prefix+checks+marker+tail
