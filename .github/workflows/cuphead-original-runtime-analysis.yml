@@ -189,7 +189,7 @@ jobs:
         run: |
           set -euo pipefail
           GAME="$(cat /tmp/cuphead-game-path.txt)"
-          python tools/cuphead_builder/cuphead_stage_audio.py "$GAME" > "$RUNNER_TEMP/cuphead-original-audio-links.json"
+          python tools/cuphead_builder/cuphead_stage_audio.py "$GAME" --verify-pcm16 > "$RUNNER_TEMP/cuphead-original-audio-links.json"
           cat "$RUNNER_TEMP/cuphead-original-audio-links.json"
 
       - name: Upload stage index and graph counts only

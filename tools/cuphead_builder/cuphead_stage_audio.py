@@ -5,10 +5,12 @@ import json
 from pathlib import Path
 
 try:
+    from .cuphead_audio_pcm import AudioPCMError, decode_loose_clip
     from .cuphead_stage_graph import (LocalExternalResolver, generate_script_payload, resolve_reference, script_header)
     from .cuphead_script_schema import ManagedScriptSchemas
     from .cuphead_stage_index import StageIndexError, create_index, data_directory, select_scene
 except ImportError:
+    from cuphead_audio_pcm import AudioPCMError, decode_loose_clip
     from cuphead_stage_graph import (LocalExternalResolver, generate_script_payload, resolve_reference, script_header)
     from cuphead_script_schema import ManagedScriptSchemas
     from cuphead_stage_index import StageIndexError, create_index, data_directory, select_scene
@@ -183,7 +185,7 @@ def group_sources(objects, bank, group):
     return results
 
 
-def probe(data, level, loader, key):
+def probe(data, level, loader, key, verify_pcm16=False):
     objects = Objects(data, level, loader)
     r = objects.resolver
     available = r.cache[r.paths_by_name[objects.level]]
@@ -204,7 +206,7 @@ def probe(data, level, loader, key):
     audio = objects.follow(resources, objects.read(resources).get("levelAudio"), {"MonoBehaviour"})
     require(audio is not None, "missing_original_LevelAudio")
     banks, issues = banks_from_level_audio(objects, audio)
-    found, source_counts, distinct = 0, Counter(), set()
+    found, source_counts, distinct, decoded = 0, Counter(), set(), {}
     for bank in banks:
         try:
             group = select_bank_group(objects.read(bank), key)
@@ -215,9 +217,19 @@ def probe(data, level, loader, key):
                 source_counts[status] += 1
                 if clip is not None:
                     distinct.add(clip)
+                    if verify_pcm16 and clip not in decoded:
+                        try:
+                            pcm = decode_loose_clip(objects.read(clip), r.paths_by_name[clip[0]], data)
+                            require(pcm.frames > 0, "empty_original_audio_clip")
+                            decoded[clip] = "original_pcm16_frames_verified"
+                        except (AudioPCMError, AudioAuditError, OSError, KeyError, TypeError, ValueError) as exc:
+                            decoded[clip] = (str(exc) if isinstance(exc, (AudioPCMError, AudioAuditError))
+                                             else type(exc).__name__)
         except (AudioAuditError, KeyError, TypeError, ValueError, OSError) as exc:
             issues[str(exc) if isinstance(exc, AudioAuditError) else type(exc).__name__] += 1
-    return {"verified_LevelAudio_template": True, "level_local_audio_banks": len(banks),
+    return {**({"private_pcm16_verification_counts": dict(sorted(Counter(decoded.values()).items())),
+                "covers_3ds_audio_playback": False} if verify_pcm16 else {}),
+            "verified_LevelAudio_template": True, "level_local_audio_banks": len(banks),
             "level_local_banks_with_key": found,
             "ordered_source_result_counts": dict(sorted(source_counts.items())),
             "distinct_serialized_eligible_clips": len(distinct), "issues": dict(sorted(issues.items())),
@@ -228,13 +240,15 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("installation", type=Path)
     parser.add_argument("--key", default="player_jump")
+    parser.add_argument("--verify-pcm16", action="store_true",
+                        help="decode only verified local AudioClips privately, report counts only")
     args = parser.parse_args()
     try:
         import UnityPy
         data = data_directory(args.installation)
         scene = select_scene(create_index(data, loader=UnityPy.load), "12", require_level=True)
         require(scene["scene_path"].endswith("/scene_level_veggies.unity"), "wrong_original_level")
-        result = probe(data, data / scene["serialized_level"], UnityPy.load, args.key)
+        result = probe(data, data / scene["serialized_level"], UnityPy.load, args.key, args.verify_pcm16)
     except Exception as exc:
         result = {"status": "original_level_audio_unverified",
                   "reason": str(exc) if isinstance(exc, (AudioAuditError, StageIndexError)) else type(exc).__name__}
