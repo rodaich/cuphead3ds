@@ -42,6 +42,13 @@ ARRAY_METHODS = (
     (0x418, "GetValue", "20011c08"),
     (0x421, "SetValue", "2002011c08"),
 )
+CURSOR_METHODS = (
+    (0x29, 0x416, "GetEnumerator", "2000125c"),
+    (0x2b, 0x48a, "get_Current", "20001c"),
+    (0x2b, 0x48b, "MoveNext", "200002"),
+    (0x17, 0x16f, "get_Current", "20001c"),
+    (0x17, 0x170, "MoveNext", "200002"),
+)
 P, S, U, I = c.c_void_p, c.c_char_p, c.c_uint32, c.c_int
 SIGNATURES = {
     "mono_set_assemblies_path": (None, S),
@@ -67,6 +74,10 @@ SIGNATURES = {
     "mono_gchandle_free": (None, U),
     "mono_object_get_class": (P, P),
     "mono_object_unbox": (P, P),
+    "mono_object_isinst": (P, P, P),
+    "mono_object_get_virtual_method": (P, P, P),
+    "mono_class_is_assignable_from": (I, P, P),
+    "mono_class_get_nesting_type": (P, P),
     "mono_class_get_element_class": (P, P),
     "mono_array_class_get": (P, P, U),
     "mono_array_length": (c.c_size_t, P),
@@ -93,6 +104,10 @@ SAFE_CHILD_LABELS = MISSING_LABELS | {
     "mono_enum_get_values_threw", "mono_enum_array_shape_mismatch", "mono_enum_words_mismatch",
     "mono_enum_not_independent_clone", "mono_enum_first_array_not_preserved",
     "mono_array_managed_access_failed", "metadata_or_native_probe_failed", "mono_source_images_changed",
+    "mono_cursor_capability_missing", "mono_cursor_exact_type_mismatch", "mono_cursor_disposable",
+    "mono_cursor_method_mismatch", "mono_cursor_current_exception_mismatch",
+    "mono_cursor_bool_mismatch", "mono_cursor_bits_mismatch", "mono_cursor_ended_too_soon",
+    "mono_cursor_not_stably_done",
 }
 
 
@@ -126,7 +141,7 @@ def architecture(dll):
     raise ProbeError("bundled_mono_arch_unsupported")
 
 
-def metadata(game, clr):
+def metadata(game, clr, *, cursor=False):
     md = Metadata(game)
     try:
         tables = md.game.net.mdtables
@@ -148,6 +163,17 @@ def metadata(game, clr):
         for rid, name, signature in ARRAY_METHODS:
             mem = exact_method(linked,0x29,rid,name,signature)
             require(not mem.Flags.mdStatic,"source_array_method_wrong_identity")
+        if cursor:
+            owners = {0x17:"System.Collections.IEnumerator",0x19:"System.IDisposable",0x22:"System.Boolean",
+                      0x2b:"SimpleEnumerator",0x67b:"System.InvalidOperationException"}
+            for rid,name in owners.items():
+                require(type_name(at(linked,"TypeDef",rid))==name,"source_cursor_type_wrong_identity")
+            require(any(x.NestedClass.row is at(linked,"TypeDef",0x2b)
+                        and x.EnclosingClass.row is at(linked,"TypeDef",0x29)
+                        for x in rows(linked,"NestedClass")),"source_cursor_nested_scope_wrong")
+            for owner,rid,name,signature in CURSOR_METHODS:
+                mem=exact_method(linked,owner,rid,name,signature)
+                require(not mem.Flags.mdStatic,"source_cursor_method_wrong_identity")
         return read_i4_constants(tables,enum).unsigned_order_words
     finally:
         md.close()
@@ -194,7 +220,89 @@ def enum_method(api, corlib):
     return method if method and api.mono_method_get_token(method)==0x060003cb else None
 
 
-def checked_calls(api, game_image, corlib, domain, words):
+def check_cursor(api, corlib, array, enum, words, pin):
+    """Observe actual cursor behavior on a live exact original Levels[] clone."""
+    require(available(api,"mono_object_unbox") and
+            (available(api,"mono_object_isinst") or available(api,"mono_class_is_assignable_from")),
+            "mono_cursor_capability_missing")
+    # Using the exact image and MethodDef tokens avoids acting on method names
+    # alone. Older players without mono_get_method can prove the same tokens.
+    array_class=exact_class(api,corlib,0x02000029,b"System",b"Array")
+    disposable=exact_class(api,corlib,0x02000019,b"System",b"IDisposable")
+    boolean=exact_class(api,corlib,0x02000022,b"System",b"Boolean")
+    invalid=exact_class(api,corlib,0x0200067b,b"System",b"InvalidOperationException")
+    iface=exact_class(api,corlib,0x02000017,b"System.Collections",b"IEnumerator")
+    require(all((array_class,disposable,boolean,invalid,iface)),"mono_cursor_exact_type_mismatch")
+
+    def method(cls,rid,name):
+        token=0x06000000|rid
+        if available(api,"mono_get_method"):
+            mem=api.mono_get_method(corlib,token,None)
+        else:
+            mem=api.mono_class_get_method_from_name(cls,name,0)
+            if mem and api.mono_method_get_token(mem)!=token:
+                mem=None
+        require(mem,"mono_cursor_method_mismatch")
+        return mem
+
+    def invoke(mem,args):
+        exc=P()
+        obj=api.mono_runtime_invoke(mem,args,None,c.byref(exc))
+        return obj,exc.value
+
+    obj,exc=invoke(method(array_class,0x416,b"GetEnumerator"),array)
+    require(obj and not exc,"mono_cursor_method_mismatch")
+    cursor=pin(obj)
+    live=lambda: api.mono_gchandle_get_target(cursor)
+    cls=api.mono_object_get_class(live())
+    if available(api,"mono_class_get"):
+        require(cls and cls==api.mono_class_get(corlib,0x0200002b),"mono_cursor_exact_type_mismatch")
+    else:
+        require(cls and available(api,"mono_class_get_nesting_type") and
+                api.mono_class_get_type_token(cls)==0x0200002b and
+                api.mono_class_get_nesting_type(cls)==array_class,"mono_cursor_exact_type_mismatch")
+    if available(api,"mono_object_isinst"):
+        require(api.mono_object_isinst(live(),iface)==live(),"mono_cursor_exact_type_mismatch")
+        require(not api.mono_object_isinst(live(),disposable),"mono_cursor_disposable")
+    else:
+        # This exact non-proxy corelib object's CLI isinst relation is the
+        # runtime class assignability relation; no foreign type substitution.
+        require(api.mono_class_is_assignable_from(iface,cls),"mono_cursor_exact_type_mismatch")
+        require(not api.mono_class_is_assignable_from(disposable,cls),"mono_cursor_disposable")
+    current=method(cls,0x48a,b"get_Current")
+    move=method(cls,0x48b,b"MoveNext")
+    if available(api,"mono_object_get_virtual_method"):
+        require(api.mono_object_get_virtual_method(live(),method(iface,0x16f,b"get_Current"))==current
+                and api.mono_object_get_virtual_method(live(),method(iface,0x170,b"MoveNext"))==move,
+                "mono_cursor_method_mismatch")
+
+    def assert_invalid_current():
+        _,exc=invoke(current,live())
+        require(exc and api.mono_object_get_class(exc)==invalid,
+                "mono_cursor_current_exception_mismatch")
+
+    def advance():
+        obj,exc=invoke(move,live())
+        require(obj and not exc and api.mono_object_get_class(obj)==boolean,"mono_cursor_bool_mismatch")
+        addr=api.mono_object_unbox(obj)
+        require(addr,"mono_cursor_bool_mismatch")
+        bit=c.c_uint8.from_address(addr).value
+        require(bit in (0,1),"mono_cursor_bool_mismatch")
+        return bool(bit)
+
+    assert_invalid_current()
+    for word in words:
+        require(advance(),"mono_cursor_ended_too_soon")
+        boxed,exc=invoke(current,live())
+        require(boxed and not exc and api.mono_object_get_class(boxed)==enum,"mono_cursor_exact_type_mismatch")
+        addr=api.mono_object_unbox(boxed)
+        require(addr and c.c_uint32.from_address(addr).value==word,"mono_cursor_bits_mismatch")
+    for _ in range(3):
+        require(not advance(),"mono_cursor_not_stably_done")
+        assert_invalid_current()
+
+
+def checked_calls(api, game_image, corlib, domain, words, *, cursor=False):
     get_values = enum_method(api,corlib)
     enum = exact_class(api,game_image,LEVELS,b"",b"Levels")
     require(get_values and enum, "mono_token_lookup_failed")
@@ -285,18 +393,20 @@ def checked_calls(api, game_image, corlib, domain, words):
         require(a1!=a2 and v2==words, "mono_enum_not_independent_clone")
         require(read(h1)[2] == (replacement, *words[1:]),
                 "mono_enum_first_array_not_preserved")
+        if cursor:
+            check_cursor(api,corlib,a2,enum,words,pin)
     finally:
         if available(api,"mono_gchandle_free"):
             for h in reversed(handles):
                 api.mono_gchandle_free(h)
 
 
-def run_child(root, framework):
+def run_child(root, framework, *, cursor=False):
     require(os.name=="nt", "windows_required")
     dll, game, clr = inputs(root)
     require(architecture(dll)==("x64" if c.sizeof(c.c_void_p)==8 else "x86"),
             "bundled_mono_python_arch_mismatch")
-    words = metadata(game,clr)
+    words = metadata(game,clr,cursor=cursor)
     with os.add_dll_directory(str(dll.parent)):
         try:
             api = c.CDLL(str(dll),winmode=0x1100)  # DLL_LOAD_DIR | DEFAULT_DIRS
@@ -327,7 +437,7 @@ def run_child(root, framework):
             image = api.mono_assembly_get_image(assembly)
             loaded = api.mono_image_get_filename(image) if image else None
             require(loaded and Path(loaded.decode("utf-8")).samefile(game), "mono_game_image_path_mismatch")
-            checked_calls(api,image,corlib,domain,words)
+            checked_calls(api,image,corlib,domain,words,cursor=cursor)
         finally:
             if available(api,"mono_jit_cleanup"):
                 api.mono_jit_cleanup(domain)
@@ -339,6 +449,7 @@ def main(argv=None):
     parser.add_argument("--framework",choices=("v2.0.50727","v4.0.30319"), default="v2.0.50727")
     parser.add_argument("--architecture", action="store_true")
     parser.add_argument("--receipt",type=Path,help="write a fresh private receipt after exact runtime checks")
+    parser.add_argument("--cursor-receipt",type=Path,help="additionally verify the live cursor and write a separate private receipt")
     parser.add_argument("--child",action="store_true",help=argparse.SUPPRESS)
     arg = parser.parse_args(argv)
     try:
@@ -347,15 +458,27 @@ def main(argv=None):
             print(architecture(inputs(arg.root)[0]))
             return 0
         if arg.child:
-            if arg.receipt:
+            if arg.receipt or arg.cursor_receipt:
                 digests=source_digests(arg.root)
                 _, game, clr=inputs(arg.root)
-                words=metadata(game,clr)
-            run_child(arg.root,arg.framework)
-            if arg.receipt:
+                words=metadata(game,clr,cursor=bool(arg.cursor_receipt))
+            run_child(arg.root,arg.framework,cursor=bool(arg.cursor_receipt))
+            if arg.receipt or arg.cursor_receipt:
                 require(source_digests(arg.root)==digests,"mono_source_images_changed")
                 record=receipt_record(digests,words,arg.framework)
-                exclusive_write(arg.receipt,(json.dumps(record,sort_keys=True)+"\n").encode("ascii"))
+                if arg.receipt:
+                    exclusive_write(arg.receipt,(json.dumps(record,sort_keys=True)+"\n").encode("ascii"))
+                if arg.cursor_receipt:
+                    cursor_record={
+                        "schema":"cuphead_levels_cursor_same_images_receipt_v1",
+                        "source_sha256":record["source_sha256"],
+                        "ordered_data_sha256":record["ordered_data_sha256"],
+                        "count":record["count"],
+                        "exact_current_box_type":True,
+                        "exact_current_unboxed_bits":True,
+                        "implements_idisposable":False,
+                    }
+                    exclusive_write(arg.cursor_receipt,(json.dumps(cursor_record,sort_keys=True)+"\n").encode("ascii"))
         else:
             # Run privately; do not emit native crash/assertion output or paths.
             env = {k:v for k,v in os.environ.items()
@@ -364,6 +487,8 @@ def main(argv=None):
                  "--framework",arg.framework,"--child"]
             if arg.receipt:
                 cmd.extend(("--receipt",str(arg.receipt)))
+            if arg.cursor_receipt:
+                cmd.extend(("--cursor-receipt",str(arg.cursor_receipt)))
             result = subprocess.run(cmd,env=env,capture_output=True,timeout=60,check=False)
             label = result.stdout.decode("ascii","ignore").strip()
             allowed = label.removeprefix(FAILURE+":")
@@ -378,6 +503,9 @@ def main(argv=None):
         return 1
     if arg.child:
         print(SUCCESS)
+    elif arg.cursor_receipt:
+        print(json.dumps({"status":"original_levels_mono_cursor_verified","verified_current_values":LEVEL_COUNT,
+                          "exact_current_box_type":True,"stable_done":True,"implements_idisposable":False}))
     else:
         print(json.dumps({"status":SUCCESS,"verified_values":LEVEL_COUNT,"unsigned_order":True,
                           "exact_enum_array_type":True,"independent_clones":True}))

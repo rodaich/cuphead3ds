@@ -55,6 +55,40 @@ jobs:
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           python -m tools.cuphead_builder.cuphead_levels_private_data "$privatePath" "$receipt" "$privatePath/levels-private.c"
           exit $LASTEXITCODE
+      - id: cursor
+        name: Observe the exact original Enum array cursor
+        continue-on-error: true
+        env:
+          MONO_FRAMEWORK: ${{ inputs.framework || 'v2.0.50727' }}
+        shell: pwsh
+        run: |
+          $privatePath = Join-Path $env:RUNNER_TEMP 'cuphead-mono-private'
+          $cursor = Join-Path $privatePath 'cursor-receipt.json'
+          python -m tools.cuphead_builder.cuphead_levels_mono_runtime_probe "$privatePath" --framework "$env:MONO_FRAMEWORK" --cursor-receipt "$cursor"
+          exit $LASTEXITCODE
+      - uses: actions/setup-python@v5
+        if: steps.cursor.outcome == 'success'
+        with:
+          python-version: '3.11'
+          architecture: x64
+      - name: Execute the recompiled original coin constructor on ARM11
+        if: steps.cursor.outcome == 'success'
+        continue-on-error: true
+        shell: pwsh
+        run: |
+          python -m pip install dnfile dncil pyelftools unicorn
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $privatePath = Join-Path $env:RUNNER_TEMP 'cuphead-mono-private'
+          $env:CUPHEAD_ORIGINAL_INSTALL_ROOT = $privatePath
+          $env:CUPHEAD_PRIVATE_AUDIT = Join-Path $privatePath 'raw-audit'
+          $env:CUPHEAD_PRIVATE_ENUM_RECEIPT = Join-Path $privatePath 'runtime-receipt.json'
+          $env:CUPHEAD_PRIVATE_CURSOR_RECEIPT = Join-Path $privatePath 'cursor-receipt.json'
+          $env:ARM11_CC = 'clang --target=arm-none-eabi -fuse-ld=lld -Wno-unused-command-line-argument'
+          New-Item -ItemType Directory -Path $env:CUPHEAD_PRIVATE_AUDIT | Out-Null
+          python -c "import os; from pathlib import Path; from tools.cuphead_builder.cuphead_deep_scan import scan_managed_assemblies; scan_managed_assemblies(Path(os.environ['CUPHEAD_ORIGINAL_INSTALL_ROOT'])/'Cuphead_Data'/'Managed', Path(os.environ['CUPHEAD_PRIVATE_AUDIT']))"
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          python -m unittest -v tools.cuphead_builder.test_cuphead_coin_progress_aot.CoinProgressAotTests.test_exact_linked_original_coin_progression_on_arm11
+          exit $LASTEXITCODE
       - name: Remove all original files
         if: always()
         shell: pwsh

@@ -79,6 +79,59 @@ class ProbeTests(unittest.TestCase):
         api.mono_method_get_token = lambda _:0x060003cb
         self.assertEqual(probe.enum_method(api,9),3)
 
+    def test_observed_cursor_exact_current_and_stably_done(self):
+        words = (0,0,0x80000000,0xffffffff)
+        enum, array, cursor = 123,124,125
+        simple, boolean, invalid, iface, disposable=(0x0200002b,0x02000022,0x0200067b,0x02000017,0x02000019)
+        def new_api(*, wrong_word=False, wrong_box=False, restarts=False, disposes=False, virtual=True):
+            boxes, history = {}, []
+            index=-1
+            def make_box(value,cls):
+                handle=1000+len(boxes)
+                boxes[handle]=(c.c_uint32(value),cls)
+                return handle
+            def obj_class(obj):
+                return simple if obj==cursor else invalid if obj==126 else boxes[obj][1]
+            def invoke(method, receiver, _, exc):
+                nonlocal index
+                rid=method&0xffffff
+                history.append(rid)
+                if rid==0x416:
+                    self.assertEqual(receiver,array)
+                    return cursor
+                self.assertEqual(receiver,cursor)
+                if rid==0x48b:
+                    index+=1
+                    if restarts and index>len(words):
+                        index=0
+                    return make_box(index<len(words),boolean)
+                if rid==0x48a:
+                    if index<0 or index>=len(words):
+                        c.cast(exc,c.POINTER(c.c_void_p))[0]=126
+                        return None
+                    return make_box(words[index]^(wrong_word and index==2),
+                                    boolean if wrong_box and index==2 else enum)
+                self.fail("unverified method")
+            api=SimpleNamespace(mono_class_get=lambda _,t:t,mono_get_method=lambda _,t,__:t,
+                mono_object_get_class=obj_class,mono_object_unbox=lambda o:c.addressof(boxes[o][0]),
+                mono_runtime_invoke=invoke,mono_gchandle_get_target=lambda o:o,
+                mono_object_isinst=lambda o,c_:o if c_==iface or (c_==disposable and disposes) else None)
+            if virtual:
+                api.mono_object_get_virtual_method=lambda _,t:0x0600048a if t==0x0600016f else 0x0600048b
+            return api,history
+        good,trace=new_api()
+        probe.check_cursor(good,1,array,enum,words,lambda o:o)
+        self.assertEqual(trace,[0x416,0x48a]+[0x48b,0x48a]*(len(words)+3))
+        legacy,_=new_api(virtual=False)
+        del legacy.mono_object_isinst
+        legacy.mono_class_is_assignable_from=lambda c_,_:c_==iface
+        probe.check_cursor(legacy,1,array,enum,words,lambda o:o)
+        for change,label in (("wrong_word","bits_mismatch"),("wrong_box","type_mismatch"),
+                             ("restarts","not_stably_done"),("disposes","disposable")):
+            api,_=new_api(**{change:True})
+            with self.subTest(change=change),self.assertRaisesRegex(probe.ProbeError,label):
+                probe.check_cursor(api,1,array,enum,words,lambda o:o)
+
     def test_bind_returns_only_specific_code_owned_export_labels(self):
         def fn(*_):
             return None
