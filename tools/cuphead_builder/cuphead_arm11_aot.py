@@ -2886,6 +2886,20 @@ def lower_method(token, record, get_sig, methods, fields, enum32, ref_types, met
                 required,pushed=types[-2:],("value",)
                 statement=(f"if (!cup_transform_list_managed_contains({stack(2,list_kind)}, {tag}u, {cap}u,"
                            f" {stack(1,types[-1])}, &{stack(2)})) {{ __builtin_trap(); }}")
+            elif op=="callvirt" and player_find_array and unity_layer_member(
+                    operand,"UnityEngine.Component::get_gameObject","20001249") and operand.get("rid")==0x15c:
+                require(ins.get("offset")==player_find_proof.get("owner_read_offset")
+                        and externals.get("0x01000012")=="UnityEngine.GameObject"
+                        and ref_types.get("0x01000012")=="UnityEngine.GameObject",
+                        "original player owner read needs exact raw controller call proof")
+                controller="ref:"+PLAYER_FIND_ELEMENT
+                game_object="ref:0x01000012"
+                require(height and types[-1]==controller,"original player owner read needs checked controller reference")
+                drops,adds=1,1
+                required,pushed=(controller,),(game_object,)
+                dst,src=stack(1,game_object),stack(1,controller)
+                statement=(f"{{ unsigned char *go=0; if (cup_u_read_component_gameobject({src}, &go)!=1 || !go) "
+                           f"{{ __builtin_trap(); }} {dst}=go; }}")
             elif (op=="call" and player_find_array and isinstance(operand,dict)
                   and operand.get("kind")=="metadata_token" and operand.get("table")=="MethodSpec"
                   and operand.get("rid")==0xb2):
