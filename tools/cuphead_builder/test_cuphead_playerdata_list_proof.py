@@ -85,6 +85,7 @@ class PlayerDataListProofTests(unittest.TestCase):
         self.assertEqual(tuple(result[k] for k in ("initial_count","initial_capacity","initial_version")),(0,0,0))
         self.assertEqual(result["puzzle_int32_sites"]["ctor"],(0x926ac,))
         self.assertEqual(result["puzzle_int32_sites"]["remove"],(0x92725,))
+        self.assertEqual(result["puzzle_native_prefix"]["second_capacity"],8)
         self.assertFalse(result["covers_mutator_runtime"])
 
 

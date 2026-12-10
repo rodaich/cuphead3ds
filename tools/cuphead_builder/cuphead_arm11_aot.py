@@ -719,6 +719,28 @@ def validate_player_inventory_proof(proof, methods, fields, object_sizes, ref_ty
             "inventory list runtime tag collides with an unrelated binding")
 
 
+PLAYERDATA_PUZZLE_LIST_CALLS = {
+    **{site: ("add",0x184,"Add","2001011300",2,False)
+       for site in (0x926b4,0x926bb,0x926c2,0x926c9,0x926d0,0x926d7,0x926de,0x926e5)},
+    0x92703:("count",0x185,"get_Count","200008",1,True),
+    0x92717:("item",0x186,"get_Item","2001130008",2,True),
+    0x92720:("item",0x186,"get_Item","2001130008",2,True),
+}
+
+
+def playerdata_puzzle_call(proof,ins,operand):
+    site=ins["offset"]
+    operation,rid,name,sig,depth,result=PLAYERDATA_PUZZLE_LIST_CALLS[site]
+    require(proof.get("puzzle_native_prefix")=={
+        "closed_spec":PLAYERDATA_INT32_LIST_SPEC,"first_capacity":4,"second_capacity":8,
+        "mono_tokens":(0x06000d1d,0x06000d5b,0x06000d5c),
+        "managed_exception_dispatch":False,"remove_authenticated":False}
+        and site in proof["puzzle_int32_sites"].get(operation,()),
+        "unverified original PlayerData Int32 list call")
+    inventory_member_site(ins,operand,"callvirt",rid,name,sig,PLAYERDATA_INT32_LIST_SPEC)
+    return ("get_item" if operation=="item" else operation),depth,result
+
+
 def validate_playerdata_list_proof(proof, fields, object_sizes, ref_types, closed_lists, array_types, value_types):
     owner="0x0200040b"
     zone_field=(fields or {}).get("0x040017d2",{})
@@ -3001,6 +3023,22 @@ def lower_method(token, record, get_sig, methods, fields, enum32, ref_types, met
                 drops,required=2,(kind,"value")
                 statement=(f"if (!cup_u_playerdata_weapon_list_add({stack(2,kind)}, {stack(1)})) "
                            "{ __builtin_trap(); }")
+            elif (playerdata_lists and token==0x06000e89 and op=="callvirt"
+                  and ins["offset"] in PLAYERDATA_PUZZLE_LIST_CALLS):
+                helper,depth,result=playerdata_puzzle_call(player_find_proof["playerdata_lists"],ins,operand)
+                kind="ref:"+PLAYERDATA_INT32_LIST
+                expected=(kind,)+( ("value",) if depth==2 else () )
+                require(height>=depth and types[-depth:]==expected,
+                        "unverified original PlayerData Int32 list evaluation stack")
+                drops,required=depth,expected
+                adds,pushed=(1,("value",)) if result else (0,())
+                args=[stack(depth,kind)]
+                if depth==2:
+                    args.append(stack(1))
+                if result:
+                    args.append("&"+stack(depth,"value"))
+                statement=(f"if (!cup_u_playerdata_int32_list_{helper}({', '.join(args)})) "
+                           "{ __builtin_trap(); }")
             elif (playerdata_lists and op=="newobj" and token in PLAYERDATA_LIST_CTORS and
                   ins["offset"]==PLAYERDATA_LIST_CTORS[token][0]):
                 tag,helper=playerdata_list_ctor_site(token,record,ins,operand)
@@ -4575,6 +4613,9 @@ def emit_c(methods, roots, fields=None, enum32=None, ref_types=None, method_owne
         ("cup_u_playerdata_weapon_list_add","int cup_u_playerdata_weapon_list_add(unsigned char *,u32);"),
         ("cup_u_new_playerdata_zone_list","unsigned char *cup_u_new_playerdata_zone_list(void);"),
         ("cup_u_new_playerdata_int32_list","unsigned char *cup_u_new_playerdata_int32_list(void);"),
+        ("cup_u_playerdata_int32_list_add","int cup_u_playerdata_int32_list_add(unsigned char *, u32);"),
+        ("cup_u_playerdata_int32_list_count","int cup_u_playerdata_int32_list_count(const unsigned char *, u32 *);"),
+        ("cup_u_playerdata_int32_list_get_item","int cup_u_playerdata_int32_list_get_item(const unsigned char *, u32, u32 *);"),
         ("cup_u_read_save_slot_array","int cup_u_read_save_slot_array(unsigned char **);"),
         ("cup_u_publish_save_slot_array","int cup_u_publish_save_slot_array(unsigned char *);"),
         ("cup_u_save_slot_array_length","int cup_u_save_slot_array_length(unsigned char *,u32 *);"),

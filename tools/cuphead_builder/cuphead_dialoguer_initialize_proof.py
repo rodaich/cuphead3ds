@@ -17,9 +17,9 @@ class DialoguerInitializeProofError(ValueError):
     pass
 
 
-def need(ok):
+def need(ok,label="dialoguer_native_initialize_scope_unverified"):
     if not ok:
-        raise DialoguerInitializeProofError("dialoguer_native_initialize_scope_unverified")
+        raise DialoguerInitializeProofError(label)
 
 
 NAMES=("Started","Ended","SuddenlyEnded","TextPhase","WindowClose","WaitStart","WaitComplete","MessageEvent")
@@ -31,9 +31,11 @@ EVENT_FIELDS=("onStarted","onEnded","onInstantlyEnded","onTextPhase","onWindowCl
 
 
 def prove_dialoguer_initialize(md,game,mono_methods):
+    phase="dialoguer_native_playerdata_ctor_proof_unverified"
     try:
         receipt=prove_playerdata_dialogue(md,game,mono_methods)
         need(receipt["scoped_handler_count"]==8)
+        phase="dialoguer_native_object_layout_unverified"
         pe=md.game
         t=pe.net.mdtables
         owner,events,manager,data=(at(t,"TypeDef",r) for r in (0xb57,0xb58,0xb62,0xb6d))
@@ -43,12 +45,14 @@ def prove_dialoguer_initialize(md,game,mono_methods):
                  and not cls.Flags.tdSequentialLayout and table_name(cls.Extends)=="TypeRef" and
                  not any(x.Parent.row is cls for x in rows(t,"ClassLayout")))
             signed_mscorlib(md,cls.Extends.row,"System.Object")
+        phase="dialoguer_native_object_base_unverified"
         mono=md.load(md.directory/CLR)
         clr=at(mono.net.mdtables,"Assembly",1)
         need(sum(type_name(x)=="System.MulticastDelegate" for x in rows(mono.net.mdtables,"TypeDef"))==1)
         exact_body(mono,mono_methods,2,1,".ctor","200001","ret")
         signed_member(t,clr,0x18c,"System.Object",".ctor","200001")
         exact_body(pe,game,0xb58,0x4609,".ctor","200001","ldarg.0 call ret",{1:0x0a00018c})
+        phase="dialoguer_native_static_accessors_unverified"
         for rid,name,sig,code,edges in (
             (0x45f5,"get_ready","000002","ldsfld ret",{0:0x04004c54}),
             (0x45f6,"set_ready","00010102","ldarg.0 stsfld ret",{1:0x04004c54}),
@@ -62,9 +66,11 @@ def prove_dialoguer_initialize(md,game,mono_methods):
         for i,(name,event_field) in enumerate(zip(("globalVariables","dialogues","themes"),
                 ("0612adbc","061512050112adb8","061512050112adc4"))):
             field(t,0xb6d,0x04004c70+i,name,event_field,False)
+        phase="dialoguer_native_signed_combine_unverified"
         signed_member(t,clr,0x35d,"System.Delegate","Combine","0002127112711271")
         published=[]
         for i,name in enumerate(NAMES):
+            phase=f"dialoguer_native_delegate_{i+1}_layout_unverified"
             managed=0xb63+i
             dtype=at(t,"TypeDef",managed)
             need(type_name(dtype)==name+"Handler" and table_name(dtype.Extends)=="TypeRef" and
@@ -79,12 +85,16 @@ def prove_dialoguer_initialize(md,game,mono_methods):
             ctor=0x4665+4*i
             exact_method(t,managed,ctor,".ctor","2002011c18")
             exact_method(t,managed,ctor+1,"Invoke",HANDLER_SIGS[i])
+            phase=f"dialoguer_native_delegate_{i+1}_cas_unverified"
             spec_rid=0x2e0+i
             spec=at(t,"MethodSpec",spec_rid)
             need(table_name(spec.Method)=="MemberRef" and blob(spec.Instantiation).hex()=="0a01"+sig
                  and any(spec.Method.row is member for member in rows(t,"MemberRef")))
             member_rid=next(index for index,m in enumerate(rows(t,"MemberRef"),1) if m is spec.Method.row)
-            signed_member(t,clr,member_rid,"System.Threading.Interlocked","CompareExchange","1001031e00101e001e00")
+            # CompareExchange<T>(ref T location, T value, T comparand) has
+            # three parameters in addition to its T result.
+            signed_member(t,clr,member_rid,"System.Threading.Interlocked","CompareExchange","1001031e00101e001e001e00")
+            phase=f"dialoguer_native_delegate_{i+1}_add_body_unverified"
             exact_body(pe,game,0xb62,0x464d+3*i,"add_on"+name,"000101"+sig,
                 "ldsfld stloc.0 ldloc.0 stloc.1 ldsflda ldloc.1 ldarg.0 call castclass ldloc.0 "
                 "call stloc.0 ldloc.0 ldloc.1 bne.un ret",
@@ -97,4 +107,4 @@ def prove_dialoguer_initialize(md,game,mono_methods):
     except DialoguerInitializeProofError:
         raise
     except Exception:
-        raise DialoguerInitializeProofError("dialoguer_native_initialize_scope_unverified") from None
+        raise DialoguerInitializeProofError(phase) from None

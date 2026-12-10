@@ -99,6 +99,41 @@ class PlayerDataListAotTests(unittest.TestCase):
         with self.assertRaisesRegex(aot.Unsupported,"Int32 list locals"):
             self.emit(config=data)
 
+    @unittest.skipUnless(os.getenv("CUPHEAD_LOCAL_ARCHIVE"),"requires authorized archived original methods")
+    def test_archived_puzzle_append_count_and_index_compile_without_random_substitute(self):
+        folder=Path(os.environ["CUPHEAD_LOCAL_ARCHIVE"])
+        methods,receipt,opts=fixture()
+        original=aot.read_methods(folder/"methods.jsonl","Assembly-CSharp.dll")[PUZZLE_ROOT]
+        # Exercise actual Add prefix; call Count/index separately in the fixture
+        # without claiming the original RNG, loop or Remove was executed.
+        prefix=[dict(v) for v in original["instructions"] if v["offset"]<0x926ea]
+        positions={v["offset"]:v for v in original["instructions"]}
+        suffix=[
+            dict(offset=0x926ea,opcode="ldloc.1",bytes="07"),
+            dict(positions[0x92703]),dict(offset=0x92708,opcode="pop",bytes="26"),
+            dict(offset=0x92709,opcode="ldloc.1",bytes="07"),
+            dict(offset=0x9270a,opcode="ldc.i4.0",bytes="16"),
+            dict(positions[0x92717]),dict(offset=0x9271c,opcode="pop",bytes="26"),
+            dict(offset=0x9271d,opcode="ret",bytes="2a")]
+        methods[PUZZLE_ROOT]=dict(original,instructions=prefix+suffix)
+        proof=receipt["playerdata_lists"]
+        proof["puzzle_int32_sites"].update(add=(0x926b4,0x926bb,0x926c2,0x926c9,0x926d0,0x926d7,0x926de,0x926e5),
+                                           count=(0x92703,),item=(0x92717,0x92720))
+        with self.assertRaisesRegex(aot.Unsupported,"unverified original PlayerData Int32 list call"):
+            self.emit((PUZZLE_ROOT,),(methods,receipt,opts))
+        proof["puzzle_native_prefix"]=dict(closed_spec="1512050108",first_capacity=4,second_capacity=8,
+            mono_tokens=(0x06000d1d,0x06000d5b,0x06000d5c),managed_exception_dispatch=False,remove_authenticated=False)
+        source=self.emit((PUZZLE_ROOT,),(methods,receipt,opts))
+        self.assertEqual(source.count("if (!cup_u_playerdata_int32_list_add("),8)
+        self.assertIn("if (!cup_u_playerdata_int32_list_count(",source)
+        self.assertIn("if (!cup_u_playerdata_int32_list_get_item(",source)
+        if os.getenv("ARM11_CC"):
+            with tempfile.TemporaryDirectory() as tmp:
+                aot.compile_object(source,Path(tmp)/"puzzle-prefix.o",shlex.split(os.environ["ARM11_CC"]))
+        proof["puzzle_int32_sites"]["add"]=(0x926bb,)
+        with self.assertRaisesRegex(aot.Unsupported,"unverified original PlayerData Int32 list call"):
+            self.emit((PUZZLE_ROOT,),(methods,receipt,opts))
+
     @unittest.skipUnless(os.getenv("ARM11_CC"),"set ARM11_CC")
     def test_link_generated_constructor_prefixes_and_execute_arm11(self):
         cc=shlex.split(os.environ["ARM11_CC"])

@@ -53,6 +53,16 @@ unsigned char *cup_u_new_playerdata_charm_list(void);
  * types, repeat growth, Remove and managed exceptions are not admitted. */
 int cup_u_playerdata_weapon_list_add(unsigned char *list, uint32_t enum_bits);
 
+/* Exact closed Int32 List operations for the authenticated PlayerData
+ * puzzle sites. Only capacities 0/4/8 are admitted, no RNG or managed
+ * exception dispatch. Invalid/OOM returns 0 without mutating the list or
+ * the output; a successful Remove miss writes 0 and does not change version. */
+int cup_u_playerdata_int32_list_add(unsigned char *list, uint32_t bits);
+int cup_u_playerdata_int32_list_count(const unsigned char *list, uint32_t *count);
+int cup_u_playerdata_int32_list_get_item(const unsigned char *list, uint32_t index_bits,
+                                        uint32_t *bits);
+int cup_u_playerdata_int32_list_remove(unsigned char *list, uint32_t bits, uint32_t *removed);
+
 typedef struct {
     const unsigned char *items;
     uint32_t size, version;

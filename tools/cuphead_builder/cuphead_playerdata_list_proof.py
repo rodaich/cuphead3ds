@@ -114,6 +114,25 @@ def prove_mono_storage(mono, mono_methods):
         exact_body(mono,mono_methods,owner,rid,name,sig,ops,tokens)
 
 
+def prove_puzzle_native_prefix(mono,mono_methods):
+    """Bind only valid Add/Count/index paths of the exact signed Mono List."""
+    # Imported lazily: the inventory proof also shares prove_mono_storage.
+    if __package__:
+        from .cuphead_playerinventory_layout import verify_resize_inner
+        from .cuphead_transform_list_growth_probe import exact_growth_bodies
+    else:
+        from cuphead_playerinventory_layout import verify_resize_inner
+        from cuphead_transform_list_growth_probe import exact_growth_bodies
+    exact_growth_bodies(mono,mono_methods)
+    verify_resize_inner(mono,mono_methods)
+    exact_body(mono,mono_methods,LIST,0xd5c,"get_Item","2001130008",
+               "ldarg.1 ldarg.0 ldfld blt.un ldstr newobj throw ldarg.0 ldfld ldarg.1 ldelem ret",
+               {2:0x0a0000f7,5:0x06003b1c,8:0x0a0000f2,10:0x1b00008e},{3:7})
+    return {"closed_spec":INT32_SPEC,"first_capacity":4,"second_capacity":8,
+            "mono_tokens":(0x06000d1d,0x06000d5b,0x06000d5c),
+            "managed_exception_dispatch":False,"remove_authenticated":False}
+
+
 def prove_playerdata_lists(md,tables,game,mono_methods):
     try:
         need(tables is md.game.net.mdtables,"playerdata_list_wrong_game_module")
@@ -166,6 +185,7 @@ def prove_playerdata_lists(md,tables,game,mono_methods):
                 "mono_ctor":0x06000d09,"mono_cctor":0x06000d0d,"mono_get_count":0x06000d5b,
                 "element_width":4,"element_has_references":False,
                 "initial_count":0,"initial_capacity":0,"initial_version":0,
+                "puzzle_native_prefix":prove_puzzle_native_prefix(mono,mono_methods),
                 "covers_mutator_runtime":False,"covers_save_loading":False}
     except PlayerDataListProofError:
         raise

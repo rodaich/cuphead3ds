@@ -163,3 +163,97 @@ int cup_u_playerdata_weapon_list_add(unsigned char *list, uint32_t enum_bits)
     write_word(list+CUP_PLAYERDATA_LIST_VERSION,version+1);
     return 1;
 }
+
+typedef struct {
+    unsigned char *items;
+    uint32_t size, capacity, version;
+} PuzzleList;
+
+static int read_puzzle_list(const unsigned char *list, PuzzleList *out)
+{
+    uint32_t bytes;
+    if (!valid_empty(&int32_list) ||
+        !payload_matches(list, CUP_PLAYERDATA_INT32_LIST_TAG, CUP_PLAYERDATA_LIST_BYTES))
+        return 0;
+    unsigned char *items = (unsigned char *)(uintptr_t)read_word(list+CUP_PLAYERDATA_LIST_ITEMS);
+    if (!cup_rt_read_payload_size(items, CUP_PLAYERDATA_INT32_ARRAY_TAG, &bytes) ||
+        (bytes != 8u && bytes != 24u && bytes != 40u))
+        return 0;
+    uint32_t capacity = (bytes-8u)/4u;
+    uint32_t size = read_word(list+CUP_PLAYERDATA_LIST_SIZE);
+    if (read_word(items) != capacity || read_word(items+4) != 4u ||
+        size > capacity || (!capacity && items != int32_list.empty))
+        return 0;
+    *out = (PuzzleList){items,size,capacity,read_word(list+CUP_PLAYERDATA_LIST_VERSION)};
+    return 1;
+}
+
+int cup_u_playerdata_int32_list_add(unsigned char *list, uint32_t bits)
+{
+    PuzzleList state;
+    if (!read_puzzle_list(list,&state))
+        return 0;
+    unsigned char *items=state.items;
+    if (state.size==state.capacity) {
+        if (state.capacity==8u)
+            return 0;
+        /* Exact Mono growth in this caller: DefaultCapacity(4), then double.
+         * On allocation failure, all published fields and old values survive. */
+        uint32_t next = state.capacity ? 8u : 4u;
+        items=cup_rt_new_array(CUP_PLAYERDATA_INT32_ARRAY_TAG,next,4u);
+        if (!items || (uintptr_t)items>UINT32_MAX)
+            return 0;
+        for (uint32_t i=0;i<state.size;++i)
+            write_word(items+8u+4u*i,read_word(state.items+8u+4u*i));
+        if (!cup_rt_store_ref(list+CUP_PLAYERDATA_LIST_ITEMS,items,CUP_PLAYERDATA_INT32_ARRAY_TAG))
+            return 0;
+    }
+    write_word(list+CUP_PLAYERDATA_LIST_SIZE,state.size+1u);
+    write_word(items+8u+4u*state.size,bits);
+    write_word(list+CUP_PLAYERDATA_LIST_VERSION,state.version+1u);
+    return 1;
+}
+
+int cup_u_playerdata_int32_list_count(const unsigned char *list, uint32_t *count)
+{
+    PuzzleList state;
+    if (!count || !read_puzzle_list(list,&state))
+        return 0;
+    *count=state.size;
+    return 1;
+}
+
+int cup_u_playerdata_int32_list_get_item(const unsigned char *list, uint32_t index_bits,
+                                        uint32_t *bits)
+{
+    PuzzleList state;
+    /* Mono blt.un rejects both negative Int32 and positive out-of-range. */
+    if (!bits || !read_puzzle_list(list,&state) || index_bits>=state.size)
+        return 0;
+    *bits=read_word(state.items+8u+4u*index_bits);
+    return 1;
+}
+
+int cup_u_playerdata_int32_list_remove(unsigned char *list, uint32_t bits, uint32_t *removed)
+{
+    PuzzleList state;
+    if (!removed || !read_puzzle_list(list,&state))
+        return 0;
+    uint32_t i=0;
+    while (i<state.size && read_word(state.items+8u+4u*i)!=bits)
+        ++i;
+    if (i==state.size) {
+        *removed=0;
+        return 1;
+    }
+    /* IndexOf uses exact Int32 equality. RemoveAt shifts the remaining
+     * elements toward zero in the same backing, clears the vacated tail,
+     * then advances version; it does not allocate or reduce capacity. */
+    for (uint32_t j=i+1u;j<state.size;++j)
+        write_word(state.items+8u+4u*(j-1u),read_word(state.items+8u+4u*j));
+    write_word(list+CUP_PLAYERDATA_LIST_SIZE,state.size-1u);
+    write_word(state.items+8u+4u*(state.size-1u),0u);
+    write_word(list+CUP_PLAYERDATA_LIST_VERSION,state.version+1u);
+    *removed=1;
+    return 1;
+}

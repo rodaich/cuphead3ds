@@ -17,6 +17,8 @@ on:
       - 'tools/cuphead_builder/cuphead_levels_private_data.py'
       - 'tools/cuphead_builder/cuphead_coin_progress_aot.py'
       - 'tools/cuphead_builder/cuphead_player_startup_probe.py'
+      - 'tools/cuphead_builder/cuphead_playerdata_list_proof.py'
+      - 'tools/cuphead_builder/native/cuphead_playerdata_list.c'
       - 'tools/cuphead_builder/test_cuphead_coin_startup_link.py'
       - 'tools/cuphead_builder/cuphead_level_manager_aot.py'
       - 'tools/cuphead_builder/test_cuphead_level_manager_aot.py'
