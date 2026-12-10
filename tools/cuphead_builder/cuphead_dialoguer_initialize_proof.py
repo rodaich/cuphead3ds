@@ -1,4 +1,5 @@
 """Raw signed proof for the fixed scope of native Dialoguer initialization."""
+from hashlib import sha256
 try:
     from .cuphead_collision_layout import blob, rows, table_name, type_name
     from .cuphead_playerdata_layout import signed_mscorlib
@@ -35,8 +36,16 @@ def prove_dialoguer_initialize(md,game,mono_methods):
     try:
         receipt=prove_playerdata_dialogue(md,game,mono_methods)
         need(receipt["scoped_handler_count"]==8)
-        phase="dialoguer_native_object_layout_unverified"
+        phase="dialoguer_native_entry_fingerprint_unverified"
         pe=md.game
+        entry=exact_method(pe.net.mdtables,0xb57,0x45f7,"Initialize","000001")
+        need(entry.Flags.mdStatic and not entry.Flags.mdVirtual and not entry.Flags.mdAbstract
+             and entry.ImplFlags.miManaged and entry.ImplFlags.miIL,
+             phase)
+        raw,_=exact_body(pe,game,0xb57,0x45f7,"Initialize","000001")
+        fingerprint=sha256(b"".join(i.get_bytes() for i in raw)).hexdigest()
+        need(fingerprint=="92fb0458eed103ec24f55a3880f5244b2dfbd1159fde2bbc63becc55a840506d",phase)
+        phase="dialoguer_native_object_layout_unverified"
         t=pe.net.mdtables
         owner,events,manager,data=(at(t,"TypeDef",r) for r in (0xb57,0xb58,0xb62,0xb6d))
         for cls,name in ((events,"DialoguerEvents"),(manager,"DialoguerCore.DialoguerEventManager"),
@@ -100,7 +109,8 @@ def prove_dialoguer_initialize(md,game,mono_methods):
                 "call stloc.0 ldloc.0 ldloc.1 bne.un ret",
                 {0:static,4:static,7:0x0a00035d,8:0x02000000|managed,10:0x2b000000|spec_rid},{14:2})
             published.append((0x0600460d+3*i,0x06004665+4*i,0x0600464d+3*i,0x02000000|managed,static))
-        return {"verified_native_initialize_shape":True,"event_instance_bytes":32,
+        return {"method":0x060045f7,"body_sha256":fingerprint,
+                "verified_native_initialize_shape":True,"event_instance_bytes":32,
                 "data_instance_bytes":12,"subscriptions":tuple(published),
                 "requires_original_resources":True,"requires_delegate_binding":True,
                 "runs_handler_bodies":False}

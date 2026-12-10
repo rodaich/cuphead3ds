@@ -672,8 +672,9 @@ int cup_u_reparent_leaf_into_identity(const unsigned char *child, const unsigned
     return 1;
 }
 
-int cup_u_register_scene_forest(const CupPrefabOwnerBoot *owners, uint32_t owner_count,
-    const CupPrefabComponentBoot *components, uint32_t component_count, uint32_t expected_roots)
+int cup_u_register_scene_forest_with_names(const CupPrefabOwnerBoot *owners, uint32_t owner_count,
+    const CupPrefabComponentBoot *components, uint32_t component_count, uint32_t expected_roots,
+    const unsigned char *const *owner_names)
 {
     sync();
     if (!owners || !components || !expected_roots || expected_roots > owner_count ||
@@ -686,6 +687,7 @@ int cup_u_register_scene_forest(const CupPrefabOwnerBoot *owners, uint32_t owner
         const CupTransformPoseWords *pose = row->authored_local_pose;
         if (cup_rt_typeof(row->owner) != CUP_NATIVE_GAMEOBJECT || find(row->owner) != count ||
             cup_rt_typeof(row->transform) != CUP_NATIVE_TRANSFORM || find(row->transform) != count ||
+            (owner_names && cup_rt_typeof(owner_names[i]) != CUP_MANAGED_STRING_TAG) ||
             row->active_self > 1 || row->layer >= 32 ||
             (row->parent_owner_index != UINT32_MAX && row->parent_owner_index >= i) ||
             (row->transform_kind != CUP_U_TRANSFORM_PLAIN && row->transform_kind != CUP_U_TRANSFORM_RECT) ||
@@ -730,6 +732,8 @@ int cup_u_register_scene_forest(const CupPrefabOwnerBoot *owners, uint32_t owner
         entries[first+i].has_active_self = 1;
         entries[first+i].layer = owners[i].layer;
         entries[first+i].has_layer = 1;
+        if (owner_names)
+            entries[first+i].name = owner_names[i];
     }
     for (uint32_t i = 0; i < component_count; ++i)
         if (!cup_u_register(components[i].component,owners[components[i].owner_index].owner))
@@ -751,6 +755,12 @@ int cup_u_register_scene_forest(const CupPrefabOwnerBoot *owners, uint32_t owner
         transform->has_verified_local_pose = 1;
     }
     return 1;
+}
+
+int cup_u_register_scene_forest(const CupPrefabOwnerBoot *owners, uint32_t owner_count,
+    const CupPrefabComponentBoot *components, uint32_t component_count, uint32_t expected_roots)
+{
+    return cup_u_register_scene_forest_with_names(owners,owner_count,components,component_count,expected_roots,0);
 }
 
 int cup_u_register_prefab_structure(const CupPrefabOwnerBoot *owners, uint32_t owner_count,

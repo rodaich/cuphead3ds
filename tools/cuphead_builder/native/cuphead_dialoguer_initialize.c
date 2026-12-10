@@ -10,7 +10,8 @@ static const CupDialoguerSubscription sites[CUP_DIALOGUER_SUBSCRIPTIONS]={
 };
 #undef SUB
 
-static uint32_t generation,ready,busy;
+static uint32_t generation,ready,busy,bound_generation;
+static CupDialoguerInitServices bound;
 static unsigned char *events,*data;
 static unsigned char *volatile subscriptions[CUP_DIALOGUER_SUBSCRIPTIONS];
 
@@ -56,6 +57,26 @@ int cup_dialoguer_read_subscription(uint32_t index,unsigned char **snapshot)
         return 0;
     *snapshot=subscriptions[index];
     return 1;
+}
+
+int cup_dialoguer_bind_initialize_services(const CupDialoguerInitServices *services)
+{
+    uint32_t current=cup_rt_generation();
+    if (!current || busy || current==bound_generation || !services ||
+        !services->load_authored_data || !services->bind_handler || !services->combine)
+        return 0;
+    bound.context=services->context;
+    bound.load_authored_data=services->load_authored_data;
+    bound.bind_handler=services->bind_handler;
+    bound.combine=services->combine;
+    bound_generation=current;
+    return 1;
+}
+
+int cup_dialoguer_initialize_bound(void)
+{
+    const uint32_t current=cup_rt_generation();
+    return current && current==bound_generation && cup_dialoguer_initialize(&bound);
 }
 
 int cup_dialoguer_initialize(const CupDialoguerInitServices *services)

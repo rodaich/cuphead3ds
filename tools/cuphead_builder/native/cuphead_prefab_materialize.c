@@ -15,6 +15,7 @@ typedef struct {
     const CupPrefabScalarSlot *scalars;
     const CupPrefabScalarWrite *writes;
     uint32_t scalar_count, write_count;
+    const unsigned char *const *owner_names;
 } PrefabPublication;
 
 static int bind_fresh_slots(PrefabPublication *p, unsigned char *const *fresh, uint32_t count)
@@ -114,17 +115,18 @@ static int publish_structure(unsigned char *const *fresh, uint32_t count, void *
         return 0;
     if ((p->scalar_count || p->write_count) && !restore_scalars(p,fresh,count))
         return 0;
-    return cup_u_register_scene_forest(p->owner_rows,p->owner_count,
-        p->component_rows,p->component_count,p->root_count);
+    return cup_u_register_scene_forest_with_names(p->owner_rows,p->owner_count,
+        p->component_rows,p->component_count,p->root_count,p->owner_names);
 }
 
-int cup_u_materialize_scene_forest(uint32_t expected_generation,
+int cup_u_materialize_scene_forest_with_names(uint32_t expected_generation,
     const CupPrefabOwnerSpec *owners, uint32_t owner_count,
     const CupPrefabComponentSpec *components, uint32_t component_count, uint32_t expected_roots,
     const CupPrefabReferenceSlot *slots, uint32_t slot_count,
     const CupPrefabReferenceFixup *fixups, uint32_t fixup_count,
     const CupPrefabScalarSlot *scalars, uint32_t scalar_count,
     const CupPrefabScalarWrite *writes, uint32_t write_count,
+    const unsigned char *const *owner_names,
     unsigned char **owner_handles, unsigned char **component_handles)
 {
     if (!owners || !components || !owner_handles || !component_handles ||
@@ -157,7 +159,7 @@ int cup_u_materialize_scene_forest(uint32_t expected_generation,
             return 0;
     PrefabPublication p = {owners, components, owner_rows, component_rows, owner_count, component_count, expected_roots,
                            expected_generation,slot_count,fixup_count,slots,fixups,
-                           scalars,writes,scalar_count,write_count};
+                           scalars,writes,scalar_count,write_count,owner_names};
     if (!cup_rt_publish_fresh_batch(expected_generation, specs, total, publish_structure, &p))
         return 0;
     for (uint32_t i = 0; i < owner_count; ++i)
@@ -165,6 +167,20 @@ int cup_u_materialize_scene_forest(uint32_t expected_generation,
     for (uint32_t i = 0; i < component_count; ++i)
         component_handles[i] = component_rows[i].component;
     return 1;
+}
+
+int cup_u_materialize_scene_forest(uint32_t expected_generation,
+    const CupPrefabOwnerSpec *owners,uint32_t owner_count,
+    const CupPrefabComponentSpec *components,uint32_t component_count,uint32_t expected_roots,
+    const CupPrefabReferenceSlot *slots,uint32_t slot_count,
+    const CupPrefabReferenceFixup *fixups,uint32_t fixup_count,
+    const CupPrefabScalarSlot *scalars,uint32_t scalar_count,
+    const CupPrefabScalarWrite *writes,uint32_t write_count,
+    unsigned char **owner_handles,unsigned char **component_handles)
+{
+    return cup_u_materialize_scene_forest_with_names(expected_generation,owners,owner_count,
+        components,component_count,expected_roots,slots,slot_count,fixups,fixup_count,
+        scalars,scalar_count,writes,write_count,0,owner_handles,component_handles);
 }
 
 int cup_u_materialize_prefab_with_authored_state(uint32_t expected_generation,

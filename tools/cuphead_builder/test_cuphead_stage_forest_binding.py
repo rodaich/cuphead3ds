@@ -66,10 +66,14 @@ class StageForestBindingTests(unittest.TestCase):
     @unittest.skipUnless(os.environ.get("ARM11_CC"),"set ARM11_CC")
     def test_source_bound_rows_execute_native_scene_forest_transaction(self):
         g,_,o=sample()
+        next(x for x in g["objects"] if x["path_id"]==20)["fields"]["m_Name"]="A\u00e9\U0001f31f"
         batch=b.bind_forest(g,**o)
+        self.assertEqual(batch.owner_names[0],(0x41,0xe9,0xd83c,0xdf1f))
         generated=b.render_private_forest_source(batch).decode("ascii")
         run_private_arm11(generated+r"""
 #include "cuphead_object_arena.h"
+#include "cuphead_managed_string.h"
+#include "cuphead_unity_create.h"
 static _Alignas(8) unsigned char arena[8192];
 static unsigned char *roots[4],*parts[5];
 static uint32_t load(const unsigned char *p) {
@@ -84,10 +88,18 @@ int main(void) {
     if (!cup_root_pack_materialize_structure(generation,roots,4,parts,5)) return 3;
     if (cup_rt_typeof(parts[1])!=0x02001234u ||
         load(parts[1])!=(uintptr_t)parts[4] || load(parts[1]+4)!=0) return 4;
+    const unsigned char *name;
+    uint16_t unit;
+    uint32_t count;
+    if (!cup_u_read_named_gameobject(roots[0],&name) ||
+        !cup_rt_string_length(name,&count) || count!=4 ||
+        !cup_rt_string_char_at(name,2,&unit) || unit!=0xd83c ||
+        !cup_rt_string_char_at(name,3,&unit) || unit!=0xdf1f) return 5;
     return 0;
 }
 """,os.environ["ARM11_CC"],
-            extra_sources=("cuphead_prefab_materialize.c","cuphead_prefab_reference_boot.c"))
+            extra_sources=("cuphead_prefab_materialize.c","cuphead_prefab_reference_boot.c",
+                           "cuphead_managed_string.c"))
 
     def test_private_export_refuses_overwrite_and_has_no_original_identities(self):
         g,_,o=sample()

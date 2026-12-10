@@ -208,7 +208,8 @@ def main(argv=None):
             phase="private_output"
             exclusive_write(args.private_gaps,json.dumps({"missing_managed":out.missing_managed,
                 "missing_native":out.missing_native,
-                "unverified_stage_layouts":stage_storage.refusals if stage_storage else ()},
+                "unverified_stage_layouts":stage_storage.refusals if stage_storage else (),
+                "private_stage_layout_refusal_details":stage_storage.private_refusal_details if stage_storage else ()},
                 sort_keys=True).encode("utf-8"))
         if args.private_structure_c:
             phase="private_structure_requires_complete_wrapper_abis"

@@ -26,6 +26,7 @@ class SceneForestBatch:
     fixups: tuple = field(repr=False)
     member_paths: tuple = field(repr=False)
     script_identities: tuple = field(repr=False)
+    owner_names: tuple = field(repr=False)
 
 
 def bind_forest(graph, *, mono_scripts, managed_capabilities, assembly_sha256, engine_sizes,
@@ -119,8 +120,13 @@ def bind_forest(graph, *, mono_scripts, managed_capabilities, assembly_sha256, e
                  "stage_forest_incompatible_reference_target")
             fixups.append((lookup[path],slot_index,UINT32_MAX if dest is None else lookup[dest]))
     need(len(slots)<=1024 and len(fixups)<=1024,"stage_forest_reference_capacity")
+    names=[]
+    for row in owner_rows:
+        raw=row["name"].encode("utf-16le")
+        need(len(raw)<=4096,"stage_forest_owner_name_capacity")
+        names.append(tuple(raw[i]|raw[i+1]<<8 for i in range(0,len(raw),2)))
     return SceneForestBatch(len(plan["roots"]),tuple(owners),tuple(components),tuple(slots),tuple(fixups),
-                            paths,tuple(identities))
+                            paths,tuple(identities),tuple(names))
 
 
 def bind_original_root_pack(installation, **abi):
@@ -149,11 +155,12 @@ def render_private_forest_source(batch):
     """Serialize a trusted batch as a linkable 3DS unit without Python at runtime.
 
     The unit is private and is deliberately no admission receipt. Only
-    numeric layout/pose/fixup rows are emitted, never raw object path IDs.
+    numeric layout/pose/fixup and UTF-16 name data are emitted, never raw IDs.
     """
     need(type(batch) is SceneForestBatch and 0<batch.roots<=len(batch.owners)<=256
          and len(batch.owners)<=len(batch.components)<=256
-         and len(batch.slots)<=1024 and len(batch.fixups)<=1024,
+         and len(batch.slots)<=1024 and len(batch.fixups)<=1024
+         and len(batch.owner_names)==len(batch.owners),
          "stage_forest_invalid_native_batch")
     def word(v):
         if type(v) is tuple:
@@ -163,7 +170,9 @@ def render_private_forest_source(batch):
 
     lines=['/* PRIVATE: generated from one verified Cuphead installation. Do not distribute. */',
            '#include "cuphead_root_pack_source.h"',
-           '#include "cuphead_prefab_materialize.h"']
+           '#include "cuphead_prefab_materialize.h"',
+           '#include "cuphead_object_arena.h"',
+           '#include "cuphead_managed_string.h"']
     def array(ctype,name,rows):
         if not rows:
             return "0,0u"
@@ -176,6 +185,14 @@ def render_private_forest_source(batch):
     components=array("CupPrefabComponentSpec","component_specs",batch.components)
     slots=array("CupPrefabReferenceSlot","reference_slots",batch.slots)
     fixups=array("CupPrefabReferenceFixup","reference_fixups",batch.fixups)
+    name_data, name_spans=[],[]
+    for name in batch.owner_names:
+        need(type(name) is tuple and len(name)<=2048 and all(type(x) is int and 0<=x<=65535 for x in name),
+             "stage_forest_invalid_owner_name")
+        name_spans.append((len(name_data),len(name)))
+        name_data.extend(name)
+    lines.append("static const uint16_t owner_name_units[] = "+word(tuple(name_data) or (0,))+";")
+    lines.append("static const uint32_t owner_name_spans[][2] = "+word(tuple(name_spans))+";")
     lines.extend([
         f"const CupRootPackStructureInfo cup_root_pack_source_info = "
         f"{{{batch.roots}u,{len(batch.owners)}u,{len(batch.components)}u}};",
@@ -184,9 +201,15 @@ def render_private_forest_source(batch):
         "    unsigned char **components, uint32_t component_count)",
         "{",
         "    if (owner_count != cup_root_pack_source_info.owner_count ||",
-        "        component_count != cup_root_pack_source_info.component_count) return 0;",
-        f"    return cup_u_materialize_scene_forest(generation,{owners},{components},",
-        f"        cup_root_pack_source_info.root_count,{slots},{fixups},0,0,0,0,owners,components);",
+        "        component_count != cup_root_pack_source_info.component_count ||",
+        "        !owners || !components || !generation || generation!=cup_rt_generation()) return 0;",
+        f"    const unsigned char *names[{len(batch.owners)}];",
+        "    for (uint32_t i=0;i<owner_count;++i) {",
+        "        names[i]=cup_rt_intern_string(owner_name_units+owner_name_spans[i][0],owner_name_spans[i][1]);",
+        "        if (!names[i]) return 0;",
+        "    }",
+        f"    return cup_u_materialize_scene_forest_with_names(generation,{owners},{components},",
+        f"        cup_root_pack_source_info.root_count,{slots},{fixups},0,0,0,0,names,owners,components);",
         "}",
         "",
     ])

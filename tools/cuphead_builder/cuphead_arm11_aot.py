@@ -1935,6 +1935,16 @@ def lower_method(token, record, get_sig, methods, fields, enum32, ref_types, met
     nargs, returns = len(markers), result != 1
     items = record.get("instructions") or []
     require(bool(items), "missing method body")
+    if player_find_proof and "dialoguer_initialize" in player_find_proof and token==0x060045f7:
+        scope=player_find_proof["dialoguer_initialize"]
+        require(tuple(record.get(k) for k in ("assembly","declaring_type_token","type","name","signature_hex",
+                                              "is_static","is_virtual"))==
+                ("Assembly-CSharp.dll","0x02000b57","Dialoguer","Initialize","000001",True,False)
+                and (record.get("local_signature_hex") or "")==""
+                and all(isinstance(i.get("bytes"),str) and re.fullmatch(r"(?:[0-9a-f]{2})+",i["bytes"]) for i in items)
+                and sha256(bytes.fromhex("".join(i["bytes"] for i in items))).hexdigest()==scope["body_sha256"],
+                "original scoped Dialoguer.Initialize body changed")
+        return (declaration(token,get_sig(token))+" { if (!cup_dialoguer_initialize_bound()) __builtin_trap(); }"),set()
     death_field=player_find_proof.get("player_death_field") if player_find_proof else None
     if death_field and (token in PLAYER_DEATH_ACCESSORS or token==0x060042e3):
         digest=(PLAYER_DEATH_ACCESSORS[token][2] if token in PLAYER_DEATH_ACCESSORS else
@@ -5009,6 +5019,15 @@ def emit_c(methods, roots, fields=None, enum32=None, ref_types=None, method_owne
     if coin_progress_binding is not None:
         require(arena_ref_writes,"coin progression requires checked arena writes")
         validate_coin_progress_binding(coin_progress_binding,methods,fields,object_sizes,ref_types)
+    if player_find_proof is not None and "dialoguer_initialize" in player_find_proof:
+        expected={"method":0x060045f7,
+                  "body_sha256":"92fb0458eed103ec24f55a3880f5244b2dfbd1159fde2bbc63becc55a840506d",
+                  "verified_native_initialize_shape":True,"event_instance_bytes":32,"data_instance_bytes":12,
+                  "subscriptions":tuple((0x0600460d+3*i,0x06004665+4*i,0x0600464d+3*i,0x02000b63+i,
+                                         0x04004c62+i) for i in range(8)),
+                  "requires_original_resources":True,"requires_delegate_binding":True,"runs_handler_bodies":False}
+        require(arena_ref_writes and player_find_proof["dialoguer_initialize"]==expected,
+                "invalid original Dialoguer.Initialize native receipt")
     if dialogue_progress_proof is not None:
         require(arena_ref_writes and managed_strings,"dialogue statics require the checked string arena")
         validate_playerdata_dialogue_receipt(dialogue_progress_proof,methods,fields,object_sizes,ref_types)
@@ -5491,6 +5510,8 @@ def emit_c(methods, roots, fields=None, enum32=None, ref_types=None, method_owne
     collider_store = any("cup_store_collider2d(" in x for x in bodies)
     if store_types or collider_store or any("cup_rt_store_ref(" in x for x in bodies):
         header += ["extern int cup_rt_store_ref(unsigned char *slot, unsigned char *object, u32 type_token);"]
+    if any("cup_dialoguer_initialize_bound(" in x for x in bodies):
+        header.append("extern int cup_dialoguer_initialize_bound(void);")
     if any("cup_rt_string_length(" in x for x in bodies):
         header.append("extern int cup_rt_string_length(const unsigned char *string, u32 *count);")
     if any("cup_rt_string_char_at(" in x for x in bodies):

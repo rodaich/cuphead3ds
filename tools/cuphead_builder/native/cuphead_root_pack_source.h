@@ -11,7 +11,7 @@ typedef struct {
  * SceneForestBatch, not to Unity's scene-wide query or callback order. */
 extern const CupRootPackStructureInfo cup_root_pack_source_info;
 
-/* Structure and explicitly verified same-forest fixups only. This does not
+/* Structure, authored names and same-forest fixups only. This does not
  * restore other authored state, admit a scene, or run lifecycle methods.
  * Caller output buffers must be exclusive and exactly sized. */
 int cup_root_pack_materialize_structure(uint32_t generation,

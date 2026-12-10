@@ -107,6 +107,11 @@ typedef struct {
 /* Same checked registration, but with an exact authored root count. */
 int cup_u_register_scene_forest(const CupPrefabOwnerBoot *owners, uint32_t owner_count,
     const CupPrefabComponentBoot *components, uint32_t component_count, uint32_t expected_roots);
+/* A private source loader has already interned every authored name. Names
+ * join the same preflight/publication as their owner, or none are visible. */
+int cup_u_register_scene_forest_with_names(const CupPrefabOwnerBoot *,uint32_t,
+    const CupPrefabComponentBoot *,uint32_t,uint32_t,const unsigned char *const *);
+
 int cup_u_register_prefab_structure(const CupPrefabOwnerBoot *owners, uint32_t owner_count,
                                     const CupPrefabComponentBoot *components, uint32_t component_count);
 

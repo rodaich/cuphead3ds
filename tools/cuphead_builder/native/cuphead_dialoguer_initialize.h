@@ -45,6 +45,11 @@ typedef struct {
  * Unsupported callback reentry fails closed instead of beginning nested init.
  * This does not dispatch callbacks, handle CLR exceptions, or serialize XML. */
 int cup_dialoguer_initialize(const CupDialoguerInitServices *services);
+/* The game bootstrap supplies a real authored resource and typed delegate provider.
+ * Copy the verified callbacks once per current arena generation; there is no
+ * callback fallback and stale bindings cannot initialize a new generation. */
+int cup_dialoguer_bind_initialize_services(const CupDialoguerInitServices *services);
+int cup_dialoguer_initialize_bound(void);
 int cup_dialoguer_read_state(CupDialoguerState *state);
 int cup_dialoguer_read_subscription(uint32_t index, unsigned char **snapshot);
 

@@ -48,6 +48,7 @@ try:
     from .cuphead_progress_startup_sites import prove_original_progress_startup
     from .cuphead_level_progress_managers import ProgressManagerError
     from .cuphead_playerdata_dialogue_proof import DialogueProofError, prove_playerdata_dialogue
+    from .cuphead_dialoguer_initialize_proof import prove_dialoguer_initialize
 except ImportError:
     import cuphead_arm11_aot as aot
     from tools.cuphead_builder import cuphead_coin_progress_aot as coin
@@ -86,6 +87,7 @@ except ImportError:
     from cuphead_progress_startup_sites import prove_original_progress_startup
     from cuphead_level_progress_managers import ProgressManagerError
     from cuphead_playerdata_dialogue_proof import DialogueProofError, prove_playerdata_dialogue
+    from cuphead_dialoguer_initialize_proof import prove_dialoguer_initialize
 
 
 def enroll_map_startup(proof, fields, refs, object_sizes, provisional_fields=None):
@@ -187,6 +189,11 @@ def probe(folder,dll,compiler,private_original=None):
                         dialogue_progress=prove_playerdata_dialogue(md,methods,mono)
                     except (DialogueProofError,TransformListProofError):
                         pass  # Keep earlier frontier; dedicated private fixture verifies rejection.
+                    if dialogue_progress is not None:
+                        try:
+                            binding["dialoguer_initialize"]=prove_dialoguer_initialize(md,methods,mono)
+                        except (ValueError,KeyError,OSError):
+                            pass  # No substituted constructor, data source, or delegate routes.
 
             except PlayerDataLayoutError:
                 pass  # Keep precise previous frontier; report from independent raw check.

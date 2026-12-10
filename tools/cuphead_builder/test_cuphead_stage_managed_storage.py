@@ -1,6 +1,8 @@
 """Test the strict source-layout subset without needing proprietary input."""
 import copy
 import hashlib
+from pathlib import Path
+import tempfile
 from types import SimpleNamespace as Row
 import unittest
 
@@ -128,3 +130,65 @@ class StageManagedStorageTests(unittest.TestCase):
         parameters[0].Number=0
         with self.assertRaisesRegex(m.StageStorageError,"unsupported_generic_storage"):
             raw.build((m.ASSEMBLY,"","FixtureSprite"),(canon,))
+
+
+    def test_fallback_storage_requires_exact_linked_unity_object_chain(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            raw,canon,_,child=fixture()
+            raw.scoped=m.RawStorage.scoped.__get__(raw)
+            directory=Path(tmp)
+            raw.md.directory=directory
+            def asm(name,key=b"",minor=0):
+                return Row(Name=name,PublicKey=key,Flags=Row(afPublicKey=False),
+                           MajorVersion=1,MinorVersion=minor,BuildNumber=0,RevisionNumber=0,Culture="")
+            def typed(ns,name,parent=None):
+                return Row(TypeNamespace=ns,TypeName=name,Flags=Row(tdInterface=False),Extends=parent)
+            core=asm("UnityEngine.CoreModule")
+            audio=asm("UnityEngine.AudioModule")
+            clr=asm("mscorlib",m.STRONG_MONO)
+            object_ref=typed("UnityEngine","Object")
+            object_ref.ResolutionScope=link("AssemblyRef",core)
+            system_ref=typed("System","Object")
+            system_ref.ResolutionScope=link("AssemblyRef",clr)
+            native_ref=typed("UnityEngine","FixtureAuthoredResource")
+            native_ref.ResolutionScope=link("AssemblyRef",audio)
+            native_target=typed("UnityEngine","FixtureAuthoredResource",link("TypeRef",object_ref))
+            engine_target=typed("UnityEngine","Object",link("TypeRef",system_ref))
+            clr_target=typed("System","Object")
+            def table(assembly,defs,refs=()):
+                return Row(Assembly=Row(rows=[assembly]),TypeDef=Row(rows=defs),TypeRef=Row(rows=refs))
+            images={
+                "UnityEngine.AudioModule.dll":table(audio,[native_target],[object_ref]),
+                "UnityEngine.CoreModule.dll":table(core,[engine_target],[system_ref]),
+                "mscorlib.dll":table(clr,[clr_target]),
+            }
+            raw.md.load=lambda p: Row(net=Row(mdtables=images[p.name]))
+            for name in images:
+                (directory/name).touch()
+            raw.refs.append(native_ref)
+            child.FieldList[0].row.Signature=b"\x06\x12\x09"
+            # Keep original base root semantics and the exact fixture's root check.
+            base=raw.refs[0]
+            base.ResolutionScope=link("AssemblyRef",core)
+            engine_mono=typed("UnityEngine","MonoBehaviour",link("TypeDef",engine_target))
+            images["UnityEngine.CoreModule.dll"].TypeDef.rows.append(engine_mono)
+            cap=raw.build((m.ASSEMBLY,"","FixtureSprite"),(canon,))
+            self.assertEqual(cap["reference_slot_shapes"]["0x04000002"],
+                             {"shape":"class","raw_type_token":"0x01000002","width":4})
+            raw.external_cache.clear()
+            raw.engine_object_cache.clear()
+            images["UnityEngine.AudioModule.dll"].Assembly.rows[0]=asm("UnityEngine.AudioModule",minor=1)
+            with self.assertRaisesRegex(m.StageStorageError,"linked_reference_identity_mismatch") as err:
+                raw.build((m.ASSEMBLY,"","FixtureSprite"),(canon,))
+            self.assertEqual(err.exception.private["type_token"],"0x01000002")
+            self.assertEqual(err.exception.private["field_token"],"0x04000002")
+            self.assertNotIn("FixtureAuthoredResource",str(err.exception))
+            evidence=m.StageStorageEvidence((),((("s","n","secret"),str(err.exception)),),
+                                            ((("s","n","secret"),err.exception.private),))
+            self.assertNotIn("secret",repr(evidence))
+            self.assertNotIn("FixtureAuthoredResource",repr(evidence.safe_counts()))
+            images["UnityEngine.AudioModule.dll"].Assembly.rows[0]=audio
+            native_target.Extends=link("TypeRef",system_ref)
+            images["UnityEngine.AudioModule.dll"].TypeRef.rows=[object_ref,system_ref]
+            with self.assertRaisesRegex(m.StageStorageError,"engine_reference_inheritance_unverified"):
+                raw.build((m.ASSEMBLY,"","FixtureSprite"),(canon,))

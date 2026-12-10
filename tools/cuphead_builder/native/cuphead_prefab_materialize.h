@@ -41,6 +41,14 @@ int cup_u_materialize_scene_forest(uint32_t expected_generation,
     const CupPrefabScalarSlot *, uint32_t, const CupPrefabScalarWrite *, uint32_t,
     unsigned char **owner_handles, unsigned char **component_handles);
 
+/* Variant for private scene sources that have already interned their names.
+ * owner_names, when supplied, is a full owner_count vector in forest order. */
+int cup_u_materialize_scene_forest_with_names(uint32_t expected_generation,
+    const CupPrefabOwnerSpec *,uint32_t,const CupPrefabComponentSpec *,uint32_t,uint32_t expected_roots,
+    const CupPrefabReferenceSlot *,uint32_t,const CupPrefabReferenceFixup *,uint32_t,
+    const CupPrefabScalarSlot *,uint32_t,const CupPrefabScalarWrite *,uint32_t,
+    const unsigned char *const *owner_names,unsigned char **owners,unsigned char **components);
+
 /* Prepare only already source-verified rows resolved by the trusted loader to
  * its exact native type IDs and production payload sizes. Owners are parent
  * first; components are in authored order, grouped by owner; each needs one

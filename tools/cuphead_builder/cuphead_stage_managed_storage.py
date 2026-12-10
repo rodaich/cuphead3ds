@@ -31,6 +31,11 @@ ENGINE_REF_SCOPES={
     "UnityEngine.BoxCollider2D":"UnityEngine.Physics2DModule",
     "UnityEngine.AudioSource":"UnityEngine.AudioModule",
 }
+# This verifies reference storage, not engine methods or wrapper behavior.
+ENGINE_OBJECT_IMAGE_SCOPES=frozenset(ENGINE_REF_SCOPES.values())|frozenset({
+    "UnityEngine.DirectorModule","UnityEngine.ParticleSystemModule","UnityEngine.UI",
+    "UnityEngine.UIModule","UnityEngine.TilemapModule","UnityEngine.TextRenderingModule",
+})
 CLR_REFERENCE_TYPES={"System.Object","System.Action","System.Collections.IEnumerator"}
 CLR_CONTAINER_ARITIES={"System.Collections.Generic.List`1":1,
                        "System.Collections.Generic.Dictionary`2":2}
@@ -38,7 +43,10 @@ SCALARS={2:1,3:2,4:1,5:1,6:2,7:2,8:4,9:4,12:4}
 
 
 class StageStorageError(ValueError):
-    """Fixed labels only; source identities never escape via diagnostics."""
+    """Fixed public label with optional private field/TypeRef provenance."""
+    def __init__(self,label):
+        super().__init__(label)
+        self.private={}
 
 
 def need(ok,label):
@@ -71,14 +79,15 @@ class RawStorage:
         self.explicit={id(n.Parent.row) for n in rows(self.tables,"ClassLayout")}
         self.explicit_fields={id(n.Field.row) for n in rows(self.tables,"FieldLayout")}
         self.external_cache={}
+        self.engine_object_cache=set()
         need(len(self.type_ids)==len(self.types) and len(self.field_ids)==len(self.fields),
              "duplicate_metadata_rows")
 
     def row(self,coded):
         rid,kind=coded>>2,coded&3
-        need(kind in (0,1),"unsupported_reference_scope")
+        need(kind in (0,1),"unsupported_reference_token_kind")
         source=self.refs if kind else self.types
-        need(0<rid<=len(source),"unsupported_reference_scope")
+        need(0<rid<=len(source),"unsupported_reference_token_range")
         return source[rid-1],kind,token((0x01000000 if kind else 0x02000000)|rid)
 
     def scoped(self,ref,module,expected_name):
@@ -86,17 +95,23 @@ class RawStorage:
         if key in self.external_cache:
             return self.external_cache[key]
         scope=ref.ResolutionScope
-        need(table_name(scope)=="AssemblyRef" and str(scope.row.Name)==module and type_name(ref)==expected_name,
-             "unsupported_reference_scope")
+        need(table_name(scope)=="AssemblyRef" and scope.row is not None
+             and str(scope.row.Name)==module and type_name(ref)==expected_name,
+             "unsupported_reference_scope_kind_or_module")
         expected=identity(scope.row)
         if module=="mscorlib":
             need(expected[-1]==STRONG_MONO,"unsigned_clr_scope")
         path=self.md.directory/(module+".dll")
-        need(path.is_file() and not path.is_symlink(),"unsupported_reference_scope")
-        table=self.md.load(path).net.mdtables
+        need(path.is_file() and not path.is_symlink(),"linked_reference_image_unavailable")
+        try:
+            table=self.md.load(path).net.mdtables
+        except (OSError,ValueError):
+            raise StageStorageError("linked_reference_metadata_unavailable") from None
         assemblies=rows(table,"Assembly")
-        targets=[r for r in rows(table,"TypeDef") if type_name(r)==expected_name]
-        need(len(assemblies)==len(targets)==1 and identity(assemblies[0])==expected,"unsupported_reference_scope")
+        need(len(assemblies)==1 and identity(assemblies[0])==expected,"linked_reference_identity_mismatch")
+        nested={id(n.NestedClass.row) for n in rows(table,"NestedClass")}
+        targets=[r for r in rows(table,"TypeDef") if type_name(r)==expected_name and id(r) not in nested]
+        need(len(targets)==1,"linked_reference_typedef_not_unique")
         self.external_cache[key]=(table,targets[0])
         return self.external_cache[key]
 
@@ -106,22 +121,77 @@ class RawStorage:
         need(extends is None or type_name(extends) not in ("System.ValueType","System.Enum"),
              "misdeclared_reference_storage")
 
+    def prove_engine_object(self,table,target,module):
+        """Close actual CLR inheritance within linked official Unity assemblies."""
+        trail=set()
+        while True:
+            key=id(table),id(target),module
+            if key in self.engine_object_cache:
+                break
+            need(key not in trail and len(trail)<16,"engine_reference_inheritance_unverified")
+            trail.add(key)
+            need(not target.Flags.tdInterface and
+                 not any(g.Owner.row is target for g in rows(table,"GenericParam")),
+                 "engine_reference_inheritance_unverified")
+            name=type_name(target)
+            parent=target.Extends
+            if name=="UnityEngine.Object":
+                need(module=="UnityEngine.CoreModule" and table_name(parent)=="TypeRef"
+                     and parent.row is not None,"engine_reference_unverified_root")
+                self.scoped(parent.row,"mscorlib","System.Object")
+                break
+            if table_name(parent)=="TypeDef":
+                need(parent.row is not None and any(row is parent.row for row in rows(table,"TypeDef")),
+                     "engine_reference_inheritance_unverified")
+                target=parent.row
+                continue
+            need(table_name(parent)=="TypeRef" and parent.row is not None
+                 and any(row is parent.row for row in rows(table,"TypeRef")),
+                 "engine_reference_inheritance_unverified")
+            ref=parent.row
+            scope=ref.ResolutionScope
+            want=type_name(ref)
+            declared=str(scope.row.Name) if table_name(scope)=="AssemblyRef" and scope.row is not None else ""
+            need(declared in ENGINE_OBJECT_IMAGE_SCOPES and want.startswith("UnityEngine."),
+                 "engine_reference_inheritance_unverified")
+            table,target=self.scoped(ref,declared,want)
+            module=declared
+        self.engine_object_cache.update(trail)
+
     def resolve_reference(self,coded):
         row,kind,tok=self.row(coded)
         name=type_name(row)
         if not kind:
             self.is_reference(row)
             return tok,name
-        module=ENGINE_REF_SCOPES.get(name)
-        if name in CLR_REFERENCE_TYPES:
-            module="mscorlib"
-        need(module is not None,"unsupported_reference_scope")
-        table,target=self.scoped(row,module,name)
-        need(not any(g.Owner.row is target for g in rows(table,"GenericParam")),
-             "unsupported_generic_storage")
-        parent=getattr(target.Extends,"row",None)
-        need(parent is None or type_name(parent) not in ("System.ValueType","System.Enum"),
-             "misdeclared_reference_storage")
+        scope=row.ResolutionScope
+        declared=str(scope.row.Name) if table_name(scope)=="AssemblyRef" and scope.row is not None else ""
+        detail={"type_token":tok,"type_name":name,"scope_kind":table_name(scope),"assembly":declared}
+        try:
+            module=ENGINE_REF_SCOPES.get(name)
+            if name in CLR_REFERENCE_TYPES:
+                module="mscorlib"
+            fallback=module is None
+            if fallback:
+                need(bool(declared),"unsupported_reference_scope_kind_or_module")
+                if declared=="mscorlib":
+                    raise StageStorageError("unsupported_reference_clr_class")
+                # Both the source AssemblyRef and the linked raw class must
+                # match. Do not infer a type from its namespace or filename.
+                need(declared in ENGINE_OBJECT_IMAGE_SCOPES and name.startswith("UnityEngine."),
+                     "unsupported_reference_external_image")
+                module=declared
+            table,target=self.scoped(row,module,name)
+            need(not any(g.Owner.row is target for g in rows(table,"GenericParam")),
+                 "unsupported_generic_storage")
+            parent=getattr(target.Extends,"row",None)
+            need(parent is None or type_name(parent) not in ("System.ValueType","System.Enum"),
+                 "misdeclared_reference_storage")
+            if fallback:
+                self.prove_engine_object(table,target,module)
+        except StageStorageError as exc:
+            exc.private.update(detail)
+            raise
         return tok,name
 
     def resolve_closed_container(self,coded,arity):
@@ -246,7 +316,11 @@ class RawStorage:
             for member,field_name,sig in self.row_fields(decl):
                 need(member not in layout["fields"] and member not in [r[0] for r in own],
                      "noncanonical_field_order")
-                width,alignment,raw_ref,ref_kind=field_shape(sig,resolve,resolve_container)
+                try:
+                    width,alignment,raw_ref,ref_kind=field_shape(sig,resolve,resolve_container)
+                except StageStorageError as exc:
+                    exc.private.update(owner_type=owner,field_token=member,field_name=field_name)
+                    raise
                 offset=(offset+alignment-1)&-alignment
                 own.append((member,field_name,sig,offset,width,raw_ref,ref_kind))
                 offset+=width
@@ -337,6 +411,7 @@ def compare_canonical(new,known):
 class StageStorageEvidence:
     layouts: tuple=field(repr=False)
     refusals: tuple=field(repr=False)
+    private_refusal_details: tuple=field(repr=False,default=())
 
     @property
     def capabilities(self):
@@ -379,14 +454,16 @@ def prove_observed_stage_storage(graph,scripts,dll,proof):
     meta=Metadata(dll)
     try:
         raw=RawStorage(meta,proof.assembly_sha256)
-        accepted=[]; rejected=[]
+        accepted=[]; rejected=[]; details=[]
         for item in sorted(want):
             try:
                 accepted.append(raw.build(item,(*known,*accepted)))
             except StageStorageError as exc:
                 rejected.append((item,str(exc)))
+                if exc.private:
+                    details.append((item,dict(exc.private)))
             except ValueError:
                 rejected.append((item,"unverified_linked_layout"))
-        return StageStorageEvidence(tuple(accepted),tuple(rejected))
+        return StageStorageEvidence(tuple(accepted),tuple(rejected),tuple(details))
     finally:
         meta.close()

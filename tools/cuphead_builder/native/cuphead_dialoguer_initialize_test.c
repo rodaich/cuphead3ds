@@ -82,22 +82,25 @@ int main(void)
     CHECK(!cup_dialoguer_initialize(&services));
     CHECK(cup_dialoguer_read_state(&state) && !state.ready && !state.events && !state.data && !f.loads);
     CHECK(cup_rt_bind_arena(arena,sizeof arena));
-    CHECK(!cup_dialoguer_initialize(0));
-    CHECK(!cup_dialoguer_initialize(&services));
+    CHECK(!cup_dialoguer_initialize(0) && !cup_dialoguer_initialize_bound());
+    CHECK(!cup_dialoguer_bind_initialize_services(0) && cup_dialoguer_bind_initialize_services(&services)
+          && !cup_dialoguer_bind_initialize_services(&services));
+    CHECK(!cup_dialoguer_initialize_bound());
     CHECK(cup_dialoguer_read_state(&state) && !state.ready && state.events==f.active && state.data==f.loaded);
     CHECK(f.loads==1 && f.calls==3 && !f.combines);
     unsigned char *first_events=state.events, *snapshot=0;
     for (unsigned i=0;i<8;++i)
         CHECK(cup_dialoguer_read_subscription(i,&snapshot) && snapshot==(i<3 ? f.first[i] : 0));
     f.fail_at=-1;
-    CHECK(cup_dialoguer_initialize(&services));
+    CHECK(cup_dialoguer_initialize_bound());
     CHECK(cup_dialoguer_read_state(&state) && state.ready && state.events!=first_events && state.data==f.loaded);
     CHECK(f.loads==2 && f.calls==11 && f.combines==3);
     for (unsigned i=0;i<8;++i)
         CHECK(cup_dialoguer_read_subscription(i,&snapshot) && snapshot && snapshot!=f.first[i]);
-    CHECK(cup_dialoguer_initialize(0));
+    CHECK(cup_dialoguer_initialize(0) && cup_dialoguer_initialize_bound());
     CHECK(f.loads==2 && f.calls==11);
     CHECK(cup_rt_bind_arena(replacement,sizeof replacement));
+    CHECK(!cup_dialoguer_initialize_bound());
     CHECK(cup_dialoguer_read_state(&state) && !state.ready && !state.events && !state.data);
     CHECK(cup_dialoguer_read_subscription(0,&snapshot) && !snapshot);
     f.active=0; f.loaded=0; f.wrong_type=1;
