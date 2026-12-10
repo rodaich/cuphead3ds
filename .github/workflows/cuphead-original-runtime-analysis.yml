@@ -255,6 +255,20 @@ jobs:
           test -s "$CUPHEAD_PRIVATE_AUDIT/CUPHEAD-MANAGED-METHODS.jsonl"
           python -m unittest tools.cuphead_builder.test_cuphead_level_activation -v
 
+      - name: Execute original collider creation with ARM11 test providers
+        continue-on-error: true
+        env:
+          CUPHEAD_PRIVATE_AUDIT: build/cuphead-full-runtime-audit
+          CUPHEAD_VEGGIES_BOUNDS_JSON: ${{ runner.temp }}/private-veggies-bounds.json
+          ARM11_CC: arm-none-eabi-gcc
+        run: |
+          set -euo pipefail
+          GAME="$(cat /tmp/cuphead-game-path.txt)"
+          export CUPHEAD_ORIGINAL_GAME_ASSEMBLY="$GAME/Cuphead_Data/Managed/Assembly-CSharp.dll"
+          test -s "$CUPHEAD_ORIGINAL_GAME_ASSEMBLY"
+          test -s "$CUPHEAD_VEGGIES_BOUNDS_JSON"
+          python -m unittest tools.cuphead_builder.test_cuphead_full_collider_fixture -v
+
       - name: Execute original Veggies ground placement on ARM11 fixture
         continue-on-error: true
         env:

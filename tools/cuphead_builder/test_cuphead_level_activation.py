@@ -180,7 +180,7 @@ class LevelActivationTests(unittest.TestCase):
 #include "cuphead_object_arena.h"
 #include "cuphead_unity_objects.h"
 #define CHECK(p) do {if (!(p)) return __LINE__;} while (0)
-#define GO 0x02ffffffu
+#define GO 0x02fffff9u
 #define BOUNDS 0x02000494u
 static _Alignas(8) unsigned char arena[512];
 static unsigned char *box_owner;

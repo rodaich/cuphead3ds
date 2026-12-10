@@ -1712,7 +1712,7 @@ def lower_method(token, record, get_sig, methods, fields, enum32, ref_types, met
                 drops, required = 2, (owner,"value")
                 # Provider owns real effective activation, lifecycle callbacks
                 # and runtime consequences. Publishing one flag is insufficient.
-                statement = (f"if (!cup_u_is_registered_gameobject({target}, 0x02ffffffu) "
+                statement = (f"if (!cup_u_is_registered_gameobject({target}, 0x02fffff9u) "
                              f"|| {active} > 1u || cup_u_set_gameobject_active_world({target}, {active}) != 1) "
                              "{ __builtin_trap(); }")
             elif i == setup_add:
