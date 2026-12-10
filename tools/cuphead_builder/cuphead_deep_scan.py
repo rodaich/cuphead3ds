@@ -325,7 +325,7 @@ def closed_generic_owner(pe, row):
     if spec is None:
         return {}
     blob = bytes(spec)
-    if len(blob) < 5 or blob[:2] != b"\x15\x12":
+    if len(blob) < 5 or blob[:2] not in (b"\x15\x12", b"\x15\x11"):
         return {}
     value = blob[2]
     if value < 0x80:
@@ -474,10 +474,12 @@ def scan_managed_assemblies(folder: pathlib.Path, output_dir: pathlib.Path):
                             continue
                         ns = _row_name(getattr(ref, "TypeNamespace", ""))
                         name = _row_name(getattr(ref, "TypeName", ""))
+                        scope_key = getattr(getattr(getattr(scope, "row", None), "PublicKey", None), "value", None)
                         result["type_references"].append({
                             "assembly": item["file"], "metadata_token": f"0x{0x01000000|rid:08x}",
                             "full_name": (ns + "." + name).strip("."),
                             "scope_assembly": _row_name(getattr(getattr(scope,"row",None),"Name","")),
+                            "scope_public_key_token": bytes(scope_key).hex() if scope_key is not None else "",
                         })
                 typedef_table = getattr(net.mdtables, "TypeDef", None)
                 method_table = getattr(net.mdtables, "MethodDef", None)

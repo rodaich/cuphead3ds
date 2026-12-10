@@ -28,9 +28,42 @@ UNITY_COMPONENT_TAGS = {
     "UnityEngine.Transform": "0x02fffffeu",
     "UnityEngine.Collider2D": "0x02fffffdu",
     "UnityEngine.BoxCollider2D": "0x02fffffcu",
+    "UnityEngine.Rigidbody2D": "0x02fffff7u",
 }
 REWIRED_PLAYER_TAG = 0x02fffffb
 MANAGED_STRING_TAG = "0x02fffffa"
+NULLABLE_F32_BLOB = bytes.fromhex("15118271010c")
+NULLABLE_F32_TAG = "0x02fffff7"  # Compiler-only label, never an arena reference.
+NULLABLE_F32_MEMBERS = {".ctor": (0x180, "2001011300"), "get_HasValue": (0x3ba, "200002"),
+                        "get_Value": (0x3bb, "20001300")}
+
+
+def nullable_f32_member(operand):
+    if (not isinstance(operand, dict) or operand.get("kind") != "metadata_token"
+            or operand.get("table") != "MemberRef" or operand.get("scope_assembly") != "mscorlib"
+            or operand.get("scope_public_key_token") != "b77a5c561934e089"
+            or operand.get("owner_type_spec_hex") != NULLABLE_F32_BLOB.hex()):
+        return None
+    for name, (rid, signature_hex) in NULLABLE_F32_MEMBERS.items():
+        if (operand.get("declaring_symbol") == "System.Nullable`1::" + name
+                and operand.get("rid") == rid and operand.get("signature_hex") == signature_hex):
+            return name
+    return None
+
+
+def nullable_world_position_member(operand):
+    if (not isinstance(operand, dict) or operand.get("kind") != "metadata_token"
+            or operand.get("table") != "MemberRef" or operand.get("scope_assembly") != "UnityEngine.CoreModule"
+            or operand.get("scope_public_key_token") != ""):
+        return None
+    exact = {"UnityEngine.Transform::get_position": (0x170, "20001121", "get_position"),
+             "UnityEngine.Transform::set_position": (0x17c, "2001011121", "set_position"),
+             **{f"UnityEngine.Vector3::{name}": (rid, "060c", f"field_{i}")
+                for i, (name, rid) in enumerate((("x", 0x19b), ("y", 0x1a7), ("z", 0x495)))}}
+    match = exact.get(operand.get("symbol"))
+    return match[2] if match and match[:2] == (operand.get("rid"), operand.get("signature_hex")) else None
+
+
 BOUNDS_ABI = dict(owner="0x02000494", rect="0x0100003f", box="0x0100000a",
                   vec2="0x0100000b", vec3="0x01000008", transform="0x01000003",
                   spec="151225021192541229", tag="0x02fffff8")
@@ -81,6 +114,7 @@ EXTERNAL_SCOPES = {
     "UnityEngine.Transform": "UnityEngine.CoreModule",
     "UnityEngine.Collider2D": "UnityEngine.Physics2DModule",
     "UnityEngine.BoxCollider2D": "UnityEngine.Physics2DModule",
+    "UnityEngine.Rigidbody2D": "UnityEngine.Physics2DModule",
     "Rewired.Player": "Rewired_Core",
 }
 CAMERA_VALUE_FIELDS = {"UnityEngine.Vector3": ("x", "y", "z"),
@@ -131,6 +165,10 @@ def scalar_type(blob, index, enum32, value_types=None):
     marker = blob[index]
     if marker in SCALAR | {1, 0x0c}:
         return marker, index + 1
+    if marker == 0x15 and NULLABLE_F32_TAG in (value_types or {}):
+        require(blob[index:index+len(NULLABLE_F32_BLOB)] == NULLABLE_F32_BLOB,
+                "unsupported closed value type; expected scoped Nullable<Single>")
+        return "val:" + NULLABLE_F32_TAG, index + len(NULLABLE_F32_BLOB)
     if marker == 0x11:  # ELEMENT_TYPE_VALUETYPE, TypeDefOrRefEncoded follows.
         coded, end = compressed_uint(blob, index + 1)
         rid = coded >> 2
@@ -139,7 +177,7 @@ def scalar_type(blob, index, enum32, value_types=None):
         token = f"0x{tag | rid:08x}"
         if enum32.get(token) in {"08", "09"}:
             return int(enum32[token], 16), end
-        if token in (value_types or {}):
+        if token in (value_types or {}) and token != NULLABLE_F32_TAG:
             return "val:" + token, end
         raise Unsupported(f"no verified int32 enum binding or value-type layout for {token}")
     raise Unsupported("signature must use bool, int32, uint32, single, a bound int32 enum, or a void return")
@@ -296,13 +334,14 @@ def check_external_types(externals, index, assembly):
                 "external TypeRef is not an audited supported scoped type")
 
 
-def check_value_types(bindings, index, assembly, enum32, fields, externals=None, camera_values=None, bounds_positions=False):
+def check_value_types(bindings, index, assembly, enum32, fields, externals=None, camera_values=None, bounds_positions=False, nullable_float=False):
     classes = {x.get("metadata_token"): x for x in index["classes"] if x.get("assembly") == assembly}
     for token, size in bindings.items():
         if token.startswith("0x01"):
             name = (externals or {}).get(token)
-            if name == "UnityEngine.Rect" or (name == "UnityEngine.Vector3" and bounds_positions):
-                require(bounds_positions and (token, size) in ((BOUNDS_ABI["rect"], 16), (BOUNDS_ABI["vec3"], 12)),
+            if name == "UnityEngine.Rect" or (name == "UnityEngine.Vector3" and (bounds_positions or nullable_float)):
+                require((bounds_positions and (token, size) == (BOUNDS_ABI["rect"], 16))
+                        or (name == "UnityEngine.Vector3" and (token, size) == (BOUNDS_ABI["vec3"], 12)),
                         "external Rect requires the exact audited Bounds ABI")
             elif name in CAMERA_VALUE_FIELDS:
                 require((camera_values or {}).get(name) == token and size == 4 * len(CAMERA_VALUE_FIELDS[name]),
@@ -738,6 +777,56 @@ def unity_layer_member(operand, symbol, signature):
             and operand.get("scope_public_key_token") == "")
 
 
+def unity_add_boundary_component(operand, externals):
+    if (not isinstance(operand, dict) or operand.get("kind") != "metadata_token"
+        or operand.get("table") != "MethodSpec"
+        or operand.get("declaring_symbol") != "UnityEngine.GameObject::AddComponent"
+        or operand.get("signature_hex") != "3001001e00"
+        or operand.get("scope_assembly") != "UnityEngine.CoreModule"
+        or operand.get("scope_public_key_token") != ""):
+        return None
+    try:
+        blob = bytes.fromhex(operand.get("instantiation_hex") or "")
+        if not blob.startswith(b"\x0a\x01\x12"):
+            return None
+        token, end = class_token_at(blob, 3, allow_external=True)
+        name = externals.get(token)
+        if end == len(blob) and name in {"UnityEngine.BoxCollider2D", "UnityEngine.Rigidbody2D"}:
+            return token, name
+    except (TypeError, ValueError):
+        pass
+    return None
+
+
+def unity_boundary_value_setter(operand, externals):
+    if (not isinstance(operand, dict) or operand.get("kind") != "metadata_token"
+        or operand.get("table") != "MemberRef" or operand.get("scope_assembly") != "UnityEngine.Physics2DModule"
+        or operand.get("scope_public_key_token") != ""):
+        return None
+    name = operand.get("symbol")
+    sig = operand.get("signature_hex")
+    fixed = {"UnityEngine.Collider2D::set_isTrigger": ("UnityEngine.BoxCollider2D", "value", "cup_u_set_box_collider_trigger"),
+             "UnityEngine.Rigidbody2D::set_gravityScale": ("UnityEngine.Rigidbody2D", "float", "cup_u_set_rigidbody_gravity_scale"),
+             "UnityEngine.Rigidbody2D::set_drag": ("UnityEngine.Rigidbody2D", "float", "cup_u_set_rigidbody_drag"),
+             "UnityEngine.Rigidbody2D::set_angularDrag": ("UnityEngine.Rigidbody2D", "float", "cup_u_set_rigidbody_angular_drag"),
+             "UnityEngine.Rigidbody2D::set_isKinematic": ("UnityEngine.Rigidbody2D", "value", "cup_u_set_rigidbody_kinematic")}
+    if isinstance(name, str) and name in fixed:
+        member = fixed[name]
+        return member if sig == ("20010102" if member[1] == "value" else "2001010c") else None
+    if name != "UnityEngine.BoxCollider2D::set_size":
+        return None
+    try:
+        blob = bytes.fromhex(sig or "")
+        if not blob.startswith(b"\x20\x01\x01\x11"):
+            return None
+        target, end = class_token_at(blob, 4, allow_external=True)
+        if end == len(blob) and externals.get(target) == "UnityEngine.Vector2":
+            return "UnityEngine.BoxCollider2D", "val:" + target, "cup_u_set_box_collider_size"
+    except (TypeError, ValueError):
+        pass
+    return None
+
+
 def unity_transform_parent(operand, externals):
     if (not isinstance(operand, dict) or operand.get("kind") != "metadata_token"
         or operand.get("table") != "MemberRef" or operand.get("symbol") != "UnityEngine.Transform::get_parent"
@@ -914,7 +1003,7 @@ def scoped_string_accessor(operand):
 
 def lower_method(token, record, get_sig, methods, fields, enum32, ref_types, method_owners,
                  local_signatures, factories, object_sizes, arena_ref_writes, base_prefixes, test_types,
-                 unity_registry, lookup_types, store_types, value_types, closed_lists, externals, array_types, fixed_time, vector2_math, camera_values, core_quat, boxcast_replay, hit_access, managed_ascii_casing, core_rect, bounds_positions, bounds_slots_setup):
+                 unity_registry, lookup_types, store_types, value_types, closed_lists, externals, array_types, fixed_time, vector2_math, camera_values, core_quat, boxcast_replay, hit_access, managed_ascii_casing, core_rect, bounds_positions, bounds_slots_setup, nullable_float):
     require(record.get("body_status") == "decoded", "method body was not decoded")
     require(record.get("exception_handlers") == [], "exception handlers or unknown exception metadata")
     markers, result, instance = get_sig(token)
@@ -1007,6 +1096,16 @@ def lower_method(token, record, get_sig, methods, fields, enum32, ref_types, met
                       and record.get("name") == "SetColliderPositions")
             bounds_ctor = bounds_slots_setup and token in BOUNDS_CTORS
             bounds_api = bounds_member(operand) if bounds or bounds_ctor else None
+            nullable_api = nullable_f32_member(operand) if nullable_float else None
+            position_helper = (nullable_float and token == 0x06000a18 and record.get("assembly") == "Assembly-CSharp.dll"
+                               and record.get("type") == "TransformExtensions" and record.get("name") == "SetPosition")
+            if position_helper:
+                require(unity_registry and externals.get(BOUNDS_ABI["transform"]) == "UnityEngine.Transform"
+                        and ref_types.get(BOUNDS_ABI["transform"]) == "UnityEngine.Transform"
+                        and externals.get(BOUNDS_ABI["vec3"]) == "UnityEngine.Vector3"
+                        and value_types.get(BOUNDS_ABI["vec3"]) == 12,
+                        "original SetPosition requires registered Transform and audited Vector3")
+            pos_api = nullable_world_position_member(operand) if position_helper else None
             member = unity_vector2_member(operand) if vector2_math else None
             camera = unity_camera_member(operand, camera_values, vector2_math, value_types)
             borrows = [kind for kind in types if is_borrow(kind)]
@@ -1043,9 +1142,20 @@ def lower_method(token, record, get_sig, methods, fields, enum32, ref_types, met
                     and len(borrows) == 1 and
                     (op in {"initobj", "ldarg.0", "ldfld", "neg", "conv.r4"}
                      or (op == "call" and bounds_api in BOUNDS_RECT_METHODS)))
+                nullable_borrow = (nullable_float and owner == NULLABLE_F32_TAG and len(borrows) == 1
+                    and ((op == "initobj" and place == "local")
+                         or (op == "call" and nullable_api in {"get_HasValue", "get_Value"})))
+                if owner == NULLABLE_F32_TAG:
+                    require(nullable_borrow, "Nullable<Single> address may not escape its scoped operation")
+                position_borrow = (position_helper and place == "local" and owner == BOUNDS_ABI["vec3"]
+                    and ((len(borrows) == 1 and (op in {"ldarga", "ldarga.s"}
+                           or (op == "stfld" and pos_api in {"field_0", "field_1", "field_2"})))
+                         or (len(borrows) == 2 and op == "call" and nullable_api == "get_Value"
+                             and borrow_parts(borrows[1])[0] == "arg"
+                             and borrow_parts(borrows[1])[2] == NULLABLE_F32_TAG)))
                 if owner == BOUNDS_ABI["rect"] and bounds:
                     require(rect_borrow, "Rect address may not escape the original Bounds operations")
-                require(rect_borrow or direct_read or building_vector or component_store or core_store or native_args or euler_normalize,
+                require(nullable_borrow or position_borrow or rect_borrow or direct_read or building_vector or component_store or core_store or native_args or euler_normalize,
                         "value address may only be consumed by an immediate field read or audited getter/Vector2 operation")
             if op == "nop":
                 pass
@@ -1122,7 +1232,8 @@ def lower_method(token, record, get_sig, methods, fields, enum32, ref_types, met
                 kind = value_kind(locals_[index])
                 if op in ("ldloca", "ldloca.s"):
                     require(is_value(kind), "only a bound value local may be borrowed")
-                    if kind[4:] != vector2_math and not (bounds and kind[4:] == BOUNDS_ABI["rect"]):
+                    if (kind[4:] not in {vector2_math, NULLABLE_F32_TAG}
+                            and not (bounds and kind[4:] == BOUNDS_ABI["rect"])):
                         reads[i] = index
                     adds, pushed = 1, (f"addr:local:{index}:{kind[4:]}",)
                 elif op.startswith("ldloc"):
@@ -1136,6 +1247,54 @@ def lower_method(token, record, get_sig, methods, fields, enum32, ref_types, met
                     rhs = stack(1, types[-1])
                     guard = f"if ({rhs} > 1u) {{ __builtin_trap(); }} " if locals_[index] == 0x02 else ""
                     statement = f"{guard}local_{index} = {rhs};"
+            elif op == "initobj" and nullable_float and height and is_borrow(types[-1]) and borrow_parts(types[-1])[2] == NULLABLE_F32_TAG:
+                place, index, _ = borrow_parts(types[-1])
+                require(place == "local" and isinstance(operand, dict)
+                        and operand.get("kind") == "metadata_token" and operand.get("table") == "TypeSpec"
+                        and operand.get("rid") == 0x110 and operand.get("symbol") == "typespec:" + NULLABLE_F32_BLOB.hex(),
+                        "initobj requires the exact original Nullable<Single> TypeSpec")
+                drops, required, writes[i] = 1, (types[-1],), index
+                statement = f"local_{index} = ({ctype('val:' + NULLABLE_F32_TAG)}){{{{0u, 0u}}}};"
+            elif op == "newobj" and nullable_api == ".ctor":
+                drops, adds, required = 1, 1, ("float",)
+                kind = "val:" + NULLABLE_F32_TAG
+                pushed = (kind,)
+                dest = stack(1, kind)
+                statement = f"{dest}.w[0] = cup_u32({stack(1, 'float')}); {dest}.w[1] = 1u;"
+            elif op == "call" and nullable_api in {"get_HasValue", "get_Value"}:
+                require(height and is_borrow(types[-1]), "Nullable<Single> getter requires an addressed value")
+                place, index, owner = borrow_parts(types[-1])
+                require(owner == NULLABLE_F32_TAG, "Nullable<Single> getter has wrong value type")
+                if place == "local":
+                    reads[i] = index
+                src = f"{'local_' if place == 'local' else 'arg'}{index}"
+                drops = adds = 1
+                required = (types[-1],)
+                if nullable_api == "get_HasValue":
+                    pushed = ("value",)
+                    statement = f"if ({src}.w[1] > 1u) {{ __builtin_trap(); }} {stack(1)} = {src}.w[1];"
+                else:
+                    # CLR InvalidOperationException dispatch is not implemented.
+                    # The original caller checks HasValue before this path.
+                    pushed = ("float",)
+                    statement = f"if ({src}.w[1] != 1u) {{ __builtin_trap(); }} {stack(1, 'float')} = cup_f32({src}.w[0]);"
+            elif op == "stfld" and pos_api in {"field_0", "field_1", "field_2"}:
+                require(height >= 2 and is_borrow(types[-2]), "Vector3 position component requires addressed local")
+                place, index, owner = borrow_parts(types[-2])
+                require(place == "local" and owner == BOUNDS_ABI["vec3"], "wrong position Vector3 receiver")
+                reads[i] = index
+                drops, required = 2, (types[-2], "float")
+                statement = f"local_{index}.w[{pos_api[-1]}] = cup_u32({stack(1, 'float')});"
+            elif op == "callvirt" and pos_api in {"get_position", "set_position"}:
+                transform, vec = "ref:" + BOUNDS_ABI["transform"], "val:" + BOUNDS_ABI["vec3"]
+                if pos_api == "get_position":
+                    drops = adds = 1
+                    required, pushed = (transform,), (vec,)
+                    statement = (f"if (!cup_u_read_transform_world_position({stack(1, transform)}, 0x02fffffeu, "
+                                 f"{stack(1, vec)}.w)) {{ __builtin_trap(); }}")
+                else:
+                    drops, required = 2, (transform, vec)
+                    statement = f"if (!cup_u_set_transform_position({stack(2, transform)}, {stack(1, vec)}.w)) {{ __builtin_trap(); }}"
             elif op == "initobj" and bounds:
                 require(height and is_borrow(types[-1]) and isinstance(operand, dict)
                         and operand.get("kind") == "metadata_token" and operand.get("table") == "TypeRef"
@@ -1746,6 +1905,29 @@ def lower_method(token, record, get_sig, methods, fields, enum32, ref_types, met
                 drops, required = 2, types[-2:]
                 statement = (f"if (!cup_u_set_gameobject_layer({stack(2, types[-2])}, {stack(1)})) "
                              "{ __builtin_trap(); }")
+            elif op == "callvirt" and unity_registry and (added := unity_add_boundary_component(operand, externals)):
+                target, native = added
+                require(height and is_ref(types[-1]) and externals.get(types[-1][4:]) == "UnityEngine.GameObject"
+                        and ref_types.get(target) == native,
+                        "boundary AddComponent requires the exact GameObject and component TypeRefs")
+                kind = "ref:" + target
+                drops = adds = 1
+                required, pushed = (types[-1],), (kind,)
+                helper = "cup_u_add_box_collider_2d" if native == "UnityEngine.BoxCollider2D" else "cup_u_add_rigidbody_2d"
+                dest = stack(1, kind)
+                statement = (f"{dest} = {helper}({stack(1, types[-1])}); if (!{dest}) {{ __builtin_trap(); }}")
+            elif op == "callvirt" and unity_registry and (setter := unity_boundary_value_setter(operand, externals)):
+                owner, marker, helper = setter
+                require(height >= 2 and is_ref(types[-2]) and externals.get(types[-2][4:]) == owner
+                        and types[-1] == marker and (not is_value(marker) or value_types.get(marker[4:]) == 8),
+                        "boundary property requires exact typed receiver and value")
+                drops, required = 2, types[-2:]
+                expr = stack(1, marker)
+                if is_value(marker):
+                    expr += ".w"
+                elif marker == "float":
+                    expr = f"cup_u32({expr})"
+                statement = f"if (!{helper}({stack(2, types[-2])}, {expr})) {{ __builtin_trap(); }}"
             elif op in {"call", "callvirt"} and unity_registry and isinstance(operand, dict) and unity_layer_member(
                     operand, "UnityEngine.GameObject::get_transform", operand.get("signature_hex")):
                 sig = bytes.fromhex(operand.get("signature_hex") or "")
@@ -2053,7 +2235,7 @@ def field_layout(owner_name, owner_token, operand, fields, enum32, ref_types, th
     return offset, width, marker
 
 
-def emit_c(methods, roots, fields=None, enum32=None, ref_types=None, method_owners=None, local_signatures=None, factories=(), object_sizes=None, arena_ref_writes=False, base_prefixes=None, unity_registry=False, value_types=None, closed_lists=None, external_types=None, array_types=None, proven_collision_arrays=None, fixed_time=None, vector2_math=None, camera_values=None, core_quat=None, settings_hot=None, boxcast_replay=False, hit_access=None, managed_strings=False, managed_ascii_casing=False, core_rect=None, bounds_positions=False, bounds_slots_setup=False):
+def emit_c(methods, roots, fields=None, enum32=None, ref_types=None, method_owners=None, local_signatures=None, factories=(), object_sizes=None, arena_ref_writes=False, base_prefixes=None, unity_registry=False, value_types=None, closed_lists=None, external_types=None, array_types=None, proven_collision_arrays=None, fixed_time=None, vector2_math=None, camera_values=None, core_quat=None, settings_hot=None, boxcast_replay=False, hit_access=None, managed_strings=False, managed_ascii_casing=False, core_rect=None, bounds_positions=False, bounds_slots_setup=False, nullable_float=False):
     """Lower selected methods and their same-module call closure."""
     signatures = {}
     definitions = {}
@@ -2070,6 +2252,12 @@ def emit_c(methods, roots, fields=None, enum32=None, ref_types=None, method_owne
     value_types = value_types or {}
     closed_lists = closed_lists or {}
     externals = external_types or {}
+    require(type(nullable_float) is bool and NULLABLE_F32_TAG not in value_types and NULLABLE_F32_TAG not in ref_types,
+            "invalid reserved Nullable<Single> compiler type")
+    if nullable_float:
+        value_types = value_types | {NULLABLE_F32_TAG: 8}
+        require(all(methods[t].get("assembly") == "Assembly-CSharp.dll" for t in roots),
+                "Nullable<Single> lowering only accepts the audited game module's TypeSpec")
     require(vector2_math is None or (externals.get(vector2_math) == "UnityEngine.Vector2"
                                      and value_types.get(vector2_math) == 8),
             "invalid verified Vector2 math ABI")
@@ -2185,7 +2373,8 @@ def emit_c(methods, roots, fields=None, enum32=None, ref_types=None, method_owne
     require(all((token.startswith("0x02") and size in (4, 8))
                 or (externals.get(token) == "UnityEngine.Vector2" and size == 8)
                 or (token in camera_values.values() and size in (12, 16))
-                or token in core_quat.values() or (bounds_positions and token in (BOUNDS_ABI["rect"], BOUNDS_ABI["vec3"])) or (core_rect and token == core_rect['rect'])
+                or token in core_quat.values() or (bounds_positions and token in (BOUNDS_ABI["rect"], BOUNDS_ABI["vec3"]))
+                or (nullable_float and token == BOUNDS_ABI["vec3"]) or (core_rect and token == core_rect['rect'])
                 or (hit_access and token == hit_access["hit"] and size == 36)
                 for token, size in value_types.items()), "unverified external value type or aggregate ABI")
     require(all(not token.startswith("0x01") or externals.get(token) in EXTERNAL_REF_NAMES
@@ -2223,7 +2412,7 @@ def emit_c(methods, roots, fields=None, enum32=None, ref_types=None, method_owne
                 continue
             definitions[token], deps = lower_method(token, methods[token], get_sig, methods, fields or {}, enum32,
                                                       ref_types, method_owners, local_signatures, all_factories,
-                                                      object_sizes or {}, arena_ref_writes, base_prefixes, test_types, unity_registry, lookup_types, store_types, value_types, closed_lists, externals, array_types, fixed_time, vector2_math, camera_values, core_quat, boxcast_replay, hit_access, managed_ascii_casing, core_rect, bounds_positions, bounds_slots_setup)
+                                                      object_sizes or {}, arena_ref_writes, base_prefixes, test_types, unity_registry, lookup_types, store_types, value_types, closed_lists, externals, array_types, fixed_time, vector2_math, camera_values, core_quat, boxcast_replay, hit_access, managed_ascii_casing, core_rect, bounds_positions, bounds_slots_setup, nullable_float)
         except Unsupported as exc:
             record = methods.get(token, {})
             raise Unsupported(f"{token:#010x} {record.get('type', '')}::{record.get('name', '')}: {exc}") from exc
@@ -2315,6 +2504,15 @@ def emit_c(methods, roots, fields=None, enum32=None, ref_types=None, method_owne
         header.append("extern int cup_u_replay_boxcast_nonalloc(const u32 origin[2], const u32 size[2], "
                       "float angle, const u32 direction[2], unsigned char *hits, float distance, "
                       "u32 mask, u32 *returned);")
+    for helper in ("cup_u_add_box_collider_2d", "cup_u_add_rigidbody_2d"):
+        if any(f"{helper}(" in x for x in bodies):
+            header.append(f"extern unsigned char *{helper}(unsigned char *owner);")
+    for helper in ("cup_u_set_box_collider_trigger", "cup_u_set_box_collider_size",
+                   "cup_u_set_rigidbody_gravity_scale", "cup_u_set_rigidbody_drag",
+                   "cup_u_set_rigidbody_angular_drag", "cup_u_set_rigidbody_kinematic"):
+        if any(f"{helper}(" in x for x in bodies):
+            form = "const u32 value[2]" if helper.endswith("_size") else "u32 value"
+            header.append(f"extern int {helper}(unsigned char *component, {form});")
     if any("cup_u_create_named_gameobject(" in x for x in bodies):
         header.append("extern unsigned char *cup_u_create_named_gameobject(const unsigned char *name);")
     if any("cup_u_name_to_layer(" in x for x in bodies):
@@ -2362,6 +2560,10 @@ def emit_c(methods, roots, fields=None, enum32=None, ref_types=None, method_owne
     if bounds_slots_setup:
         header += ["extern unsigned char *cup_rt_new_bounds_slots(void);",
                    "extern int cup_rt_matches_payload(const unsigned char *, u32, u32);"]
+    if nullable_float and any("cup_u_read_transform_world_position(" in body for body in bodies):
+        header.append("extern int cup_u_read_transform_world_position(const unsigned char *, u32, u32 *);")
+    if not bounds_positions and any("cup_u_set_transform_position(" in body for body in bodies):
+        header.append("extern int cup_u_set_transform_position(unsigned char *, const u32 *);")
     if bounds_positions:
         header += [f"extern void cup_u_rect_{m}(unsigned char *, u32);" for m in BOUNDS_RECT_METHODS if m.startswith("set_")]
         header += ["extern int cup_rt_matches_payload(const unsigned char *, u32, u32);",
@@ -2398,6 +2600,57 @@ def core_camera_layout(index):
             fields[f["metadata_token"]] = dict(owner=name, owner_token=token,
                 symbol=f"{name}::{f['name']}", signature_hex=f["signature_hex"], offset=4*i, object_size=size)
     return tokens, values, fields
+
+
+def audit_nullable_float(index, mscorlib_methods):
+    """Confirm original closed Single layout and exact CoreLib operations before specialization."""
+    refs = [r for r in index.get("type_references", []) if r.get("assembly") == "Assembly-CSharp.dll"
+            and r.get("metadata_token") == "0x0100009c"]
+    require(len(refs) == 1 and refs[0].get("full_name") == "System.Nullable`1"
+            and refs[0].get("scope_assembly") == "mscorlib"
+            and refs[0].get("scope_public_key_token") == "b77a5c561934e089",
+            "missing exact scoped original Nullable<Single> TypeRef")
+    core = [r for r in index["classes"] if r.get("assembly") == "mscorlib.dll"
+            and r.get("full_name") == "System.Nullable`1"]
+    require(len(core) == 1 and core[0].get("metadata_token") == "0x02000060"
+            and core[0].get("layout_kind") == "sequential" and core[0].get("base_type") == "System.ValueType",
+            "expected original CoreLib sequential Nullable<T>")
+    fields = core[0].get("field_metadata") or []
+    require(all(type(f.get("static")) is bool for f in fields)
+            and [(f.get("name"), f.get("signature_hex")) for f in fields if not f["static"]]
+            == [("value", "061300"), ("has_value", "0602")],
+            "original Nullable<Single> requires ordered payload then presence flag")
+    originals = (
+        (0x060006b3, ".ctor", "2001011300", ("ldarg.0","ldc.i4.1","stfld","ldarg.0","ldarg.1","stfld","ret")),
+        (0x060006b4, "get_HasValue", "200002", ("ldarg.0","ldfld","ret")),
+        (0x060006b5, "get_Value", "20001300", ("ldarg.0","ldfld","brtrue","ldstr","newobj","throw","ldarg.0","ldfld","ret")),
+    )
+    for token, name, sig, expected in originals:
+        row = mscorlib_methods.get(token, {})
+        ops = row.get("instructions") or []
+        require(row.get("assembly") == "mscorlib.dll" and row.get("declaring_type_token") == "0x02000060"
+                and row.get("type") == "System.Nullable`1" and row.get("name") == name
+                and row.get("signature_hex") == sig and row.get("body_status") == "decoded"
+                and row.get("is_static") is False and row.get("exception_handlers") == []
+                and tuple(normalize(i["opcode"]) for i in ops) == expected,
+                "unverified original Nullable<T>::" + name)
+        def field(i, member):
+            op = ops[i].get("operand")
+            expected_rid, sig_hex = (0x53, "0602") if member == "has_value" else (0x54, "061300")
+            return (isinstance(op, dict) and op.get("kind") == "metadata_token"
+                    and op.get("table") == "MemberRef" and op.get("rid") == expected_rid
+                    and op.get("symbol") == "::" + member and op.get("signature_hex") == sig_hex)
+        if name == ".ctor":
+            require(field(2,"has_value") and field(5,"value"), "Nullable constructor changed field targets")
+        else:
+            require(field(1,"has_value"), "Nullable getter has unexpected flag field")
+        if name == "get_Value":
+            ex = ops[4].get("operand")
+            require(field(7,"value") and ops[2].get("operand") == ops[6].get("offset")
+                    and isinstance(ex, dict) and ex.get("kind") == "metadata_token"
+                    and ex.get("table") == "MethodDef" and ex.get("rid") == 0x3eeb
+                    and ex.get("symbol") == "System.InvalidOperationException::.ctor",
+                    "Nullable Value guard or exception target changed")
 
 
 def core_rect_source(methods, index):
@@ -2652,7 +2905,7 @@ def main(argv=None):
         unity_fixed_time = False
         settings_hot_path = False
         settings_hot = None
-        bounds_positions = bounds_slots_setup = False
+        bounds_positions = bounds_slots_setup = nullable_float = False
         unity_vector2_math = False
         unity_camera_values = False
         fixed_time = vector2_math = camera_values = None
@@ -2677,6 +2930,8 @@ def main(argv=None):
                     for k, n in value_types.items()), "invalid value_types binding")
             unity_camera_values = layout.get("unity_camera_values", False)
             require(type(unity_camera_values) is bool, "unity_camera_values must be Boolean")
+            nullable_float = layout.get("nullable_float", False)
+            require(type(nullable_float) is bool, "nullable_float must be Boolean")
             bounds_slots_setup = layout.get("bounds_slots_setup", False)
             require(type(bounds_slots_setup) is bool, "bounds_slots_setup must be Boolean")
             bounds_positions = layout.get("bounds_positions", False)
@@ -2732,12 +2987,27 @@ def main(argv=None):
             if unity_camera_values:
                 require(vector2_math is not None, "camera values require audited Vector2 math")
                 camera_values = audit_camera_values(index, externals, value_types)
-            check_value_types(value_types, index, args.assembly, verified, fields or {}, externals, camera_values, bounds_positions)
+            check_value_types(value_types, index, args.assembly, verified, fields or {}, externals, camera_values, bounds_positions, nullable_float)
             type_defs = {c.get("metadata_token") for c in index["classes"] if c["assembly"] == args.assembly}
             require(not managed_strings or MANAGED_STRING_TAG not in type_defs,
                     "native string tag collides with an audited TypeDef")
             require(all(isinstance(v, dict) and v.get("tag") not in type_defs for v in closed_lists.values()),
                     "native list tag collides with an audited TypeDef")
+            if nullable_float:
+                require(args.assembly == "Assembly-CSharp.dll" and NULLABLE_F32_TAG not in type_defs,
+                        "Nullable<Single> requires exact original assembly without reserved-tag conflicts")
+                audit_nullable_float(index, read_methods(args.methods_jsonl, "mscorlib.dll"))
+                if value_types.get(BOUNDS_ABI["vec3"]) == 12:
+                    vec = [c for c in index["classes"] if c["assembly"] == "UnityEngine.CoreModule.dll"
+                           and c.get("full_name") == "UnityEngine.Vector3"]
+                    require(len(vec) == 1 and vec[0].get("layout_kind") == "sequential"
+                            and vec[0].get("base_type") == "System.ValueType",
+                            "Nullable position lowering needs the audited CoreModule Vector3 layout")
+                    components = vec[0].get("field_metadata") or []
+                    require(all(type(f.get("static")) is bool for f in components)
+                            and [(f.get("name"), f.get("signature_hex")) for f in components if not f["static"]]
+                            == [("x","060c"),("y","060c"),("z","060c")],
+                            "Nullable position lowering needs three ordered binary32 components")
             if bounds_positions or bounds_slots_setup:
                 for name, expected in (("Rect", ("m_XMin", "m_YMin", "m_Width", "m_Height")),
                                        ("Vector3", ("x", "y", "z"))) if bounds_positions else ():
@@ -2782,9 +3052,10 @@ def main(argv=None):
         require(not unity_vector2_math or vector2_math is not None, "Vector2 math requires an audited type index")
         require(not unity_camera_values or camera_values is not None, "camera values require an audited type index")
         require(not settings_hot_path or settings_hot is not None, "settings hot path requires an audited type index")
+        require(not nullable_float or args.type_index is not None, "Nullable<Single> requires audited CoreLib metadata")
         source = emit_c(read_methods(args.methods_jsonl, args.assembly), args.method, fields, enum32, ref_types,
                         method_owners, local_signatures, args.factory, object_sizes, arena_ref_writes, base_prefixes, unity_registry, value_types, closed_lists, externals, array_types, fixed_time=fixed_time, vector2_math=vector2_math, camera_values=camera_values, settings_hot=settings_hot,
-                        managed_strings=managed_strings, managed_ascii_casing=managed_ascii_casing, bounds_positions=bounds_positions, bounds_slots_setup=bounds_slots_setup)
+                        managed_strings=managed_strings, managed_ascii_casing=managed_ascii_casing, bounds_positions=bounds_positions, bounds_slots_setup=bounds_slots_setup, nullable_float=nullable_float)
         compile_object(source, args.output, shlex.split(args.cc))
     except (ValueError, OSError, KeyError, subprocess.CalledProcessError) as exc:
         parser.exit(1, f"ARM11 AOT: {exc}\n")
