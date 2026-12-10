@@ -257,6 +257,10 @@ jobs:
               tools.cuphead_builder.test_cuphead_player_manager_aot \
               tools.cuphead_builder.test_cuphead_player_mugman_flag_proof \
               tools.cuphead_builder.test_cuphead_player_mugman_aot \
+              tools.cuphead_builder.test_cuphead_gameobject_activation \
+              tools.cuphead_builder.test_cuphead_player_startdead_proof \
+              tools.cuphead_builder.test_cuphead_level_player_sprite_links_proof \
+              tools.cuphead_builder.test_cuphead_unity_renderer_material \
               tools.cuphead_builder.test_cuphead_player_death_field \
               tools.cuphead_builder.test_cuphead_player_manager_players \
               tools.cuphead_builder.test_cuphead_player_object_name_proof \

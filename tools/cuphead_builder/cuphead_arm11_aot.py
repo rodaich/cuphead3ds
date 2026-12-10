@@ -1900,6 +1900,14 @@ def lower_method(token, record, get_sig, methods, fields, enum32, ref_types, met
         return (declaration(token,get_sig(token))+" { "
                 f"if (!cup_player_death_field_{op}(self,arg0)) __builtin_trap(); }}"), set()
 
+    startdead=player_find_proof.get("player_startdead") if player_find_proof and token==0x06003d66 else None
+    if startdead:
+        require(tuple(record.get(k) for k in ("assembly","declaring_type_token","type","name","signature_hex","is_static","is_virtual"))==
+                ("Assembly-CSharp.dll","0x02000a1d","LevelPlayerController","StartDead","200001",False,False)
+                and all(isinstance(i.get("bytes"),str) and re.fullmatch(r"(?:[0-9a-f]{2})+",i["bytes"]) for i in items)
+                and sha256(bytes.fromhex("".join(i["bytes"] for i in items))).hexdigest()==
+                "e095a1d0befa95f347312c0b5dcaba89c9ecf3c5a4abc5ed41ed843e1a5e9828",
+                "original scoped player StartDead body changed")
     setup_active = setup_activation_site(record) if level_world_activation and token == SETUP_COLLIDER else None
     setup_add = setup_bounds_add_site(record) if level_bounds_insert and token == SETUP_COLLIDER else None
     layers_sites = setup_layer_sites(record) if setup_layer_names and token == SETUP_COLLIDER else {}
@@ -2205,6 +2213,25 @@ def lower_method(token, record, get_sig, methods, fields, enum32, ref_types, met
                     drops,required=3,types[-3:]
                     statement=(f"if (!cup_u_player_manager_players_{action}({stack(3,kind)},{stack(2)},"
                                f"{stack(1,types[-1])})) __builtin_trap();")
+            elif startdead and ins["offset"] in startdead["sites"]:
+                game_object="ref:0x01000012"
+                if ins["offset"]==0x21d205:
+                    require((op,ins.get("bytes"),types)==("call","285c01000a",("self",))
+                            and unity_layer_member(operand,"UnityEngine.Component::get_gameObject","20001249")
+                            and operand.get("rid")==0x15c,
+                            "original player StartDead owner operand changed")
+                    drops,adds,required,pushed=1,1,("self",),(game_object,)
+                    statement=(f"if (cup_u_read_component_gameobject(self,&{stack(1,game_object)})!=1"
+                               f" || !{stack(1,game_object)}) __builtin_trap();")
+                else:
+                    require((op,ins.get("bytes"),types)==("callvirt","6f5d01000a",(game_object,"value"))
+                            and unity_layer_member(operand,"UnityEngine.GameObject::SetActive","20010102")
+                            and operand.get("rid")==0x15d and i>0
+                            and items[i-1].get("offset")==0x21d20a and items[i-1].get("bytes")=="16",
+                            "original player StartDead activation operand changed")
+                    drops,required=2,(game_object,"value")
+                    statement=(f"if (!cup_u_set_gameobject_active_scoped({stack(2,game_object)},{stack(1)})) "
+                               "__builtin_trap();")
             elif death_field and token==0x060042e3 and ins["offset"] in (*PLAYER_DEATH_READS,0x23d663):
                 require((record.get("assembly"),own_token,record.get("type"),record.get("name"),record.get("signature_hex"))==
                         ("Assembly-CSharp.dll","0x02000ad3","PlayerStatsManager","OnStatsDeath","200001")
@@ -4370,6 +4397,14 @@ def emit_c(methods, roots, fields=None, enum32=None, ref_types=None, method_owne
         require(unity_registry and "playerid_names" in player_find_proof and player_find_proof["player_object_name"]==
                 {"caller":0x06003b31,"site":0x212199,"member":0x0a00042b,"engine":0x06000f90},
                 "invalid original controller Object.set_name proof")
+    if player_find_proof is not None and "player_startdead" in player_find_proof:
+        require(ref_types.get("0x02000a1d")=="LevelPlayerController"
+                and ref_types.get("0x01000012")=="UnityEngine.GameObject"
+                and externals.get("0x01000012")=="UnityEngine.GameObject"
+                and player_find_proof["player_startdead"]=={
+                    "method":0x06003d66,"owner":0x02000a1d,"sites":(0x21d205,0x21d20b),
+                    "core":(0x06000360,0x06000489),"disabled":0,"covers_original_death_effect":False},
+                "invalid original StartDead owner and activation proof")
     if player_find_proof is not None and "player_death_field" in player_find_proof:
         proof=player_find_proof["player_death_field"]
         require(isinstance(proof,dict) and
@@ -4979,6 +5014,8 @@ def emit_c(methods, roots, fields=None, enum32=None, ref_types=None, method_owne
             header.append(f"static void cup_store_{k[2:]}(unsigned char *slot, unsigned char *obj) {{ "
                           f"u32 tag = obj ? cup_rt_typeof(obj) : {k}u; "
                           f"if (!cup_match_{k[2:]}(tag) || !cup_rt_store_ref(slot, obj, tag)) {{ __builtin_trap(); }} }}")
+    if any("cup_u_set_gameobject_active_scoped(" in body for body in bodies):
+        header.append("extern int cup_u_set_gameobject_active_scoped(const unsigned char *,u32);")
     if any("cup_u_read_component_gameobject(" in body for body in bodies):
         header.append("extern int cup_u_read_component_gameobject(const unsigned char *, unsigned char **);")
     for symbol,prototype in (

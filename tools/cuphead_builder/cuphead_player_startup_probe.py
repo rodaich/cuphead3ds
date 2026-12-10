@@ -29,6 +29,7 @@ try:
     from .cuphead_player_death_slot_proof import prove_player_death_slot
     from .cuphead_player_death_event_proof import prove_player_death_field_abi
     from .cuphead_player_mugman_flag_proof import prove_player_mugman_flag
+    from .cuphead_player_startdead_proof import prove_player_startdead
     from .cuphead_playerinventory_layout import PlayerInventoryLayoutError, enroll_inventory_startup, prove_inventory_startup
     from .cuphead_transform_list_proof import TransformListProofError
     from .cuphead_progress_startup_sites import prove_original_progress_startup
@@ -54,6 +55,7 @@ except ImportError:
     from cuphead_player_death_slot_proof import prove_player_death_slot
     from cuphead_player_death_event_proof import prove_player_death_field_abi
     from cuphead_player_mugman_flag_proof import prove_player_mugman_flag
+    from cuphead_player_startdead_proof import prove_player_startdead
     from cuphead_playerinventory_layout import PlayerInventoryLayoutError, enroll_inventory_startup, prove_inventory_startup
     from cuphead_transform_list_proof import TransformListProofError
     from cuphead_progress_startup_sites import prove_original_progress_startup
@@ -186,6 +188,11 @@ def probe(folder,dll,compiler,private_original=None):
                 binding["player_mugman_flag"]=prove_player_mugman_flag(md,methods)
             except (ValueError,KeyError,OSError):
                 pass  # No character selection slot if raw field/writer identity disagrees.
+            try:
+                binding["player_startdead"]=prove_player_startdead(md,methods)
+            except (ValueError,KeyError,OSError):
+                pass  # A different owner or Unity method must not change the live GameObject.
+
 
     finally:
         md.close()
