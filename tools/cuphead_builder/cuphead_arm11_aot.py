@@ -1087,7 +1087,7 @@ def lower_method(token, record, get_sig, methods, fields, enum32, ref_types, met
                 receiver, action = stack(2, types[-2]), stack(1)
                 slot = stack(2)
                 statement = (f"if (!{receiver} || cup_rt_typeof({receiver}) != 0x{REWIRED_PLAYER_TAG:08x}u "
-                             f"|| !cup_rt_rewired_get_axis({receiver}, {action}, &{slot})) __builtin_trap(); "
+                             f"|| !cup_rt_rewired_get_axis({receiver}, {action}, &{slot})) {{ __builtin_trap(); }}\n    "
                              f"{stack(2, 'float')} = cup_f32({slot});")
             elif op == "call" and verified_object_base_call(operand):
                 require(instance and record.get("name") == ".ctor", "base Object constructor requires a .ctor receiver")
