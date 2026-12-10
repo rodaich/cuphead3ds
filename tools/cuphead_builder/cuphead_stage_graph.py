@@ -17,6 +17,7 @@ from pathlib import Path
 
 try:
     from .cuphead_level_contract import collision_owner_summary, extract_private_veggies_bounds, prove_veggies_boot_contract
+    from .cuphead_level_pose import summarize_veggies_anchor_pose
     from .cuphead_physics_settings import read_settings
     from .cuphead_parent_boot import ParentBootError, plan_active_self, plan_parents
     from .cuphead_parent_native import check_parent_boot
@@ -25,6 +26,7 @@ try:
     from .cuphead_stage_index import StageIndexError, create_index, data_directory, select_scene
 except ImportError:
     from cuphead_level_contract import collision_owner_summary, extract_private_veggies_bounds, prove_veggies_boot_contract
+    from cuphead_level_pose import summarize_veggies_anchor_pose
     from cuphead_physics_settings import read_settings
     from cuphead_parent_boot import ParentBootError, plan_active_self, plan_parents
     from cuphead_parent_native import check_parent_boot
@@ -449,6 +451,8 @@ def stage_graph(install: Path, selector: str, *, loader=None, resolve_externals=
                                   "roots": sum(row["parent_index"] is None for row in parent_boot)}
         except ParentBootError as exc:
             parent_boot_status = {"status": str(exc)}
+    anchor_pose = (summarize_veggies_anchor_pose(level_path.name, result, closure, parent_boot)
+                   if physics_only and selection["build_index"] == 12 else None)
     return {
         "schema": 1, "scene": selection, "serialized_file": level_path.name,
         **({"parent_boot_plan": parent_boot} if physics_only else {}),
@@ -470,6 +474,7 @@ def stage_graph(install: Path, selector: str, *, loader=None, resolve_externals=
                         "collider_owner_evidence": collision_owner_summary(level_path.name, result, closure),
                         "original_query_settings": physics_settings,
                         "original_parent_boot": parent_boot_status,
+                        "original_collider_anchor_pose": anchor_pose,
                     }} if physics_only else {}),
                     "typetree_errors": failures, "script_header_only": headers,
                     "script_generated": sum(node["status"] == "script_generated" for node in result),
