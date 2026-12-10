@@ -86,3 +86,10 @@ fail:
     op->busy=0;
     return CUP_SCENE_ASYNC_FAIL;
 }
+
+
+int cup_scene_destination_loaded(const CupSceneDestinationAsync *op,uint32_t g,uint32_t index)
+{
+    return op && !op->busy && op->state==DONE && op->world_published && op->handle &&
+        g && g==cup_rt_generation() && g==op->generation && index==op->build_index;
+}

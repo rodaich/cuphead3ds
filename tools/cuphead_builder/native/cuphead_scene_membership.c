@@ -249,3 +249,38 @@ int cup_u_scene_membership_enumerate(int (*accept_type)(uint32_t),
     *count=n;
     return CUP_SCENE_QUERY_COMPLETE;
 }
+
+
+static const Member *scene_member(const unsigned char *component)
+{
+    for (uint32_t n=0;n<used;++n)
+        if (members[n].row.component==component)
+            return &members[n];
+    return 0;
+}
+
+int cup_u_scene_contains_live(uint32_t generation,const unsigned char *component,uint32_t type,
+                              const unsigned char *transform)
+{
+    if (enumerating || !complete || !current(generation) || !component || !transform ||
+        cup_rt_typeof(component)!=type)
+        return 0;
+    const Member *m=scene_member(component);
+    unsigned char *owner=0,*pose_owner=0;
+    if (!m || m->row.transform!=transform || !cup_u_read_component_gameobject(component,&owner) ||
+        !cup_u_is_registered_component(transform,CUP_NATIVE_TRANSFORM) ||
+        !cup_u_read_component_gameobject(transform,&pose_owner) || pose_owner!=owner)
+        return 0;
+    const unsigned char *root=m->root;
+    for (uint32_t depth=0;depth<used;++depth) {
+        const Member *part=scene_member(transform);
+        unsigned char *parent=0;
+        if (!part || part->root!=root ||
+            !cup_u_read_transform_parent(transform,CUP_NATIVE_TRANSFORM,&parent))
+            return 0;
+        if (transform==root) return parent==0;
+        if (!parent) return 0;
+        transform=parent;
+    }
+    return 0;
+}

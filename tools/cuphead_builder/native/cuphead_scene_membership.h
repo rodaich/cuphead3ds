@@ -62,4 +62,9 @@ int cup_u_scene_membership_remove(uint32_t generation, const unsigned char *root
 int cup_u_scene_membership_enumerate(int (*accept_type)(uint32_t),
     const CupSceneComponentRow **rows, uint32_t *count, void *context);
 
+/* Read-only exact membership and current rooted ancestry, without using
+ * FindObjectsOfType ordering or its DontSave exclusion. */
+int cup_u_scene_contains_live(uint32_t generation,const unsigned char *component,uint32_t type,
+                              const unsigned char *transform);
+
 #endif

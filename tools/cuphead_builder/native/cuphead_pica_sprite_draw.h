@@ -2,6 +2,7 @@
 #define CUPHEAD_PICA_SPRITE_DRAW_H
 
 #include "cuphead_pica_tex_citro3d.h"
+#include "cuphead_pica_page_residency.h"
 #include "cuphead_unity_sprite_links.h"
 
 #define CUP_PICA_SPRITE_MAX 768u
@@ -52,6 +53,10 @@ typedef struct CupPicaSpriteFrame {
  * must already be active. No state or texture sorting is done here. */
 bool cup_pica_sprite_begin(CupPicaSpriteFrame *,const CupPicaSpriteDrawOps *,void *,uint32_t);
 bool cup_pica_sprite_submit(CupPicaSpriteFrame *,const CupPicaSpriteDraw *);
+/* Require that the material-authorized SDK pipeline actually selects the
+ * same resident texture as the verified current-frame page packet. */
+bool cup_pica_sprite_submit_on_page(CupPicaSpriteFrame *,const CupPicaSpriteDraw *,
+                                    CupPicaPageCache *,const CupPicaPageTicket *);
 bool cup_pica_sprite_end(CupPicaSpriteFrame *);
 #endif
 #endif

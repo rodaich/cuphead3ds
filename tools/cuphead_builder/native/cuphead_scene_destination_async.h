@@ -46,4 +46,8 @@ int cup_scene_destination_accepts_world(const CupSceneDestinationAsync *op,
  * Frame tokens increase monotonically within this operation. */
 CupSceneAsyncStep cup_scene_destination_step(CupSceneDestinationAsync *, uint32_t frame);
 
+/* Read-only proof that this exact native destination finished its original
+ * final load loop after same-world publication. */
+int cup_scene_destination_loaded(const CupSceneDestinationAsync *,uint32_t generation,uint32_t build_index);
+
 #endif

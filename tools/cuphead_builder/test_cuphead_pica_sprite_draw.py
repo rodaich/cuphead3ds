@@ -41,6 +41,12 @@ static shaderProgram_s program={&renderer,0};
 static u32 buf_size=128, dummy;
 static unsigned configured,ended,count,shader_count,units;
 static bool authorize=true,ready=true;
+static CupPicaPageCache ticket_cache;
+static CupPicaPageTicket page_ticket;
+static CupPicaTextureSlot other_page;
+static CupPicaTextureSlot *ticket_texture;
+CupPicaTextureSlot *cup_pica_pages_ticket_slot(CupPicaPageCache *cache,const CupPicaPageTicket *ticket)
+{ return cache==&ticket_cache && ticket==&page_ticket ? ticket_texture : 0; }
 static const float expected[9][4] = {
     {23,24,25,1}, {.91f,.92f,0,1}, {1,.6f,.7f,.8f},
     {13,14,15,1}, {.81f,.82f,0,1}, {.3f,.4f,.5f,.6f},
@@ -116,7 +122,11 @@ int main(void) {
     buf_size=83; /* 3*12 + 32 + 16 = 84. */
     assert(!cup_pica_sprite_submit(&frame,&draw) && !configured && !count);
     buf_size=84;
-    assert(cup_pica_sprite_submit(&frame,&draw));
+    assert(!cup_pica_sprite_submit_on_page(&frame,&draw,&ticket_cache,&page_ticket));
+    ticket_texture=&other_page;
+    assert(!cup_pica_sprite_submit_on_page(&frame,&draw,&ticket_cache,&page_ticket) && !configured && !count);
+    ticket_texture=&texture;
+    assert(cup_pica_sprite_submit_on_page(&frame,&draw,&ticket_cache,&page_ticket));
     assert(count==9&&ended==1&&shader_count==1&&units==1);
     assert(!cup_pica_sprite_submit(&frame,&draw));
     draw.order=8;

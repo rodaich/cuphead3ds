@@ -84,12 +84,18 @@ static bool available_words(uint32_t draw_words,uint32_t state_words)
     return state_words<=words-offset-draw_words;
 }
 
-static bool submit(CupPicaSpriteFrame *frame,const CupPicaSpriteDraw *draw)
+static bool submit(CupPicaSpriteFrame *frame,const CupPicaSpriteDraw *draw,
+                   CupPicaPageCache *cache,const CupPicaPageTicket *ticket)
 {
+    const CupPicaTextureSlot *expected=ticket ? cup_pica_pages_ticket_slot(cache,ticket) : NULL;
+    if (ticket && !expected)
+        return false;
     CupPicaSpritePipeline pipeline={0};
     if (!frame->ops.authorize(frame->context,draw,&pipeline) ||
-        !citro_texture(pipeline.texture) || !pipeline.program ||
+        (expected && pipeline.texture!=expected) || !citro_texture(pipeline.texture) || !pipeline.program ||
         !pipeline.program->vertexShader || pipeline.program->geometryShader)
+        return false;
+    if (ticket && cup_pica_pages_ticket_slot(cache,ticket)!=expected)
         return false;
     C3D_Tex *tex=cup_pica_texture_borrow(pipeline.texture);
     if (!tex || !tex->data || tex->fmt!=GPU_RGBA8 || tex->maxLevel || tex->minLevel
@@ -110,7 +116,8 @@ static bool submit(CupPicaSpriteFrame *frame,const CupPicaSpriteDraw *draw)
         AttrInfo_AddLoader(&attrs,2,GPU_FLOAT,4)!=2)
         return false;
     frame->ops.configure(frame->context,draw,tex);
-    if (!available_words(need,pipeline.pending_state_words))
+    if (!available_words(need,pipeline.pending_state_words) ||
+        (ticket && cup_pica_pages_ticket_slot(cache,ticket)!=expected))
         return false;
     C3D_BindProgram(pipeline.program);
     C3D_SetAttrInfo(&attrs);
@@ -126,16 +133,27 @@ static bool submit(CupPicaSpriteFrame *frame,const CupPicaSpriteDraw *draw)
     return true;
 }
 
-bool cup_pica_sprite_submit(CupPicaSpriteFrame *frame,const CupPicaSpriteDraw *draw)
+static bool submit_frame(CupPicaSpriteFrame *frame,const CupPicaSpriteDraw *draw,
+                         CupPicaPageCache *cache,const CupPicaPageTicket *ticket)
 {
     if (!valid_frame(frame) || !draw || draw->order!=frame->next_order ||
         draw->order==UINT32_MAX || !checked_draw(draw))
         return false;
     frame->submitting=true;
-    const bool drawn=submit(frame,draw);
+    const bool drawn=submit(frame,draw,cache,ticket);
     frame->submitting=false;
     if (drawn)
         ++frame->next_order;
     return drawn;
+}
+bool cup_pica_sprite_submit(CupPicaSpriteFrame *frame,const CupPicaSpriteDraw *draw)
+{
+    return submit_frame(frame,draw,NULL,NULL);
+}
+
+bool cup_pica_sprite_submit_on_page(CupPicaSpriteFrame *frame,const CupPicaSpriteDraw *draw,
+                                    CupPicaPageCache *cache,const CupPicaPageTicket *ticket)
+{
+    return cache && ticket && submit_frame(frame,draw,cache,ticket);
 }
 #endif
