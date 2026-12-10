@@ -30,9 +30,12 @@ def proof(token, name):
 
 class LinkedOriginalRegistryTests(unittest.TestCase):
     @unittest.skipUnless(os.getenv("CUPHEAD_ORIGINAL_GAME_ASSEMBLY"), "requires linked original DLLs")
-    def test_combine_the_six_original_components(self):
+    def test_combine_the_eight_original_components(self):
         path = Path(os.environ["CUPHEAD_ORIGINAL_GAME_ASSEMBLY"])
         registry = reg.compose_player_registry(path,sha256(path.read_bytes()).hexdigest())
+        self.assertEqual((len(registry.layouts), len(registry.capabilities)), (8, 7))
+        self.assertEqual(registry.camera["object_sizes"][reg.CAMERA], 64)
+        self.assertEqual(registry.stats["object_sizes"][reg.STATS], 188)
         for layout, token, name in zip(registry.layouts,
                                        reg.IDENTITIES,reg.NAMES):
             self.assertEqual(layout["ref_types"][token],name)
@@ -47,8 +50,9 @@ class OriginalPlayerRegistryTests(unittest.TestCase):
         self.proofs = [proof(token,name) for token,name in zip(reg.IDENTITIES,reg.NAMES)]
         self.layout_fn = [self.mock(api,return_value=row) for api,row in
                           zip(("controller_layout","motor_layout","input_layout","animation_layout"),self.proofs)]
-        self.manager_layout=self.mock("manager_layout",side_effect=lambda _md,_digest,which:
-                                      self.proofs[reg.IDENTITIES.index(which)])
+        by_token = lambda _md,_digest,which: self.proofs[reg.IDENTITIES.index(which)]
+        self.manager_layout = self.mock("manager_layout", side_effect=by_token)
+        self.support_layout = self.mock("support_layout", side_effect=by_token)
 
     def mock(self, name, **kwargs):
         p = patch.object(reg,name,**kwargs)
@@ -67,10 +71,12 @@ class OriginalPlayerRegistryTests(unittest.TestCase):
             fn.assert_called_once_with(self.metadata,DIGEST)
         self.assertEqual([call.args for call in self.manager_layout.call_args_list],
                          [(self.metadata,DIGEST,reg.COLLIDER),(self.metadata,DIGEST,reg.WEAPON)])
+        self.assertEqual([call.args for call in self.support_layout.call_args_list],
+                         [(self.metadata,DIGEST,reg.CAMERA),(self.metadata,DIGEST,reg.STATS)])
         self.metadata.close.assert_called_once_with()
 
     def test_refuses_disagreeing_shared_prefix(self):
-        self.proofs[1]["object_sizes"][BASE] = 12
+        self.proofs[-1]["object_sizes"][BASE] = 12
         with self.assertRaisesRegex(reg.PrefabBindingError,"conflicting_inheritance"):
             reg.compose_player_registry(self.dll,DIGEST)
 
@@ -96,14 +102,17 @@ class OriginalPlayerRegistryTests(unittest.TestCase):
         binder.assert_not_called()
         self.assertEqual(self.metadata.close.call_count,4)
 
-    def test_manager_failure_does_not_leak_or_enroll_partially(self):
+    def test_extra_component_failure_does_not_leak_or_enroll_partially(self):
         binder=self.mock("bind_player_prefab")
-        for which,label in ((reg.COLLIDER,"collider_manager"),(reg.WEAPON,"weapon_manager")):
+        for layout_fn, which,label in ((self.manager_layout,reg.COLLIDER,"collider_manager"),
+                                      (self.manager_layout,reg.WEAPON,"weapon_manager"),
+                                      (self.support_layout,reg.CAMERA,"camera"),
+                                      (self.support_layout,reg.STATS,"stats")):
             def fail_selectively(_md,_digest,current):
                 if current==which:
                     raise ValueError("private source")
                 return self.proofs[reg.IDENTITIES.index(current)]
-            self.manager_layout.side_effect=fail_selectively
+            layout_fn.side_effect=fail_selectively
             with self.assertRaisesRegex(reg.PrefabBindingError,f"^prefab_registry_original_{label}_abi_unverified$"):
                 reg.bind_with_original_player_registry({},self.dll,DIGEST,engine_sizes={})
         binder.assert_not_called()
@@ -114,7 +123,7 @@ class OriginalPlayerRegistryTests(unittest.TestCase):
                                         "^prefab_registry_original_metadata_unavailable$"):
                 reg.compose_player_registry(self.dll,DIGEST)
 
-    def test_real_binder_rejects_missing_types_and_uses_exact_sizes(self):
+    def test_real_binder_uses_all_eight_exact_payload_sizes(self):
         try:
             from .test_cuphead_prefab_binding import args
             from .test_player_template import fixture
@@ -127,11 +136,7 @@ class OriginalPlayerRegistryTests(unittest.TestCase):
         plan = plan_private_player_template(fixture()[0])
         opts = args()
         engine_sizes = opts["engine_sizes"]
-        with self.assertRaisesRegex(reg.PrefabBindingError,"unmapped_managed_type"):
-            reg.bind_with_original_player_registry(plan,self.dll,DIGEST,engine_sizes=engine_sizes)
-        extras = [dict(row,assembly_sha256=DIGEST) for row in opts["authoritative_components"]
-                  if row["class"] not in reg.NAMES]
-        bound = reg.bind_with_original_player_registry(plan,self.dll,DIGEST,engine_sizes=engine_sizes,
-                                                       other_verified_components=extras)
+        self.assertEqual(len(opts["authoritative_components"]) + 1, len(reg.NAMES))
+        bound = reg.bind_with_original_player_registry(plan,self.dll,DIGEST,engine_sizes=engine_sizes)
         for expected in reg.IDENTITIES:
             self.assertIn((0,int(expected,16),8),bound.components)

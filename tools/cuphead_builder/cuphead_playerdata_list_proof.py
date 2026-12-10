@@ -17,6 +17,7 @@ OWNER, ZONE = 0x40b, 0x933
 ZONE_CTOR, PUZZLE_INIT = 0x06000e82, 0x06000e89
 ZONE_MEMBER, INT32_MEMBER = 0x67c, 0x183
 USED_ZONES = 0x040017d2
+MONO_OBJECT = 0x2
 LIST_NAME = "System.Collections.Generic.List`1"
 ZONE_SPEC = "1512050111a4cc"
 INT32_SPEC = "1512050108"
@@ -68,6 +69,16 @@ def prove_puzzle_sites(raw):
             for key,(rid,_,_,indices) in INT32_SITES.items()}
 
 
+def check_mono_object(tables, cls):
+    # TypeDef RID 1 is <Module>; the first MethodDef belongs to RID 2.
+    obj=at(tables,"TypeDef",MONO_OBJECT)
+    base=cls.Extends
+    need(type_name(obj)=="System.Object" and getattr(obj.Extends,"row_index",0)==0
+         and table_name(base)=="TypeDef" and base.row_index==MONO_OBJECT
+         and base.row is obj, "playerdata_list_wrong_mono_object")
+    exact_method(tables,MONO_OBJECT,1,".ctor","200001")
+
+
 def prove_mono_storage(mono, mono_methods):
     tables=mono.net.mdtables
     cls=at(tables,"TypeDef",LIST)
@@ -87,10 +98,9 @@ def prove_mono_storage(mono, mono_methods):
         mono_member(tables,rid,LIST,name,sig,b"\x01\x13\x00")
     need(blob(at(tables,"TypeSpec",0x8e).Signature).hex()=="1300",
          "playerdata_list_wrong_mono_empty_type")
-    need(type_name(at(tables,"TypeDef",1))=="System.Object",
-         "playerdata_list_wrong_mono_object")
+    check_mono_object(tables,cls)
     for owner,rid,name,sig,ops,tokens,static in (
-        (1,1,".ctor","200001","ret",{},False),
+        (MONO_OBJECT,1,".ctor","200001","ret",{},False),
         (LIST,0xd09,".ctor","200001","ldarg.0 call ldarg.0 ldsfld stfld ret",
          {1:0x06000001,3:0x0a0000f1,4:0x0a0000f2},False),
         (LIST,0xd0d,".cctor","000001","ldc.i4.0 newarr stsfld ret",

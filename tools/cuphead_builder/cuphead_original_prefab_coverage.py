@@ -101,6 +101,7 @@ def main(argv=None):
     parser.add_argument("--probe-native",action="store_true")
     parser.add_argument("--verify-scalar-arm11",metavar="COMPILER")
     args=parser.parse_args(argv)
+    stage="input"
     try:
         aud=json.loads(args.managed_index.read_text(encoding="utf-8"))
         private=json.loads(args.private_plan.read_text(encoding="utf-8"))
@@ -109,29 +110,39 @@ def main(argv=None):
             digest=hashlib.file_digest(handle,"sha256").hexdigest()
         bind.need([r.get("sha256") for r in aud["assemblies"] if r.get("file")==registry.ASSEMBLY]==[digest],
                   "prefab_coverage_unverified_digest")
+        stage="managed_registry"
         proof=registry.compose_player_registry(args.game_dll,digest)
         engine_sizes=None
         if args.probe_native:
+            stage="native_abi"
             try:
                 from .cuphead_prefab_engine_abi import probe_native_prefab_engine_sizes
             except ImportError:
                 from cuphead_prefab_engine_abi import probe_native_prefab_engine_sizes
             engine_sizes=probe_native_prefab_engine_sizes()
+        stage="coverage"
         summary=inventory(private["plan"],proof,engine_sizes=engine_sizes).safe_summary()
         # Separate import keeps the planner and public count report acyclic.
         try:
             from .cuphead_prefab_scalar_source import bind_scalar_rows, execute_scalar_writes_arm11
         except ImportError:
             from cuphead_prefab_scalar_source import bind_scalar_rows, execute_scalar_writes_arm11
+        stage="scalar_binding"
         scalars=bind_scalar_rows(private["plan"],proof)
         summary.update(strict_scalar_components=scalars.captured_component_count,
                        bound_scalar_writes=len(scalars.writes),
                        unbound_scalar_words=scalars.unbound_word_count)
         if args.verify_scalar_arm11:
+            stage="scalar_arm11"
             summary["arm11_verified_authored_scalar_writes"]=execute_scalar_writes_arm11(
                 scalars,args.verify_scalar_arm11)
     except Exception:
-        print('{"status":"original_prefab_abi_inventory_unverified"}')
+        failure=dict(status="original_prefab_abi_inventory_unverified")
+        if args.verify_scalar_arm11:
+            # Both fields are fixed labels. Do not print exception messages,
+            # compiler diagnostics, asset paths or player-prefab values.
+            failure["stage"]=stage
+        print(json.dumps(failure,separators=(",",":")))
         return 1
     print(json.dumps(summary,sort_keys=True))
     return 0

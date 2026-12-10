@@ -48,3 +48,11 @@ class OriginalPrefabCoverageTests(unittest.TestCase):
         with contextlib.redirect_stdout(out):
             self.assertEqual(coverage.main(["/not/real/private-plan","/not/real/index","/not/real/dll"]),1)
         self.assertEqual(out.getvalue(),'{"status":"original_prefab_abi_inventory_unverified"}\n')
+
+    def test_arm11_failure_prints_only_fixed_stage_labels(self):
+        out=io.StringIO()
+        with contextlib.redirect_stdout(out):
+            self.assertEqual(coverage.main(["/private/sensitive-plan","/private/index",
+                                           "/private/dll","--verify-scalar-arm11","unavailable"]),1)
+        self.assertEqual(out.getvalue(),
+                         '{"status":"original_prefab_abi_inventory_unverified","stage":"input"}\n')

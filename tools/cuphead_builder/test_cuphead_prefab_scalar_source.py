@@ -35,6 +35,13 @@ class PrefabScalarSourceTests(unittest.TestCase):
         rows=src.bind_scalar_rows(plan,proof)
         self.assertEqual(src.execute_scalar_writes_arm11(rows,os.environ["ARM11_CC"]),3)
 
+    @unittest.skipUnless(os.getenv("ARM11_CC"),"set ARM11_CC")
+    def test_gnu_single_word_aggregate_copy_runs_with_arm11_vfp(self):
+        # A one-row constant fixture lets GNU specialize the local component
+        # aggregate; GCC can generate VLDR/VSTR even for this I4-only input.
+        rows=src.VerifiedScalarRows(((0x02000a1d,220,200,2),),((1,0,2468),),1,0)
+        self.assertEqual(src.execute_scalar_writes_arm11(rows,os.environ["ARM11_CC"]),1)
+
     def test_exact_types_preserve_raw_bits_and_ignore_unsupported_fields(self):
         plan,proof=self.fixture()
         found=src.bind_scalar_rows(plan,proof)
@@ -61,8 +68,8 @@ class PrefabScalarSourceTests(unittest.TestCase):
         self.assertEqual(src.source_scalars(dict(a=0.1,b=float("inf"),c=1<<32),("a","b","c")),{})
 
 
-    def test_both_managers_use_exact_scope_and_raw_slot(self):
-        for token,name in zip(src.IDENTITIES[-2:],src.NAMES[-2:]):
+    def test_managers_and_support_types_use_exact_scope_and_raw_slot(self):
+        for token,name in zip(src.IDENTITIES[4:],src.NAMES[4:]):
             plan,proof=self.fixture()
             comp=plan["owners"][0]["components"][0]
             comp["script"]=("Assembly-CSharp","",name,comp["script"][3])

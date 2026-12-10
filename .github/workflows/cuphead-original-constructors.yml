@@ -219,6 +219,7 @@ jobs:
               tools.cuphead_builder.test_cuphead_playerdata_save_index_proof \
               tools.cuphead_builder.test_cuphead_playerdata_slot_proof \
               tools.cuphead_builder.test_cuphead_playerdata_layout \
+              tools.cuphead_builder.test_cuphead_playerdata_child_layout \
               tools.cuphead_builder.test_cuphead_playerdata_list_proof \
               tools.cuphead_builder.test_cuphead_level_current \
               tools.cuphead_builder.test_cuphead_spawn_position_aot \

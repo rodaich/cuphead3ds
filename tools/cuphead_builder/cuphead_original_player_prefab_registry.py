@@ -1,6 +1,6 @@
 """Compose private, original-DLL player ABI evidence for prefab enrollment.
 
-Only the six proved managed types are supplied here. The native GameObject
+Only the eight proved managed types are supplied here. The native GameObject
 and component service sizes must come from the runtime's explicit registry.
 No serialized row can add its own type or supply a managed allocation size.
 """
@@ -13,6 +13,7 @@ try:
     from .cuphead_player_controller_layout import layout_from_metadata as controller_layout
     from .cuphead_player_manager_layout import COLLIDER, WEAPON, layout_from_metadata as manager_layout
     from .cuphead_player_motor_layout import layout_from_metadata as motor_layout
+    from .cuphead_player_support_layout import CAMERA, STATS, layout_from_metadata as support_layout
     from .cuphead_playerinput_layout import ABI as INPUT_ABI, playerinput_layout_from_metadata as input_layout
     from .cuphead_prefab_binding import bind_player_prefab, PrefabBindingError, register_authoritative_components
 except ImportError:
@@ -21,15 +22,16 @@ except ImportError:
     from cuphead_player_controller_layout import layout_from_metadata as controller_layout
     from cuphead_player_manager_layout import COLLIDER, WEAPON, layout_from_metadata as manager_layout
     from cuphead_player_motor_layout import layout_from_metadata as motor_layout
+    from cuphead_player_support_layout import CAMERA, STATS, layout_from_metadata as support_layout
     from cuphead_playerinput_layout import ABI as INPUT_ABI, playerinput_layout_from_metadata as input_layout
     from cuphead_prefab_binding import bind_player_prefab, PrefabBindingError, register_authoritative_components
 from pathlib import Path
 
 
 ASSEMBLY = "Assembly-CSharp.dll"
-IDENTITIES = ("0x02000a1d", "0x02000a1f", "0x02000ac9", "0x02000a11", COLLIDER, WEAPON)
+IDENTITIES = ("0x02000a1d", "0x02000a1f", "0x02000ac9", "0x02000a11", COLLIDER, WEAPON, CAMERA, STATS)
 NAMES = ("LevelPlayerController", "LevelPlayerMotor", "PlayerInput", "LevelPlayerAnimationController",
-         "LevelPlayerColliderManager", "LevelPlayerWeaponManager")
+         "LevelPlayerColliderManager", "LevelPlayerWeaponManager", "PlayerCameraController", "PlayerStatsManager")
 MAPS = ("object_sizes", "inherited_prefixes", "fields", "reference_slot_shapes")
 
 
@@ -42,11 +44,13 @@ class OriginalPlayerRegistry:
     animation: dict = field(repr=False)
     collider_manager: dict = field(repr=False)
     weapon_manager: dict = field(repr=False)
+    camera: dict = field(repr=False)
+    stats: dict = field(repr=False)
 
     @property
     def layouts(self):
         return (self.controller, self.motor, self.player_input, self.animation,
-                self.collider_manager, self.weapon_manager)
+                self.collider_manager, self.weapon_manager, self.camera, self.stats)
 
     @property
     def capabilities(self):
@@ -60,7 +64,7 @@ def require(ok, reason):
 
 
 def compose_player_registry(original_dll, digest):
-    """Authenticate all six payloads against a single raw Metadata handle."""
+    """Authenticate all eight payloads against a single raw Metadata handle."""
     path = Path(original_dll)
     require(isinstance(digest, str) and re.fullmatch(r"[0-9a-f]{64}", digest),
             "prefab_registry_bad_digest")
@@ -82,6 +86,10 @@ def compose_player_registry(original_dll, digest):
              "prefab_registry_original_collider_manager_abi_unverified"),
             (lambda md,digest: manager_layout(md,digest,WEAPON),
              "prefab_registry_original_weapon_manager_abi_unverified"),
+            (lambda md,digest: support_layout(md,digest,CAMERA),
+             "prefab_registry_original_camera_abi_unverified"),
+            (lambda md,digest: support_layout(md,digest,STATS),
+             "prefab_registry_original_stats_abi_unverified"),
         ):
             try:
                 layouts.append(prove(meta, digest))

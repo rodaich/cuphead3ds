@@ -19,6 +19,7 @@ try:
     from .cuphead_playerdata_save_index_proof import SaveIndexProofError, prove_original_playerdata_save_index
     from .cuphead_playerdata_slot_proof import SaveSlotProofError, prove_save_slot
     from .cuphead_playerdata_layout import PlayerDataLayoutError, prove_playerdata_layout, puzzle_layout_receipt
+    from .cuphead_playerdata_child_layout import ChildLayoutError, prove_playerdata_child_layouts
 except ImportError:
     import cuphead_arm11_aot as aot
     from cuphead_collision_layout import Metadata
@@ -28,6 +29,7 @@ except ImportError:
     from cuphead_playerdata_save_index_proof import SaveIndexProofError, prove_original_playerdata_save_index
     from cuphead_playerdata_slot_proof import SaveSlotProofError, prove_save_slot
     from cuphead_playerdata_layout import PlayerDataLayoutError, prove_playerdata_layout, puzzle_layout_receipt
+    from cuphead_playerdata_child_layout import ChildLayoutError, prove_playerdata_child_layouts
 
 
 def probe(folder,dll,compiler):
@@ -58,10 +60,16 @@ def probe(folder,dll,compiler):
             try:
                 layout=prove_playerdata_layout(md,md.game.net.mdtables,methods)
                 binding["puzzle_layout"]=puzzle_layout_receipt(layout)
-                # Only PlayerData has a production allocation layout in this probe.
-                # All other fields remain dry, and no executable is linked.
+                # Only raw-proven layouts below may be allocated in this dry probe.
                 fields.update(layout["fields"])
                 object_sizes.update(layout["object_sizes"])
+                try:
+                    child_layouts=prove_playerdata_child_layouts(md,md.game.net.mdtables)
+                except ChildLayoutError:
+                    pass  # Separate private CI test reports a raw refusal.
+                else:
+                    fields.update(child_layouts["fields"])
+                    object_sizes.update(child_layouts["object_sizes"])
             except PlayerDataLayoutError:
                 pass  # Keep precise previous frontier; report from independent raw check.
     finally:

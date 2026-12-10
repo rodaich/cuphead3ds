@@ -164,7 +164,7 @@ def run_private_arm11(source, compiler, *, native=None, extra_sources=()):
     """Compile and execute a local fixture without surfacing authored bytes."""
     from elftools.elf.elffile import ELFFile
     from unicorn import Uc, UcError, UC_ARCH_ARM, UC_MODE_ARM
-    from unicorn.arm_const import (UC_CPU_ARM_11MPCORE, UC_ARM_REG_LR, UC_ARM_REG_PC,
+    from unicorn.arm_const import (UC_CPU_ARM_11MPCORE, UC_ARM_REG_FPEXC, UC_ARM_REG_LR, UC_ARM_REG_PC,
                                   UC_ARM_REG_R0, UC_ARM_REG_SP)
 
     native = Path(native) if native is not None else Path(__file__).with_name("native")
@@ -186,6 +186,8 @@ def run_private_arm11(source, compiler, *, native=None, extra_sources=()):
         need(run.returncode == 0, "private_player_arm11_compile_failed")
         uc = Uc(UC_ARCH_ARM, UC_MODE_ARM)
         uc.ctl_set_cpu_model(UC_CPU_ARM_11MPCORE)
+        # The hard-float compiler can use VFP even to copy integer-only aggregates.
+        uc.reg_write(UC_ARM_REG_FPEXC, 1 << 30)
         try:
             with elf.open("rb") as stream:
                 image = ELFFile(stream)

@@ -46,6 +46,24 @@ class PlayerDataListProofTests(unittest.TestCase):
         with self.assertRaisesRegex(p.PlayerDataListProofError,"add_order"):
             p.prove_puzzle_sites(raw)
 
+    def test_mono_object_constructor_attaches_to_type_not_module_rid(self):
+        ctor=Row(Name=".ctor", Signature=Row(value=bytes.fromhex("200001")))
+        module=Row(TypeNamespace="", TypeName="<Module>", MethodList=[])
+        obj=Row(TypeNamespace="System", TypeName="Object",
+                MethodList=[Row(row=ctor)], Extends=Row(row_index=0))
+        types=Row(name="TypeDef", rows=[module,obj])
+        tables=Row(TypeDef=types, MethodDef=Row(rows=[ctor]))
+        cls=Row(Extends=Row(table=types, row_index=2,row=obj))
+        p.check_mono_object(tables,cls)
+        for bad in (Row(table=types,row_index=1,row=module),
+                    Row(table=Row(name="TypeRef"),row_index=2,row=obj),
+                    Row(table=types,row_index=2,row=Row(**vars(obj)))):
+            with self.subTest(edge=bad),self.assertRaisesRegex(p.PlayerDataListProofError,"wrong_mono_object"):
+                p.check_mono_object(tables,Row(Extends=bad))
+        module.MethodList,obj.MethodList=obj.MethodList,[]
+        with self.assertRaisesRegex(p.TransformListProofError,"wrong_original_method"):
+            p.check_mono_object(tables,cls)
+
     @unittest.skipUnless(os.getenv("CUPHEAD_PRIVATE_AUDIT") and os.getenv("CUPHEAD_ORIGINAL_GAME_ASSEMBLY"),
                          "needs untouched linked original assemblies")
     def test_exact_original_playerdata_lists(self):
