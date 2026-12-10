@@ -31,7 +31,7 @@ def fixture():
                                                     and n=="UnityEngine.MonoBehaviour") else None
     fields={"0x04000001":{"owner":"AbstractMonoBehaviour","owner_token":m.BASE,"symbol":"AbstractMonoBehaviour::flag",
                         "signature_hex":"0602","offset":0,"object_size":4}}
-    canon={"object_sizes":{m.BASE:4},"fields":fields,"inherited_prefixes":{},"reference_slot_shapes":{}}
+    canon={"engine_root_payload_prefix":0,"object_sizes":{m.BASE:4},"fields":fields,"inherited_prefixes":{},"reference_slot_shapes":{}}
     return raw,canon,parent,child
 
 
@@ -65,3 +65,31 @@ class StageManagedStorageTests(unittest.TestCase):
         child.Extends=link("TypeDef",parent)
         with self.assertRaisesRegex(m.StageStorageError,"foreign_script_image"):
             raw.build(("Impostor.dll","","FixtureSprite"),(canon,))
+
+
+    def test_direct_engine_root_keeps_only_its_own_fields(self):
+        raw,canon,parent,child=fixture()
+        child.Extends=parent.Extends
+        out=raw.build((m.ASSEMBLY,"","FixtureSprite"),(canon,))
+        self.assertEqual(out["object_sizes"],{"0x0200035d":8})
+        self.assertEqual(out["inherited_prefixes"],{})
+        self.assertEqual(out["fields"]["0x04000002"]["offset"],0)
+        self.assertEqual(out["fields"]["0x04000003"]["offset"],4)
+        self.assertNotIn("0x04000001",out["fields"])
+        self.assertFalse(out["covers_runtime_instantiation"])
+        self.assertEqual(out["engine_root_payload_prefix"],0)
+        with self.assertRaisesRegex(m.StageStorageError,"canonical_parent_missing"):
+            raw.build((m.ASSEMBLY,"","FixtureSprite"),({**canon,"engine_root_payload_prefix":4},))
+
+    def test_direct_engine_root_rejects_name_and_assembly_impostors(self):
+        raw,canon,parent,child=fixture()
+        child.Extends=parent.Extends
+        root=parent.Extends.row
+        root.TypeName="Component"
+        with self.assertRaisesRegex(m.StageStorageError,"unverified_component_inheritance"):
+            raw.build((m.ASSEMBLY,"","FixtureSprite"),(canon,))
+        root.TypeName="MonoBehaviour"
+        raw.scoped=m.RawStorage.scoped.__get__(raw)
+        root.ResolutionScope=link("AssemblyRef",Row(Name="DifferentEngine"))
+        with self.assertRaisesRegex(m.StageStorageError,"unsupported_reference_scope"):
+            raw.build((m.ASSEMBLY,"","FixtureSprite"),(canon,))

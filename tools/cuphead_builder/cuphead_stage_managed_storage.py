@@ -184,12 +184,18 @@ class RawStorage:
                  and id(cursor) not in self.explicit,"unverified_component_layout")
             chain.append((token(0x02000000|rid),type_name(cursor),cursor))
             parent=cursor.Extends
-            if chain[-1][:2]==(BASE,"AbstractMonoBehaviour"):
-                need(table_name(parent)=="TypeRef" and id(parent.row) in self.ref_ids,
+            parent_kind=table_name(parent)
+            if parent_kind=="TypeRef":
+                # Direct Unity MonoBehaviours and same-image derived wrappers
+                # share the measured zero-byte managed engine prefix. Native
+                # engine state is separate; all other roots remain unproven.
+                need(id(parent.row) in self.ref_ids and
+                     type_name(parent.row)=="UnityEngine.MonoBehaviour",
                      "unverified_component_inheritance")
                 self.scoped(parent.row,"UnityEngine.CoreModule","UnityEngine.MonoBehaviour")
                 break
-            need(table_name(parent)=="TypeDef" and parent.row is not None,"unverified_component_inheritance")
+            need(chain[-1][:2]!=(BASE,"AbstractMonoBehaviour") and
+                 parent_kind=="TypeDef" and parent.row is not None,"unverified_component_inheritance")
             cursor=parent.row
 
         layout={"fields":{},"object_sizes":{},"inherited_prefixes":{},"reference_slot_shapes":{},
@@ -269,12 +275,11 @@ def field_shape(sig,resolve):
 def compare_canonical(new,known):
     """Every shared prefix must preserve both field shape and native offset."""
     shared=set(new["object_sizes"])
-    base_fields={key:value for key,value in new["fields"].items() if value["owner_token"]==BASE}
-    need(any(BASE in p["object_sizes"] for p in known),"canonical_parent_missing")
+    # Require a project-canonical proof of the engine root contract even
+    # for a disjoint inheritance chain, but compare only shared TypeDefs.
+    need(any(BASE in p["object_sizes"] and p.get("engine_root_payload_prefix")==0
+             for p in known),"canonical_parent_missing")
     for old in known:
-        if BASE in old["object_sizes"]:
-            need({key:value for key,value in old["fields"].items() if value["owner_token"]==BASE}==base_fields,
-                 "canonical_parent_conflict")
         common=shared & old["object_sizes"].keys()
         for owner in common:
             need(new["object_sizes"][owner]==old["object_sizes"][owner] and

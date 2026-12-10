@@ -96,6 +96,9 @@ static _Alignas(8) unsigned char arena[8192];
 static const CupPrefabOwnerSpec owner={4u,UINT32_MAX,1u,CUP_U_TRANSFORM_PLAIN,0u,
     {{0,0,0},{0,0,0,0x3f800000u},{0x3f800000u,0x3f800000u,0x3f800000u}}};
 static const CupAudioSourceAuthoredScalars rows[]={ @rows@ };
+/* Static storage keeps GCC from emitting an implicit freestanding memset
+ * for this mostly zero aggregate in the loop. */
+static const CupAudioSourceAuthoredScalars invalid={512,0,0,0,0,0,0,0,0};
 
 static int same(const CupAudioSourceAuthoredScalars *a,const CupAudioSourceAuthoredScalars *b) {
     return a->flags==b->flags && a->priority==b->priority && a->rolloff==b->rolloff &&
@@ -111,7 +114,6 @@ int main(void) {
         unsigned char *owners[1],*components[2];
         uint32_t bytes=0;
         CupAudioSourceAuthoredScalars got;
-        const CupAudioSourceAuthoredScalars invalid={512,0,0,0,0,0,0,0,0};
         if (!cup_u_materialize_prefab_structure(cup_rt_generation(),&owner,1,spec,2,owners,components) ||
             !cup_rt_read_payload_size(components[1],CUP_NATIVE_AUDIO_SOURCE,&bytes) || bytes!=36u ||
             cup_u_read_audio_source_scalars(components[1],&got) ||

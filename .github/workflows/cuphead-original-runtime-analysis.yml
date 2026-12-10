@@ -76,10 +76,10 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 360
     steps:
-      - name: Checkout Cuphead tools
+      - name: Checkout the exact revision recorded by this run
         uses: actions/checkout@v4
         with:
-          ref: ${{ github.ref }}
+          ref: ${{ github.sha }}
 
       - name: Install archive and Python tools
         run: |
