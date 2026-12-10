@@ -221,6 +221,7 @@ jobs:
               tools.cuphead_builder.test_cuphead_playerdata_layout \
               tools.cuphead_builder.test_cuphead_playerdata_child_layout \
               tools.cuphead_builder.test_cuphead_level_progress_payload \
+              tools.cuphead_builder.test_cuphead_level_progress_managers \
               tools.cuphead_builder.test_cuphead_playerinventory_layout \
               tools.cuphead_builder.test_cuphead_playerdata_dialogue_proof \
               tools.cuphead_builder.test_cuphead_playerdata_list_proof \
@@ -238,6 +239,7 @@ jobs:
             start_check animation-layout python -m unittest -v tools.cuphead_builder.test_cuphead_player_animation_layout
             start_check manager-layouts python -m unittest -v tools.cuphead_builder.test_cuphead_player_manager_layout
             start_check support-layouts python -m unittest -v tools.cuphead_builder.test_cuphead_player_support_layout
+            start_check nested-layouts python -m unittest -v tools.cuphead_builder.test_cuphead_player_nested_layout
             start_check prefab-layouts python -m unittest -v tools.cuphead_builder.test_cuphead_original_player_prefab_registry
             start_check growth-evidence python -m tools.cuphead_builder.cuphead_transform_list_growth_probe \
               "$CUPHEAD_PRIVATE_AUDIT" "$CUPHEAD_ORIGINAL_GAME_ASSEMBLY"

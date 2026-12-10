@@ -390,6 +390,16 @@ jobs:
           python -m tools.cuphead_builder.cuphead_prefab_sprite_links \
             "$GAME" "$RUNNER_TEMP/private-veggies-player-template.json"
 
+      - name: Verify nested component coverage with the original prefab
+        continue-on-error: true
+        run: |
+          set -euo pipefail
+          GAME="$(cat /tmp/cuphead-game-path.txt)"
+          python -m tools.cuphead_builder.cuphead_player_nested_layout \
+            "$RUNNER_TEMP/private-veggies-player-template.json" \
+            build/cuphead-full-runtime-audit/CUPHEAD-MANAGED-TYPE-INDEX.json \
+            "$GAME/Cuphead_Data/Managed/Assembly-CSharp.dll"
+
       - name: Require fresh original fixture outcomes
         if: always()
         env:
