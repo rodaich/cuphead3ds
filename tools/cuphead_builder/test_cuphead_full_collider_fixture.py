@@ -249,8 +249,16 @@ int main(void) {
         CHECK(cup_rt_bounds_slots_get(dict,side,&box) && box && box==cup_u_get_component(owners[side],box_type));
         CHECK(cup_u_read_box_collider_state(box,&collider) && collider.is_trigger==1u
               && collider.size_xy[0]==0x461c4000u && collider.size_xy[1]==0x43c80000u);
-        CHECK(cup_u_read_rigidbody_state(cup_u_get_component(owners[side],rigidbody_type),&body)
+        unsigned char *rigid=cup_u_get_component(owners[side],rigidbody_type);
+        CHECK(cup_u_read_rigidbody_state(rigid,&body)
               && !body.gravity_scale && !body.drag && !body.angular_drag && body.is_kinematic==1u);
+        uint32_t eligible=99;
+        CHECK(!cup_u_filter_owned_boundary_box(box,rigid,transforms[side],1u<<layer,query_triggers,&eligible)
+              && eligible==99);
+        /* Explicit engine-flag fixture, not a claim about Unity constructor defaults. */
+        CHECK(cup_u_publish_box_collider_enabled(box,1) && cup_u_publish_rigidbody_simulated(rigid,1));
+        CHECK(cup_u_filter_owned_boundary_box(box,rigid,transforms[side],1u<<layer,query_triggers,&eligible)
+              && eligible==(enabled[side] && query_triggers));
         CHECK(cup_u_read_transform_world_position(transforms[side],T,world)
               && world[0]==expected_xy[side][0] && world[1]==expected_xy[side][1] && world[2]==0);
     }
@@ -341,7 +349,7 @@ class FullColliderFixtureTests(unittest.TestCase):
         if real:
             extents, enabled = private_bounds(Path(real))
             datasets.append((extents,enabled,3,False))
-        tag_source, original_ground_layer = None, None
+        tag_source, original_ground_layer, original_query_triggers = None, None, None
         if real and original_dll:
             try:
                 from .cuphead_physics_settings import read_settings_roots
@@ -349,7 +357,9 @@ class FullColliderFixtureTests(unittest.TestCase):
             except ImportError:
                 from cuphead_physics_settings import read_settings_roots
                 from cuphead_tagmanager_boot import emit_tagmanager_initializer
-            _, tag_tree = read_settings_roots(Path(original_dll).parent.parent)
+            physics, tag_tree = read_settings_roots(Path(original_dll).parent.parent)
+            original_query_triggers = physics.get("m_QueriesHitTriggers")
+            self.assertIs(type(original_query_triggers), bool)
             tag_source = emit_tagmanager_initializer(tag_tree)
             original_ground_layer = tag_tree["layers"].index(names_by_enum[20])
             self.assertEqual(original_ground_layer, 20, "original player ground mask must match TagManager")
@@ -374,6 +384,7 @@ class FullColliderFixtureTests(unittest.TestCase):
                          "static const uint32_t expected_xy[4][2] = {" +
                          ",".join("{"+",".join(f"0x{w:08x}u" for w in xy)+"}" for xy in expected) + "};",
                          f"static const unsigned first_side={first};",
+                         f"static const uint32_t query_triggers={int(original_query_triggers) if original_registry else 1}u;",
                          "static const uint32_t expected_layers[4] = {" +
                          ",".join(f"{i}u" for i in expected_layer_indices)+"};",
                          units_c("container_name","FixtureRoot"), units_c("original_container_name",creation_literals[0])]

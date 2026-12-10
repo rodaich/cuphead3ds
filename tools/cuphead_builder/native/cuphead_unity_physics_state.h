@@ -25,4 +25,16 @@ int cup_u_set_rigidbody_drag(unsigned char *body, uint32_t bits);
 int cup_u_set_rigidbody_angular_drag(unsigned char *body, uint32_t bits);
 int cup_u_set_rigidbody_kinematic(unsigned char *body, uint32_t value);
 int cup_u_read_rigidbody_state(const unsigned char *body, CupRigidbody2DState *state);
+/* Source-authoritative separate Unity activation bits. Do not infer defaults
+ * from allocation, a Collider2D trigger flag, or the owning GameObject. */
+int cup_u_publish_box_collider_enabled(unsigned char *box, uint32_t enabled);
+int cup_u_publish_rigidbody_simulated(unsigned char *body, uint32_t simulated);
+/* Eligibility stage for the proven unbounded legacy BoxCast overloads. Use only
+ * with the dynamically created boundary box/rigidbody and their actual
+ * same-owner plain Transform; other attached-body topologies aren't inferred.
+ * 'passes' is 1/0 for eligible/excluded, unchanged on unknown/refusal.
+ * Does not decide geometric intersection, initial-overlap policy, or ranking. */
+int cup_u_filter_owned_boundary_box(const unsigned char *box, const unsigned char *body,
+                                     const unsigned char *transform, uint32_t layer_mask,
+                                     uint32_t queries_hit_triggers, uint32_t *passes);
 #endif

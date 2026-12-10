@@ -3,7 +3,7 @@
 #include "cuphead_unity_create.h"
 #include "cuphead_object_arena.h"
 
-enum { BOX_BYTES=16, BODY_BYTES=20, HAS_SIZE=1, HAS_TRIGGER=2 };
+enum { BOX_BYTES=16, BODY_BYTES=20, HAS_SIZE=1, HAS_TRIGGER=2, HAS_ENABLED=4, HAS_SIMULATED=16 };
 
 static uint32_t word_at(const unsigned char *o, unsigned offset)
 {
@@ -83,7 +83,7 @@ int cup_u_set_box_collider_trigger(unsigned char *box, uint32_t trigger)
 int cup_u_read_box_collider_state(const unsigned char *box, CupBoxCollider2DState *state)
 {
     if (!state || !checked(box, CUP_NATIVE_BOX_COLLIDER_2D, BOX_BYTES)
-        || box[0] != (HAS_SIZE | HAS_TRIGGER))
+        || (box[0] & ~HAS_ENABLED) != (HAS_SIZE | HAS_TRIGGER))
         return 0;
     state->size_xy[0] = word_at(box, 4);
     state->size_xy[1] = word_at(box, 8);
@@ -107,11 +107,52 @@ int cup_u_set_rigidbody_kinematic(unsigned char *body, uint32_t value) { return 
 
 int cup_u_read_rigidbody_state(const unsigned char *body, CupRigidbody2DState *state)
 {
-    if (!state || !checked(body, CUP_NATIVE_RIGIDBODY_2D, BODY_BYTES) || body[0] != 15)
+    if (!state || !checked(body, CUP_NATIVE_RIGIDBODY_2D, BODY_BYTES) || (body[0] & ~HAS_SIMULATED) != 15)
         return 0;
     state->gravity_scale = word_at(body, 4);
     state->drag = word_at(body, 8);
     state->angular_drag = word_at(body, 12);
     state->is_kinematic = word_at(body, 16);
+    return 1;
+}
+
+int cup_u_publish_box_collider_enabled(unsigned char *box, uint32_t enabled)
+{
+    if (!checked(box,CUP_NATIVE_BOX_COLLIDER_2D,BOX_BYTES) || enabled > 1)
+        return 0;
+    box[1] = (unsigned char)enabled;
+    box[0] |= HAS_ENABLED;
+    return 1;
+}
+
+int cup_u_publish_rigidbody_simulated(unsigned char *body, uint32_t simulated)
+{
+    if (!checked(body,CUP_NATIVE_RIGIDBODY_2D,BODY_BYTES) || simulated > 1)
+        return 0;
+    body[1] = (unsigned char)simulated;
+    body[0] |= HAS_SIMULATED;
+    return 1;
+}
+
+int cup_u_filter_owned_boundary_box(const unsigned char *box, const unsigned char *body,
+                                     const unsigned char *transform, uint32_t layer_mask,
+                                     uint32_t queries_hit_triggers, uint32_t *passes)
+{
+    CupBoxCollider2DState collider;
+    unsigned char *box_owner, *body_owner, *transform_owner;
+    uint32_t active, layer;
+    if (!passes || queries_hit_triggers > 1 ||
+        !cup_u_read_box_collider_state(box,&collider) || !(box[0] & HAS_ENABLED) || box[1] > 1 ||
+        !checked(body,CUP_NATIVE_RIGIDBODY_2D,BODY_BYTES) || !(body[0] & HAS_SIMULATED) || body[1] > 1 ||
+        !cup_u_transform_is_plain(transform) ||
+        !cup_u_read_component_gameobject(box,&box_owner) ||
+        !cup_u_read_component_gameobject(body,&body_owner) ||
+        !cup_u_read_component_gameobject(transform,&transform_owner) ||
+        box_owner != body_owner || box_owner != transform_owner ||
+        !cup_u_read_gameobject_layer(box_owner,&layer) || layer >= 32 ||
+        !cup_u_read_transform_owner_active_in_hierarchy(transform,CUP_NATIVE_TRANSFORM,&active))
+        return 0;
+    *passes = active && box[1] && body[1] && ((layer_mask >> layer) & 1u) &&
+              (!collider.is_trigger || queries_hit_triggers);
     return 1;
 }
