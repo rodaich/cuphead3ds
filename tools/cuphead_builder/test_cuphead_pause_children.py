@@ -5,6 +5,8 @@ import shlex
 import subprocess
 import tempfile
 from unittest import TestCase, skipUnless
+from unittest.mock import patch
+from types import SimpleNamespace as Row
 
 try:
     from . import cuphead_arm11_aot as aot, cuphead_pause_children_proof as p, cuphead_pause_state_proof as pause
@@ -20,6 +22,28 @@ except ImportError:
 
 
 class PauseChildrenTests(TestCase):
+    def test_pause_list_canonical_base_and_timing_not_derived_from_name(self):
+        def typ(ns,name,**kwargs):
+            return Row(TypeNamespace=ns,TypeName=name,**kwargs)
+        def ref(table,target):
+            return Row(table=Row(name=table),row=target)
+        link=typ("UnityEngine","MonoBehaviour")
+        root=typ("","AbstractMonoBehaviour",Extends=ref("TypeRef",link))
+        pausable=typ("","AbstractPausableComponent",Flags=Row(tdAbstract=False,tdInterface=False),
+                     Extends=ref("TypeDef",root))
+        manager=typ("","PauseManager",Flags=Row(tdBeforeFieldInit=True))
+        resolved=object()
+        scope=Row(resolve_ref=lambda tables,src:("core",resolved,"UnityEngine.CoreModule"))
+        with patch.object(p,"at",side_effect=lambda t,k,i:{("game",0x35c):root,("core",0x79):resolved}[t,i]):
+            p.verify_pausable_scope(scope,"game",manager,pausable)
+            manager.Flags.tdBeforeFieldInit=False
+            with self.assertRaisesRegex(ValueError,"^pause_children_exact_type_initializer_barrier_required$"):
+                p.verify_pausable_scope(scope,"game",manager,pausable)
+            manager.Flags.tdBeforeFieldInit=True
+            pausable.Extends.row=typ("","AbstractMonoBehaviour")
+            with self.assertRaisesRegex(ValueError,"^pause_children_pausable_inheritance_scope_changed$"):
+                p.verify_pausable_scope(scope,"game",manager,pausable)
+
     @skipUnless(shared.audit(),"requires authorized original audit")
     def test_authored_constructor_and_add_use_the_same_real_closed_list(self):
         game=aot.read_methods(shared.audit(),p.GAME)

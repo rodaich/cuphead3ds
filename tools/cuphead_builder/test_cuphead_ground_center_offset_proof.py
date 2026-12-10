@@ -29,6 +29,24 @@ class GroundCenterOffsetProofTests(unittest.TestCase):
         with self.assertRaisesRegex(proof.GroundCenterOffsetProofError,"wrapper_flow"):
             proof.verify_wrapper_flow(code)
 
+    def test_distinct_raw_reference_rows_must_link_to_same_exact_image_and_type(self):
+        canonical,duplicate,impostor=object(),object(),object()
+        image,typ=object(),object()
+        destinations={canonical:(image,typ,proof.PHYSICS),duplicate:(image,typ,proof.PHYSICS),
+                      impostor:(object(),typ,proof.PHYSICS)}
+        md=Row(resolve_ref=lambda tables,ref:destinations[ref])
+        member=Row(Name="get_offset",Signature=Row(value=bytes.fromhex("2000112d")),
+                   Class=Row(table=Row(name="TypeRef"),row=duplicate))
+        scope=lambda:proof.linked_member_owner(md,object(),member,canonical,"get_offset","2000112d","private")
+        self.assertEqual(scope(),destinations[canonical])
+        member.Class.row=impostor
+        with self.assertRaisesRegex(proof.GroundCenterOffsetProofError,"^private$"):
+            scope()
+        member.Class.row=duplicate
+        member.Class.table.name="TypeDef"
+        with self.assertRaisesRegex(proof.GroundCenterOffsetProofError,"^private$"):
+            scope()
+
     @unittest.skipUnless(os.getenv("CUPHEAD_ORIGINAL_GAME_ASSEMBLY") and os.getenv("CUPHEAD_PRIVATE_AUDIT"),
                          "requires original game and linked Physics 2D/Core images")
     def test_original_exact_ground_center_and_native_offset_path(self):

@@ -164,7 +164,8 @@ jobs:
           proof_dir.mkdir()
           # These files were already extracted from the uniquely verified Managed
           # directory above. Reuse them; no AssetBundle download or publish.
-          for name in ("Assembly-CSharp.dll", "UnityEngine.CoreModule.dll", "UnityEngine.Physics2DModule.dll", "mscorlib.dll"):
+          for name in ("Assembly-CSharp.dll", "UnityEngine.CoreModule.dll", "UnityEngine.Physics2DModule.dll",
+                       "mscorlib.dll", "Rewired_Core.dll"):
               shutil.copyfile(target / name, dll_dir / name)
           for name in ("System.Core.dll", "Assembly-CSharp-firstpass.dll"):
               if (target / name).is_file():

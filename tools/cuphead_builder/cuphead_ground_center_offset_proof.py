@@ -50,6 +50,18 @@ def verify_vector(md,tables,ref):
     return value
 
 
+def linked_member_owner(md,tables,member,expected,name,signature,label):
+    # The metadata can contain multiple TypeRef rows for one linked type.
+    # Compare their authenticated destination tuples, not game-table RIDs.
+    need(str(member.Name)==name and blob(member.Signature).hex()==signature and
+         table_name(member.Class)=="TypeRef",label)
+    actual_tables,actual_type,actual_scope=md.resolve_ref(tables,member.Class.row)
+    target_tables,target_type,target_scope=md.resolve_ref(tables,expected)
+    need(actual_tables is target_tables and actual_type is target_type and
+         actual_scope==target_scope,label)
+    return actual_tables,actual_type,actual_scope
+
+
 def prove_ground_center_offset(md,game,physics):
     tables=md.game.net.mdtables
     need(game[CENTER]["assembly"]==GAME and str(at(tables,"Assembly",1).Name)=="Assembly-CSharp"
@@ -64,10 +76,8 @@ def prove_ground_center_offset(md,game,physics):
     exact_body(md.game,game,0xa1f,GRAVITY&0xffffff,"get_GravityReversalMultiplier","20000c",
                "ldarg.0 call brfalse ldc.i4.m1 br ldc.i4.1 conv.r4 ret",{1:0x06003d86},{2:5,4:6})
     ref=at(tables,"MemberRef",MEMBER&0xffffff)
-    need(str(ref.Name)=="get_offset" and blob(ref.Signature).hex()=="2000112d" and
-         table_name(ref.Class)=="TypeRef" and ref.Class.row is at(tables,"TypeRef",10),
-         "ground_center_offset_original_member_unverified")
-    pt,owner,scope=md.resolve_ref(tables,ref.Class.row)
+    pt,owner,scope=linked_member_owner(md,tables,ref,at(tables,"TypeRef",10),"get_offset",
+                                      "2000112d","ground_center_offset_original_member_unverified")
     need(scope==PHYSICS and owner is at(pt,"TypeDef",4) and type_name(owner)=="UnityEngine.Collider2D",
          "ground_center_offset_original_unity_scope_unverified")
     box=at(pt,"TypeDef",0x20)
@@ -75,9 +85,8 @@ def prove_ground_center_offset(md,game,physics):
          box.Extends.row is owner,"ground_center_offset_box_inheritance_unverified")
     for rid,name in ((0x1fa,"x"),(0x22c,"y")):
         field=at(tables,"MemberRef",rid)
-        need(str(field.Name)==name and blob(field.Signature).hex()=="060c" and
-             table_name(field.Class)=="TypeRef" and field.Class.row is at(tables,"TypeRef",11),
-             "ground_center_offset_component_edges_unverified")
+        linked_member_owner(md,tables,field,at(tables,"TypeRef",11),name,"060c",
+                            "ground_center_offset_component_edges_unverified")
     game_vector=verify_vector(md,tables,at(tables,"TypeRef",11))
     need(verify_vector(md,pt,at(pt,"TypeRef",3)) is game_vector,
          "ground_center_offset_linked_vector_mismatch")
@@ -108,9 +117,8 @@ def prove_ground_center_vector3(md,core_audit):
     for rid,name,signature in ((0x174,"get_zero","00001121"),(0x1fb,".ctor","2003010c0c0c"),
                                (0x1fc,"op_Addition","0002112111211121")):
         ref=at(tables,"MemberRef",rid)
-        need(str(ref.Name)==name and blob(ref.Signature).hex()==signature and
-             table_name(ref.Class)=="TypeRef" and ref.Class.row is vector_ref,
-             "ground_center_vector3_game_binding_unverified")
+        linked_member_owner(md,tables,ref,vector_ref,name,signature,
+                            "ground_center_vector3_game_binding_unverified")
     for rid,name,sig in ((0xbe,"x","060c"),(0xbf,"y","060c"),(0xc0,"z","060c"),
                          (0xc1,"zeroVector","061181c0")):
         field=at(core,"Field",rid)

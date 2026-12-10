@@ -105,6 +105,7 @@ def prove(md,game,library):
          type_name(at(external,"TypeDef",REWIRED_TYPE))=="Rewired.Player",
          "rewired_button_wrong_linked_receiver")
     for rid,name,digest in METHODS:
+        need((0x06000000|rid) in library,"rewired_button_missing_canonical_linked_method")
         method=exact_method(external,REWIRED_TYPE,rid,name,"20010208")
         need(method.Flags.mdPublic and not method.Flags.mdStatic and method.ImplFlags.miIL and
              method.ImplFlags.miManaged,"rewired_button_wrong_linked_query")

@@ -38,14 +38,29 @@ def verify_children_body(raw,kind):
          "pause_children_ordered_store_or_argument_changed")
 
 
+def verify_pausable_scope(md,tables,manager,pausable):
+    parent=at(tables,"TypeDef",0x35c)
+    link=parent.Extends
+    need(type_name(manager)=="PauseManager" and type_name(pausable)=="AbstractPausableComponent" and
+         not pausable.Flags.tdInterface and table_name(pausable.Extends)=="TypeDef" and
+         pausable.Extends.row is parent and type_name(parent)=="AbstractMonoBehaviour" and
+         table_name(link)=="TypeRef" and type_name(link.row)=="UnityEngine.MonoBehaviour",
+         "pause_children_pausable_inheritance_scope_changed")
+    core,mono_type,module=md.resolve_ref(tables,link.row)
+    need(module=="UnityEngine.CoreModule" and mono_type is at(core,"TypeDef",0x79),
+         "pause_children_pausable_unity_scope_changed")
+    # Exact initialization before static method invocation is a different
+    # ordering contract. Do not silently conflate it with beforefieldinit.
+    need(manager.Flags.tdBeforeFieldInit,"pause_children_exact_type_initializer_barrier_required")
+
+
 def prove_pause_children(md,game,mono):
     t=md.game.net.mdtables
     manager=at(t,"TypeDef",OWNER&0xffffff)
     field=at(t,"Field",FIELD&0xffffff)
     pausable=at(t,"TypeDef",BASE&0xffffff)
-    need(type_name(manager)=="PauseManager" and type_name(pausable)=="AbstractPausableComponent"
-         and manager.Flags.tdBeforeFieldInit and pausable.Flags.tdAbstract and
-         str(field.Name)=="children" and field.Flags.fdStatic and field.Flags.fdPrivate and
+    verify_pausable_scope(md,t,manager,pausable)
+    need(str(field.Name)=="children" and field.Flags.fdStatic and field.Flags.fdPrivate and
          not field.Flags.fdHasFieldRVA and not field.Flags.fdLiteral and not field.Flags.fdHasDefault and
          blob(field.Signature).hex()=="06"+SPEC and any(e.row is field for e in manager.FieldList),
          "pause_children_private_static_or_clr_initializer_scope_changed")

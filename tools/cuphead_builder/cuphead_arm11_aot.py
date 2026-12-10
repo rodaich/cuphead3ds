@@ -5805,7 +5805,7 @@ def emit_c(methods, roots, fields=None, enum32=None, ref_types=None, method_owne
             raise Unsupported(f"{token:#010x} {record.get('type', '')}::{record.get('name', '')}: {exc}") from exc
         pending.extend(sorted(deps))
     require(bool(definitions), "select at least one root method")
-    header = ["/* Generated from local managed CIL. */", "typedef unsigned int u32;",
+    header = ["/* Generated from local managed CIL. */", "typedef __UINT32_TYPE__ u32;",
               '_Static_assert(sizeof(u32) == 4, "32-bit stack slots required");']
     bodies = [definitions[t] for t in sorted(definitions)]
     if any("float " in x or "cup_f32(" in x or "cup_u32(" in x for x in bodies):
