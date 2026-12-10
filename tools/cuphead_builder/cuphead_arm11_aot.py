@@ -729,6 +729,17 @@ PLAYERDATA_PUZZLE_LIST_CALLS = {
 }
 
 
+PLAYER_DEATH_ACCESSORS={
+    0x060042bd: ("add_OnPlayerDeathEvent","add","1847aa875d79a2c0c95bd50a5dcd3e76ff63f01ac6123b9ec578db6567d44c9f"),
+    0x060042be: ("remove_OnPlayerDeathEvent","remove","22a7185bf7f02d81c42caab2d9df61396e8bb0dfc9bd7b058c96ea57564ef6d8"),
+}
+PLAYER_DEATH_READS=(0x23d648,0x23d653)
+PLAYER_DEATH_FIELD_ACCESSES={
+    0x060042bd:((0x23c52d,"ldfld"),(0x23c536,"ldflda")),
+    0x060042be:((0x23c565,"ldfld"),(0x23c56e,"ldflda")),
+    0x060042e3:tuple((site,"ldfld") for site in PLAYER_DEATH_READS),
+}
+
 PLAYER_MUGMAN_READS={
     0x06003d0a: (0x21b088,0x21b0a2),
     0x060040b8: (0x2313ff,0x231445),
@@ -1874,6 +1885,21 @@ def lower_method(token, record, get_sig, methods, fields, enum32, ref_types, met
     nargs, returns = len(markers), result != 1
     items = record.get("instructions") or []
     require(bool(items), "missing method body")
+    death_field=player_find_proof.get("player_death_field") if player_find_proof else None
+    if death_field and (token in PLAYER_DEATH_ACCESSORS or token==0x060042e3):
+        digest=(PLAYER_DEATH_ACCESSORS[token][2] if token in PLAYER_DEATH_ACCESSORS else
+                "1acc02cb051f697936babeda945971b191a4c494b7e8abb01a505bbb9ae71c76")
+        require(all(isinstance(i.get("bytes"),str) and re.fullmatch(r"(?:[0-9a-f]{2})+",i["bytes"]) for i in items)
+                and sha256(bytes.fromhex("".join(i["bytes"] for i in items))).hexdigest()==digest,
+                "original scoped player death event accessor changed")
+    if death_field and token in PLAYER_DEATH_ACCESSORS:
+        name,op,_=PLAYER_DEATH_ACCESSORS[token]
+        require(tuple(record.get(k) for k in ("assembly","declaring_type_token","type","name","signature_hex","is_static","is_virtual"))==
+                ("Assembly-CSharp.dll","0x02000ad3","PlayerStatsManager",name,"20010112ab68",False,False),
+                "original scoped player death event accessor identity changed")
+        return (declaration(token,get_sig(token))+" { "
+                f"if (!cup_player_death_field_{op}(self,arg0)) __builtin_trap(); }}"), set()
+
     setup_active = setup_activation_site(record) if level_world_activation and token == SETUP_COLLIDER else None
     setup_add = setup_bounds_add_site(record) if level_bounds_insert and token == SETUP_COLLIDER else None
     layers_sites = setup_layer_sites(record) if setup_layer_names and token == SETUP_COLLIDER else {}
@@ -2179,6 +2205,26 @@ def lower_method(token, record, get_sig, methods, fields, enum32, ref_types, met
                     drops,required=3,types[-3:]
                     statement=(f"if (!cup_u_player_manager_players_{action}({stack(3,kind)},{stack(2)},"
                                f"{stack(1,types[-1])})) __builtin_trap();")
+            elif death_field and token==0x060042e3 and ins["offset"] in (*PLAYER_DEATH_READS,0x23d663):
+                require((record.get("assembly"),own_token,record.get("type"),record.get("name"),record.get("signature_hex"))==
+                        ("Assembly-CSharp.dll","0x02000ad3","PlayerStatsManager","OnStatsDeath","200001")
+                        and isinstance(operand,dict) and operand.get("kind")=="metadata_token",
+                        "original OnStatsDeath identity changed")
+                kind="ref:0x02000ada"
+                if ins["offset"] in PLAYER_DEATH_READS:
+                    require((op,ins.get("bytes"),operand.get("table"),operand.get("rid"),operand.get("symbol"),
+                             operand.get("declaring_type_token"),types)==
+                            ("ldfld","7b19490004","Field",0x4919,"PlayerStatsManager::OnPlayerDeathEvent",
+                             "0x02000ad3",("self",)),"original OnStatsDeath field read changed")
+                    drops,adds,required,pushed=1,1,("self",),(kind,)
+                    statement=f"if (!cup_player_death_field_read(self,&{stack(1,kind)})) __builtin_trap();"
+                else:
+                    require((op,ins.get("bytes"),operand.get("table"),operand.get("rid"),operand.get("symbol"),types)==
+                            ("callvirt","6f08430006","MethodDef",0x4308,"OnPlayerDeathHandler::Invoke",(kind,"value")),
+                            "original OnStatsDeath invoke changed")
+                    drops,required=2,(kind,"value")
+                    ptr=stack(2,kind)
+                    statement=f"if (!{ptr} || !cup_player_death_delegate_invoke({ptr},{stack(1)})) __builtin_trap();"
             elif player_death and ins["offset"] in (0x2121d4,0x2121da):
                 require(isinstance(operand,dict) and
                         (operand.get("kind"),operand.get("table"))==("metadata_token","MethodDef"),
@@ -4324,6 +4370,17 @@ def emit_c(methods, roots, fields=None, enum32=None, ref_types=None, method_owne
         require(unity_registry and "playerid_names" in player_find_proof and player_find_proof["player_object_name"]==
                 {"caller":0x06003b31,"site":0x212199,"member":0x0a00042b,"engine":0x06000f90},
                 "invalid original controller Object.set_name proof")
+    if player_find_proof is not None and "player_death_field" in player_find_proof:
+        proof=player_find_proof["player_death_field"]
+        require(isinstance(proof,dict) and
+                ref_types.get("0x02000ad3")=="PlayerStatsManager" and
+                ref_types.get("0x02000ada")=="OnPlayerDeathHandler" and enum32.get("0x02000ac8")=="08" and
+                tuple(proof.get(k) for k in ("owner","field","delegate","accesses"))==
+                (0x02000ad3,0x04004919,0x02000ada,PLAYER_DEATH_FIELD_ACCESSES) and
+                type(proof.get("payload_bytes")) is int and 4<=proof["payload_bytes"]<=65532 and
+                not proof["payload_bytes"]&3 and type(proof.get("offset")) is int and
+                0<=proof["offset"]<=proof["payload_bytes"]-4 and not proof["offset"]&3,
+                "invalid original player death backing field proof")
     if player_find_proof is not None and "player_death_slot" in player_find_proof:
         proof=player_find_proof["player_death_slot"]
         targets=proof.get("targets") if isinstance(proof,dict) else None
@@ -5052,6 +5109,20 @@ def emit_c(methods, roots, fields=None, enum32=None, ref_types=None, method_owne
                    "extern int cup_u_set_transform_position(unsigned char *, const u32 *);"]
     decls = [declaration(t, get_sig(t)) + ";" for t in sorted(definitions)]
     decls += [ctor_declaration(t, get_sig(t)) + ";" for t in sorted(all_factories)]
+    if any("cup_player_death_field_" in body for body in bodies):
+        field=player_find_proof["player_death_field"]
+        header.extend((
+            "typedef struct {u32 owner_tag,field_token,delegate_tag,payload_bytes,offset;} CupPlayerDeathFieldABI;",
+            "extern int cup_player_death_bind_field(const CupPlayerDeathFieldABI *);",
+            "extern int cup_player_death_field_add(unsigned char *,unsigned char *);",
+            "extern int cup_player_death_field_remove(unsigned char *,unsigned char *);",
+            "extern int cup_player_death_field_read(const unsigned char *,unsigned char **);",
+            "extern int cup_player_death_delegate_invoke(unsigned char *,u32);",
+        ))
+        words=", ".join(f"0x{field[k]:08x}u" for k in ("owner","field","delegate","payload_bytes","offset"))
+        wrappers.append("int cup_install_original_player_death_field(void) { "
+                        f"static const CupPlayerDeathFieldABI abi={{ {words} }}; "
+                        "return cup_player_death_bind_field(&abi); }")
     if any("cup_player_death_resolve(" in body for body in bodies):
         header.extend((
             "typedef void (*CupPlayerDeathThunk)(unsigned char *,u32);",

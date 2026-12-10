@@ -1,7 +1,7 @@
 import copy
 import unittest
 
-from tools.cuphead_builder.cuphead_stage_graph import graph_relations, pptrs, resolve_reference
+from tools.cuphead_builder.cuphead_stage_graph import graph_relations, pptrs, resolve_reference, RELEASE_ROOT_ORDER_ABSENT
 from tools.cuphead_builder.cuphead_stage_world_plan import build_plan, summary, WorldPlanError
 
 
@@ -62,6 +62,21 @@ class StageWorldPlanTests(unittest.TestCase):
         self.assertEqual(counts["component_source_status"], {"decoded": 4, "script_header": 1})
         self.assertFalse(counts["covers_unity_query_order"])
         self.assertNotIn("private synthetic name", repr(counts))
+
+    def test_release_format_does_not_invent_root_sibling_ordinals(self):
+        graph=fixture()
+        for row in graph["objects"]:
+            if row["type"] in ("Transform","RectTransform"):
+                del row["fields"]["m_RootOrder"]
+                row["root_order_storage"]=RELEASE_ROOT_ORDER_ABSENT
+        plan=build_plan(graph)
+        self.assertEqual(summary(plan)["roots_missing_serialized_ordinal"],2)
+        self.assertFalse(plan["covers_root_sibling_order"])
+        self.assertIsNone(plan["roots"][0]["owners"][0]["root_order"])
+        self.assertEqual([r["transform"] for r in plan["roots"][0]["owners"]],[61,63,62])
+        graph["objects"][4].pop("root_order_storage")
+        with self.assertRaisesRegex(WorldPlanError,"authored_root_order_missing"):
+            build_plan(graph)
 
     def test_rejects_unknown_source_and_ambiguous_slots_and_unlisted_objects(self):
         graph = fixture()

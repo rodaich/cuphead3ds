@@ -27,6 +27,7 @@ try:
     from .cuphead_player_object_name_proof import prove_original_controller_object_name
     from .cuphead_player_manager_store_proof import prove_player_manager_store
     from .cuphead_player_death_slot_proof import prove_player_death_slot
+    from .cuphead_player_death_event_proof import prove_player_death_field_abi
     from .cuphead_player_mugman_flag_proof import prove_player_mugman_flag
     from .cuphead_playerinventory_layout import PlayerInventoryLayoutError, enroll_inventory_startup, prove_inventory_startup
     from .cuphead_transform_list_proof import TransformListProofError
@@ -51,6 +52,7 @@ except ImportError:
     from cuphead_player_object_name_proof import prove_original_controller_object_name
     from cuphead_player_manager_store_proof import prove_player_manager_store
     from cuphead_player_death_slot_proof import prove_player_death_slot
+    from cuphead_player_death_event_proof import prove_player_death_field_abi
     from cuphead_player_mugman_flag_proof import prove_player_mugman_flag
     from cuphead_playerinventory_layout import PlayerInventoryLayoutError, enroll_inventory_startup, prove_inventory_startup
     from cuphead_transform_list_proof import TransformListProofError
@@ -174,6 +176,12 @@ def probe(folder,dll,compiler,private_original=None):
                 binding["player_death_slot"]=prove_player_death_slot(md,methods)
             except (ValueError,KeyError,OSError):
                 pass  # Do not dispatch OnDeath to an unverified receiver.
+            if "player_death_slot" in binding:
+                try:
+                    binding["player_death_field"]=prove_player_death_field_abi(md,methods,mono)
+                except (ValueError,KeyError,OSError):
+                    pass  # Do not install from a nonauthoritative field offset.
+
             try:
                 binding["player_mugman_flag"]=prove_player_mugman_flag(md,methods)
             except (ValueError,KeyError,OSError):

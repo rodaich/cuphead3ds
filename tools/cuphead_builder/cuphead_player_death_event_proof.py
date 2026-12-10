@@ -2,13 +2,15 @@
 from hashlib import sha256
 
 try:
-    from .cuphead_collision_layout import blob, rows, table_name, type_name
+    from .cuphead_collision_layout import blob, rows, table_name, type_name, CilMethodBody, _DnfileMethodBodyReader
     from .cuphead_levels_values_proof import signed_member
+    from .cuphead_player_manager_store_proof import body_code_bytes
     from .cuphead_player_support_layout import STATS, layout_from_metadata
     from .cuphead_transform_list_proof import CLR, GAME, at, exact_body, exact_method
 except ImportError:
-    from cuphead_collision_layout import blob, rows, table_name, type_name
+    from cuphead_collision_layout import blob, rows, table_name, type_name, CilMethodBody, _DnfileMethodBodyReader
     from cuphead_levels_values_proof import signed_member
+    from cuphead_player_manager_store_proof import body_code_bytes
     from cuphead_player_support_layout import STATS, layout_from_metadata
     from cuphead_transform_list_proof import CLR, GAME, at, exact_body, exact_method
 
@@ -115,9 +117,36 @@ def checked_player_death_field_layout(layout):
     return {"owner":OWNER,"field":FIELD,"delegate":DELEGATE,"payload_bytes":payload,"offset":offset}
 
 
+DIRECT_FIELD_SITES={
+    ADD:((0x23c52d,"ldfld"),(0x23c536,"ldflda")),
+    REMOVE:((0x23c565,"ldfld"),(0x23c56e,"ldflda")),
+    0x060042e3:((0x23d648,"ldfld"),(0x23d653,"ldfld")),
+}
+
+
+def verify_direct_uses(pe):
+    """The only raw addresses are the two authenticated CAS accessor loops."""
+    t=pe.net.mdtables
+    need(not any(str(row.Name)=="OnPlayerDeathEvent" and blob(row.Signature).hex()=="0612ab68"
+                 for row in rows(t,"MemberRef")),"player_death_event_field_alias_unverified")
+    raw=FIELD.to_bytes(4,"little")
+    found={}
+    for rid,row in enumerate(rows(t,"MethodDef"),1):
+        if not row.Rva or not row.ImplFlags.miIL or row.Flags.mdPinvokeImpl:
+            continue
+        if raw not in body_code_bytes(pe,int(row.Rva)):
+            continue
+        il=CilMethodBody(_DnfileMethodBodyReader(pe,row)).instructions
+        sites=tuple((i.offset,i.opcode.name) for i in il if getattr(i.operand,"value",None)==FIELD)
+        if sites:
+            found[0x06000000|rid]=sites
+    need(found==DIRECT_FIELD_SITES,"player_death_event_additional_field_access")
+    return found
+
+
 def prove_player_death_field_abi(md, game, mono_audit):
     """Bind the raw event metadata and native member layout from one image."""
     prove_player_death_event(md,game,mono_audit)
     digest=sha256(bytes(md.game.__data__)).hexdigest()
     layout=layout_from_metadata(md,digest,STATS)
-    return checked_player_death_field_layout(layout)
+    return {**checked_player_death_field_layout(layout),"accesses":verify_direct_uses(md.game)}

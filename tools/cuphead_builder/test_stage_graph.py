@@ -10,10 +10,10 @@ from pathlib import Path
 from types import SimpleNamespace
 
 try:
-    from .cuphead_stage_graph import StageIndexError, stage_graph
+    from .cuphead_stage_graph import StageIndexError, stage_graph, RELEASE_ROOT_ORDER_ABSENT
     from .test_stage_index import make_serialized_settings
 except ImportError:
-    from cuphead_stage_graph import StageIndexError, stage_graph
+    from cuphead_stage_graph import StageIndexError, stage_graph, RELEASE_ROOT_ORDER_ABSENT
     from test_stage_index import make_serialized_settings
 
 
@@ -212,6 +212,10 @@ class StageGraphTests(unittest.TestCase):
         make_serialized_settings(self.data / "globalgamemanagers",
                                  ["Assets/Z.unity", "Assets/A.unity"])
         make_level(self.data / "level1")
+        graph=stage_graph(self.root,"1")
+        tr=next(row for row in graph["objects"] if row["type"]=="Transform")
+        self.assertNotIn("m_RootOrder",tr["fields"])
+        self.assertEqual(tr.get("root_order_storage"),RELEASE_ROOT_ORDER_ABSENT)
         cmd = [sys.executable, str(Path(__file__).with_name("cuphead_stage_graph.py")),
                str(self.root), "--scene", "assets/a.unity"]
         valid = subprocess.run(cmd, text=True, capture_output=True, timeout=20)

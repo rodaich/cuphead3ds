@@ -360,6 +360,32 @@ def generate_script_payload(obj, header, types, externals, readers, resolver, sc
     return schemas.decode(obj, readers[ref["path_id"]])
 
 
+RELEASE_TRANSFORM_FIELDS=("m_GameObject","m_LocalRotation","m_LocalPosition","m_LocalScale","m_Children","m_Father")
+RELEASE_RECT_FIELDS=("m_AnchorMin","m_AnchorMax","m_AnchoredPosition","m_SizeDelta","m_Pivot")
+RELEASE_ROOT_ORDER_ABSENT="unity2017_release_not_serialized"
+
+
+def proved_release_root_order_absence(obj,kind,tree):
+    """A Unity 2017.4 release type tree does not carry the editor root ordinal."""
+    import re
+    try:
+        from UnityPy.files.ObjectReader import ObjectReader
+    except ImportError:
+        return False
+
+    version=getattr(obj.assets_file,"unity_version","")
+    expected=RELEASE_TRANSFORM_FIELDS+(RELEASE_RECT_FIELDS if kind=="RectTransform" else ())
+    if (not isinstance(obj,ObjectReader) or kind not in ("Transform","RectTransform") or
+            not isinstance(version,str) or not re.fullmatch(r"2017\.4\.[0-9]+f[0-9]+",version)
+            or obj.class_id!={"Transform":4,"RectTransform":224}[kind] or set(tree)!=set(expected)):
+        return False
+    try:
+        schema=obj._get_typetree_node()
+        return schema.m_Type==kind and tuple(child.m_Name for child in schema.m_Children)==expected
+    except (AttributeError,ValueError,KeyError,ImportError):
+        return False
+
+
 def stage_graph(install: Path, selector: str, *, loader=None, resolve_externals=False, expand_externals=False,
                 generate_script_fields=False, physics_only=False, verify_player_template=False,
                 player_template_compiler=None, private_player_template=None, verify_solo_spawn=False,
@@ -437,6 +463,9 @@ def stage_graph(install: Path, selector: str, *, loader=None, resolve_externals=
                         script_failures[reason] += 1
             if not isinstance(tree, dict):
                 raise ValueError("typetree did not return a dictionary")
+            if (kind in ("Transform","RectTransform") and "m_RootOrder" not in tree and
+                    proved_release_root_order_absence(obj,kind,tree)):
+                node["root_order_storage"]=RELEASE_ROOT_ORDER_ABSENT
             if kind == "Animator" and node["status"] == "decoded" and private_animators is not None:
                 private_animators[level_path.name,obj.path_id,kind] = {k: tree[k] for k in ANIMATOR_FIELDS if k in tree}
             refs = [resolve_reference(field, file_id, pid, object_types, externals, resolver)

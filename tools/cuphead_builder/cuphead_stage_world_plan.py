@@ -15,11 +15,11 @@ import struct
 
 try:
     from .cuphead_levels_private_data import exclusive_write
-    from .cuphead_stage_graph import stage_graph
+    from .cuphead_stage_graph import stage_graph, RELEASE_ROOT_ORDER_ABSENT
     from .cuphead_stage_index import data_directory
 except ImportError:
     from cuphead_levels_private_data import exclusive_write
-    from cuphead_stage_graph import stage_graph
+    from cuphead_stage_graph import stage_graph, RELEASE_ROOT_ORDER_ABSENT
     from cuphead_stage_index import data_directory
 
 
@@ -137,16 +137,23 @@ def build_plan(graph):
         tr = nodes[t]
         tf, tp = tr["fields"], refs(tr)
         need(tr["status"] == "decoded", "stage_world_transform_typetree_unverified")
-        need("m_RootOrder" in tf, "stage_world_authored_root_order_missing")
-        need(integer(tf["m_RootOrder"], -0x80000000, 0x7FFFFFFF),
-             "stage_world_authored_root_order_not_int32")
+        if "m_RootOrder" in tf:
+            need(integer(tf["m_RootOrder"], -0x80000000, 0x7FFFFFFF),
+                 "stage_world_authored_root_order_not_int32")
+            root_order=tf["m_RootOrder"]
+        else:
+            need(tr.get("root_order_storage")==RELEASE_ROOT_ORDER_ABSENT,
+                 "stage_world_authored_root_order_missing")
+            # Retain unknown order explicitly; never coerce to zero or
+            # substitute serialized IDs for original root sibling order.
+            root_order=None
         parent = linked(tp.get("/m_Father"), nodes, TRANSFORMS, allow_null=True)
         children = [linked(p, nodes, TRANSFORMS) for p in slots(tp, "/m_Children/", CHILD_SLOT)]
         need(len(children) == len(set(children)), "stage_world_repeated_child")
         owners[t] = {"game_object": game, "transform": t, "transform_type": tr["type"],
                      "active_self": bool(gf["m_IsActive"]), "name": gf["m_Name"], "layer": gf["m_Layer"],
                      "tag": gf["m_Tag"], "parent": parent, "children": children,
-                     "root_order": tf["m_RootOrder"],
+                     "root_order": root_order,
                      "position_words": bits(tf, "m_LocalPosition", "xyz"),
                      "rotation_words": bits(tf, "m_LocalRotation", "xyzw"),
                      "scale_words": bits(tf, "m_LocalScale", "xyz"),
@@ -177,7 +184,7 @@ def build_plan(graph):
     return {"schema": 1, "status": "verified_original_root_pack_structure",
             "build_index": 12, "serialized_file": "level12", "roots": groups,
             "covers_native_instantiation": False, "covers_native_component_state": False,
-            "covers_unity_query_order": False}
+            "covers_unity_query_order": False, "covers_root_sibling_order": False}
 
 
 def summary(plan):
@@ -186,7 +193,8 @@ def summary(plan):
     state = Counter(c["source_status"] for o in owners for c in o["components"])
     return {k:v for k,v in plan.items() if k != "roots" and k != "serialized_sha256"} | {
         "root_count": len(groups), "owner_count": len(owners),
-        "component_count": sum(state.values()), "component_source_status": dict(sorted(state.items())),
+        "component_count": sum(state.values()),
+        "roots_missing_serialized_ordinal": sum(g["owners"][0]["root_order"] is None for g in groups), "component_source_status": dict(sorted(state.items())),
     }
 
 
