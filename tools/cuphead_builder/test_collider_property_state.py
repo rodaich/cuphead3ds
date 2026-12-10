@@ -100,7 +100,18 @@ int main(void) {
     const uint32_t offset[]={0xc0a00000u,0x3f800000u};
     CHECK(cup_u_publish_complete_world_pose(tr,&world));
     CHECK(!cup_u_read_aligned_boundary_interval(box,tr,&interval) && interval.min_xy[0]==987);
+    uint32_t measured[]={0x11111111u,0x22222222u};
+    CHECK(!cup_u_read_verified_box_collider_offset(box,measured) && measured[0]==0x11111111u && measured[1]==0x22222222u);
+    CHECK(!cup_u_read_verified_box_collider_offset(body,measured) && measured[0]==0x11111111u);
+    unsigned char *detached=cup_rt_new(CUP_NATIVE_BOX_COLLIDER_2D,28);
+    CHECK(detached && !cup_u_read_verified_box_collider_offset(detached,measured));
+    const uint32_t signed_zero[]={0x80000000u,0x00800001u};
+    CHECK(cup_u_publish_box_collider_geometry(box,signed_zero,0x3e800000u));
+    CHECK(cup_u_read_verified_box_collider_offset(box,measured) &&
+          measured[0]==0x80000000u && measured[1]==0x00800001u);
     CHECK(cup_u_publish_box_collider_geometry(box,offset,0x3e800000u));
+    CHECK(cup_u_read_verified_box_collider_offset(box,measured) &&
+          measured[0]==offset[0] && measured[1]==offset[1]);
     CHECK(!cup_u_read_aligned_boundary_interval(box,tr,&interval) && interval.max_xy[1]==987);
     CHECK(cup_u_publish_box_collider_geometry(box,offset,0x80000000u));
     CHECK(!cup_u_publish_box_collider_geometry(box,invalid,0));
@@ -144,6 +155,8 @@ int main(void) {
     CHECK(cup_u_confirm_empty_boundary_cast(listed,1,covered,0x80000000u,0,&empty) && empty==1u);
     CHECK(cup_u_confirm_empty_boundary_cast(listed,1,covered,0x80000000u,1,&empty) && empty==0u);
     CHECK(cup_u_finalize_destroy(owner));
+    CHECK(!cup_u_read_verified_box_collider_offset(box,measured) &&
+          measured[0]==offset[0] && measured[1]==offset[1]);
     CHECK(!cup_u_set_monobehaviour_use_gui_layout(script,1));
     CHECK(!cup_u_read_monobehaviour_use_gui_layout(script,&layout) && layout==0);
     CHECK(!cup_u_read_aligned_boundary_interval(box,tr,&interval) && interval.max_xy[1]==-9);

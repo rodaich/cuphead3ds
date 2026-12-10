@@ -41,12 +41,12 @@ def token(i):
     return getattr(i.operand,"value",None)
 
 
-def read_uses(pe,tables):
+def read_uses(pe,tables,field=FIELD):
     result={}
     for rid,m in enumerate(rows(tables,"MethodDef"),1):
-        if m.Rva and m.ImplFlags.miIL and not m.Flags.mdPinvokeImpl and FIELD.to_bytes(4,"little") in body_code_bytes(pe,int(m.Rva)):
+        if m.Rva and m.ImplFlags.miIL and not m.Flags.mdPinvokeImpl and field.to_bytes(4,"little") in body_code_bytes(pe,int(m.Rva)):
             source=CilMethodBody(_DnfileMethodBodyReader(pe,m)).instructions
-            direct=tuple((i.offset,i.opcode.name) for i in source if token(i)==FIELD)
+            direct=tuple((i.offset,i.opcode.name) for i in source if token(i)==field)
             if direct:
                 result[0x06000000|rid]=direct
     return result

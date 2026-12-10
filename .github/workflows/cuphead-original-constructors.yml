@@ -44,6 +44,8 @@ on:
       - 'tools/cuphead_builder/cuphead_platform_virtual_slot.py'
       - 'tools/cuphead_builder/test_cuphead_platform_virtual_slot.py'
       - 'tools/cuphead_builder/test_cuphead_rewired_aot.py'
+      - 'tools/cuphead_builder/cuphead_rewired_button_proof.py'
+      - 'tools/cuphead_builder/test_cuphead_rewired_button_proof.py'
       - 'tools/cuphead_builder/test_cuphead_value_address.py'
       - 'tools/cuphead_builder/native/**'
 
@@ -260,9 +262,15 @@ jobs:
               tools.cuphead_builder.test_cuphead_gameobject_activation \
               tools.cuphead_builder.test_cuphead_player_startdead_proof \
               tools.cuphead_builder.test_cuphead_plane_player_startdead \
+              tools.cuphead_builder.test_cuphead_plane_player_death \
               tools.cuphead_builder.test_cuphead_arcade_player_death \
               tools.cuphead_builder.test_cuphead_level_player_death \
               tools.cuphead_builder.test_cuphead_pause_state \
+              tools.cuphead_builder.test_cuphead_rewired_button_proof \
+              tools.cuphead_builder.test_cuphead_rewired_buttons \
+              tools.cuphead_builder.test_cuphead_ground_center_offset_proof \
+              tools.cuphead_builder.test_cuphead_pause_children \
+              tools.cuphead_builder.test_cuphead_pause_enumerator \
               tools.cuphead_builder.test_cuphead_plane_player_activation \
               tools.cuphead_builder.test_cuphead_player_startdead_position_proof \
               tools.cuphead_builder.test_cuphead_player_death_factory_proof \

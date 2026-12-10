@@ -1962,6 +1962,24 @@ def lower_method(token, record, get_sig, methods, fields, enum32, ref_types, met
                 and sha256(bytes.fromhex("".join(i["bytes"] for i in items))).hexdigest()==scope["body_sha256"],
                 "original scoped Dialoguer.Initialize body changed")
         return (declaration(token,get_sig(token))+" { if (!cup_dialoguer_initialize_bound()) __builtin_trap(); }"),set()
+    pause_children=player_find_proof.get("pause_children") if player_find_proof else None
+    if pause_children and token in (0x06003aed,0x06003ae7):
+        cctor=token==0x06003aed
+        allow=(".cctor","000001") if cctor else ("AddChild","00010112a720")
+        require(tuple(record.get(k) for k in ("assembly","declaring_type_token","type","is_static","is_virtual",
+                                              "name","signature_hex"))==
+                ("Assembly-CSharp.dll","0x020009ca","PauseManager",True,False,*allow)
+                and not (record.get("local_signature_hex") or "")
+                and all(isinstance(i.get("bytes"),str) and re.fullmatch(r"(?:[0-9a-f]{2})+",i["bytes"]) for i in items)
+                and sha256(bytes.fromhex("".join(i["bytes"] for i in items))).hexdigest()==
+                pause_children["body_sha"][0 if cctor else 1],
+                "original PauseManager closed children method changed")
+        if cctor:
+            return (declaration(token,get_sig(token))+
+                    " { if (!cup_u_pause_children_ensure()) __builtin_trap(); }"),set()
+        lookup_types.add("0x020009c8")
+        return (declaration(token,get_sig(token))+" { cup_aot_06003aed(); "
+                "if (!cup_u_pause_children_append(arg0,cup_match_020009c8)) __builtin_trap(); }"),{0x06003aed}
     pause_slot=bool(player_find_proof and "pause_state" in player_find_proof and token in PAUSE_STATE_READERS)
     if pause_slot:
         require(record.get("assembly")=="Assembly-CSharp.dll" and
@@ -2038,8 +2056,29 @@ def lower_method(token, record, get_sig, methods, fields, enum32, ref_types, met
     startdead_position=player_find_proof.get("player_startdead_position") if startdead else None
     arcade_death=player_find_proof.get("arcade_player_death") if player_find_proof and token==0x06003b90 else None
     level_death=player_find_proof.get("level_player_death") if player_find_proof and token==0x06003d64 else None
-    revive=player_find_proof.get("player_revive_slots") if startdead or arcade_death or level_death else None
-    scoped_death=arcade_death or level_death
+    ground_center=player_find_proof.get("ground_center_offset") if player_find_proof and token==0x06003d5d else None
+    ground_cache=(player_find_proof or {}).get("ground_center_components",{}).get("slots",{}).get(token)
+
+    if ground_center:
+        require(tuple(record.get(k) for k in ("assembly","declaring_type_token","type","name",
+                    "signature_hex","is_static","is_virtual","local_signature_hex"))==
+                ("Assembly-CSharp.dll","0x02000a1d","LevelPlayerController","get_center","20001121",
+                 False,True,"0702112d112d") and
+                all(isinstance(i.get("bytes"),str) and re.fullmatch(r"(?:[0-9a-f]{2})+",i["bytes"]) for i in items) and
+                sha256(bytes.fromhex("".join(i["bytes"] for i in items))).hexdigest()==
+                "2b2708199961afaa2ec3beb0310d143ce2db74d2105d9f492ba66400a003027d",
+                "original ground get_center body changed")
+        center_ops={i["offset"]:i for i in items}
+        require(center_ops[0x21ce0c].get("operand")==0x21ce17 and
+                center_ops[0x21ce2e].get("operand") in ("local(0x0000)",0) and
+                center_ops[0x21ce41].get("operand") in ("local(0x0001)",1) and
+                center_ops[0x21ce54].get("operand")==0.0,
+                "original ground get_center branch or borrow changed")
+
+    plane_player_death=player_find_proof.get("plane_player_death") if player_find_proof and token==0x06004105 else None
+    simple_death=arcade_death or plane_player_death
+    revive=player_find_proof.get("player_revive_slots") if startdead or simple_death or level_death else None
+    scoped_death=simple_death or level_death
     revive_delta=scoped_death["revive_delta"] if scoped_death else startdead_delta
     if level_death:
         require(tuple(record.get(k) for k in ("assembly","declaring_type_token","type","name","signature_hex",
@@ -2058,6 +2097,33 @@ def lower_method(token, record, get_sig, methods, fields, enum32, ref_types, met
                            (0x21d0f2,"ldloca.s","local(0x0002)"),(0x21d0fa,"ldc.r4",2.0)):
             require((ins_at[off].get("opcode"),ins_at[off].get("operand"))==(op,arg),
                     "original ground OnDeath vector borrow inputs changed")
+    if plane_player_death:
+        require(tuple(record.get(k) for k in ("assembly","declaring_type_token","type","name","signature_hex",
+                                              "is_static","is_virtual","local_signature_hex"))==
+                ("Assembly-CSharp.dll","0x02000a99","PlanePlayerController","OnDeath","20010111ab20",
+                 False,True,"070112a824")
+                and all(isinstance(i.get("bytes"),str) and re.fullmatch(r"(?:[0-9a-f]{2})+",i["bytes"]) for i in items)
+                and sha256(bytes.fromhex("".join(i["bytes"] for i in items))).hexdigest()==
+                "a57cdee9c5b9f330c245e64605b2dabe592b93fa077f4f56b790974e67b7cd2f",
+                "original scoped PlanePlayerController.OnDeath body changed")
+        sites={ins["offset"]:ins for ins in items}
+        field=sites.get(0x233a19,{})
+        slot=field.get("operand")
+        require((field.get("opcode"),field.get("bytes"))==("ldfld","7ba4470004")
+                and isinstance(slot,dict) and tuple(slot.get(k) for k in
+                    ("kind","table","rid","symbol","declaring_type_token"))==
+                ("metadata_token","Field",0x47a4,"PlanePlayerController::deathEffect","0x02000a99")
+                and all((sites.get(at,{}).get("opcode"),sites.get(at,{}).get("bytes"))==("ldc.i4.1","17")
+                        for at in (0x233a45,0x233a46)),
+                "original normal Plane OnDeath prefab field or factory flags changed")
+        for at,op,name,rid in ((0x233a13,"call","AbstractPlayerController::OnDeath",0x3b35),
+                               (0x233a2b,"call","AbstractMonoBehaviour::get_transform",0x956),
+                               (0x233a47,"callvirt","PlayerDeathEffect::Create",0x3cab)):
+            ins=sites.get(at,{})
+            raw=ins.get("operand")
+            require(ins.get("opcode")==op and isinstance(raw,dict)
+                    and tuple(raw.get(k) for k in ("kind","table","rid","symbol"))==
+                    ("metadata_token","MethodDef",rid,name),"original normal Plane OnDeath managed call changed")
     if arcade_death:
         require(tuple(record.get(k) for k in ("assembly","declaring_type_token","type","name","signature_hex",
                                               "is_static","is_virtual","local_signature_hex"))==
@@ -2304,6 +2370,31 @@ def lower_method(token, record, get_sig, methods, fields, enum32, ref_types, met
                 pos_api=nullable_world_position_member(operand)
                 require(op=="callvirt" and pos_api=="get_position" and ins.get("bytes")=="6f7001000a",
                         "original revive event world position call changed")
+            if ground_center:
+                site=ins["offset"]
+                if site==0x21ce1d:
+                    pos_api=nullable_world_position_member(operand)
+                    require((op,ins["bytes"],pos_api)==("callvirt","6f7001000a","get_position")
+                            and operand.get("rid")==0x170,"original ground center Transform position changed")
+                elif site in (0x21ce30,0x21ce43):
+                    axis=site==0x21ce43
+                    require(op=="ldfld" and member=="UnityEngine.Vector2::"+("y" if axis else "x")
+                            and operand.get("rid")== (0x22c if axis else 0x1fa),
+                            "original ground center offset component changed")
+                elif site==0x21ce49:
+                    require(op=="call" and isinstance(operand,dict) and
+                            (operand.get("table"),operand.get("rid"),operand.get("symbol"))==
+                            ("MethodDef",0x3d58,"LevelPlayerController::get_motor"),
+                            "original ground center motor getter changed")
+                elif site==0x21ce4e:
+                    require(op=="callvirt" and isinstance(operand,dict) and
+                            (operand.get("table"),operand.get("rid"),operand.get("symbol"))==
+                            ("MethodDef",0x3d8c,"LevelPlayerMotor::get_GravityReversalMultiplier")
+                            and get_sig(0x06003d8c)==((),0x0c,True),
+                            "original ground center gravity getter changed")
+                elif site==0x21ce59:
+                    require(op=="newobj" and camera==("ctor","0x01000008",3) and operand.get("rid")==0x1fb,
+                            "original ground center Vector3 constructor changed")
             if level_death:
                 site=ins["offset"]
                 if site in level_death["world"]:
@@ -2321,14 +2412,14 @@ def lower_method(token, record, get_sig, methods, fields, enum32, ref_types, met
                     require(op=="call" and ins["bytes"]=="28fd01000a" and
                             camera==("convert","val:0x01000008","val:0x0100000b") and operand.get("rid")==0x1fd,
                             "original ground OnDeath Vector2 projection changed")
-            if arcade_death and ins["offset"]==arcade_death["world_site"]:
+            if simple_death and ins["offset"]==simple_death["world_site"]:
                 pos_api=nullable_world_position_member(operand)
                 require((op,ins.get("bytes"),pos_api)==("callvirt","6f7001000a","get_position"),
-                        "original Arcade OnDeath world position changed")
-            if arcade_death and ins["offset"]==arcade_death["project_site"]:
+                        "original Arcade/Plane OnDeath world position changed")
+            if simple_death and ins["offset"]==simple_death["project_site"]:
                 require(op=="call" and ins.get("bytes")=="28fd01000a" and
                         camera==("convert","val:0x01000008","val:0x0100000b") and operand.get("rid")==0x1fd,
-                        "original Arcade OnDeath Vector2 projection changed")
+                        "original Arcade/Plane OnDeath Vector2 projection changed")
             if startdead_position:
                 site=ins["offset"]-startdead_delta
                 if site in (0x21d216,0x21d22a):
@@ -2625,6 +2716,9 @@ def lower_method(token, record, get_sig, methods, fields, enum32, ref_types, met
                                 "original player death no longer calls exact Unpause on Paused")
                     adds,pushed=1,("value",)
                     statement=f"if (!cup_u_pause_state_read(&{stack(0)})) __builtin_trap();"
+                if pause_children:
+                    dependencies.add(0x06003aed)
+                    statement="cup_aot_06003aed(); "+statement
             elif startdead and ins["offset"]-startdead_delta in startdead["sites"]:
                 game_object="ref:0x01000012"
                 if ins["offset"]-startdead_delta==0x21d205:
@@ -2794,6 +2888,61 @@ def lower_method(token, record, get_sig, methods, fields, enum32, ref_types, met
                              f"if (local_{slot} != 0x{value & 0xffffffff:08x}u) {{ __builtin_trap(); }} "
                              f"{dest} = cup_rt_intern_string(name_{i}, {len(title)}u); "
                              f"if (!{dest}) {{ __builtin_trap(); }} }}")
+            elif ground_cache and ins["offset"]==ground_cache["site"]:
+                collider=token==0x06003b1d
+                cls,spec=("0x020009d2",0x87) if collider else ("0x02000a1d",0x15)
+                require(op=="call" and types==("self","self") and own_token==cls and
+                        ins.get("bytes")==("288700002b" if collider else "281500002b") and
+                        isinstance(operand,dict) and (operand.get("kind"),operand.get("table"),
+                        operand.get("rid"),operand.get("symbol"))==("metadata_token","MethodSpec",spec,"GetComponent"),
+                        "original ground center cached GetComponent call changed")
+                annotate=tuple(operand.get(k) for k in ("declaring_symbol","scope_assembly","scope_public_key_token",
+                                                        "signature_hex","instantiation_hex"))
+                require(annotate==(None,)*5 or annotate==("UnityEngine.Component::GetComponent",
+                        "UnityEngine.CoreModule","","3001001e00","0a011229" if collider else "0a0112a87c"),
+                        "original ground center cached GetComponent scope changed")
+                target="0x0100000a" if collider else "0x02000a1f"
+                dest=stack(1,"ref:"+target)
+                drops,adds,required,pushed=1,1,("self",),("ref:"+target,)
+                predicate="cup_match_collider2d" if collider else "cup_match_"+target[2:]
+                if not collider:
+                    lookup_types.add(target)
+                # Narrow closed Component<T> operation. The known live
+                # same GameObject is the only lookup scope, in authored
+                # registration order; never search children or other roots.
+                tag_check=("(tag!=0x02000a1du && tag!=0x02000a99u && tag!=0x020009ddu)"
+                           if collider else "tag!=0x02000a1du")
+                statement=(f"{{ unsigned char *go=0; u32 tag=cup_rt_typeof(self); if ({tag_check} || "
+                           f"cup_u_read_component_gameobject(self,&go)!=1 || !go) __builtin_trap(); "
+                           f"{dest}=cup_u_get_component(go,{predicate}); }}")
+            elif ground_center and ins["offset"] in (0x21ce11,0x21ce28,0x21ce3b,0x21ce5e):
+                site=ins["offset"]
+                vec,vec2,collider="val:0x01000008","val:0x0100000b","ref:0x0100000a"
+                if site==0x21ce11:
+                    require(op=="call" and unity_layer_member(operand,"UnityEngine.Vector3::get_zero","00001121")
+                            and operand.get("rid")==0x174,"original ground center zero binding changed")
+                    adds,pushed=1,(vec,)
+                    dest=stack(0,vec)
+                    statement=(f"{dest}.w[0]=0u; {dest}.w[1]=0u; {dest}.w[2]=0u;")
+                elif site in (0x21ce28,0x21ce3b):
+                    require(op=="callvirt" and types[-1:]==(collider,) and
+                            isinstance(operand,dict) and
+                            tuple(operand.get(k) for k in ("kind","table","rid","symbol","signature_hex",
+                                  "scope_assembly","scope_public_key_token"))==
+                            ("metadata_token","MemberRef",0x3b8,"UnityEngine.Collider2D::get_offset",
+                             "2000112d","UnityEngine.Physics2DModule",""),
+                            "original ground center checked collider-offset receiver changed")
+                    drops,adds,required,pushed=1,1,(collider,),(vec2,)
+                    statement=(f"if (!cup_u_read_verified_box_collider_offset({stack(1,collider)},"
+                               f"{stack(1,vec2)}.w)) __builtin_trap();")
+                else:
+                    require(op=="call" and types[-2:]==(vec,vec) and
+                            unity_layer_member(operand,"UnityEngine.Vector3::op_Addition","0002112111211121")
+                            and operand.get("rid")==0x1fc,"original ground center Vector3 add changed")
+                    drops,adds,required,pushed=2,1,(vec,vec),(vec,)
+                    left,right=stack(2,vec),stack(1,vec)
+                    statement=" ".join(f"{left}.w[{j}] = cup_u32(cup_f32({left}.w[{j}]) + cup_f32({right}.w[{j}]));"
+                                       for j in range(3))
             elif op == "nop":
                 pass
             elif dialogue_progress_proof is not None and (
@@ -5028,12 +5177,55 @@ def emit_c(methods, roots, fields=None, enum32=None, ref_types=None, method_owne
                     "method":0x06003d66,"owner":0x02000a1d,"sites":(0x21d205,0x21d20b),
                     "core":(0x06000360,0x06000489),"disabled":0,"covers_original_death_effect":False},
                 "invalid original StartDead owner and activation proof")
+    if player_find_proof is not None and "pause_children" in player_find_proof:
+        require("pause_state" in player_find_proof and unity_registry and arena_ref_writes
+                and ref_types.get("0x020009c8")=="AbstractPausableComponent"
+                and {0x06003aed,0x06003ae7}<=methods.keys()
+                and "0x02b00010" not in ref_types and "0x02d00010" not in ref_types
+                and all(x.get("tag") not in ("0x02b00010","0x02d00010") for x in (array_types or {}).values())
+                and player_find_proof["pause_children"]=={
+                    "class":0x020009ca,"base":0x020009c8,"field":0x040042a6,"closed":"1512050112a720",
+                    "cctor":0x06003aed,"add":0x06003ae7,
+                    "body_sha":("b76ca4cc70e13de75be9a057629cf54d9e45d4372863bb50c0ac2b2f05405dd8",
+                                "6196b38dffc0f3917da78362585e3a37005b5c24af09d50e59d1c42813d6b821"),
+                    "sites":(0x210b5c,0x210b61,0x210993,0x210999),
+                    "beforefieldinit":True,"covers_remove_or_event_dispatch":False},
+                "invalid original PauseManager closed children receipt")
     if player_find_proof is not None and "pause_state" in player_find_proof:
         require(enum32.get("0x020009cb")=="08" and player_find_proof["pause_state"]=={
                     "field":0x040042a4,"owner":0x020009ca,"enum":0x020009cb,"values":(0,1),"cctor":0x06003aed,
                     "reads":PAUSE_STATE_READS,"writes":PAUSE_STATE_WRITES,"requires_real_cctor":True,
                     "covers_cross_assembly_writes":False,"covers_unpause_execution":False},
                 "invalid original PauseManager.state linked receipt")
+    if player_find_proof is not None and "ground_center_components" in player_find_proof:
+        p=player_find_proof["ground_center_components"]
+        require("ground_center_offset" in player_find_proof and unity_registry and arena_ref_writes and
+                isinstance(p,dict) and p.get("wrapper")==0x06000363 and p.get("fast")==0x06000362
+                and p.get("covers_original_registry_materialization") is False and
+                ref_types.get("0x02000a1f")=="LevelPlayerMotor" and
+                isinstance(p.get("slots"),dict) and isinstance(p.get("fields"),dict) and
+                set(p["slots"])=={0x06003b1d,0x06003d58} and
+                set(p["fields"])=={"0x040042d0","0x040044aa","0x040044bb"},
+                "invalid original ground center cached component proof")
+        for method,key,site,spec,target in ((0x06003b1d,"0x040042d0",0x211e06,0x2b000087,0x0100000a),
+                                            (0x06003d58,"0x040044aa",0x21cd4c,0x2b000015,0x02000a1f)):
+            f=p["fields"][key]
+            require(p["slots"][method]==dict(site=site,spec=spec,field=int(key,16),result=target,
+                       offset=f.get("offset"),payload_bytes=f.get("object_size")),
+                    "invalid original ground center cached component site")
+        require(all((fields or {}).get(k)==v for k,v in p["fields"].items()),
+                "invalid original ground center cached component field layout")
+    if player_find_proof is not None and "ground_center_offset" in player_find_proof:
+        require("player_startdead_position" in player_find_proof and unity_registry and
+                externals.get("0x0100000a")==ref_types.get("0x0100000a")=="UnityEngine.Collider2D" and
+                value_types.get("0x01000008")==12 and value_types.get("0x0100000b")==8 and vector2_math=="0x0100000b" and
+                player_find_proof["ground_center_offset"]=={
+                    "method":0x06003d5d,"sites":(0x21ce28,0x21ce3b),"member":0x0a0003b8,
+                    "collider_getter":0x06003b1d,"wrapper":0x060001e5,"injected":0x060001f9,
+                    "gravity_getter":0x06003d8c,"vector_bytes":8,"covers_runtime_geometry":False} and
+                player_find_proof.get("ground_center_vector3")=={
+                    "zero":0x060008f2,"zero_bits":(0,0,0),"cctor":0x06000908,"ctor":0x060008c4,"add":0x060008fc},
+                "invalid original ground center offset/vector proof")
     if player_find_proof is not None and "level_player_death" in player_find_proof:
         center=methods.get(0x06003d5d,{})
         require(all(k in player_find_proof for k in ("player_startdead","player_startdead_position","player_revive_slots"))
@@ -5045,6 +5237,15 @@ def emit_c(methods, roots, fields=None, enum32=None, ref_types=None, method_owne
                     "y_read":(0x21d0d3,0x21d0e1,0x21d0f4),"y_store":0x21d101,"project":0x21d119,
                     "center_site":0x21d0d9,"center_declaration":0x06003b1f,"center_method":0x06003d5d,
                     "revive_delta":-0x129},"invalid original ground LevelPlayerController.OnDeath proof")
+    if player_find_proof is not None and "plane_player_death" in player_find_proof:
+        require(all(k in player_find_proof for k in ("player_startdead","player_startdead_position",
+                                                   "player_revive_slots","pause_state"))
+                and ref_types.get("0x02000a99")=="PlanePlayerController"
+                and player_find_proof["plane_player_death"]=={
+                    "method":0x06004105,"owner":0x02000a99,"world_site":0x233a30,"project_site":0x233a35,
+                    "field":0x040047a4,"factory_flags":(1,1),"revive_delta":0x167f3,
+                    "pause_site":0x233a73,"unpause_site":0x233a7e},
+                "invalid original normal PlanePlayerController.OnDeath proof")
     if player_find_proof is not None and "arcade_player_death" in player_find_proof:
         require(all(k in player_find_proof for k in ("player_startdead","player_startdead_position","player_revive_slots"))
                 and ref_types.get("0x020009dd")=="ArcadePlayerController"
@@ -5683,6 +5884,10 @@ def emit_c(methods, roots, fields=None, enum32=None, ref_types=None, method_owne
         header += ["extern int cup_rt_store_ref(unsigned char *slot, unsigned char *object, u32 type_token);"]
     if any("cup_dialoguer_initialize_bound(" in x for x in bodies):
         header.append("extern int cup_dialoguer_initialize_bound(void);")
+    if any("cup_u_pause_children_ensure(" in body for body in bodies):
+        header.append("extern int cup_u_pause_children_ensure(void);")
+    if any("cup_u_pause_children_append(" in body for body in bodies):
+        header.append("extern int cup_u_pause_children_append(unsigned char *,int (*)(u32));")
     if any("cup_u_pause_state_read(" in body for body in bodies):
         header.append("extern int cup_u_pause_state_read(u32 *);")
     if any("cup_u_pause_state_write(" in body for body in bodies):
@@ -5908,6 +6113,8 @@ def emit_c(methods, roots, fields=None, enum32=None, ref_types=None, method_owne
     for writer in TRANSFORM_WRITES.values():
         if any(writer + "(" in body for body in bodies):
             header.append(f"extern int {writer}(unsigned char *, const u32 *);")
+    if any("cup_u_read_verified_box_collider_offset(" in body for body in bodies):
+        header.append("extern int cup_u_read_verified_box_collider_offset(const unsigned char*,u32*);")
     if any("cup_u_read_transform_world_position(" in body for body in bodies):
         header.append("extern int cup_u_read_transform_world_position(const unsigned char *, u32, u32 *);")
     if not bounds_positions and any("cup_u_set_transform_position(" in body for body in bodies):

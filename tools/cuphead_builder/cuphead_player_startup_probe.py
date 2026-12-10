@@ -35,7 +35,11 @@ try:
     from .cuphead_plane_player_startdead_proof import prove_plane_player_startdead
     from .cuphead_arcade_player_death_proof import prove_arcade_player_death
     from .cuphead_level_player_death_proof import prove_level_player_death
+    from .cuphead_ground_center_offset_proof import PHYSICS as CENTER_PHYSICS, prove_ground_center_offset, prove_ground_center_vector3
+    from .cuphead_ground_center_component_proof import prove_ground_center_components
     from .cuphead_pause_state_proof import prove_pause_state
+    from .cuphead_pause_children_proof import prove_pause_children
+    from .cuphead_plane_player_death_proof import prove_plane_player_death
     from .cuphead_level_player_sprite_links_proof import prove_level_player_sprite_links
     from .cuphead_player_animation_layout import layout_from_metadata as prove_animation_layout
     from .cuphead_player_startdead_position_proof import prove_player_startdead_position
@@ -77,7 +81,11 @@ except ImportError:
     from cuphead_plane_player_startdead_proof import prove_plane_player_startdead
     from cuphead_arcade_player_death_proof import prove_arcade_player_death
     from cuphead_level_player_death_proof import prove_level_player_death
+    from cuphead_ground_center_offset_proof import PHYSICS as CENTER_PHYSICS, prove_ground_center_offset, prove_ground_center_vector3
+    from cuphead_ground_center_component_proof import prove_ground_center_components
     from cuphead_pause_state_proof import prove_pause_state
+    from cuphead_pause_children_proof import prove_pause_children
+    from cuphead_plane_player_death_proof import prove_plane_player_death
     from cuphead_level_player_sprite_links_proof import prove_level_player_sprite_links
     from cuphead_player_animation_layout import layout_from_metadata as prove_animation_layout
     from cuphead_player_startdead_position_proof import prove_player_startdead_position
@@ -278,9 +286,33 @@ def probe(folder,dll,compiler,private_original=None):
                     pass  # No guessed ground center, collider geometry, or altered resurrection coordinates.
             if "level_player_death" in binding:
                 try:
+                    physics=aot.read_methods(folder/"CUPHEAD-MANAGED-METHODS.jsonl",CENTER_PHYSICS+".dll")
+                    binding["ground_center_offset"]=prove_ground_center_offset(md,methods,physics)
+                    binding["ground_center_vector3"]=prove_ground_center_vector3(md,core_methods)
+                except (ValueError,KeyError,OSError):
+                    binding.pop("ground_center_offset",None)
+                    # Keep the preceding frontier rather than fabricate the original center.
+                if "ground_center_offset" in binding:
+                    try:
+                        cache=prove_ground_center_components(md,methods,core_methods)
+                        fields.update(cache["fields"])
+                        binding["ground_center_components"]=cache
+                    except (ValueError,KeyError,OSError):
+                        pass  # No unscoped GetComponent specialization or guessed cache payload.
+                try:
                     binding["pause_state"]=prove_pause_state(md,methods,mono)
                 except (ValueError,KeyError,OSError):
                     pass  # No assumed pause state or replacement for the original Unpause.
+            if "pause_state" in binding:
+                try:
+                    binding["pause_children"]=prove_pause_children(md,methods,mono)
+                except (ValueError,KeyError,OSError):
+                    pass  # No fabricated paused-object collection or early state publication.
+            if "pause_state" in binding and "player_revive_slots" in binding:
+                try:
+                    binding["plane_player_death"]=prove_plane_player_death(md,methods)
+                except (ValueError,KeyError,OSError):
+                    pass  # Keep separate from StartDead; no guessed factory or pause behavior.
             try:
                 sprite_proof=prove_level_player_sprite_links(md,methods,core_methods)
                 shape=prove_animation_layout(md,sha256(bytes(md.game.__data__)).hexdigest())

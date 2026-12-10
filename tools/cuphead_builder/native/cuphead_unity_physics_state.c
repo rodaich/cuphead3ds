@@ -150,6 +150,18 @@ int cup_u_publish_box_collider_geometry(unsigned char *box, const uint32_t offse
     return 1;
 }
 
+int cup_u_read_verified_box_collider_offset(const unsigned char *box,uint32_t out[2])
+{
+    if (!out || !checked(box,CUP_NATIVE_BOX_COLLIDER_2D,BOX_BYTES) || !(box[0]&HAS_GEOMETRY))
+        return 0;
+    const uint32_t x=word_at(box,16), y=word_at(box,20), radius=word_at(box,24);
+    if (!finite(x) || !finite(y) || !finite(radius) || !non_negative(radius))
+        return 0;
+    out[0]=x;
+    out[1]=y;
+    return 1;
+}
+
 static int zero_word(uint32_t w) { return (w & 0x7fffffffu) == 0; }
 
 static double real_word(uint32_t w)

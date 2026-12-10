@@ -45,6 +45,10 @@ typedef struct {
  * Native creation does not imply a known offset or edge radius. */
 int cup_u_publish_box_collider_geometry(unsigned char *box, const uint32_t offset_xy[2],
                                         uint32_t edge_radius);
+/* Narrow Collider2D.get_offset bridge for the proven BoxCollider2D
+ * receiver. Geometry must already be authenticated and published; no
+ * defaults, transform compensation, or other collider shapes. */
+int cup_u_read_verified_box_collider_offset(const unsigned char *box,uint32_t out[2]);
 typedef struct {
     double min_xy[2], max_xy[2];
 } CupBoundaryInterval2D;
