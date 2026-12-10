@@ -255,6 +255,17 @@ jobs:
           test -s "$CUPHEAD_PRIVATE_AUDIT/CUPHEAD-MANAGED-METHODS.jsonl"
           python -m unittest tools.cuphead_builder.test_cuphead_level_activation -v
 
+      - name: Verify original raycast dimensions and single-cast ARM11 interface
+        continue-on-error: true
+        env:
+          CUPHEAD_PRIVATE_AUDIT: build/cuphead-full-runtime-audit
+          ARM11_CC: arm-none-eabi-gcc
+        run: |
+          set -euo pipefail
+          test -s "$CUPHEAD_PRIVATE_AUDIT/CUPHEAD-MANAGED-METHODS.jsonl"
+          test -s "$CUPHEAD_PRIVATE_AUDIT/CUPHEAD-MANAGED-TYPE-INDEX.json"
+          python -m unittest tools.cuphead_builder.test_cuphead_raycast_geometry tools.cuphead_builder.test_cuphead_boxcast_single -v
+
       - name: Execute original collider creation with ARM11 test providers
         continue-on-error: true
         env:
