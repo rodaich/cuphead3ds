@@ -23,6 +23,12 @@ class Unsupported(ValueError):
 
 SCALAR = {0x02, 0x08, 0x09}
 TOKEN_MAX = 0x06FFFFFF
+# These are native Unity registry type tags, not managed TypeRef tokens.
+UNITY_COMPONENT_TAGS = {
+    "UnityEngine.Transform": "0x02fffffeu",
+    "UnityEngine.Collider2D": "0x02fffffdu",
+    "UnityEngine.BoxCollider2D": "0x02fffffcu",
+}
 BIN = {"add": "+", "sub": "-", "mul": "*", "and": "&", "or": "|", "xor": "^"}
 COMPARE = {
     "ceq": ("==", False), "cgt": (">", True), "cgt.un": (">", False),
@@ -628,11 +634,14 @@ def lower_method(token, record, get_sig, methods, fields, enum32, ref_types, met
                         statement = f"{guard}{stack(1, kind)} = {expr};"
                 else:
                     drops, required = 2, (objkind, kind)
-                    if is_ref(kind) and externals.get(kind[4:]) in {"UnityEngine.Transform", "UnityEngine.Collider2D"}:
-                        require(arena_ref_writes and unity_registry, "Transform stores require native runtime")
+                    if is_ref(kind) and (external_class := externals.get(kind[4:])) in UNITY_COMPONENT_TAGS:
+                        require(arena_ref_writes and unity_registry, "Unity component stores require native runtime")
                         ref_expr = stack(1, types[-1])
-                        tag = "0x02fffffdu" if externals.get(kind[4:]) == "UnityEngine.Collider2D" else "0x02fffffeu"
-                        statement = f"{guard}if (!cup_rt_store_ref({slot}, {ref_expr}, {tag})) __builtin_trap();"
+                        tag = UNITY_COMPONENT_TAGS[external_class]
+                        if external_class == "UnityEngine.Collider2D":
+                            statement = f"{guard}cup_store_collider2d({slot}, {ref_expr});"
+                        else:
+                            statement = f"{guard}if (!cup_rt_store_ref({slot}, {ref_expr}, {tag})) __builtin_trap();"
                     elif is_ref(kind) and kind[4:].startswith("0x01"):
                         require(externals.get(kind[4:]) == "UnityEngine.GameObject" and height >= 2,
                                 "only nullable opaque GameObject fields are supported")
@@ -706,9 +715,12 @@ def lower_method(token, record, get_sig, methods, fields, enum32, ref_types, met
                 drops = adds = 1
                 required, pushed = (old,), (kind,)
                 if operand["table"] == "TypeRef":
-                    tag = {"UnityEngine.Transform": "0x02fffffeu", "UnityEngine.Collider2D": "0x02fffffdu", "UnityEngine.BoxCollider2D": "0x02fffffcu"}.get(externals.get(target_type))
-                    require(tag is not None, "unsupported external isinst class")
-                    statement = f"{stack(1, kind)} = ({obj} && cup_rt_typeof({obj}) == {tag}) ? {obj} : 0;"
+                    external_class = externals.get(target_type)
+                    tag = UNITY_COMPONENT_TAGS.get(external_class)
+                    require(unity_registry and tag is not None, "unsupported external isinst class")
+                    match = (f"cup_match_collider2d(cup_rt_typeof({obj}))"
+                             if external_class == "UnityEngine.Collider2D" else f"cup_rt_typeof({obj}) == {tag}")
+                    statement = f"{stack(1, kind)} = ({obj} && {match}) ? {obj} : 0;"
                 else:
                     test_types.add(target_type)
                     statement = f"{stack(1, kind)} = cup_is_{target_type[2:]}({obj});"
@@ -869,7 +881,10 @@ def lower_method(token, record, get_sig, methods, fields, enum32, ref_types, met
                 if actual == "null":
                     return True
                 token = own_token if actual == "self" else actual[4:] if is_ref(actual) else None
-                return reachable_base(token, expected[4:], base_prefixes)
+                return reachable_base(token, expected[4:], base_prefixes) or (
+                    externals.get(token) == "UnityEngine.BoxCollider2D"
+                    and externals.get(expected[4:]) == "UnityEngine.Collider2D"
+                )
 
             require(all(compatible(x, y) for x, y in zip(types[height-drops:], required))
                     and len(required) == drops, "evaluation stack type mismatch")
@@ -1073,19 +1088,23 @@ def emit_c(methods, roots, fields=None, enum32=None, ref_types=None, method_owne
         header.append("extern unsigned char *cup_rt_new_mapped_array(u32 type_token, u32 count, u32 stride, u32 ref_offset);")
     if wrappers:
         header += ["extern unsigned char *cup_rt_new(u32 type_token, u32 payload_bytes);"]
-    if store_types or any("cup_rt_store_ref(" in x for x in bodies):
+    collider_store = any("cup_store_collider2d(" in x for x in bodies)
+    if store_types or collider_store or any("cup_rt_store_ref(" in x for x in bodies):
         header += ["extern int cup_rt_store_ref(unsigned char *slot, unsigned char *object, u32 type_token);"]
-    if test_types or store_types:
+    if test_types or store_types or collider_store or any("cup_rt_typeof(" in x for x in bodies):
         header.append("extern u32 cup_rt_typeof(const unsigned char *object);")
     if any("cup_u_equal(" in x for x in bodies):
         header.append("extern u32 cup_u_equal(unsigned char *left, unsigned char *right);")
-    if any("cup_match_collider2d" in x for x in bodies):
+    if collider_store or any("cup_match_collider2d" in x for x in bodies):
         header.append("static int cup_match_collider2d(u32 tag) { return tag == 0x02fffffdu || tag == 0x02fffffcu; }")
+    if collider_store:
+        header.append("static void cup_store_collider2d(unsigned char *slot, unsigned char *obj) { "
+                      "u32 tag = obj ? cup_rt_typeof(obj) : 0x02fffffdu; "
+                      "if (!cup_match_collider2d(tag) || !cup_rt_store_ref(slot, obj, tag)) __builtin_trap(); }")
+    if any("cup_u_get_component(" in x for x in bodies):
         header.append("extern unsigned char *cup_u_get_component(unsigned char *self, int (*accept)(u32));")
     if any("cup_u_get_transform(" in x for x in bodies):
         header.append("extern unsigned char *cup_u_get_transform(unsigned char *self, u32 transform_type);")
-    if lookup_types:
-        header.append("extern unsigned char *cup_u_get_component(unsigned char *self, int (*accept)(u32));")
     for k in sorted(test_types | lookup_types | store_types):
         accepted = [p for p in sorted(set(ref_types) | {v["tag"] for v in closed_lists.values()} | {v["tag"] for v in array_types.values()}) if reachable_base(p, k, base_prefixes)]
         condition = " || ".join(f"tag == {p}u" for p in accepted)

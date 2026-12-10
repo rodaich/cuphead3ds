@@ -156,7 +156,7 @@ class StageGraphTests(unittest.TestCase):
         opens = []
 
         def load(path):
-            if Path(path) == external_path:
+            if Path(path).resolve() == external_path.resolve():
                 opens.append(path)
                 return SimpleNamespace(file=external_file, objects=[ext])
             return base_loader(path)

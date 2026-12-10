@@ -422,7 +422,7 @@ def plan_platform(index, methods):
        spec:{"tag":tag,"capacity":32}},(root,mt,manager,tag)
 
 
-def execute_arm(path, compiler, obj, cases, component=None, directions=None, properties=None, velocity=None, axes=None, platform=None):
+def execute_arm(path, compiler, obj, cases, component=None, directions=None, properties=None, velocity=None, axes=None, platform=None, bounds=None):
     from elftools.elf.elffile import ELFFile
     from unicorn import Uc, UC_ARCH_ARM, UC_MODE_ARM
     from unicorn.arm_const import (
@@ -618,6 +618,44 @@ def execute_arm(path, compiler, obj, cases, component=None, directions=None, pro
             print("PASS: native Transform lookup preserves scene ownership on ARM11")
 
 
+    if bounds is not None:
+        ctor, bounds_type, motor_type, slots = bounds
+        motor_tag, bounds_tag = int(motor_type, 16), int(bounds_type, 16)
+        game_tag, transform_tag, generic_tag, box_tag = 0x02fffffb, 0x02fffffe, 0x02fffffd, 0x02fffffc
+        # The owner and field layout are a bounded scene fixture, not a
+        # production-level reconstruction or a replacement for Unity physics.
+        if not invoke("cup_rt_bind_arena", arena, 1024):
+            raise ValueError("could not bind the BoundsManager fixture arena")
+        foreign, foreign_box = invoke("cup_rt_new", game_tag, 4), invoke("cup_rt_new", box_tag, 4)
+        if not (invoke("cup_u_register", foreign, foreign)
+                and invoke("cup_u_register", foreign_box, foreign)):
+            raise ValueError("could not register foreign fixture collider")
+        for tags, want_local_box in (((box_tag,), True), ((generic_tag, box_tag), False), ((), False)):
+            go = invoke("cup_rt_new", game_tag, 4)
+            motor = invoke("cup_rt_new", motor_tag, 8)
+            transform = invoke("cup_rt_new", transform_tag, 4)
+            manager = invoke("cup_rt_new", bounds_tag, 16)
+            colliders = [invoke("cup_rt_new", tag, 4) for tag in tags]
+            if not all([go, motor, transform, manager, *colliders]):
+                raise ValueError("could not allocate BoundsManager fixture")
+            for item in (go, motor, transform, *colliders):
+                if not invoke("cup_u_register", item, go):
+                    raise ValueError("could not register BoundsManager fixture")
+            cpu.mem_write(manager + 12, b"TAIL")
+            invoke(f"cup_aot_{ctor:08x}", manager, motor)
+            words = struct.unpack("<III", bytes(cpu.mem_read(manager, 12)))
+            expected_box = colliders[0] if want_local_box else 0
+            if (words[slots["transform"]] != transform or words[slots["boxCollider"]] != expected_box
+                    or words[slots["<Motor>k__BackingField"]] != motor
+                    or bytes(cpu.mem_read(manager + 12, 4)) != b"TAIL"):
+                raise ValueError("original BoundsManager constructed the wrong collider or owner")
+            cached = bytes(cpu.mem_read(motor, 8))
+            if cached[:4] != struct.pack("<I", transform) or cached[4] != 1:
+                raise ValueError("original transform getter did not cache same-owner transform")
+        print("PASS: original BoundsManager constructor and same-owner BoxCollider2D lookup on ARM11")
+        print("Scope: controlled registered objects, not original stage collision or physics.")
+
+
 
 def run(dll, compiler, with_component=False, with_directions=False, with_properties=False, with_velocity=False, with_axes=False, with_platform=False):
     with tempfile.TemporaryDirectory(prefix="cuphead-private-") as tmp:
@@ -805,16 +843,42 @@ def run(dll, compiler, with_component=False, with_directions=False, with_propert
                                     target = parent
                             check_prefixes(hierarchy_prefixes, index, ASSEMBLY, hierarchy_types)
                             check_external_types(external_refs, index, ASSEMBLY)
+                            motor_type = motor_types[0]["metadata_token"]
+                            cache_token = by_name.get("AbstractMonoBehaviour")
+                            if cache_token is None:
+                                raise ValueError("missing original transform cache declaring class")
+                            for field_name, offset in (("_transform", 0), ("_transformCached", 4)):
+                                fields = [f for f in local_rows[cache_token]["field_metadata"]
+                                          if f["name"] == field_name and f.get("static") is False]
+                                if len(fields) != 1:
+                                    raise ValueError("original transform cache metadata missing")
+                                f = fields[0]
+                                hierarchy_fields[f["metadata_token"]] = {
+                                    "owner": "AbstractMonoBehaviour", "owner_token": cache_token,
+                                    "symbol": "AbstractMonoBehaviour::" + field_name,
+                                    "signature_hex": f["signature_hex"], "offset": offset, "object_size": 8,
+                                }
+                            slots = {f["name"]: i for i, f in enumerate(instance_fields)}
+                            if slots.keys() != {"transform", "boxCollider", "<Motor>k__BackingField"}:
+                                raise ValueError("original BoundsManager fixture field names changed")
                             try:
-                                emit_c(methods, [token], {**hierarchy_fields, **candidate},
+                                bounds_source = emit_c(methods, [token], {**hierarchy_fields, **candidate},
                                        ref_types={**hierarchy_types, bounds_token: bounds_types[0]["full_name"],
                                                   motor_types[0]["metadata_token"]: "LevelPlayerMotor", **external_refs},
                                        object_sizes={bounds_token: 12}, base_prefixes=hierarchy_prefixes,
                                        unity_registry=True, arena_ref_writes=True, external_types=external_refs)
                             except (ValueError, KeyError, NotImplementedError) as exc:
                                 print("Bounds layout lowering blocked:", type(exc).__name__, str(exc).rsplit(": ", 1)[-1][:160])
+                                if with_component and with_platform:
+                                    raise
                             else:
-                                print("Bounds layout lowering emitted C; not executed")
+                                if with_component and with_platform:
+                                    bounds_obj = work / "bounds-arm11.o"
+                                    compile_object(bounds_source, bounds_obj, compiler)
+                                    execute_arm(work, compiler, bounds_obj, [],
+                                                bounds=(token, bounds_token, motor_type, slots))
+                                else:
+                                    print("Bounds layout lowering emitted C; integrated suite executes it")
 
                         try:
                             emit_c(methods, [token], {})
