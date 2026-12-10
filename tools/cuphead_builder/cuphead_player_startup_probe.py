@@ -25,7 +25,7 @@ except ImportError:
 def probe(folder,dll,compiler):
     index=json.loads((folder/"CUPHEAD-MANAGED-TYPE-INDEX.json").read_text(encoding="utf-8"))
     methods=aot.read_methods(folder/"CUPHEAD-MANAGED-METHODS.jsonl",GAME)
-    binding=prove_player_find_binding(dll,folder)
+    binding=prove_player_find_binding(dll,folder,verify_arrays=True)
     md=Metadata(dll)
     try:
         fields,refs,prefixes=dry_slots(index,md.game.net.mdtables)

@@ -75,6 +75,41 @@ uint32_t cup_rt_typeof(const unsigned char *object)
     return token;
 }
 
+int cup_rt_read_payload_size(const unsigned char *object, uint32_t type_token, uint32_t *bytes)
+{
+    if (!arena || !object || !bytes || type_token <= 0x02000000u || type_token > 0x02ffffffu)
+        return 0;
+    uintptr_t start = (uintptr_t)arena, ptr = (uintptr_t)object;
+    if ((ptr & (ALIGNMENT - 1u)) || ptr < start || ptr - start < HEADER_BYTES
+        || ptr - start >= used)
+        return 0;
+
+    /* A plausible tag and length before an interior address are not a live
+     * allocation. Walk current allocation boundaries from the arena base. */
+    uint32_t candidate = (uint32_t)(ptr - start) - HEADER_BYTES;
+    for (uint32_t offset = 0; offset <= candidate;) {
+        uint32_t remaining = used - offset;
+        if (remaining < HEADER_BYTES + ALIGNMENT)
+            return 0;
+        uint32_t tag = get_u32(arena + offset);
+        uint32_t size = get_u32(arena + offset + 4);
+        if (tag <= 0x02000000u || tag > 0x02ffffffu || !size || size > remaining - HEADER_BYTES
+            || size > UINT32_MAX - HEADER_BYTES - (ALIGNMENT - 1u))
+            return 0;
+        uint32_t total = (HEADER_BYTES + size + ALIGNMENT - 1u) & ~(ALIGNMENT - 1u);
+        if (total > remaining)
+            return 0;
+        if (offset == candidate) {
+            if (tag != type_token)
+                return 0;
+            *bytes = size;
+            return 1;
+        }
+        offset += total;
+    }
+    return 0;
+}
+
 int cup_rt_matches_payload(const unsigned char *object, uint32_t type_token, uint32_t bytes)
 {
     return type_token && cup_rt_typeof(object) == type_token && get_u32(object - 4) == bytes;

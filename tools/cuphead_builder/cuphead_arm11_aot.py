@@ -453,6 +453,7 @@ def compare(op, lhs, rhs):
 
 PLAYER_FIND_ELEMENT="0x020009d2"
 PLAYER_FIND_ARRAY="0x02d00002"
+PLAYER_BOOL_ARRAY="0x02c00002"
 GROUND_ACTION_TAG="0x02f002a0"
 TRANSFORM_LIST_SPEC="15120501120d"
 
@@ -1486,6 +1487,7 @@ def lower_method(token, record, get_sig, methods, fields, enum32, ref_types, met
                        and record.get("type")=="Level" and record.get("name")=="CreatePlayers"
                        and record.get("signature_hex")=="200001")
     locals_ = locals_signature(token, record, enum32, local_signatures, ref_types, value_types, player_find_array)
+    player_arrays=player_find_proof.get("arrays",{}) if player_find_array else {}
     edges, reads, writes = {}, {}, {}
     switch_labels = set()
     states = {0: ()}
@@ -1986,6 +1988,51 @@ def lower_method(token, record, get_sig, methods, fields, enum32, ref_types, met
             elif op == "ldfld" and height and types[-1] == "collider-projection":
                 drops = adds = 1
                 required,pushed = ("collider-projection",),("float",)
+            elif op=="newarr" and player_arrays and ins.get("offset") in (
+                    *player_arrays["new_controller"],*player_arrays["new_bool"]):
+                require(height and types[-1]=="value","original array creation needs Int32 length")
+                is_bool=ins["offset"] in player_arrays["new_bool"]
+                require(isinstance(operand,dict) and operand.get("kind")=="metadata_token" and
+                        ((is_bool and operand.get("table")=="TypeRef" and operand.get("symbol")=="System.Boolean")
+                         or (not is_bool and operand.get("table")=="TypeDef"
+                             and operand.get("rid")==int(PLAYER_FIND_ELEMENT,16)&0xffffff)),
+                        "original newarr does not name the proved CLR element type")
+                kind="ref:"+(PLAYER_BOOL_ARRAY if is_bool else PLAYER_FIND_ARRAY)
+                drops,adds=1,1
+                required,pushed=("value",),(kind,)
+                count,dest=stack(1),stack(1,kind)
+                make=(f"cup_rt_new_cli_byte_array({PLAYER_BOOL_ARRAY}u,{count})" if is_bool else
+                      f"cup_rt_new_mapped_array({PLAYER_FIND_ARRAY}u,{count},4u,0u)")
+                statement=f"{dest}={make}; if (!{dest}) {{ __builtin_trap(); }}"
+            elif op=="stelem.ref" and player_arrays and ins.get("offset") in player_arrays["stelem.ref"]:
+                kind="ref:"+PLAYER_FIND_ARRAY
+                require(height>=3 and types[-3:-1]==(kind,"value")
+                        and types[-1] in {"ref:"+PLAYER_FIND_ELEMENT,"null"},
+                        "original stelem.ref requires typed controller array and controller reference")
+                drops,required=3,types[-3:]
+                lookup_types.add(PLAYER_FIND_ELEMENT)
+                base,index,value=stack(3,kind),stack(2),stack(1,types[-1])
+                statement=(f"{{ unsigned char *slot=cup_rt_checked_mapped_element({base},{PLAYER_FIND_ARRAY}u,{index},4u,0u); "
+                           f"unsigned char *obj={value}; u32 tag=obj ? cup_rt_typeof(obj) : {PLAYER_FIND_ELEMENT}u; "
+                           f"if (!slot || !cup_match_{PLAYER_FIND_ELEMENT[2:]}(tag) || !cup_rt_store_ref(slot,obj,tag)) "
+                           "{ __builtin_trap(); } }")
+            elif op=="stelem.i1" and player_arrays and ins.get("offset") in player_arrays["stelem.i1"]:
+                kind="ref:"+PLAYER_BOOL_ARRAY
+                require(height>=3 and types[-3:]==(kind,"value","value"),
+                        "original stelem.i1 requires checked packed Boolean array and scalar value")
+                drops,required=3,types[-3:]
+                statement=(f"if (!cup_rt_store_cli_byte_element({stack(3,kind)},{PLAYER_BOOL_ARRAY}u,"
+                           f"{stack(2)},{stack(1)})) {{ __builtin_trap(); }}")
+            elif op in {"ldelem.i1","ldelem.u1"} and player_arrays and ins.get("offset") in player_arrays[op]:
+                kind="ref:"+PLAYER_BOOL_ARRAY
+                require(height>=2 and types[-2:]==(kind,"value"),"original array read needs packed Boolean array and index")
+                drops,adds=2,1
+                required,pushed=(kind,"value"),("value",)
+                dst=stack(2)
+                statement=(f"if (!cup_rt_load_cli_byte_element({stack(2,kind)},{PLAYER_BOOL_ARRAY}u,"
+                           f"{stack(1)},&{dst})) {{ __builtin_trap(); }}")
+                if op=="ldelem.i1":
+                    statement+=f" if ({dst} & 128u) {dst} |= 0xffffff00u;"
             elif op=="ldelem.ref" and player_find_array:
                 kind="ref:"+PLAYER_FIND_ARRAY
                 result="ref:"+PLAYER_FIND_ELEMENT
@@ -2104,7 +2151,7 @@ def lower_method(token, record, get_sig, methods, fields, enum32, ref_types, met
                 if setup_dict_field:
                     require(objkind == "ref:" + BOUNDS_ABI["owner"],
                             "Bounds side map read requires a typed Bounds reference")
-                offset, width, marker = field_layout(owner_name, owner_token, operand, fields, enum32, ref_types, borrowed or is_ref(objkind), value_types, closed_lists, externals, array_types, bounds_dict=dict_field or setup_dict_field, ground_action_proof=ground_action_proof)
+                offset, width, marker = field_layout(owner_name, owner_token, operand, fields, enum32, ref_types, borrowed or is_ref(objkind), value_types, closed_lists, externals, array_types, bounds_dict=dict_field or setup_dict_field, ground_action_proof=ground_action_proof, player_arrays=player_arrays)
                 kind = marker if is_ref(marker) else value_kind(marker)
                 if borrowed:
                     require(kind in ("value", "float") or is_value(kind), "value borrow cannot read a reference field")
@@ -3007,7 +3054,7 @@ def lower_method(token, record, get_sig, methods, fields, enum32, ref_types, met
     return "\n".join([*lines, "}"]), dependencies
 
 
-def field_layout(owner_name, owner_token, operand, fields, enum32, ref_types, through_reference, value_types, closed_lists, externals, array_types, bounds_dict=False, ground_action_proof=None):
+def field_layout(owner_name, owner_token, operand, fields, enum32, ref_types, through_reference, value_types, closed_lists, externals, array_types, bounds_dict=False, ground_action_proof=None, player_arrays=None):
     """Validate explicit byte layout and the identity of the field's receiver."""
     require(isinstance(operand, dict) and operand.get("kind") == "metadata_token"
             and operand.get("table") == "Field", "requires a local FieldDef")
@@ -3031,15 +3078,20 @@ def field_layout(owner_name, owner_token, operand, fields, enum32, ref_types, th
                 "field declaring TypeDef does not match receiver")
     if metadata_owner is not None:
         require(metadata_owner == owner_token, "field owner token disagrees with managed metadata")
-    if blob[1:3] == b"\x1d\x11":  # SZARRAY VALUETYPE
+    if blob[1:3] == b"\x1d\x11" or (player_arrays and blob[1:3]==b"\x1d\x12"):
         coded, end = compressed_uint(blob, 3)
         table = {0: 0x02000000, 1: 0x01000000}.get(coded & 3)
         require(table is not None and 0 < coded >> 2 <= 0xffffff and end == len(blob),
                 "invalid single-dimensional value-array field signature")
         elem = f"0x{table | (coded >> 2):08x}"
-        require(elem in array_types, f"array field element {elem} has no verified array ABI")
         require(owner_token in ref_types and ref_types[owner_token] == owner_name, "unbound array field receiver")
-        marker = "ref:" + array_types[elem]["tag"]
+        if (player_arrays and rid==player_arrays.get("controller_field") and owner_token=="0x02000491"
+                and owner_name=="Level" and elem==PLAYER_FIND_ELEMENT
+                and binding.get("symbol")=="Level::players" and blob.hex()=="061d12a748"):
+            marker="ref:"+PLAYER_FIND_ARRAY
+        else:
+            require(blob[2]==0x11 and elem in array_types, f"array field element {elem} has no verified array ABI")
+            marker = "ref:" + array_types[elem]["tag"]
     elif blob[1] == 0x15:  # GENERICINST, closed verified reference-list binding only.
         spec = blob[1:].hex()
         if bounds_dict:
@@ -3168,6 +3220,15 @@ def emit_c(methods, roots, fields=None, enum32=None, ref_types=None, method_owne
                 and ref_types.get(PLAYER_FIND_ELEMENT)=="AbstractPlayerController"
                 and PLAYER_FIND_ARRAY not in ref_types and 0x060012c4 in methods,
                 "invalid original player scene query proof")
+    if player_find_proof is not None and "arrays" in player_find_proof:
+        shape=player_find_proof["arrays"]
+        require(isinstance(shape,dict) and set(shape)=={"new_controller","new_bool","controller_field",
+                "stelem.ref","stelem.i1","ldelem.i1","ldelem.u1"}
+                and type(shape["controller_field"]) is int and 0<shape["controller_field"]<0x1000000
+                and all(isinstance(v,tuple) and all(type(off) is int and off>=0 for off in v)
+                        for k,v in shape.items() if k!="controller_field")
+                and not (set(shape["new_controller"])&set(shape["new_bool"])),
+                "invalid original player array site bindings")
     if platform_addchild_dispatch is not None:
         require(unity_registry and isinstance(platform_addchild_dispatch,dict)
                 and set(platform_addchild_dispatch)=={"offset","declaration","targets","abstract_receiver_types"}
@@ -3593,8 +3654,14 @@ def emit_c(methods, roots, fields=None, enum32=None, ref_types=None, method_owne
         header.append("extern unsigned char *cup_u_get_component(unsigned char *self, int (*accept)(u32));")
     if any("cup_u_get_transform(" in x for x in bodies):
         header.append("extern unsigned char *cup_u_get_transform(unsigned char *self, u32 transform_type);")
+    native_array_tags={v["tag"] for v in array_types.values()}
+    if player_find_proof is not None:
+        native_array_tags.add(PLAYER_FIND_ARRAY)
+        if "arrays" in player_find_proof:
+            native_array_tags.add(PLAYER_BOOL_ARRAY)
     for k in sorted(test_types | lookup_types | store_types):
-        accepted = [p for p in sorted(set(ref_types) | {v["tag"] for v in closed_lists.values()} | {v["tag"] for v in array_types.values()}) if reachable_base(p, k, base_prefixes)]
+        accepted = [p for p in sorted(set(ref_types) | {v["tag"] for v in closed_lists.values()} | native_array_tags)
+                    if reachable_base(p, k, base_prefixes)]
         condition = " || ".join(f"tag == {p}u" for p in accepted)
         header.append(f"static inline int cup_match_{k[2:]}(u32 tag) {{ return {condition}; }}")
         if k in test_types:
@@ -3613,6 +3680,12 @@ def emit_c(methods, roots, fields=None, enum32=None, ref_types=None, method_owne
         header.append("extern int cup_transform_list_managed_contains(unsigned char *, u32, u32, unsigned char *, u32 *);")
     if any("cup_delegate_invoke(" in body for body in bodies):
         header.append("extern int cup_delegate_invoke(u32, unsigned char *, unsigned char *);")
+    if any("cup_rt_new_cli_byte_array(" in body for body in bodies):
+        header.append("extern unsigned char *cup_rt_new_cli_byte_array(u32, u32);")
+    if any("cup_rt_store_cli_byte_element(" in body for body in bodies):
+        header.append("extern int cup_rt_store_cli_byte_element(unsigned char *, u32, u32, u32);")
+    if any("cup_rt_load_cli_byte_element(" in body for body in bodies):
+        header.append("extern int cup_rt_load_cli_byte_element(const unsigned char *, u32, u32, u32 *);")
     if any("cup_u_find_active_components(" in body for body in bodies):
         header.append("extern int cup_u_find_active_components(int (*accept_type)(u32), u32, unsigned char **);")
     if any("cup_rt_read_mapped_array_count(" in body for body in bodies):
