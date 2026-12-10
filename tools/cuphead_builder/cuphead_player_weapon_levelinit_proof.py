@@ -114,7 +114,7 @@ def private_data_span(md,t):
     return rva
 
 
-def prove_player_weapon_levelinit(md,methods,core_audit):
+def _prove_weapon_levelinit(md,methods,core_audit,*,consumer_only):
     pe=md.game
     t=pe.net.mdtables
     owner,curse=(at(t,"TypeDef",rid) for rid in (OWNER&0xffffff,0x304))
@@ -141,6 +141,18 @@ def prove_player_weapon_levelinit(md,methods,core_audit):
     need(type_name(ints)=="System.Int32","weapon_levelinit_original_array_element_unverified")
     mono=md.load(md.directory/CLR)
     need(mono.net.mdtables is clr_t,"weapon_levelinit_signed_mono_image_unverified")
+    uses=direct_accesses(pe)
+    random=prove_original_puzzle_random(md,methods,core_audit)
+    need(random["member"]==RNG,"weapon_levelinit_unlinked_rng")
+    checked={"method":METHOD,"owner":OWNER,"local_signature":LOCAL_SIGNATURE,"array_local":1,
+        "array_field":FIELD,"cctor":CCTOR,"length":LENGTH,"sites":SITES,"rva_field":RVA_FIELD,
+        "initialization_byte_count":LENGTH*WIDTH,"rng_member":RNG,"rng_wrapper":random["wrapper"],
+        "rng_native":random["native_draw"],"raw_field_accesses":uses,"covers_native_rng":False,
+        "covers_cctor_execution":False,"covers_live_array_mutation":False}
+    if consumer_only:
+        # Compiling the consumer does not authorize publishing static state.
+        # The generated native getter still rejects an unenrolled array.
+        return {**checked,"initializer_verified":False}
     signed_member(t,at(clr_t,"Assembly",1),INIT_MEMBER&0xffffff,
                   "System.Runtime.CompilerServices.RuntimeHelpers","InitializeArray","000201128235118239")
     need(type_name(at(clr_t,"TypeDef",0x61))=="System.Runtime.CompilerServices.RuntimeHelpers",
@@ -156,15 +168,18 @@ def prove_player_weapon_levelinit(md,methods,core_audit):
          wrap.instructions[-2].opcode.name=="call" and tok(wrap.instructions[-2])==0x060006c0,
          "weapon_levelinit_signed_initializer_wrapper_unverified")
     private_data_span(md,t)
-    uses=direct_accesses(pe)
-    random=prove_original_puzzle_random(md,methods,core_audit)
-    need(random["member"]==RNG,"weapon_levelinit_unlinked_rng")
-    return {"method":METHOD,"owner":OWNER,"local_signature":LOCAL_SIGNATURE,"array_local":1,
-            "array_field":FIELD,"cctor":CCTOR,"length":LENGTH,"sites":SITES,"rva_field":RVA_FIELD,
-            "initialization_byte_count":LENGTH*WIDTH,"initializer_member":INIT_MEMBER,"initializer":0x060006c1,
-            "initializer_native":0x060006c0,"rng_member":RNG,"rng_wrapper":random["wrapper"],
-            "rng_native":random["native_draw"],"raw_field_accesses":uses,"covers_native_rng":False,
-            "covers_cctor_execution":False,"covers_live_array_mutation":False}
+    return {**checked,"initializer_verified":True,"initializer_member":INIT_MEMBER,
+            "initializer":0x060006c1,"initializer_native":0x060006c0}
+
+
+def prove_player_weapon_levelinit_consumer(md,methods,core_audit):
+    """Prove CIL read scope and stack semantics, not loading of private static data."""
+    return _prove_weapon_levelinit(md,methods,core_audit,consumer_only=True)
+
+
+def prove_player_weapon_levelinit(md,methods,core_audit):
+    """Prove both the consumer and the exact original InitializeArray input path."""
+    return _prove_weapon_levelinit(md,methods,core_audit,consumer_only=False)
 
 
 def extract_private_weapon_init_bytes(md,methods,core_audit):

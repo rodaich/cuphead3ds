@@ -41,6 +41,20 @@ class WeaponLevelInitProofTests(TestCase):
 
     @skipUnless(os.getenv("CUPHEAD_PRIVATE_AUDIT") and os.getenv("CUPHEAD_ORIGINAL_GAME_ASSEMBLY"),
                 "requires authorized exact linked game/Core/Mono DLLs")
+    def test_linked_original_consumer_is_independent_of_initializer_publication(self):
+        log=Path(os.environ["CUPHEAD_PRIVATE_AUDIT"])/"CUPHEAD-MANAGED-METHODS.jsonl"
+        md=Metadata(Path(os.environ["CUPHEAD_ORIGINAL_GAME_ASSEMBLY"]))
+        try:
+            result=p.prove_player_weapon_levelinit_consumer(md,read_methods(log,p.GAME),read_methods(log,CORE))
+        finally:
+            md.close()
+        self.assertEqual(result["array_local"],1)
+        self.assertEqual(result["array_field"],0x04001216)
+        self.assertFalse(result["initializer_verified"])
+        self.assertNotIn("initializer_native",result)
+
+    @skipUnless(os.getenv("CUPHEAD_PRIVATE_AUDIT") and os.getenv("CUPHEAD_ORIGINAL_GAME_ASSEMBLY"),
+                "requires authorized exact linked game/Core/Mono DLLs")
     def test_linked_original_rng_and_private_file_backed_array(self):
         log=Path(os.environ["CUPHEAD_PRIVATE_AUDIT"])/"CUPHEAD-MANAGED-METHODS.jsonl"
         md=Metadata(Path(os.environ["CUPHEAD_ORIGINAL_GAME_ASSEMBLY"]))
@@ -53,6 +67,7 @@ class WeaponLevelInitProofTests(TestCase):
         self.assertEqual(result["local_signature"],"070212903c1d08")
         self.assertEqual(result["rng_native"],0x06000b41)
         self.assertEqual(result["length"],9)
+        self.assertTrue(result["initializer_verified"])
         self.assertFalse(result["covers_cctor_execution"])
         self.assertFalse(result["covers_native_rng"])
         self.assertNotIn("data",result)

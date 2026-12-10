@@ -37,7 +37,7 @@ try:
     from .cuphead_player_death_factory_proof import prove_player_death_factory
     from .cuphead_player_revive_slots_proof import prove_player_revive_slots
     from .cuphead_player_revive_position_proof import prove_player_revive_position
-    from .cuphead_player_weapon_levelinit_proof import prove_player_weapon_levelinit
+    from .cuphead_player_weapon_levelinit_proof import prove_player_weapon_levelinit_consumer
     from .cuphead_weapon_prefabs_enum_proof import prove_weapon_prefabs_enum
     from .cuphead_weapon_prefabs_dictionary_proof import prove_weapon_prefabs_dictionary
     from .cuphead_player_death_effect_layout import prove_player_revive_event_abi
@@ -73,7 +73,7 @@ except ImportError:
     from cuphead_player_death_factory_proof import prove_player_death_factory
     from cuphead_player_revive_slots_proof import prove_player_revive_slots
     from cuphead_player_revive_position_proof import prove_player_revive_position
-    from cuphead_player_weapon_levelinit_proof import prove_player_weapon_levelinit
+    from cuphead_player_weapon_levelinit_proof import prove_player_weapon_levelinit_consumer
     from cuphead_weapon_prefabs_enum_proof import prove_weapon_prefabs_enum
     from cuphead_weapon_prefabs_dictionary_proof import prove_weapon_prefabs_dictionary
     from cuphead_player_death_effect_layout import prove_player_revive_event_abi
@@ -125,6 +125,8 @@ def probe(folder,dll,compiler,private_original=None):
         # compile-only probe useful without substituting an immediate destroy.
         cleanup=None
     object_sizes={}
+    weapon_rejection=None
+
     map_progress=None
     dialogue_progress=None
     md=Metadata(dll)
@@ -249,9 +251,18 @@ def probe(folder,dll,compiler,private_original=None):
             except (ValueError,KeyError,OSError):
                 pass  # No unproved lookup/instance material alias.
             try:
-                binding["player_weapon_levelinit"]=prove_player_weapon_levelinit(md,methods,core_methods)
-            except (ValueError,KeyError,OSError):
-                pass  # Keep the real array work in the original curse branch.
+                binding["player_weapon_levelinit"]=prove_player_weapon_levelinit_consumer(md,methods,core_methods)
+            except (ValueError,KeyError,OSError) as exc:
+                # Fixed labels only. Never surface parser/source value text.
+                known={"weapon_levelinit_wrong_original_static_scope","weapon_levelinit_original_local_or_cctor_unverified",
+                     "weapon_levelinit_original_il_fingerprint_unverified","weapon_levelinit_cursed_branch_or_slot_flow_unverified",
+                     "weapon_levelinit_cctor_initialization_order_unverified","weapon_levelinit_original_array_element_unverified",
+                     "weapon_levelinit_signed_mono_image_unverified","weapon_levelinit_static_alias_or_writer_unverified",
+                     "weapon_levelinit_unlinked_rng","transform_list_original_body_disagrees_with_audit",
+                     "transform_list_wrong_original_method"}
+                reason=str(exc)
+                weapon_rejection=reason if reason in known else "weapon_levelinit_consumer_unverified"
+
             try:
                 binding["weapon_prefabs_enum"]=prove_weapon_prefabs_enum(md,methods,mono)
             except (ValueError,KeyError,OSError):
@@ -301,7 +312,8 @@ def probe(folder,dll,compiler,private_original=None):
                         level_progress_binding=level_binding,managed_strings=dialogue_progress is not None,
                         dialogue_progress_proof=dialogue_progress)
     except aot.Unsupported as exc:
-        return safe_frontier(exc)
+        summary=safe_frontier(exc)
+        return summary+("; proof "+weapon_rejection if weapon_rejection and "method 0x06003e6d" in summary else "")
     with tempfile.TemporaryDirectory(prefix="cuphead-startup-dry-") as tmp:
         obj=Path(tmp)/"startup.o"
         subprocess.run([sys.executable,"-c",
