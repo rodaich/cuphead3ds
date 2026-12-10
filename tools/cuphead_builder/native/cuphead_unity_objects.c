@@ -786,6 +786,27 @@ int cup_u_register_named_gameobject(unsigned char *owner, unsigned char *transfo
     return 1;
 }
 
+/* Component.name and GameObject.name share the actual live owner name,
+ * not a second per-component string (Unity 2017 Object.name API). This
+ * narrow native bridge is used only at the authenticated LevelInit call.
+ * A source-enrolled controller is already attached before LevelInit.
+ * https://docs.unity3d.com/2017.4/Documentation/ScriptReference/Object-name.html */
+int cup_u_set_player_controller_object_name(const unsigned char *receiver, const unsigned char *name)
+{
+    const uint32_t type = cup_rt_typeof(receiver);
+    if (type != 0x02000a1du && type != 0x02000a99u && type != 0x020009ddu)
+        return 0;
+    unsigned char *owner;
+    uint32_t length;
+    if (!cup_u_read_component_gameobject(receiver,&owner) || !cup_rt_string_length(name,&length))
+        return 0;
+    const unsigned i=find(owner);
+    if (i==count)
+        return 0;
+    entries[i].name=name;
+    return 1;
+}
+
 int cup_u_read_named_gameobject(const unsigned char *owner, const unsigned char **name)
 {
     sync();

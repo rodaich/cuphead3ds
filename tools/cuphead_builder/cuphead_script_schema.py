@@ -1,5 +1,6 @@
 """Recover stripped Unity 2017 MonoBehaviour fields from verified local DLLs."""
 from collections import Counter
+from contextlib import contextmanager
 import re
 
 HEADER = ("m_GameObject", "m_Enabled", "m_Script", "m_Name")
@@ -9,6 +10,33 @@ VERSION = re.compile(r"2017\.\d+\.\d+[abfp]\d+")
 
 class ScriptSchemaError(ValueError):
     pass
+
+
+# Only these fixed codes may cross the public diagnostic boundary.
+SCHEMA_PHASES = frozenset({
+    "generator_import_unverified", "monoscript_decode_unverified",
+    "managed_inventory_unverified", "generator_construct_unverified",
+    "generator_load_assembly_unverified", "generator_lookup_unverified",
+    "monobehaviour_stock_unverified", "stock_header_decode_unverified",
+    "generator_tree_merge_unverified", "payload_decode_unverified",
+    "payload_byte_extent_unverified",
+})
+
+
+@contextmanager
+def schema_phase(label):
+    if label not in SCHEMA_PHASES:
+        raise ValueError("invalid schema diagnostic phase")
+    try:
+        yield
+    except ScriptSchemaError:
+        raise
+    except Exception as exc:
+        # Do not propagate identities, byte counts or text from library failures.
+        if label == "payload_decode_unverified" and isinstance(exc, ValueError) and re.fullmatch(
+                r"Expected to read [0-9]+ bytes, but only read [0-9]+ bytes", str(exc)):
+            label = "payload_byte_extent_unverified"
+        raise ScriptSchemaError(label) from None
 
 
 def require(condition, reason):
@@ -35,10 +63,13 @@ def stock_plus_suffix(stock, generated):
 
 
 def decode_strict(obj, stock, generated):
-    header = obj.read_typetree(nodes=stock, check_read=False)
+    with schema_phase("stock_header_decode_unverified"):
+        header = obj.read_typetree(nodes=stock, check_read=False)
     require(isinstance(header, dict) and set(HEADER) <= header.keys(), "invalid_stock_header")
-    tree, keys = stock_plus_suffix(stock, generated)
-    decoded = obj.read_typetree(nodes=tree, check_read=True)
+    with schema_phase("generator_tree_merge_unverified"):
+        tree, keys = stock_plus_suffix(stock, generated)
+    with schema_phase("payload_decode_unverified"):
+        decoded = obj.read_typetree(nodes=tree, check_read=True)
     require(isinstance(decoded, dict) and set(HEADER).union(keys) <= decoded.keys()
             and all(decoded[key] == header[key] for key in HEADER), "generated_payload_mismatch")
     return decoded, keys
@@ -79,31 +110,38 @@ class ManagedScriptSchemas:
         return assemblies
 
     def decode(self, obj, script):
-        from UnityPy.enums import ClassIDType
-        from UnityPy.helpers.Tpk import get_typetree_node
-        from UnityPy.helpers.TypeTreeGenerator import TypeTreeGenerator
+        with schema_phase("generator_import_unverified"):
+            from UnityPy.enums import ClassIDType
+            from UnityPy.helpers.Tpk import get_typetree_node
+            from UnityPy.helpers.TypeTreeGenerator import TypeTreeGenerator
 
         version = getattr(obj.assets_file, "unity_version", None)
         require(isinstance(version, str) and VERSION.fullmatch(version), "unity_2017_version_unverified")
         require(script.type.name == "MonoScript", "script_reference_type_mismatch")
-        parser = getattr(script, "parse_as_dict", None) or script.read_typetree
-        info = parser()
-        name, ns, cls = [info.get(k) for k in ("m_AssemblyName", "m_Namespace", "m_ClassName")]
+        with schema_phase("monoscript_decode_unverified"):
+            parser = getattr(script, "parse_as_dict", None) or script.read_typetree
+            info = parser()
+            name, ns, cls = [info.get(k) for k in ("m_AssemblyName", "m_Namespace", "m_ClassName")]
         require(all(isinstance(value, str) for value in (name, ns, cls)), "monoscript_identity_missing")
         if name.lower().endswith(".dll"):
             name = name[:-4]
         require(ASSEMBLY_NAME.fullmatch(name) and cls and "/" not in cls and "+" not in cls,
                 "monoscript_identity_invalid")
         if self.assemblies is None:
-            self.assemblies = self._inventory()
+            with schema_phase("managed_inventory_unverified"):
+                self.assemblies = self._inventory()
         binding = self.assemblies.get(name.casefold())
         require(binding is not None and binding[2][ns, cls] == 1, "managed_script_type_unverified")
         if version not in self.generators:
-            generator = TypeTreeGenerator(version)
-            for _, blob, _ in self.assemblies.values():
-                generator.load_dll(blob)
+            with schema_phase("generator_construct_unverified"):
+                generator = TypeTreeGenerator(version)
+            with schema_phase("generator_load_assembly_unverified"):
+                for _, blob, _ in self.assemblies.values():
+                    generator.load_dll(blob)
             self.generators[version] = generator
         qualified = f"{ns}.{cls}" if ns else cls
-        stock = get_typetree_node(ClassIDType.MonoBehaviour, obj.version)
-        generated = self.generators[version].get_nodes_up(binding[0] + ".dll", qualified)
+        with schema_phase("monobehaviour_stock_unverified"):
+            stock = get_typetree_node(ClassIDType.MonoBehaviour, obj.version)
+        with schema_phase("generator_lookup_unverified"):
+            generated = self.generators[version].get_nodes_up(binding[0] + ".dll", qualified)
         return decode_strict(obj, stock, generated)

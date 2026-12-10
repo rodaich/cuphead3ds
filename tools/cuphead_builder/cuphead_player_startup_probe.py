@@ -23,6 +23,8 @@ try:
     from .cuphead_playerdata_child_layout import ChildLayoutError, prove_playerdata_child_layouts
     from .cuphead_playerdata_list_proof import CLR, PlayerDataListProofError, prove_playerdata_lists
     from .cuphead_puzzle_random_proof import CORE, PuzzleRandomProofError, prove_original_puzzle_random
+    from .cuphead_playerid_format_proof import prove_playerid_format
+    from .cuphead_player_object_name_proof import prove_original_controller_object_name
     from .cuphead_playerinventory_layout import PlayerInventoryLayoutError, enroll_inventory_startup, prove_inventory_startup
     from .cuphead_transform_list_proof import TransformListProofError
     from .cuphead_progress_startup_sites import prove_original_progress_startup
@@ -42,6 +44,8 @@ except ImportError:
     from cuphead_playerdata_child_layout import ChildLayoutError, prove_playerdata_child_layouts
     from cuphead_playerdata_list_proof import CLR, PlayerDataListProofError, prove_playerdata_lists
     from cuphead_puzzle_random_proof import CORE, PuzzleRandomProofError, prove_original_puzzle_random
+    from cuphead_playerid_format_proof import prove_playerid_format
+    from cuphead_player_object_name_proof import prove_original_controller_object_name
     from cuphead_playerinventory_layout import PlayerInventoryLayoutError, enroll_inventory_startup, prove_inventory_startup
     from cuphead_transform_list_proof import TransformListProofError
     from cuphead_progress_startup_sites import prove_original_progress_startup
@@ -149,6 +153,12 @@ def probe(folder,dll,compiler,private_original=None):
 
             except PlayerDataLayoutError:
                 pass  # Keep precise previous frontier; report from independent raw check.
+        if dialogue_progress is not None and "factory_levelinit" in binding:
+            try:
+                binding["playerid_names"]=prove_playerid_format(md,methods,mono)
+                binding["player_object_name"]=prove_original_controller_object_name(md,methods)
+            except (ValueError,KeyError,OSError):
+                pass  # Do not guess the serialized PlayerId names or numeric CLR behavior.
     finally:
         md.close()
     allowed=aot.EXTERNAL_SCOPES

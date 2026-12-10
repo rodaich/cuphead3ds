@@ -13,6 +13,8 @@ unsigned char *cup_u_get_component(unsigned char *self, int (*accept)(uint32_t t
 /* Exact owner of a live registered Component, never an inferred scene object.
  * On refusal (including destroyed owner), *owner is unchanged. */
 int cup_u_read_component_gameobject(const unsigned char *component, unsigned char **owner);
+/* Exact linked LevelInit receiver and interned managed string only. */
+int cup_u_set_player_controller_object_name(const unsigned char *receiver, const unsigned char *name);
 
 /* The loader must attest the wrapper's exact original CLR inheritance and
  * serialized component role before enabling this primitive. No default is

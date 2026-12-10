@@ -2,14 +2,25 @@ from types import SimpleNamespace
 import unittest
 
 try:
-    from .cuphead_script_schema import ScriptSchemaError, decode_strict, stock_plus_suffix
+    from .cuphead_script_schema import SCHEMA_PHASES, ScriptSchemaError, decode_strict, schema_phase, stock_plus_suffix
     from .cuphead_stage_graph import generate_script_payload
 except ImportError:
-    from cuphead_script_schema import ScriptSchemaError, decode_strict, stock_plus_suffix
+    from cuphead_script_schema import SCHEMA_PHASES, ScriptSchemaError, decode_strict, schema_phase, stock_plus_suffix
     from cuphead_stage_graph import generate_script_payload
 
 
 class ScriptSchemaTests(unittest.TestCase):
+    def test_failure_phases_do_not_include_original_exception_text(self):
+        for phase in sorted(SCHEMA_PHASES):
+            with self.subTest(phase=phase), self.assertRaises(ScriptSchemaError) as caught:
+                with schema_phase(phase):
+                    raise RuntimeError("private resource bytes")
+            self.assertEqual(str(caught.exception), phase)
+            self.assertTrue(caught.exception.__suppress_context__)
+        with self.assertRaisesRegex(ScriptSchemaError, "^payload_byte_extent_unverified$"):
+            with schema_phase("payload_decode_unverified"):
+                raise ValueError("Expected to read 9999 bytes, but only read 8888 bytes")
+
     def test_exact_monoscript_scope(self):
         ptr = {"m_Script": {"m_FileID": 0, "m_PathID": 4}}
         owner = object()

@@ -1831,6 +1831,8 @@ def lower_method(token, record, get_sig, methods, fields, enum32, ref_types, met
     setup_active = setup_activation_site(record) if level_world_activation and token == SETUP_COLLIDER else None
     setup_add = setup_bounds_add_site(record) if level_bounds_insert and token == SETUP_COLLIDER else None
     layers_sites = setup_layer_sites(record) if setup_layer_names and token == SETUP_COLLIDER else {}
+    playerid_names=(player_find_proof.get("playerid_names") if player_find_proof and token==0x06003b31 else None)
+
     layers_at = {offset: (slot, value) for slot, (offset, value) in layers_sites.items()}
     offsets = [i["offset"] for i in items]
     require(all(type(x) is int and x >= 0 for x in offsets)
@@ -1929,6 +1931,10 @@ def lower_method(token, record, get_sig, methods, fields, enum32, ref_types, met
 
         try:
             typed_top = types[-1] if height and isinstance(types[-1], str) else ""
+            if "playerid-address" in types or "playerid-constrained" in types:
+                require((types==("self","playerid-address") and ins["offset"]==0x21218e)
+                        or (types==("self","playerid-constrained") and ins["offset"]==0x212194),
+                        "original PlayerId borrow escaped its immediate constrained ToString sequence")
             if any(isinstance(k, str) and k.startswith("layer-") for k in types):
                 require((typed_top.startswith("layer-borrow:") and op == "constrained.")
                         or (typed_top.startswith("layer-call:") and op == "callvirt"),
@@ -2020,7 +2026,48 @@ def lower_method(token, record, get_sig, methods, fields, enum32, ref_types, met
                     require(rect_borrow, "Rect address may not escape the original Bounds operations")
                 require(nullable_borrow or position_borrow or rect_borrow or direct_read or building_vector or component_store or core_store or native_args or euler_normalize,
                         "value address may only be consumed by an immediate field read or audited getter/Vector2 operation")
-            if i in layers_at:
+            if playerid_names and ins["offset"] in (0x21218c,0x21218e,0x212194):
+                site=ins["offset"]
+                require(enum32.get("0x02000ac8")=="08" and ref_types.get(MANAGED_STRING_TAG)=="System.String",
+                        "original PlayerId requires signed storage and a checked String ABI")
+                if site==0x21218c:
+                    require(op=="ldarga.s" and ins.get("bytes")=="0f01" and
+                            load_arg(nargs+int(instance),operand)==1 and types==("self",),
+                            "original PlayerId requires its exact argument address")
+                    adds,pushed=1,("playerid-address",)
+                elif site==0x21218e:
+                    require(op=="constrained." and ins.get("bytes")=="fe16c80a0002" and
+                            types==("self","playerid-address") and isinstance(operand,dict) and
+                            tuple(operand.get(k) for k in ("kind","table","rid","symbol"))==
+                            ("metadata_token","TypeDef",0xac8,"PlayerId"),
+                            "original PlayerId constrained prefix changed")
+                    drops,adds,required,pushed=1,1,("playerid-address",),("playerid-constrained",)
+                else:
+                    require(op=="callvirt" and ins.get("bytes")=="6f2704000a" and
+                            types==("self","playerid-constrained") and
+                            scoped_mscorlib_member(operand,"System.Object::ToString","20000e") and
+                            operand.get("rid")==0x427 and (i+1)<len(items)
+                            and items[i+1].get("offset")==0x212199
+                            and unity_layer_member(items[i+1].get("operand"),"UnityEngine.Object::set_name","2001010e"),
+                            "original PlayerId ToString consumer changed")
+                    drops,adds,required,pushed=1,1,("playerid-constrained",),(string_kind,)
+                    dest=stack(1,string_kind)
+                    cases=[]
+                    for value,name in playerid_names["names"]:
+                        units=", ".join(f"0x{ord(c):04x}u" for c in name)
+                        cases.append(f"case 0x{value&0xffffffff:08x}u: {{ static const unsigned short id[]={{ {units} }}; "
+                                     f"{dest}=cup_rt_intern_string(id,{len(name)}u); break; }}")
+                    statement=(f"switch (arg0) {{ {' '.join(cases)} default: __builtin_trap(); }} "
+                               f"if (!{dest}) __builtin_trap();")
+            elif playerid_names and ins["offset"]==0x212199 and "player_object_name" in player_find_proof:
+                require(op=="call" and ins.get("bytes")=="282b04000a" and types==("self",string_kind)
+                        and unity_layer_member(operand,"UnityEngine.Object::set_name","2001010e")
+                        and operand.get("rid")==0x42b,
+                        "original controller Object.set_name operand changed")
+                drops,required=2,("self",string_kind)
+                statement=(f"if (!cup_u_set_player_controller_object_name(self,{stack(1,string_kind)})) "
+                           "__builtin_trap();")
+            elif i in layers_at:
                 slot, value = layers_at[i]
                 require(0 <= slot < len(locals_) and locals_[slot] == 0x08 and enum32.get(LAYER_ENUM) == "08",
                         "Layers borrow requires signed enum storage")
@@ -4090,6 +4137,24 @@ def emit_c(methods, roots, fields=None, enum32=None, ref_types=None, method_owne
                         for k,v in shape.items() if k!="controller_field")
                 and not (set(shape["new_controller"])&set(shape["new_bool"])),
                 "invalid original player array site bindings")
+    if player_find_proof is not None and "playerid_names" in player_find_proof:
+        receipt=player_find_proof["playerid_names"]
+        names=receipt.get("names") if isinstance(receipt,dict) else None
+        method=methods.get(0x06003b31,{})
+        require(managed_strings and isinstance(names,tuple) and len(names)==4 and
+                all(isinstance(entry,tuple) and len(entry)==2 and type(entry[0]) is int and
+                    -(1<<31)<=entry[0]<(1<<31) for entry in names) and
+                tuple(n for _,n in names)==("PlayerOne","PlayerTwo","Any","None") and
+                len({v for v,_ in names})==4 and
+                (receipt.get("caller"),receipt.get("sites"),receipt.get("default_numeric_implemented"))==
+                (0x06003b31,(0x21218c,0x21218e,0x212194,0x212199),False) and
+                tuple(method.get(k) for k in ("assembly","declaring_type_token","type","name","signature_hex","is_static"))==
+                ("Assembly-CSharp.dll","0x020009d2","AbstractPlayerController","LevelInit","20010111ab20",False),
+                "invalid original PlayerId named formatting proof")
+    if player_find_proof is not None and "player_object_name" in player_find_proof:
+        require(unity_registry and "playerid_names" in player_find_proof and player_find_proof["player_object_name"]==
+                {"caller":0x06003b31,"site":0x212199,"member":0x0a00042b,"engine":0x06000f90},
+                "invalid original controller Object.set_name proof")
     if player_find_proof is not None and "factory_levelinit" in player_find_proof:
         levelinit=player_find_proof["factory_levelinit"]
         require(levelinit=={"offset":0x211cf3,"declaration":0x06003b31,
@@ -4717,6 +4782,8 @@ def emit_c(methods, roots, fields=None, enum32=None, ref_types=None, method_owne
         header.append("extern int cup_u_instantiate_player(unsigned char *, u32, unsigned char **);")
     if any("cup_u_checked_component_cast(" in body for body in bodies):
         header.append("extern int cup_u_checked_component_cast(unsigned char *, int (*)(u32), unsigned char **);")
+    if any("cup_u_set_player_controller_object_name(" in body for body in bodies):
+        header.append("extern int cup_u_set_player_controller_object_name(const unsigned char *, const unsigned char *);")
     if any("cup_u_playerdata_puzzle_random_range(" in body for body in bodies):
         header.append("extern int cup_u_playerdata_puzzle_random_range(u32, u32, u32 *);")
     if any("cup_u_startup_random_range(" in body for body in bodies):

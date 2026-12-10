@@ -52,7 +52,7 @@ class NamedGameObjectTests(unittest.TestCase):
 #include "cuphead_managed_string.h"
 extern unsigned char *cup_aot_06000001(unsigned char *);
 extern unsigned char *cup_aot_06000002(unsigned char *);
-static _Alignas(8) unsigned char storage[512];
+static _Alignas(8) unsigned char storage[1024];
 #define CHECK(p) do {if(!(p)) return __LINE__;} while(0)
 int main(void) {
     CHECK(cup_rt_bind_arena(storage,sizeof storage));
@@ -77,6 +77,25 @@ int main(void) {
     CHECK(!cup_u_read_component_gameobject(a,&actual_owner) && actual_owner==other);
     CHECK(!cup_u_read_named_gameobject(first,&actual));
     CHECK(cup_u_read_named_gameobject(other,&actual) && actual==name);
+    unsigned char *player=cup_rt_new(0x02000a1d,4), *sibling=cup_rt_new(0x02000a99,4);
+    unsigned char *detached=cup_rt_new(0x020009dd,4), *forged=cup_rt_new(CUP_MANAGED_STRING_TAG,12);
+    const uint16_t changed[]={66,0,88};
+    const unsigned char *new_name=cup_rt_intern_string(changed,3);
+    CHECK(player && sibling && detached && forged && new_name);
+    CHECK(cup_u_register(player,other) && cup_u_register(sibling,other));
+    CHECK(!cup_u_set_player_controller_object_name(detached,new_name));
+    CHECK(!cup_u_set_player_controller_object_name(b,new_name));
+    CHECK(!cup_u_set_player_controller_object_name(player,forged));
+    CHECK(cup_u_read_named_gameobject(other,&actual) && actual==name);
+    CHECK(cup_u_set_player_controller_object_name(player,new_name));
+    CHECK(cup_u_read_named_gameobject(other,&actual) && actual==new_name);
+    CHECK(cup_u_set_player_controller_object_name(sibling,name));
+    CHECK(cup_u_read_named_gameobject(other,&actual) && actual==name);
+    CHECK(cup_u_finalize_destroy(player));
+    CHECK(!cup_u_set_player_controller_object_name(player,new_name));
+    CHECK(cup_u_read_named_gameobject(other,&actual) && actual==name);
+    CHECK(cup_u_finalize_destroy(other));
+    CHECK(!cup_u_set_player_controller_object_name(sibling,new_name));
     return 0;
 }
 """)

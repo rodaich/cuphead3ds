@@ -245,6 +245,8 @@ jobs:
               tools.cuphead_builder.test_cuphead_level_current \
               tools.cuphead_builder.test_cuphead_spawn_position_aot \
               tools.cuphead_builder.test_cuphead_player_levelinit_aot \
+              tools.cuphead_builder.test_cuphead_playerid_format_proof \
+              tools.cuphead_builder.test_cuphead_player_object_name_proof \
               tools.cuphead_builder.test_cuphead_player_levelinit_proof \
               tools.cuphead_builder.test_cuphead_player_deferred_destroy_proof \
               tools.cuphead_builder.test_cuphead_player_deferred_cleanup_aot \

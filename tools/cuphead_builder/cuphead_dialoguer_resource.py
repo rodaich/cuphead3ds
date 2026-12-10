@@ -18,7 +18,7 @@ try:
     from .cuphead_arm11_aot import read_methods
     from .cuphead_transform_list_proof import CLR, at, exact_body, same_assembly
     from .cuphead_stage_graph import LocalExternalResolver, generate_script_payload, resolve_reference, script_header
-    from .cuphead_script_schema import ManagedScriptSchemas, ScriptSchemaError, VERSION
+    from .cuphead_script_schema import ManagedScriptSchemas, SCHEMA_PHASES, ScriptSchemaError, VERSION
     from .cuphead_stage_index import data_directory
     from .cuphead_levels_private_data import exclusive_write
 except ImportError:
@@ -27,7 +27,7 @@ except ImportError:
     from cuphead_arm11_aot import read_methods
     from cuphead_transform_list_proof import CLR, at, exact_body, same_assembly
     from cuphead_stage_graph import LocalExternalResolver, generate_script_payload, resolve_reference, script_header
-    from cuphead_script_schema import ManagedScriptSchemas, ScriptSchemaError, VERSION
+    from cuphead_script_schema import ManagedScriptSchemas, SCHEMA_PHASES, ScriptSchemaError, VERSION
     from cuphead_stage_index import data_directory
     from cuphead_levels_private_data import exclusive_write
 
@@ -162,7 +162,7 @@ class Resources:
                                                        r.readers[path],r,r.schemas)
                     except ScriptSchemaError as exc:
                         label=str(exc)
-                        if label in {"monoscript_reference_unverified","unity_2017_version_unverified",
+                        if label in SCHEMA_PHASES or label in {"monoscript_reference_unverified","unity_2017_version_unverified",
                                      "managed_directory_unverified","monoscript_identity_missing",
                                      "monoscript_identity_invalid","managed_script_type_unverified",
                                      "ambiguous_managed_assembly","generator_header_mismatch",

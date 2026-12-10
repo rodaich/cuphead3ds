@@ -12,6 +12,8 @@ on:
       - tools/cuphead_builder/cuphead_stage_index.py
       - tools/cuphead_builder/cuphead_stage_timing.py
       - tools/cuphead_builder/cuphead_stage_graph.py
+      - tools/cuphead_builder/cuphead_stage_world_plan.py
+      - tools/cuphead_builder/test_cuphead_stage_world_plan.py
       - tools/cuphead_builder/cuphead_stage_audio.py
       - tools/cuphead_builder/cuphead_parent_native.py
       - tools/cuphead_builder/cuphead_level_contract.py
@@ -195,6 +197,15 @@ jobs:
             --private-bounds-json "$RUNNER_TEMP/private-veggies-bounds.json" \
             > "$RUNNER_TEMP/cuphead-original-physics-links.json"
           cat "$RUNNER_TEMP/cuphead-original-physics-links.json"
+
+      - name: Validate ordered Root Pack world structure before native allocation
+        continue-on-error: true
+        run: |
+          set -euo pipefail
+          GAME="$(cat /tmp/cuphead-game-path.txt)"
+          python -m unittest tools.cuphead_builder.test_cuphead_stage_world_plan -v
+          python -m tools.cuphead_builder.cuphead_stage_world_plan "$GAME" \
+            --private-output "$RUNNER_TEMP/private-root-pack-world-plan.json"
 
       - name: Verify original ground layer and project tag in ARM11 registry
         continue-on-error: true
