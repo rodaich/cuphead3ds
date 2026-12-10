@@ -266,6 +266,9 @@ jobs:
               tools.cuphead_builder.test_cuphead_player_revive_delegate \
               tools.cuphead_builder.test_cuphead_player_revive_field \
               tools.cuphead_builder.test_cuphead_revive_position \
+              tools.cuphead_builder.test_cuphead_player_weapon_levelinit_proof \
+              tools.cuphead_builder.test_cuphead_player_weapon_levelinit_aot \
+              tools.cuphead_builder.test_cuphead_curse_weapon_array \
               tools.cuphead_builder.test_cuphead_player_revive_position_proof \
               tools.cuphead_builder.test_cuphead_player_death_effect_layout \
               tools.cuphead_builder.test_cuphead_death_effect_instantiate \

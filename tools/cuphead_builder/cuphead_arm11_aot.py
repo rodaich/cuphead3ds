@@ -466,6 +466,11 @@ PLAYERDATA_INT32_LIST="0x02b00004"
 PLAYERDATA_ZONE_LIST_SPEC="1512050111a4cc"
 PLAYERDATA_INT32_LIST_SPEC="1512050108"
 PLAYERDATA_INT32_LIST_LOCALS="0704151205010815120501080808"
+WEAPON_LEVELINIT=0x06003e6d
+WEAPON_LEVELINIT_LOCALS="070212903c1d08"
+CURSE_WEAPON_ARRAY="0x02e0000d"
+CURSE_WEAPON_SITES=(0x222b51,0x222b5b,0x222b5d,0x222b62)
+
 PLAYERDATA_LIST_CTORS={
     0x06000e82:(0x92525,0x67c,"737c06000a",PLAYERDATA_ZONE_LIST_SPEC,PLAYERDATA_ZONE_LIST,"zone",".ctor"),
     0x06000e89:(0x926ac,0x183,"738301000a",PLAYERDATA_INT32_LIST_SPEC,PLAYERDATA_INT32_LIST,"int32","CreateCursePuzzleVariables"),
@@ -878,12 +883,17 @@ def nonvirtual_instance(record):
     return True
 
 
-def locals_signature(token, record, enum32, overrides, ref_types=None, value_types=None, player_find_array=False, playerdata_list_locals=False):
+def locals_signature(token, record, enum32, overrides, ref_types=None, value_types=None, player_find_array=False, playerdata_list_locals=False, weapon_levelinit=False):
     audited = record.get("local_signature_hex")
     supplied = overrides.get(f"0x{token:08x}")
     require(audited is None or supplied is None or audited == supplied,
             "local signature conflicts with managed metadata")
     data = audited if audited is not None else supplied
+    if weapon_levelinit:
+        require(token==WEAPON_LEVELINIT and audited==WEAPON_LEVELINIT_LOCALS and
+                (ref_types or {}).get("0x0200040f")=="PlayerLoadout",
+                "invalid original WeaponManager local storage proof")
+        return ("ref:0x0200040f","ref:"+CURSE_WEAPON_ARRAY)
     if playerdata_list_locals:
         require(token==0x06000e89 and audited==PLAYERDATA_INT32_LIST_LOCALS,
                 "unverified original PlayerData Int32 list locals")
@@ -1993,11 +2003,20 @@ def lower_method(token, record, get_sig, methods, fields, enum32, ref_types, met
                        and declaring_type(token,record,method_owners)=="0x02000491"
                        and record.get("type")=="Level" and record.get("name")=="CreatePlayers"
                        and record.get("signature_hex")=="200001")
+    weapon_levelinit=player_find_proof.get("player_weapon_levelinit") if player_find_proof and token==WEAPON_LEVELINIT else None
+    if weapon_levelinit:
+        require(tuple(record.get(k) for k in ("assembly","declaring_type_token","type","name","signature_hex","is_static","is_virtual"))==
+                ("Assembly-CSharp.dll","0x02000a39","LevelPlayerWeaponManager","LevelInit","20010111ab20",False,False)
+                and all(isinstance(i.get("bytes"),str) and re.fullmatch(r"(?:[0-9a-f]{2})+",i["bytes"]) for i in items)
+                and sha256(bytes.fromhex("".join(i["bytes"] for i in items))).hexdigest()==
+                "c1826b4f882b3962cfc23051b494f6474dad8a46d1ec82e1d3ef0d6b21956f10",
+                "original scoped WeaponManager LevelInit changed")
     playerdata_lists=player_find_proof is not None and "playerdata_lists" in player_find_proof
     inventory_ctor=(player_find_proof is not None and "inventory" in player_find_proof and token==INVENTORY_CTOR)
     map_ctor=(map_progress_proof is not None and token==MAP_PROGRESS_CTOR)
     locals_ = locals_signature(token, record, enum32, local_signatures, ref_types, value_types, player_find_array,
-                               playerdata_list_locals=playerdata_lists and token==0x06000e89)
+                               playerdata_list_locals=playerdata_lists and token==0x06000e89,
+                               weapon_levelinit=bool(weapon_levelinit))
     player_arrays=player_find_proof.get("arrays",{}) if player_find_array else {}
     chalice=player_find_proof.get("chalice_accessors",{}) if player_find_proof else {}
     chalice_field=chalice.get("field") if token in (chalice.get("getter"),chalice.get("setter")) else None
@@ -2856,6 +2875,38 @@ def lower_method(token, record, get_sig, methods, fields, enum32, ref_types, met
                 drops,adds,required,pushed=2,1,("value","value"),("value",)
                 statement=(f"{{ u32 draw; if (cup_u_startup_random_range({stack(2)}, {stack(1)}, &draw)!=1) "
                            f"{{ __builtin_trap(); }} {stack(2)}=draw; }}")
+            elif weapon_levelinit and ins["offset"] in CURSE_WEAPON_SITES:
+                kind="ref:"+CURSE_WEAPON_ARRAY
+                site=ins["offset"]
+                if site==0x222b51:
+                    require(op=="ldsfld" and ins.get("bytes")=="7e16120004" and isinstance(operand,dict)
+                            and tuple(operand.get(k) for k in ("kind","table","rid","symbol","declaring_type_token"))==
+                            ("metadata_token","Field",0x1216,"CharmCurse::availableWeaponIDs","0x02000304"),
+                            "original Curse weapon array field changed")
+                    adds,pushed=1,(kind,)
+                    statement=f"if (!cup_u_read_curse_weapon_array(&{stack(0,kind)})) __builtin_trap();"
+                elif site==0x222b5b:
+                    require(op=="ldlen" and ins.get("bytes")=="8e" and types[-1:]==(kind,),
+                            "original Curse weapon array length changed")
+                    drops,adds,required,pushed=1,1,(kind,),("value",)
+                    statement=(f"if (!cup_u_curse_weapon_array_length({stack(1,kind)},&{stack(1)})) "
+                               "__builtin_trap();")
+                elif site==0x222b5d:
+                    require(op=="call" and ins.get("bytes")=="287201000a" and types[-3:]==(kind,"value","value")
+                            and isinstance(operand,dict) and
+                            tuple(operand.get(k) for k in ("kind","table","rid","symbol","signature_hex",
+                                  "scope_assembly","scope_public_key_token"))==
+                            ("metadata_token","MemberRef",0x172,"UnityEngine.Random::Range","0002080808",
+                             "UnityEngine.CoreModule",""),"original Curse weapon array draw changed")
+                    drops,adds,required,pushed=2,1,("value","value"),("value",)
+                    statement=(f"{{ u32 draw; if (cup_u_startup_random_range({stack(2)},{stack(1)},&draw)!=1) "
+                               f"__builtin_trap(); {stack(2)}=draw; }}")
+                else:
+                    require(op=="ldelem.i4" and ins.get("bytes")=="94" and types[-2:]==(kind,"value"),
+                            "original Curse weapon array index changed")
+                    drops,adds,required,pushed=2,1,(kind,"value"),("value",)
+                    statement=(f"if (!cup_u_curse_weapon_array_element({stack(2,kind)},{stack(1)},&{stack(2)})) "
+                               "__builtin_trap();")
             elif (playerdata_lists and "puzzle_random" in player_find_proof and token==0x06000e89
                   and ins["offset"]==0x92708):
                 require(op=="call" and ins.get("bytes")=="287201000a" and types[-2:]==("value","value")
@@ -4685,6 +4736,15 @@ def emit_c(methods, roots, fields=None, enum32=None, ref_types=None, method_owne
                    argument="controller_center" if row[0]=="ReviveOutOfFrame" else "effect_world_position")
                    for m,row in PLAYER_REVIVE_DISPATCH.items()},
                 "invalid original player revive field proof")
+    if player_find_proof is not None and "player_weapon_levelinit" in player_find_proof:
+        p=player_find_proof["player_weapon_levelinit"]
+        require(isinstance(p,dict) and ref_types.get("0x0200040f")=="PlayerLoadout" and
+                ref_types.get("0x02000a39")=="LevelPlayerWeaponManager" and
+                tuple(p.get(k) for k in ("method","local_signature","array_local","array_field","cctor","length","sites"))==
+                (WEAPON_LEVELINIT,WEAPON_LEVELINIT_LOCALS,1,0x04001216,0x06000887,9,CURSE_WEAPON_SITES) and
+                CURSE_WEAPON_ARRAY not in ref_types and CURSE_WEAPON_ARRAY not in value_types and
+                all(v.get("tag")!=CURSE_WEAPON_ARRAY for v in (array_types or {}).values()),
+                "invalid original WeaponManager Curse weapon array proof")
     if player_find_proof is not None and "player_revive_position" in player_find_proof:
         require(player_find_proof["player_revive_position"]=={
                     "sites":{m:r[0] for m,r in PLAYER_REVIVE_POSITION.items()},"member":0x17c,
@@ -5390,6 +5450,12 @@ def emit_c(methods, roots, fields=None, enum32=None, ref_types=None, method_owne
         header.append("extern int cup_u_set_player_controller_object_name(const unsigned char *, const unsigned char *);")
     if any("cup_u_playerdata_puzzle_random_range(" in body for body in bodies):
         header.append("extern int cup_u_playerdata_puzzle_random_range(u32, u32, u32 *);")
+    if any("cup_u_read_curse_weapon_array(" in body for body in bodies):
+        header.extend((
+            "extern int cup_u_read_curse_weapon_array(unsigned char **);",
+            "extern int cup_u_curse_weapon_array_length(const unsigned char *,u32 *);",
+            "extern int cup_u_curse_weapon_array_element(const unsigned char *,u32,u32 *);",
+        ))
     if any("cup_u_startup_random_range(" in body for body in bodies):
         header.append("extern int cup_u_startup_random_range(u32, u32, u32 *);")
     if any("cup_rt_player_multiplayer_read(" in body for body in bodies):

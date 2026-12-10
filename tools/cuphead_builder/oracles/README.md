@@ -28,3 +28,20 @@ The fixture does **not** sample Cuphead's startup state, capture unrelated draws
 infer a PRNG algorithm, or run on ARM11. Finite sample parity is not a proof of
 global state equivalence; a real provider must preserve other draws, shared
 state and ordering. No capture or algorithm is produced by ordinary tests.
+
+### Packed Sprite UV observation
+
+`CupheadUnitySpriteUvObservation.cs` is an optional read-only helper for an
+authorized Windows Unity 2017 player runner. It has no installation hooks and
+has not been run against Cuphead. The caller must independently authenticate the
+**loaded original engine image** and resolve the exact live renderer, sprite,
+packed texture and shared-material slot to the private source receipts before
+calling it. An exact name, atlas rectangle, texture size, engine version or
+runtime object ID alone is insufficient for that identity. Keep the observation
+private; it contains original mesh/UV data.
+
+The Python verifier accepts only observations that match the independently
+authenticated binding, original vertex binary32 bits and exact triangle order.
+It does not infer UVs from the atlas transform or raw Sprite UV0. The result
+still needs verified Unity-sampler to decoded-scanline orientation, material
+shader and sampler state before use by page geometry or any PICA draw path.
