@@ -45,7 +45,7 @@ except ImportError:
     from cuphead_level_progress_managers import ProgressManagerError
 
 
-def enroll_map_startup(proof, fields, refs, object_sizes):
+def enroll_map_startup(proof, fields, refs, object_sizes, provisional_fields=None):
     """Enroll only MapDataManager; other constructors need their own runtime."""
     owner = aot.MAP_PROGRESS_OWNER
     layout = proof["layouts"]
@@ -53,7 +53,18 @@ def enroll_map_startup(proof, fields, refs, object_sizes):
     # Check the whole update before changing any of the caller's tables.
     updates = ((fields, map_fields), (refs, {owner: "MapDataManager"}),
                (object_sizes, {owner: layout["object_sizes"][owner]}))
-    if any(key in table and table[key] != val for table, changed in updates for key, val in changed.items()):
+    provisional_fields = provisional_fields or {}
+    shape_keys = ("owner", "owner_token", "symbol", "signature_hex")
+    def conflict(table, key, val):
+        if key not in table or table[key] == val:
+            return False
+        old = provisional_fields.get(key)
+        # Only the unchanged provisional rows from this invocation's original
+        # metadata index are eligible for replacement. Never accept a different
+        # identity, scope, signature, or competing authoritative layout.
+        return not (table is fields and old is not None and table[key] == old
+                    and all(old.get(k) == val.get(k) for k in shape_keys))
+    if any(conflict(table, key, val) for table, changed in updates for key, val in changed.items()):
         raise ProgressManagerError("progress_startup_map_layout_conflict")
     for table, changed in updates:
         table.update(changed)
@@ -79,6 +90,7 @@ def probe(folder,dll,compiler,private_original=None):
     md=Metadata(dll)
     try:
         fields,refs,prefixes=dry_slots(index,md.game.net.mdtables)
+        provisional_map_fields={k: dict(f) for k,f in fields.items() if f["owner_token"]==aot.MAP_PROGRESS_OWNER}
         if "save_index" in binding:
             try:
                 binding["save_slot"] = prove_save_slot(md,md.game.net.mdtables,methods)
@@ -112,7 +124,7 @@ def probe(folder,dll,compiler,private_original=None):
                     object_sizes.update(child_layouts["object_sizes"])
                 try:
                     progress=prove_original_progress_startup(md,methods,mono)
-                    enroll_map_startup(progress,fields,refs,object_sizes)
+                    enroll_map_startup(progress,fields,refs,object_sizes,provisional_map_fields)
                 except (ProgressManagerError, PlayerInventoryLayoutError, TransformListProofError,
                         PlayerDataLayoutError, PlayerDataListProofError):
                     pass  # The dedicated raw fixture reports why the Map binding was refused.
@@ -136,6 +148,8 @@ def probe(folder,dll,compiler,private_original=None):
     aot.check_value_types(values,index,GAME,enums,fields,external,camera)
     coin_binding=level_binding=None
     if private_original is not None:
+        if map_progress is None:
+            return "verified map layout could not be enrolled; full startup was not executed"
         methods_path=folder/"CUPHEAD-MANAGED-METHODS.jsonl"
         enum_receipt=private_original/"runtime-receipt.json"
         prepared_coin=coin.prepare_coin_startup(private_original,methods_path,enum_receipt,

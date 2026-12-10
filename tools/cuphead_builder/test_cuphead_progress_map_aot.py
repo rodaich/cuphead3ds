@@ -76,7 +76,18 @@ class MapProgressAotTests(unittest.TestCase):
             enroll_map_startup(proof,fields,refs,sizes)
         self.assertEqual((fields,refs,sizes),({},{},{OWNER:12}))
         sizes.clear()
-        enroll_map_startup(proof,fields,refs,sizes)
+        proven=proof["layouts"]["fields"]["0x04001822"]
+        fields["0x04001822"]=dict(proven,offset=16,object_size=32)
+        provisional=deepcopy(fields)
+        with self.assertRaises(ProgressManagerError):
+            enroll_map_startup(proof,fields,refs,sizes)
+        altered=deepcopy(provisional)
+        altered["0x04001822"]["signature_hex"]="0608"
+        with self.assertRaises(ProgressManagerError):
+            enroll_map_startup(proof,fields,refs,sizes,altered)
+        self.assertEqual((fields,refs,sizes),(provisional,{},{}))
+        enroll_map_startup(proof,fields,refs,sizes,provisional)
+        self.assertEqual(fields["0x04001822"],proven)
         enroll_map_startup(proof,fields,refs,sizes)
         self.assertEqual(set(fields),{"0x04001821","0x04001822"})
         self.assertEqual(refs,{OWNER:"MapDataManager"})

@@ -1,0 +1,16 @@
+; Input assembler ABI for the optional checked sprite draw adapter.
+; This transports caller-provided clip position, UV and color only.
+; It does not establish parity with any Unity fragment material.
+.in iClip v0
+.in iUv v1
+.in iColor v2
+.out oClip position
+.out oUv texcoord0
+.out oColor color
+.entry sprite_passthrough
+.proc sprite_passthrough
+    mov oClip, iClip
+    mov oUv, iUv
+    mov oColor, iColor
+    end
+.end
