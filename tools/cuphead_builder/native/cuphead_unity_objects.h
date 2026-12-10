@@ -12,4 +12,12 @@ unsigned char *cup_u_get_component(unsigned char *self, int (*accept)(uint32_t t
 
 unsigned char *cup_u_get_transform(unsigned char *self, uint32_t transform_type);
 
+/* The scene/trace adapter publishes authoritative world-space quaternion bits.
+ * This registry does not compose parent rotations or guess an identity.
+ * It preserves four binary32 words in Unity's x,y,z,w order. */
+int cup_u_publish_transform_rotation(const unsigned char *transform, uint32_t transform_type,
+                                     const uint32_t world_xyzw[4]);
+int cup_u_read_transform_rotation(const unsigned char *transform, uint32_t transform_type,
+                                  uint32_t world_xyzw[4]);
+
 #endif

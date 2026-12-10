@@ -102,6 +102,15 @@ class RewiredAotTests(unittest.TestCase):
             (work / "main.c").write_text(f"""
 #include "cuphead_rewired_axes.h"
 #include "cuphead_object_arena.h"
+#include <stddef.h>
+/* Some ARM GCC versions emit this for aggregate zero initialization, even
+ * freestanding. The 3DS application uses newlib; this -nostdlib fixture
+ * provides only the byte fill the compiler is allowed to require. */
+void *memset(void *dst, int value, size_t len) {{
+    volatile unsigned char *p = dst;
+    while (len--) *p++ = (unsigned char)value;
+    return dst;
+}}
 extern float {api}(unsigned char *, uint32_t);
 static CupReplayAxes *active;
 static uint32_t tick;

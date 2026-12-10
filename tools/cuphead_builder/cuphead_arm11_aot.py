@@ -32,12 +32,17 @@ UNITY_COMPONENT_TAGS = {
 REWIRED_PLAYER_TAG = 0x02fffffb
 EXTERNAL_SCOPES = {
     "UnityEngine.Vector2": "UnityEngine.CoreModule",
+    "UnityEngine.Vector3": "UnityEngine.CoreModule",
+    "UnityEngine.Quaternion": "UnityEngine.CoreModule",
     "UnityEngine.GameObject": "UnityEngine.CoreModule",
     "UnityEngine.Transform": "UnityEngine.CoreModule",
     "UnityEngine.Collider2D": "UnityEngine.Physics2DModule",
     "UnityEngine.BoxCollider2D": "UnityEngine.Physics2DModule",
     "Rewired.Player": "Rewired_Core",
 }
+CAMERA_VALUE_FIELDS = {"UnityEngine.Vector3": ("x", "y", "z"),
+                       "UnityEngine.Quaternion": ("x", "y", "z", "w")}
+EXTERNAL_REF_NAMES = set(EXTERNAL_SCOPES) - {"UnityEngine.Vector2", *CAMERA_VALUE_FIELDS}
 BIN = {"add": "+", "sub": "-", "mul": "*", "and": "&", "or": "|", "xor": "^"}
 COMPARE = {
     "ceq": ("==", False), "cgt": (">", True), "cgt.un": (">", False),
@@ -244,13 +249,19 @@ def check_external_types(externals, index, assembly):
                 "external TypeRef is not an audited supported scoped type")
 
 
-def check_value_types(bindings, index, assembly, enum32, fields, externals=None):
+def check_value_types(bindings, index, assembly, enum32, fields, externals=None, camera_values=None):
     classes = {x.get("metadata_token"): x for x in index["classes"] if x.get("assembly") == assembly}
     for token, size in bindings.items():
         if token.startswith("0x01"):
-            require((externals or {}).get(token) == "UnityEngine.Vector2" and size == 8,
-                    "only a verified 8-byte Unity Vector2 is supported externally")
+            name = (externals or {}).get(token)
+            if name in CAMERA_VALUE_FIELDS:
+                require((camera_values or {}).get(name) == token and size == 4 * len(CAMERA_VALUE_FIELDS[name]),
+                        "external camera value requires an audited aggregate binding")
+            else:
+                require(name == "UnityEngine.Vector2" and size == 8,
+                        "only a verified 8-byte Unity Vector2 is supported externally")
             continue
+        require(size in (4, 8), "larger values require an audited external camera ABI")
         row = classes.get(token)
         require(row is not None and row.get("base_type") == "System.ValueType"
                 and row.get("layout_kind") == "sequential",
@@ -555,6 +566,53 @@ def audit_vector2_math(index, externals, value_types):
     return tokens[0]
 
 
+def audit_camera_values(index, externals, value_types):
+    bindings = {}
+    for name, field_names in CAMERA_VALUE_FIELDS.items():
+        tokens = [token for token, n in externals.items() if n == name]
+        require(len(tokens) == 1 and value_types.get(tokens[0]) == 4 * len(field_names),
+                f"{name} requires one correctly sized scoped TypeRef")
+        records = [row for row in index["classes"]
+                   if row.get("assembly") == "UnityEngine.CoreModule.dll" and row.get("full_name") == name]
+        require(len(records) == 1 and records[0].get("base_type") == "System.ValueType"
+                and records[0].get("layout_kind") == "sequential",
+                f"{name} requires audited CoreModule sequential layout")
+        fields = records[0].get("field_metadata", [])
+        require(all(type(f.get("static")) is bool for f in fields)
+                and [(f.get("name"), f.get("signature_hex")) for f in fields if not f["static"]]
+                == [(field, "060c") for field in field_names],
+                f"{name} fields disagree with the exact ordered binary32 payload")
+        bindings[name] = tokens[0]
+    return bindings
+
+
+def unity_camera_member(operand, camera_values, vector2, value_types):
+    if not camera_values or not (isinstance(operand, dict) and operand.get("kind") == "metadata_token"
+            and operand.get("table") == "MemberRef" and operand.get("scope_assembly") == "UnityEngine.CoreModule"
+            and operand.get("scope_public_key_token") == ""):
+        return None
+    owner, sep, member = (operand.get("symbol") or "").partition("::")
+    if not sep:
+        return None
+    sig = operand.get("signature_hex")
+    if owner in CAMERA_VALUE_FIELDS:
+        names = CAMERA_VALUE_FIELDS[owner]
+        if member in names and sig == "060c":
+            return ("component", camera_values[owner], names.index(member))
+        if member == ".ctor" and sig == f"20{len(names):02x}01" + "0c" * len(names):
+            return ("ctor", camera_values[owner], len(names))
+    if owner == "UnityEngine.Vector2" and member == "op_Implicit":
+        try:
+            args, result, instance = signature(operand, {}, {}, value_types)
+        except ValueError:
+            return None
+        two = "val:" + vector2
+        three = "val:" + camera_values["UnityEngine.Vector3"]
+        if not instance and ((args, result) == ((two,), three) or (args, result) == ((three,), two)):
+            return ("convert", args[0], result)
+    return None
+
+
 UNITY_VECTOR2_MEMBERS = {
     "UnityEngine.Vector2::.ctor": "2002010c0c",
     "UnityEngine.Vector2::get_magnitude": "20000c",
@@ -578,7 +636,7 @@ def unity_vector2_member(operand):
 
 def lower_method(token, record, get_sig, methods, fields, enum32, ref_types, method_owners,
                  local_signatures, factories, object_sizes, arena_ref_writes, base_prefixes, test_types,
-                 unity_registry, lookup_types, store_types, value_types, closed_lists, externals, array_types, fixed_time, vector2_math):
+                 unity_registry, lookup_types, store_types, value_types, closed_lists, externals, array_types, fixed_time, vector2_math, camera_values):
     require(record.get("body_status") == "decoded", "method body was not decoded")
     require(record.get("exception_handlers") == [], "exception handlers or unknown exception metadata")
     markers, result, instance = get_sig(token)
@@ -655,6 +713,7 @@ def lower_method(token, record, get_sig, methods, fields, enum32, ref_types, met
 
         try:
             member = unity_vector2_member(operand) if vector2_math else None
+            camera = unity_camera_member(operand, camera_values, vector2_math, value_types)
             borrows = [kind for kind in types if is_borrow(kind)]
             if borrows:
                 place, _, owner = borrow_parts(borrows[0])
@@ -761,6 +820,14 @@ def lower_method(token, record, get_sig, methods, fields, enum32, ref_types, met
                         "Unity fixed timestep is only bound at the audited CupheadTime getter")
                 adds, pushed = 1, ("float",)
                 statement = f"{stack(0, 'float')} = cup_u_read_fixed_delta_time();"
+            elif op == "ldfld" and camera and camera[0] == "component":
+                require(height and is_borrow(types[-1]), "camera component requires an addressed local")
+                place, index, owner = borrow_parts(types[-1])
+                require(place == "local" and owner == camera[1], "camera component requires its exact audited local")
+                reads[i] = index
+                drops = adds = 1
+                required, pushed = (types[-1],), ("float",)
+                statement = f"{stack(1, 'float')} = cup_f32(local_{index}.w[{camera[2]}]);"
             elif op in {"ldfld", "stfld"} and member in {"UnityEngine.Vector2::x", "UnityEngine.Vector2::y"}:
                 depth = 1 if op == "ldfld" else 2
                 require(height >= depth and is_borrow(types[-depth]),
@@ -988,6 +1055,13 @@ def lower_method(token, record, get_sig, methods, fields, enum32, ref_types, met
                 slot = stack(0, kind)
                 statement = (f"{slot} = cup_ref_list_create({token_}u, {list_binding['capacity']}u); "
                              f"if (!{slot}) {{ __builtin_trap(); }}")
+            elif op == "newobj" and camera and camera[0] == "ctor":
+                drops, adds = camera[2], 1
+                kind = "val:" + camera[1]
+                required, pushed = ("float",) * drops, (kind,)
+                dest = stack(drops, kind)
+                statement = " ".join(f"{dest}.w[{j}] = cup_u32({stack(drops-j, 'float')});"
+                                     for j in range(drops))
             elif op == "newobj" and member == "UnityEngine.Vector2::.ctor":
                 drops, adds = 2, 1
                 kind = "val:" + vector2_math
@@ -1023,6 +1097,14 @@ def lower_method(token, record, get_sig, methods, fields, enum32, ref_types, met
                     factories.add(ctor)
                 pushed = (kind,)
                 dependencies.add(ctor)
+            elif op == "call" and camera and camera[0] == "convert":
+                drops = adds = 1
+                src, dst = camera[1:]
+                required, pushed = (src,), (dst,)
+                a, b = stack(1, src), stack(1, dst)
+                statement = f"{b}.w[0] = {a}.w[0]; {b}.w[1] = {a}.w[1];"
+                if value_types[dst[4:]] == 12:
+                    statement += f" {b}.w[2] = 0u;"
             elif op == "call" and member == "UnityEngine.Vector2::.ctor":
                 require(height >= 3 and is_borrow(types[-3]), "Vector2 constructor requires an addressed local")
                 place, index, owner = borrow_parts(types[-3])
@@ -1264,7 +1346,7 @@ def field_layout(owner_name, owner_token, operand, fields, enum32, ref_types, th
         target, end = class_token_at(blob, 2, allow_external=True)
         require(end == len(blob), "trailing reference field signature")
         ext = externals.get(target)
-        require(not target.startswith("0x01") or ext in (set(EXTERNAL_SCOPES) - {"UnityEngine.Vector2"}),
+        require(not target.startswith("0x01") or ext in EXTERNAL_REF_NAMES,
                 "unsupported external reference field type")
         if ext == "Rewired.Player":
             require(owner_name == "PlayerInput" and operand.get("symbol") == "PlayerInput::<actions>k__BackingField"
@@ -1293,7 +1375,7 @@ def field_layout(owner_name, owner_token, operand, fields, enum32, ref_types, th
     return offset, width, marker
 
 
-def emit_c(methods, roots, fields=None, enum32=None, ref_types=None, method_owners=None, local_signatures=None, factories=(), object_sizes=None, arena_ref_writes=False, base_prefixes=None, unity_registry=False, value_types=None, closed_lists=None, external_types=None, array_types=None, proven_collision_arrays=None, fixed_time=None, vector2_math=None):
+def emit_c(methods, roots, fields=None, enum32=None, ref_types=None, method_owners=None, local_signatures=None, factories=(), object_sizes=None, arena_ref_writes=False, base_prefixes=None, unity_registry=False, value_types=None, closed_lists=None, external_types=None, array_types=None, proven_collision_arrays=None, fixed_time=None, vector2_math=None, camera_values=None):
     """Lower selected methods and their same-module call closure."""
     signatures = {}
     definitions = {}
@@ -1307,6 +1389,10 @@ def emit_c(methods, roots, fields=None, enum32=None, ref_types=None, method_owne
     require(vector2_math is None or (externals.get(vector2_math) == "UnityEngine.Vector2"
                                      and value_types.get(vector2_math) == 8),
             "invalid verified Vector2 math ABI")
+    camera_values = camera_values or {}
+    require(not camera_values or (vector2_math is not None and camera_values.keys() == CAMERA_VALUE_FIELDS.keys()
+                and all(externals.get(tok) == name and value_types.get(tok) == 4 * len(CAMERA_VALUE_FIELDS[name])
+                        for name, tok in camera_values.items())), "invalid audited camera value ABI")
     array_types = array_types or {}
     for element, binding in array_types.items():
         require(re.fullmatch(r"0x02[0-9a-f]{6}", element) and element in value_types
@@ -1332,9 +1418,11 @@ def emit_c(methods, roots, fields=None, enum32=None, ref_types=None, method_owne
     require(len({v["tag"] for v in array_types.values()}) == len(array_types), "duplicate native array tags")
     require(all(token.startswith("0x01") and name in EXTERNAL_SCOPES
                 for token,name in externals.items()), "unsupported Unity external type")
-    require(all(not token.startswith("0x01") or externals.get(token) == "UnityEngine.Vector2"
-                for token in value_types), "unverified external value type")
-    require(all(not token.startswith("0x01") or externals.get(token) in (set(EXTERNAL_SCOPES) - {"UnityEngine.Vector2"})
+    require(all((token.startswith("0x02") and size in (4, 8))
+                or (externals.get(token) == "UnityEngine.Vector2" and size == 8)
+                or (token in camera_values.values() and size in (12, 16))
+                for token, size in value_types.items()), "unverified external value type or aggregate ABI")
+    require(all(not token.startswith("0x01") or externals.get(token) in EXTERNAL_REF_NAMES
                 for token in ref_types), "unverified external reference type")
     for spec, bound in closed_lists.items():
         element = list_element(spec)
@@ -1365,7 +1453,7 @@ def emit_c(methods, roots, fields=None, enum32=None, ref_types=None, method_owne
             get_sig(token)
             definitions[token], deps = lower_method(token, methods[token], get_sig, methods, fields or {}, enum32,
                                                       ref_types, method_owners, local_signatures, all_factories,
-                                                      object_sizes or {}, arena_ref_writes, base_prefixes, test_types, unity_registry, lookup_types, store_types, value_types, closed_lists, externals, array_types, fixed_time, vector2_math)
+                                                      object_sizes or {}, arena_ref_writes, base_prefixes, test_types, unity_registry, lookup_types, store_types, value_types, closed_lists, externals, array_types, fixed_time, vector2_math, camera_values)
         except Unsupported as exc:
             record = methods.get(token, {})
             raise Unsupported(f"{token:#010x} {record.get('type', '')}::{record.get('name', '')}: {exc}") from exc
@@ -1414,7 +1502,7 @@ def emit_c(methods, roots, fields=None, enum32=None, ref_types=None, method_owne
     wrappers = [ctor_factory(t, methods[t], get_sig(t), fields or {}, ref_types, method_owners, object_sizes or {})
                 for t in sorted(all_factories)]
     for token, size in sorted(value_types.items()):
-        require(size in (4, 8), "value-type payload must be one or two words")
+        require(size in (4, 8, 12, 16), "value-type payload must be one to four audited words")
         label = "cup_v_" + token[2:]
         header += [f"typedef struct {{ u32 w[{size // 4}]; }} {label};",
                    f'_Static_assert(sizeof({label}) == {size}, "value-type ABI");']
@@ -1506,7 +1594,8 @@ def main(argv=None):
         array_types = {}
         unity_fixed_time = False
         unity_vector2_math = False
-        fixed_time = vector2_math = None
+        unity_camera_values = False
+        fixed_time = vector2_math = camera_values = None
         if args.layout:
             layout = json.loads(args.layout.read_text(encoding="utf-8"))
             require(isinstance(layout, dict) and layout.get("assembly") == args.assembly
@@ -1524,8 +1613,10 @@ def main(argv=None):
             require(isinstance(closed_lists, dict), "closed_lists must be a TypeSpec map")
             value_types = layout.get("value_types", {})
             require(isinstance(value_types, dict) and all(re.fullmatch(r"0x0[12][0-9a-f]{6}", k)
-                    and k != "0x02000000" and type(n) is int and n in (4, 8)
+                    and k != "0x02000000" and type(n) is int and n in (4, 8, 12, 16)
                     for k, n in value_types.items()), "invalid value_types binding")
+            unity_camera_values = layout.get("unity_camera_values", False)
+            require(type(unity_camera_values) is bool, "unity_camera_values must be Boolean")
             unity_vector2_math = layout.get("unity_vector2_math", False)
             require(type(unity_vector2_math) is bool, "unity_vector2_math must be Boolean")
             unity_fixed_time = layout.get("unity_fixed_time", False)
@@ -1563,9 +1654,12 @@ def main(argv=None):
             require(all(verified.get(k) == v for k, v in (enum32 or {}).items()),
                     "explicit enum bindings disagree with the managed type index")
             check_prefixes(base_prefixes, index, args.assembly, ref_types)
-            check_value_types(value_types, index, args.assembly, verified, fields or {}, externals)
             if unity_vector2_math:
                 vector2_math = audit_vector2_math(index, externals, value_types)
+            if unity_camera_values:
+                require(vector2_math is not None, "camera values require audited Vector2 math")
+                camera_values = audit_camera_values(index, externals, value_types)
+            check_value_types(value_types, index, args.assembly, verified, fields or {}, externals, camera_values)
             type_defs = {c.get("metadata_token") for c in index["classes"] if c["assembly"] == args.assembly}
             require(all(isinstance(v, dict) and v.get("tag") not in type_defs for v in closed_lists.values()),
                     "native list tag collides with an audited TypeDef")
@@ -1585,8 +1679,9 @@ def main(argv=None):
                 "allocation or inheritance requires a fresh audited type index")
         require(not unity_fixed_time or fixed_time is not None, "fixed time requires a fresh audited type index")
         require(not unity_vector2_math or vector2_math is not None, "Vector2 math requires an audited type index")
+        require(not unity_camera_values or camera_values is not None, "camera values require an audited type index")
         source = emit_c(read_methods(args.methods_jsonl, args.assembly), args.method, fields, enum32, ref_types,
-                        method_owners, local_signatures, args.factory, object_sizes, arena_ref_writes, base_prefixes, unity_registry, value_types, closed_lists, externals, array_types, fixed_time=fixed_time, vector2_math=vector2_math)
+                        method_owners, local_signatures, args.factory, object_sizes, arena_ref_writes, base_prefixes, unity_registry, value_types, closed_lists, externals, array_types, fixed_time=fixed_time, vector2_math=vector2_math, camera_values=camera_values)
         compile_object(source, args.output, shlex.split(args.cc))
     except (ValueError, OSError, KeyError, subprocess.CalledProcessError) as exc:
         parser.exit(1, f"ARM11 AOT: {exc}\n")

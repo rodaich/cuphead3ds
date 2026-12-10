@@ -8,6 +8,8 @@ typedef struct {
     unsigned owner;
     uint32_t type;
     unsigned alive;
+    unsigned has_world_rotation;
+    uint32_t world_rotation[4];
 } Entry;
 
 static Entry entries[MAX_OBJECTS];
@@ -40,7 +42,7 @@ int cup_u_register(unsigned char *object, unsigned char *game_object)
     unsigned owner = find(game_object);
     if (object != game_object && (owner == count || entries[owner].owner != owner || !entries[owner].alive))
         return 0;
-    entries[count] = (Entry){object, owner, type, 1};
+    entries[count] = (Entry){.object = object, .owner = owner, .type = type, .alive = 1};
     ++count;
     return 1;
 }
@@ -107,4 +109,46 @@ unsigned char *cup_u_get_transform(unsigned char *self, uint32_t transform_type)
     if (!result)
         __builtin_trap(); /* incomplete scene, not a successful null result */
     return result;
+}
+
+static Entry *world_rotation_entry(const unsigned char *transform, uint32_t transform_type)
+{
+    sync();
+    unsigned idx = find(transform);
+    if (idx == count || entries[idx].owner == idx || !entries[idx].alive ||
+        !transform_type || entries[idx].type != transform_type)
+        return 0;
+    return &entries[idx];
+}
+
+int cup_u_publish_transform_rotation(const unsigned char *transform, uint32_t transform_type,
+                                     const uint32_t world_xyzw[4])
+{
+    Entry *entry = world_rotation_entry(transform, transform_type);
+    if (!entry || !world_xyzw)
+        return 0;
+    unsigned nonzero = 0;
+    for (unsigned i = 0; i < 4; ++i) {
+        uint32_t magnitude = world_xyzw[i] & 0x7fffffffu;
+        if (magnitude >= 0x7f800000u)
+            return 0;
+        nonzero |= magnitude != 0;
+    }
+    if (!nonzero)
+        return 0;
+    for (unsigned i = 0; i < 4; ++i)
+        entry->world_rotation[i] = world_xyzw[i];
+    entry->has_world_rotation = 1;
+    return 1;
+}
+
+int cup_u_read_transform_rotation(const unsigned char *transform, uint32_t transform_type,
+                                  uint32_t world_xyzw[4])
+{
+    Entry *entry = world_rotation_entry(transform, transform_type);
+    if (!entry || !entry->has_world_rotation || !world_xyzw)
+        return 0;
+    for (unsigned i = 0; i < 4; ++i)
+        world_xyzw[i] = entry->world_rotation[i];
+    return 1;
 }
