@@ -130,11 +130,17 @@ def probe(folder, dll, compiler):
         element, array = md.binding
     finally:
         md.close()
+    action=prove_ground_action(dll,game[0x06003db0])
     allowed = aot.EXTERNAL_SCOPES
     externals = {r["metadata_token"]:r["full_name"] for r in index["type_references"]
                  if r["assembly"] == GAME and r["full_name"] in allowed
                  and r.get("scope_assembly") == allowed[r["full_name"]]}
     aot.check_external_types(externals, index, GAME)
+    if not any(r["assembly"]==GAME and r["metadata_token"]==action["reference"]
+               and r["full_name"]=="System.Action" and r.get("scope_assembly")==action["scope"]
+               for r in index["type_references"]):
+        raise ValueError("parameterless Action reference not in canonical audit")
+    externals[action["reference"]]="System.Action"
     refs.update({token: name for token, name in externals.items() if name in aot.EXTERNAL_REF_NAMES})
     widths = {"UnityEngine.Vector2": 8, "UnityEngine.Vector3": 12, "UnityEngine.Quaternion": 16}
     values = {token: widths[name] for token, name in externals.items() if name in widths}
@@ -149,7 +155,7 @@ def probe(folder, dll, compiler):
                   raycast_color_proof=aot.audit_raycast_color(index,core),
                   raycast_debug_proof=prove_debug_draw_line(dll,game[WRAPPER]),
                   platform_addchild_dispatch=prove_original_platform_addchild(dll,game[0x06003db0]),
-                  ground_action_proof=prove_ground_action(dll,game[0x06003db0]),
+                  ground_action_proof=action,
                   transform_contains_proof=prove_transform_list(dll,folder),
                   single_boxcast_proof=aot.audit_single_boxcast_overload(physics))
     try:
