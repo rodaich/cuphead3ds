@@ -332,7 +332,7 @@ def nonvirtual_instance(record):
     return True
 
 
-def locals_signature(token, record, enum32, overrides, ref_types=None):
+def locals_signature(token, record, enum32, overrides, ref_types=None, value_types=None):
     audited = record.get("local_signature_hex")
     supplied = overrides.get(f"0x{token:08x}")
     require(audited is None or supplied is None or audited == supplied,
@@ -351,8 +351,9 @@ def locals_signature(token, record, enum32, overrides, ref_types=None):
             require(class_token in (ref_types or {}), f"unbound local reference type {class_token}")
             marker = "ref:" + class_token
         else:
-            marker, index = scalar_type(blob, index, enum32)
-            require(marker in {0x08, 0x09, 0x0c}, "requires int32, enum32, single, or a bound class local")
+            marker, index = scalar_type(blob, index, enum32, value_types)
+            require(marker in {0x08, 0x09, 0x0c} or is_value(marker),
+                    "requires int32, enum32, single, or a bound class/value local")
         slots.append(marker)
     require(index == len(blob), "trailing bytes in local signature")
     return tuple(slots)
@@ -532,7 +533,7 @@ def lower_method(token, record, get_sig, methods, fields, enum32, ref_types, met
     require(all(type(x) is int and x >= 0 for x in offsets)
             and all(a < b for a, b in zip(offsets, offsets[1:])), "invalid instruction offsets")
     positions = {offset: i for i, offset in enumerate(offsets)}
-    locals_ = locals_signature(token, record, enum32, local_signatures, ref_types)
+    locals_ = locals_signature(token, record, enum32, local_signatures, ref_types, value_types)
     edges, reads, writes = {}, {}, {}
     states = {0: ()}
     pending = deque([0])
@@ -558,6 +559,13 @@ def lower_method(token, record, get_sig, methods, fields, enum32, ref_types, met
         statement = ""
         successors = [i + 1]
 
+        def is_borrow(kind):
+            return isinstance(kind, str) and kind.startswith("addr:")
+
+        def borrow_parts(kind):
+            _, place, index, owner = kind.split(":")
+            return place, int(index), owner
+
         def stack(depth, kind="value"):
             if kind == "null":
                 return "0"
@@ -565,6 +573,10 @@ def lower_method(token, record, get_sig, methods, fields, enum32, ref_types, met
                 return "self"
             if is_value(kind):
                 return f"v_{kind[6:]}_{height-depth}"
+            if is_borrow(kind):
+                place, index, _ = borrow_parts(kind)
+                slot = f"local_{index}" if place == "local" else f"arg{index}"
+                return f"((unsigned char *)&{slot})"
             prefix = "p" if is_ref(kind) else "f" if kind == "float" else "s"
             return f"{prefix}_{height - depth}"
 
@@ -586,6 +598,9 @@ def lower_method(token, record, get_sig, methods, fields, enum32, ref_types, met
             return positions[operand]
 
         try:
+            if any(is_borrow(kind) for kind in types):
+                require(is_borrow(types[-1]) and op in ("ldfld", "call"),
+                        "value address may only be consumed by an immediate field read or audited getter")
             if op == "nop":
                 pass
             elif op == "ldarg" or op in {f"ldarg.{k}" for k in range(4)}:
@@ -598,6 +613,13 @@ def lower_method(token, record, get_sig, methods, fields, enum32, ref_types, met
                     kind = value_kind(markers[param])
                     pushed = (kind,)
                     statement = f"{stack(0, kind)} = arg{param};"
+            elif op in {"ldarga", "ldarga.s"}:
+                index = load_arg(nargs + int(instance), operand)
+                require(not instance or index != 0, "cannot borrow the receiver argument")
+                param = index - int(instance)
+                kind = value_kind(markers[param])
+                require(is_value(kind), "only a bound by-value argument may be borrowed")
+                adds, pushed = 1, (f"addr:arg:{param}:{kind[4:]}",)
             elif op in {"starg", "starg.s"}:
                 index = load_arg(nargs + int(instance), operand)
                 require(not instance or index != 0, "cannot replace the managed receiver")
@@ -616,7 +638,7 @@ def lower_method(token, record, get_sig, methods, fields, enum32, ref_types, met
                 low, high = (-128, 127) if op.endswith(".s") else (-(1 << 31), (1 << 31) - 1)
                 require(type(number) is int and low <= number <= high, "invalid int32 literal")
                 adds, statement = 1, f"{stack(0)} = 0x{number & 0xffffffff:08x}u;"
-            elif re.fullmatch(r"(?:ldloc|stloc)(?:\.[0-3s])?", op):
+            elif re.fullmatch(r"(?:ldloc|stloc)(?:\.[0-3s])?|ldloca(?:\.s)?", op):
                 require(locals_, "local operation requires the method's CLR local signature")
                 if op.endswith((".0", ".1", ".2", ".3")):
                     index = int(op[-1])
@@ -626,7 +648,11 @@ def lower_method(token, record, get_sig, methods, fields, enum32, ref_types, met
                     index = operand
                 require(type(index) is int and 0 <= index < len(locals_), "invalid local index")
                 kind = value_kind(locals_[index])
-                if op.startswith("ldloc"):
+                if op in ("ldloca", "ldloca.s"):
+                    require(is_value(kind), "only a bound value local may be borrowed")
+                    reads[i] = index
+                    adds, pushed = 1, (f"addr:local:{index}:{kind[4:]}",)
+                elif op.startswith("ldloc"):
                     reads[i] = index
                     adds, pushed = 1, (kind,)
                     statement = f"{stack(0, kind)} = local_{index};"
@@ -672,13 +698,27 @@ def lower_method(token, record, get_sig, methods, fields, enum32, ref_types, met
                 obj_depth = 1 if op == "ldfld" else 2
                 require(height >= obj_depth, "evaluation stack underflow")
                 objkind = types[-obj_depth]
-                require(objkind == "self" or is_ref(objkind), "field access requires a typed object receiver")
-                owner_token = own_token if objkind == "self" else objkind[4:]
-                owner_name = record.get("type") if objkind == "self" else ref_types[owner_token]
-                offset, width, marker = field_layout(owner_name, owner_token, operand, fields, enum32, ref_types, is_ref(objkind), value_types, closed_lists, externals, array_types)
+                borrowed = is_borrow(objkind)
+                require(objkind == "self" or is_ref(objkind) or (borrowed and op == "ldfld"),
+                        "field access requires a typed receiver")
+                owner_token = (borrow_parts(objkind)[2] if borrowed else own_token if objkind == "self"
+                               else objkind[4:])
+                if borrowed:
+                    require(isinstance(operand, dict) and operand.get("declaring_type_token") == owner_token,
+                            "borrowed value field must declare the same TypeDef")
+                    rid = operand.get("rid")
+                    bound = fields.get(f"0x{0x04000000 | rid:08x}") if type(rid) is int and 0 < rid <= 0xffffff else None
+                    require(bound is not None and bound.get("owner_token") == owner_token,
+                            "borrowed value field requires an audited owner layout")
+                    owner_name = bound.get("owner")
+                else:
+                    owner_name = record.get("type") if objkind == "self" else ref_types[owner_token]
+                offset, width, marker = field_layout(owner_name, owner_token, operand, fields, enum32, ref_types, borrowed or is_ref(objkind), value_types, closed_lists, externals, array_types)
                 kind = marker if is_ref(marker) else value_kind(marker)
-                obj = "self" if objkind == "self" else stack(obj_depth, objkind)
-                guard = "" if objkind == "self" else f"if (!{obj}) __builtin_trap();\n    "
+                if borrowed:
+                    require(kind in ("value", "float") or is_value(kind), "value borrow cannot read a reference field")
+                obj = stack(obj_depth, objkind)
+                guard = f"if (!{obj}) __builtin_trap();\n    " if is_ref(objkind) else ""
                 slot = f"({obj} + {offset}u)"
                 if op == "ldfld":
                     drops, adds, required, pushed = 1, 1, (objkind,), (kind,)
@@ -748,6 +788,12 @@ def lower_method(token, record, get_sig, methods, fields, enum32, ref_types, met
                 required = pushed = (kind,)
                 prefix = "-" if kind == "float" else "0u - " if op == "neg" else "~"
                 statement = f"{stack(1, kind)} = {prefix}{stack(1, kind)};"
+            elif op == "conv.r4":
+                require(height >= 1 and types[-1] == "value",
+                        "conv.r4 requires a signed-interpreted int32 stack operand")
+                drops = adds = 1
+                required, pushed = ("value",), ("float",)
+                statement = f"{stack(1, 'float')} = cup_i32_to_f32({stack(1)});"
             elif op in {"conv.i1", "conv.u1", "conv.i2", "conv.u2", "conv.i4", "conv.u4"}:
                 require(height >= 1 and types[-1] == "value", "integer conversion requires an int32 operand")
                 drops = adds = 1
@@ -927,7 +973,21 @@ def lower_method(token, record, get_sig, methods, fields, enum32, ref_types, met
                 receivers = ()
                 native_args = []
                 guard = ""
-                if op == "callvirt":
+                if height and is_borrow(types[-1]):
+                    kind = types[-1]
+                    _, _, owner = borrow_parts(kind)
+                    target = methods[callee]
+                    body = target.get("instructions") or []
+                    require(op == "call" and receiver and callee_args == 0
+                            and nonvirtual_instance(target) and target.get("exception_handlers") == []
+                            and declaring_type(callee, target, method_owners) == owner
+                            and [ins.get("opcode") for ins in body] == ["ldarg.0", "ldfld", "ret"]
+                            and isinstance(body[1].get("operand"), dict)
+                            and body[1]["operand"].get("declaring_type_token") == owner
+                            and not is_ref(callee_return) and callee_result != 1,
+                            "value address call requires an audited read-only field getter on the same value type")
+                    receivers, native_args = (kind,), [stack(1, kind)]
+                elif op == "callvirt":
                     require(receiver and nonvirtual_instance(methods[callee]),
                             "callvirt requires a verified nonvirtual instance MethodDef")
                     kind = types[-drops]
@@ -1012,7 +1072,8 @@ def lower_method(token, record, get_sig, methods, fields, enum32, ref_types, met
     if instance:
         lines.append("    if (!self) __builtin_trap();")
     lines.extend(f"    (void)arg{i};" for i in range(nargs))
-    lines.extend(f"    {ctype(m)} local_{i} = 0; (void)local_{i};" for i, m in enumerate(locals_))
+    lines.extend(f"    {ctype(m)} local_{i} = {'{0}' if is_value(m) else '0'}; (void)local_{i};"
+                 for i, m in enumerate(locals_))
     lines.extend(f"    u32 s_{i} = 0; (void)s_{i};" for i in range(max_height))
     lines.extend(f"    float f_{i} = 0; (void)f_{i};" for i in sorted(float_slots))
     lines.extend(f"    unsigned char *p_{i} = 0; (void)p_{i};" for i in sorted(ref_slots))
@@ -1078,7 +1139,15 @@ def field_layout(owner_name, owner_token, operand, fields, enum32, ref_types, th
     offset, size = binding.get("offset"), binding.get("object_size")
     width = value_types[marker[4:]] if is_value(marker) else 1 if marker == 0x02 else 4
     if owner_token in value_types:
-        require(size == value_types[owner_token], "value-type field size conflicts with its receiver layout")
+        # This path also serves borrowed stack aggregates and value-type
+        # instance getter self fields. The automatic C object has precisely
+        # the verified aggregate width, independent of the proposed layout.
+        aggregate_bytes = value_types[owner_token]
+        require(type(offset) is int and 0 <= offset and width <= aggregate_bytes
+                and offset <= aggregate_bytes - width,
+                "field exceeds the bound value-type aggregate")
+        require(type(size) is int and size == aggregate_bytes,
+                "value-type field size conflicts with its receiver layout")
     require(type(offset) is int and type(size) is int and 0 <= offset <= size - width
             and offset % min(4, width) == 0 and size <= 0x7fffffff, "field is outside the supplied layout or unaligned")
     return offset, width, marker
@@ -1164,8 +1233,21 @@ def emit_c(methods, roots, fields=None, enum32=None, ref_types=None, method_owne
     bodies = [definitions[t] for t in sorted(definitions)]
     if any("float " in x or "cup_f32(" in x or "cup_u32(" in x for x in bodies):
         header += ['_Static_assert(sizeof(float) == 4 && __FLT_RADIX__ == 2 && __FLT_MANT_DIG__ == 24 && __FLT_MAX_EXP__ == 128, "IEEE binary32 required");']
-    if any("cup_f32(" in x for x in bodies):
+    if any("cup_f32(" in x or "cup_i32_to_f32(" in x for x in bodies):
         header += ["static inline float cup_f32(u32 b) { union { u32 bits; float f; } v = { .bits = b }; return v.f; }"]
+    if any("cup_i32_to_f32(" in x for x in bodies):
+        # Construct nearest-even binary32 from the signed int32 stack bits.
+        # This handles INT_MIN and is independent of ambient FPSCR rounding.
+        header.append("static inline float cup_i32_to_f32(u32 x) { "
+                      "if (!x) return cup_f32(0u); "
+                      "u32 sign = x & 0x80000000u, mag = sign ? 0u - x : x; "
+                      "u32 top = 31u - (u32)__builtin_clz(mag), sig; "
+                      "if (top <= 23u) sig = mag << (23u - top); "
+                      "else { u32 n = top - 23u, half = 1u << (n - 1u); "
+                      "u32 rem = mag & ((1u << n) - 1u); sig = mag >> n; "
+                      "sig += rem > half || (rem == half && (sig & 1u)); "
+                      "if (sig == 0x01000000u) { sig >>= 1; ++top; } } "
+                      "return cup_f32(sign | ((top + 127u) << 23) | (sig & 0x007fffffu)); }")
     if any("cup_u32(" in x for x in bodies):
         header += ["static inline u32 cup_u32(float f) { union { u32 bits; float f; } v = { .f = f }; return v.bits; }"]
     for op, operator, sign in (("div", "/", "(a ^ b)"), ("rem", "%", "a")):
