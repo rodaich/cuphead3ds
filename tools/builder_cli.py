@@ -29,6 +29,7 @@ for everything that needs the pack scripts. Its output is lines of tab-separated
     builder_cli.py cuphead runtime-object [--output FILE]
     builder_cli.py cuphead stage-structure <game> --private-structure-c FILE
     builder_cli.py cuphead stage-pages <game> <private-plan> --private-output-dir DIR
+    builder_cli.py cuphead stage-audio <game> <private-plan> --private-output-dir DIR
         Internal native linker inputs only. These do not produce a playable package.
     builder_cli.py --run-script <script> [args]   (one of the build's jobs: how a release runs the pack scripts)
 """
@@ -284,6 +285,9 @@ def main():
         if len(sys.argv) > 2 and sys.argv[2] == "stage-pages":
             from cuphead_builder.cuphead_stage_page_archive import main as cuphead_stage_pages
             return cuphead_stage_pages(sys.argv[3:])
+        if len(sys.argv) > 2 and sys.argv[2] == "stage-audio":
+            from cuphead_builder.cuphead_stage_pcm_archive import main as cuphead_stage_audio
+            return cuphead_stage_audio(sys.argv[3:])
         if len(sys.argv) > 2 and sys.argv[2] == "full-audit":
             from cuphead_builder.cuphead_full_audit import main as cuphead_full_audit
             return cuphead_full_audit(sys.argv[3:])

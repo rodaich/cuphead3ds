@@ -230,10 +230,10 @@ jobs:
       - uses: actions/checkout@v4
       - name: Install Citro2D and Picasso
         run: dkp-pacman -S --needed --noconfirm citro2d picasso
-      - name: Compile the native PICA200 texture and sprite draw adapters
+      - name: Compile native PICA200 and NDSP SDK adapters
         run: |
           set -eu
-          for source in cuphead_pica_tex_upload cuphead_pica_tex_citro3d cuphead_pica_sprite_draw cuphead_pica_page_residency cuphead_pica_page_archive; do
+          for source in cuphead_pica_tex_upload cuphead_pica_tex_citro3d cuphead_pica_sprite_draw cuphead_pica_page_residency cuphead_pica_page_archive cuphead_ndsp_pcm16_3ds; do
             "${DEVKITPRO}/devkitARM/bin/arm-none-eabi-gcc" \
               -std=gnu11 -Wall -Wextra -Werror -D__3DS__ -march=armv6k -mfloat-abi=hard -mfpu=vfp \
               -isystem "${DEVKITPRO}/libctru/include" \

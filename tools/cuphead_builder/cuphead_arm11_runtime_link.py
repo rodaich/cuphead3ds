@@ -13,7 +13,7 @@ import tempfile
 
 NATIVE = Path(__file__).resolve().parent / "native"
 PLATFORM_ONLY = {"cuphead_pica_sprite_draw.c", "cuphead_pica_tex_citro3d.c",
-                 "cuphead_pica_page_archive.c"}  # SDK graphics and platform stdio
+                 "cuphead_pica_page_archive.c", "cuphead_ndsp_pcm16_3ds.c"}  # SDK graphics/audio and platform stdio
 PRIVATE_INPUTS = {"cup_levels_verified_source"}
 LIBC_INPUTS = {
     "memcpy", "memmove", "memset", "memcmp",

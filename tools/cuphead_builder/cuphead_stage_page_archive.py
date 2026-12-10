@@ -59,7 +59,7 @@ def texture_inputs(rows, resolver, bundle_source):
 
 
 def write_bundle(directory,requests,bindings,resolver,bundle_source,check_source=None):
-    """Create only a fresh private output directory, with no sticky partial build."""
+    """Use a fresh output directory inside the user's own private workspace."""
     directory.mkdir(mode=0o700,exist_ok=False)
     archive,catalog,routes=(directory/name for name in FILES)
     try:
@@ -110,7 +110,8 @@ def main(argv=None):
     p=argparse.ArgumentParser(description=__doc__)
     p.add_argument("installation",type=Path)
     p.add_argument("private_world_plan",type=Path)
-    p.add_argument("--private-output-dir",type=Path,required=True)
+    p.add_argument("--private-output-dir",type=Path,required=True,
+                   help="Fresh directory in a private parent (Windows inherits its ACL)")
     p.add_argument("--bundle-root",type=Path)
     args=p.parse_args(argv)
     stage="world_plan"

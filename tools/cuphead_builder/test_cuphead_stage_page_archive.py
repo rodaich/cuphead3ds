@@ -1,6 +1,7 @@
 """Original stage texture receipts become scoped private runtime pages."""
 from pathlib import Path
 import json
+import os
 import stat
 import tempfile
 from types import SimpleNamespace as Row
@@ -59,7 +60,8 @@ class StagePageArchiveTests(unittest.TestCase):
             self.assertEqual((summary["packed_pages"],summary["packed_bytes"]),(2,768))
             self.assertFalse(summary["covers_gpu_draw"])
             self.assertEqual(set(p.name for p in out.iterdir()),set(stage.FILES))
-            self.assertEqual(stat.S_IMODE((out/stage.FILES[0]).stat().st_mode)&0o077,0)
+            if os.name=="posix":
+                self.assertEqual(stat.S_IMODE((out/stage.FILES[0]).stat().st_mode)&0o077,0)
             manifest=json.loads((out/stage.FILES[2]).read_text())
             self.assertEqual(manifest["build_index"],12)
             self.assertEqual(manifest["coordinate_basis"],"original_decoded_scanlines")
