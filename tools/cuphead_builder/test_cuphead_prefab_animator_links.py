@@ -5,6 +5,7 @@ from pathlib import Path
 from types import SimpleNamespace as S
 import tempfile
 import unittest
+from unittest.mock import patch
 
 try:
     from . import cuphead_prefab_animator_links as links
@@ -90,8 +91,9 @@ class AnimatorLinksTests(unittest.TestCase):
         self.animator["m_Avatar"]=pointer(1,1)
         report=links.inspect_plan(self.plan,self.source())
         self.assertEqual(report["animator_avatar_external"],1)
-        (self.root/"CLIPS.assets").touch()
-        report=links.inspect_plan(self.plan,self.source())
+        entries = [*self.root.iterdir(), self.root/"CLIPS.assets"]
+        with patch.object(Path, "iterdir", return_value=iter(entries)):
+            report=links.inspect_plan(self.plan,self.source())
         self.assertEqual(report["animator_avatar_unverified"],1)
         self.assertEqual(report["override_base_unverified"],1)
 

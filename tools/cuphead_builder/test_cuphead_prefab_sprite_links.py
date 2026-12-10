@@ -89,8 +89,13 @@ class PrefabSpriteLinksTests(unittest.TestCase):
         row, = self.rows()
         self.assertEqual(row.sprite.status, "unverified_external")
         self.externals[0].guid = bytes(16)
-        (self.data / "SHAREDASSETS8.ASSETS").touch()
-        row, = self.rows()
+        # A case-insensitive filesystem cannot create both names. Inject
+        # the same directory listing without relaxing collision handling.
+        entries = [*self.data.iterdir(), self.data / "SHAREDASSETS8.ASSETS"]
+        iterdir = Path.iterdir
+        with patch.object(Path, "iterdir",
+                          lambda path: iter(entries) if path == self.data else iterdir(path)):
+            row, = self.rows()
         self.assertEqual(row.sprite.status, "unverified_external")
 
     def test_invalid_vector_is_not_an_authored_empty_array(self):
