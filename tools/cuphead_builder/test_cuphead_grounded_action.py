@@ -19,7 +19,8 @@ except ImportError:
 OWNER="0x02000a1f"
 ACTION="0x01000020"
 FIELD_SIG="06128081"
-SHAPE={"reference":ACTION,"field_signature":FIELD_SIG,"invoke_offset":55,"field_offsets":(51,54)}
+SHAPE={"reference":ACTION,"field_signature":FIELD_SIG,"invoke_offset":55,"field_offsets":(51,54),
+       "scope":"mscorlib","public_key_token":"b77a5c561934e089"}
 
 
 def fixture():

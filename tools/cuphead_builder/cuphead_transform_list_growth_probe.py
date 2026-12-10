@@ -4,11 +4,18 @@ from collections import Counter
 import json
 from pathlib import Path
 
-from . import cuphead_arm11_aot as aot
-from .cuphead_collision_layout import Metadata, identity, rows
-from .cuphead_transform_list_proof import (
-    CLR, LIST, TransformListProofError, at, exact_body, mono_member, need,
-)
+try:
+    from . import cuphead_arm11_aot as aot
+    from .cuphead_collision_layout import Metadata, identity, rows
+    from .cuphead_transform_list_proof import (
+        CLR, LIST, TransformListProofError, at, exact_body, mono_member, need,
+    )
+except ImportError:
+    import cuphead_arm11_aot as aot
+    from cuphead_collision_layout import Metadata, identity, rows
+    from cuphead_transform_list_proof import (
+        CLR, LIST, TransformListProofError, at, exact_body, mono_member, need,
+    )
 
 LIST_NAME = "System.Collections.Generic.List" + chr(96) + "1"
 INTEGER = {f"ldc.i4.{i}": i for i in range(9)} | {"ldc.i4.m1": -1}

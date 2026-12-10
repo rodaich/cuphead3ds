@@ -2850,9 +2850,12 @@ def lower_method(token, record, get_sig, methods, fields, enum32, ref_types, met
             elif (op=="callvirt" and token==0x06003db0 and own_token=="0x02000a1f"
                   and record.get("assembly")=="Assembly-CSharp.dll" and record.get("type")=="LevelPlayerMotor"
                   and record.get("name")=="OnGrounded" and record.get("signature_hex")=="200001"
-                  and scoped_mscorlib_member(operand,"System.Action::Invoke","200001")
-                  and operand.get("rid")==0x3c4):
-                require(ground_action_proof is not None and ins.get("offset")==ground_action_proof["invoke_offset"],
+                  and isinstance(operand,dict) and operand.get("kind")=="metadata_token"
+                  and operand.get("table")=="MemberRef" and operand.get("symbol")=="System.Action::Invoke"
+                  and operand.get("signature_hex")=="200001" and operand.get("rid")==0x3c4):
+                require(ground_action_proof is not None and ins.get("offset")==ground_action_proof["invoke_offset"]
+                        and operand.get("scope_assembly")==ground_action_proof["scope"]
+                        and operand.get("scope_public_key_token")==ground_action_proof["public_key_token"],
                         "original OnGrounded Action.Invoke requires raw parameterless delegate proof")
                 kind="ref:"+ground_action_proof["reference"]
                 require(height and types[-1]==kind,"original OnGrounded Action.Invoke requires typed delegate")
@@ -3075,7 +3078,7 @@ def field_layout(owner_name, owner_token, operand, fields, enum32, ref_types, th
                 "field declaring TypeDef does not match receiver")
     if metadata_owner is not None:
         require(metadata_owner == owner_token, "field owner token disagrees with managed metadata")
-    if blob[1:3] == b"\x1d\x11":  # SZARRAY VALUETYPE
+    if blob[1:3] == b"\x1d\x11" or (player_arrays and blob[1:3]==b"\x1d\x12"):
         coded, end = compressed_uint(blob, 3)
         table = {0: 0x02000000, 1: 0x01000000}.get(coded & 3)
         require(table is not None and 0 < coded >> 2 <= 0xffffff and end == len(blob),
@@ -3087,7 +3090,7 @@ def field_layout(owner_name, owner_token, operand, fields, enum32, ref_types, th
                 and binding.get("symbol")=="Level::players" and blob.hex()=="061d12a748"):
             marker="ref:"+PLAYER_FIND_ARRAY
         else:
-            require(elem in array_types, f"array field element {elem} has no verified array ABI")
+            require(blob[2]==0x11 and elem in array_types, f"array field element {elem} has no verified array ABI")
             marker = "ref:" + array_types[elem]["tag"]
     elif blob[1] == 0x15:  # GENERICINST, closed verified reference-list binding only.
         spec = blob[1:].hex()
@@ -3193,7 +3196,10 @@ def emit_c(methods, roots, fields=None, enum32=None, ref_types=None, method_owne
                 "invalid original Transform list comparer proof")
     if ground_action_proof is not None:
         require(unity_registry and isinstance(ground_action_proof,dict)
-                and set(ground_action_proof)=={"reference","field_signature","invoke_offset","field_offsets"}
+                and set(ground_action_proof)=={"reference","field_signature","invoke_offset","field_offsets",
+                                               "scope","public_key_token"}
+                and ground_action_proof["scope"] in ("mscorlib","System.Core")
+                and ground_action_proof["public_key_token"] in ("b77a5c561934e089","7cec85d7bea7798e")
                 and isinstance(ground_action_proof["reference"],str)
                 and re.fullmatch(r"0x01[0-9a-f]{6}",ground_action_proof["reference"])
                 and ref_types.get(ground_action_proof["reference"])=="System.Action"

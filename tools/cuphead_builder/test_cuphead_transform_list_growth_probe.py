@@ -5,7 +5,10 @@ from pathlib import Path
 from types import SimpleNamespace as NS
 import unittest
 
-from . import cuphead_transform_list_growth_probe as probe
+try:
+    from . import cuphead_transform_list_growth_probe as probe
+except ImportError:
+    import cuphead_transform_list_growth_probe as probe
 
 
 def instruction(name, operand=None):
