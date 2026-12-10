@@ -170,6 +170,14 @@ def methods():
 
 
 class AotTests(unittest.TestCase):
+    def test_argument_store_preserves_scalar_type_and_receiver(self):
+        clamp = body("00010c0c", (1, "ldarg.0", None), (2, "starg.s", "argument(0x0000)"),
+                     (4, "ldarg.0", None), (5, "ret", None))
+        self.assertIn("arg0 = f_0;", emit_c({ROOT: clamp}, [ROOT]))
+        invalid = body("200001", (1, "ldarg.0", None), (2, "starg.s", 0), (4, "ret", None))
+        with self.assertRaisesRegex(Unsupported, "cannot replace"):
+            emit_c({ROOT: invalid}, [ROOT])
+
     def test_resolves_calls_and_uses_checked_layout(self):
         src = emit_c(methods(), [ROOT, GETTER, SETTER], LAYOUT)
         self.assertIn("s_0 = cup_aot_06000002(s_0);", src)
