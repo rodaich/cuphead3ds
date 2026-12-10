@@ -22,6 +22,8 @@ int main(void) {
     int status = run();
     printf("Synthetic CIL / ARM11 smoke test\n\n");
     if (status == 0) {
+        static const char marker[] = "SYNTHETIC_ARM11_PASS_21";
+        svcOutputDebugString(marker, sizeof(marker) - 1);
         printf("PASS: all 21 functions\n");
     } else {
         printf("FAIL: fixture %d\n", status);
