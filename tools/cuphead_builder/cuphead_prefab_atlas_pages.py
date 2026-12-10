@@ -49,13 +49,15 @@ def inspect(resolver,plan,bundle_root=None):
             counts["separate_alpha_atlas_rows_unbound"]+=1
 
     results=Counter()
+    formats=Counter()
     total_pages,base_level_bytes,covered_pixels=0,0,0
     for identity,dimensions in textures.items():
         if len(dimensions)!=1:
             results["unverified_atlas_authored_size"]+=1
             continue
         try:
-            origin,items=prepare_atlas_pages(identity,next(iter(dimensions)),resolver,bundle_source)
+            origin,items=prepare_atlas_pages(identity,next(iter(dimensions)),resolver,bundle_source,
+                                             observe_format=lambda fmt: formats.update((fmt,)))
             n,byte_count,pixels=0,0,0
             for page,native in items:
                 n+=1
@@ -78,6 +80,7 @@ def inspect(resolver,plan,bundle_root=None):
     return {"status":"original_player_pica_atlas_page_inventory",
             "renderer_rows":len(routes),"distinct_color_textures":len(textures),
             **dict(counts),"payload_result_counts":dict(sorted(results.items())),
+            "source_texture_format_counts":dict(sorted(formats.items())),
             "packed_base_level_pages":total_pages,
             "packed_base_level_bytes":base_level_bytes,"covered_source_pixels":covered_pixels,
             "covers_native_uv":False,"covers_sampler_state":False,"covers_runtime_rendering":False}

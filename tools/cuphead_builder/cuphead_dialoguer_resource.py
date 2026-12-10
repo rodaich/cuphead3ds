@@ -6,7 +6,7 @@ This is input ingestion, not Dialoguer.Initialize or CLR XML serialization.
 """
 import argparse
 from collections import Counter
-from contextlib import redirect_stderr, redirect_stdout
+from contextlib import contextmanager, redirect_stderr, redirect_stdout
 import io
 import json
 from pathlib import Path
@@ -98,6 +98,17 @@ def lookup_resource(managers,key):
     return candidates[0]
 
 
+@contextmanager
+def resource_phase(label):
+    """Do not surface third-party/raw-data exception messages in CI."""
+    try:
+        yield
+    except DialoguerResourceError:
+        raise
+    except Exception:
+        raise DialoguerResourceError(label) from None
+
+
 class Resources:
     def __init__(self,data,loader):
         self.resolver=LocalExternalResolver(data,loader,ManagedScriptSchemas(data))
@@ -136,6 +147,10 @@ class Resources:
                  "dialoguer_unverified_unity_version")
             try:
                 tree=obj.read_typetree(check_read=True)
+                # A stripped script type tree can successfully decode only
+                # engine metadata. It is not evidence of the authored fields.
+                if generated and isinstance(tree,dict) and "data" not in tree:
+                    raise DialoguerResourceError("dialoguer_stripped_script_tree")
             except Exception:
                 need(generated and obj.type.name=="MonoBehaviour","dialoguer_unverified_typetree")
                 header=script_header(obj)
@@ -197,18 +212,28 @@ def read_original(install, methods, loader=None):
     if loader is None:
         import UnityPy
         loader=UnityPy.load
-    data=data_directory(install)
+    with resource_phase("dialoguer_install_layout_unverified"):
+        data=data_directory(install)
     managed=data/"Managed"/GAME
     need(managed.is_file() and not managed.is_symlink(),"dialoguer_game_assembly_required")
-    md=Metadata(managed)
-    try:
-        key=verify_managed_resource(md,read_methods(methods,GAME),read_methods(methods,CLR))
-    finally:
-        md.close()
-    resources=Resources(data,loader)
-    manager,pointer=lookup_resource(resources.manager_trees(),key)
-    payload=resources.wrapper(manager,pointer)
-    return authored_payload(payload),payload
+    with resource_phase("dialoguer_managed_image_unverified"):
+        md=Metadata(managed)
+        try:
+            with resource_phase("dialoguer_managed_audit_unverified"):
+                game_methods,mono_methods=read_methods(methods,GAME),read_methods(methods,CLR)
+            with resource_phase("dialoguer_managed_resource_scope_unverified"):
+                key=verify_managed_resource(md,game_methods,mono_methods)
+        finally:
+            md.close()
+    with resource_phase("dialoguer_resource_namespace_unverified"):
+        resources=Resources(data,loader)
+    with resource_phase("dialoguer_resource_manager_decode_unverified"):
+        manager,pointer=lookup_resource(resources.manager_trees(),key)
+    with resource_phase("dialoguer_script_payload_decode_unverified"):
+        payload=resources.wrapper(manager,pointer)
+    with resource_phase("dialoguer_authored_payload_unverified"):
+        return authored_payload(payload),payload
+
 
 
 def main(argv=None):

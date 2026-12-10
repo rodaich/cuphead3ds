@@ -31,10 +31,10 @@ except ImportError:
     from cuphead_stage_index import data_directory
 
 
-# Unity TextureFormat RGB24/RGBA32/ARGB32/DXT1/DXT5/BGRA32; these are linear
+# Unity TextureFormat RGB24/RGBA32/ARGB32/DXT1/DXT5/BGRA32/BC7; these are linear
 # Windows payloads with known byte or fixed-block geometry. No Crunch, platform
 # swizzle, on-the-fly decompression of entire asset files, or unsupported masks.
-FORMATS = {3: (1, 3), 4: (1, 4), 5: (1, 4), 10: (4, 8), 12: (4, 16), 14: (1, 4)}
+FORMATS = {3: (1, 3), 4: (1, 4), 5: (1, 4), 10: (4, 8), 12: (4, 16), 14: (1, 4), 25: (4, 16)}
 MAX_TEXTURES = 256
 MAX_PAYLOAD = 6 << 20
 MAX_ATLAS_PAYLOAD = 96 << 20
@@ -54,7 +54,7 @@ def _level_bytes(width, height, layout):
     return ((width+block-1)//block) * ((height+block-1)//block) * byte_count
 
 
-def _source_shape(tree, reader, *, atlas=False):
+def _source_shape(tree, reader, *, atlas=False, observe_format=None):
     major = getattr(getattr(reader, "version", None), "major", None)
     platform = getattr(reader, "platform", None)
     require(major == 2017 and isinstance(platform, int) and int(platform) in (5, 19),
@@ -75,7 +75,10 @@ def _source_shape(tree, reader, *, atlas=False):
             "unverified_mip_count")
     require(not tree.get("m_MipsStripped") and not tree.get("m_PlatformBlob") and not tree.get("m_IsPreProcessed"),
             "unsupported_texture_shape")
-    require(type(fmt) is int and fmt in FORMATS, "unsupported_unity_texture_format")
+    require(type(fmt) is int and 0 <= fmt <= 255, "unverified_unity_texture_format")
+    if observe_format is not None:
+        observe_format(fmt)
+    require(fmt in FORMATS, "unsupported_unity_texture_format")
     layout = FORMATS[fmt]
     lengths = [_level_bytes(max(1,width>>level),max(1,height>>level),layout)
                for level in range(mip_count)]
@@ -162,9 +165,14 @@ def prepare_texture(identity,resolver,bundle_source=None):
     return _read_verified_texture(identity,resolver,bundle_source,_prepare)
 
 
-def _decode(tree,row,read_companion,*,atlas=False):
-    width,height,fmt,base_size,full_size = _source_shape(tree,row,atlas=atlas)
+def _decode(tree,row,read_companion,*,atlas=False,observe_format=None):
+    width,height,fmt,base_size,full_size = _source_shape(tree,row,atlas=atlas,observe_format=observe_format)
     origin,encoded = _payload(tree,full_size,read_companion)
+    # BC7 modes are encoded as a unary index in the first byte of each block.
+    # A zero byte specifies no legal mode; do not let the decoder substitute
+    # default pixels on malformed data (including any declared mip tail).
+    require(fmt != 25 or all(encoded[i] for i in range(0,full_size,16)),
+            "invalid_bc7_block_mode")
     try:
         # Invoke UnityPy's decoder directly on validated bytes. The convenient
         # Texture2D.image property would open ResourceReader paths on its own.
@@ -184,7 +192,7 @@ def _prepare(tree,row,read_companion,prefix=""):
     return prefix+origin,pack_decoded_rgba8(image,authored_size=dimensions)
 
 
-def prepare_atlas_pages(identity,authored_size,resolver,bundle_source=None,*,region=None,halo=1):
+def prepare_atlas_pages(identity,authored_size,resolver,bundle_source=None,*,region=None,halo=1,observe_format=None):
     """Return origin and streaming native pages for an exact authored atlas.
 
     Caller obtains identity and dimensions from a strict PackedAtlasReceipt.
@@ -192,7 +200,7 @@ def prepare_atlas_pages(identity,authored_size,resolver,bundle_source=None,*,reg
     conversion to decoded scanline coordinates.
     """
     def consume(tree,row,read_companion,prefix=""):
-        origin,image,size=_decode(tree,row,read_companion,atlas=True)
+        origin,image,size=_decode(tree,row,read_companion,atlas=True,observe_format=observe_format)
         require(size==authored_size,"unverified_atlas_authored_size")
         width,height=size
         rgba=image.tobytes("raw","RGBA",width*4,1)

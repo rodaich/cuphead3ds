@@ -20,6 +20,14 @@ def payload():
 
 
 class DialoguerResourceTests(unittest.TestCase):
+    def test_unknown_schema_exception_is_replaced_by_fixed_phase(self):
+        with self.assertRaisesRegex(p.DialoguerResourceError, "^dialoguer_script_payload_decode_unverified$"):
+            with p.resource_phase("dialoguer_script_payload_decode_unverified"):
+                raise ValueError("private-payload-must-not-escape")
+        with self.assertRaisesRegex(p.DialoguerResourceError, "^dialoguer_unresolved_scoped_pointer$"):
+            with p.resource_phase("dialoguer_script_payload_decode_unverified"):
+                raise p.DialoguerResourceError("dialoguer_unresolved_scoped_pointer")
+
     def test_case_and_duplicate_namespace_not_silently_collapsed(self):
         node=("globalgamemanagers",7)
         target=ptr(1,123)
