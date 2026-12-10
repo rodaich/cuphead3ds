@@ -92,6 +92,13 @@ int main(void)
         !cup_level_stats_payload_update_action(&layout,generation,level,CUP_LEVEL_STATS_WIN,one,1) ||
         !cup_level_stats_payload_update_action(&layout,generation,level,CUP_LEVEL_STATS_WIN,one,0))
         return 16;
+    unsigned char *snapshot=wrong;
+    if (cup_level_stats_payload_read(&alias,generation,level,CUP_LEVEL_STATS_WIN,&snapshot) ||
+        snapshot!=wrong ||
+        !cup_level_stats_payload_read(&layout,generation,level,CUP_LEVEL_STATS_WIN,&snapshot) ||
+        !snapshot || cup_level_stats_snapshot_invoke(snapshot,CUP_LEVEL_STATS_LOSE,dispatch,0) ||
+        cup_level_stats_snapshot_invoke(0,CUP_LEVEL_STATS_WIN,dispatch,0))
+        return 17;
     uint32_t ref=level[4]|(uint32_t)level[5]<<8|(uint32_t)level[6]<<16|(uint32_t)level[7]<<24;
     if (cup_rt_typeof((const unsigned char *)(uintptr_t)ref)!=CUP_LEVEL_STATS_ACTION_TAG)
         return 13;

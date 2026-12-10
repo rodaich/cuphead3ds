@@ -204,3 +204,80 @@ int main(void) {
         self.assertEqual(len(proof["sites"]),2)
         self.assertEqual(proof["win_finally_clause_count"],2)
         self.assertFalse(proof["covers_runtime_event_execution"])
+
+
+    @unittest.skipUnless(os.getenv("CUPHEAD_ORIGINAL_GAME_ASSEMBLY") and audit(),
+                         "requires linked original assemblies")
+    def test_linked_original_veggies_loss_dispatch_inherits_the_real_base_slot(self):
+        md=Metadata(Path(os.environ["CUPHEAD_ORIGINAL_GAME_ASSEMBLY"]))
+        try:
+            proof=p.prove_veggies_loss_virtual(md,read_methods(audit(),p.GAME))
+        finally:
+            md.close()
+        self.assertEqual(proof,{"receiver":0x020002ed,"target":0x06001302,"caller":0x060012f3,"site":0x4da99})
+
+    @unittest.skipUnless(audit() and os.getenv("ARM11_CC"),"requires original audit and ARM11_CC")
+    def test_original_loss_body_runs_double_load_and_callback_with_controlled_neighbors(self):
+        game=read_methods(audit(),p.GAME)
+        getter,setter=p.INVINCIBILITY_GET,p.INVINCIBILITY_SET
+        roots=(0x060012f3,getter,setter)
+        methods={k:game[k] for k in (*roots,0x06001302,0x060042ce,0x06001269,0x0600126a)}
+        # Isolate the complete original _OnLose body from the unrelated game
+        # clock, joining, save and LevelEnd providers. Never ship these fixtures.
+        for t in (0x060012ef,0x060012f4,0x06004257,0x06000e95,0x06001359,0x0600128a):
+            body=[] if t!=0x0600128a else [dict(offset=0,opcode="ldc.i4.0",bytes="16")]
+            methods[t]=dict(game[t],instructions=body+[dict(offset=len(body),opcode="ret",bytes="2a")],
+                            local_signature_hex="",exception_handlers=[])
+        methods[0x060012c4]={}
+        proof=dict(original_find_player_controllers_verified=True,controller_type=0x020009d2,call_offset=1,
+                   level_current={"getter":0x06001269,"setter":0x0600126a,"field":0x04001bda},
+                   stats_level_events=dict(verified_closed_action_subscriptions=2,verified_symmetric_cleanup=2,
+                                          covers_levelinit_execution=False,covers_callback_execution=False),
+                   stats_invincibility=dict(field=p.INVINCIBILITY_FIELD,get=getter,set=setter,
+                                            zero_initialized=True,byte_width=1),
+                   veggies_stats_loss=dict(receiver=0x020002ed,target=0x06001302,caller=0x060012f3,site=0x4da99))
+        refs={"0x020009d2":"AbstractPlayerController","0x02000ad3":"PlayerStatsManager",
+              "0x02000491":"Level","0x020002ed":"VeggiesLevel","0x02000acb":"PlayerManager","0x0200040b":"PlayerData"}
+        fields={f"0x0400{k:04x}":dict(owner="Level",owner_token="0x02000491",symbol="Level::"+name,
+                                      signature_hex="0602",offset=off,object_size=52)
+                for k,name,off in ((0x1c09,"isMausoleum",40),(0x1c0c,"secretTriggered",41))}
+        code=aot.emit_c(methods,roots,fields=fields,ref_types=refs,enum32={"0x02000ac8":"08"},
+                        base_prefixes={"0x020002ed":"0x02000491"},unity_registry=True,player_find_proof=proof)
+        self.assertEqual(code.count("cup_level_stats_payload_read(cup_root_pack_level_stats_payload"),2)
+        native=Path(__file__).with_name("native")
+        cc=shlex.split(os.environ["ARM11_CC"])
+        with tempfile.TemporaryDirectory() as tmp:
+            folder=Path(tmp)
+            obj,main,ld,elf=(folder/n for n in ("loss.o","test.c","test.ld","test.elf"))
+            ld.write_text("ENTRY(main)\nSECTIONS { . = 0x10000; .text : { *(.text*) } }\n")
+            main.write_text(r"""
+#include "cuphead_object_arena.h"
+#include "cuphead_level_stats_event.h"
+extern unsigned cup_aot_0600428d(void);
+extern void cup_aot_060012f3(unsigned char *);
+static _Alignas(8) unsigned char arena[4096];
+static const CupLevelStatsPayload abi={0x020002edu,64u,12u,20u};
+const CupLevelStatsPayload *const cup_root_pack_level_stats_payload=&abi;
+int main(void) {
+    if (!cup_rt_bind_arena(arena,sizeof arena)) return 1;
+    unsigned char *player=cup_rt_new(CUP_LEVEL_STATS_RECEIVER,4);
+    unsigned char *level=cup_rt_new(abi.concrete_tag,abi.payload_bytes);
+    if (!player || !level) return 2;
+    cup_aot_060012f3(level);
+    if (cup_aot_0600428d()!=0) return 3;
+    unsigned char *lose=cup_delegate_bind_level_stats_action(player,CUP_LEVEL_STATS_LOSE);
+    if (!cup_level_stats_payload_update_action(&abi,cup_rt_generation(),level,CUP_LEVEL_STATS_LOSE,lose,1))
+        return 4;
+    cup_aot_060012f3(level);
+    if (cup_aot_0600428d()!=1) return 5;
+    return 0;
+}
+""")
+            aot.compile_object(code,obj,cc)
+            subprocess.run([*cc,"-march=armv6k","-marm","-mfloat-abi=hard","-mfpu=vfp","-ffreestanding",
+                            "-nostdlib","-std=c11","-O2","-Wall","-Wextra","-Werror",f"-Wl,-e,main,-T,{ld}",
+                            "-I",str(native),str(main),str(obj),
+                            *(str(native/(n+".c")) for n in ("cuphead_level_stats_event","cuphead_object_arena",
+                                "cuphead_delegate","cuphead_delegate_slot","cuphead_damage_event")),
+                            "-o",str(elf)],check=True)
+            arm_test.FixedTimeTests.run_elf(self,elf)

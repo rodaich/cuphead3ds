@@ -2079,6 +2079,15 @@ def lower_method(token, record, get_sig, methods, fields, enum32, ref_types, met
             for delta,stage in ((0,0),(6,1),(11,2)):
                 stats_action_sites[site+delta]=(stage,callback,accessor,is_add)
 
+    stats_loss=player_find_proof and "veggies_stats_loss" in player_find_proof and token==0x060012f3
+    if stats_loss:
+        from tools.cuphead_builder.cuphead_stats_level_events_proof import verify_level_action_dispatch
+        try:
+            require(verify_level_action_dispatch(token,record)==(0x4da9f,0x4daaa,0x4daaf),
+                    "original Root Pack loss dispatch shifted")
+        except (ValueError,KeyError,TypeError):
+            raise Unsupported("original Root Pack loss dispatch changed") from None
+
     death_factory=player_find_proof.get("player_death_factory") if player_find_proof and token==0x06003cab else None
     if death_factory:
         require(tuple(record.get(k) for k in ("assembly","declaring_type_token","type","name","signature_hex","is_static","is_virtual"))==
@@ -2376,7 +2385,8 @@ def lower_method(token, record, get_sig, methods, fields, enum32, ref_types, met
             typed_top = types[-1] if height and isinstance(types[-1], str) else ""
             if typed_top.startswith("stats-action-method:") or typed_top==PLAYER_STATS_ACTION:
                 event_site=stats_action_sites.get(ins["offset"])
-                require(event_site and event_site[0]==(2 if typed_top==PLAYER_STATS_ACTION else 1),
+                require((event_site and event_site[0]==(2 if typed_top==PLAYER_STATS_ACTION else 1))
+                        or (stats_loss and types==(PLAYER_STATS_ACTION,) and ins["offset"] in (0x4daa4,0x4daaf)),
                         "original stats Action escaped its immediate event binding")
             if typed_top.startswith("player-revive-method:"):
                 slot=int(typed_top.split(":",1)[1],16)
@@ -2596,6 +2606,29 @@ def lower_method(token, record, get_sig, methods, fields, enum32, ref_types, met
                                      f"{dest}=cup_rt_intern_string(id,{len(name)}u); break; }}")
                     statement=(f"switch (arg0) {{ {' '.join(cases)} default: __builtin_trap(); }} "
                                f"if (!{dest}) __builtin_trap();")
+            elif stats_loss and ins["offset"] in (0x4da99,0x4da9f,0x4daaa,0x4daaf):
+                site=ins["offset"]
+                if site==0x4da99:
+                    require(types==("self",) and op=="callvirt" and ins.get("bytes")=="6f02130006" and
+                            isinstance(operand,dict) and
+                            (operand.get("table"),operand.get("rid"),operand.get("symbol"))==
+                            ("MethodDef",0x1302,"Level::OnLose"),"original Root Pack loss virtual site changed")
+                    drops,required=1,("self",)
+                    dependencies.add(0x06001302)
+                    statement=("if (!cup_level_stats_payload_accept(cup_root_pack_level_stats_payload,"
+                               "cup_rt_generation(),self)) __builtin_trap(); cup_aot_06001302(self);")
+                elif site in (0x4da9f,0x4daaa):
+                    require(types==("self",),"original Root Pack loss event receiver changed")
+                    drops,adds,required,pushed=1,1,("self",),(PLAYER_STATS_ACTION,)
+                    statement=("if (!cup_level_stats_payload_read(cup_root_pack_level_stats_payload,"
+                               f"cup_rt_generation(),self,0x060042ceu,&{stack(1,PLAYER_STATS_ACTION)})) "
+                               "__builtin_trap();")
+                else:
+                    require(types==(PLAYER_STATS_ACTION,),"original Root Pack loss closure escaped")
+                    drops,required=1,(PLAYER_STATS_ACTION,)
+                    dependencies.add(0x060042ce)
+                    statement=(f"if (!cup_level_stats_snapshot_invoke({stack(1,PLAYER_STATS_ACTION)},"
+                               "0x060042ceu,cup_aot_visit_stats_loss,0)) __builtin_trap();")
             elif event_site:=stats_action_sites.get(ins["offset"]):
                 stage,callback,accessor,is_add=event_site
                 # No unrestricted function pointers or delegate objects escape
@@ -5569,6 +5602,18 @@ def emit_c(methods, roots, fields=None, enum32=None, ref_types=None, method_owne
                 {0x0600428d,0x0600428e}<=methods.keys() and
                 ref_types.get("0x02000ad3")=="PlayerStatsManager",
                 "invalid original invincibility storage proof")
+    if player_find_proof is not None and "veggies_stats_loss" in player_find_proof:
+        require(player_find_proof["veggies_stats_loss"]=={
+                    "receiver":0x020002ed,"target":0x06001302,"caller":0x060012f3,"site":0x4da99} and
+                {"stats_level_events","stats_invincibility"}<=player_find_proof.keys() and
+                {0x060012f3,0x06001302,0x060042ce}<=methods.keys() and unity_registry and
+                base_prefixes.get("0x020002ed")=="0x02000491" and
+                tuple(methods[0x06001302].get(k) for k in ("assembly","declaring_type_token","name",
+                        "signature_hex","is_static","is_virtual","exception_handlers"))==
+                ("Assembly-CSharp.dll","0x02000491","OnLose","200001",False,True,[]) and
+                [(i.get("opcode"),i.get("bytes")) for i in methods[0x06001302].get("instructions",())]
+                ==[("ret","2a")],
+                "invalid original Root Pack loss dispatch receipt")
     if player_find_proof is not None and "stats_level_events" in player_find_proof:
         require(player_find_proof["stats_level_events"]=={
                     "verified_closed_action_subscriptions":2,"verified_symmetric_cleanup":2,
@@ -5962,13 +6007,22 @@ def emit_c(methods, roots, fields=None, enum32=None, ref_types=None, method_owne
         header.append("extern int cup_stats_get_global_invincibility(u32 *);")
     if any("cup_stats_set_global_invincibility(" in x for x in bodies):
         header.append("extern int cup_stats_set_global_invincibility(u32);")
-    if any("cup_level_stats_payload_update_action(" in x for x in bodies):
+    if any("cup_root_pack_level_stats_payload," in x for x in bodies):
         header.extend(("struct CupLevelStatsPayload;",
                        "extern const struct CupLevelStatsPayload *const cup_root_pack_level_stats_payload;",
-                       "extern unsigned char *cup_delegate_bind_level_stats_action(unsigned char *,u32);",
-                       "extern u32 cup_rt_generation(void);",
+                       "extern u32 cup_rt_generation(void);"))
+    if any("cup_level_stats_payload_update_action(" in x for x in bodies):
+        header.extend(("extern unsigned char *cup_delegate_bind_level_stats_action(unsigned char *,u32);",
                        "extern int cup_level_stats_payload_update_action(const struct CupLevelStatsPayload *,"
                        "u32,unsigned char *,u32,unsigned char *,int);"))
+    if any("cup_aot_visit_stats_loss" in x for x in bodies):
+        header.extend(("extern int cup_level_stats_payload_accept(const struct CupLevelStatsPayload *,"
+                       "u32,const unsigned char *);",
+                       "extern int cup_level_stats_payload_read(const struct CupLevelStatsPayload *,"
+                       "u32,unsigned char *,u32,unsigned char **);",
+                       "extern int cup_level_stats_snapshot_invoke(unsigned char *,u32,"
+                       "int (*)(unsigned char *,u32,void *,int),void *);",
+                       "static int cup_aot_visit_stats_loss(unsigned char *,u32,void *,int);"))
     if any("cup_rt_try_read_initialized_settings(" in x for x in bodies):
         header.append("extern int cup_rt_try_read_initialized_settings(unsigned char **cached, u32 *generation);")
         header.append("extern u32 cup_rt_generation(void);")
@@ -6321,6 +6375,10 @@ def emit_c(methods, roots, fields=None, enum32=None, ref_types=None, method_owne
         wrappers.append("int cup_install_original_player_death_targets(void) { "
                         f"static const CupPlayerDeathTarget authored[3]={{ {rows} }}; "
                         "return cup_player_death_bind_targets(authored,3u); }")
+    if any("cup_aot_visit_stats_loss" in x for x in bodies):
+        wrappers.append("static int cup_aot_visit_stats_loss(unsigned char *self,u32 method,void *ctx,int call) { "
+                        "(void)ctx; if (method!=0x060042ceu) return 0; "
+                        "if (call) cup_aot_060042ce(self); return 1; }")
     return "\n\n".join(["\n".join(header + decls), *(definitions[t] for t in sorted(definitions)), *wrappers]) + "\n"
 
 

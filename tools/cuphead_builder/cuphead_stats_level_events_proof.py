@@ -298,3 +298,22 @@ def prove_level_action_dispatch(md,methods):
         need(raw[j+5].opcode.name=="callvirt","stats_level_dispatch_requires_null_checked_invoke")
     return {"sites":sites,"win_finally_clause_count":len(WIN_DISPATCH_FINALLY),
             "covers_runtime_event_execution":False}
+
+
+def prove_veggies_loss_virtual(md,methods):
+    """For this one concrete receiver, the original inherited slot is exact."""
+    pe=md.game
+    tables=pe.net.mdtables
+    level,veggies=at(tables,"TypeDef",LEVEL),at(tables,"TypeDef",0x2ed)
+    method=exact_method(tables,LEVEL,0x1302,"OnLose","200001")
+    need(type_name(level)=="Level" and type_name(veggies)=="VeggiesLevel" and
+         table_name(veggies.Extends)=="TypeDef" and veggies.Extends.row is level and
+         not any(str(e.row.Name)=="OnLose" for e in veggies.MethodList) and
+         not any(mi.Class.row is veggies or mi.Class.row is level for mi in rows(tables,"MethodImpl")) and
+         method.Flags.mdVirtual and method.Flags.mdNewSlot and not method.Flags.mdStatic and
+         not method.Flags.mdAbstract,"stats_level_loss_unproved_veggies_virtual")
+    raw,_=exact_body(pe,methods,LEVEL,0x12f3,"_OnLose","200001",edges={5:0x06001302})
+    need(raw[5].opcode.name=="callvirt" and raw[5].offset==0x4da99,
+         "stats_level_loss_unproved_original_virtual_site")
+    exact_body(pe,methods,LEVEL,0x1302,"OnLose","200001","ret")
+    return {"receiver":0x020002ed,"target":0x06001302,"caller":0x060012f3,"site":0x4da99}

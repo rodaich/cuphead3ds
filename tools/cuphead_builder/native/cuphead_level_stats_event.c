@@ -52,15 +52,20 @@ int cup_level_stats_event_invoke(const CupLevelStatsEvent *event,CupLevelStatsAc
     return !checked.reference || cup_delegate_visit_level_stats_action(checked.reference,check_member,&v,1);
 }
 
+int cup_level_stats_payload_accept(const CupLevelStatsPayload *layout,uint32_t generation,
+                                   const unsigned char *level)
+{
+    return layout && generation && generation==cup_rt_generation() &&
+        layout->concrete_tag==0x020002edu && layout->payload_bytes>=8 &&
+        layout->win_offset<=layout->payload_bytes-4 && layout->lose_offset<=layout->payload_bytes-4 &&
+        !((layout->win_offset|layout->lose_offset)&3u) && layout->win_offset!=layout->lose_offset &&
+        cup_rt_matches_payload(level,layout->concrete_tag,layout->payload_bytes);
+}
+
 static unsigned char *managed_slot(const CupLevelStatsPayload *layout,uint32_t generation,
                                    unsigned char *level,uint32_t method)
 {
-    if (!layout || !generation || generation!=cup_rt_generation() || !known(method) ||
-        layout->concrete_tag!=0x020002edu || layout->payload_bytes<8 ||
-        layout->win_offset>layout->payload_bytes-4 || layout->lose_offset>layout->payload_bytes-4 ||
-        (layout->win_offset|layout->lose_offset)&3u || layout->win_offset==layout->lose_offset ||
-        !cup_rt_matches_payload(level,layout->concrete_tag,layout->payload_bytes))
-        return 0;
+    if (!known(method) || !cup_level_stats_payload_accept(layout,generation,level)) return 0;
     return level+(method==CUP_LEVEL_STATS_WIN?layout->win_offset:layout->lose_offset);
 }
 
@@ -105,16 +110,33 @@ int cup_level_stats_payload_update(const CupLevelStatsPayload *layout,uint32_t g
     return action && cup_level_stats_payload_update_action(layout,generation,level,method,action,add);
 }
 
+int cup_level_stats_payload_read(const CupLevelStatsPayload *layout,uint32_t generation,
+    unsigned char *level,uint32_t method,unsigned char **out)
+{
+    unsigned char *slot=managed_slot(layout,generation,level,method);
+    if (!slot || !out) return 0;
+    unsigned char *action=read_action(slot);
+    if (action && !cup_delegate_visit_level_stats_action(action,correct_method,&method,0))
+        return 0;
+    *out=action;
+    return 1;
+}
+
+int cup_level_stats_snapshot_invoke(unsigned char *snapshot,uint32_t method,
+    CupLevelStatsActionVisit visit,void *context)
+{
+    if (!known(method) || !visit || !snapshot) return 0;
+    Visit v={visit,context,method};
+    return cup_delegate_visit_level_stats_action(snapshot,check_member,&v,1);
+}
+
 int cup_level_stats_payload_invoke(const CupLevelStatsPayload *layout,uint32_t generation,
     unsigned char *level,uint32_t method,CupLevelStatsActionVisit visit,void *context)
 {
-    unsigned char *slot=managed_slot(layout,generation,level,method);
-    if (!slot || !visit) return 0;
-    unsigned char *snapshot=read_action(slot);
-    Visit v={visit,context,method};
-    return !snapshot || cup_delegate_visit_level_stats_action(snapshot,check_member,&v,1);
+    unsigned char *snapshot;
+    return visit && cup_level_stats_payload_read(layout,generation,level,method,&snapshot) &&
+        (!snapshot || cup_level_stats_snapshot_invoke(snapshot,method,visit,context));
 }
-
 
 /* One managed Boolean slot, zeroed on first access in each arena. The
  * original type has no .cctor; no callbacks or event subscriptions run here. */

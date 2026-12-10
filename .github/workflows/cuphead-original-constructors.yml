@@ -73,7 +73,7 @@ jobs:
             flags: '--player-component --directions --properties --velocity --axes --platform'
     name: Original ARM11 (${{ matrix.suite }})
     runs-on: ubuntu-24.04
-    timeout-minutes: 20
+    timeout-minutes: ${{ matrix.suite == 'integrated' && 35 || 20 }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -198,8 +198,8 @@ jobs:
           prove_raycast_platform_getcomponent(target / "Assembly-CSharp.dll", methods[0x06003dae])
           print("PASS: original raycast platform MethodSpec verified using only the managed installation")
           PY
-            # All four checks use the same read-only private audit and isolated scratch.
-            # Run independently and retain every outcome, including on failure.
+            # Checks share a read-only private audit and isolated scratch.
+            # Report the startup frontier before waiting on the largest suite.
             export CUPHEAD_PRIVATE_AUDIT="$workspace/damage-proof" CUPHEAD_REQUIRE_FULL_DEFAULT_CENTER=1
             export CUPHEAD_ORIGINAL_GAME_ASSEMBLY="$workspace/Assembly-CSharp.dll" ARM11_CC=arm-none-eabi-gcc
             names=()
@@ -211,6 +211,8 @@ jobs:
               names+=("$name")
               pids+=("$!")
             }
+            start_check startup-closure python -m tools.cuphead_builder.cuphead_player_startup_probe \
+              "$CUPHEAD_PRIVATE_AUDIT" "$CUPHEAD_ORIGINAL_GAME_ASSEMBLY" --cc "$ARM11_CC"
             start_check raycast-fixtures python -m unittest \
               tools.cuphead_builder.test_cuphead_raycast_world_position \
               tools.cuphead_builder.test_cuphead_raycast_mathf_abs \
@@ -309,8 +311,6 @@ jobs:
               tools.cuphead_builder.test_cuphead_player_deferred_destroy_proof \
               tools.cuphead_builder.test_cuphead_player_deferred_cleanup_aot \
               tools.cuphead_builder.test_cuphead_transform_list_proof -v
-            start_check startup-closure python -m tools.cuphead_builder.cuphead_player_startup_probe \
-              "$CUPHEAD_PRIVATE_AUDIT" "$CUPHEAD_ORIGINAL_GAME_ASSEMBLY" --cc "$ARM11_CC"
             start_check level-stats-actions python -m unittest -v \
               tools.cuphead_builder.test_cuphead_stats_level_events_proof \
               tools.cuphead_builder.test_cuphead_level_stats_event

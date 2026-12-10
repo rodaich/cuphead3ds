@@ -24,6 +24,8 @@ typedef struct CupLevelStatsPayload {
     uint32_t concrete_tag,payload_bytes,win_offset,lose_offset;
 } CupLevelStatsPayload;
 
+int cup_level_stats_payload_accept(const CupLevelStatsPayload *layout,uint32_t generation,
+    const unsigned char *level);
 int cup_level_stats_payload_update(const CupLevelStatsPayload *layout,uint32_t generation,
     unsigned char *level,uint32_t method,unsigned char *target,int add);
 /* State-changing leaf for a separately constructed original Action. This
@@ -31,6 +33,12 @@ int cup_level_stats_payload_update(const CupLevelStatsPayload *layout,uint32_t g
  * caller passes the original Level.Current value, not a cached substitute. */
 int cup_level_stats_payload_update_action(const CupLevelStatsPayload *layout,uint32_t generation,
     unsigned char *level,uint32_t method,unsigned char *action,int add);
+/* Nullable ldfld and non-null callvirt are separate operations. Invoke
+ * must use the snapshot from the second original load, not load again. */
+int cup_level_stats_payload_read(const CupLevelStatsPayload *layout,uint32_t generation,
+    unsigned char *level,uint32_t method,unsigned char **out);
+int cup_level_stats_snapshot_invoke(unsigned char *snapshot,uint32_t method,
+    CupLevelStatsActionVisit visit,void *context);
 int cup_level_stats_payload_invoke(const CupLevelStatsPayload *layout,uint32_t generation,
     unsigned char *level,uint32_t method,CupLevelStatsActionVisit visit,void *context);
 
