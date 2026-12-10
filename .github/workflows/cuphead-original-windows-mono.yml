@@ -64,7 +64,9 @@ jobs:
           $core = Join-Path $privatePath 'Cuphead_Data/Managed/UnityEngine.CoreModule.dll'
           $csc = Join-Path $env:WINDIR 'Microsoft.NET/Framework64/v4.0.30319/csc.exe'
           $out = Join-Path $privatePath 'camera-observer-private.dll'
-          & $csc /nologo /target:library "/reference:$core" "/out:$out" tools/cuphead_builder/oracles/CupheadUnityOrthographicObservation.cs
+          $observer = Join-Path $env:GITHUB_WORKSPACE 'tools\cuphead_builder\oracles\CupheadUnityOrthographicObservation.cs'
+          if (-not (Test-Path -LiteralPath $observer -PathType Leaf)) { throw 'Camera observer source is missing.' }
+          & $csc /nologo /target:library "/reference:$core" "/out:$out" "$observer"
           exit $LASTEXITCODE
 
       - name: Check the original typed array, unsigned order, and independent clones
