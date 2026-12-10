@@ -2,9 +2,9 @@
 from hashlib import sha256
 
 from .cuphead_collision_layout import blob, identity, rows, table_name, type_name
-from .cuphead_levels_values_proof import signed_member
+from .cuphead_levels_values_proof import exact_body_with_eh, signed_member
 from .cuphead_player_mugman_flag_proof import all_direct_uses
-from .cuphead_transform_list_proof import GAME, at, exact_body, exact_method, same_assembly
+from .cuphead_transform_list_proof import GAME, at, check_opcodes, exact_body, exact_method, same_assembly
 
 STATS, LEVEL = 0xad3, 0x491
 STATS_INIT, STATS_DESTROY = 0x42c8, 0x42c9
@@ -231,3 +231,70 @@ def prove_invincibility_layout(md,methods):
          "stats_invincibility_extra_direct_field_use")
     return {"field":INVINCIBILITY_FIELD,"get":INVINCIBILITY_GET,"set":INVINCIBILITY_SET,
             "zero_initialized":True,"byte_width":1}
+
+
+LEVEL_ACTION_INVOKERS={
+    0x060012f1:("zHack_OnWin",304,0x4d18b,0x04001c23,
+                "87c31f2e4bebd219ecef76e34c13d9d98bac42d2f719a4352db018b8f903b927"),
+    0x060012f3:("_OnLose",6,0x4da9e,0x04001c25,
+                "499669dd145dadb1ff40b4b1cbd39d2e30676277c44b99688f05d039ab6a5068"),
+}
+
+
+WIN_DISPATCH_FINALLY=(
+    {"handler_type":"2","try_start":2408,"try_end":2484,"handler_start":2484,"handler_end":2498},
+    {"handler_type":"2","try_start":2567,"try_end":2644,"handler_start":2644,"handler_end":2658},
+)
+
+
+def verify_level_action_dispatch(token,record):
+    """Pin both original field loads and the exact branch past Invoke."""
+    name,j,start,field,digest=LEVEL_ACTION_INVOKERS[token]
+    code=record["instructions"]
+    need(tuple(record.get(k) for k in ("assembly","declaring_type_token","type","name","signature_hex",
+                                       "is_static","is_virtual","exception_handlers"))==
+         (GAME,"0x02000491","Level",name,"200001",False,False,
+          list(WIN_DISPATCH_FINALLY) if token==0x060012f1 else []) and
+         sha256(bytes.fromhex("".join(i["bytes"] for i in code))).hexdigest()==digest,
+         "stats_level_dispatch_original_caller")
+    window=code[j:j+7]
+    need(tuple(i["offset"] for i in window)==tuple(start+x for x in (0,1,6,11,12,17,22)) and
+         [i["opcode"] for i in window[:6]]==["ldarg.0","ldfld","brfalse","ldarg.0","ldfld","callvirt"] and
+         window[2]["operand"]==window[6]["offset"],
+         "stats_level_dispatch_branch_or_order")
+    field_name="OnWinEvent" if token==0x060012f1 else "OnLoseEvent"
+    for i in (1,4):
+        op=window[i]["operand"]
+        need(tuple(op.get(k) for k in ("kind","table","rid","declaring_type_token","symbol"))==
+             ("metadata_token","Field",field&0xffffff,"0x02000491","Level::"+field_name),
+             "stats_level_dispatch_wrong_field")
+    op=window[5]["operand"]
+    need(tuple(op.get(k) for k in ("kind","table","rid","symbol","signature_hex",
+                                   "scope_assembly","scope_public_key_token"))==
+         ("metadata_token","MemberRef",0x3c4,"System.Action::Invoke","200001",
+          "System.Core","b77a5c561934e089"),"stats_level_dispatch_wrong_invoke")
+    return window[1]["offset"],window[4]["offset"],window[5]["offset"]
+
+
+def prove_level_action_dispatch(md,methods):
+    pe=md.game
+    tables=pe.net.mdtables
+    sys=md.load(md.directory/"System.Core.dll").net.mdtables
+    sys_image=at(sys,"Assembly",1)
+    need(identity(sys_image)[-1]==bytes.fromhex("b77a5c561934e089"),"stats_level_dispatch_unsigned_action")
+    invoke=at(tables,"MemberRef",0x3c4)
+    need(table_name(invoke.Class)=="TypeRef" and type_name(invoke.Class.row)=="System.Action" and
+         str(invoke.Name)=="Invoke" and blob(invoke.Signature).hex()=="200001" and
+         same_assembly(invoke.Class.row.ResolutionScope,sys_image,"System.Core"),
+         "stats_level_dispatch_unlinked_action_invoke")
+    sites={}
+    for token,(name,j,_,field,_) in LEVEL_ACTION_INVOKERS.items():
+        sites[token]=verify_level_action_dispatch(token,methods[token])
+        if token==0x060012f1:
+            raw=exact_body_with_eh(pe,methods,LEVEL,token&0xffffff,name,"200001")
+        else:
+            raw,_=exact_body(pe,methods,LEVEL,token&0xffffff,name,"200001")
+        check_opcodes(raw,edges={j+1:field,j+4:field,j+5:0x0a0003c4},branches={j+2:j+6})
+        need(raw[j+5].opcode.name=="callvirt","stats_level_dispatch_requires_null_checked_invoke")
+    return {"sites":sites,"win_finally_clause_count":len(WIN_DISPATCH_FINALLY),
+            "covers_runtime_event_execution":False}

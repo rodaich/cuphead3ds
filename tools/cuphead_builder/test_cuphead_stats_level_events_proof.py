@@ -180,3 +180,27 @@ int main(void) {
             md.close()
         self.assertEqual(slot["byte_width"],1)
         self.assertTrue(slot["zero_initialized"])
+
+
+    @unittest.skipUnless(audit(),"requires authorized original method audit")
+    def test_original_level_action_dispatch_keeps_nullable_flags_and_double_load(self):
+        methods=read_methods(audit(),p.GAME)
+        expected={0x060012f1:(0x4d18c,0x4d197,0x4d19c),0x060012f3:(0x4da9f,0x4daaa,0x4daaf)}
+        for token,sites in expected.items():
+            self.assertEqual(p.verify_level_action_dispatch(token,methods[token]),sites)
+        corrupted=copy.deepcopy(methods[0x060012f3])
+        corrupted["instructions"][8]["operand"]=0x4daaf
+        with self.assertRaisesRegex(p.StatsLevelEventsError,"branch_or_order"):
+            p.verify_level_action_dispatch(0x060012f3,corrupted)
+
+    @unittest.skipUnless(os.getenv("CUPHEAD_ORIGINAL_GAME_ASSEMBLY") and audit(),
+                         "requires linked original assemblies")
+    def test_linked_original_level_action_invoke_and_distinct_null_guards(self):
+        md=Metadata(Path(os.environ["CUPHEAD_ORIGINAL_GAME_ASSEMBLY"]))
+        try:
+            proof=p.prove_level_action_dispatch(md,read_methods(audit(),p.GAME))
+        finally:
+            md.close()
+        self.assertEqual(len(proof["sites"]),2)
+        self.assertEqual(proof["win_finally_clause_count"],2)
+        self.assertFalse(proof["covers_runtime_event_execution"])
