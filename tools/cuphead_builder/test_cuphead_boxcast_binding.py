@@ -79,7 +79,7 @@ int main(void) {
     const CupBoxCastQuery expected = {{0x80000000u,0x3f800000u,0x40000000u,0x40800000u,
                                     0x3f800000u,0u,0xbf800000u,0x41000000u},0x100000u};
     const CupBoxCastHit hit = {{0u,0u,0u,0u,0u,0x3f800000u,0x3f800000u,0x3e800000u},box,0x02fffffcu};
-    const CupOriginalBoxCast cast = {expected,&hit,1};
+    const CupOriginalBoxCast cast = {.query=expected,.hits=&hit,.count=1,.kind=CUP_CAST_NONALLOC};
     const Vec2 origin = {{0x80000000u,0x3f800000u}}, size = {{0x40000000u,0x40800000u}}, direction = {{0u,0xbf800000u}};
     if (!cup_boxcast_replay_init(&replay,70,&cast,1)) return 3;
     if (cup_aot_06000001(origin,size,1.f,direction,8.f,0x100000u) != 1u) return 4;

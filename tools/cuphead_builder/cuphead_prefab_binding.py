@@ -20,6 +20,7 @@ ENGINE_TAGS = {
     "RectTransform": TRANSFORM,  # Distinct kind carried by the owner row.
     "BoxCollider2D": 0x02fffffc,
     "Rigidbody2D": 0x02fffff7,
+    "SpriteRenderer": 0x02fffff6,
 }
 # Original managed TypeDef identities already established by the local audit;
 # they are cross-checks, not fallback allocations or guessed payload sizes.

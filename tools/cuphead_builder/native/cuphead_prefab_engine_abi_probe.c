@@ -4,6 +4,7 @@
 #include "cuphead_prefab_materialize.h"
 #include "cuphead_unity_create.h"
 #include "cuphead_unity_physics_state.h"
+#include "cuphead_unity_sprite_state.h"
 #ifdef CUP_PREFAB_ABI_HOST_REPORT
 #include <stdio.h>
 #endif
@@ -18,13 +19,14 @@ static CupPrefabOwnerSpec owners[] = {
 };
 static CupPrefabComponentSpec components[] = {
     {0,CUP_NATIVE_TRANSFORM,0}, {0,CUP_NATIVE_BOX_COLLIDER_2D,0},
-    {0,CUP_NATIVE_RIGIDBODY_2D,0}, {1,CUP_NATIVE_TRANSFORM,0}
+    {0,CUP_NATIVE_RIGIDBODY_2D,0}, {1,CUP_NATIVE_TRANSFORM,0},
+    {1,CUP_NATIVE_SPRITE_RENDERER,0}
 };
 
 int main(void)
 {
-    unsigned char *owner_row[2], *component_row[4];
-    uint32_t sizes[4], check;
+    unsigned char *owner_row[2], *component_row[5];
+    uint32_t sizes[5], check, sprite_bytes;
     if (!cup_rt_bind_arena(arena,sizeof(arena)))
         return 1;
     unsigned char *label = cup_rt_intern_string(name,3);
@@ -44,8 +46,9 @@ int main(void)
     components[0].payload_bytes = components[3].payload_bytes = sizes[1];
     components[1].payload_bytes = sizes[2];
     components[2].payload_bytes = sizes[3];
+    sizes[4] = components[4].payload_bytes = cup_u_sprite_renderer_payload_bytes();
 
-    if (!cup_u_materialize_prefab_structure(cup_rt_generation(),owners,2,components,4,
+    if (!cup_u_materialize_prefab_structure(cup_rt_generation(),owners,2,components,5,
                                            owner_row,component_row)
         || !cup_u_transform_is_plain(component_row[0])
         || cup_u_transform_is_plain(component_row[3])
@@ -66,17 +69,50 @@ int main(void)
         || !cup_u_read_rigidbody_state(component_row[2],&body_state)
         || body_state.gravity_scale!=0x3f800000u || body_state.is_kinematic)
         return 5;
+    unsigned char *sprite = component_row[4], *owner_of_sprite = 0;
+    unsigned char *wrong_abi = cup_rt_new(CUP_NATIVE_SPRITE_RENDERER, sizes[4]+4);
+    if (!wrong_abi || !cup_u_register(wrong_abi, owner_row[1]))
+        return 7;
+    static CupSpriteRendererAppearance authored = {1,1,0,0,0xbcb9dd43u,0xfffffffeu,
+                                                   {0x80000000u,0x3f800000u,0x40800000u,0x3f000000u}};
+    CupSpriteRendererAppearance readback;
+    readback.sorting_layer_id = 42;
+    if (!cup_rt_read_payload_size(sprite,CUP_NATIVE_SPRITE_RENDERER,&sprite_bytes)
+        || sprite_bytes!=sizes[4] || !cup_u_read_component_gameobject(sprite,&owner_of_sprite)
+        || owner_of_sprite!=owner_row[1] || cup_u_read_sprite_renderer_appearance(sprite,&readback)
+        || readback.sorting_layer_id!=42 || cup_u_publish_sprite_renderer_appearance(component_row[3],&authored)
+        || cup_u_publish_sprite_renderer_appearance(wrong_abi,&authored)
+        || !cup_u_publish_sprite_renderer_appearance(sprite,&authored))
+        return 7;
+    authored.draw_mode = 1;
+    if (cup_u_publish_sprite_renderer_appearance(sprite,&authored))
+        return 8;
+    authored.draw_mode = 0;
+    authored.rgba[0] = 0x7fc00000u;
+    if (cup_u_publish_sprite_renderer_appearance(sprite,&authored)
+        || !cup_u_read_sprite_renderer_appearance(sprite,&readback)
+        || readback.enabled!=1 || readback.flip_x!=1 || readback.flip_y || readback.draw_mode
+        || readback.sorting_layer_id!=authored.sorting_layer_id
+        || readback.sorting_order_bits!=authored.sorting_order_bits || readback.rgba[0]!=0x80000000u
+        || readback.rgba[1]!=authored.rgba[1] || readback.rgba[2]!=authored.rgba[2]
+        || readback.rgba[3]!=authored.rgba[3] || !cup_u_finalize_destroy(sprite)
+        || cup_u_read_sprite_renderer_appearance(sprite,&readback)
+        || cup_u_publish_sprite_renderer_appearance(sprite,&authored)
+        || !cup_rt_bind_arena(arena,sizeof(arena))
+        || cup_u_read_sprite_renderer_appearance(wrong_abi,&readback))
+        return 9;
 #ifdef CUP_PREFAB_ABI_HOST_REPORT
     printf("GameObject %08x %u\nTransform %08x %u\nRectTransform %08x %u\n"
-           "BoxCollider2D %08x %u\nRigidbody2D %08x %u\n",
+           "BoxCollider2D %08x %u\nRigidbody2D %08x %u\nSpriteRenderer %08x %u\n",
            (unsigned)CUP_NATIVE_GAMEOBJECT,(unsigned)sizes[0],
            (unsigned)CUP_NATIVE_TRANSFORM,(unsigned)sizes[1],
            (unsigned)CUP_NATIVE_TRANSFORM,(unsigned)check,
            (unsigned)CUP_NATIVE_BOX_COLLIDER_2D,(unsigned)sizes[2],
-           (unsigned)CUP_NATIVE_RIGIDBODY_2D,(unsigned)sizes[3]);
+           (unsigned)CUP_NATIVE_RIGIDBODY_2D,(unsigned)sizes[3],
+           (unsigned)CUP_NATIVE_SPRITE_RENDERER,(unsigned)sprite_bytes);
 #else
     /* Host witness is used to produce sizes. This ARM target guards parity. */
-    if (sizes[0]!=4 || sizes[1]!=4 || sizes[2]!=28 || sizes[3]!=20)
+    if (sizes[0]!=4 || sizes[1]!=4 || sizes[2]!=28 || sizes[3]!=20 || sprite_bytes!=28)
         return 6;
 #endif
     return 0;

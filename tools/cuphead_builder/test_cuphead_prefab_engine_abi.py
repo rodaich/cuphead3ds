@@ -15,7 +15,7 @@ except ImportError:
     import test_cuphead_fixed_time as arm
 
 
-SIZES = {"GameObject":4,"Transform":4,"RectTransform":4,"BoxCollider2D":28,"Rigidbody2D":20}
+SIZES = {"GameObject":4,"Transform":4,"RectTransform":4,"BoxCollider2D":28,"Rigidbody2D":20,"SpriteRenderer":28}
 
 
 class PrefabEngineAbiTests(unittest.TestCase):
