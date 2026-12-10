@@ -11,6 +11,7 @@ typedef struct {
     unsigned has_world_rotation;
     unsigned has_parent, parent;
     unsigned has_world_position;
+    unsigned has_layer, layer;
     uint32_t world_rotation[4], world_position[3];
 } Entry;
 
@@ -52,6 +53,7 @@ int cup_u_register(unsigned char *object, unsigned char *game_object)
     entry->has_world_rotation = 0;
     entry->has_parent = 0;
     entry->has_world_position = 0;
+    entry->has_layer = 0;
     ++count;
     return 1;
 }
@@ -281,5 +283,26 @@ int cup_u_read_transform_world_position(const unsigned char *transform, uint32_t
         return 0;
     for (unsigned d = 0; d < 3; ++d)
         world_xyz[d] = entries[i].world_position[d];
+    return 1;
+}
+
+int cup_u_set_gameobject_layer(const unsigned char *object, uint32_t layer)
+{
+    sync();
+    unsigned i = find(object);
+    if (i == count || !entries[i].alive || entries[i].owner != i || layer >= 32)
+        return 0;
+    entries[i].layer = layer;
+    entries[i].has_layer = 1;
+    return 1;
+}
+
+int cup_u_read_gameobject_layer(const unsigned char *object, uint32_t *layer)
+{
+    sync();
+    unsigned i = find(object);
+    if (i == count || !entries[i].alive || entries[i].owner != i || !layer || !entries[i].has_layer)
+        return 0;
+    *layer = entries[i].layer;
     return 1;
 }

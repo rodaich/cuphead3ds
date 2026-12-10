@@ -44,4 +44,9 @@ int cup_u_publish_transform_world_position(const unsigned char *transform, uint3
 int cup_u_read_transform_world_position(const unsigned char *transform, uint32_t transform_type,
                                         uint32_t world_xyz[3]);
 
+/* Publish a verified owner layer or execute an exact scoped set_layer call.
+ * A live GameObject lacking an authoritative layer is not implicitly Default. */
+int cup_u_set_gameobject_layer(const unsigned char *object, uint32_t layer);
+int cup_u_read_gameobject_layer(const unsigned char *object, uint32_t *layer);
+
 #endif
