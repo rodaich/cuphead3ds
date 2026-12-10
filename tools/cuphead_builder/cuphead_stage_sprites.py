@@ -1,5 +1,6 @@
 """Read original scene SpriteRenderer identities and TRS, without exporting assets."""
 import argparse
+from collections import Counter
 import json
 import math
 from pathlib import Path
@@ -90,6 +91,61 @@ def transform_chain(owner, read, follow):
     return chain
 
 
+def renderer_record(renderer, read, follow):
+    row = {"renderer": renderer, "problems": {}}
+    problems = row["problems"]
+
+    def capture(part, fn):
+        try:
+            return fn()
+        except (KeyError, ValueError, TypeError, OSError) as exc:
+            # Diagnostics use known stage labels and error types, never raw
+            # parser messages which could contain local filenames.
+            problems[part] = str(exc) if isinstance(exc, StageIndexError) else type(exc).__name__
+            return None
+
+    props = capture("renderer", lambda: read(renderer))
+    if props is None:
+        row["status"] = "unresolved"
+        return row
+
+    def transform():
+        owner = follow(renderer, props["m_GameObject"], {"GameObject"})
+        require(owner is not None, "renderer owner missing")
+        row["owner"] = owner
+        return transform_chain(owner, read, follow)
+
+    def appearance():
+        result = {k: props[k] for k in ("m_SortingLayerID", "m_SortingOrder",
+                                       "m_FlipX", "m_FlipY", "m_Enabled") if k in props}
+        if "m_Color" in props:
+            result["m_Color"] = vector(props["m_Color"], "rgba")
+        return result
+
+    def sprite():
+        key = follow(renderer, props["m_Sprite"], {"Sprite"})
+        return sprite_texture(key, read, follow) if key is not None else None
+
+    def materials():
+        result = []
+        for pointer in props["m_Materials"]:
+            try:
+                key = follow(renderer, pointer, {"Material"})
+                result.append(material_textures(key, read, follow) if key is not None else None)
+            except (KeyError, ValueError, TypeError, OSError) as exc:
+                label = str(exc) if isinstance(exc, StageIndexError) else type(exc).__name__
+                problems.setdefault("material", label)
+                result.append(None)
+        return result
+
+    for part, fn in (("transforms", transform), ("appearance", appearance),
+                     ("sprite", sprite), ("materials", materials)):
+        row[part] = capture(part, fn)
+    row["status"] = ("unresolved" if problems else "pending_sprite_assignment"
+                     if row["sprite"] is None else "metadata_resolved")
+    return row
+
+
 def plan(install, scene, loader=None):
     if loader is None:
         import UnityPy
@@ -124,31 +180,17 @@ def plan(install, scene, loader=None):
         require(expected is None or kind in expected, "graphics reference type mismatch")
         return hit.get("target_file", identity[0]), hit["path_id"], kind
 
-    result = []
-    for pid, kind in sorted(index.items()):
-        if kind != "SpriteRenderer":
-            continue
-        renderer = (level.name, pid, kind)
-        row = {"renderer": renderer}
-        try:
-            properties = read(renderer)
-            sprite = follow(renderer, properties["m_Sprite"], {"Sprite"})
-            materials = [follow(renderer, p, {"Material"}) for p in properties["m_Materials"]]
-            owner = follow(renderer, properties["m_GameObject"], {"GameObject"})
-            require(owner is not None, "renderer owner missing")
-            appearance = {k: properties[k] for k in ("m_SortingLayerID", "m_SortingOrder",
-                              "m_FlipX", "m_FlipY", "m_Enabled") if k in properties}
-            if "m_Color" in properties:
-                appearance["m_Color"] = vector(properties["m_Color"], ("r", "g", "b", "a"))
-            row.update(owner=owner, transforms=transform_chain(owner, read, follow), appearance=appearance,
-                       sprite=None if sprite is None else sprite_texture(sprite, read, follow),
-                       materials=[material_textures(x, read, follow) if x else None for x in materials],
-                       status="pending_sprite_assignment" if sprite is None else "metadata_resolved")
-        except (KeyError, ValueError, TypeError, OSError) as exc:
-            row.update(status="unresolved", problem=str(exc) if isinstance(exc, StageIndexError) else type(exc).__name__)
-        result.append(row)
+    result = [renderer_record((level.name, pid, kind), read, follow)
+              for pid, kind in sorted(index.items()) if kind == "SpriteRenderer"]
     counts = {s: sum(r["status"] == s for r in result) for s in
               ("metadata_resolved", "unresolved", "pending_sprite_assignment")}
+    counts["component_resolved_counts"] = {
+        part: sum(part in row and part not in row["problems"] and
+                  (part != "materials" or "material" not in row["problems"]) for row in result)
+        for part in ("transforms", "appearance", "sprite", "materials")}
+    counts["texture_metadata_resolved"] = sum(row.get("sprite") is not None for row in result)
+    counts["unresolved_reason_counts"] = dict(sorted(Counter(
+        f"{part}: {reason}" for row in result for part, reason in row["problems"].items()).items()))
     return {"scene": selection, "summary": counts, "renderers": result}
 
 

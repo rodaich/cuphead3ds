@@ -1,8 +1,8 @@
 import unittest
 try:
-    from .cuphead_stage_sprites import StageIndexError, material_textures, sprite_texture, transform_chain
+    from .cuphead_stage_sprites import StageIndexError, material_textures, renderer_record, sprite_texture, transform_chain
 except ImportError:
-    from cuphead_stage_sprites import StageIndexError, material_textures, sprite_texture, transform_chain
+    from cuphead_stage_sprites import StageIndexError, material_textures, renderer_record, sprite_texture, transform_chain
 
 
 class GraphicsPlanTests(unittest.TestCase):
@@ -44,3 +44,28 @@ class GraphicsPlanTests(unittest.TestCase):
         trees[transform]["m_Father"] = 2
         with self.assertRaisesRegex(StageIndexError, "cycle"):
             transform_chain(owner, trees.__getitem__, follow)
+
+
+    def test_renderer_keeps_texture_identity_when_material_and_owner_are_unresolved(self):
+        renderer = ("level12", 1, "SpriteRenderer")
+        sprite = ("shared.assets", 2, "Sprite")
+        texture = ("shared.assets", 3, "Texture2D")
+        trees = {
+            renderer: {"m_Sprite": 2, "m_GameObject": 4, "m_Materials": [5], "m_SortingOrder": -2},
+            sprite: {"m_SpriteAtlas": 0, "m_RD": {
+                "texture": 3, "alphaTexture": 0, "settingsRaw": 0,
+                "textureRect": {"x": 0, "y": 0, "width": 16, "height": 8}}},
+        }
+        def follow(owner, pid, expected):
+            if pid == 0:
+                return None
+            if pid == 4:
+                raise StageIndexError("unresolved owner")
+            if pid == 5:
+                raise StageIndexError("unresolved material")
+            return {(renderer, 2): sprite, (sprite, 3): texture}[owner, pid]
+        row = renderer_record(renderer, trees.__getitem__, follow)
+        self.assertEqual(row["status"], "unresolved")
+        self.assertEqual(row["sprite"]["texture"], texture)
+        self.assertEqual(row["appearance"]["m_SortingOrder"], -2)
+        self.assertEqual(row["problems"], {"transforms": "unresolved owner", "material": "unresolved material"})
