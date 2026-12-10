@@ -32,6 +32,23 @@ class RaycastCompileProbeTests(unittest.TestCase):
             "original platform lookup requires GameObject and LevelPlatform locals sensitive")))
 
 
+    def test_integrated_startup_preflight_preserves_only_exact_categories(self):
+        for reason,category in (
+                ("invalid original ground center cached component field layout","ground_center_layout"),
+                ("invalid original normal PlanePlayerController.OnDeath proof","plane_death_dispatch"),
+                ("invalid original PlayerData dialogue layout","dialogue_layout"),
+                ("invalid original private level manager registration","levels_registry"),
+                ("original camera Rect and inherited Transform ABI required","camera_rect_abi")):
+            with self.subTest(category=category):
+                self.assertEqual(probe.safe_frontier(probe.aot.Unsupported(reason)),
+                    "unsupported managed closure or ABI (no instruction locator); reason "+category)
+                self.assertEqual(probe.safe_frontier(probe.aot.Unsupported(reason+"; private source details")),
+                    "unsupported managed closure or ABI (no instruction locator)")
+        prefix="0x06004228 Hidden::Hidden: "
+        self.assertEqual(probe.safe_frontier(probe.aot.Unsupported(prefix+
+            "original camera Rect and inherited Transform ABI required")),
+            "unsupported managed closure: method 0x06004228; reason camera_rect_abi")
+
     def test_missing_canonical_files_are_refused_before_loading(self):
         with self.assertRaisesRegex(probe.aot.Unsupported, "canonical managed audit required"):
             probe.probe(Path("/nonexistent"), Path("/unused"), ["invalid"])
