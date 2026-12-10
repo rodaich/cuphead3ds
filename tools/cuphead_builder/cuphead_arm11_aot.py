@@ -728,9 +728,42 @@ def lower_settings_hot_path(token, record, get_sig, binding):
             "    return cached;\n}"), set()
 
 
+def unity_boxcast_replay_abi(operand, externals, array_types):
+    if (not isinstance(operand, dict) or operand.get("kind") != "metadata_token"
+            or operand.get("table") != "MemberRef"
+            or operand.get("symbol") != "UnityEngine.Physics2D::BoxCastNonAlloc"
+            or operand.get("scope_assembly") != "UnityEngine.Physics2DModule"
+            or operand.get("scope_public_key_token") != ""):
+        return None
+    try:
+        sig = bytes.fromhex(operand.get("signature_hex") or "")
+        if sig[:4] != b"\x00\x07\x08\x11":
+            return None
+        vec, pos = class_token_at(sig, 4, allow_external=True)
+        if externals.get(vec) != "UnityEngine.Vector2" or sig[pos:pos+1] != b"\x11":
+            return None
+        second, pos = class_token_at(sig, pos + 1, allow_external=True)
+        if second != vec or sig[pos:pos+2] != b"\x0c\x11":
+            return None
+        third, pos = class_token_at(sig, pos + 2, allow_external=True)
+        if third != vec or sig[pos:pos+2] != b"\x1d\x11":
+            return None
+        hit, pos = class_token_at(sig, pos + 2, allow_external=True)
+        if sig[pos:] != b"\x0c\x08":
+            return None
+    except (TypeError, ValueError):
+        return None
+    binding = array_types.get(hit)
+    if (binding is None or binding.get("name") != "UnityEngine.RaycastHit2D"
+            or binding.get("tag") != "0x02d00001" or binding.get("stride") != 36
+            or binding.get("reference_offset") != 32):
+        return None
+    return "val:" + vec, "ref:" + binding["tag"]
+
+
 def lower_method(token, record, get_sig, methods, fields, enum32, ref_types, method_owners,
                  local_signatures, factories, object_sizes, arena_ref_writes, base_prefixes, test_types,
-                 unity_registry, lookup_types, store_types, value_types, closed_lists, externals, array_types, fixed_time, vector2_math, camera_values, core_quat):
+                 unity_registry, lookup_types, store_types, value_types, closed_lists, externals, array_types, fixed_time, vector2_math, camera_values, core_quat, boxcast_replay):
     require(record.get("body_status") == "decoded", "method body was not decoded")
     require(record.get("exception_handlers") == [], "exception handlers or unknown exception metadata")
     markers, result, instance = get_sig(token)
@@ -1350,6 +1383,15 @@ def lower_method(token, record, get_sig, methods, fields, enum32, ref_types, met
                 tag = UNITY_COMPONENT_TAGS["UnityEngine.Transform"]
                 statement = (f"if (!cup_u_read_transform_rotation({transform}, {tag}, {destination}.w)) "
                              "{ __builtin_trap(); }")
+            elif op == "call" and boxcast_replay and (box := unity_boxcast_replay_abi(operand, externals, array_types)):
+                require(height >= 7, "BoxCastNonAlloc requires seven typed arguments")
+                vec, hit = box
+                drops, adds = 7, 1
+                required, pushed = (vec, vec, "float", vec, hit, "float", "value"), ("value",)
+                statement = ("if (!cup_u_replay_boxcast_nonalloc("
+                             f"{stack(7, vec)}.w, {stack(6, vec)}.w, {stack(5, 'float')}, "
+                             f"{stack(4, vec)}.w, {stack(3, hit)}, {stack(2, 'float')}, "
+                             f"{stack(1)}, &{stack(7)})) {{ __builtin_trap(); }}")
             elif op == "callvirt" and rewired_get_axis(operand):
                 require(len(types) >= 2 and is_ref(types[-2])
                         and externals.get(types[-2][4:]) == "Rewired.Player"
@@ -1566,7 +1608,7 @@ def field_layout(owner_name, owner_token, operand, fields, enum32, ref_types, th
     return offset, width, marker
 
 
-def emit_c(methods, roots, fields=None, enum32=None, ref_types=None, method_owners=None, local_signatures=None, factories=(), object_sizes=None, arena_ref_writes=False, base_prefixes=None, unity_registry=False, value_types=None, closed_lists=None, external_types=None, array_types=None, proven_collision_arrays=None, fixed_time=None, vector2_math=None, camera_values=None, core_quat=None, settings_hot=None):
+def emit_c(methods, roots, fields=None, enum32=None, ref_types=None, method_owners=None, local_signatures=None, factories=(), object_sizes=None, arena_ref_writes=False, base_prefixes=None, unity_registry=False, value_types=None, closed_lists=None, external_types=None, array_types=None, proven_collision_arrays=None, fixed_time=None, vector2_math=None, camera_values=None, core_quat=None, settings_hot=None, boxcast_replay=False):
     """Lower selected methods and their same-module call closure."""
     signatures = {}
     definitions = {}
@@ -1611,6 +1653,8 @@ def emit_c(methods, roots, fields=None, enum32=None, ref_types=None, method_owne
                 and 4 <= binding["stride"] < 4096 and not binding["stride"] % 4
                 and 0 <= binding["reference_offset"] <= binding["stride"] - 4
                 and not binding["reference_offset"] % 4, "invalid proven collision-array ABI")
+    require(type(boxcast_replay) is bool and (not boxcast_replay or bool(proven_collision_arrays)),
+            "BoxCast reference playback requires an audited collision layout")
     array_types = array_types | proven_collision_arrays
     require(len({v["tag"] for v in array_types.values()}) == len(array_types), "duplicate native array tags")
     require(all(token.startswith("0x01") and name in EXTERNAL_SCOPES
@@ -1655,7 +1699,7 @@ def emit_c(methods, roots, fields=None, enum32=None, ref_types=None, method_owne
                 continue
             definitions[token], deps = lower_method(token, methods[token], get_sig, methods, fields or {}, enum32,
                                                       ref_types, method_owners, local_signatures, all_factories,
-                                                      object_sizes or {}, arena_ref_writes, base_prefixes, test_types, unity_registry, lookup_types, store_types, value_types, closed_lists, externals, array_types, fixed_time, vector2_math, camera_values, core_quat)
+                                                      object_sizes or {}, arena_ref_writes, base_prefixes, test_types, unity_registry, lookup_types, store_types, value_types, closed_lists, externals, array_types, fixed_time, vector2_math, camera_values, core_quat, boxcast_replay)
         except Unsupported as exc:
             record = methods.get(token, {})
             raise Unsupported(f"{token:#010x} {record.get('type', '')}::{record.get('name', '')}: {exc}") from exc
@@ -1732,6 +1776,10 @@ def emit_c(methods, roots, fields=None, enum32=None, ref_types=None, method_owne
     collider_store = any("cup_store_collider2d(" in x for x in bodies)
     if store_types or collider_store or any("cup_rt_store_ref(" in x for x in bodies):
         header += ["extern int cup_rt_store_ref(unsigned char *slot, unsigned char *object, u32 type_token);"]
+    if any("cup_u_replay_boxcast_nonalloc(" in x for x in bodies):
+        header.append("extern int cup_u_replay_boxcast_nonalloc(const u32 origin[2], const u32 size[2], "
+                      "float angle, const u32 direction[2], unsigned char *hits, float distance, "
+                      "u32 mask, u32 *returned);")
     if any("cup_u_read_transform_rotation(" in x for x in bodies):
         header.append("extern int cup_u_read_transform_rotation(const unsigned char *transform, "
                       "u32 transform_type, u32 world_xyzw[4]);")
