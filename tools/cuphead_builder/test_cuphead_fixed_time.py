@@ -81,7 +81,9 @@ class FixedTimeTests(unittest.TestCase):
             self.skipTest("set CUPHEAD_PRIVATE_AUDIT and ARM11_CC for original ARM11 verification")
         path = Path(audit)
         index_path = path / "types.json"
-        source = path / "methods.jsonl"
+        source = path / "CUPHEAD-MANAGED-METHODS.jsonl"
+        if not source.is_file():
+            source = path / "methods.jsonl"
         index = json.loads(index_path.read_text())
         with source.open() as stream:
             methods = [json.loads(line) for line in stream

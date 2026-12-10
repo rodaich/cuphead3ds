@@ -11,6 +11,7 @@ on:
       - 'tools/cuphead_builder/cuphead_collision_layout.py'
       - 'tools/cuphead_builder/cuphead_damage_binding.py'
       - 'tools/cuphead_builder/cuphead_motion_smoke.py'
+      - 'tools/cuphead_builder/test_cuphead_fixed_time.py'
       - 'tools/cuphead_builder/native/**'
 
 permissions:
@@ -130,4 +131,6 @@ jobs:
               --emit-accessors "$workspace/damage-accessors.c" --execute-arm11-accessors
             python tools/cuphead_builder/cuphead_motion_smoke.py "$workspace/Assembly-CSharp.dll" \
               "$workspace/damage-proof/types.json" "$workspace/damage-proof/CUPHEAD-MANAGED-METHODS.jsonl"
+            CUPHEAD_PRIVATE_AUDIT="$workspace/damage-proof" ARM11_CC=arm-none-eabi-gcc \
+              python -m unittest discover -s tools/cuphead_builder -p test_cuphead_fixed_time.py -v
           fi

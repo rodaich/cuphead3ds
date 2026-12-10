@@ -27,7 +27,12 @@ class ScalarOps(unittest.TestCase):
                             "-fno-fast-math", str(c), "-o", str(exe)], check=True)
             result = subprocess.run([str(exe)])
             if trap:
-                self.assertLess(result.returncode, 0)
+                if os.name == "nt":
+                    # Windows exposes the NT exception code rather than
+                    # Python's POSIX negative signal convention.
+                    self.assertEqual(result.returncode & 0xffffffff, 0xc000001d)
+                else:
+                    self.assertLess(result.returncode, 0)
             else:
                 self.assertEqual(result.returncode, 0)
 
