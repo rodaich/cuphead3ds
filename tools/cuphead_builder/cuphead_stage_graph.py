@@ -16,12 +16,14 @@ from collections import Counter
 from pathlib import Path
 
 try:
-    from .cuphead_level_contract import prove_veggies_boot_contract
+    from .cuphead_level_contract import collision_owner_summary, prove_veggies_boot_contract
+    from .cuphead_physics_settings import read_settings
     from .cuphead_script_schema import ManagedScriptSchemas, ScriptSchemaError
     from .cuphead_stage_closure import expand_stage_closure
     from .cuphead_stage_index import StageIndexError, create_index, data_directory, select_scene
 except ImportError:
-    from cuphead_level_contract import prove_veggies_boot_contract
+    from cuphead_level_contract import collision_owner_summary, prove_veggies_boot_contract
+    from cuphead_physics_settings import read_settings
     from cuphead_script_schema import ManagedScriptSchemas, ScriptSchemaError
     from cuphead_stage_closure import expand_stage_closure
     from cuphead_stage_index import StageIndexError, create_index, data_directory, select_scene
@@ -427,6 +429,13 @@ def stage_graph(install: Path, selector: str, *, loader=None, resolve_externals=
                                        include_target=PHYSICS_FRONTIER.__contains__ if physics_only else None)
     boot_contract = (prove_veggies_boot_contract(level_path.name, result, closure)
                      if physics_only and selection["scene_path"].endswith("/scene_level_veggies.unity") else None)
+    physics_settings = None
+    if physics_only:
+        try:
+            physics_settings = read_settings(data, loader=loader)
+        except Exception as exc:
+            physics_settings = {"status": "original_query_settings_unverified",
+                                "reason": str(exc) if isinstance(exc, StageIndexError) else type(exc).__name__}
     return {
         "schema": 1, "scene": selection, "serialized_file": level_path.name,
         "external_files": externals, "objects": result, "transform_roots": roots,
@@ -444,6 +453,8 @@ def stage_graph(install: Path, selector: str, *, loader=None, resolve_externals=
                         "excluded_reference_types": closure["excluded_reference_types"],
                         "selected_frontier_complete": closure["selected_frontier_complete"],
                         "original_boot_contract": boot_contract,
+                        "collider_owner_evidence": collision_owner_summary(level_path.name, result, closure),
+                        "original_query_settings": physics_settings,
                     }} if physics_only else {}),
                     "typetree_errors": failures, "script_header_only": headers,
                     "script_generated": sum(node["status"] == "script_generated" for node in result),

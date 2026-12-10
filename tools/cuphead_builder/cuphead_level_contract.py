@@ -81,3 +81,39 @@ def prove_veggies_boot_contract(serialized_file, local_nodes, closure):
             "owner_verified_script_counts": dict(sorted(classes.items())),
             "owner_verified_collider_counts": dict(sorted(collisions.items())),
             "covers_runtime_instantiation": False}
+
+
+def collision_owner_summary(serialized_file, local_nodes, closure):
+    index = {(n["file"], n["path_id"]): n
+             for n in [*({**x, "file": serialized_file} for x in local_nodes), *closure["nodes"]]}
+    layers = Counter()
+    trigger = Counter()
+    unresolved = 0
+    for key, node in index.items():
+        if node["type"] not in COLLIDERS:
+            continue
+        owner = reference_target(node, "/m_GameObject", index)
+        if not owner or owner["type"] != "GameObject":
+            unresolved += 1
+            continue
+        reverse = False
+        for ref in owner["references"]:
+            if not ref["field"].startswith("/m_Component/"):
+                continue
+            target = reference_target(owner, ref["field"], index)
+            if target and (target["file"], target["path_id"]) == key:
+                reverse = True
+                break
+        fields = owner.get("fields", {})
+        layer = fields.get("m_Layer")
+        if not reverse or type(layer) is not int or not 0 <= layer < 32:
+            unresolved += 1
+            continue
+        layers[layer] += 1
+        if layer == 20:
+            value = node.get("fields", {}).get("m_IsTrigger")
+            trigger[{True: "trigger", False: "nontrigger"}[value]
+                    if type(value) is bool else "unverified"] += 1
+    return {"owner_verified_layer_counts": dict(sorted(layers.items())),
+            "ground_mask_definition_trigger_counts": dict(sorted(trigger.items())),
+            "owner_or_layer_unverified": unresolved, "covers_runtime_instances": False}

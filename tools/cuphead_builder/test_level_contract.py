@@ -1,9 +1,9 @@
 import unittest
 
 try:
-    from .cuphead_level_contract import prove_veggies_boot_contract
+    from .cuphead_level_contract import collision_owner_summary, prove_veggies_boot_contract
 except ImportError:
-    from cuphead_level_contract import prove_veggies_boot_contract
+    from cuphead_level_contract import collision_owner_summary, prove_veggies_boot_contract
 
 
 def ref(field, pid, kind, file=None):
@@ -68,3 +68,15 @@ class LevelContractTests(unittest.TestCase):
         closure["nodes"][6]["references"].pop(0)
         self.assertEqual(prove_veggies_boot_contract("level12", local, closure)["status"],
                          "original_player_controller_reverse_link_unverified")
+
+
+    def test_mask_summary_checks_reciprocal_owner_and_does_not_claim_runtime(self):
+        local, closure = self.setup_graph()
+        owner = closure["nodes"][6]
+        owner["fields"]["m_Layer"] = 20
+        closure["nodes"][8]["fields"]["m_IsTrigger"] = False
+        out = collision_owner_summary("level12", local, closure)
+        self.assertEqual(out["owner_verified_layer_counts"], {20: 1})
+        self.assertEqual(out["ground_mask_definition_trigger_counts"], {"nontrigger": 1})
+        self.assertEqual(out["owner_or_layer_unverified"], 1)
+        self.assertFalse(out["covers_runtime_instances"])
