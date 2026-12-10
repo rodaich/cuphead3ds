@@ -27,6 +27,8 @@ on:
       - tools/cuphead_builder/native/cuphead_unity_audio_curves.c
       - tools/cuphead_builder/native/cuphead_unity_audio_curves.h
       - tools/cuphead_builder/cuphead_stage_audio_source_state.py
+      - tools/cuphead_builder/cuphead_stage_audio_links.py
+      - tools/cuphead_builder/test_cuphead_stage_audio_links.py
       - tools/cuphead_builder/test_cuphead_stage_audio_source_state.py
       - tools/cuphead_builder/native/cuphead_unity_audio_source_state.c
       - tools/cuphead_builder/test_cuphead_stage_view_state.py
@@ -264,6 +266,15 @@ jobs:
           python -m tools.cuphead_builder.cuphead_stage_audio_source_state "$GAME" --cc "$ARM11_CC"
           python -m unittest tools.cuphead_builder.test_cuphead_stage_audio_curve_source -v
           python -m tools.cuphead_builder.cuphead_stage_audio_curve_source "$GAME" --cc "$ARM11_CC"
+
+      - name: Bind scoped original Root Pack clip and mixer asset references
+        continue-on-error: true
+        run: |
+          set -euo pipefail
+          GAME="$(cat /tmp/cuphead-game-path.txt)"
+          python -m unittest tools.cuphead_builder.test_cuphead_stage_audio_links -v
+          python -m tools.cuphead_builder.cuphead_stage_audio_links "$GAME" \
+            "$RUNNER_TEMP/private-root-pack-world-plan.json" --verify-pcm16
 
       - name: Verify original ground layer and project tag in ARM11 registry
         continue-on-error: true
