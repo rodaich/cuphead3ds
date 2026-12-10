@@ -703,6 +703,31 @@ def lower_method(token, record, get_sig, methods, fields, enum32, ref_types, met
                 required = pushed = (kind,)
                 prefix = "-" if kind == "float" else "0u - " if op == "neg" else "~"
                 statement = f"{stack(1, kind)} = {prefix}{stack(1, kind)};"
+            elif op == "conv.r4":
+                require(height >= 1 and types[-1] in {"value", "float"},
+                        "conv.r4 requires an int32 or binary32 operand")
+                kind = types[-1]
+                drops = adds = 1
+                required, pushed = (kind,), ("float",)
+                if kind == "value":
+                    slot = stack(1)
+                    statement = (f"{stack(1, 'float')} = ({slot} >> 31) ? "
+                                 f"-(float)(0u - {slot}) : (float){slot};")
+            elif op in {"conv.i4", "conv.u4"} and height >= 1 and types[-1] == "float":
+                drops = adds = 1
+                required, pushed = ("float",), ("value",)
+                source = stack(1, "float")
+                if op == "conv.i4":
+                    lower, upper, cast = "-2147483648.0f", "2147483648.0f", "(u32)(int)"
+                    guard = f"{source} >= {lower} && {source} < {upper}"
+                else:
+                    # C truncates toward zero: (-1, 0) is representable.
+                    lower, upper, cast = "-1.0f", "4294967296.0f", "(u32)"
+                    guard = f"{source} > {lower} && {source} < {upper}"
+                # Out-of-range and NaN conversions are not portable; this
+                # restricted backend traps rather than invoking undefined C.
+                statement = (f"if (!({guard})) {{ __builtin_trap(); }} "
+                             f"{stack(1)} = {cast}{source};")
             elif op in {"conv.i1", "conv.u1", "conv.i2", "conv.u2", "conv.i4", "conv.u4"}:
                 require(height >= 1 and types[-1] == "value", "integer conversion requires an int32 operand")
                 drops = adds = 1
