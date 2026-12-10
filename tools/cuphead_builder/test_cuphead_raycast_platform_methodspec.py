@@ -145,7 +145,24 @@ class RaycastPlatformMethodSpecTests(unittest.TestCase):
         unproven["instructions"][4]["operand"]["declaring_symbol"]="UnityEngine.Component::GetComponent"
         with self.assertRaisesRegex(aot.Unsupported,"requires exact fresh original raw metadata"):
             aot.emit_c({ROOT:unproven},[ROOT],**opts)
-        source=aot.emit_c({ROOT:fixture},[ROOT],raycast_platform_proof=proof,**opts)
+        aot.emit_c({ROOT:fixture},[ROOT],raycast_platform_proof=proof,**opts)
+        # The original caller guards its lookup and merges the nil path
+        # with the platform result before writing local 21.
+        # The first conditional computes a null flag; the following six
+        # operations exercise the same branch shape as the original method.
+        pairs = [("ldarg.0",None),("ldfld",go),("stloc.s",20),("ldloc.s",20),
+                 ("brtrue",207),("ldc.i4.1",None),("br",208),("ldc.i4.0",None),
+                 ("brfalse",211),("ldnull",None),("br",213),("ldloc.s",20),("callvirt",scope_operand()),
+                 ("stloc.s",21),("ldarg.0",None),("ldloc.s",21),("stfld",result),("ret",None)]
+        joined=dict(fixture,instructions=[dict(opcode=op,operand=arg,offset=200+i)
+                                          for i,(op,arg) in enumerate(pairs)])
+        join_proof=dict(proof,offset=212)
+        source=aot.emit_c({ROOT:joined},[ROOT],raycast_platform_proof=join_proof,**opts)
+        self.assertIn("\n    p_0 = 0;\n",source)
+        bad=copy.deepcopy(joined)
+        bad["instructions"][8]["opcode"]="brtrue"
+        with self.assertRaisesRegex(aot.Unsupported,"inconsistent stack type at merge"):
+            aot.emit_c({ROOT:bad},[ROOT],raycast_platform_proof=join_proof,**opts)
         with tempfile.TemporaryDirectory() as temp:
             work,compiler=Path(temp),shlex.split(cc)
             aot.compile_object(source,work/"platform.o",compiler)
@@ -164,6 +181,12 @@ int main(void) {
     unsigned char *platform=cup_rt_new(PLATFORM,4);
     CHECK(motor && owner && other && platform && cup_u_register(owner,owner) && cup_u_register(other,other)
           && cup_u_register(platform,owner));
+    CHECK(cup_rt_store_ref(motor,owner,GO));
+    cup_aot_06003dae(motor);
+    CHECK(((uint32_t *)motor)[1]==(uint32_t)(uintptr_t)platform);
+    CHECK(cup_rt_store_ref(motor,0,GO));
+    cup_aot_06003dae(motor);
+    CHECK(((uint32_t *)motor)[1]==0u);
     CHECK(cup_rt_store_ref(motor,owner,GO));
     cup_aot_06003dae(motor);
     CHECK(((uint32_t *)motor)[1]==(uint32_t)(uintptr_t)platform);

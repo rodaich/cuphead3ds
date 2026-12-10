@@ -340,6 +340,16 @@ jobs:
             "$RUNNER_TEMP/private-veggies-player-template.json" build/cuphead-full-runtime-audit \
             "$GAME/Cuphead_Data/Managed/Assembly-CSharp.dll" --cc arm-none-eabi-gcc
 
+      - name: Verify scoped original player pointers and report counts only
+        continue-on-error: true
+        run: |
+          set -euo pipefail
+          GAME="$(cat /tmp/cuphead-game-path.txt)"
+          python -m tools.cuphead_builder.cuphead_player_template_pointers \
+            "$RUNNER_TEMP/private-veggies-player-template.json" \
+            build/cuphead-full-runtime-audit/CUPHEAD-MANAGED-TYPE-INDEX.json \
+            "$GAME/Cuphead_Data/Managed/Assembly-CSharp.dll"
+
       - name: Require fresh original fixture outcomes
         if: always()
         env:

@@ -41,6 +41,21 @@ typedef struct {
     const unsigned char *box, *body, *transform;
 } CupOwnedBoundaryBox;
 
+/* Source-observed shape parameters, separate from the original size writes.
+ * Native creation does not imply a known offset or edge radius. */
+int cup_u_publish_box_collider_geometry(unsigned char *box, const uint32_t offset_xy[2],
+                                        uint32_t edge_radius);
+typedef struct {
+    double min_xy[2], max_xy[2];
+} CupBoundaryInterval2D;
+/* Derive the planar interval of a sharp box with an authoritative identity
+ * world basis and a same-owner plain Transform. Refuse other bases, shape
+ * radii or incomplete state without changing out. This is a geometry input
+ * to a solver, not Unity query eligibility or a hit/contact result. */
+int cup_u_read_aligned_boundary_interval(const unsigned char *box,
+                                         const unsigned char *transform,
+                                         CupBoundaryInterval2D *out);
+
 /* Prove no eligible shapes only in a caller-verified, complete boundary-only
  * layer domain. Call with a current authoritative enumeration, not the
  * serialized scene alone or a stale snapshot. Excluded shapes are genuine

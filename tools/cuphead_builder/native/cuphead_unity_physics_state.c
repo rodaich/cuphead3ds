@@ -3,7 +3,8 @@
 #include "cuphead_unity_create.h"
 #include "cuphead_object_arena.h"
 
-enum { BOX_BYTES=16, BODY_BYTES=20, HAS_SIZE=1, HAS_TRIGGER=2, HAS_ENABLED=4, HAS_SIMULATED=16 };
+enum { BOX_BYTES=28, BODY_BYTES=20, HAS_SIZE=1, HAS_TRIGGER=2, HAS_ENABLED=4,
+       HAS_GEOMETRY=8, HAS_SIMULATED=16 };
 
 static uint32_t word_at(const unsigned char *o, unsigned offset)
 {
@@ -83,7 +84,7 @@ int cup_u_set_box_collider_trigger(unsigned char *box, uint32_t trigger)
 int cup_u_read_box_collider_state(const unsigned char *box, CupBoxCollider2DState *state)
 {
     if (!state || !checked(box, CUP_NATIVE_BOX_COLLIDER_2D, BOX_BYTES)
-        || (box[0] & ~HAS_ENABLED) != (HAS_SIZE | HAS_TRIGGER))
+        || (box[0] & ~(HAS_ENABLED | HAS_GEOMETRY)) != (HAS_SIZE | HAS_TRIGGER))
         return 0;
     state->size_xy[0] = word_at(box, 4);
     state->size_xy[1] = word_at(box, 8);
@@ -131,6 +132,64 @@ int cup_u_publish_rigidbody_simulated(unsigned char *body, uint32_t simulated)
         return 0;
     body[1] = (unsigned char)simulated;
     body[0] |= HAS_SIMULATED;
+    return 1;
+}
+
+int cup_u_publish_box_collider_geometry(unsigned char *box, const uint32_t offset_xy[2],
+                                        uint32_t edge_radius)
+{
+    if (!checked(box,CUP_NATIVE_BOX_COLLIDER_2D,BOX_BYTES) || !offset_xy ||
+        !finite(offset_xy[0]) || !finite(offset_xy[1]) ||
+        !finite(edge_radius) || !non_negative(edge_radius))
+        return 0;
+    uint32_t x=offset_xy[0], y=offset_xy[1];
+    put_word(box,16,x);
+    put_word(box,20,y);
+    put_word(box,24,edge_radius);
+    box[0] |= HAS_GEOMETRY;
+    return 1;
+}
+
+static int zero_word(uint32_t w) { return (w & 0x7fffffffu) == 0; }
+
+static double real_word(uint32_t w)
+{
+    union { uint32_t bits; float f; } value = {.bits=w};
+    return (double)value.f;
+}
+
+int cup_u_read_aligned_boundary_interval(const unsigned char *box,
+                                         const unsigned char *transform,
+                                         CupBoundaryInterval2D *out)
+{
+    CupBoxCollider2DState collider;
+    CupTransformPoseWords pose;
+    unsigned char *box_owner, *transform_owner;
+    if (!out || !cup_u_read_box_collider_state(box,&collider) || !(box[0] & HAS_GEOMETRY) ||
+        !zero_word(word_at(box,24)) ||
+        !cup_u_read_component_gameobject(box,&box_owner) ||
+        !cup_u_read_component_gameobject(transform,&transform_owner) || box_owner != transform_owner ||
+        !cup_u_transform_is_plain(transform) || !cup_u_read_complete_world_pose(transform,&pose) ||
+        !zero_word(pose.rotation[0]) || !zero_word(pose.rotation[1]) || !zero_word(pose.rotation[2]) ||
+        (pose.rotation[3] & 0x7fffffffu) != 0x3f800000u ||
+        pose.scale[0] != 0x3f800000u || pose.scale[1] != 0x3f800000u || pose.scale[2] != 0x3f800000u)
+        return 0;
+    double lo[2], hi[2];
+    for (unsigned axis=0; axis<2; ++axis) {
+        uint32_t offset=word_at(box,16+4*axis), size=collider.size_xy[axis];
+        if (!finite(pose.position[axis]) || !finite(offset) ||
+            !finite(size) || !non_negative(size) || zero_word(size))
+            return 0;
+        double midpoint=real_word(pose.position[axis])+real_word(offset);
+        double half=real_word(size)*0.5;
+        lo[axis]=midpoint-half;
+        hi[axis]=midpoint+half;
+        if (!(lo[axis] < hi[axis])) return 0;
+    }
+    for (unsigned axis=0; axis<2; ++axis) {
+        out->min_xy[axis]=lo[axis];
+        out->max_xy[axis]=hi[axis];
+    }
     return 1;
 }
 

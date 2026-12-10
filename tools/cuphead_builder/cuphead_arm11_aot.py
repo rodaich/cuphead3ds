@@ -1481,6 +1481,11 @@ def lower_method(token, record, get_sig, methods, fields, enum32, ref_types, met
         and (token,own_token,record.get("type"),record.get("name"),record.get("signature_hex")) in
         {(0x06003dae,"0x02000a1f","LevelPlayerMotor","HandleRaycasts","200001"),
          (0x06003daf,"0x02000a1f","LevelPlayerMotor","RaycastObstacle","20040c12a8b81181010c11a880")})
+    platform_null = None
+    if raycast_platform_proof and (token,own_token,record.get("assembly"),record.get("type"),
+                                  record.get("name"),record.get("signature_hex")) == (
+            0x06003dae,"0x02000a1f","Assembly-CSharp.dll","LevelPlayerMotor","HandleRaycasts","200001"):
+        platform_null = raycast_platform_null_branch(items,positions,locals_,raycast_platform_proof)
     dependencies = set()
     string_kind = "ref:" + MANAGED_STRING_TAG
     ascii_helper = (managed_ascii_casing and record.get("assembly") == "Assembly-CSharp.dll"
@@ -1893,7 +1898,14 @@ def lower_method(token, record, get_sig, methods, fields, enum32, ref_types, met
                 adds, pushed = 1, ("float",)
                 statement = f"{stack(0, 'float')} = cup_f32(0x{bits:08x}u);"
             elif op == "ldnull":
-                adds, pushed = 1, ("null",)
+                if i == platform_null:
+                    # Both original predecessors initialize the shared pointer
+                    # slot consumed by the LevelPlatform local at the join.
+                    kind = "ref:" + RAYCAST_PLATFORM_TARGET
+                    adds, pushed = 1, (kind,)
+                    statement = f"{stack(0, kind)} = 0;"
+                else:
+                    adds, pushed = 1, ("null",)
             elif op == "dup":
                 require(height >= 1, "evaluation stack underflow")
                 drops, adds = 1, 2
@@ -3444,6 +3456,25 @@ def audit_raycast_owner_math(index, core, mscorlib):
 RAYCAST_PLATFORM_SITE_RID = 0x88
 RAYCAST_PLATFORM_OWNER = "0x01000012"
 RAYCAST_PLATFORM_TARGET = "0x0200043c"
+
+
+def raycast_platform_null_branch(items, positions, locals_, proof):
+    """Only specialize null on the authenticated platform lookup's typed join."""
+    site = positions.get(proof["offset"])
+    if site is None or not 4 <= site < len(items)-1 or len(locals_)<=21:
+        return None
+    pred, nil, jump, load, call, store = items[site-4:site+2]
+    if [normalize(i["opcode"]) for i in (pred,nil,jump,load,call,store)] != [
+            "brfalse","ldnull","br","ldloc.s","callvirt","stloc.s"]:
+        return None
+    def slot(op, n):
+        return op.get("operand") == n or str(op.get("operand")).lower() == f"local(0x{n:04x})"
+    if (pred.get("operand")==load["offset"] and jump.get("operand")==store["offset"]
+            and slot(load,20) and slot(store,21)
+            and locals_[20]=="ref:"+RAYCAST_PLATFORM_OWNER and locals_[21]=="ref:"+RAYCAST_PLATFORM_TARGET
+            and raycast_platform_operand_matches(call.get("operand"),proof)):
+        return site-3
+    return None
 
 
 def raycast_platform_instantiation(blob, definitions):

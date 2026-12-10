@@ -77,6 +77,34 @@ int main(void) {
     CHECK(cup_u_filter_owned_boundary_box(box,body,tr,0x00100000u,1,&passes) && passes==0u);
     CHECK(cup_u_publish_gameobject_active_self(other,1) && cup_u_set_gameobject_layer(owner,31));
     CHECK(cup_u_filter_owned_boundary_box(box,body,tr,0x80000000u,1,&passes) && passes==1u);
+    CupTransformPoseWords world={{0x41a00000u,0xc3520000u,0u},
+                                {0u,0x80000000u,0u,0xbf800000u},
+                                {0x3f800000u,0x3f800000u,0x3f800000u}};
+    CupBoundaryInterval2D interval={{987,987},{987,987}};
+    const uint32_t offset[]={0xc0a00000u,0x3f800000u};
+    CHECK(cup_u_publish_complete_world_pose(tr,&world));
+    CHECK(!cup_u_read_aligned_boundary_interval(box,tr,&interval) && interval.min_xy[0]==987);
+    CHECK(cup_u_publish_box_collider_geometry(box,offset,0x3e800000u));
+    CHECK(!cup_u_read_aligned_boundary_interval(box,tr,&interval) && interval.max_xy[1]==987);
+    CHECK(cup_u_publish_box_collider_geometry(box,offset,0x80000000u));
+    CHECK(!cup_u_publish_box_collider_geometry(box,invalid,0));
+    CHECK(!cup_u_read_aligned_boundary_interval(box,other_t,&interval));
+    CHECK(cup_u_read_aligned_boundary_interval(box,tr,&interval));
+    CHECK(interval.min_xy[0]==-4985 && interval.max_xy[0]==5015);
+    CHECK(interval.min_xy[1]==-409 && interval.max_xy[1]==-9);
+    world.scale[0]=0x40000000u;
+    CHECK(cup_u_publish_complete_world_pose(tr,&world));
+    CHECK(!cup_u_read_aligned_boundary_interval(box,tr,&interval) && interval.max_xy[1]==-9);
+    world.scale[0]=0x3f800000u;
+    world.rotation[2]=0x3f3504f3u;
+    world.rotation[3]=0x3f3504f3u;
+    CHECK(cup_u_publish_complete_world_pose(tr,&world));
+    CHECK(!cup_u_read_aligned_boundary_interval(box,tr,&interval));
+    world.rotation[2]=0;
+    world.rotation[3]=0x3f800000u;
+    CHECK(cup_u_publish_complete_world_pose(tr,&world));
+    CHECK(cup_u_publish_transform_world_position(tr,CUP_NATIVE_TRANSFORM,world.position));
+    CHECK(!cup_u_read_aligned_boundary_interval(box,tr,&interval));
     const CupOwnedBoundaryBox listed[]={{box,body,tr}};
     const CupOwnedBoundaryBox duplicate[]={{box,body,tr},{box,body,tr}};
     const uint32_t covered=0x80100000u;
@@ -87,6 +115,7 @@ int main(void) {
     CHECK(cup_u_confirm_empty_boundary_cast(listed,1,covered,0x80000000u,0,&empty) && empty==1u);
     CHECK(cup_u_confirm_empty_boundary_cast(listed,1,covered,0x80000000u,1,&empty) && empty==0u);
     CHECK(cup_u_finalize_destroy(owner));
+    CHECK(!cup_u_read_aligned_boundary_interval(box,tr,&interval) && interval.max_xy[1]==-9);
     CHECK(!cup_u_confirm_empty_boundary_cast(listed,1,covered,0x80000000u,1,&empty) && empty==0u);
     CHECK(!cup_u_filter_owned_boundary_box(box,body,tr,0x80000000u,1,&passes) && passes==1u);
     CHECK(!cup_u_read_box_collider_state(box,&collider) && !cup_u_read_rigidbody_state(body,&rigidbody));
