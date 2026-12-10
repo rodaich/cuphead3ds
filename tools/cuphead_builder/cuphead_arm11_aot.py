@@ -753,10 +753,12 @@ def lower_method(token, record, get_sig, methods, fields, enum32, ref_types, met
                         drops = 2
                         required, expr = predicate()
                     statement = f"if ({expr}) goto L{dest};"
-            elif op == "isinst":
-                require(height and (types[-1] in {"self", "null"} or is_ref(types[-1])), "isinst requires an object")
+            elif op in {"isinst", "castclass"}:
+                require(height and (types[-1] in {"self", "null"} or is_ref(types[-1])), f"{op} requires an object")
                 require(isinstance(operand, dict) and operand.get("kind") == "metadata_token"
-                        and operand.get("table") in {"TypeDef", "TypeRef"}, "isinst requires an audited class token")
+                        and operand.get("table") in {"TypeDef", "TypeRef"}, f"{op} requires an audited class token")
+                require(op != "castclass" or operand["table"] == "TypeDef",
+                        "castclass requires an audited local class")
                 rid = operand.get("rid")
                 require(type(rid) is int and 0 < rid <= 0xffffff, "invalid isinst TypeDef RID")
                 target_type = f"0x{(0x02000000 if operand['table'] == 'TypeDef' else 0x01000000) | rid:08x}"
@@ -772,7 +774,14 @@ def lower_method(token, record, get_sig, methods, fields, enum32, ref_types, met
                     statement = f"{stack(1, kind)} = ({obj} && cup_rt_typeof({obj}) == {tag}) ? {obj} : 0;"
                 else:
                     test_types.add(target_type)
-                    statement = f"{stack(1, kind)} = cup_is_{target_type[2:]}({obj});"
+                    checked = f"cup_is_{target_type[2:]}({obj})"
+                    if op == "castclass":
+                        # This backend does not implement managed exception
+                        # unwinding. Fail closed on an invalid non-null cast.
+                        statement = (f"if ({obj} && !{checked}) {{ __builtin_trap(); }} "
+                                     f"{stack(1, kind)} = {obj};")
+                    else:
+                        statement = f"{stack(1, kind)} = {checked};"
             elif op == "newarr":
                 require(isinstance(operand, dict) and operand.get("kind") == "metadata_token"
                         and operand.get("table") in ("TypeDef", "TypeRef"), "newarr requires an audited value-type token")
