@@ -455,6 +455,64 @@ class Metadata:
 
 
 
+    def prove_bounds_slots(self):
+        """Prove the exact original Dictionary<Bounds.Side,BoxCollider2D> call sites."""
+        tables = self.game.net.mdtables
+        types = rows(tables, "TypeDef")
+        refs = rows(tables, "TypeRef")
+        bounds = one((t for t in types if type_name(t) == "Bounds"), "missing original Bounds type")
+        level = one((t for t in types if type_name(t) == "Level"), "missing original Level type")
+        field = one((e.row for e in bounds.FieldList if str(e.row.Name) == "colliders"
+                     and not e.row.Flags.fdStatic), "missing original Bounds.colliders")
+        sig = blob(field.Signature)
+        require(sig.startswith(b"\x06\x15\x12"), "original Bounds.colliders is not generic class storage")
+        dictionary, pos = compressed_uint(sig, 3)
+        require(dictionary & 3 == 1 and 0 < dictionary >> 2 <= len(refs),
+                "original dictionary definition is not an AssemblyRef TypeRef")
+        _, cls, scope = self.resolve_ref(tables, refs[(dictionary >> 2) - 1])
+        require(scope == "mscorlib" and type_name(cls) == "System.Collections.Generic.Dictionary`2",
+                "original Bounds.colliders is not the scoped mscorlib Dictionary")
+        require(sig[pos:pos+2] == b"\x02\x11", "original Bounds dictionary lacks exact enum key")
+        side, pos = compressed_uint(sig, pos + 2)
+        require(side & 3 == 0 and 0 < side >> 2 <= len(types), "invalid original Bounds.Side type")
+        side_type = types[(side >> 2) - 1]
+        require(str(side_type.TypeName) == "Side" and
+                any(e.NestedClass.row is side_type and e.EnclosingClass.row is bounds
+                    for e in rows(tables, "NestedClass")), "Bounds.Side does not belong to original Bounds")
+        require(sig[pos:pos+1] == b"\x12", "original Bounds dictionary lacks collider reference")
+        box, pos = compressed_uint(sig, pos + 1)
+        require(box & 3 == 1 and 0 < box >> 2 <= len(refs) and pos == len(sig), "invalid original BoxCollider type")
+        _, box_type, scope = self.resolve_ref(tables, refs[(box >> 2) - 1])
+        require(scope == "UnityEngine.Physics2DModule" and type_name(box_type) == "UnityEngine.BoxCollider2D",
+                "original Bounds dictionary has a different value type")
+
+        members = rows(tables, "MemberRef")
+        def dictionary_calls(owner, name):
+            method = one((m.row for m in owner.MethodList if str(m.row.Name) == name),
+                         "cannot uniquely identify original " + name)
+            body = CilMethodBody(_DnfileMethodBodyReader(self.game, method))
+            result = set()
+            for ins in body.instructions:
+                if ins.opcode.name not in ("call", "callvirt", "newobj"):
+                    continue
+                value = getattr(ins.operand, "value", 0)
+                rid = value & 0xffffff
+                if value >> 24 != 0x0a or not 1 <= rid <= len(members):
+                    continue
+                member = members[rid - 1]
+                if table_name(member.Class) == "TypeSpec" and blob(member.Class.row.Signature) == sig[1:]:
+                    result.add((str(member.Name), blob(member.Signature)))
+            return result
+        constructors = [(entry.row, str(entry.row.Name)) for entry in bounds.MethodList
+                        if str(entry.row.Name) == ".ctor"]
+        require(len(constructors) == 2, "original Bounds constructor set changed")
+        require(dictionary_calls(bounds, "SetColliderPositions") == {
+            ("ContainsKey", bytes.fromhex("2001021300")),
+            ("get_Item", bytes.fromhex("200113011300"))}, "original Bounds dictionary read calls changed")
+        require(dictionary_calls(level, "SetupCollider") == {("Add", bytes.fromhex("20020113001301"))},
+                "original side insertion is not the exact Bounds dictionary Add")
+        return True
+
     def prove_hit_access(self):
         """Independently prove exact original point/collider field getters."""
         require(hasattr(self, "binding"), "prove original collision allocation before its accessors")
@@ -622,11 +680,13 @@ def main(argv=None):
     args = cli.parse_args(argv)
     metadata = None
     hit_access = None
+    bounds_slots = False
     try:
         metadata = Metadata(args.dll)
         scope, width, align_bytes, slots, fields = metadata.prove(with_base=args.local_base_chain, with_engine=args.engine_base_chain)
         if args.engine_base_chain:
             hit_access = metadata.prove_hit_access()
+            bounds_slots = metadata.prove_bounds_slots()
     except (ValueError, OSError, AttributeError, TypeError) as exc:
         cli.exit(1, f"ARM32 collision layout wasn't verified: {exc}\n")
     finally:
@@ -637,6 +697,8 @@ def main(argv=None):
           f"field_widths={list(fields)} (metadata only)")
     if hit_access is not None:
         print("PASS: direct original RaycastHit2D point and collider getter bodies and offsets")
+    if bounds_slots:
+        print("PASS: original Bounds.Side and BoxCollider2D dictionary scope and call sites")
     if args.execute_arm11_prefix:
         run_arm11(metadata, shlex.split(args.cc))
         print("PASS: original motor allocation prefix zeroes and stores 25 RaycastHit2D elements on ARM11")
