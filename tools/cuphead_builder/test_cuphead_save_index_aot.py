@@ -6,7 +6,11 @@ import subprocess
 import tempfile
 import unittest
 
-from . import cuphead_arm11_aot as aot, test_cuphead_fixed_time as arm
+try:
+    from . import cuphead_arm11_aot as aot, test_cuphead_fixed_time as arm
+except ImportError:
+    import cuphead_arm11_aot as aot
+    import test_cuphead_fixed_time as arm
 
 GETTER = 0x06000e83
 SAVE_PROOF = {"getter":GETTER,"setter":0x06000e84,"cctor":0x06000edc,

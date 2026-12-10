@@ -213,8 +213,10 @@ jobs:
               tools.cuphead_builder.test_cuphead_startup_random \
               tools.cuphead_builder.test_cuphead_player_factory_cast \
               tools.cuphead_builder.test_cuphead_player_instantiate \
+              tools.cuphead_builder.test_cuphead_player_prefab_provider \
               tools.cuphead_builder.test_cuphead_save_index_aot \
               tools.cuphead_builder.test_cuphead_playerdata_save_index_proof \
+              tools.cuphead_builder.test_cuphead_playerdata_slot_proof \
               tools.cuphead_builder.test_cuphead_level_current \
               tools.cuphead_builder.test_cuphead_spawn_position_aot \
               tools.cuphead_builder.test_cuphead_player_levelinit_aot \
@@ -226,6 +228,7 @@ jobs:
               "$CUPHEAD_PRIVATE_AUDIT" "$CUPHEAD_ORIGINAL_GAME_ASSEMBLY" --cc "$ARM11_CC"
             start_check controller-layout python -m unittest -v tools.cuphead_builder.test_cuphead_player_controller_layout
             start_check motor-layout python -m unittest -v tools.cuphead_builder.test_cuphead_player_motor_layout
+            start_check prefab-layouts python -m unittest -v tools.cuphead_builder.test_cuphead_original_player_prefab_registry
             start_check growth-evidence python -m tools.cuphead_builder.cuphead_transform_list_growth_probe \
               "$CUPHEAD_PRIVATE_AUDIT" "$CUPHEAD_ORIGINAL_GAME_ASSEMBLY"
             start_check steam-guard-evidence python -m tools.cuphead_builder.cuphead_ground_steam_proof \

@@ -1,0 +1,111 @@
+"""Source registry composition tests; synthetic records are never exported."""
+from hashlib import sha256
+import os
+import tempfile
+import unittest
+from pathlib import Path
+from unittest.mock import patch, sentinel
+
+try:
+    from . import cuphead_original_player_prefab_registry as reg
+except ImportError:
+    import cuphead_original_player_prefab_registry as reg
+
+
+DIGEST = "ab" * 32
+BASE = "0x0200035c"
+
+
+def proof(token, name):
+    cap = dict(assembly=reg.ASSEMBLY, assembly_sha256=DIGEST,
+               abi="cuphead-arm32-source-component-v1",
+               inherits_verified_engine_monobehaviour=True, typedef_token=int(token,16),
+               namespace="", **{"class": name}, instance_payload_bytes=8)
+    return dict(assembly=reg.ASSEMBLY, assembly_sha256=DIGEST, engine_root_payload_prefix=0,
+                covers_runtime_instantiation=False, ref_types={token: name},
+                object_sizes={BASE: 4, token: 8}, inherited_prefixes={token: BASE},
+                fields={}, reference_slot_shapes={}, abi=reg.INPUT_ABI,
+                authoritative_component=cap)
+
+
+class LinkedOriginalRegistryTests(unittest.TestCase):
+    @unittest.skipUnless(os.getenv("CUPHEAD_ORIGINAL_GAME_ASSEMBLY"), "requires linked original DLLs")
+    def test_combine_the_three_original_components(self):
+        path = Path(os.environ["CUPHEAD_ORIGINAL_GAME_ASSEMBLY"])
+        registry = reg.compose_player_registry(path,sha256(path.read_bytes()).hexdigest())
+        for layout, token, name in zip((registry.controller,registry.motor,registry.player_input),
+                                       reg.IDENTITIES,reg.NAMES):
+            self.assertEqual(layout["ref_types"][token],name)
+
+class OriginalPlayerRegistryTests(unittest.TestCase):
+    def setUp(self):
+        temp = tempfile.TemporaryDirectory()
+        self.addCleanup(temp.cleanup)
+        self.dll = Path(temp.name) / reg.ASSEMBLY
+        self.dll.touch()
+        self.metadata = self.mock("Metadata").return_value
+        self.proofs = [proof(token,name) for token,name in zip(reg.IDENTITIES,reg.NAMES)]
+        self.layout_fn = [self.mock(api,return_value=row) for api,row in
+                          zip(("controller_layout","motor_layout","input_layout"),self.proofs)]
+
+    def mock(self, name, **kwargs):
+        p = patch.object(reg,name,**kwargs)
+        self.addCleanup(p.stop)
+        return p.start()
+
+    def test_all_proofs_share_metadata_and_enroll_exact_caps(self):
+        binding = self.mock("bind_player_prefab",return_value=sentinel.bound)
+        out = reg.bind_with_original_player_registry(sentinel.plan,self.dll,DIGEST,
+                                                      engine_sizes=sentinel.engine)
+        self.assertIs(out,sentinel.bound)
+        binding.assert_called_once_with(sentinel.plan,engine_sizes=sentinel.engine,
+            managed_layouts=(self.proofs[2],),assembly_sha256=DIGEST,
+            authoritative_components=tuple(p["authoritative_component"] for p in self.proofs[:2]))
+        for fn in self.layout_fn:
+            fn.assert_called_once_with(self.metadata,DIGEST)
+        self.metadata.close.assert_called_once_with()
+
+    def test_refuses_disagreeing_shared_prefix(self):
+        self.proofs[1]["object_sizes"][BASE] = 12
+        with self.assertRaisesRegex(reg.PrefabBindingError,"conflicting_inheritance"):
+            reg.compose_player_registry(self.dll,DIGEST)
+
+    def test_refuses_capability_token_swap_and_changed_size(self):
+        c = self.proofs[0]["authoritative_component"]
+        c["typedef_token"] = int(reg.IDENTITIES[1],16)
+        with self.assertRaisesRegex(reg.PrefabBindingError,"bad_component"):
+            reg.compose_player_registry(self.dll,DIGEST)
+        c["typedef_token"] = int(reg.IDENTITIES[0],16)
+        c["instance_payload_bytes"] += 4
+        with self.assertRaisesRegex(reg.PrefabBindingError,"bad_component"):
+            reg.compose_player_registry(self.dll,DIGEST)
+
+    def test_fails_closed_without_revealing_raw_metadata_errors(self):
+        self.layout_fn[1].side_effect = ValueError("private source")
+        binder = self.mock("bind_player_prefab")
+        with self.assertRaisesRegex(reg.PrefabBindingError,"^prefab_registry_original_abi_unverified$"):
+            reg.bind_with_original_player_registry({},self.dll,DIGEST,engine_sizes={})
+        binder.assert_not_called()
+        self.metadata.close.assert_called_once_with()
+
+    def test_real_binder_rejects_missing_types_and_uses_exact_sizes(self):
+        try:
+            from .test_cuphead_prefab_binding import args
+            from .test_player_template import fixture
+            from .cuphead_player_template import plan_private_player_template
+        except ImportError:
+            from test_cuphead_prefab_binding import args
+            from test_player_template import fixture
+            from cuphead_player_template import plan_private_player_template
+
+        plan = plan_private_player_template(fixture()[0])
+        opts = args()
+        engine_sizes = opts["engine_sizes"]
+        with self.assertRaisesRegex(reg.PrefabBindingError,"unmapped_managed_type"):
+            reg.bind_with_original_player_registry(plan,self.dll,DIGEST,engine_sizes=engine_sizes)
+        extras = [dict(row,assembly_sha256=DIGEST) for row in opts["authoritative_components"]
+                  if row["class"] not in reg.NAMES]
+        bound = reg.bind_with_original_player_registry(plan,self.dll,DIGEST,engine_sizes=engine_sizes,
+                                                       other_verified_components=extras)
+        for expected in reg.IDENTITIES:
+            self.assertIn((0,int(expected,16),8),bound.components)
