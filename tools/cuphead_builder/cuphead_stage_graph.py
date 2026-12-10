@@ -19,6 +19,7 @@ try:
     from .cuphead_level_contract import collision_owner_summary, prove_veggies_boot_contract
     from .cuphead_physics_settings import read_settings
     from .cuphead_parent_boot import ParentBootError, plan_parents
+    from .cuphead_parent_native import check_parent_boot
     from .cuphead_script_schema import ManagedScriptSchemas, ScriptSchemaError
     from .cuphead_stage_closure import expand_stage_closure
     from .cuphead_stage_index import StageIndexError, create_index, data_directory, select_scene
@@ -26,6 +27,7 @@ except ImportError:
     from cuphead_level_contract import collision_owner_summary, prove_veggies_boot_contract
     from cuphead_physics_settings import read_settings
     from cuphead_parent_boot import ParentBootError, plan_parents
+    from cuphead_parent_native import check_parent_boot
     from cuphead_script_schema import ManagedScriptSchemas, ScriptSchemaError
     from cuphead_stage_closure import expand_stage_closure
     from cuphead_stage_index import StageIndexError, create_index, data_directory, select_scene
@@ -490,6 +492,8 @@ def main(argv=None) -> int:
                         help="check exact local .assets file references without expanding their graph")
     parser.add_argument("--expand-externals", action="store_true",
                         help="walk verified local external references with explicit depth/budget failures")
+    parser.add_argument("--execute-arm11-parent-plan", metavar="COMPILER",
+                        help="run the verified serialized local parent plan through an ARM11 registry fixture")
     parser.add_argument("--physics-links", action="store_true",
                         help="select the original collision/prefab object frontier, not full-scene closure")
     parser.add_argument("--generate-script-fields", action="store_true",
@@ -497,6 +501,8 @@ def main(argv=None) -> int:
     parser.add_argument("--require-closed", action="store_true",
                         help="fail if any dependency, object or hierarchy is unproven")
     args = parser.parse_args(argv)
+    if args.execute_arm11_parent_plan and not args.physics_links:
+        parser.error("--execute-arm11-parent-plan requires --physics-links")
     try:
         graph = stage_graph(args.installation, args.scene, resolve_externals=args.resolve_externals,
                             expand_externals=args.expand_externals, generate_script_fields=args.generate_script_fields,
@@ -504,6 +510,12 @@ def main(argv=None) -> int:
     except (OSError, StageIndexError) as exc:
         print(f"stage graph: {exc}", file=sys.stderr)
         return 1
+    if args.execute_arm11_parent_plan:
+        result = graph["summary"]["physics_frontier"]["original_parent_boot"]
+        try:
+            result["arm11"] = check_parent_boot(graph["parent_boot_plan"], args.execute_arm11_parent_plan)
+        except Exception as exc:
+            result["arm11"] = {"status": str(exc) if isinstance(exc, ParentBootError) else type(exc).__name__}
     if args.summary_only:
         graph = {k: graph[k] for k in ("schema", "scene", "summary")}
     print(json.dumps(graph, indent=2, allow_nan=False))

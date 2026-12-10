@@ -12,6 +12,7 @@ on:
       - tools/cuphead_builder/cuphead_stage_index.py
       - tools/cuphead_builder/cuphead_stage_timing.py
       - tools/cuphead_builder/cuphead_stage_graph.py
+      - tools/cuphead_builder/cuphead_parent_native.py
       - tools/cuphead_builder/cuphead_level_contract.py
       - tools/cuphead_builder/cuphead_script_schema.py
       - tools/cuphead_builder/cuphead_stage_closure.py
@@ -36,9 +37,9 @@ jobs:
       - name: Install archive and Python tools
         run: |
           sudo apt-get update
-          sudo apt-get install -y p7zip-full
+          sudo apt-get install -y --no-install-recommends p7zip-full gcc-arm-none-eabi
           python -m pip install --upgrade pip
-          python -m pip install UnityPy==1.25.4 Pillow dnfile dncil
+          python -m pip install UnityPy==1.25.4 Pillow dnfile dncil pyelftools unicorn
 
       - name: Download original Cuphead sources from configured secrets
         env:
@@ -159,6 +160,7 @@ jobs:
           GAME="$(cat /tmp/cuphead-game-path.txt)"
           python tools/cuphead_builder/cuphead_stage_graph.py "$GAME" --scene 12 \
             --summary-only --expand-externals --generate-script-fields --physics-links \
+            --execute-arm11-parent-plan arm-none-eabi-gcc \
             > "$RUNNER_TEMP/cuphead-original-physics-links.json"
           cat "$RUNNER_TEMP/cuphead-original-physics-links.json"
 
