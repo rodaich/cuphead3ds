@@ -381,7 +381,7 @@ def locals_signature(token, record, enum32, overrides, ref_types=None, value_typ
             marker = "ref:" + class_token
         else:
             marker, index = scalar_type(blob, index, enum32, value_types)
-            require(marker in {0x08, 0x09, 0x0c} or is_value(marker),
+            require(marker in {0x02, 0x08, 0x09, 0x0c} or is_value(marker),
                     "requires int32, enum32, single, or a bound class/value local")
         slots.append(marker)
     require(index == len(blob), "trailing bytes in local signature")
@@ -456,6 +456,14 @@ def unity_equality(operand):
     return (isinstance(operand, dict) and operand.get("kind") == "metadata_token"
             and operand.get("table") == "MemberRef" and operand.get("symbol") == "UnityEngine.Object::op_Equality"
             and operand.get("scope_assembly") == "UnityEngine.CoreModule"
+            and operand.get("signature_hex") == "000202128205128205")
+
+
+def unity_inequality(operand):
+    return (isinstance(operand, dict) and operand.get("kind") == "metadata_token"
+            and operand.get("table") == "MemberRef" and operand.get("symbol") == "UnityEngine.Object::op_Inequality"
+            and operand.get("scope_assembly") == "UnityEngine.CoreModule"
+            and operand.get("scope_public_key_token") == ""
             and operand.get("signature_hex") == "000202128205128205")
 
 
@@ -836,9 +844,24 @@ def exact_hit_typeref(operand, hit):
             and type(operand.get("rid")) is int and operand["rid"] == (int(hit, 16) & 0xffffff))
 
 
+STRING_ACCESSORS = {"System.String::get_Length": "200008", "System.String::get_Chars": "20010308"}
+
+
+def scoped_mscorlib_member(op, name, sig):
+    return (isinstance(op, dict) and op.get("kind") == "metadata_token"
+            and op.get("table") == "MemberRef" and op.get("symbol") == name
+            and op.get("signature_hex") == sig and op.get("scope_assembly") == "mscorlib"
+            and op.get("scope_public_key_token") == "b77a5c561934e089")
+
+
+def scoped_string_accessor(operand):
+    name = operand.get("symbol") if isinstance(operand, dict) else None
+    return name if isinstance(name, str) and name in STRING_ACCESSORS and scoped_mscorlib_member(operand, name, STRING_ACCESSORS[name]) else None
+
+
 def lower_method(token, record, get_sig, methods, fields, enum32, ref_types, method_owners,
                  local_signatures, factories, object_sizes, arena_ref_writes, base_prefixes, test_types,
-                 unity_registry, lookup_types, store_types, value_types, closed_lists, externals, array_types, fixed_time, vector2_math, camera_values, core_quat, boxcast_replay, hit_access):
+                 unity_registry, lookup_types, store_types, value_types, closed_lists, externals, array_types, fixed_time, vector2_math, camera_values, core_quat, boxcast_replay, hit_access, managed_ascii_casing):
     require(record.get("body_status") == "decoded", "method body was not decoded")
     require(record.get("exception_handlers") == [], "exception handlers or unknown exception metadata")
     markers, result, instance = get_sig(token)
@@ -861,6 +884,11 @@ def lower_method(token, record, get_sig, methods, fields, enum32, ref_types, met
     value_slots = set()
     own_token = declaring_type(token, record, method_owners)
     dependencies = set()
+    string_kind = "ref:" + MANAGED_STRING_TAG
+    ascii_helper = (managed_ascii_casing and record.get("assembly") == "Assembly-CSharp.dll"
+                    and record.get("type") == "StringExtensions" and record.get("name") == "ToLowerIfNecessary"
+                    and record.get("signature_hex") == "00010e0e" and record.get("is_static") is True)
+
 
     while pending:
         i = pending.popleft()
@@ -915,6 +943,9 @@ def lower_method(token, record, get_sig, methods, fields, enum32, ref_types, met
             return positions[operand]
 
         try:
+            if "bounded_nullref" in types:
+                require(ascii_helper and op == "throw" and types == ("bounded_nullref",),
+                        "unhandled null string exception cannot escape this bounded helper")
             if any(is_hit_address(kind) for kind in types):
                 require(is_hit_address(types[-1]) and op == "ldobj",
                         "audited hit address may only be consumed by immediate ldobj")
@@ -1032,7 +1063,9 @@ def lower_method(token, record, get_sig, methods, fields, enum32, ref_types, met
                     writes[i] = index
                     require(height >= 1, "evaluation stack underflow")
                     drops, required = 1, (kind,)
-                    statement = f"local_{index} = {stack(1, types[-1])};"
+                    rhs = stack(1, types[-1])
+                    guard = f"if ({rhs} > 1u) {{ __builtin_trap(); }} " if locals_[index] == 0x02 else ""
+                    statement = f"{guard}local_{index} = {rhs};"
             elif op == "ldc.r4":
                 encoded = bytes.fromhex(ins.get("bytes") or "")
                 require(len(encoded) == 5 and encoded[0] == 0x22, "ldc.r4 requires the original binary32 literal")
@@ -1373,6 +1406,16 @@ def lower_method(token, record, get_sig, methods, fields, enum32, ref_types, met
                 required, pushed = ("float", "float"), (kind,)
                 dest = stack(2, kind)
                 statement = f"{dest}.w[0] = cup_u32({stack(2, 'float')}); {dest}.w[1] = cup_u32({stack(1, 'float')});"
+            elif op == "newobj" and ascii_helper and scoped_mscorlib_member(
+                    operand, "System.NullReferenceException::.ctor", "200001"):
+                require(height == 0 and i+1 < len(items) and items[i+1]["opcode"] == "throw",
+                        "only the immediately thrown null string exception is supported")
+                adds, pushed = 1, ("bounded_nullref",)
+            elif op == "throw" and ascii_helper and types == ("bounded_nullref",):
+                # This subset has no exception dispatch. A null input is
+                # rejected rather than pretending to return or unwind CLR.
+                drops, required, successors = 1, ("bounded_nullref",), []
+                statement = "__builtin_trap();"
             elif op == "newobj":
                 require(isinstance(operand, dict) and operand.get("kind") == "metadata_token"
                         and operand.get("table") == "MethodDef", "newobj requires a same-module constructor")
@@ -1483,6 +1526,23 @@ def lower_method(token, record, get_sig, methods, fields, enum32, ref_types, met
                 kind = "val:" + zero_type
                 adds, pushed = 1, (kind,)
                 statement = f"{stack(0, kind)} = ({ctype(kind)}){{0}};"
+            elif unity_registry and op == "call" and unity_inequality(operand):
+                def registered_class(kind):
+                    if kind == "null":
+                        return True
+                    token_ = own_token if kind == "self" else kind[4:] if is_ref(kind) else None
+                    # Class identity is checked here; native registry lookup
+                    # still requires a real registered Unity wrapper. Arena
+                    # delegates, strings and arrays never imply Unity objects.
+                    return (token_ in ref_types and token_ != MANAGED_STRING_TAG and token_ not in value_types
+                            and (not token_.startswith("0x01") or externals.get(token_) in
+                                 {"UnityEngine.GameObject", *UNITY_COMPONENT_TAGS}))
+                require(height >= 2 and all(registered_class(kind) for kind in types[-2:]),
+                        "Unity Object inequality requires typed Unity wrappers or null")
+                required = types[-2:]
+                drops, adds = 2, 1
+                left, right = stack(2, required[0]), stack(1, required[1])
+                statement = f"{stack(2)} = !cup_u_equal({left}, {right});"
             elif unity_registry and op == "call" and unity_equality(operand):
                 require(height >= 2 and all(is_ref(x) or x in ("self", "null") for x in types[-2:]),
                         "Unity Object equality requires two references")
@@ -1549,6 +1609,35 @@ def lower_method(token, record, get_sig, methods, fields, enum32, ref_types, met
                 statement = (f"if (!{receiver} || cup_rt_typeof({receiver}) != 0x{REWIRED_PLAYER_TAG:08x}u "
                              f"|| !cup_rt_rewired_get_button({receiver}, {action}, {query}u, &{slot}) "
                              f"|| {slot} > 1u) {{ __builtin_trap(); }}")
+            elif (op == "callvirt" and ref_types.get(MANAGED_STRING_TAG) == "System.String"
+                  and (string_api := scoped_string_accessor(operand)) is not None):
+                chars = string_api.endswith("::get_Chars")
+                drops, adds = 2 if chars else 1, 1
+                require(height >= drops and types[-drops] in (string_kind, "null"),
+                        "System.String accessor requires the exact typed string receiver")
+                required = (types[-drops], "value") if chars else (types[-1],)
+                receiver = stack(drops, types[-drops])
+                out = stack(drops)
+                if chars:
+                    statement = ("{ unsigned short unit; "
+                        f"if (!cup_rt_string_char_at({receiver}, {stack(1)}, &unit)) {{ __builtin_trap(); }} "
+                        f"{out} = (u32)unit; }}")
+                else:
+                    statement = f"if (!cup_rt_string_length({receiver}, &{out})) {{ __builtin_trap(); }}"
+            elif (op == "call" and ascii_helper and
+                  scoped_mscorlib_member(operand, "System.Char::IsUpper", "00010203")):
+                drops = adds = 1
+                required = ("value",)
+                unit = stack(1)
+                statement = (f"if ({unit} > 0x7fu) {{ __builtin_trap(); }} "
+                             f"{unit} = {unit} >= 0x41u && {unit} <= 0x5au;")
+            elif (op == "callvirt" and ascii_helper and
+                  scoped_mscorlib_member(operand, "System.String::ToLower", "20000e")):
+                # CurrentCulture and Unicode tables are not linked. No
+                # guessed case mapping or identity success on this branch.
+                drops = adds = 1
+                required = pushed = (string_kind,)
+                statement = "__builtin_trap();"
             elif op == "callvirt" and rewired_get_axis(operand):
                 require(len(types) >= 2 and is_ref(types[-2])
                         and externals.get(types[-2][4:]) == "Rewired.Player"
@@ -1765,7 +1854,7 @@ def field_layout(owner_name, owner_token, operand, fields, enum32, ref_types, th
     return offset, width, marker
 
 
-def emit_c(methods, roots, fields=None, enum32=None, ref_types=None, method_owners=None, local_signatures=None, factories=(), object_sizes=None, arena_ref_writes=False, base_prefixes=None, unity_registry=False, value_types=None, closed_lists=None, external_types=None, array_types=None, proven_collision_arrays=None, fixed_time=None, vector2_math=None, camera_values=None, core_quat=None, settings_hot=None, boxcast_replay=False, hit_access=None, managed_strings=False):
+def emit_c(methods, roots, fields=None, enum32=None, ref_types=None, method_owners=None, local_signatures=None, factories=(), object_sizes=None, arena_ref_writes=False, base_prefixes=None, unity_registry=False, value_types=None, closed_lists=None, external_types=None, array_types=None, proven_collision_arrays=None, fixed_time=None, vector2_math=None, camera_values=None, core_quat=None, settings_hot=None, boxcast_replay=False, hit_access=None, managed_strings=False, managed_ascii_casing=False):
     """Lower selected methods and their same-module call closure."""
     signatures = {}
     definitions = {}
@@ -1773,6 +1862,8 @@ def emit_c(methods, roots, fields=None, enum32=None, ref_types=None, method_owne
     ref_types, method_owners = ref_types or {}, method_owners or {}
     require(type(managed_strings) is bool and MANAGED_STRING_TAG not in ref_types,
             "managed strings require their reserved native type tag")
+    require(type(managed_ascii_casing) is bool and (not managed_ascii_casing or managed_strings),
+            "bounded ASCII casing requires the checked native string ABI")
     if managed_strings:
         ref_types = {**ref_types, MANAGED_STRING_TAG: "System.String"}
     local_signatures = local_signatures or {}
@@ -1871,7 +1962,7 @@ def emit_c(methods, roots, fields=None, enum32=None, ref_types=None, method_owne
                 continue
             definitions[token], deps = lower_method(token, methods[token], get_sig, methods, fields or {}, enum32,
                                                       ref_types, method_owners, local_signatures, all_factories,
-                                                      object_sizes or {}, arena_ref_writes, base_prefixes, test_types, unity_registry, lookup_types, store_types, value_types, closed_lists, externals, array_types, fixed_time, vector2_math, camera_values, core_quat, boxcast_replay, hit_access)
+                                                      object_sizes or {}, arena_ref_writes, base_prefixes, test_types, unity_registry, lookup_types, store_types, value_types, closed_lists, externals, array_types, fixed_time, vector2_math, camera_values, core_quat, boxcast_replay, hit_access, managed_ascii_casing)
         except Unsupported as exc:
             record = methods.get(token, {})
             raise Unsupported(f"{token:#010x} {record.get('type', '')}::{record.get('name', '')}: {exc}") from exc
@@ -1951,6 +2042,11 @@ def emit_c(methods, roots, fields=None, enum32=None, ref_types=None, method_owne
     collider_store = any("cup_store_collider2d(" in x for x in bodies)
     if store_types or collider_store or any("cup_rt_store_ref(" in x for x in bodies):
         header += ["extern int cup_rt_store_ref(unsigned char *slot, unsigned char *object, u32 type_token);"]
+    if any("cup_rt_string_length(" in x for x in bodies):
+        header.append("extern int cup_rt_string_length(const unsigned char *string, u32 *count);")
+    if any("cup_rt_string_char_at(" in x for x in bodies):
+        header += ['_Static_assert(sizeof(unsigned short) == 2, "UTF-16 unit ABI");',
+                   "extern int cup_rt_string_char_at(const unsigned char *string, u32 index, unsigned short *unit);"]
     if any("cup_rt_intern_string(" in x for x in bodies):
         header.extend(['_Static_assert(sizeof(unsigned short) == 2, "UTF-16 ABI");',
                        "extern unsigned char *cup_rt_intern_string(const unsigned short *units, u32 count);"])
@@ -2183,6 +2279,7 @@ def main(argv=None):
         externals = {}
         array_types = {}
         managed_strings = False
+        managed_ascii_casing = False
         unity_fixed_time = False
         settings_hot_path = False
         settings_hot = None
@@ -2214,6 +2311,8 @@ def main(argv=None):
             require(type(unity_vector2_math) is bool, "unity_vector2_math must be Boolean")
             settings_hot_path = layout.get("settings_hot_path", False)
             require(type(settings_hot_path) is bool, "settings_hot_path must be Boolean")
+            managed_ascii_casing = layout.get("managed_ascii_casing", False)
+            require(type(managed_ascii_casing) is bool, "managed_ascii_casing must be Boolean")
             managed_strings = layout.get("managed_strings", False)
             require(type(managed_strings) is bool, "managed_strings must be Boolean")
             unity_fixed_time = layout.get("unity_fixed_time", False)
@@ -2286,7 +2385,7 @@ def main(argv=None):
         require(not settings_hot_path or settings_hot is not None, "settings hot path requires an audited type index")
         source = emit_c(read_methods(args.methods_jsonl, args.assembly), args.method, fields, enum32, ref_types,
                         method_owners, local_signatures, args.factory, object_sizes, arena_ref_writes, base_prefixes, unity_registry, value_types, closed_lists, externals, array_types, fixed_time=fixed_time, vector2_math=vector2_math, camera_values=camera_values, settings_hot=settings_hot,
-                        managed_strings=managed_strings)
+                        managed_strings=managed_strings, managed_ascii_casing=managed_ascii_casing)
         compile_object(source, args.output, shlex.split(args.cc))
     except (ValueError, OSError, KeyError, subprocess.CalledProcessError) as exc:
         parser.exit(1, f"ARM11 AOT: {exc}\n")
