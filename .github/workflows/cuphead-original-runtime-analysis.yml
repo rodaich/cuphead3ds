@@ -22,6 +22,7 @@ on:
       - tools/cuphead_builder/cuphead_prefab_engine_abi.py
       - tools/cuphead_builder/native/cuphead_prefab_engine_abi_probe.c
       - tools/cuphead_builder/cuphead_player_template.py
+      - tools/cuphead_builder/cuphead_prefab_sprite_source.py
       - tools/cuphead_builder/cuphead_original_player_prefab_registry.py
       - tools/cuphead_builder/cuphead_player_animation_layout.py
       - tools/cuphead_builder/cuphead_player_manager_layout.py

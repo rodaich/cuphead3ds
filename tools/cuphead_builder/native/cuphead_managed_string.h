@@ -9,6 +9,8 @@
 unsigned char *cup_rt_intern_string(const uint16_t *units, uint32_t count);
 /* Read only verified immutable strings within the current arena generation. */
 int cup_rt_string_length(const unsigned char *string, uint32_t *count);
+/* Status and predicate are separate; invalid references leave the output unchanged. */
+int cup_rt_string_is_null_or_empty(const unsigned char *string, uint32_t *result);
 int cup_rt_string_char_at(const unsigned char *string, uint32_t index, uint16_t *unit);
 
 #endif

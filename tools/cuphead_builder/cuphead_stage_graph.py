@@ -18,6 +18,7 @@ from pathlib import Path
 try:
     from .cuphead_level_contract import collision_owner_summary, extract_private_veggies_bounds, prove_veggies_boot_contract
     from .cuphead_player_template import PlayerTemplateError, summarize_player_template
+    from .cuphead_prefab_sprite_source import verify_sprite_appearance_arm11
     from .cuphead_prefab_scalar_source import source_scalars
     from .cuphead_original_player_spawn import OriginalSpawnError, private_original_solo_spawn, read_raw_spawn_methods
     from .cuphead_player_template_native import PlayerTemplateNativeError, check_player_template_native
@@ -31,6 +32,7 @@ try:
 except ImportError:
     from cuphead_level_contract import collision_owner_summary, extract_private_veggies_bounds, prove_veggies_boot_contract
     from cuphead_player_template import PlayerTemplateError, summarize_player_template
+    from cuphead_prefab_sprite_source import verify_sprite_appearance_arm11
     from cuphead_prefab_scalar_source import source_scalars
     from cuphead_original_player_spawn import OriginalSpawnError, private_original_solo_spawn, read_raw_spawn_methods
     from cuphead_player_template_native import PlayerTemplateNativeError, check_player_template_native
@@ -489,7 +491,12 @@ def stage_graph(install: Path, selector: str, *, loader=None, resolve_externals=
 
         def native_structure(plan):
             try:
-                return check_player_template_native(plan, player_template_compiler)
+                report = check_player_template_native(plan, player_template_compiler)
+                try:
+                    report["sprite_appearance"] = verify_sprite_appearance_arm11(plan, player_template_compiler)
+                except Exception:
+                    report["sprite_appearance"] = {"status": "unverified_arm11_sprite_appearance"}
+                return report
             except Exception as exc:
                 return {"status": str(exc) if isinstance(exc, PlayerTemplateNativeError) else type(exc).__name__,
                         "covers_runtime_instantiation": False}

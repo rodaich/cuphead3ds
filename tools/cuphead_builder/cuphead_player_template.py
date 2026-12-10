@@ -12,8 +12,10 @@ import struct
 
 try:
     from .cuphead_level_contract import assembly_class, COLLIDERS
+    from .cuphead_prefab_sprite_source import appearance_words, SpriteSourceError
 except ImportError:
     from cuphead_level_contract import assembly_class, COLLIDERS
+    from cuphead_prefab_sprite_source import appearance_words, SpriteSourceError
 
 ROLES = frozenset({
     "LevelPlayerController", "LevelPlayerMotor", "PlayerInput", "PlayerStatsManager",
@@ -185,8 +187,14 @@ def plan_private_player_template(graph, load_missing=None):
             enabled = bit(fields["m_Enabled"]) if "m_Enabled" in fields else None
             if comp["type"] == "MonoBehaviour":
                 need(enabled is not None, "player_template_missing_script_enabled")
-            members.append({"ordinal": ordinal, "identity": cid, "script": script,
-                            "enabled": enabled, "metadata_status": status})
+            member = {"ordinal": ordinal, "identity": cid, "script": script,
+                      "enabled": enabled, "metadata_status": status}
+            if comp["type"] == "SpriteRenderer" and status == "decoded":
+                try:
+                    member["simple_sprite_appearance"] = appearance_words(fields)
+                except SpriteSourceError:
+                    pass  # Structure still verified; unsupported appearance remains unknown.
+            members.append(member)
         need(len(transform_candidates) == 1, "player_template_transform_not_unique")
         transform = transform_candidates[0]
         tid = identity(transform)

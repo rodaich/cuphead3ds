@@ -51,6 +51,15 @@ int cup_rt_string_length(const unsigned char *obj, uint32_t *count)
     return 0;
 }
 
+int cup_rt_string_is_null_or_empty(const unsigned char *obj, uint32_t *result)
+{
+    uint32_t count;
+    if (!result || (obj && !cup_rt_string_length(obj, &count)))
+        return 0;
+    *result = !obj || count == 0;
+    return 1;
+}
+
 int cup_rt_string_char_at(const unsigned char *obj, uint32_t index, uint16_t *unit)
 {
     uint32_t count;
