@@ -60,14 +60,17 @@ jobs:
             for attempt in $(seq 1 45); do
               sleep 2
               import -window root evidence/screen.png || true
-              tesseract evidence/screen.png evidence/screen --psm 11 2>/dev/null || true
+              convert evidence/screen.png -filter point -resize 300% evidence/screen-ocr.png || true
+              tesseract evidence/screen-ocr.png evidence/screen --psm 11 2>/dev/null || true
               if grep -R -a -F -q --include="*.log" --include="*.txt" "SYNTHETIC_ARM11_PASS_21" evidence || grep -Eiq "PASS:.*all.*21.*functions" evidence/screen.txt; then
+                grep -R -a -F --include="synthetic-arm11-pass.txt" "SYNTHETIC_ARM11_PASS_21" evidence || true
                 echo "Verified synthetic 3DSX success marker in Azahar"
                 exit 0
               fi
               if ! kill -0 "$pid" 2>/dev/null; then break; fi
             done
             echo "No verified success marker found"
+            cat evidence/screen.txt || true
             tail -60 evidence/emulator.log
             exit 1
           '
@@ -81,3 +84,4 @@ jobs:
             evidence/screen.png
             evidence/screen.txt
             evidence/data/**/log/*
+            evidence/data/**/synthetic-arm11-pass.txt
