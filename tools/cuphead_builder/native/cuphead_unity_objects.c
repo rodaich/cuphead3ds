@@ -7,7 +7,7 @@
 
 typedef struct {
     unsigned char *object;
-    const unsigned char *name;
+    const unsigned char *name, *tag_name;
     unsigned owner;
     uint32_t type;
     unsigned alive;
@@ -51,6 +51,7 @@ int cup_u_register(unsigned char *object, unsigned char *game_object)
     Entry *entry = &entries[count];
     entry->object = object;
     entry->name = 0;
+    entry->tag_name = 0;
     entry->owner = owner;
     entry->type = type;
     entry->alive = 1;
@@ -338,5 +339,27 @@ int cup_u_read_named_gameobject(const unsigned char *owner, const unsigned char 
         || cup_rt_typeof(entries[i].name) != CUP_MANAGED_STRING_TAG)
         return 0;
     *name = entries[i].name;
+    return 1;
+}
+
+int cup_u_store_verified_owner_tag(const unsigned char *owner, const unsigned char *name)
+{
+    sync();
+    unsigned i = find(owner);
+    if (i == count || !entries[i].alive || entries[i].owner != i
+        || cup_rt_typeof(name) != CUP_MANAGED_STRING_TAG)
+        return 0;
+    entries[i].tag_name = name;
+    return 1;
+}
+
+int cup_u_read_gameobject_tag(const unsigned char *owner, const unsigned char **name)
+{
+    sync();
+    unsigned i = find(owner);
+    if (!name || i == count || !entries[i].alive || entries[i].owner != i
+        || cup_rt_typeof(entries[i].tag_name) != CUP_MANAGED_STRING_TAG)
+        return 0;
+    *name = entries[i].tag_name;
     return 1;
 }

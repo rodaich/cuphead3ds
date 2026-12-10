@@ -1731,6 +1731,14 @@ def lower_method(token, record, get_sig, methods, fields, enum32, ref_types, met
                 statement = (f"if (!cup_u_name_to_layer({stack(1, kind)}, &{stack(1)})) "
                              "{ __builtin_trap(); }")
             elif op == "callvirt" and unity_registry and unity_layer_member(
+                    operand, "UnityEngine.GameObject::set_tag", "2001010e"):
+                require(height >= 2 and is_ref(types[-2]) and types[-1] == "ref:" + MANAGED_STRING_TAG
+                        and externals.get(types[-2][4:]) == "UnityEngine.GameObject",
+                        "GameObject.set_tag requires an exact managed GameObject and string")
+                drops, required = 2, types[-2:]
+                statement = (f"if (!cup_u_set_gameobject_tag({stack(2, types[-2])}, {stack(1, types[-1])})) "
+                             "{ __builtin_trap(); }")
+            elif op == "callvirt" and unity_registry and unity_layer_member(
                     operand, "UnityEngine.GameObject::set_layer", "20010108"):
                 require(height >= 2 and is_ref(types[-2]) and types[-1] == "value"
                         and externals.get(types[-2][4:]) == "UnityEngine.GameObject",
@@ -2311,6 +2319,8 @@ def emit_c(methods, roots, fields=None, enum32=None, ref_types=None, method_owne
         header.append("extern unsigned char *cup_u_create_named_gameobject(const unsigned char *name);")
     if any("cup_u_name_to_layer(" in x for x in bodies):
         header.append("extern int cup_u_name_to_layer(const unsigned char *name, u32 *layer);")
+    if any("cup_u_set_gameobject_tag(" in x for x in bodies):
+        header.append("extern int cup_u_set_gameobject_tag(const unsigned char *object, const unsigned char *name);")
     if any("cup_u_set_gameobject_layer(" in x for x in bodies):
         header.append("extern int cup_u_set_gameobject_layer(const unsigned char *object, u32 layer);")
     if any("cup_u_get_transform_parent(" in x for x in bodies):

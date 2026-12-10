@@ -19,6 +19,7 @@ EMPTY = {"kind":"metadata_token", "table":"MemberRef", "symbol":"System.String::
 LOOKUP = {"kind":"metadata_token", "table":"MemberRef", "symbol":"UnityEngine.LayerMask::NameToLayer",
           "signature_hex":"0001080e", "scope_assembly":"UnityEngine.CoreModule", "scope_public_key_token":""}
 SET = dict(LOOKUP, symbol="UnityEngine.GameObject::set_layer", signature_hex="20010108")
+TAG = dict(LOOKUP, symbol="UnityEngine.GameObject::set_tag", signature_hex="2001010e")
 
 
 def record(signature, commands):
@@ -32,6 +33,7 @@ def make_source(enabled=True, lookup=LOOKUP):
         0x06000001: record("00000e", [("ldsfld", EMPTY), ("ret", None)]),
         0x06000002: record("0001080e", [("ldarg.0", None), ("call", lookup), ("ret", None)]),
         0x06000003: record("000201120508", [("ldarg.0", None), ("ldarg.1", None), ("callvirt", SET), ("ret", None)]),
+        0x06000004: record("00020112050e", [("ldarg.0", None), ("ldarg.1", None), ("callvirt", TAG), ("ret", None)]),
     }
     return emit_c(methods, list(methods), external_types=GO, ref_types=GO,
                   managed_strings=True, unity_registry=enabled)
@@ -66,6 +68,7 @@ class LevelLayerTests(unittest.TestCase):
 extern unsigned char *cup_aot_06000001(void);
 extern uint32_t cup_aot_06000002(unsigned char *);
 extern void cup_aot_06000003(unsigned char *,uint32_t);
+extern void cup_aot_06000004(unsigned char *,unsigned char *);
 static _Alignas(8) unsigned char storage[1024];
 /* Bare ARM fixture only: GCC may emit byte fill for static table initializers. */
 void *memset(void *d,int val,size_t n) {
@@ -92,11 +95,21 @@ int main(void) {
     cup_aot_06000003(owner,20);
     CHECK(cup_u_read_gameobject_layer(owner,&value) && value==20);
     CHECK(!cup_u_set_gameobject_layer(component,20) && !cup_u_set_gameobject_layer(owner,32));
+    const unsigned char *tag = 0;
+    CHECK(!cup_u_read_gameobject_tag(owner,&tag) && !cup_u_set_gameobject_tag(owner,a));
+    const unsigned char *tags[1] = {a};
+    CHECK(cup_u_publish_project_tags(tags,1));
+    CHECK(!cup_u_set_gameobject_tag(component,a) && !cup_u_set_gameobject_tag(owner,b));
+    cup_aot_06000004(owner,a);
+    CHECK(cup_u_read_gameobject_tag(owner,&tag) && tag==a);
+    const unsigned char *changed[1] = {b};
+    CHECK(!cup_u_publish_project_tags(changed,1));
+    CHECK(cup_u_read_gameobject_tag(owner,&tag) && tag==a);
     table[19]=a;
     CHECK(!cup_u_publish_layer_names(table) && cup_aot_06000002(a)==20);
     CHECK(cup_u_finalize_destroy(owner) && !cup_u_read_gameobject_layer(owner,&value));
     CHECK(cup_rt_bind_arena(storage,sizeof storage));
-    CHECK(!cup_u_name_to_layer(a,&value));
+    CHECK(!cup_u_name_to_layer(a,&value) && !cup_u_read_gameobject_tag(owner,&tag));
     return 0;
 }
 """)
