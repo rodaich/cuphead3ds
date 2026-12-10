@@ -29,6 +29,15 @@ UNITY_COMPONENT_TAGS = {
     "UnityEngine.Collider2D": "0x02fffffdu",
     "UnityEngine.BoxCollider2D": "0x02fffffcu",
 }
+REWIRED_PLAYER_TAG = 0x02fffffb
+EXTERNAL_SCOPES = {
+    "UnityEngine.Vector2": "UnityEngine.CoreModule",
+    "UnityEngine.GameObject": "UnityEngine.CoreModule",
+    "UnityEngine.Transform": "UnityEngine.CoreModule",
+    "UnityEngine.Collider2D": "UnityEngine.Physics2DModule",
+    "UnityEngine.BoxCollider2D": "UnityEngine.Physics2DModule",
+    "Rewired.Player": "Rewired_Core",
+}
 BIN = {"add": "+", "sub": "-", "mul": "*", "and": "&", "or": "|", "xor": "^"}
 COMPARE = {
     "ceq": ("==", False), "cgt": (">", True), "cgt.un": (">", False),
@@ -230,10 +239,9 @@ def check_prefixes(prefixes, index, assembly, ref_types):
 def check_external_types(externals, index, assembly):
     refs = {x["metadata_token"]: x for x in index.get("type_references", []) if x["assembly"] == assembly}
     for token, name in externals.items():
-        require(name in ("UnityEngine.Vector2", "UnityEngine.GameObject", "UnityEngine.Transform", "UnityEngine.Collider2D", "UnityEngine.BoxCollider2D")
-                and token in refs and refs[token].get("full_name") == name
-                and refs[token].get("scope_assembly") == ("UnityEngine.Physics2DModule" if name in {"UnityEngine.Collider2D", "UnityEngine.BoxCollider2D"} else "UnityEngine.CoreModule"),
-                "external TypeRef is not an audited supported UnityCore type")
+        require(name in EXTERNAL_SCOPES and token in refs and refs[token].get("full_name") == name
+                and refs[token].get("scope_assembly") == EXTERNAL_SCOPES[name],
+                "external TypeRef is not an audited supported scoped type")
 
 
 def check_value_types(bindings, index, assembly, enum32, fields, externals=None):
@@ -518,6 +526,15 @@ def unity_fixed_delta_time(operand):
             and operand.get("scope_public_key_token") == ""
             and operand.get("symbol") == "UnityEngine.Time::get_fixedDeltaTime"
             and operand.get("signature_hex") == "00000c")
+
+
+def rewired_get_axis(operand):
+    return (isinstance(operand, dict) and operand.get("kind") == "metadata_token"
+            and operand.get("table") == "MemberRef"
+            and operand.get("symbol") == "Rewired.Player::GetAxis"
+            and operand.get("signature_hex") == "20010c08"
+            and operand.get("scope_assembly") == "Rewired_Core"
+            and operand.get("scope_public_key_token") == "")
 
 
 def lower_method(token, record, get_sig, methods, fields, enum32, ref_types, method_owners,
@@ -955,6 +972,18 @@ def lower_method(token, record, get_sig, methods, fields, enum32, ref_types, met
                 else:
                     lookup_types.add(component_type)
                     statement = f"{stack(1, result_kind)} = cup_u_get_component({stack(1, types[-1])}, cup_match_{component_type[2:]});"
+            elif op == "callvirt" and rewired_get_axis(operand):
+                require(len(types) >= 2 and is_ref(types[-2])
+                        and externals.get(types[-2][4:]) == "Rewired.Player"
+                        and types[-1] == "value",
+                        "Rewired.GetAxis requires a scoped Rewired.Player receiver and int32 action")
+                drops, adds = 2, 1
+                required, pushed = types[-2:], ("float",)
+                receiver, action = stack(2, types[-2]), stack(1)
+                slot = stack(2)
+                statement = (f"if (!{receiver} || cup_rt_typeof({receiver}) != 0x{REWIRED_PLAYER_TAG:08x}u "
+                             f"|| !cup_rt_rewired_get_axis({receiver}, {action}, &{slot})) __builtin_trap(); "
+                             f"{stack(2, 'float')} = cup_f32({slot});")
             elif op == "call" and verified_object_base_call(operand):
                 require(instance and record.get("name") == ".ctor", "base Object constructor requires a .ctor receiver")
                 drops, required = 1, ("self",)
@@ -1127,8 +1156,12 @@ def field_layout(owner_name, owner_token, operand, fields, enum32, ref_types, th
     elif blob[1] == 0x12:  # ELEMENT_TYPE_CLASS
         target, end = class_token_at(blob, 2, allow_external=True)
         require(end == len(blob), "trailing reference field signature")
-        require(not target.startswith("0x01") or externals.get(target) in {"UnityEngine.GameObject", "UnityEngine.Transform", "UnityEngine.Collider2D", "UnityEngine.BoxCollider2D"},
+        ext = externals.get(target)
+        require(not target.startswith("0x01") or ext in (set(EXTERNAL_SCOPES) - {"UnityEngine.Vector2"}),
                 "unsupported external reference field type")
+        if ext == "Rewired.Player":
+            require(owner_name == "PlayerInput" and operand.get("symbol") == "PlayerInput::<actions>k__BackingField"
+                    and metadata_owner == owner_token, "Rewired.Player field must be the audited PlayerInput actions field")
         require(owner_token in ref_types and ref_types[owner_token] == owner_name,
                 "unbound declaring TypeDef for reference field")
         require(target in ref_types, "unbound referenced class TypeDef")
@@ -1187,11 +1220,11 @@ def emit_c(methods, roots, fields=None, enum32=None, ref_types=None, method_owne
                 and not binding["reference_offset"] % 4, "invalid proven collision-array ABI")
     array_types = array_types | proven_collision_arrays
     require(len({v["tag"] for v in array_types.values()}) == len(array_types), "duplicate native array tags")
-    require(all(token.startswith("0x01") and name in ("UnityEngine.GameObject", "UnityEngine.Vector2", "UnityEngine.Transform", "UnityEngine.Collider2D", "UnityEngine.BoxCollider2D")
+    require(all(token.startswith("0x01") and name in EXTERNAL_SCOPES
                 for token,name in externals.items()), "unsupported Unity external type")
     require(all(not token.startswith("0x01") or externals.get(token) == "UnityEngine.Vector2"
                 for token in value_types), "unverified external value type")
-    require(all(not token.startswith("0x01") or externals.get(token) in ("UnityEngine.GameObject", "UnityEngine.Transform", "UnityEngine.Collider2D", "UnityEngine.BoxCollider2D")
+    require(all(not token.startswith("0x01") or externals.get(token) in (set(EXTERNAL_SCOPES) - {"UnityEngine.Vector2"})
                 for token in ref_types), "unverified external reference type")
     for spec, bound in closed_lists.items():
         element = list_element(spec)
@@ -1284,6 +1317,8 @@ def emit_c(methods, roots, fields=None, enum32=None, ref_types=None, method_owne
     collider_store = any("cup_store_collider2d(" in x for x in bodies)
     if store_types or collider_store or any("cup_rt_store_ref(" in x for x in bodies):
         header += ["extern int cup_rt_store_ref(unsigned char *slot, unsigned char *object, u32 type_token);"]
+    if any("cup_rt_rewired_get_axis(" in x for x in bodies):
+        header.append("extern int cup_rt_rewired_get_axis(const unsigned char *receiver, u32 action, u32 *bits);")
     if test_types or store_types or collider_store or any("cup_rt_typeof(" in x for x in bodies):
         header.append("extern u32 cup_rt_typeof(const unsigned char *object);")
     if any("cup_u_equal(" in x for x in bodies):
@@ -1413,6 +1448,9 @@ def main(argv=None):
             type_defs = {c.get("metadata_token") for c in index["classes"] if c["assembly"] == args.assembly}
             require(all(isinstance(v, dict) and v.get("tag") not in type_defs for v in closed_lists.values()),
                     "native list tag collides with an audited TypeDef")
+            if "Rewired.Player" in externals.values():
+                require(f"0x{REWIRED_PLAYER_TAG:08x}" not in type_defs,
+                        "native Rewired.Player tag collides with an audited TypeDef")
             audited_names = {c.get("metadata_token"): c.get("full_name") for c in index["classes"]
                              if c["assembly"] == args.assembly}
             require(all(isinstance(v, dict) and k in value_types and audited_names.get(k) == v.get("name")
