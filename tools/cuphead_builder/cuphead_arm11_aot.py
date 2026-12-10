@@ -470,6 +470,16 @@ WEAPON_LEVELINIT=0x06003e6d
 WEAPON_LEVELINIT_LOCALS="070212903c1d08"
 CURSE_WEAPON_ARRAY="0x02e0000d"
 CURSE_WEAPON_SITES=(0x222b51,0x222b5b,0x222b5d,0x222b62)
+WEAPON_PREFABS_LOCALS="0703118d5c1d118d5c08"
+WEAPON_ENUM_ARRAY="0x02e0000e"
+WEAPON_DICTIONARY="0x02b0001d"
+WEAPON_PREFABS_METHODS={
+    0x06003e93:("Init","20020112a8e4120d","238ba2359c247aa998c1d52f7074e8f38d982bd247ef1588f8e8606ae516873f"),
+    0x06003e94:("GetWeapon","200112a974118d5c","1d22af388bbb8a01f0309d000e138aeae3a1886307a030ff8cfe1ad05e05f4c7"),
+    0x06003e95:("InitWeapon","200101118d5c","1c52fd6018d9f11dd27d6b7045380dbb364676ad6502095bbd9061e6c23d0362"),
+}
+WEAPON_DICT_SITES={0x223baf:"newobj",0x223bb4:"stfld",0x223c07:"ldfld",0x223c0d:"get",0x223d84:"ldfld",0x223d8b:"set"}
+
 
 PLAYERDATA_LIST_CTORS={
     0x06000e82:(0x92525,0x67c,"737c06000a",PLAYERDATA_ZONE_LIST_SPEC,PLAYERDATA_ZONE_LIST,"zone",".ctor"),
@@ -883,12 +893,16 @@ def nonvirtual_instance(record):
     return True
 
 
-def locals_signature(token, record, enum32, overrides, ref_types=None, value_types=None, player_find_array=False, playerdata_list_locals=False, weapon_levelinit=False):
+def locals_signature(token, record, enum32, overrides, ref_types=None, value_types=None, player_find_array=False, playerdata_list_locals=False, weapon_levelinit=False, weapon_prefabs=False):
     audited = record.get("local_signature_hex")
     supplied = overrides.get(f"0x{token:08x}")
     require(audited is None or supplied is None or audited == supplied,
             "local signature conflicts with managed metadata")
     data = audited if audited is not None else supplied
+    if weapon_prefabs:
+        require(token==0x06003e93 and audited==WEAPON_PREFABS_LOCALS and enum32.get("0x02000357")=="08",
+                "invalid original WeaponPrefabs local storage proof")
+        return (0x08,"ref:"+WEAPON_ENUM_ARRAY,0x08)
     if weapon_levelinit:
         require(token==WEAPON_LEVELINIT and audited==WEAPON_LEVELINIT_LOCALS and
                 (ref_types or {}).get("0x0200040f")=="PlayerLoadout",
@@ -2011,12 +2025,21 @@ def lower_method(token, record, get_sig, methods, fields, enum32, ref_types, met
                 and sha256(bytes.fromhex("".join(i["bytes"] for i in items))).hexdigest()==
                 "c1826b4f882b3962cfc23051b494f6474dad8a46d1ec82e1d3ef0d6b21956f10",
                 "original scoped WeaponManager LevelInit changed")
+    weapon_prefabs=player_find_proof.get("weapon_prefabs_enum") if player_find_proof and token==0x06003e93 else None
+    weapon_dictionary=player_find_proof.get("weapon_prefabs_dictionary") if player_find_proof and token in WEAPON_PREFABS_METHODS else None
+    if weapon_prefabs or weapon_dictionary:
+        name,sig,pin=WEAPON_PREFABS_METHODS[token]
+        require(tuple(record.get(k) for k in ("assembly","declaring_type_token","type","name","signature_hex","is_static","is_virtual"))==
+                ("Assembly-CSharp.dll","0x02000a40","WeaponPrefabs",name,sig,False,False)
+                and all(isinstance(i.get("bytes"),str) and re.fullmatch(r"(?:[0-9a-f]{2})+",i["bytes"]) for i in items)
+                and sha256(bytes.fromhex("".join(i["bytes"] for i in items))).hexdigest()==pin,
+                "original scoped WeaponPrefabs body changed")
     playerdata_lists=player_find_proof is not None and "playerdata_lists" in player_find_proof
     inventory_ctor=(player_find_proof is not None and "inventory" in player_find_proof and token==INVENTORY_CTOR)
     map_ctor=(map_progress_proof is not None and token==MAP_PROGRESS_CTOR)
     locals_ = locals_signature(token, record, enum32, local_signatures, ref_types, value_types, player_find_array,
                                playerdata_list_locals=playerdata_lists and token==0x06000e89,
-                               weapon_levelinit=bool(weapon_levelinit))
+                               weapon_levelinit=bool(weapon_levelinit),weapon_prefabs=bool(weapon_prefabs))
     player_arrays=player_find_proof.get("arrays",{}) if player_find_array else {}
     chalice=player_find_proof.get("chalice_accessors",{}) if player_find_proof else {}
     chalice_field=chalice.get("field") if token in (chalice.get("getter"),chalice.get("setter")) else None
@@ -2875,6 +2898,70 @@ def lower_method(token, record, get_sig, methods, fields, enum32, ref_types, met
                 drops,adds,required,pushed=2,1,("value","value"),("value",)
                 statement=(f"{{ u32 draw; if (cup_u_startup_random_range({stack(2)}, {stack(1)}, &draw)!=1) "
                            f"{{ __builtin_trap(); }} {stack(2)}=draw; }}")
+            elif weapon_prefabs and ins["offset"] in (0x223bb9,0x223bc8,0x223bfd):
+                kind="ref:"+WEAPON_ENUM_ARRAY
+                if ins["offset"]==0x223bb9:
+                    require(op=="call" and ins.get("bytes")=="289b02002b" and isinstance(operand,dict)
+                            and tuple(operand.get(k) for k in ("kind","table","rid"))==
+                            ("metadata_token","MethodSpec",0x29b),"original Weapon[] GetValues call changed")
+                    adds,pushed=1,(kind,)
+                    dest=stack(0,kind)
+                    statement=f"{dest}=cup_u_clone_weapon_values(); if (!{dest}) __builtin_trap();"
+                elif ins["offset"]==0x223bc8:
+                    require(op=="ldelem.i4" and ins.get("bytes")=="94" and types[-2:]==(kind,"value"),
+                            "original Weapon[] element changed")
+                    drops,adds,required,pushed=2,1,(kind,"value"),("value",)
+                    statement=(f"if (!cup_u_weapon_values_element({stack(2,kind)},{stack(1)},&{stack(2)})) "
+                               "__builtin_trap();")
+                else:
+                    require(op=="ldlen" and ins.get("bytes")=="8e" and types[-1:]==(kind,),
+                            "original Weapon[] length changed")
+                    drops,adds,required,pushed=1,1,(kind,),("value",)
+                    statement=f"if (!cup_u_weapon_values_length({stack(1,kind)},&{stack(1)})) __builtin_trap();"
+            elif weapon_dictionary and ins["offset"] in WEAPON_DICT_SITES:
+                verb=WEAPON_DICT_SITES[ins["offset"]]
+                d,weapon="ref:"+WEAPON_DICTIONARY,"ref:0x02000a5d"
+                require(isinstance(operand,dict) and operand.get("kind")=="metadata_token",
+                        "original Weapon dictionary operand changed")
+                if verb=="newobj":
+                    require(op=="newobj" and ins.get("bytes")=="73e30a000a" and
+                            (operand.get("table"),operand.get("rid"),types)==("MemberRef",0xae3,("self",)),
+                            "original Weapon dictionary allocation changed")
+                    adds,pushed=1,(d,)
+                    dest=stack(0,d)
+                    statement=f"{dest}=cup_u_new_weapon_dictionary(); if (!{dest}) __builtin_trap();"
+                elif verb in ("stfld","ldfld"):
+                    require(op==verb and ins.get("bytes")==("7da8450004" if verb=="stfld" else "7ba8450004") and
+                            tuple(operand.get(k) for k in ("table","rid","symbol","declaring_type_token"))==
+                            ("Field",0x45a8,"WeaponPrefabs::weapons","0x02000a40"),"original Weapon dictionary field changed")
+                    fld=fields.get("0x040045a8",{})
+                    off,size=fld.get("offset"),fld.get("object_size")
+                    require(fld.get("owner_token")=="0x02000a40" and fld.get("symbol")=="WeaponPrefabs::weapons"
+                            and fld.get("signature_hex")=="0615122502118d5c12a974" and type(off) is int
+                            and type(size) is int and 0<=off<=size-4 and not off&3,
+                            "original Weapon dictionary field layout changed")
+                    guard=f"if (!cup_rt_matches_payload(self,0x02000a40u,{size}u)) __builtin_trap(); "
+                    if verb=="stfld":
+                        drops,required=2,("self",d)
+                        statement=guard+f"if (!cup_rt_store_ref(self+{off}u,{stack(1,d)},0x02b0001du)) __builtin_trap();"
+                    else:
+                        drops,adds,required,pushed=1,1,("self",),(d,)
+                        word=" | ".join(f"((u32)self[{off+b}u] << {8*b})" for b in range(4))
+                        statement=guard+f"{stack(1,d)}=cup_ref({word});"
+                else:
+                    get=verb=="get"
+                    require(op=="callvirt" and ins.get("bytes")==("6fe40a000a" if get else "6fe50a000a") and
+                            (operand.get("table"),operand.get("rid"))==("MemberRef",0xae4 if get else 0xae5),
+                            "original Weapon dictionary accessor changed")
+                    lookup_types.add("0x02000a5d")
+                    if get:
+                        drops,adds,required,pushed=2,1,(d,"value"),(weapon,)
+                        statement=(f"if (!cup_u_weapon_dictionary_get({stack(2,d)},{stack(1)},cup_match_02000a5d,"
+                                   f"&{stack(2,weapon)})) __builtin_trap();")
+                    else:
+                        drops,required=3,(d,"value",weapon)
+                        statement=(f"if (!cup_u_weapon_dictionary_set({stack(3,d)},{stack(2)},cup_match_02000a5d,"
+                                   f"{stack(1,weapon)})) __builtin_trap();")
             elif weapon_levelinit and ins["offset"] in CURSE_WEAPON_SITES:
                 kind="ref:"+CURSE_WEAPON_ARRAY
                 site=ins["offset"]
@@ -4736,6 +4823,32 @@ def emit_c(methods, roots, fields=None, enum32=None, ref_types=None, method_owne
                    argument="controller_center" if row[0]=="ReviveOutOfFrame" else "effect_world_position")
                    for m,row in PLAYER_REVIVE_DISPATCH.items()},
                 "invalid original player revive field proof")
+    if player_find_proof is not None and "weapon_prefabs_enum" in player_find_proof:
+        p=player_find_proof["weapon_prefabs_enum"]
+        require(isinstance(p,dict) and ref_types.get("0x02000a40")=="WeaponPrefabs" and enum32.get("0x02000357")=="08" and
+                tuple(p.get(k) for k in ("method","owner","local_signature","enum","array_site","array_local","array_brand",
+                    "enum_storage","enum_order","enum_count","enum_wrapper","enum_methodspec","array_element_site",
+                    "array_length_site","covers_culture_sensitive_filter"))==
+                (0x06003e93,0x02000a40,WEAPON_PREFABS_LOCALS,0x02000357,0x223bb9,1,"Weapon[]","signed_int32",
+                    "unsigned_word_order",24,0x06000aff,0x2b00029b,0x223bc8,0x223bfd,False) and
+                WEAPON_ENUM_ARRAY not in ref_types and WEAPON_ENUM_ARRAY not in value_types and
+                all(v.get("tag")!=WEAPON_ENUM_ARRAY for v in (array_types or {}).values()),
+                "invalid original WeaponPrefabs enum-array proof")
+    if player_find_proof is not None and "weapon_prefabs_dictionary" in player_find_proof:
+        p=player_find_proof["weapon_prefabs_dictionary"]
+        require(isinstance(p,dict) and unity_registry and arena_ref_writes and
+                ref_types.get("0x02000a40")=="WeaponPrefabs" and ref_types.get("0x02000a5d")=="AbstractLevelWeapon" and
+                enum32.get("0x02000357")=="08" and
+                tuple(p.get(k) for k in ("owner","field","field_signature","closed_signature","key_type","value_type",
+                    "serial_owner_ctor","alloc","publish","get","set","direct_uses","covers_dictionary_runtime"))==
+                (0x02000a40,0x040045a8,"0615122502118d5c12a974","15122502118d5c12a974",0x02000357,0x02000a5d,
+                    0x06003e92,(0x06003e93,0x223baf,0x0a000ae3,0x06000c6f),(0x06003e93,0x223bb4),
+                    (0x06003e94,0x223c0d,0x0a000ae4,0x06000c8d),(0x06003e95,0x223d8b,0x0a000ae5,0x06000c8e),
+                    {0x06003e93:((0x223bb4,"stfld"),),0x06003e94:((0x223c07,"ldfld"),),
+                     0x06003e95:((0x223d84,"ldfld"),)},False) and
+                WEAPON_DICTIONARY not in ref_types and WEAPON_DICTIONARY not in value_types and
+                all(v.get("tag")!=WEAPON_DICTIONARY for v in (closed_lists or {}).values()),
+                "invalid original WeaponPrefabs dictionary proof")
     if player_find_proof is not None and "player_weapon_levelinit" in player_find_proof:
         p=player_find_proof["player_weapon_levelinit"]
         require(isinstance(p,dict) and ref_types.get("0x0200040f")=="PlayerLoadout" and
@@ -5450,6 +5563,16 @@ def emit_c(methods, roots, fields=None, enum32=None, ref_types=None, method_owne
         header.append("extern int cup_u_set_player_controller_object_name(const unsigned char *, const unsigned char *);")
     if any("cup_u_playerdata_puzzle_random_range(" in body for body in bodies):
         header.append("extern int cup_u_playerdata_puzzle_random_range(u32, u32, u32 *);")
+    if any("cup_u_clone_weapon_values(" in body for body in bodies):
+        header += ["extern unsigned char *cup_u_clone_weapon_values(void);",
+                   "extern int cup_u_weapon_values_length(const unsigned char *,u32 *);",
+                   "extern int cup_u_weapon_values_element(const unsigned char *,u32,u32 *);"]
+    if any(any(sym in body for sym in ("cup_u_new_weapon_dictionary(","cup_u_weapon_dictionary_get(","cup_u_weapon_dictionary_set("))
+           for body in bodies):
+        header += ["extern unsigned char *cup_u_new_weapon_dictionary(void);",
+                   "extern int cup_u_weapon_dictionary_get(const unsigned char *,u32,int (*)(u32),unsigned char **);",
+                   "extern int cup_u_weapon_dictionary_set(unsigned char *,u32,int (*)(u32),unsigned char *);",
+                   "extern int cup_rt_matches_payload(const unsigned char *,u32,u32);"]
     if any("cup_u_read_curse_weapon_array(" in body for body in bodies):
         header.extend((
             "extern int cup_u_read_curse_weapon_array(unsigned char **);",

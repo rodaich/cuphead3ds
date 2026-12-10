@@ -38,6 +38,8 @@ try:
     from .cuphead_player_revive_slots_proof import prove_player_revive_slots
     from .cuphead_player_revive_position_proof import prove_player_revive_position
     from .cuphead_player_weapon_levelinit_proof import prove_player_weapon_levelinit
+    from .cuphead_weapon_prefabs_enum_proof import prove_weapon_prefabs_enum
+    from .cuphead_weapon_prefabs_dictionary_proof import prove_weapon_prefabs_dictionary
     from .cuphead_player_death_effect_layout import prove_player_revive_event_abi
     from .cuphead_playerinventory_layout import PlayerInventoryLayoutError, enroll_inventory_startup, prove_inventory_startup
     from .cuphead_transform_list_proof import TransformListProofError
@@ -72,6 +74,8 @@ except ImportError:
     from cuphead_player_revive_slots_proof import prove_player_revive_slots
     from cuphead_player_revive_position_proof import prove_player_revive_position
     from cuphead_player_weapon_levelinit_proof import prove_player_weapon_levelinit
+    from cuphead_weapon_prefabs_enum_proof import prove_weapon_prefabs_enum
+    from cuphead_weapon_prefabs_dictionary_proof import prove_weapon_prefabs_dictionary
     from cuphead_player_death_effect_layout import prove_player_revive_event_abi
     from cuphead_playerinventory_layout import PlayerInventoryLayoutError, enroll_inventory_startup, prove_inventory_startup
     from cuphead_transform_list_proof import TransformListProofError
@@ -248,6 +252,15 @@ def probe(folder,dll,compiler,private_original=None):
                 binding["player_weapon_levelinit"]=prove_player_weapon_levelinit(md,methods,core_methods)
             except (ValueError,KeyError,OSError):
                 pass  # Keep the real array work in the original curse branch.
+            try:
+                binding["weapon_prefabs_enum"]=prove_weapon_prefabs_enum(md,methods,mono)
+            except (ValueError,KeyError,OSError):
+                pass  # Don't invent the typed Mono enumeration or its ordering.
+            try:
+                binding["weapon_prefabs_dictionary"]=prove_weapon_prefabs_dictionary(md,methods,mono)
+            except (ValueError,KeyError,OSError):
+                pass  # No original clone storage without the closed dictionary proof.
+
 
 
 
