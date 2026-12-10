@@ -42,7 +42,12 @@ int cup_u_register(unsigned char *object, unsigned char *game_object)
     unsigned owner = find(game_object);
     if (object != game_object && (owner == count || entries[owner].owner != owner || !entries[owner].alive))
         return 0;
-    entries[count] = (Entry){.object = object, .owner = owner, .type = type, .alive = 1};
+    Entry *entry = &entries[count];
+    entry->object = object;
+    entry->owner = owner;
+    entry->type = type;
+    entry->alive = 1;
+    entry->has_world_rotation = 0;
     ++count;
     return 1;
 }

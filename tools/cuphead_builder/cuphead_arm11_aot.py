@@ -634,6 +634,23 @@ def unity_vector2_member(operand):
     return None
 
 
+def unity_transform_rotation(operand, quaternion):
+    if (not quaternion or not isinstance(operand, dict)
+            or operand.get("kind") != "metadata_token" or operand.get("table") != "MemberRef"
+            or operand.get("symbol") != "UnityEngine.Transform::get_rotation"
+            or operand.get("scope_assembly") != "UnityEngine.CoreModule"
+            or operand.get("scope_public_key_token") != ""):
+        return False
+    try:
+        signature = bytes.fromhex(operand.get("signature_hex") or "")
+        if not signature.startswith(b"\x20\x00\x11"):
+            return False
+        token, end = class_token_at(signature, 3, allow_external=True)
+        return token == quaternion and end == len(signature)
+    except (TypeError, ValueError):
+        return False
+
+
 def lower_method(token, record, get_sig, methods, fields, enum32, ref_types, method_owners,
                  local_signatures, factories, object_sizes, arena_ref_writes, base_prefixes, test_types,
                  unity_registry, lookup_types, store_types, value_types, closed_lists, externals, array_types, fixed_time, vector2_math, camera_values):
@@ -1159,6 +1176,18 @@ def lower_method(token, record, get_sig, methods, fields, enum32, ref_types, met
                 else:
                     lookup_types.add(component_type)
                     statement = f"{stack(1, result_kind)} = cup_u_get_component({stack(1, types[-1])}, cup_match_{component_type[2:]});"
+            elif op == "callvirt" and unity_registry and unity_transform_rotation(
+                    operand, camera_values.get("UnityEngine.Quaternion")):
+                require(height and is_ref(types[-1]) and externals.get(types[-1][4:]) == "UnityEngine.Transform",
+                        "Transform.get_rotation requires a scoped Unity Transform receiver")
+                rotation = "val:" + camera_values["UnityEngine.Quaternion"]
+                drops = adds = 1
+                required, pushed = (types[-1],), (rotation,)
+                transform = stack(1, types[-1])
+                destination = stack(1, rotation)
+                tag = UNITY_COMPONENT_TAGS["UnityEngine.Transform"]
+                statement = (f"if (!cup_u_read_transform_rotation({transform}, {tag}, {destination}.w)) "
+                             "{ __builtin_trap(); }")
             elif op == "callvirt" and rewired_get_axis(operand):
                 require(len(types) >= 2 and is_ref(types[-2])
                         and externals.get(types[-2][4:]) == "Rewired.Player"
@@ -1521,6 +1550,9 @@ def emit_c(methods, roots, fields=None, enum32=None, ref_types=None, method_owne
     collider_store = any("cup_store_collider2d(" in x for x in bodies)
     if store_types or collider_store or any("cup_rt_store_ref(" in x for x in bodies):
         header += ["extern int cup_rt_store_ref(unsigned char *slot, unsigned char *object, u32 type_token);"]
+    if any("cup_u_read_transform_rotation(" in x for x in bodies):
+        header.append("extern int cup_u_read_transform_rotation(const unsigned char *transform, "
+                      "u32 transform_type, u32 world_xyzw[4]);")
     if any("cup_rt_rewired_get_axis(" in x for x in bodies):
         header.append("extern int cup_rt_rewired_get_axis(const unsigned char *receiver, u32 action, u32 *bits);")
     if test_types or store_types or collider_store or any("cup_rt_typeof(" in x for x in bodies):
