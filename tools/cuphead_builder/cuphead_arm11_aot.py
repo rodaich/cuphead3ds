@@ -601,6 +601,14 @@ def unity_camera_member(operand, camera_values, vector2, value_types):
             return ("component", camera_values[owner], names.index(member))
         if member == ".ctor" and sig == f"20{len(names):02x}01" + "0c" * len(names):
             return ("ctor", camera_values[owner], len(names))
+    if owner == "UnityEngine.Quaternion" and member == "get_eulerAngles":
+        try:
+            args, result, instance = signature(operand, {}, {}, value_types)
+        except ValueError:
+            return None
+        vec = "val:" + camera_values["UnityEngine.Vector3"]
+        if instance and not args and result == vec:
+            return ("euler", camera_values["UnityEngine.Quaternion"], vec)
     if owner == "UnityEngine.Quaternion" and member == "op_Multiply":
         try:
             args, result, instance = signature(operand, {}, {}, value_types)
@@ -760,7 +768,17 @@ def lower_method(token, record, get_sig, methods, fields, enum32, ref_types, met
                                or bool(re.fullmatch(r"ldloc(?:\.[0-3s])?", op))))
                          or (len(borrows) == 2 and is_borrow(types[-1]) and op == "ldfld"
                              and borrow_parts(borrows[1])[0] == "arg")))
-                require(direct_read or building_vector or component_store or core_store,
+                core_euler = core_quat.get("euler_native")
+                native_args = (core_euler and place == "arg" and owner == core_quat["quat"]
+                    and ((len(borrows) == 1 and op in ("ldloca", "ldloca.s"))
+                         or (len(borrows) == 2 and op == "call"
+                             and borrow_parts(borrows[1])[0] == "local"
+                             and borrow_parts(borrows[1])[2] == core_quat["vec"])))
+                euler_normalize = (core_euler and place == "arg" and owner == core_quat["vec"]
+                    and record.get("name") == "Internal_MakePositive"
+                    and ((len(borrows) == 1 and op in {"dup", "ldc.r4", "add", "sub", "stfld"})
+                         or (len(borrows) == 2 and borrows[0] == borrows[1] and op == "ldfld")))
+                require(direct_read or building_vector or component_store or core_store or native_args or euler_normalize,
                         "value address may only be consumed by an immediate field read or audited getter/Vector2 operation")
             if op == "nop":
                 pass
@@ -835,7 +853,7 @@ def lower_method(token, record, get_sig, methods, fields, enum32, ref_types, met
                 require(height >= 1, "evaluation stack underflow")
                 drops, adds = 1, 2
                 required, pushed = (types[-1],), (types[-1], types[-1])
-                if types[-1] not in {"self", "null"}:
+                if types[-1] not in {"self", "null"} and not is_borrow(types[-1]):
                     statement = f"{stack(0, types[-1])} = {stack(1, types[-1])};"
             elif op == "pop":
                 require(height >= 1, "evaluation stack underflow")
@@ -856,6 +874,20 @@ def lower_method(token, record, get_sig, methods, fields, enum32, ref_types, met
                         "Unity fixed timestep is only bound at the audited CupheadTime getter")
                 adds, pushed = 1, ("float",)
                 statement = f"{stack(0, 'float')} = cup_u_read_fixed_delta_time();"
+            elif op == "ldobj" and core_quat.get("euler_native"):
+                require(record.get("name") == "get_eulerAngles" and own_token == core_quat["quat"]
+                        and height and types[-1] == "self" and isinstance(operand, dict)
+                        and operand.get("kind") == "metadata_token" and operand.get("table") == "TypeDef"
+                        and operand.get("symbol") == "UnityEngine.Quaternion"
+                        and operand.get("rid") == (int(own_token, 16) & 0xffffff),
+                        "Euler getter may only copy its verified Quaternion self")
+                kind = "val:" + own_token
+                drops = adds = 1
+                required, pushed = ("self",), (kind,)
+                dest = stack(1, kind)
+                words = [" | ".join(f"((u32)self[{j*4+k}] << {8*k})" for k in range(4))
+                         for j in range(4)]
+                statement = " ".join(f"{dest}.w[{j}] = {value};" for j, value in enumerate(words))
             elif op == "ldfld" and camera and camera[0] == "component":
                 require(height and is_borrow(types[-1]), "camera component requires an addressed local")
                 place, index, owner = borrow_parts(types[-1])
@@ -887,9 +919,10 @@ def lower_method(token, record, get_sig, methods, fields, enum32, ref_types, met
                 objkind = types[-obj_depth]
                 borrowed = is_borrow(objkind)
                 scoped_store = (borrowed and op == "stfld" and core_quat
-                                and borrow_parts(objkind)[0] == "local"
-                                and borrow_parts(objkind)[2] == core_quat["vec"]
-                                and record.get("init_locals") is True)
+                    and borrow_parts(objkind)[2] == core_quat["vec"] and
+                    ((borrow_parts(objkind)[0] == "local" and record.get("init_locals") is True)
+                     or (core_quat.get("euler_native") and borrow_parts(objkind)[0] == "arg"
+                         and record.get("name") == "Internal_MakePositive")))
                 require(objkind == "self" or is_ref(objkind) or (borrowed and op == "ldfld") or scoped_store,
                         "field access requires a typed receiver")
                 owner_token = (borrow_parts(objkind)[2] if borrowed else own_token if objkind == "self"
@@ -1139,6 +1172,29 @@ def lower_method(token, record, get_sig, methods, fields, enum32, ref_types, met
                     factories.add(ctor)
                 pushed = (kind,)
                 dependencies.add(ctor)
+            elif op == "call" and camera and camera[0] == "euler":
+                require(height and is_borrow(types[-1]), "Euler getter requires an addressed Quaternion local")
+                place, index, owner = borrow_parts(types[-1])
+                require(place == "local" and owner == camera[1], "Euler getter local has wrong quaternion ABI")
+                reads[i] = index
+                drops = adds = 1
+                vec = camera[2]
+                required, pushed = (types[-1],), (vec,)
+                statement = f"cup_u_quaternion_get_euler_angles({stack(1, vec)}.w, local_{index}.w);"
+            elif (op == "call" and core_quat.get("euler_native") and isinstance(operand, dict)
+                  and operand.get("kind") == "metadata_token" and operand.get("table") == "MethodDef"
+                  and operand.get("rid") == (core_quat["euler_native"] & 0xffffff)):
+                require(record.get("name") == "Internal_ToEulerRad" and height >= 2
+                        and all(is_borrow(k) for k in types[-2:]), "Euler internal call requires two audited borrows")
+                qplace, qind, qtok = borrow_parts(types[-2])
+                vplace, vind, vtok = borrow_parts(types[-1])
+                require(qplace == "arg" and qind == 0 and qtok == core_quat["quat"]
+                        and vplace == "local" and vtok == core_quat["vec"],
+                        "Euler internal call requires Quaternion input and Vector3 out local")
+                drops = 2
+                required = types[-2:]
+                writes[i] = vind
+                statement = f"if (!cup_u_quaternion_to_euler_rad(arg0.w, local_{vind}.w)) __builtin_trap();"
             elif op == "call" and camera and camera[0] == "rotate":
                 drops, adds = 2, 1
                 quat, vec = camera[1:]
@@ -1450,9 +1506,10 @@ def emit_c(methods, roots, fields=None, enum32=None, ref_types=None, method_owne
                                      and value_types.get(vector2_math) == 8),
             "invalid verified Vector2 math ABI")
     core_quat = core_quat or {}
-    require(not core_quat or (set(core_quat) == {"vec", "quat"} and len(roots) == 1
+    require(not core_quat or (set(core_quat) in ({"vec", "quat"}, {"vec", "quat", "euler_native"}) and len(roots) == 1
                 and value_types.get(core_quat["vec"]) == 12 and value_types.get(core_quat["quat"]) == 16
-                and all(re.fullmatch(r"0x02[0-9a-f]{6}", t) for t in core_quat.values())),
+                and all(re.fullmatch(r"0x02[0-9a-f]{6}", core_quat[n]) for n in ("vec", "quat"))
+                and ("euler_native" not in core_quat or method_id(core_quat["euler_native"]))),
             "invalid CoreModule quaternion helper aggregate ABI")
     camera_values = camera_values or {}
     require(not camera_values or (vector2_math is not None and camera_values.keys() == CAMERA_VALUE_FIELDS.keys()
@@ -1565,6 +1622,10 @@ def emit_c(methods, roots, fields=None, enum32=None, ref_types=None, method_owne
     if any("cup_ref(" in x for x in bodies):
         header += ['_Static_assert(sizeof(void *) == 4, "32-bit native object references required");',
                    "static inline unsigned char *cup_ref(u32 v) { return (unsigned char *)(__UINTPTR_TYPE__)v; }"]
+    if any("cup_u_quaternion_get_euler_angles(" in x for x in bodies):
+        header.append("extern void cup_u_quaternion_get_euler_angles(u32 *out, const u32 *quat);")
+    if any("cup_u_quaternion_to_euler_rad(" in x for x in bodies):
+        header.append("extern int cup_u_quaternion_to_euler_rad(const u32 *quat, u32 *out_radians);")
     if any("cup_u_quaternion_mul_vector3(" in x for x in bodies):
         header.append("extern void cup_u_quaternion_mul_vector3(u32 *out, const u32 *quat, const u32 *vec);")
     wrappers = [ctor_factory(t, methods[t], get_sig(t), fields or {}, ref_types, method_owners, object_sizes or {})
@@ -1625,8 +1686,7 @@ def emit_c(methods, roots, fields=None, enum32=None, ref_types=None, method_owne
     return "\n\n".join(["\n".join(header + decls), *(definitions[t] for t in sorted(definitions)), *wrappers]) + "\n"
 
 
-def core_quaternion_source(methods, index):
-    """Emit the exact pure CoreModule body, with an explicit cross-module ABI."""
+def core_camera_layout(index):
     assembly = "UnityEngine.CoreModule.dll"
     values, fields, tokens = {}, {}, {}
     for name, components in CAMERA_VALUE_FIELDS.items():
@@ -1649,6 +1709,13 @@ def core_quaternion_source(methods, index):
                     "invalid or duplicate CoreModule field")
             fields[f["metadata_token"]] = dict(owner=name, owner_token=token,
                 symbol=f"{name}::{f['name']}", signature_hex=f["signature_hex"], offset=4*i, object_size=size)
+    return tokens, values, fields
+
+
+def core_quaternion_source(methods, index):
+    """Emit the exact pure CoreModule body, with an explicit cross-module ABI."""
+    assembly = "UnityEngine.CoreModule.dll"
+    tokens, values, fields = core_camera_layout(index)
     quat, vec = tokens["UnityEngine.Quaternion"], tokens["UnityEngine.Vector3"]
     expected = (("val:" + quat, "val:" + vec), "val:" + vec, False)
     matches = []
@@ -1687,6 +1754,68 @@ def quaternion_adapter(body_name, quat, vec):
             "    out[0] = result.w[0]; out[1] = result.w[1]; out[2] = result.w[2];\n}\n")
 
 
+def core_euler_source(methods, index):
+    """Emit original managed Euler wrappers, but no guessed engine radians."""
+    assembly = "UnityEngine.CoreModule.dll"
+    tokens, values, fields = core_camera_layout(index)
+    quat, vec = tokens["UnityEngine.Quaternion"], tokens["UnityEngine.Vector3"]
+    q, v = "val:" + quat, "val:" + vec
+    managed = {}
+    for owner, name, abi in (
+        (quat, "get_eulerAngles", ((), v, True)),
+        (quat, "Internal_ToEulerRad", ((q,), v, False)),
+        (quat, "Internal_MakePositive", ((v,), v, False)),
+        (vec, "op_Multiply", ((v, 0x0c), v, False)),
+        (vec, ".ctor", ((0x0c, 0x0c, 0x0c), 1, True)),
+    ):
+        candidates = []
+        for t, row in methods.items():
+            if row.get("assembly") != assembly or row.get("declaring_type_token") != owner or row.get("name") != name:
+                continue
+            try:
+                if signature(row, {}, {}, values) == abi:
+                    candidates.append((t, row))
+            except ValueError:
+                continue
+        require(len(candidates) == 1, f"missing or ambiguous original Euler dependency {name}")
+        t, row = candidates[0]
+        require(row.get("body_status") == "decoded" and row.get("exception_handlers") == []
+                and row.get("instructions"), f"Euler dependency needs original managed CIL: {name}")
+        managed[t] = row
+        if name == "get_eulerAngles":
+            root = t
+    native = [(t, row) for t, row in methods.items()
+              if row.get("assembly") == assembly and row.get("declaring_type_token") == quat
+              and row.get("name") == "INTERNAL_CALL_Internal_ToEulerRad"]
+    require(len(native) == 1, "missing or ambiguous Unity CoreModule Euler engine call")
+    native_token, boundary = native[0]
+    require(boundary.get("body_status") == "no_body" and boundary.get("is_static") is True
+            and re.search(r"^miInternalCall[ \t]+True[ \t]*$", boundary.get("implementation_flags") or "", re.M),
+            "Euler radians boundary is not an original Unity internal call")
+    sig = bytes.fromhex(boundary.get("signature_hex") or "")
+    require(sig[:5] == b"\x00\x02\x01\x10\x11", "invalid Euler radians Quaternion& signature")
+    first, pos = class_token_at(sig, 5)
+    require(first == quat and sig[pos:pos+2] == b"\x10\x11", "invalid Euler radians Vector3& signature")
+    second, pos = class_token_at(sig, pos+2)
+    require(second == vec and pos == len(sig), "invalid Euler radians by-reference ABI")
+    wrapper = next(row for row in managed.values() if row["name"] == "Internal_ToEulerRad")
+    calls = [i.get("operand") for i in wrapper["instructions"] if i.get("opcode") == "call"]
+    require(len(calls) == 1 and isinstance(calls[0], dict) and calls[0].get("table") == "MethodDef"
+            and calls[0].get("rid") == (native_token & 0xffffff), "Euler wrapper does not call the scoped Unity boundary")
+    source = emit_c(managed, [root], fields=fields, value_types=values,
+                    core_quat={"vec": vec, "quat": quat, "euler_native": native_token})
+    require("cup_u_quaternion_to_euler_rad(" in source, "Euler body did not emit its verified engine boundary")
+    for t in managed:
+        old, new = export_name(t), f"cup_core_euler_{t:08x}"
+        source = re.sub(rf"\b{old}\b", new, source)
+        source = re.sub(rf"^((?:void|u32|float|cup_v_[0-9a-f]+) {new}\()", lambda m: "static " + m.group(1), source, flags=re.M)
+    q_type, v_type = ctype(q), ctype(v)
+    return source + (f"void cup_u_quaternion_get_euler_angles(u32 *out, const u32 *q) {{\n"
+                     f"    {q_type} qv = {{{{q[0], q[1], q[2], q[3]}}}};\n"
+                     f"    {v_type} result = cup_core_euler_{root:08x}((unsigned char *)&qv);\n"
+                     "    out[0] = result.w[0]; out[1] = result.w[1]; out[2] = result.w[2];\n}\n")
+
+
 def compile_object(source, output, compiler):
     output = Path(output)
     require(bool(compiler), "compiler command is empty")
@@ -1709,6 +1838,8 @@ def main(argv=None):
     parser.add_argument("--method", type=method_id, action="append", default=[])
     parser.add_argument("--factory", type=method_id, action="append", default=[],
                         help="emit a native factory for an audited, bound class constructor")
+    parser.add_argument("--unity-quaternion-euler-helper", action="store_true",
+                        help="emit exact managed CoreModule Euler wrapper around a required engine radians provider")
     parser.add_argument("--unity-quaternion-vector-helper", action="store_true",
                         help="emit independently audited pure CoreModule Quaternion-vector rotation")
     parser.add_argument("--output", type=Path, required=True)
@@ -1717,12 +1848,15 @@ def main(argv=None):
     parser.add_argument("--cc", default=os.environ.get("ARM11_CC", "arm-none-eabi-gcc"))
     args = parser.parse_args(argv)
     try:
-        if args.unity_quaternion_vector_helper:
+        if args.unity_quaternion_vector_helper or args.unity_quaternion_euler_helper:
+            require(not (args.unity_quaternion_vector_helper and args.unity_quaternion_euler_helper),
+                    "select only one CoreModule helper per object")
             require(args.type_index is not None and not (args.layout or args.method or args.factory)
                     and args.assembly == "UnityEngine.CoreModule.dll",
                     "helper requires --assembly UnityEngine.CoreModule.dll and --type-index only")
             index = json.loads(args.type_index.read_text(encoding="utf-8"))
-            source = core_quaternion_source(read_methods(args.methods_jsonl, args.assembly), index)
+            helper = core_euler_source if args.unity_quaternion_euler_helper else core_quaternion_source
+            source = helper(read_methods(args.methods_jsonl, args.assembly), index)
             compile_object(source, args.output, shlex.split(args.cc))
             return 0
         fields = None
