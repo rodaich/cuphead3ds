@@ -230,3 +230,46 @@ class StageManagedStorageTests(unittest.TestCase):
         nested.ResolutionScope=link("ModuleRef",Row(Name="opaque.netmodule"))
         with self.assertRaisesRegex(m.StageStorageError,"unsupported_module_ref_typeref"):
             raw.resolve_reference((3<<2)|1)
+
+    def test_original_system_core_action_requires_signed_exact_non_generic_delegate(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            raw,_,_,_=fixture()
+            raw.scoped=m.RawStorage.scoped.__get__(raw)
+            raw.md.directory=Path(tmp)
+            def asm(name,key):
+                return Row(Name=name,PublicKey=key,Flags=Row(afPublicKey=False),
+                           MajorVersion=1,MinorVersion=0,BuildNumber=0,RevisionNumber=0,Culture="")
+            clr=asm("mscorlib",m.STRONG_MONO)
+            core=asm("System.Core",m.STRONG_MONO)
+            parent_ref=Row(TypeNamespace="System",TypeName="MulticastDelegate",
+                           ResolutionScope=link("AssemblyRef",clr))
+            original_ref=Row(TypeNamespace="System",TypeName="Action",ResolutionScope=link("AssemblyRef",core))
+            invoke=Row(Name="Invoke",Flags=Row(mdStatic=False),ImplFlags=Row(miRuntime=True),
+                       Rva=0,Signature=b"\x20\x00\x01")
+            action=Row(TypeNamespace="System",TypeName="Action",
+                       Flags=Row(tdSealed=True,tdInterface=False,tdAbstract=False),Extends=link("TypeRef",parent_ref),
+                       FieldList=[],MethodList=[Row(row=invoke)])
+            reserved=[Row(TypeNamespace="",TypeName=f"Placeholder{i}") for i in range(0x5a)]
+            clr_target=Row(TypeNamespace="System",TypeName="MulticastDelegate")
+            images={
+                "System.Core.dll":Row(Assembly=Row(rows=[core]),TypeDef=Row(rows=[*reserved,action]),
+                                      TypeRef=Row(rows=[parent_ref])),
+                "mscorlib.dll":Row(Assembly=Row(rows=[clr]),TypeDef=Row(rows=[clr_target])),
+            }
+            raw.md.load=lambda p:Row(net=Row(mdtables=images[p.name]))
+            for name in images:
+                (raw.md.directory/name).touch()
+            raw.refs.append(original_ref)
+            self.assertEqual(raw.resolve_reference((2<<2)|1),("0x01000002","System.Action"))
+            invoke.ImplFlags.miRuntime=False
+            with self.assertRaisesRegex(m.StageStorageError,"system_core_action_unverified_invoke"):
+                raw.resolve_reference((2<<2)|1)
+            invoke.ImplFlags.miRuntime=True
+            action.Flags.tdSealed=False
+            with self.assertRaisesRegex(m.StageStorageError,"system_core_action_unverified_definition"):
+                raw.resolve_reference((2<<2)|1)
+            action.Flags.tdSealed=True
+            core.PublicKey=b"forgery"
+            raw.external_cache.clear()
+            with self.assertRaisesRegex(m.StageStorageError,"unsigned_clr_scope"):
+                raw.resolve_reference((2<<2)|1)

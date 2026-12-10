@@ -101,7 +101,7 @@ class RawStorage:
         need(str(scope.row.Name)==module,"declared_reference_module_mismatch")
         need(type_name(ref)==expected_name,"declared_reference_name_mismatch")
         expected=identity(scope.row)
-        if module=="mscorlib":
+        if module in ("mscorlib","System.Core"):
             need(expected[-1]==STRONG_MONO,"unsigned_clr_scope")
         path=self.md.directory/(module+".dll")
         need(path.is_file() and not path.is_symlink(),"linked_reference_image_unavailable")
@@ -196,6 +196,23 @@ class RawStorage:
             module=declared
         self.engine_object_cache.update(trail)
 
+    def prove_system_core_action(self,table,target):
+        """Only the original signed, non-generic System.Core Action delegate."""
+        definitions=rows(table,"TypeDef")
+        parent=target.Extends
+        need(len(definitions)>=0x5b and definitions[0x5a] is target
+             and type_name(target)=="System.Action" and target.Flags.tdSealed
+             and not target.Flags.tdInterface and not target.Flags.tdAbstract
+             and len(target.FieldList)==0
+             and table_name(parent)=="TypeRef" and parent.row is not None
+             and any(row is parent.row for row in rows(table,"TypeRef")),
+             "system_core_action_unverified_definition")
+        self.scoped(parent.row,"mscorlib","System.MulticastDelegate")
+        invoke=[edge.row for edge in target.MethodList if str(edge.row.Name)=="Invoke"]
+        need(len(invoke)==1 and not invoke[0].Flags.mdStatic and invoke[0].ImplFlags.miRuntime
+             and int(invoke[0].Rva)==0 and blob(invoke[0].Signature)==b"\x20\x00\x01",
+             "system_core_action_unverified_invoke")
+
     def resolve_reference(self,coded):
         row,kind,tok=self.row(coded)
         name=type_name(row)
@@ -211,6 +228,11 @@ class RawStorage:
             module=ENGINE_REF_SCOPES.get(name)
             if name in CLR_REFERENCE_TYPES:
                 module="mscorlib"
+            # The original linked Unity/Mono profile defines non-generic
+            # System.Action in signed System.Core, not always mscorlib.
+            core_action=name=="System.Action" and declared=="System.Core"
+            if core_action:
+                module=declared
             fallback=module is None
             if fallback:
                 if not declared:
@@ -232,7 +254,9 @@ class RawStorage:
             parent=getattr(target.Extends,"row",None)
             need(parent is None or type_name(parent) not in ("System.ValueType","System.Enum"),
                  "misdeclared_reference_storage")
-            if fallback:
+            if core_action:
+                self.prove_system_core_action(table,target)
+            elif fallback:
                 self.prove_engine_object(table,target,module)
         except StageStorageError as exc:
             exc.private.update(detail)
