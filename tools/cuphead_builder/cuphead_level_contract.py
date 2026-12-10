@@ -59,6 +59,33 @@ def serialized_boundary_flags(level):
             "covers_runtime_activation": False}
 
 
+def extract_private_veggies_bounds(serialized_file, local_nodes, closure):
+    """Local fixture inputs from exact original scene, never part of CI summaries."""
+    if not isinstance(closure, dict):
+        return None
+    index = {}
+    for node in [*({**n, "file": serialized_file} for n in local_nodes), *closure["nodes"]]:
+        key = node["file"], node["path_id"]
+        if key in index:
+            return None
+        index[key] = node
+    matches = [n for (file, _), n in index.items()
+               if file == serialized_file and n.get("status") == "script_generated"
+               and assembly_class(n, index) == "VeggiesLevel"]
+    if len(matches) != 1:
+        return None
+    level = matches[0]
+    owner = reference_target(level, "/m_GameObject", index)
+    flags = serialized_boundary_flags(level)
+    if (owner is None or owner["type"] != "GameObject"
+        or flags["status"] != "original_serialized_bounds_verified"):
+        return None
+    sides = ("left", "right", "top", "bottom")
+    return {"scene": "level12", "script": "Assembly-CSharp::VeggiesLevel",
+            "extents_in_original_field_order": [level["fields"]["bounds"][side] for side in sides],
+            "boot_enabled_in_original_side_order": [flags["boot_enabled"][side] for side in sides]}
+
+
 def prove_veggies_boot_contract(serialized_file, local_nodes, closure):
     index = {}
     for node in [*({**n, "file": serialized_file} for n in local_nodes), *closure["nodes"]]:

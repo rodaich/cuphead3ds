@@ -16,7 +16,7 @@ from collections import Counter
 from pathlib import Path
 
 try:
-    from .cuphead_level_contract import collision_owner_summary, prove_veggies_boot_contract
+    from .cuphead_level_contract import collision_owner_summary, extract_private_veggies_bounds, prove_veggies_boot_contract
     from .cuphead_physics_settings import read_settings
     from .cuphead_parent_boot import ParentBootError, plan_parents
     from .cuphead_parent_native import check_parent_boot
@@ -24,7 +24,7 @@ try:
     from .cuphead_stage_closure import expand_stage_closure
     from .cuphead_stage_index import StageIndexError, create_index, data_directory, select_scene
 except ImportError:
-    from cuphead_level_contract import collision_owner_summary, prove_veggies_boot_contract
+    from cuphead_level_contract import collision_owner_summary, extract_private_veggies_bounds, prove_veggies_boot_contract
     from cuphead_physics_settings import read_settings
     from cuphead_parent_boot import ParentBootError, plan_parents
     from cuphead_parent_native import check_parent_boot
@@ -498,11 +498,15 @@ def main(argv=None) -> int:
                         help="select the original collision/prefab object frontier, not full-scene closure")
     parser.add_argument("--generate-script-fields", action="store_true",
                         help="recover stripped Unity 2017 MonoBehaviour schemas from the local Managed DLLs")
+    parser.add_argument("--private-bounds-json", type=Path,
+                        help="write verified original level12 bounds inputs to a new local file, not stdout")
     parser.add_argument("--require-closed", action="store_true",
                         help="fail if any dependency, object or hierarchy is unproven")
     args = parser.parse_args(argv)
     if args.execute_arm11_parent_plan and not args.physics_links:
         parser.error("--execute-arm11-parent-plan requires --physics-links")
+    if args.private_bounds_json and not (args.physics_links and args.generate_script_fields):
+        parser.error("--private-bounds-json requires --physics-links and --generate-script-fields")
     try:
         graph = stage_graph(args.installation, args.scene, resolve_externals=args.resolve_externals,
                             expand_externals=args.expand_externals, generate_script_fields=args.generate_script_fields,
@@ -516,6 +520,18 @@ def main(argv=None) -> int:
             result["arm11"] = check_parent_boot(graph["parent_boot_plan"], args.execute_arm11_parent_plan)
         except Exception as exc:
             result["arm11"] = {"status": str(exc) if isinstance(exc, ParentBootError) else type(exc).__name__}
+    if args.private_bounds_json:
+        record = (extract_private_veggies_bounds(graph["serialized_file"], graph["objects"], graph["external_closure"])
+                  if graph["scene"]["build_index"] == 12 else None)
+        if record is None:
+            print("stage graph: original Veggies bounds inputs could not be verified", file=sys.stderr)
+            return 1
+        try:
+            with args.private_bounds_json.open("x", encoding="utf-8") as local:
+                json.dump(record, local, allow_nan=False)
+        except OSError as exc:
+            print(f"stage graph: private bounds output {type(exc).__name__}", file=sys.stderr)
+            return 1
     if args.summary_only:
         graph = {k: graph[k] for k in ("schema", "scene", "summary")}
     print(json.dumps(graph, indent=2, allow_nan=False))

@@ -161,6 +161,7 @@ jobs:
           python tools/cuphead_builder/cuphead_stage_graph.py "$GAME" --scene 12 \
             --summary-only --expand-externals --generate-script-fields --physics-links \
             --execute-arm11-parent-plan arm-none-eabi-gcc \
+            --private-bounds-json "$RUNNER_TEMP/private-veggies-bounds.json" \
             > "$RUNNER_TEMP/cuphead-original-physics-links.json"
           cat "$RUNNER_TEMP/cuphead-original-physics-links.json"
 
@@ -191,6 +192,19 @@ jobs:
           python tools/cuphead_builder/cuphead_dependency_map.py build/cuphead-full-runtime-audit --output build/cuphead-dependency-map
           python tools/cuphead_builder/cuphead_cil_backend.py build/cuphead-full-runtime-audit/CUPHEAD-MANAGED-METHODS.jsonl --output build/cuphead-cil-arm11-backend
           python -m unittest tools.cuphead_builder.test_cuphead_cil_backend -v
+
+      - name: Execute original Veggies ground placement on ARM11 fixture
+        continue-on-error: true
+        env:
+          CUPHEAD_PRIVATE_AUDIT: build/cuphead-full-runtime-audit
+          CUPHEAD_VEGGIES_BOUNDS_JSON: ${{ runner.temp }}/private-veggies-bounds.json
+          ARM11_CC: arm-none-eabi-gcc
+        run: |
+          set -euo pipefail
+          test -s "$CUPHEAD_VEGGIES_BOUNDS_JSON"
+          python -m unittest discover -s tools/cuphead_builder -p test_cuphead_bounds_positions.py -v
+          rm -f "$CUPHEAD_VEGGIES_BOUNDS_JSON"
+
 
       - name: Create a compact analysis summary
         if: always()

@@ -31,7 +31,40 @@ UNITY_COMPONENT_TAGS = {
 }
 REWIRED_PLAYER_TAG = 0x02fffffb
 MANAGED_STRING_TAG = "0x02fffffa"
+BOUNDS_ABI = dict(owner="0x02000494", rect="0x0100003f", box="0x0100000a",
+                  vec2="0x0100000b", vec3="0x01000008", transform="0x01000003",
+                  spec="151225021192541229", tag="0x02fffff8")
+BOUNDS_FIELDS = {"left": (0x1c34, "0608"), "right": (0x1c35, "0608"),
+                 "top": (0x1c36, "0608"), "bottom": (0x1c37, "0608"),
+                 "colliders": (0x1c3c, "06" + BOUNDS_ABI["spec"])}
+BOUNDS_RECT_METHODS = {"set_xMin": 0x4fe, "set_xMax": 0x4ff, "set_yMin": 0x500, "set_yMax": 0x501,
+                       "get_center": 0x4ae}
+BOUNDS_DICT_METHODS = {"ContainsKey": (0x7d9, "2001021300"), "get_Item": (0x7da, "200113011300")}
+
+
+def bounds_member(operand):
+    if not isinstance(operand, dict) or operand.get("kind") != "metadata_token" or operand.get("table") != "MemberRef":
+        return None
+    symbol, rid, sig, scope, key = (operand.get(k) for k in
+        ("symbol", "rid", "signature_hex", "scope_assembly", "scope_public_key_token"))
+    if scope == "UnityEngine.CoreModule" and key == "":
+        if symbol in {f"UnityEngine.Rect::{n}" for n in BOUNDS_RECT_METHODS}:
+            name = symbol.split("::")[1]
+            if rid == BOUNDS_RECT_METHODS[name] and sig == ("2000112d" if name == "get_center" else "2001010c"):
+                return name
+        if (symbol, rid, sig) == ("UnityEngine.Vector2::op_Implicit", 0x1f6, "00011121112d"):
+            return "extend"
+        if (symbol, rid, sig) == ("UnityEngine.Transform::set_position", 0x17c, "2001011121"):
+            return "position"
+    if scope == "mscorlib" and key == "b77a5c561934e089" and operand.get("owner_type_spec_hex") == BOUNDS_ABI["spec"]:
+        for name, expected in BOUNDS_DICT_METHODS.items():
+            if operand.get("declaring_symbol") == "System.Collections.Generic.Dictionary`2::" + name and (rid, sig) == expected:
+                return name
+    return None
+
+
 EXTERNAL_SCOPES = {
+    "UnityEngine.Rect": "UnityEngine.CoreModule",
     "UnityEngine.Vector2": "UnityEngine.CoreModule",
     "UnityEngine.Vector3": "UnityEngine.CoreModule",
     "UnityEngine.Quaternion": "UnityEngine.CoreModule",
@@ -43,7 +76,7 @@ EXTERNAL_SCOPES = {
 }
 CAMERA_VALUE_FIELDS = {"UnityEngine.Vector3": ("x", "y", "z"),
                        "UnityEngine.Quaternion": ("x", "y", "z", "w")}
-EXTERNAL_REF_NAMES = set(EXTERNAL_SCOPES) - {"UnityEngine.Vector2", *CAMERA_VALUE_FIELDS}
+EXTERNAL_REF_NAMES = set(EXTERNAL_SCOPES) - {"UnityEngine.Rect", "UnityEngine.Vector2", *CAMERA_VALUE_FIELDS}
 BIN = {"add": "+", "sub": "-", "mul": "*", "and": "&", "or": "|", "xor": "^"}
 COMPARE = {
     "ceq": ("==", False), "cgt": (">", True), "cgt.un": (">", False),
@@ -254,12 +287,15 @@ def check_external_types(externals, index, assembly):
                 "external TypeRef is not an audited supported scoped type")
 
 
-def check_value_types(bindings, index, assembly, enum32, fields, externals=None, camera_values=None):
+def check_value_types(bindings, index, assembly, enum32, fields, externals=None, camera_values=None, bounds_positions=False):
     classes = {x.get("metadata_token"): x for x in index["classes"] if x.get("assembly") == assembly}
     for token, size in bindings.items():
         if token.startswith("0x01"):
             name = (externals or {}).get(token)
-            if name in CAMERA_VALUE_FIELDS:
+            if name == "UnityEngine.Rect" or (name == "UnityEngine.Vector3" and bounds_positions):
+                require(bounds_positions and (token, size) in ((BOUNDS_ABI["rect"], 16), (BOUNDS_ABI["vec3"], 12)),
+                        "external Rect requires the exact audited Bounds ABI")
+            elif name in CAMERA_VALUE_FIELDS:
                 require((camera_values or {}).get(name) == token and size == 4 * len(CAMERA_VALUE_FIELDS[name]),
                         "external camera value requires an audited aggregate binding")
             else:
@@ -861,7 +897,7 @@ def scoped_string_accessor(operand):
 
 def lower_method(token, record, get_sig, methods, fields, enum32, ref_types, method_owners,
                  local_signatures, factories, object_sizes, arena_ref_writes, base_prefixes, test_types,
-                 unity_registry, lookup_types, store_types, value_types, closed_lists, externals, array_types, fixed_time, vector2_math, camera_values, core_quat, boxcast_replay, hit_access, managed_ascii_casing, core_rect):
+                 unity_registry, lookup_types, store_types, value_types, closed_lists, externals, array_types, fixed_time, vector2_math, camera_values, core_quat, boxcast_replay, hit_access, managed_ascii_casing, core_rect, bounds_positions):
     require(record.get("body_status") == "decoded", "method body was not decoded")
     require(record.get("exception_handlers") == [], "exception handlers or unknown exception metadata")
     markers, result, instance = get_sig(token)
@@ -949,6 +985,10 @@ def lower_method(token, record, get_sig, methods, fields, enum32, ref_types, met
             if any(is_hit_address(kind) for kind in types):
                 require(is_hit_address(types[-1]) and op == "ldobj",
                         "audited hit address may only be consumed by immediate ldobj")
+            bounds = (bounds_positions and own_token == BOUNDS_ABI["owner"] and token == 0x06001312
+                      and record.get("assembly") == "Assembly-CSharp.dll" and record.get("type") == "Bounds"
+                      and record.get("name") == "SetColliderPositions")
+            bounds_api = bounds_member(operand) if bounds else None
             member = unity_vector2_member(operand) if vector2_math else None
             camera = unity_camera_member(operand, camera_values, vector2_math, value_types)
             borrows = [kind for kind in types if is_borrow(kind)]
@@ -981,7 +1021,13 @@ def lower_method(token, record, get_sig, methods, fields, enum32, ref_types, met
                     and record.get("name") == "Internal_MakePositive"
                     and ((len(borrows) == 1 and op in {"dup", "ldc.r4", "add", "sub", "stfld"})
                          or (len(borrows) == 2 and borrows[0] == borrows[1] and op == "ldfld")))
-                require(direct_read or building_vector or component_store or core_store or native_args or euler_normalize,
+                rect_borrow = (bounds and place == "local" and owner == BOUNDS_ABI["rect"]
+                    and len(borrows) == 1 and
+                    (op in {"initobj", "ldarg.0", "ldfld", "neg", "conv.r4"}
+                     or (op == "call" and bounds_api in BOUNDS_RECT_METHODS)))
+                if owner == BOUNDS_ABI["rect"] and bounds:
+                    require(rect_borrow, "Rect address may not escape the original Bounds operations")
+                require(rect_borrow or direct_read or building_vector or component_store or core_store or native_args or euler_normalize,
                         "value address may only be consumed by an immediate field read or audited getter/Vector2 operation")
             if op == "nop":
                 pass
@@ -1052,7 +1098,7 @@ def lower_method(token, record, get_sig, methods, fields, enum32, ref_types, met
                 kind = value_kind(locals_[index])
                 if op in ("ldloca", "ldloca.s"):
                     require(is_value(kind), "only a bound value local may be borrowed")
-                    if kind[4:] != vector2_math:
+                    if kind[4:] != vector2_math and not (bounds and kind[4:] == BOUNDS_ABI["rect"]):
                         reads[i] = index
                     adds, pushed = 1, (f"addr:local:{index}:{kind[4:]}",)
                 elif op.startswith("ldloc"):
@@ -1066,6 +1112,51 @@ def lower_method(token, record, get_sig, methods, fields, enum32, ref_types, met
                     rhs = stack(1, types[-1])
                     guard = f"if ({rhs} > 1u) {{ __builtin_trap(); }} " if locals_[index] == 0x02 else ""
                     statement = f"{guard}local_{index} = {rhs};"
+            elif op == "initobj" and bounds:
+                require(height and is_borrow(types[-1]) and isinstance(operand, dict)
+                        and operand.get("kind") == "metadata_token" and operand.get("table") == "TypeRef"
+                        and operand.get("symbol") == "UnityEngine.Rect"
+                        and operand.get("rid") == (int(BOUNDS_ABI["rect"],16) & 0xffffff),
+                        "initobj requires the exact scoped Rect TypeRef")
+                place, index, owner = borrow_parts(types[-1])
+                require(place == "local" and owner == BOUNDS_ABI["rect"], "initobj requires the typed Rect local")
+                drops, required, writes[i] = 1, (types[-1],), index
+                statement = f"local_{index} = ({ctype('val:' + owner)}){{{{0u, 0u, 0u, 0u}}}};"
+            elif op == "call" and bounds_api in BOUNDS_RECT_METHODS:
+                center = bounds_api == "get_center"
+                drops = 1 if center else 2
+                require(height >= drops and is_borrow(types[-drops]), "Rect operation requires its addressed local")
+                place, index, owner = borrow_parts(types[-drops])
+                require(place == "local" and owner == BOUNDS_ABI["rect"], "Rect operation requires exact Rect ABI")
+                reads[i] = index
+                addr = f"(unsigned char *)&local_{index}"
+                if center:
+                    out = "val:" + BOUNDS_ABI["vec2"]
+                    adds, required, pushed = 1, (types[-1],), (out,)
+                    statement = f"cup_u_rect_get_center({stack(1, out)}.w, {addr});"
+                else:
+                    required = (types[-2], "float")
+                    statement = f"cup_u_rect_{bounds_api}({addr}, cup_u32({stack(1, 'float')}));"
+            elif op == "callvirt" and bounds_api in BOUNDS_DICT_METHODS:
+                is_get = bounds_api == "get_Item"
+                dst = ("ref:" + BOUNDS_ABI["box"]) if is_get else "value"
+                dict_kind = "ref:" + BOUNDS_ABI["tag"]
+                drops, adds, required, pushed = 2, 1, (dict_kind, "value"), (dst,)
+                api = "get" if is_get else "contains"
+                # Separate temporaries are necessary: the return pointer and
+                # receiver pointer can share an IL stack storage slot.
+                c = "unsigned char *" if is_get else "u32 "
+                statement = (f"{{ {c}out; if (!cup_rt_bounds_slots_{api}({stack(2, dict_kind)}, {stack(1)}, &out))"
+                             f" {{ __builtin_trap(); }} {stack(2, dst)} = out; }}")
+            elif op == "call" and bounds_api == "extend":
+                dst, src = "val:" + BOUNDS_ABI["vec3"], "val:" + BOUNDS_ABI["vec2"]
+                drops, adds, required, pushed = 1, 1, (src,), (dst,)
+                left, right = stack(1, dst), stack(1, src)
+                statement = f"{left}.w[0] = {right}.w[0]; {left}.w[1] = {right}.w[1]; {left}.w[2] = 0u;"
+            elif op == "callvirt" and bounds_api == "position":
+                dst, value = "ref:" + BOUNDS_ABI["transform"], "val:" + BOUNDS_ABI["vec3"]
+                drops, required = 2, (dst, value)
+                statement = f"if (!cup_u_set_transform_position({stack(2, dst)}, {stack(1, value)}.w)) {{ __builtin_trap(); }}"
             elif op == "ldc.r4":
                 encoded = bytes.fromhex(ins.get("bytes") or "")
                 require(len(encoded) == 5 and encoded[0] == 0x22, "ldc.r4 requires the original binary32 literal")
@@ -1189,7 +1280,9 @@ def lower_method(token, record, get_sig, methods, fields, enum32, ref_types, met
                     owner_name = bound.get("owner")
                 else:
                     owner_name = record.get("type") if objkind == "self" else ref_types[owner_token]
-                offset, width, marker = field_layout(owner_name, owner_token, operand, fields, enum32, ref_types, borrowed or is_ref(objkind), value_types, closed_lists, externals, array_types)
+                dict_field = (bounds and op == "ldfld" and objkind == "self"
+                              and isinstance(operand, dict) and operand.get("symbol") == "Bounds::colliders")
+                offset, width, marker = field_layout(owner_name, owner_token, operand, fields, enum32, ref_types, borrowed or is_ref(objkind), value_types, closed_lists, externals, array_types, bounds_dict=dict_field)
                 kind = marker if is_ref(marker) else value_kind(marker)
                 if borrowed:
                     require(kind in ("value", "float") or is_value(kind), "value borrow cannot read a reference field")
@@ -1780,6 +1873,9 @@ def lower_method(token, record, get_sig, methods, fields, enum32, ref_types, met
     require(len(code) == len(items), "unreachable instructions are not supported")
     labels = switch_labels | {positions[x["operand"]] for x in items if normalize(x["opcode"]) in BRANCH}
     lines = [declaration(token, get_sig(token)) + " {"]
+    if bounds_positions and token == 0x06001312:
+        size = fields[f"0x04{BOUNDS_FIELDS['colliders'][0]:06x}"]["object_size"]
+        lines.append(f"    if (!cup_rt_matches_payload(self, {BOUNDS_ABI['owner']}u, {size}u)) __builtin_trap();")
     if instance:
         lines.append("    if (!self) __builtin_trap();")
     lines.extend(f"    (void)arg{i};" for i in range(nargs))
@@ -1798,7 +1894,7 @@ def lower_method(token, record, get_sig, methods, fields, enum32, ref_types, met
     return "\n".join([*lines, "}"]), dependencies
 
 
-def field_layout(owner_name, owner_token, operand, fields, enum32, ref_types, through_reference, value_types, closed_lists, externals, array_types):
+def field_layout(owner_name, owner_token, operand, fields, enum32, ref_types, through_reference, value_types, closed_lists, externals, array_types, bounds_dict=False):
     """Validate explicit byte layout and the identity of the field's receiver."""
     require(isinstance(operand, dict) and operand.get("kind") == "metadata_token"
             and operand.get("table") == "Field", "requires a local FieldDef")
@@ -1833,8 +1929,14 @@ def field_layout(owner_name, owner_token, operand, fields, enum32, ref_types, th
         marker = "ref:" + array_types[elem]["tag"]
     elif blob[1] == 0x15:  # GENERICINST, closed verified reference-list binding only.
         spec = blob[1:].hex()
-        require(spec in closed_lists, "unbound closed generic field")
-        marker = "ref:" + closed_lists[spec]["tag"]
+        if bounds_dict:
+            require(rid == 0x1c3c and metadata_owner == owner_token == BOUNDS_ABI["owner"]
+                    and spec == BOUNDS_ABI["spec"] and owner_name == "Bounds",
+                    "unverified original Bounds collider dictionary field")
+            marker = "ref:" + BOUNDS_ABI["tag"]
+        else:
+            require(spec in closed_lists, "unbound closed generic field")
+            marker = "ref:" + closed_lists[spec]["tag"]
     elif blob[1] == 0x12:  # ELEMENT_TYPE_CLASS
         target, end = class_token_at(blob, 2, allow_external=True)
         require(end == len(blob), "trailing reference field signature")
@@ -1868,7 +1970,7 @@ def field_layout(owner_name, owner_token, operand, fields, enum32, ref_types, th
     return offset, width, marker
 
 
-def emit_c(methods, roots, fields=None, enum32=None, ref_types=None, method_owners=None, local_signatures=None, factories=(), object_sizes=None, arena_ref_writes=False, base_prefixes=None, unity_registry=False, value_types=None, closed_lists=None, external_types=None, array_types=None, proven_collision_arrays=None, fixed_time=None, vector2_math=None, camera_values=None, core_quat=None, settings_hot=None, boxcast_replay=False, hit_access=None, managed_strings=False, managed_ascii_casing=False, core_rect=None):
+def emit_c(methods, roots, fields=None, enum32=None, ref_types=None, method_owners=None, local_signatures=None, factories=(), object_sizes=None, arena_ref_writes=False, base_prefixes=None, unity_registry=False, value_types=None, closed_lists=None, external_types=None, array_types=None, proven_collision_arrays=None, fixed_time=None, vector2_math=None, camera_values=None, core_quat=None, settings_hot=None, boxcast_replay=False, hit_access=None, managed_strings=False, managed_ascii_casing=False, core_rect=None, bounds_positions=False):
     """Lower selected methods and their same-module call closure."""
     signatures = {}
     definitions = {}
@@ -1888,6 +1990,26 @@ def emit_c(methods, roots, fields=None, enum32=None, ref_types=None, method_owne
     require(vector2_math is None or (externals.get(vector2_math) == "UnityEngine.Vector2"
                                      and value_types.get(vector2_math) == 8),
             "invalid verified Vector2 math ABI")
+    require(type(bounds_positions) is bool, "invalid Bounds positions switch")
+    if bounds_positions:
+        slots = [(fields or {}).get(f"0x04{rid:06x}", {}) for rid, _ in BOUNDS_FIELDS.values()]
+        require(all(type(f.get("object_size")) is int and type(f.get("offset")) is int for f in slots)
+                and len({f["object_size"] for f in slots}) == 1
+                and len({f["offset"] for f in slots}) == len(slots)
+                and all(f.get("signature_hex") == sig for f, (_, sig) in zip(slots, BOUNDS_FIELDS.values())),
+                "Bounds field layout must use distinct slots of one object")
+        require(tuple(roots) == (0x06001312,) and not factories, "Bounds positions opt-in only lowers its original method")
+        require(unity_registry and ref_types.get(BOUNDS_ABI["owner"]) == "Bounds"
+                and all(externals.get(BOUNDS_ABI[key]) == name for key, name in
+                        (("rect", "UnityEngine.Rect"), ("box", "UnityEngine.BoxCollider2D"),
+                         ("vec2", "UnityEngine.Vector2"), ("vec3", "UnityEngine.Vector3"),
+                         ("transform", "UnityEngine.Transform")))
+                and ref_types.get(BOUNDS_ABI["box"]) == "UnityEngine.BoxCollider2D"
+                and ref_types.get(BOUNDS_ABI["transform"]) == "UnityEngine.Transform"
+                and value_types.get(BOUNDS_ABI["rect"]) == 16 and vector2_math == BOUNDS_ABI["vec2"]
+                and value_types.get(BOUNDS_ABI["vec3"]) == 12
+                and BOUNDS_ABI["tag"] not in ref_types,
+                "Bounds positions require exact original scoped Rect, Vector and Unity wrapper ABI")
     core_rect = core_rect or {}
     require(not core_rect or (set(core_rect) == {"rect", "vec", "ctor"}
                 and all(re.fullmatch(r"0x02[0-9a-f]{6}", core_rect[n]) for n in ("rect", "vec"))
@@ -1943,7 +2065,7 @@ def emit_c(methods, roots, fields=None, enum32=None, ref_types=None, method_owne
     require(all((token.startswith("0x02") and size in (4, 8))
                 or (externals.get(token) == "UnityEngine.Vector2" and size == 8)
                 or (token in camera_values.values() and size in (12, 16))
-                or token in core_quat.values() or (core_rect and token == core_rect['rect'])
+                or token in core_quat.values() or (bounds_positions and token in (BOUNDS_ABI["rect"], BOUNDS_ABI["vec3"])) or (core_rect and token == core_rect['rect'])
                 or (hit_access and token == hit_access["hit"] and size == 36)
                 for token, size in value_types.items()), "unverified external value type or aggregate ABI")
     require(all(not token.startswith("0x01") or externals.get(token) in EXTERNAL_REF_NAMES
@@ -1981,7 +2103,7 @@ def emit_c(methods, roots, fields=None, enum32=None, ref_types=None, method_owne
                 continue
             definitions[token], deps = lower_method(token, methods[token], get_sig, methods, fields or {}, enum32,
                                                       ref_types, method_owners, local_signatures, all_factories,
-                                                      object_sizes or {}, arena_ref_writes, base_prefixes, test_types, unity_registry, lookup_types, store_types, value_types, closed_lists, externals, array_types, fixed_time, vector2_math, camera_values, core_quat, boxcast_replay, hit_access, managed_ascii_casing, core_rect)
+                                                      object_sizes or {}, arena_ref_writes, base_prefixes, test_types, unity_registry, lookup_types, store_types, value_types, closed_lists, externals, array_types, fixed_time, vector2_math, camera_values, core_quat, boxcast_replay, hit_access, managed_ascii_casing, core_rect, bounds_positions)
         except Unsupported as exc:
             record = methods.get(token, {})
             raise Unsupported(f"{token:#010x} {record.get('type', '')}::{record.get('name', '')}: {exc}") from exc
@@ -2109,6 +2231,13 @@ def emit_c(methods, roots, fields=None, enum32=None, ref_types=None, method_owne
             header.append(f"static void cup_store_{k[2:]}(unsigned char *slot, unsigned char *obj) {{ "
                           f"u32 tag = obj ? cup_rt_typeof(obj) : {k}u; "
                           f"if (!cup_match_{k[2:]}(tag) || !cup_rt_store_ref(slot, obj, tag)) {{ __builtin_trap(); }} }}")
+    if bounds_positions:
+        header += [f"extern void cup_u_rect_{m}(unsigned char *, u32);" for m in BOUNDS_RECT_METHODS if m.startswith("set_")]
+        header += ["extern int cup_rt_matches_payload(const unsigned char *, u32, u32);",
+                   "extern void cup_u_rect_get_center(u32 *, unsigned char *);",
+                   "extern int cup_rt_bounds_slots_contains(const unsigned char *, u32, u32 *);",
+                   "extern int cup_rt_bounds_slots_get(const unsigned char *, u32, unsigned char **);",
+                   "extern int cup_u_set_transform_position(unsigned char *, const u32 *);"]
     decls = [declaration(t, get_sig(t)) + ";" for t in sorted(definitions)]
     decls += [ctor_declaration(t, get_sig(t)) + ";" for t in sorted(all_factories)]
     return "\n\n".join(["\n".join(header + decls), *(definitions[t] for t in sorted(definitions)), *wrappers]) + "\n"
@@ -2392,6 +2521,7 @@ def main(argv=None):
         unity_fixed_time = False
         settings_hot_path = False
         settings_hot = None
+        bounds_positions = False
         unity_vector2_math = False
         unity_camera_values = False
         fixed_time = vector2_math = camera_values = None
@@ -2416,6 +2546,8 @@ def main(argv=None):
                     for k, n in value_types.items()), "invalid value_types binding")
             unity_camera_values = layout.get("unity_camera_values", False)
             require(type(unity_camera_values) is bool, "unity_camera_values must be Boolean")
+            bounds_positions = layout.get("bounds_positions", False)
+            require(type(bounds_positions) is bool, "bounds_positions must be Boolean")
             unity_vector2_math = layout.get("unity_vector2_math", False)
             require(type(unity_vector2_math) is bool, "unity_vector2_math must be Boolean")
             settings_hot_path = layout.get("settings_hot_path", False)
@@ -2467,12 +2599,37 @@ def main(argv=None):
             if unity_camera_values:
                 require(vector2_math is not None, "camera values require audited Vector2 math")
                 camera_values = audit_camera_values(index, externals, value_types)
-            check_value_types(value_types, index, args.assembly, verified, fields or {}, externals, camera_values)
+            check_value_types(value_types, index, args.assembly, verified, fields or {}, externals, camera_values, bounds_positions)
             type_defs = {c.get("metadata_token") for c in index["classes"] if c["assembly"] == args.assembly}
             require(not managed_strings or MANAGED_STRING_TAG not in type_defs,
                     "native string tag collides with an audited TypeDef")
             require(all(isinstance(v, dict) and v.get("tag") not in type_defs for v in closed_lists.values()),
                     "native list tag collides with an audited TypeDef")
+            if bounds_positions:
+                for name, expected in (("Rect", ("m_XMin", "m_YMin", "m_Width", "m_Height")),
+                                       ("Vector3", ("x", "y", "z"))):
+                    core_types = [c for c in index["classes"] if c["assembly"] == "UnityEngine.CoreModule.dll"
+                                  and c.get("full_name") == "UnityEngine." + name]
+                    require(len(core_types) == 1 and core_types[0].get("base_type") == "System.ValueType"
+                            and core_types[0].get("layout_kind") == "sequential",
+                            "Bounds positions require exact CoreModule layout for " + name)
+                    core_fields = core_types[0].get("field_metadata", [])
+                    require(all(type(f.get("static")) is bool for f in core_fields)
+                            and [(f.get("name"), f.get("signature_hex")) for f in core_fields if not f["static"]]
+                            == [(n, "060c") for n in expected], "Bounds positions require exact CoreModule fields for " + name)
+                require(args.assembly == "Assembly-CSharp.dll" and BOUNDS_ABI["tag"] not in type_defs,
+                        "Bounds positions require original game assembly and nonconflicting native tag")
+                bounds_type = [c for c in index["classes"] if c["assembly"] == args.assembly
+                               and c.get("metadata_token") == BOUNDS_ABI["owner"] and c.get("full_name") == "Bounds"]
+                require(len(bounds_type) == 1, "missing exact audited Bounds TypeDef")
+                original_fields = {f.get("metadata_token"): f for f in bounds_type[0].get("field_metadata", [])}
+                for name, (rid, sig) in BOUNDS_FIELDS.items():
+                    tag = f"0x04{rid:06x}"
+                    audited = original_fields.get(tag, {})
+                    field = (fields or {}).get(tag, {})
+                    require(audited.get("name") == name and audited.get("static") is False
+                            and audited.get("signature_hex") == field.get("signature_hex") == sig,
+                            "unverified original Bounds field layout")
             if "Rewired.Player" in externals.values():
                 require(f"0x{REWIRED_PLAYER_TAG:08x}" not in type_defs,
                         "native Rewired.Player tag collides with an audited TypeDef")
@@ -2494,7 +2651,7 @@ def main(argv=None):
         require(not settings_hot_path or settings_hot is not None, "settings hot path requires an audited type index")
         source = emit_c(read_methods(args.methods_jsonl, args.assembly), args.method, fields, enum32, ref_types,
                         method_owners, local_signatures, args.factory, object_sizes, arena_ref_writes, base_prefixes, unity_registry, value_types, closed_lists, externals, array_types, fixed_time=fixed_time, vector2_math=vector2_math, camera_values=camera_values, settings_hot=settings_hot,
-                        managed_strings=managed_strings, managed_ascii_casing=managed_ascii_casing)
+                        managed_strings=managed_strings, managed_ascii_casing=managed_ascii_casing, bounds_positions=bounds_positions)
         compile_object(source, args.output, shlex.split(args.cc))
     except (ValueError, OSError, KeyError, subprocess.CalledProcessError) as exc:
         parser.exit(1, f"ARM11 AOT: {exc}\n")

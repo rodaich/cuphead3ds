@@ -1,9 +1,9 @@
 import unittest
 
 try:
-    from .cuphead_level_contract import collision_owner_summary, prove_veggies_boot_contract, serialized_boundary_flags
+    from .cuphead_level_contract import collision_owner_summary, extract_private_veggies_bounds, prove_veggies_boot_contract, serialized_boundary_flags
 except ImportError:
-    from cuphead_level_contract import collision_owner_summary, prove_veggies_boot_contract, serialized_boundary_flags
+    from cuphead_level_contract import collision_owner_summary, extract_private_veggies_bounds, prove_veggies_boot_contract, serialized_boundary_flags
 
 
 def ref(field, pid, kind, file=None):
@@ -94,3 +94,17 @@ class LevelContractTests(unittest.TestCase):
         self.assertIs(serialized_boundary_flags(level)["boot_enabled"]["bottom"], True)
         level["fields"]["bounds"]["bottomEnabled"] = 2
         self.assertEqual(serialized_boundary_flags(level)["status"], "original_serialized_bounds_flags_unverified")
+
+
+    def test_private_fixture_inputs_require_exact_generated_scene_script(self):
+        local, closure = self.setup_graph()
+        local[1].update(status="script_generated")
+        local[1]["fields"]["bounds"] = {"left": 2, "right": 4, "top": 1, "bottom": 3,
+                                       "leftEnabled": 0, "rightEnabled": 0,
+                                       "topEnabled": 0, "bottomEnabled": 1}
+        private = extract_private_veggies_bounds("level12", local, closure)
+        self.assertEqual(private["extents_in_original_field_order"], [2, 4, 1, 3])
+        self.assertEqual(private["boot_enabled_in_original_side_order"], [False, False, False, True])
+        self.assertNotIn("extents_in_original_field_order", prove_veggies_boot_contract("level12", local, closure))
+        local[1].update(status="script_header")
+        self.assertIsNone(extract_private_veggies_bounds("level12", local, closure))
