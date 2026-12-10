@@ -1,0 +1,44 @@
+#ifndef CUPHEAD_SCENE_MEMBERSHIP_H
+#define CUPHEAD_SCENE_MEMBERSHIP_H
+
+#include "cuphead_scene_component_query.h"
+
+typedef struct {
+    unsigned char *component;
+    const unsigned char *transform;
+    uint32_t excluded_by_dontsave;
+} CupSceneMembershipComponent;
+
+/* Trusted compatibility provider. Return 1 plus an exact permutation of
+ * candidate indices in authenticated Unity encounter order. Input storage
+ * order is an implementation detail, never a default. No scene mutations:
+ * provider and type predicate are synchronous and must be read-only.
+ */
+typedef int (*CupSceneMembershipOrder)(const CupSceneComponentRow *candidates,
+    uint32_t count, uint32_t *permutation, void *context);
+
+/* Single managed scene service. Reset by arena generation, not by a second
+ * bind within the same generation. A null order provider permits admission
+ * but no querying. The authoritative loader marks completeness separately.
+ */
+int cup_u_scene_membership_open(uint32_t generation, CupSceneMembershipOrder order, void *context);
+int cup_u_scene_membership_set_complete(uint32_t generation, int complete);
+
+/* Adopt one entire fresh registered instance, before callbacks; the trusted
+ * loader supplies its complete component table, including one Transform for
+ * each owner. Registry publication alone does not admit objects. Root must
+ * have an authoritative null parent; every other owner must descend from it.
+ * Any refusal leaves membership unchanged.
+ */
+int cup_u_scene_membership_admit(uint32_t generation, const unsigned char *root,
+    const CupSceneMembershipComponent *components, uint32_t count);
+int cup_u_scene_membership_remove(uint32_t generation, const unsigned char *root);
+
+/* Can bind this adapter directly with cup_u_bind_scene_enumerator(...,0).
+ * Return complete only with both authoritative membership and encounter
+ * order. No false empty result on missing/stale/inconsistent world state.
+ */
+int cup_u_scene_membership_enumerate(int (*accept_type)(uint32_t),
+    const CupSceneComponentRow **rows, uint32_t *count, void *context);
+
+#endif

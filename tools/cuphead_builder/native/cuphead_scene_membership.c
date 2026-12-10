@@ -1,0 +1,171 @@
+#include "cuphead_scene_membership.h"
+#include "cuphead_object_arena.h"
+#include "cuphead_unity_create.h"
+#include "cuphead_unity_objects.h"
+
+enum { CAPACITY=256 };
+typedef struct {
+    CupSceneComponentRow row;
+    const unsigned char *root;
+} Member;
+static Member members[CAPACITY];
+static CupSceneComponentRow candidates[CAPACITY], ordered[CAPACITY];
+static uint32_t used, scene_generation;
+static int complete, enumerating;
+static CupSceneMembershipOrder ordering;
+static void *order_context;
+
+static int current(uint32_t generation)
+{
+    return generation && generation==scene_generation && generation==cup_rt_generation();
+}
+
+int cup_u_scene_membership_open(uint32_t generation, CupSceneMembershipOrder order, void *context)
+{
+    if (enumerating || !generation || generation!=cup_rt_generation()
+        || generation==scene_generation || (!order && context))
+        return 0;
+    scene_generation=generation;
+    ordering=order;
+    order_context=context;
+    used=0;
+    complete=0;
+    return 1;
+}
+
+int cup_u_scene_membership_set_complete(uint32_t generation, int state)
+{
+    if (enumerating || !current(generation) || (state!=0 && state!=1))
+        return 0;
+    complete=state;
+    return 1;
+}
+
+static int component_matches(const CupSceneMembershipComponent *r)
+{
+    unsigned char *owner=0;
+    const uint32_t tag=cup_rt_typeof(r->component);
+    return r->excluded_by_dontsave<=1 && cup_u_is_registered_component(r->component,tag)
+        && cup_u_read_component_gameobject(r->component,&owner)
+        && cup_u_get_transform(owner,CUP_NATIVE_TRANSFORM)==r->transform
+        && cup_u_is_registered_component(r->transform,CUP_NATIVE_TRANSFORM);
+}
+
+static int in_table(const CupSceneMembershipComponent *rows, uint32_t count,
+    const unsigned char *object)
+{
+    for (uint32_t i=0; i<count; ++i)
+        if (rows[i].component==object)
+            return 1;
+    return 0;
+}
+
+static int ancestry_matches(const CupSceneMembershipComponent *rows, uint32_t count,
+    const unsigned char *transform, const unsigned char *root)
+{
+    unsigned char *parent=0;
+    for (uint32_t depth=0; depth<count; ++depth) {
+        if (!in_table(rows,count,transform)
+            || !cup_u_read_transform_parent(transform,CUP_NATIVE_TRANSFORM,&parent))
+            return 0;
+        if (transform==root)
+            return parent==0;
+        if (!parent)
+            return 0;
+        transform=parent;
+    }
+    return 0;
+}
+
+int cup_u_scene_membership_admit(uint32_t generation, const unsigned char *root,
+    const CupSceneMembershipComponent *components, uint32_t count)
+{
+    if (enumerating || !current(generation) || !root || !components
+        || !count || count>CAPACITY-used || !in_table(components,count,root))
+        return 0;
+    for (uint32_t i=0; i<count; ++i) {
+        const CupSceneMembershipComponent *r=&components[i];
+        if (!component_matches(r)
+            || !ancestry_matches(components,count,r->transform,root))
+            return 0;
+        for (uint32_t j=0; j<i; ++j)
+            if (r->component==components[j].component)
+                return 0;
+        for (uint32_t j=0; j<used; ++j)
+            if (r->component==members[j].row.component || root==members[j].root)
+                return 0;
+    }
+    for (uint32_t i=0; i<count; ++i) {
+        const CupSceneMembershipComponent *r=&components[i];
+        Member *m=&members[used+i];
+        m->root=root;
+        m->row.component=r->component;
+        m->row.transform=r->transform;
+        m->row.loaded_scene_instance=1;
+        m->row.excluded_by_dontsave=r->excluded_by_dontsave;
+    }
+    used+=count;
+    return 1;
+}
+
+int cup_u_scene_membership_remove(uint32_t generation, const unsigned char *root)
+{
+    if (enumerating || !current(generation) || !root)
+        return 0;
+    uint32_t keep=0;
+    for (uint32_t i=0; i<used; ++i)
+        if (members[i].root!=root)
+            members[keep++]=members[i];
+    if (keep==used)
+        return 0;
+    used=keep;
+    return 1;
+}
+
+static int fill_order(int (*accept)(uint32_t), uint32_t *count)
+{
+    uint32_t n=0, permutation[CAPACITY];
+    uint32_t seen[CAPACITY/32]={0};
+    for (uint32_t i=0; i<used; ++i) {
+        CupSceneComponentRow *row=&members[i].row;
+        CupSceneMembershipComponent c={row->component,row->transform,row->excluded_by_dontsave};
+        /* A dead/stale member means the authoritative loader hasn't applied
+         * its unload transaction yet, regardless of requested type. */
+        if (!component_matches(&c))
+            return 0;
+        if (accept(cup_rt_typeof(row->component))) {
+            candidates[n]=*row;
+            permutation[n]=UINT32_MAX;
+            ++n;
+        }
+    }
+    if (ordering(candidates,n,permutation,order_context)!=1
+        || !current(scene_generation))
+        return 0;
+    for (uint32_t i=0; i<n; ++i) {
+        const uint32_t j=permutation[i];
+        if (j>=n || (seen[j/32]&(1u<<(j%32))))
+            return 0;
+        seen[j/32]|=1u<<(j%32);
+        ordered[i]=candidates[j];
+    }
+    *count=n;
+    return 1;
+}
+
+int cup_u_scene_membership_enumerate(int (*accept_type)(uint32_t),
+    const CupSceneComponentRow **rows, uint32_t *count, void *context)
+{
+    if (enumerating || !complete || !ordering || !current(scene_generation)
+        || !accept_type || !rows || !count || context)
+        return 0;
+    uint32_t n;
+    enumerating=1;
+    const int ok=fill_order(accept_type,&n);
+    enumerating=0;
+    if (!ok)
+        return 0;
+    *rows=n ? ordered : 0;
+    *count=n;
+    return CUP_SCENE_QUERY_COMPLETE;
+}

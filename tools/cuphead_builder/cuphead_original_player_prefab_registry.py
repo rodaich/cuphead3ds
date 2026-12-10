@@ -50,10 +50,20 @@ def compose_player_registry(original_dll, digest):
             "prefab_registry_unsafe_input")
     meta = None
     try:
-        meta = Metadata(path)
-        layouts = tuple(prove(meta, digest) for prove in (controller_layout, motor_layout, input_layout))
-    except Exception:
-        raise PrefabBindingError("prefab_registry_original_abi_unverified") from None
+        try:
+            meta = Metadata(path)
+        except Exception:
+            raise PrefabBindingError("prefab_registry_original_metadata_unavailable") from None
+        layouts = []
+        for prove, label in (
+            (controller_layout, "prefab_registry_original_controller_abi_unverified"),
+            (motor_layout, "prefab_registry_original_motor_abi_unverified"),
+            (input_layout, "prefab_registry_original_input_abi_unverified"),
+        ):
+            try:
+                layouts.append(prove(meta, digest))
+            except Exception:
+                raise PrefabBindingError(label) from None
     finally:
         if meta is not None:
             meta.close()

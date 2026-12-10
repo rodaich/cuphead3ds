@@ -81,12 +81,22 @@ class OriginalPlayerRegistryTests(unittest.TestCase):
             reg.compose_player_registry(self.dll,DIGEST)
 
     def test_fails_closed_without_revealing_raw_metadata_errors(self):
-        self.layout_fn[1].side_effect = ValueError("private source")
         binder = self.mock("bind_player_prefab")
-        with self.assertRaisesRegex(reg.PrefabBindingError,"^prefab_registry_original_abi_unverified$"):
-            reg.bind_with_original_player_registry({},self.dll,DIGEST,engine_sizes={})
+        for fn, component in zip(self.layout_fn, ("controller", "motor", "input")):
+            fn.side_effect = ValueError("private source")
+            with self.subTest(component=component):
+                label = f"^prefab_registry_original_{component}_abi_unverified$"
+                with self.assertRaisesRegex(reg.PrefabBindingError,label):
+                    reg.bind_with_original_player_registry({},self.dll,DIGEST,engine_sizes={})
+            fn.side_effect = None
         binder.assert_not_called()
-        self.metadata.close.assert_called_once_with()
+        self.assertEqual(self.metadata.close.call_count,3)
+
+    def test_missing_metadata_error_is_fixed(self):
+        with patch.object(reg, "Metadata", side_effect=ValueError("private source")):
+            with self.assertRaisesRegex(reg.PrefabBindingError,
+                                        "^prefab_registry_original_metadata_unavailable$"):
+                reg.compose_player_registry(self.dll,DIGEST)
 
     def test_real_binder_rejects_missing_types_and_uses_exact_sizes(self):
         try:

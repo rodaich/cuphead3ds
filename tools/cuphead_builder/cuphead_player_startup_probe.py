@@ -17,6 +17,7 @@ try:
     from .cuphead_player_deferred_destroy_proof import OriginalDeferredDestroyError, prove_original_deferred_destroy
     from .cuphead_raycast_compile_probe import dry_slots, safe_frontier
     from .cuphead_playerdata_save_index_proof import SaveIndexProofError, prove_original_playerdata_save_index
+    from .cuphead_playerdata_slot_proof import SaveSlotProofError, prove_save_slot
 except ImportError:
     import cuphead_arm11_aot as aot
     from cuphead_collision_layout import Metadata
@@ -24,6 +25,7 @@ except ImportError:
     from cuphead_player_deferred_destroy_proof import OriginalDeferredDestroyError, prove_original_deferred_destroy
     from cuphead_raycast_compile_probe import dry_slots, safe_frontier
     from cuphead_playerdata_save_index_proof import SaveIndexProofError, prove_original_playerdata_save_index
+    from cuphead_playerdata_slot_proof import SaveSlotProofError, prove_save_slot
 
 
 def probe(folder,dll,compiler):
@@ -44,6 +46,11 @@ def probe(folder,dll,compiler):
     md=Metadata(dll)
     try:
         fields,refs,prefixes=dry_slots(index,md.game.net.mdtables)
+        if "save_index" in binding:
+            try:
+                binding["save_slot"] = prove_save_slot(md,md.game.net.mdtables,methods)
+            except SaveSlotProofError:
+                pass  # Separate private CI test identifies the refusal.
     finally:
         md.close()
     allowed=aot.EXTERNAL_SCOPES

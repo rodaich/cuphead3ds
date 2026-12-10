@@ -1968,6 +1968,69 @@ def lower_method(token, record, get_sig, methods, fields, enum32, ref_types, met
                 drops,adds,required,pushed=2,1,("value","value"),("value",)
                 statement=(f"{{ u32 draw; if (cup_u_startup_random_range({stack(2)}, {stack(1)}, &draw)!=1) "
                            f"{{ __builtin_trap(); }} {stack(2)}=draw; }}")
+            elif (player_find_proof and "save_slot" in player_find_proof and token == 0x06000e88
+                  and op in ("ldsfld", "ldlen", "newarr", "stsfld", "ldelem.ref", "stelem.ref")):
+                shape=player_find_proof["save_slot"]
+                site=ins["offset"]
+                kind="ref:0x02d00003"
+                if op in ("ldsfld","stsfld"):
+                    keys=site in shape["key_array_reads"]
+                    rid,symbol=(0x17b7,"SAVE_FILE_KEYS") if keys else (0x17be,"_saveFiles")
+                    require(isinstance(operand,dict) and
+                            (operand.get("kind"),operand.get("table"),operand.get("rid"),
+                             operand.get("symbol"),operand.get("declaring_type_token")) ==
+                            ("metadata_token","Field",rid,"PlayerData::"+symbol,"0x0200040b"),
+                            "unverified PlayerData slot static field")
+                    if op=="stsfld":
+                        require(site==shape["save_files_publish"] and height and types[-1]==kind,
+                                "PlayerData publish needs exact managed slot array")
+                        drops,required=1,(kind,)
+                        statement=(f"if (!cup_u_publish_save_slot_array({stack(1,kind)})) "
+                                   "{ __builtin_trap(); }")
+                    elif keys:
+                        adds,pushed=1,("value",)
+                        statement=(f"if (!cup_u_read_playerdata_static(1u, &{stack(0)})) "
+                                   "{ __builtin_trap(); }")
+                    else:
+                        require(site in shape["save_files_reads"],"unverified PlayerData slot array load")
+                        adds,pushed=1,(kind,)
+                        statement=(f"if (!cup_u_read_save_slot_array(&{stack(0,kind)})) "
+                                   "{ __builtin_trap(); }")
+                elif op=="ldlen" and i>0 and items[i-1]["offset"] in shape["key_array_reads"]:
+                    require(height and types[-1]=="value","verified original save key length needs its static read")
+                elif op=="ldlen" and site==0x92623:
+                    require(height and types[-1]==kind,"original save array length needs a checked array")
+                    drops,adds=1,1
+                    required,pushed=(kind,),("value",)
+                    statement=(f"if (!cup_u_save_slot_array_length({stack(1,kind)}, &{stack(1)})) "
+                               "{ __builtin_trap(); }")
+                elif op=="newarr":
+                    require(site==shape["new_typed_array"] and height and types[-1]=="value" and
+                            isinstance(operand,dict) and
+                            (operand.get("kind"),operand.get("table"),operand.get("rid"),operand.get("symbol")) ==
+                            ("metadata_token","TypeDef",0x40b,"PlayerData"),
+                            "unverified original PlayerData array allocation")
+                    drops,adds=1,1
+                    required,pushed=("value",),(kind,)
+                    statement=(f"{stack(1,kind)}=cup_u_new_save_slot_array({stack(1)}); "
+                               f"if (!{stack(1,kind)}) {{ __builtin_trap(); }}")
+                elif op=="ldelem.ref":
+                    actor="ref:0x0200040b"
+                    require(site in (0x9266c,0x9267d,0x92690,0x9269c) and height>=2 and
+                            types[-2:]==(kind,"value"),"original save slot read needs its checked array")
+                    drops,adds=2,1
+                    required,pushed=(kind,"value"),(actor,)
+                    statement=(f"if (!cup_u_load_save_slot({stack(2,kind)}, {stack(1)}, &{stack(2,actor)})) "
+                               "{ __builtin_trap(); }")
+                elif op=="stelem.ref":
+                    actor="ref:0x0200040b"
+                    require(site==shape.get("install_element") and height>=3 and
+                            types[-3:]==(kind,"value",actor),"original save slot store needs exact PlayerData")
+                    drops,required=3,(kind,"value",actor)
+                    statement=(f"if (!cup_u_store_save_slot({stack(3,kind)}, {stack(2)}, {stack(1,actor)})) "
+                               "{ __builtin_trap(); }")
+                else:
+                    require(False,"unimplemented original PlayerData puzzle array length")
             elif (player_find_proof and "save_index" in player_find_proof and token == 0x06000e83
                   and op in ("ldsfld", "ldlen", "call")):
                 # The exact adjacent readonly key-array read and ldlen are
@@ -3465,6 +3528,20 @@ def emit_c(methods, roots, fields=None, enum32=None, ref_types=None, method_owne
                 ref_types.get("0x01000003")==externals.get("0x01000003")=="UnityEngine.Transform" and
                 externals.get("0x01000008")=="UnityEngine.Vector3" and value_types.get("0x01000008")==12,
                 "invalid original player factory spawn position proof")
+    if player_find_proof is not None and "save_slot" in player_find_proof:
+        shape=player_find_proof["save_slot"]
+        slot=methods.get(0x06000e88,{})
+        require(shape.get("original_playerdata_slot_verified") is True and
+                (shape.get("method"),shape.get("save_files_reads"),shape.get("key_array_reads"),
+                 shape.get("new_typed_array"),shape.get("save_files_publish")) ==
+                (0x06000e88,(0x92614,0x9261e,0x92649,0x92666,0x92677,0x9268a,0x92696),
+                 (0x92625,0x92631,0x9265a),0x92638,0x9263d) and "save_index" in player_find_proof and
+                (slot.get("assembly"),slot.get("declaring_type_token"),slot.get("type"),
+                 slot.get("name"),slot.get("signature_hex"),slot.get("is_static")) ==
+                ("Assembly-CSharp.dll","0x0200040b","PlayerData","GetDataForSlot","000112902c08",True)
+                and ref_types.get("0x0200040b")=="PlayerData" and
+                "0x02d00003" not in ref_types and "0x02d00003" not in (value_types or {}),
+                "invalid original PlayerData save-slot static layout proof")
     if player_find_proof is not None and "save_index" in player_find_proof:
         save_get = methods.get(0x06000e83, {})
         steps = save_get.get("instructions") or []
@@ -3976,6 +4053,16 @@ def emit_c(methods, roots, fields=None, enum32=None, ref_types=None, method_owne
                           f"if (!cup_match_{k[2:]}(tag) || !cup_rt_store_ref(slot, obj, tag)) {{ __builtin_trap(); }} }}")
     if any("cup_u_read_component_gameobject(" in body for body in bodies):
         header.append("extern int cup_u_read_component_gameobject(const unsigned char *, unsigned char **);")
+    for symbol,prototype in (
+        ("cup_u_read_save_slot_array","int cup_u_read_save_slot_array(unsigned char **);"),
+        ("cup_u_publish_save_slot_array","int cup_u_publish_save_slot_array(unsigned char *);"),
+        ("cup_u_save_slot_array_length","int cup_u_save_slot_array_length(unsigned char *,u32 *);"),
+        ("cup_u_new_save_slot_array","unsigned char *cup_u_new_save_slot_array(u32);"),
+        ("cup_u_load_save_slot","int cup_u_load_save_slot(unsigned char *,u32,unsigned char **);"),
+        ("cup_u_store_save_slot","int cup_u_store_save_slot(unsigned char *,u32,unsigned char *);"),
+    ):
+        if any(symbol+"(" in body for body in bodies):
+            header.append("extern "+prototype)
     if any("cup_u_read_playerdata_static(" in body for body in bodies):
         header.append("extern int cup_u_read_playerdata_static(u32, u32 *);")
     if any("cup_u_read_level_current(" in body for body in bodies):

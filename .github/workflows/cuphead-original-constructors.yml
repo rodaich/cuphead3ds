@@ -115,10 +115,9 @@ jobs:
               # Direct assembly references of the audited Unity 2017 build.
               # The proof checks AssemblyRef against the actual Assembly identity.
               exact_modules = {"UnityEngine.Physics2DModule.dll", "UnityEngine.CoreModule.dll", "mscorlib.dll"}
-              # Controller payloads also retain the original Rigidbody and Animator
-              # field references. Keep these private (out of damage-input/public outputs);
-              # the controller proof resolves their exact linked AssemblyRef identities.
-              controller_modules = {"UnityEngine.PhysicsModule.dll", "UnityEngine.AnimationModule.dll"}
+              # Keep exact Controller/PlayerInput payload dependencies private;
+              # the ABI checks resolve each linked AssemblyRef identity.
+              controller_modules = {"UnityEngine.PhysicsModule.dll", "UnityEngine.AnimationModule.dll", "Rewired_Core.dll"}
               allowed_modules = exact_modules | controller_modules | {"System.Core.dll", "Assembly-CSharp-firstpass.dll"}
               engine_modules = {}
               for line in listing.stdout.splitlines():
@@ -214,6 +213,8 @@ jobs:
               tools.cuphead_builder.test_cuphead_player_factory_cast \
               tools.cuphead_builder.test_cuphead_player_instantiate \
               tools.cuphead_builder.test_cuphead_player_prefab_provider \
+              tools.cuphead_builder.test_cuphead_save_slot_array \
+              tools.cuphead_builder.test_cuphead_scene_membership \
               tools.cuphead_builder.test_cuphead_save_index_aot \
               tools.cuphead_builder.test_cuphead_playerdata_save_index_proof \
               tools.cuphead_builder.test_cuphead_playerdata_slot_proof \
@@ -228,6 +229,7 @@ jobs:
               "$CUPHEAD_PRIVATE_AUDIT" "$CUPHEAD_ORIGINAL_GAME_ASSEMBLY" --cc "$ARM11_CC"
             start_check controller-layout python -m unittest -v tools.cuphead_builder.test_cuphead_player_controller_layout
             start_check motor-layout python -m unittest -v tools.cuphead_builder.test_cuphead_player_motor_layout
+            start_check animation-layout python -m unittest -v tools.cuphead_builder.test_cuphead_player_animation_layout
             start_check prefab-layouts python -m unittest -v tools.cuphead_builder.test_cuphead_original_player_prefab_registry
             start_check growth-evidence python -m tools.cuphead_builder.cuphead_transform_list_growth_probe \
               "$CUPHEAD_PRIVATE_AUDIT" "$CUPHEAD_ORIGINAL_GAME_ASSEMBLY"
