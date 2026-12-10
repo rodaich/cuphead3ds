@@ -1,0 +1,14 @@
+#ifndef CUPHEAD_MANAGED_STRING_H
+#define CUPHEAD_MANAGED_STRING_H
+
+#include <stdint.h>
+
+/* Native tag, not an original managed TypeDef. CLR strings have exact
+ * UTF-16 code units and interned literal identity within an arena generation. */
+#define CUP_MANAGED_STRING_TAG UINT32_C(0x02fffffa)
+unsigned char *cup_rt_intern_string(const uint16_t *units, uint32_t count);
+/* Read only verified immutable strings within the current arena generation. */
+int cup_rt_string_length(const unsigned char *string, uint32_t *count);
+int cup_rt_string_char_at(const unsigned char *string, uint32_t index, uint16_t *unit);
+
+#endif

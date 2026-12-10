@@ -30,6 +30,7 @@ UNITY_COMPONENT_TAGS = {
     "UnityEngine.BoxCollider2D": "0x02fffffcu",
 }
 REWIRED_PLAYER_TAG = 0x02fffffb
+MANAGED_STRING_TAG = "0x02fffffa"
 EXTERNAL_SCOPES = {
     "UnityEngine.Vector2": "UnityEngine.CoreModule",
     "UnityEngine.Vector3": "UnityEngine.CoreModule",
@@ -129,6 +130,10 @@ def signature(record, enum32=None, ref_types=None, value_types=None):
     ref_types = ref_types or {}
 
     def abi_type(index):
+        if index < len(blob) and blob[index] == 0x0e:
+            require(ref_types.get(MANAGED_STRING_TAG) == "System.String",
+                    "System.String signature requires the checked native string ABI")
+            return "ref:" + MANAGED_STRING_TAG, index + 1
         if index < len(blob) and blob[index] == 0x12:
             token, end = class_token_at(blob, index + 1, allow_external=True)
             require(token in ref_types, f"unbound class signature TypeDef {token}")
@@ -365,7 +370,12 @@ def locals_signature(token, record, enum32, overrides, ref_types=None, value_typ
     require(count <= 256, "too many local slots for this backend")
     slots = []
     for _ in range(count):
-        if index < len(blob) and blob[index] == 0x12:
+        if index < len(blob) and blob[index] == 0x0e:
+            require((ref_types or {}).get(MANAGED_STRING_TAG) == "System.String",
+                    "System.String local requires the checked native string ABI")
+            marker = "ref:" + MANAGED_STRING_TAG
+            index += 1
+        elif index < len(blob) and blob[index] == 0x12:
             class_token, index = class_token_at(blob, index + 1, allow_external=True)
             require(class_token in (ref_types or {}), f"unbound local reference type {class_token}")
             marker = "ref:" + class_token
@@ -777,9 +787,41 @@ def unity_boxcast_replay_abi(operand, externals, array_types):
     return "val:" + vec, "ref:" + binding["tag"]
 
 
+def scoped_hit_getter(operand, proof):
+    if not proof or not (isinstance(operand, dict) and operand.get("kind") == "metadata_token"
+            and operand.get("table") == "MemberRef" and operand.get("scope_assembly") == "UnityEngine.Physics2DModule"
+            and operand.get("scope_public_key_token") == ""):
+        return None
+    name = operand.get("symbol")
+    if name == "UnityEngine.RaycastHit2D::get_point":
+        prefix, target, kind = b"\x20\x00\x11", proof["point"], "val:"
+    elif name == "UnityEngine.RaycastHit2D::get_collider":
+        prefix, target, kind = b"\x20\x00\x12", proof["collider"], "ref:"
+    else:
+        return None
+    try:
+        sig = bytes.fromhex(operand.get("signature_hex") or "")
+        if not sig.startswith(prefix):
+            return None
+        actual, end = class_token_at(sig, len(prefix), allow_external=True)
+        return kind + target if actual == target and end == len(sig) else None
+    except (TypeError, ValueError):
+        return None
+
+
+def is_hit_address(kind):
+    return isinstance(kind, str) and kind.startswith("hitaddr:")
+
+
+def exact_hit_typeref(operand, hit):
+    return (isinstance(operand, dict) and operand.get("kind") == "metadata_token"
+            and operand.get("table") == "TypeRef" and operand.get("symbol") == "UnityEngine.RaycastHit2D"
+            and type(operand.get("rid")) is int and operand["rid"] == (int(hit, 16) & 0xffffff))
+
+
 def lower_method(token, record, get_sig, methods, fields, enum32, ref_types, method_owners,
                  local_signatures, factories, object_sizes, arena_ref_writes, base_prefixes, test_types,
-                 unity_registry, lookup_types, store_types, value_types, closed_lists, externals, array_types, fixed_time, vector2_math, camera_values, core_quat, boxcast_replay):
+                 unity_registry, lookup_types, store_types, value_types, closed_lists, externals, array_types, fixed_time, vector2_math, camera_values, core_quat, boxcast_replay, hit_access):
     require(record.get("body_status") == "decoded", "method body was not decoded")
     require(record.get("exception_handlers") == [], "exception handlers or unknown exception metadata")
     markers, result, instance = get_sig(token)
@@ -835,7 +877,7 @@ def lower_method(token, record, get_sig, methods, fields, enum32, ref_types, met
                 place, index, _ = borrow_parts(kind)
                 slot = f"local_{index}" if place == "local" else f"arg{index}"
                 return f"((unsigned char *)&{slot})"
-            prefix = "p" if is_ref(kind) else "f" if kind == "float" else "s"
+            prefix = "p" if is_ref(kind) or is_hit_address(kind) else "f" if kind == "float" else "s"
             return f"{prefix}_{height - depth}"
 
         def predicate():
@@ -856,6 +898,9 @@ def lower_method(token, record, get_sig, methods, fields, enum32, ref_types, met
             return positions[operand]
 
         try:
+            if any(is_hit_address(kind) for kind in types):
+                require(is_hit_address(types[-1]) and op == "ldobj",
+                        "audited hit address may only be consumed by immediate ldobj")
             member = unity_vector2_member(operand) if vector2_math else None
             camera = unity_camera_member(operand, camera_values, vector2_math, value_types)
             borrows = [kind for kind in types if is_borrow(kind)]
@@ -892,6 +937,26 @@ def lower_method(token, record, get_sig, methods, fields, enum32, ref_types, met
                         "value address may only be consumed by an immediate field read or audited getter/Vector2 operation")
             if op == "nop":
                 pass
+            elif op == "ldstr":
+                require(ref_types.get(MANAGED_STRING_TAG) == "System.String",
+                        "ldstr requires the checked native string ABI")
+                require(isinstance(operand, dict) and operand.get("kind") == "string" and
+                        isinstance(operand.get("value"), str), "ldstr requires decoded CLR literal contents")
+                text = operand["value"]
+                require(len(text) <= 65535, "managed string literal exceeds native capacity")
+                raw = text.encode("utf-16-le", errors="surrogatepass")
+                require(len(raw) <= 2 * 65535, "managed string literal exceeds native capacity")
+                elements = [int.from_bytes(raw[j:j+2], "little") for j in range(0, len(raw), 2)]
+                kind = "ref:" + MANAGED_STRING_TAG
+                dest = stack(0, kind)
+                adds, pushed = 1, (kind,)
+                if elements:
+                    units = ", ".join(f"0x{x:04x}u" for x in elements)
+                    statement = (f"{{ static const unsigned short literal_{i}[] = {{ {units} }}; "
+                                 f"{dest} = cup_rt_intern_string(literal_{i}, {len(elements)}u); "
+                                 f"if (!{dest}) {{ __builtin_trap(); }} }}")
+                else:
+                    statement = f"{dest} = cup_rt_intern_string(0, 0u); if (!{dest}) {{ __builtin_trap(); }}"
             elif op == "ldarg" or op in {f"ldarg.{k}" for k in range(4)}:
                 index = load_arg(nargs + int(instance), operand if op == "ldarg" else int(op[-1]))
                 adds = 1
@@ -984,6 +1049,30 @@ def lower_method(token, record, get_sig, methods, fields, enum32, ref_types, met
                         "Unity fixed timestep is only bound at the audited CupheadTime getter")
                 adds, pushed = 1, ("float",)
                 statement = f"{stack(0, 'float')} = cup_u_read_fixed_delta_time();"
+            elif op == "ldelema" and hit_access:
+                hit = hit_access["hit"]
+                require(exact_hit_typeref(operand, hit), "ldelema requires the exact audited RaycastHit2D TypeRef")
+                tag = array_types[hit]["tag"]
+                require(height >= 2 and types[-2:] == ("ref:" + tag, "value"),
+                        "ldelema requires the mapped RaycastHit2D array and int32 index")
+                kind = "hitaddr:" + hit
+                drops, adds = 2, 1
+                required, pushed = types[-2:], (kind,)
+                array, index, dest = stack(2, types[-2]), stack(1), stack(2, kind)
+                statement = (f"{dest} = cup_rt_checked_mapped_element({array}, {tag}u, {index}, 36u, 32u); "
+                             f"if (!{dest}) {{ __builtin_trap(); }}")
+            elif op == "ldobj" and hit_access and height and is_hit_address(types[-1]):
+                hit = hit_access["hit"]
+                require(exact_hit_typeref(operand, hit) and types[-1] == "hitaddr:" + hit
+                        and i + 1 < len(items) and re.fullmatch(r"stloc(?:\.[0-3s])?", items[i+1]["opcode"]),
+                        "RaycastHit2D copy requires matching ldobj and immediate typed stloc")
+                kind = "val:" + hit
+                drops = adds = 1
+                required, pushed = (types[-1],), (kind,)
+                addr, dest = stack(1, types[-1]), stack(1, kind)
+                words = [" | ".join(f"((u32){addr}[{4*j+k}] << {8*k})" for k in range(4))
+                         for j in range(9)]
+                statement = " ".join(f"{dest}.w[{j}] = {expr};" for j, expr in enumerate(words))
             elif op == "ldobj" and core_quat.get("euler_native"):
                 require(record.get("name") == "get_eulerAngles" and own_token == core_quat["quat"]
                         and height and types[-1] == "self" and isinstance(operand, dict)
@@ -1296,6 +1385,22 @@ def lower_method(token, record, get_sig, methods, fields, enum32, ref_types, met
                     factories.add(ctor)
                 pushed = (kind,)
                 dependencies.add(ctor)
+            elif op == "call" and (hit_result := scoped_hit_getter(operand, hit_access)) is not None:
+                require(height and is_borrow(types[-1]), "RaycastHit2D getter requires an addressed copied value")
+                place, index, owner = borrow_parts(types[-1])
+                require(owner == hit_access["hit"], "RaycastHit2D getter receiver has the wrong audited value type")
+                if place == "local":
+                    reads[i] = index
+                value = f"local_{index}" if place == "local" else f"arg{index}"
+                drops = adds = 1
+                required, pushed = (types[-1],), (hit_result,)
+                dest = stack(1, hit_result)
+                if is_ref(hit_result):
+                    # Retain actual raw identity. Unity Object comparison,
+                    # not this value getter, decides destroyed-wrapper nullness.
+                    statement = f"{dest} = cup_ref({value}.w[8]);"
+                else:
+                    statement = f"{dest}.w[0] = {value}.w[2]; {dest}.w[1] = {value}.w[3];"
             elif op == "call" and camera and camera[0] == "euler":
                 require(height and is_borrow(types[-1]), "Euler getter requires an addressed Quaternion local")
                 place, index, owner = borrow_parts(types[-1])
@@ -1528,7 +1633,7 @@ def lower_method(token, record, get_sig, methods, fields, enum32, ref_types, met
             require(len(next_types) <= 1024, "evaluation stack exceeds supported bound")
             max_height = max(max_height, len(next_types))
             float_slots.update(i for i, kind in enumerate(next_types) if kind == "float")
-            ref_slots.update(i for i, kind in enumerate(next_types) if is_ref(kind))
+            ref_slots.update(i for i, kind in enumerate(next_types) if is_ref(kind) or is_hit_address(kind))
             value_slots.update((i, kind) for i, kind in enumerate(next_types) if is_value(kind))
             for dest in successors:
                 require(0 <= dest < len(items), "control falls off method body")
@@ -1635,12 +1740,16 @@ def field_layout(owner_name, owner_token, operand, fields, enum32, ref_types, th
     return offset, width, marker
 
 
-def emit_c(methods, roots, fields=None, enum32=None, ref_types=None, method_owners=None, local_signatures=None, factories=(), object_sizes=None, arena_ref_writes=False, base_prefixes=None, unity_registry=False, value_types=None, closed_lists=None, external_types=None, array_types=None, proven_collision_arrays=None, fixed_time=None, vector2_math=None, camera_values=None, core_quat=None, settings_hot=None, boxcast_replay=False):
+def emit_c(methods, roots, fields=None, enum32=None, ref_types=None, method_owners=None, local_signatures=None, factories=(), object_sizes=None, arena_ref_writes=False, base_prefixes=None, unity_registry=False, value_types=None, closed_lists=None, external_types=None, array_types=None, proven_collision_arrays=None, fixed_time=None, vector2_math=None, camera_values=None, core_quat=None, settings_hot=None, boxcast_replay=False, hit_access=None, managed_strings=False):
     """Lower selected methods and their same-module call closure."""
     signatures = {}
     definitions = {}
     enum32 = enum32 or {}
     ref_types, method_owners = ref_types or {}, method_owners or {}
+    require(type(managed_strings) is bool and MANAGED_STRING_TAG not in ref_types,
+            "managed strings require their reserved native type tag")
+    if managed_strings:
+        ref_types = {**ref_types, MANAGED_STRING_TAG: "System.String"}
     local_signatures = local_signatures or {}
     base_prefixes = base_prefixes or {}
     value_types = value_types or {}
@@ -1680,6 +1789,16 @@ def emit_c(methods, roots, fields=None, enum32=None, ref_types=None, method_owne
                 and 4 <= binding["stride"] < 4096 and not binding["stride"] % 4
                 and 0 <= binding["reference_offset"] <= binding["stride"] - 4
                 and not binding["reference_offset"] % 4, "invalid proven collision-array ABI")
+    if hit_access is not None:
+        require(isinstance(hit_access, dict) and set(hit_access) == {"hit", "point", "collider", "point_offset", "collider_offset"}
+                and hit_access["hit"] in proven_collision_arrays and hit_access["hit"] not in value_types
+                and proven_collision_arrays[hit_access["hit"]]["stride"] == 36
+                and proven_collision_arrays[hit_access["hit"]]["reference_offset"] == 32
+                and hit_access["point_offset"] == 8 and hit_access["collider_offset"] == 32
+                and externals.get(hit_access["point"]) == "UnityEngine.Vector2" and value_types.get(hit_access["point"]) == 8
+                and externals.get(hit_access["collider"]) == "UnityEngine.Collider2D"
+                and ref_types.get(hit_access["collider"]) == "UnityEngine.Collider2D", "invalid proven RaycastHit2D copy ABI")
+        value_types = value_types | {hit_access["hit"]: 36}
     require(type(boxcast_replay) is bool and (not boxcast_replay or bool(proven_collision_arrays)),
             "BoxCast reference playback requires an audited collision layout")
     array_types = array_types | proven_collision_arrays
@@ -1690,6 +1809,7 @@ def emit_c(methods, roots, fields=None, enum32=None, ref_types=None, method_owne
                 or (externals.get(token) == "UnityEngine.Vector2" and size == 8)
                 or (token in camera_values.values() and size in (12, 16))
                 or token in core_quat.values()
+                or (hit_access and token == hit_access["hit"] and size == 36)
                 for token, size in value_types.items()), "unverified external value type or aggregate ABI")
     require(all(not token.startswith("0x01") or externals.get(token) in EXTERNAL_REF_NAMES
                 for token in ref_types), "unverified external reference type")
@@ -1726,7 +1846,7 @@ def emit_c(methods, roots, fields=None, enum32=None, ref_types=None, method_owne
                 continue
             definitions[token], deps = lower_method(token, methods[token], get_sig, methods, fields or {}, enum32,
                                                       ref_types, method_owners, local_signatures, all_factories,
-                                                      object_sizes or {}, arena_ref_writes, base_prefixes, test_types, unity_registry, lookup_types, store_types, value_types, closed_lists, externals, array_types, fixed_time, vector2_math, camera_values, core_quat, boxcast_replay)
+                                                      object_sizes or {}, arena_ref_writes, base_prefixes, test_types, unity_registry, lookup_types, store_types, value_types, closed_lists, externals, array_types, fixed_time, vector2_math, camera_values, core_quat, boxcast_replay, hit_access)
         except Unsupported as exc:
             record = methods.get(token, {})
             raise Unsupported(f"{token:#010x} {record.get('type', '')}::{record.get('name', '')}: {exc}") from exc
@@ -1784,7 +1904,7 @@ def emit_c(methods, roots, fields=None, enum32=None, ref_types=None, method_owne
     wrappers = [ctor_factory(t, methods[t], get_sig(t), fields or {}, ref_types, method_owners, object_sizes or {})
                 for t in sorted(all_factories)]
     for token, size in sorted(value_types.items()):
-        require(size in (4, 8, 12, 16), "value-type payload must be one to four audited words")
+        require(size in (4, 8, 12, 16, 36), "unexpected audited value-type payload width")
         label = "cup_v_" + token[2:]
         header += [f"typedef struct {{ u32 w[{size // 4}]; }} {label};",
                    f'_Static_assert(sizeof({label}) == {size}, "value-type ABI");']
@@ -1796,6 +1916,9 @@ def emit_c(methods, roots, fields=None, enum32=None, ref_types=None, method_owne
         header.append("extern unsigned char *cup_ref_list_create(u32 native_type, u32 capacity);")
     if any("cup_rt_new_array(" in x for x in bodies):
         header.append("extern unsigned char *cup_rt_new_array(u32 type_token, u32 count, u32 element_bytes);")
+    if any("cup_rt_checked_mapped_element(" in x for x in bodies):
+        header.append("extern unsigned char *cup_rt_checked_mapped_element(unsigned char *array, "
+                      "u32 type_token, u32 index, u32 stride, u32 reference_offset);")
     if any("cup_rt_new_mapped_array(" in x for x in bodies):
         header.append("extern unsigned char *cup_rt_new_mapped_array(u32 type_token, u32 count, u32 stride, u32 ref_offset);")
     if wrappers:
@@ -1803,6 +1926,9 @@ def emit_c(methods, roots, fields=None, enum32=None, ref_types=None, method_owne
     collider_store = any("cup_store_collider2d(" in x for x in bodies)
     if store_types or collider_store or any("cup_rt_store_ref(" in x for x in bodies):
         header += ["extern int cup_rt_store_ref(unsigned char *slot, unsigned char *object, u32 type_token);"]
+    if any("cup_rt_intern_string(" in x for x in bodies):
+        header.extend(['_Static_assert(sizeof(unsigned short) == 2, "UTF-16 ABI");',
+                       "extern unsigned char *cup_rt_intern_string(const unsigned short *units, u32 count);"])
     if any("cup_u_replay_boxcast_nonalloc(" in x for x in bodies):
         header.append("extern int cup_u_replay_boxcast_nonalloc(const u32 origin[2], const u32 size[2], "
                       "float angle, const u32 direction[2], unsigned char *hits, float distance, "
@@ -2029,6 +2155,7 @@ def main(argv=None):
         closed_lists = {}
         externals = {}
         array_types = {}
+        managed_strings = False
         unity_fixed_time = False
         settings_hot_path = False
         settings_hot = None
@@ -2060,6 +2187,8 @@ def main(argv=None):
             require(type(unity_vector2_math) is bool, "unity_vector2_math must be Boolean")
             settings_hot_path = layout.get("settings_hot_path", False)
             require(type(settings_hot_path) is bool, "settings_hot_path must be Boolean")
+            managed_strings = layout.get("managed_strings", False)
+            require(type(managed_strings) is bool, "managed_strings must be Boolean")
             unity_fixed_time = layout.get("unity_fixed_time", False)
             require(type(unity_fixed_time) is bool, "unity_fixed_time must be Boolean")
             unity_registry = layout.get("unity_registry", False)
@@ -2105,6 +2234,8 @@ def main(argv=None):
                 camera_values = audit_camera_values(index, externals, value_types)
             check_value_types(value_types, index, args.assembly, verified, fields or {}, externals, camera_values)
             type_defs = {c.get("metadata_token") for c in index["classes"] if c["assembly"] == args.assembly}
+            require(not managed_strings or MANAGED_STRING_TAG not in type_defs,
+                    "native string tag collides with an audited TypeDef")
             require(all(isinstance(v, dict) and v.get("tag") not in type_defs for v in closed_lists.values()),
                     "native list tag collides with an audited TypeDef")
             if "Rewired.Player" in externals.values():
@@ -2121,12 +2252,14 @@ def main(argv=None):
             enum32 = verified
         require(not (args.factory or object_sizes or arena_ref_writes or base_prefixes or unity_registry or value_types or closed_lists or externals or array_types) or args.type_index is not None,
                 "allocation or inheritance requires a fresh audited type index")
+        require(not managed_strings or args.type_index is not None, "managed strings require an audited type index")
         require(not unity_fixed_time or fixed_time is not None, "fixed time requires a fresh audited type index")
         require(not unity_vector2_math or vector2_math is not None, "Vector2 math requires an audited type index")
         require(not unity_camera_values or camera_values is not None, "camera values require an audited type index")
         require(not settings_hot_path or settings_hot is not None, "settings hot path requires an audited type index")
         source = emit_c(read_methods(args.methods_jsonl, args.assembly), args.method, fields, enum32, ref_types,
-                        method_owners, local_signatures, args.factory, object_sizes, arena_ref_writes, base_prefixes, unity_registry, value_types, closed_lists, externals, array_types, fixed_time=fixed_time, vector2_math=vector2_math, camera_values=camera_values, settings_hot=settings_hot)
+                        method_owners, local_signatures, args.factory, object_sizes, arena_ref_writes, base_prefixes, unity_registry, value_types, closed_lists, externals, array_types, fixed_time=fixed_time, vector2_math=vector2_math, camera_values=camera_values, settings_hot=settings_hot,
+                        managed_strings=managed_strings)
         compile_object(source, args.output, shlex.split(args.cc))
     except (ValueError, OSError, KeyError, subprocess.CalledProcessError) as exc:
         parser.exit(1, f"ARM11 AOT: {exc}\n")

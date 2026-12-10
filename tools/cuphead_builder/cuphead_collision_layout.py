@@ -455,6 +455,64 @@ class Metadata:
 
 
 
+    def prove_hit_access(self):
+        """Independently prove exact original point/collider field getters."""
+        require(hasattr(self, "binding"), "prove original collision allocation before its accessors")
+        hit_token, _ = self.binding
+        tables = self.game.net.mdtables
+        refs = rows(tables, "TypeRef")
+        rid = int(hit_token, 16) & 0xffffff
+        require(1 <= rid <= len(refs), "hit access needs original assembly TypeRef")
+        engine_tables, hit, scope = self.resolve_ref(tables, refs[rid - 1])
+        require(scope == "UnityEngine.Physics2DModule" and type_name(hit) == "UnityEngine.RaycastHit2D",
+                "hit access must resolve the original Physics2DModule value type")
+        engine = self.load(self.directory / (scope + ".dll"))
+        width, alignment, slots, offsets = self.value_layout(engine_tables, hit)
+        require((width, alignment, slots) == (36, 4, (32,)), "unexpected original hit copy layout")
+        instance = [entry.row for entry in hit.FieldList if not entry.row.Flags.fdStatic]
+        result = {"hit": hit_token}
+        for key, name, expected_name, expected_slot, marker in (
+                ("point", "m_Point", "UnityEngine.Vector2", (8, 8), 0x11),
+                ("collider", "m_Collider", "UnityEngine.Collider2D", (32, 4), 0x12)):
+            n, field = one(((i, f) for i, f in enumerate(instance) if str(f.Name) == name),
+                           "missing original hit field " + name)
+            sig = blob(field.Signature)
+            require(offsets[n] == expected_slot and sig[:2] == bytes((6, marker)),
+                    "unexpected offset/representation for original hit field " + name)
+            coded, end = compressed_uint(sig, 2)
+            require(coded & 3 in (0, 1) and end == len(sig), "invalid original hit field type")
+            definitions = rows(engine_tables, "TypeRef" if coded & 3 else "TypeDef")
+            target_rid = coded >> 2
+            require(1 <= target_rid <= len(definitions), "missing original hit field type")
+            field_type = definitions[target_rid - 1]
+            if coded & 3:
+                _, field_type, _ = self.resolve_ref(engine_tables, field_type)
+            require(type_name(field_type) == expected_name, "original hit field type identity changed")
+            candidates = [(i, ref) for i, ref in enumerate(refs, 1) if type_name(ref) == expected_name]
+            ref_rid, ref = one(candidates, "missing exact game TypeRef for hit accessor")
+            _, game_target, _ = self.resolve_ref(tables, ref)
+            require(game_target is field_type, "game TypeRef disagrees with the original hit field definition")
+            getter = one((e.row for e in hit.MethodList if str(e.row.Name) == "get_" + key
+                          and blob(e.row.Signature) == b"\x20\x00" + sig[1:]),
+                         "missing exact hit getter " + key)
+            body = CilMethodBody(_DnfileMethodBodyReader(engine, getter))
+            code = body.instructions
+            ops = [ins.opcode.name for ins in code]
+            debug = ops == ["nop", "ldarg.0", "ldfld", "stloc.0", "br", "ldloc.0", "ret"]
+            release = ops == ["ldarg.0", "ldfld", "ret"]
+            require(not getter.Flags.mdStatic and not body.exception_handlers and (debug or release),
+                    "hit getter is not the original pure field load")
+            access = code[2 if debug else 1].operand.value
+            fields = rows(engine_tables, "Field")
+            field_rid = access & 0xffffff
+            require(access >> 24 == 4 and 1 <= field_rid <= len(fields) and fields[field_rid - 1] is field
+                    and (not debug or code[4].operand == code[5].offset),
+                    "hit getter loads an unexpected field or changes its return path")
+            result[key] = f"0x{0x01000000 | ref_rid:08x}"
+            result[key + "_offset"] = expected_slot[0]
+        return result
+
+
 def run_arm11(metadata, compiler):
     from elftools.elf.elffile import ELFFile
     from unicorn import Uc, UC_ARCH_ARM, UC_MODE_ARM
@@ -563,9 +621,12 @@ def main(argv=None):
     cli.add_argument("--cc", default=os.environ.get("ARM11_CC", "arm-none-eabi-gcc"))
     args = cli.parse_args(argv)
     metadata = None
+    hit_access = None
     try:
         metadata = Metadata(args.dll)
         scope, width, align_bytes, slots, fields = metadata.prove(with_base=args.local_base_chain, with_engine=args.engine_base_chain)
+        if args.engine_base_chain:
+            hit_access = metadata.prove_hit_access()
     except (ValueError, OSError, AttributeError, TypeError) as exc:
         cli.exit(1, f"ARM32 collision layout wasn't verified: {exc}\n")
     finally:
@@ -574,6 +635,8 @@ def main(argv=None):
     print(f"PASS: original collision array element {scope}.RaycastHit2D "
           f"stride={width} alignment={align_bytes} reference_offsets={list(slots)} "
           f"field_widths={list(fields)} (metadata only)")
+    if hit_access is not None:
+        print("PASS: direct original RaycastHit2D point and collider getter bodies and offsets")
     if args.execute_arm11_prefix:
         run_arm11(metadata, shlex.split(args.cc))
         print("PASS: original motor allocation prefix zeroes and stores 25 RaycastHit2D elements on ARM11")

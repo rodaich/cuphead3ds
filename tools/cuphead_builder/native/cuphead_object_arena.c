@@ -159,3 +159,16 @@ unsigned char *cup_rt_array_reference_slot(unsigned char *array, uint32_t type_t
     uint32_t offset = get_u32(array + 8), width = get_u32(array + 4);
     return width >= 4 && !(offset & 3u) && offset <= width - 4 ? element + offset : 0;
 }
+
+
+unsigned char *cup_rt_checked_mapped_element(unsigned char *array, uint32_t type_token,
+    uint32_t index, uint32_t stride, uint32_t reference_offset)
+{
+    if ((type_token & ARRAY_TAG_MASK) != MAPPED_ARRAY_TAG || stride < 4 ||
+        (reference_offset & 3u) || reference_offset > stride - 4)
+        return 0;
+    unsigned char *element = array_element(array, type_token, index, MAPPED_ARRAY_HEADER_BYTES);
+    if (!element || get_u32(array + 4) != stride || get_u32(array + 8) != reference_offset)
+        return 0;
+    return element;
+}

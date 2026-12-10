@@ -19,6 +19,9 @@ unsigned char *cup_rt_new_array(uint32_t type_token, uint32_t count, uint32_t el
 unsigned char *cup_rt_new_mapped_array(uint32_t type_token, uint32_t count, uint32_t element_bytes,
                                       uint32_t reference_offset);
 unsigned char *cup_rt_array_reference_slot(unsigned char *array, uint32_t type_token, uint32_t index);
+/* Scoped copy consumers also require the exact audited stride/reference layout. */
+unsigned char *cup_rt_checked_mapped_element(unsigned char *array, uint32_t type_token,
+    uint32_t index, uint32_t stride, uint32_t reference_offset);
 /* The array pointer must be live in the same arena generation. */
 unsigned char *cup_rt_array_element(unsigned char *array, uint32_t type_token, uint32_t index);
 
