@@ -89,29 +89,57 @@ def direct_accesses(pe):
     return actual
 
 
+def validate_rva_carrier(t,carrier,value,slot):
+    """Verify the exact compiler-generated opaque fixed-size CLI value carrier."""
+    need(type_name(carrier)=="<PrivateImplementationDetails>" and
+         str(value.TypeName)=="$ArrayType=36" and sum(e.row is slot for e in carrier.FieldList)==1,
+         "weapon_levelinit_rva_carrier_identity_unverified")
+    need([n.EnclosingClass.row for n in rows(t,"NestedClass") if n.NestedClass.row is value]==[carrier],
+         "weapon_levelinit_rva_nested_owner_unverified")
+    f=slot.Flags
+    need(blob(slot.Signature).hex()=="0611b414" and f.fdStatic and f.fdInitOnly and f.fdHasFieldRVA and
+         not f.fdLiteral and not f.fdHasDefault,
+         "weapon_levelinit_rva_handle_signature_or_flags_unverified")
+    # ECMA-335 II.22.8 permits ClassLayout on Sequential as well as Explicit
+    # TypeDefs. This compiler-owned blob is an empty, sized value carrier:
+    # there are no fields for either layout to reposition, and ClassSize is
+    # the authored width. Do not validate it like a managed record.
+    flags=value.Flags
+    need(not flags.tdAutoLayout and bool(flags.tdSequentialLayout)!=bool(flags.tdExplicitLayout) and
+         not value.FieldList,
+         "weapon_levelinit_rva_opaque_value_shape_unverified")
+    layouts=[r for r in rows(t,"ClassLayout") if r.Parent.row is value]
+    need(len(layouts)==1 and layouts[0].ClassSize==LENGTH*WIDTH and
+         layouts[0].PackingSize in (0,1,2,4,8,16,32,64,128),
+         "weapon_levelinit_rva_value_size_unverified")
+
+
+def checked_pe_file_backing(pe,rva):
+    size=LENGTH*WIDTH
+    need(type(rva) is int and rva>0,"weapon_levelinit_rva_location_unverified")
+    section=pe.get_section_by_rva(rva)
+    need(section is not None and section.VirtualAddress<=rva and
+         rva+size<=section.VirtualAddress+section.SizeOfRawData and section.PointerToRawData>0,
+         "weapon_levelinit_rva_data_not_file_backed")
+    # Reject read-through into another section/overlay or synthetic virtual
+    # zero-padding. pefile's translated span must be the exact raw file span.
+    offset=section.PointerToRawData+(rva-section.VirtualAddress)
+    need(pe.get_offset_from_rva(rva)==offset and pe.get_offset_from_rva(rva+size-1)==offset+size-1 and
+         offset+size<=len(pe.__data__),
+         "weapon_levelinit_rva_file_span_unverified")
+    need(pe.get_data(rva,size)==pe.__data__[offset:offset+size],"weapon_levelinit_rva_mapping_unverified")
+    return rva
+
+
 def private_data_span(md,t):
     carrier=at(t,"TypeDef",0xcf8)
     value=at(t,"TypeDef",0xd05)
     slot=at(t,"Field",RVA_FIELD&0xffffff)
-    f=slot.Flags
-    need(type_name(carrier)=="<PrivateImplementationDetails>" and
-         str(value.TypeName)=="$ArrayType=36" and any(e.row is slot for e in carrier.FieldList) and
-         [n.EnclosingClass.row for n in rows(t,"NestedClass") if n.NestedClass.row is value]==[carrier] and
-         blob(slot.Signature).hex()=="0611b414" and f.fdStatic and f.fdInitOnly and f.fdHasFieldRVA and
-         not f.fdLiteral and not value.FieldList and value.Flags.tdExplicitLayout,
-         "weapon_levelinit_rva_field_metadata_unverified")
+    validate_rva_carrier(t,carrier,value,slot)
     prove_signed_base(md,value,"ValueType")
-    layouts=[r for r in rows(t,"ClassLayout") if r.Parent.row is value]
-    need(len(layouts)==1 and layouts[0].ClassSize==LENGTH*WIDTH and layouts[0].PackingSize in (0,1,4,8),
-         "weapon_levelinit_rva_value_size_unverified")
     rvas=[int(r.Rva) for r in rows(t,"FieldRva") if r.Field.row is slot]
-    need(len(rvas)==1 and rvas[0]>0,"weapon_levelinit_rva_location_unverified")
-    rva=rvas[0]
-    section=md.game.get_section_by_rva(rva)
-    need(section is not None and section.VirtualAddress<=rva and
-         rva+LENGTH*WIDTH<=section.VirtualAddress+section.SizeOfRawData,
-         "weapon_levelinit_rva_data_not_file_backed")
-    return rva
+    need(len(rvas)==1,"weapon_levelinit_rva_location_unverified")
+    return checked_pe_file_backing(md.game,rvas[0])
 
 
 def _prove_weapon_levelinit(md,methods,core_audit,*,consumer_only):

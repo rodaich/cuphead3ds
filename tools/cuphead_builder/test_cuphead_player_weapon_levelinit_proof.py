@@ -16,6 +16,49 @@ except ImportError:
 
 
 class WeaponLevelInitProofTests(TestCase):
+    def test_empty_carrier_supports_either_valid_class_layout_but_not_auto(self):
+        slot=S(Signature=bytes.fromhex("0611b414"),Flags=S(fdStatic=True,fdInitOnly=True,fdHasFieldRVA=True,
+                                                       fdLiteral=False,fdHasDefault=False))
+        root=S(TypeName="<PrivateImplementationDetails>",TypeNamespace="",FieldList=[S(row=slot)])
+        flag=S(tdAutoLayout=False,tdSequentialLayout=True,tdExplicitLayout=False)
+        carrier=S(TypeName="$ArrayType=36",Flags=flag,FieldList=[])
+        layout=S(Parent=S(row=carrier),ClassSize=36,PackingSize=1)
+        t=S(NestedClass=S(rows=[S(NestedClass=S(row=carrier),EnclosingClass=S(row=root))]),
+            ClassLayout=S(rows=[layout]))
+        p.validate_rva_carrier(t,root,carrier,slot)
+        flag.tdSequentialLayout=False
+        flag.tdExplicitLayout=True
+        p.validate_rva_carrier(t,root,carrier,slot)
+        for field,value,why in ((("flags","tdAutoLayout"),True,"opaque_value_shape"),
+                                (("flags","tdSequentialLayout"),True,"opaque_value_shape"),
+                                (("layout","ClassSize"),35,"value_size"),
+                                (("layout","PackingSize"),3,"value_size"),
+                                (("slot","fdHasFieldRVA"),False,"handle_signature")):
+            obj={"flags":flag,"layout":layout,"slot":slot.Flags}[field[0]]
+            old=getattr(obj,field[1])
+            setattr(obj,field[1],value)
+            try:
+                with self.subTest(field=field),self.assertRaisesRegex(p.WeaponLevelInitProofError,why):
+                    p.validate_rva_carrier(t,root,carrier,slot)
+            finally:
+                setattr(obj,field[1],old)
+
+    def test_rva_initializer_fails_closed_on_non_file_backed_or_translated_bytes(self):
+        offset,rva=0x200,0x2000
+        section=S(VirtualAddress=rva,SizeOfRawData=64,PointerToRawData=offset)
+        pe=S(__data__=b"\xff"*offset+b"\x42"*64,get_section_by_rva=lambda n:section,
+             get_offset_from_rva=lambda n:offset+n-rva,get_data=lambda n,size:b"\x42"*size)
+        self.assertEqual(p.checked_pe_file_backing(pe,rva+8),rva+8)
+        with self.assertRaisesRegex(p.WeaponLevelInitProofError,"not_file_backed"):
+            p.checked_pe_file_backing(pe,rva+29)
+        pe.get_offset_from_rva=lambda n:offset+n-rva+1
+        with self.assertRaisesRegex(p.WeaponLevelInitProofError,"file_span"):
+            p.checked_pe_file_backing(pe,rva+8)
+        pe.get_offset_from_rva=lambda n:offset+n-rva
+        pe.get_data=lambda n,size:b"\x00"*size
+        with self.assertRaisesRegex(p.WeaponLevelInitProofError,"mapping"):
+            p.checked_pe_file_backing(pe,rva+8)
+
     @skipUnless(os.getenv("CUPHEAD_LOCAL_ARCHIVE"),"requires authorized original method audit")
     def test_original_clr_array_branch_and_rng_stack_flow(self):
         source=Path(os.environ["CUPHEAD_LOCAL_ARCHIVE"])/"methods.jsonl"

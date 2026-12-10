@@ -32,6 +32,8 @@ ENGINE_REF_SCOPES={
     "UnityEngine.AudioSource":"UnityEngine.AudioModule",
 }
 CLR_REFERENCE_TYPES={"System.Object","System.Action","System.Collections.IEnumerator"}
+CLR_CONTAINER_ARITIES={"System.Collections.Generic.List`1":1,
+                       "System.Collections.Generic.Dictionary`2":2}
 SCALARS={2:1,3:2,4:1,5:1,6:2,7:2,8:4,9:4,12:4}
 
 
@@ -120,6 +122,22 @@ class RawStorage:
         parent=getattr(target.Extends,"row",None)
         need(parent is None or type_name(parent) not in ("System.ValueType","System.Enum"),
              "misdeclared_reference_storage")
+        return tok,name
+
+    def resolve_closed_container(self,coded,arity):
+        need(coded&3==1 and 0<coded>>2<=len(self.refs),"unsupported_generic_storage")
+        row,_,tok=self.row(coded)
+        name=type_name(row)
+        need(CLR_CONTAINER_ARITIES.get(name)==arity,
+             "unsupported_generic_storage")
+        table,target=self.scoped(row,"mscorlib",name)
+        params=sorted(g.Number for g in rows(table,"GenericParam") if g.Owner.row is target)
+        parent=target.Extends
+        objects=[x for x in rows(table,"TypeDef") if type_name(x)=="System.Object"]
+        need(params==list(range(arity)) and len(objects)==1 and
+             table_name(parent)=="TypeDef" and parent.row is objects[0] and
+             not target.Flags.tdInterface and not target.Flags.tdAbstract,
+             "unsupported_generic_storage")
         return tok,name
 
     def value_shape(self,coded):
@@ -213,6 +231,12 @@ class RawStorage:
                 layout["external_types"][tok]=label
             return 4,4,tok,"class"
 
+        def resolve_container(coded,arity):
+            tok,label=self.resolve_closed_container(coded,arity)
+            layout["ref_types"][tok]=label
+            layout["external_types"][tok]=label
+            return 4,4,tok,"closed_generic_class"
+
         for owner,fullname,decl in reversed(chain):
             need(owner not in layout["object_sizes"],"unverified_component_inheritance")
             if previous is not None:
@@ -222,7 +246,7 @@ class RawStorage:
             for member,field_name,sig in self.row_fields(decl):
                 need(member not in layout["fields"] and member not in [r[0] for r in own],
                      "noncanonical_field_order")
-                width,alignment,raw_ref,ref_kind=field_shape(sig,resolve)
+                width,alignment,raw_ref,ref_kind=field_shape(sig,resolve,resolve_container)
                 offset=(offset+alignment-1)&-alignment
                 own.append((member,field_name,sig,offset,width,raw_ref,ref_kind))
                 offset+=width
@@ -247,7 +271,7 @@ class RawStorage:
         return layout
 
 
-def field_shape(sig,resolve):
+def field_shape(sig,resolve,resolve_container=None):
     need(type(sig) is bytes and 2<=len(sig)<=32 and sig[0]==6,"unsupported_field_storage")
     def element(pos,depth):
         need(pos<len(sig) and depth<=4,"unsupported_field_storage")
@@ -266,7 +290,23 @@ def field_shape(sig,resolve):
         if k==0x1d:
             _,next_=element(pos+1,depth+1)
             return (4,4,None,"szarray"),next_
-        raise StageStorageError("unsupported_generic_storage" if k==0x15 else "unsupported_field_storage")
+        if k==0x15:
+            # GENERICINST CLASS TypeDefOrRef GenArgCount Type*. Storage is
+            # one ref only after both the declaration and each argument
+            # are authenticated. Does not implement collection behavior.
+            label="unsupported_generic_storage"
+            need(resolve_container is not None and pos+1<len(sig) and sig[pos+1]==0x12,label)
+            try:
+                coded,at=coded_index(sig,pos+2)
+                arity,at=coded_index(sig,at)
+            except ValueError:
+                raise StageStorageError(label) from None
+            need(1<=arity<=2,label)
+            container=resolve_container(coded,arity)
+            for _ in range(arity):
+                _,at=element(at,depth+1)
+            return container,at
+        raise StageStorageError("unsupported_field_storage")
     shape,end=element(1,0)
     need(end==len(sig),"unsupported_field_storage")
     return shape

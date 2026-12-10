@@ -93,3 +93,38 @@ class StageManagedStorageTests(unittest.TestCase):
         root.ResolutionScope=link("AssemblyRef",Row(Name="DifferentEngine"))
         with self.assertRaisesRegex(m.StageStorageError,"unsupported_reference_scope"):
             raw.build((m.ASSEMBLY,"","FixtureSprite"),(canon,))
+
+
+    def test_signed_container_storage_checks_arity_and_generic_arguments(self):
+        raw,canon,_,child=fixture()
+        ref=Row(TypeNamespace="System.Collections.Generic",TypeName="Dictionary`2")
+        raw.refs.append(ref)
+        obj=Row(TypeNamespace="System",TypeName="Object")
+        target=Row(TypeNamespace=ref.TypeNamespace,TypeName=ref.TypeName,Extends=link("TypeDef",obj),
+                   Flags=Row(tdAbstract=False,tdInterface=False))
+        parameters=[Row(Number=n,Owner=link("TypeDef",target)) for n in (1,0)]
+        table=Row(TypeDef=Row(rows=[target,obj]),GenericParam=Row(rows=parameters))
+        inherited_scope=raw.scoped
+        def scoped(r,mod,name):
+            if r is ref:
+                self.assertEqual((mod,name),("mscorlib","System.Collections.Generic.Dictionary`2"))
+                return table,target
+            return inherited_scope(r,mod,name)
+        raw.scoped=scoped
+        field=child.FieldList[0].row
+        field.Signature=bytes.fromhex("0615120902080e")
+        out=raw.build((m.ASSEMBLY,"","FixtureSprite"),(canon,))
+        self.assertEqual(out["fields"]["0x04000002"]["signature_hex"],field.Signature.hex())
+        self.assertEqual(out["reference_slot_shapes"]["0x04000002"],
+                         {"width":4,"shape":"closed_generic_class","raw_type_token":"0x01000002"})
+        for signature,label in (("0615110902080e","unsupported_generic_storage"),
+                                ("061512090108","unsupported_generic_storage"),
+                                ("0615120902081300","unsupported_field_storage"),
+                                ("0615120902080e08","unsupported_field_storage")):
+            field.Signature=bytes.fromhex(signature)
+            with self.subTest(signature=signature), self.assertRaisesRegex(m.StageStorageError,label):
+                raw.build((m.ASSEMBLY,"","FixtureSprite"),(canon,))
+        field.Signature=bytes.fromhex("0615120902080e")
+        parameters[0].Number=0
+        with self.assertRaisesRegex(m.StageStorageError,"unsupported_generic_storage"):
+            raw.build((m.ASSEMBLY,"","FixtureSprite"),(canon,))
