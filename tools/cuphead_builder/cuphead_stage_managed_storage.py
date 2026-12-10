@@ -168,10 +168,71 @@ class RawStorage:
         self.prove_engine_object(table,target,declared)
         return root+"+"+"+".join(reversed(parts))
 
+    def closed_local_base(self,row,base_rid,arity):
+        """Read an exact same-image TypeSpec; no generic instance layout is inferred."""
+        reason="unverified_veggies_closed_reference"
+        parent=row.Extends
+        specs=rows(self.tables,"TypeSpec")
+        index=getattr(parent,"row_index",None)
+        need(table_name(parent)=="TypeSpec" and type(index) is int and 0<index<=len(specs)
+             and parent.row is specs[index-1],reason)
+        sig=blob(parent.row.Signature)
+        need(4<=len(sig)<=24 and sig[:2]==b"\x15\x12",reason)
+        try:
+            base,pos=coded_index(sig,2)
+            count,pos=coded_index(sig,pos)
+            need(base==base_rid<<2 and count==arity,reason)
+            out=[]
+            for _ in range(count):
+                need(pos<len(sig) and sig[pos] in (0x11,0x12),reason)
+                kind=sig[pos]
+                arg,pos=coded_index(sig,pos+1)
+                need(arg&3==0 and 0<arg>>2<=len(self.types),reason)
+                out.append((kind,arg>>2))
+        except StageStorageError:
+            raise
+        except ValueError:
+            raise StageStorageError(reason) from None
+        need(pos==len(sig),reason)
+        return tuple(out)
+
+    def prove_veggies_properties_reference(self,row):
+        """Prove one reference field, not the object's generic methods or payload."""
+        reason="unverified_veggies_closed_reference"
+        identities={4:"LevelProperties",0x2e3:"Veggies",0x2e5:"States",0x2e6:"Pattern",
+                    0x2e7:"State",0x479:"AbstractLevelProperties`3",0x47b:"AbstractLevelState`2"}
+        need(len(self.types)>=max(identities),reason)
+        defs={i:self.types[i-1] for i in identities}
+        need(all(type_name(r)==identities[i] and not r.Flags.tdInterface for i,r in defs.items())
+             and defs[0x2e3] is row,reason)
+        owners=rows(self.tables,"NestedClass")
+        for i,outers in ((0x2e3,{4}),(0x2e5,{4,0x2e3}),(0x2e6,{4,0x2e3}),(0x2e7,{4,0x2e3})):
+            matches=[e.EnclosingClass.row for e in owners if e.NestedClass.row is defs[i]]
+            need(len(matches)==1 and any(matches[0] is defs[outer] for outer in outers),reason)
+        for i,n in ((0x479,3),(0x47b,2)):
+            base=defs[i]
+            need(sorted(g.Number for g in rows(self.tables,"GenericParam")
+                        if g.Owner.row is base)==list(range(n)),reason)
+            parent=base.Extends
+            need(table_name(parent)=="TypeRef" and id(parent.row) in self.ref_ids
+                 and type_name(parent.row)=="System.Object",reason)
+            self.scoped(parent.row,"mscorlib","System.Object")
+        for i in (0x2e5,0x2e6):
+            need(self.value_shape(i<<2)==(4,4),reason)
+        state=defs[0x2e7]
+        need(id(state) not in self.generic,reason)
+        enums=((0x11,0x2e5),(0x11,0x2e6))
+        need(set(self.closed_local_base(state,0x47b,2))==set(enums),reason)
+        args=self.closed_local_base(row,0x479,3)
+        need(args[0]==(0x12,0x2e7) and set(args[1:])==set(enums),reason)
+
     def is_reference(self,row):
         need(id(row) not in self.generic,"unsupported_generic_storage")
-        need(parent_type_name(row) not in ("System.ValueType","System.Enum"),
-             "misdeclared_reference_storage")
+        if table_name(getattr(row,"Extends",None))=="TypeSpec" and self.type_ids.get(id(row))==0x2e3:
+            self.prove_veggies_properties_reference(row)
+        else:
+            need(parent_type_name(row) not in ("System.ValueType","System.Enum"),
+                 "misdeclared_reference_storage")
 
     def prove_engine_object(self,table,target,module):
         """Close actual CLR inheritance within linked official Unity assemblies."""

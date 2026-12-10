@@ -84,6 +84,67 @@ class StageManagedStorageTests(unittest.TestCase):
         with self.assertRaisesRegex(m.StageStorageError,"^misdeclared_reference_storage$"):
             raw.resolve_reference((2<<2)|1)
 
+    def test_original_shaped_closed_properties_prove_only_reference_slot(self):
+        raw,canon,_,component=fixture()
+        refs=raw.refs
+        def engine_ref(name):
+            return Row(TypeNamespace="System",TypeName=name)
+        obj,enum=engine_ref("Object"),engine_ref("Enum")
+        refs.extend((obj,enum))
+        raw.ref_ids.update({id(obj):2,id(enum):3})
+        raw.scoped=lambda r,mod,n: (raw.tables,r)
+        def td(name,parent=None,fields=()):
+            return Row(TypeNamespace="",TypeName=name,Extends=parent,
+                       Flags=Row(tdInterface=False),FieldList=fields)
+        def code(n):
+            return bytes([n]) if n<128 else bytes([0x80|(n>>8),n&255])
+        def spec(base,*args):
+            return Row(Signature=b"\x15\x12"+code(base<<2)+bytes([len(args)])+
+                       b"".join(bytes([k])+code(n<<2) for k,n in args))
+        enums=((0x11,0x2e6),(0x11,0x2e5))
+        veggie_sig=spec(0x479,(0x12,0x2e7),*enums)
+        state_sig=spec(0x47b,*enums)
+        raw.tables.TypeSpec=Row(rows=[veggie_sig,state_sig])
+        def as_base(rid):
+            out=link("TypeSpec",raw.tables.TypeSpec.rows[rid-1])
+            out.row_index=rid
+            return out
+        scalar=Row(row=Row(Name="value__",Signature=b"\x06\x08",
+                           Flags=Row(fdStatic=False,fdRTSpecialName=True,fdSpecialName=True,
+                                     fdHasFieldRVA=False,fdLiteral=False)))
+        definitions={4:td("LevelProperties"),0x2e3:td("Veggies",as_base(1)),
+                     0x2e5:td("States",link("TypeRef",enum),[scalar]),
+                     0x2e6:td("Pattern",link("TypeRef",enum),[scalar]),
+                     0x2e7:td("State",as_base(2)),
+                     0x479:td("AbstractLevelProperties`3",link("TypeRef",obj)),
+                     0x47b:td("AbstractLevelState`2",link("TypeRef",obj))}
+        raw.types.extend(td(f"UnusedExtra{i}") for i in range(0x47b-len(raw.types)))
+        for k,r in definitions.items():
+            raw.types[k-1]=r
+            raw.type_ids[id(r)]=k
+        raw.tables.NestedClass=Row(rows=[
+            Row(NestedClass=link("TypeDef",definitions[i]),EnclosingClass=link("TypeDef",definitions[o]))
+            for i,o in ((0x2e3,4),(0x2e5,0x2e3),(0x2e6,0x2e3),(0x2e7,0x2e3))])
+        raw.tables.GenericParam=Row(rows=[Row(Owner=link("TypeDef",definitions[i]),Number=j)
+                                         for i,arity in ((0x479,3),(0x47b,2)) for j in range(arity)])
+        component.FieldList[0].row.Signature=b"\x06\x12"+code(0x2e3<<2)
+        out=raw.build((m.ASSEMBLY,"","FixtureSprite"),(canon,))
+        self.assertEqual(out["reference_slot_shapes"]["0x04000002"],
+                         {"width":4,"shape":"class","raw_type_token":"0x020002e3"})
+        self.assertNotIn("0x020002e3",out["object_sizes"])
+        good=veggie_sig.Signature
+        for bad in (good[:-1],good+b"\x00",spec(0x47b,(0x12,0x2e7),*enums).Signature,
+                    spec(0x479,(0x11,0x2e7),*enums).Signature,
+                    spec(0x479,(0x12,0x2e7),enums[0],enums[0]).Signature):
+            with self.subTest(bad=bad),self.assertRaisesRegex(m.StageStorageError,
+                                                              "^unverified_veggies_closed_reference$"):
+                veggie_sig.Signature=bad
+                raw.resolve_reference(0x2e3<<2)
+        veggie_sig.Signature=good
+        definitions[0x2e3].Extends.row_index=2
+        with self.assertRaisesRegex(m.StageStorageError,"^unverified_veggies_closed_reference$"):
+            raw.resolve_reference(0x2e3<<2)
+
     def test_direct_engine_root_keeps_only_its_own_fields(self):
         raw,canon,parent,child=fixture()
         child.Extends=parent.Extends
