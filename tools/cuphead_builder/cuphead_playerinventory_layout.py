@@ -160,3 +160,17 @@ def prove_inventory_startup(md, game, mono_methods):
     return {"layouts":layouts, "closed_list_ctors":{e[-1]: (e[4], e[0], e[5]) for e in LISTS},
             "weapon_add_sites":(0x94525,0x94535), "weapon_initial_growth_capacity":4,
             "supports_general_runtime_list":False}
+
+
+def enroll_inventory_startup(proof, fields, refs, object_sizes):
+    """Install the exact layout derived above before emitting constructor code."""
+    for owner,name in ((INVENTORIES,"PlayerInventories"),(INVENTORY,"PlayerInventory")):
+        owner_key=f"0x{owner:08x}"
+        size=proof["layouts"][owner]["payload_size"]
+        object_sizes[owner_key]=size
+        refs[owner_key]=name
+        for token,label,signature,_,_ in FIELDS[owner]:
+            fact=proof["layouts"][owner]["fields"].get(token)
+            if fact is not None:
+                fields[f"0x{token:08x}"]={"owner":name,"owner_token":owner_key,"symbol":name+"::"+label,
+                                           "signature_hex":signature,"object_size":size,"offset":fact[0]}

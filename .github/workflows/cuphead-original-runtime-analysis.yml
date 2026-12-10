@@ -25,6 +25,7 @@ on:
       - tools/cuphead_builder/cuphead_prefab_sprite_source.py
       - tools/cuphead_builder/cuphead_prefab_sprite_links.py
       - tools/cuphead_builder/cuphead_prefab_animator_source.py
+      - tools/cuphead_builder/cuphead_prefab_animator_links.py
       - tools/cuphead_builder/cuphead_original_player_prefab_registry.py
       - tools/cuphead_builder/cuphead_player_animation_layout.py
       - tools/cuphead_builder/cuphead_player_manager_layout.py
@@ -341,6 +342,14 @@ jobs:
           python -m unittest discover -s tools/cuphead_builder -p test_cuphead_bounds_positions.py -v
           rm -f "$CUPHEAD_VEGGIES_BOUNDS_JSON"
 
+
+      - name: Verify private original Animator dependency provenance
+        continue-on-error: true
+        run: |
+          set -euo pipefail
+          GAME="$(cat /tmp/cuphead-game-path.txt)"
+          python -m tools.cuphead_builder.cuphead_prefab_animator_links \
+            "$GAME" "$RUNNER_TEMP/private-veggies-player-template.json"
 
       - name: Execute original prefab base OnAwake in ARM11 fixture
         id: fresh_prefab_awake

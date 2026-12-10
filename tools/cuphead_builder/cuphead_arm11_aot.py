@@ -488,6 +488,67 @@ def playerdata_list_ctor_site(token, record, ins, operand):
     return tag,helper
 
 
+INVENTORY_CTOR=0x06000ef0
+INVENTORIES_CTOR=0x06000eee
+INVENTORY_LISTS=(
+    (0x944fa,0x686,0x02000357,"15120501118d5c",0x1805,"_weapons",8,"0x02b00005","weapon"),
+    (0x94505,0x687,0x02000358,"15120501118d60",0x1806,"_supers",12,"0x02b00006","super"),
+    (0x94510,0x688,0x02000359,"15120501118d64",0x1807,"_charms",16,"0x02b00007","charm"),
+)
+INVENTORY_LIST_CTORS={row[0]:row for row in INVENTORY_LISTS}
+INVENTORY_LIST_FIELDS={row[0]+5:row for row in INVENTORY_LISTS}
+INVENTORY_ADD_SITES=(0x94525,0x94535)
+
+
+def inventory_member_site(ins, operand, opcode, rid, name, signature, spec):
+    instruction=(b"\x73" if opcode=="newobj" else b"\x6f")+(0x0a000000|rid).to_bytes(4,"little")
+    method="System.Collections.Generic.List`1::"+name
+    require(ins.get("opcode")==opcode and ins.get("bytes")==instruction.hex() and isinstance(operand,dict)
+            and tuple(operand.get(x) for x in ("kind","table","rid","signature_hex"))==
+            ("metadata_token","MemberRef",rid,signature)
+            and operand.get("symbol") in ("::"+name,method),
+            "unverified original inventory closed list member")
+    keys=("declaring_symbol","scope_assembly","scope_public_key_token","owner_type_spec_hex")
+    # Only the raw linked receipt admits missing legacy sidecar scope. Any
+    # supplied scope must match the signed TypeSpec exactly in all fields.
+    require(not any(k in operand for k in keys) or tuple(operand.get(k) for k in keys)==
+            (method,"mscorlib","b77a5c561934e089",spec),
+            "unverified original inventory closed list scope")
+
+
+def validate_player_inventory_proof(proof, methods, fields, object_sizes, ref_types,
+                                    closed_lists, array_types, value_types):
+    list_fields={0x04000000|rid:(offset,sig) for _,_,_,sig,rid,_,offset,_,_ in INVENTORY_LISTS}
+    layouts={0x02000410:{"payload_size":12,"fields":{0x040017ff:(0,"i4"),0x04001800:(4,0x02000411),
+                                                   0x04001801:(8,0x02000411)}},
+             0x02000411:{"payload_size":20,"fields":{0x04001803:(0,"i4"),0x04001804:(4,"bool"),**list_fields}}}
+    require(proof=={"layouts":layouts,
+                    "closed_list_ctors":{row[0]:(0x0a000000|row[1],row[2],row[3]) for row in INVENTORY_LISTS},
+                    "weapon_add_sites":INVENTORY_ADD_SITES,"weapon_initial_growth_capacity":4,
+                    "supports_general_runtime_list":False},
+            "invalid original inventory closed list proof")
+    for k,name,size,expected in (
+            (INVENTORIES_CTOR,"PlayerInventories",12,((0x17ff,"dummy","0608",0),
+               (0x1800,"playerOne","06129044",4),(0x1801,"playerTwo","06129044",8))),
+            (INVENTORY_CTOR,"PlayerInventory",20,((0x1803,"money","0608",0),(0x1804,"newPurchase","0602",4),
+               *((row[4],row[5],"06"+row[3],row[6]) for row in INVENTORY_LISTS)))):
+        owner="0x02000410" if k==INVENTORIES_CTOR else "0x02000411"
+        record=methods.get(k,{})
+        require(tuple(record.get(x) for x in ("assembly","declaring_type_token","type","name","signature_hex"))==
+                ("Assembly-CSharp.dll",owner,name,".ctor","200001") and nonvirtual_instance(record)
+                and ref_types.get(owner)==name and (object_sizes or {}).get(owner)==size,
+                "invalid original inventory exact constructor or layout")
+        for rid,label,sig,offset in expected:
+            field=(fields or {}).get(f"0x{0x04000000|rid:08x}",{})
+            require(tuple(field.get(x) for x in ("owner","owner_token","symbol","signature_hex","object_size","offset"))==
+                    (name,owner,name+"::"+label,sig,size,offset),
+                    "invalid original inventory exact field layout")
+    inventory_tags={row[7] for row in INVENTORY_LISTS}|{"0x02e00009","0x02e0000a","0x02e0000b"}
+    require(not (inventory_tags & (set(ref_types)|set(value_types or {})
+             |{a.get("tag") for a in (array_types or {}).values()}|{v.get("tag") for v in closed_lists.values()})),
+            "inventory list runtime tag collides with an unrelated binding")
+
+
 def validate_playerdata_list_proof(proof, fields, object_sizes, ref_types, closed_lists, array_types, value_types):
     owner="0x0200040b"
     zone_field=(fields or {}).get("0x040017d2",{})
@@ -1558,6 +1619,7 @@ def lower_method(token, record, get_sig, methods, fields, enum32, ref_types, met
                        and record.get("type")=="Level" and record.get("name")=="CreatePlayers"
                        and record.get("signature_hex")=="200001")
     playerdata_lists=player_find_proof is not None and "playerdata_lists" in player_find_proof
+    inventory_ctor=(player_find_proof is not None and "inventory" in player_find_proof and token==INVENTORY_CTOR)
     locals_ = locals_signature(token, record, enum32, local_signatures, ref_types, value_types, player_find_array,
                                playerdata_list_locals=playerdata_lists and token==0x06000e89)
     player_arrays=player_find_proof.get("arrays",{}) if player_find_array else {}
@@ -2346,6 +2408,28 @@ def lower_method(token, record, get_sig, methods, fields, enum32, ref_types, met
                 else:
                     drops, required = 2, (types[-2], "float")
                     statement = f"{local} = cup_u32({stack(1, 'float')});"
+            elif (inventory_ctor and ((op=="stfld" and ins["offset"] in INVENTORY_LIST_FIELDS) or
+                                      (op=="ldfld" and ins["offset"] in (0x9451b,0x9452b)))):
+                row=(INVENTORY_LIST_FIELDS[ins["offset"]] if op=="stfld" else INVENTORY_LISTS[0])
+                _,_,_,_,rid,label,offset,tag,_=row
+                obj,kind="self","ref:"+tag
+                instruction=(b"\x7d" if op=="stfld" else b"\x7b")+(0x04000000|rid).to_bytes(4,"little")
+                expect=(obj,kind) if op=="stfld" else (obj,)
+                require(len(types)>=len(expect) and types[-len(expect):]==expect and
+                        ins.get("opcode")==op and ins.get("bytes")==instruction.hex() and isinstance(operand,dict)
+                        and tuple(operand.get(k) for k in ("kind","table","rid","declaring_type_token","symbol"))==
+                        ("metadata_token","Field",rid,"0x02000411","PlayerInventory::"+label),
+                        "unverified original inventory exact list field")
+                drops,required=len(expect),expect
+                guard="u32 bytes; if (!cup_rt_read_payload_size(self, 0x02000411u, &bytes) || bytes!=20u) __builtin_trap();"
+                if op=="stfld":
+                    statement=(f"{{ {guard} if (!cup_rt_store_ref(self+{offset}u,{stack(1,kind)},{tag}u)) "
+                               "__builtin_trap(); }")
+                else:
+                    adds,pushed=1,(kind,)
+                    word=" | ".join(f"((u32)self[{offset+byte}u] << {8*byte})" for byte in range(4))
+                    statement=(f"{{ {guard} {stack(1,kind)}=cup_ref({word}); "
+                               f"if (cup_rt_typeof({stack(1,kind)})!={tag}u) __builtin_trap(); }}")
             elif (playerdata_lists and token==0x06000e82 and op=="stfld" and ins["offset"]==0x9252a):
                 kind="ref:"+PLAYERDATA_ZONE_LIST
                 binding=fields["0x040017d2"]
@@ -2638,6 +2722,21 @@ def lower_method(token, record, get_sig, methods, fields, enum32, ref_types, met
                 dest = stack(1, kind)
                 statement = (f"{dest} = cup_u_create_named_gameobject({stack(1, types[-1])}); "
                              f"if (!{dest}) {{ __builtin_trap(); }}")
+            elif inventory_ctor and op=="newobj" and ins["offset"] in INVENTORY_LIST_CTORS:
+                row=INVENTORY_LIST_CTORS[ins["offset"]]
+                _,rid,_,spec,_,_,_,tag,helper=row
+                inventory_member_site(ins,operand,"newobj",rid,".ctor","200001",spec)
+                kind="ref:"+tag
+                adds,pushed=1,(kind,)
+                dest=stack(0,kind)
+                statement=f"{dest}=cup_u_new_playerdata_{helper}_list(); if (!{dest}) {{ __builtin_trap(); }}"
+            elif inventory_ctor and op=="callvirt" and ins["offset"] in INVENTORY_ADD_SITES:
+                inventory_member_site(ins,operand,"callvirt",0x67d,"Add","2001011300",INVENTORY_LISTS[0][3])
+                kind="ref:"+INVENTORY_LISTS[0][7]
+                require(height>=2 and types[-2:]==(kind,"value"),"inventory Weapon Add needs its exact enum stack")
+                drops,required=2,(kind,"value")
+                statement=(f"if (!cup_u_playerdata_weapon_list_add({stack(2,kind)}, {stack(1)})) "
+                           "{ __builtin_trap(); }")
             elif (playerdata_lists and op=="newobj" and token in PLAYERDATA_LIST_CTORS and
                   ins["offset"]==PLAYERDATA_LIST_CTORS[token][0]):
                 tag,helper=playerdata_list_ctor_site(token,record,ins,operand)
@@ -3649,6 +3748,10 @@ def emit_c(methods, roots, fields=None, enum32=None, ref_types=None, method_owne
                 "0x02e00007" not in (value_types or {}) and
                 all(a.get("tag")!="0x02e00007" for a in (array_types or {}).values()),
                 "invalid original PlayerData puzzle layout")
+    if player_find_proof is not None and "inventory" in player_find_proof:
+        require(arena_ref_writes,"inventory layout requires checked arena writes")
+        validate_player_inventory_proof(player_find_proof["inventory"],methods,fields,object_sizes,
+                                        ref_types,closed_lists,array_types,value_types)
     if player_find_proof is not None and "playerdata_lists" in player_find_proof:
         require(arena_ref_writes,"PlayerData list proof needs checked arena writes")
         validate_playerdata_list_proof(player_find_proof["playerdata_lists"],fields,object_sizes,ref_types,
@@ -4182,6 +4285,10 @@ def emit_c(methods, roots, fields=None, enum32=None, ref_types=None, method_owne
     if any("cup_u_read_component_gameobject(" in body for body in bodies):
         header.append("extern int cup_u_read_component_gameobject(const unsigned char *, unsigned char **);")
     for symbol,prototype in (
+        ("cup_u_new_playerdata_weapon_list","unsigned char *cup_u_new_playerdata_weapon_list(void);"),
+        ("cup_u_new_playerdata_super_list","unsigned char *cup_u_new_playerdata_super_list(void);"),
+        ("cup_u_new_playerdata_charm_list","unsigned char *cup_u_new_playerdata_charm_list(void);"),
+        ("cup_u_playerdata_weapon_list_add","int cup_u_playerdata_weapon_list_add(unsigned char *,u32);"),
         ("cup_u_new_playerdata_zone_list","unsigned char *cup_u_new_playerdata_zone_list(void);"),
         ("cup_u_new_playerdata_int32_list","unsigned char *cup_u_new_playerdata_int32_list(void);"),
         ("cup_u_read_save_slot_array","int cup_u_read_save_slot_array(unsigned char **);"),

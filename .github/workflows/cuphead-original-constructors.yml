@@ -223,6 +223,8 @@ jobs:
               tools.cuphead_builder.test_cuphead_level_progress_payload \
               tools.cuphead_builder.test_cuphead_level_progress_managers \
               tools.cuphead_builder.test_cuphead_playerinventory_layout \
+              tools.cuphead_builder.test_cuphead_playerinventory_aot \
+              tools.cuphead_builder.test_cuphead_levels_values_proof \
               tools.cuphead_builder.test_cuphead_playerdata_dialogue_proof \
               tools.cuphead_builder.test_cuphead_playerdata_list_proof \
               tools.cuphead_builder.test_cuphead_level_current \

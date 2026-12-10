@@ -21,6 +21,8 @@ try:
     from .cuphead_playerdata_layout import PlayerDataLayoutError, prove_playerdata_layout, puzzle_layout_receipt
     from .cuphead_playerdata_child_layout import ChildLayoutError, prove_playerdata_child_layouts
     from .cuphead_playerdata_list_proof import CLR, PlayerDataListProofError, prove_playerdata_lists
+    from .cuphead_playerinventory_layout import PlayerInventoryLayoutError, enroll_inventory_startup, prove_inventory_startup
+    from .cuphead_transform_list_proof import TransformListProofError
 except ImportError:
     import cuphead_arm11_aot as aot
     from cuphead_collision_layout import Metadata
@@ -32,6 +34,8 @@ except ImportError:
     from cuphead_playerdata_layout import PlayerDataLayoutError, prove_playerdata_layout, puzzle_layout_receipt
     from cuphead_playerdata_child_layout import ChildLayoutError, prove_playerdata_child_layouts
     from cuphead_playerdata_list_proof import CLR, PlayerDataListProofError, prove_playerdata_lists
+    from cuphead_playerinventory_layout import PlayerInventoryLayoutError, enroll_inventory_startup, prove_inventory_startup
+    from cuphead_transform_list_proof import TransformListProofError
 
 
 def probe(folder,dll,compiler):
@@ -70,6 +74,13 @@ def probe(folder,dll,compiler):
                     binding["playerdata_lists"]=prove_playerdata_lists(md,md.game.net.mdtables,methods,mono)
                 except PlayerDataListProofError:
                     pass  # Never bind a collection by name or unchecked audit metadata.
+                try:
+                    inventory=prove_inventory_startup(md,methods,mono)
+                except (PlayerInventoryLayoutError,TransformListProofError,PlayerDataLayoutError,PlayerDataListProofError):
+                    pass  # The raw fixture reports the refusal; this leaves native allocation unbound.
+                else:
+                    enroll_inventory_startup(inventory,fields,refs,object_sizes)
+                    binding["inventory"]=inventory
                 try:
                     child_layouts=prove_playerdata_child_layouts(md,md.game.net.mdtables)
                 except ChildLayoutError:
