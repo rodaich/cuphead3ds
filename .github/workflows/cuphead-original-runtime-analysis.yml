@@ -163,6 +163,7 @@ jobs:
             --summary-only --expand-externals --generate-script-fields --physics-links \
             --execute-arm11-parent-plan arm-none-eabi-gcc \
             --verify-player-template \
+            --execute-arm11-player-template arm-none-eabi-gcc \
             --private-bounds-json "$RUNNER_TEMP/private-veggies-bounds.json" \
             > "$RUNNER_TEMP/cuphead-original-physics-links.json"
           cat "$RUNNER_TEMP/cuphead-original-physics-links.json"

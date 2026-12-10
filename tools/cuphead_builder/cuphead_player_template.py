@@ -246,7 +246,7 @@ def plan_private_player_template(graph, load_missing=None):
                          for source, node in instances.items()],
             "covers_reference_materialization": False, "covers_runtime_instantiation": False}
 
-def summarize_player_template(graph, load_missing=None):
+def summarize_player_template(graph, load_missing=None, native_check=None):
     """Safe counts only. Detailed plan remains in memory."""
     try:
         plan = plan_private_player_template(graph, load_missing)
@@ -255,7 +255,10 @@ def summarize_player_template(graph, load_missing=None):
     rows = plan["owners"]
     components = [c for row in rows for c in row["components"]]
     pointers = Counter(r["classification"] for source in plan["pointers"] for r in source["references"])
-    return {"status": plan["status"], "owners": len(rows), "ordered_components": len(components),
-            "root_required_roles": len(ROLES),
-            "pointer_class_counts": dict(sorted(pointers.items())),
-            "covers_reference_materialization": False, "covers_runtime_instantiation": False}
+    result = {"status": plan["status"], "owners": len(rows), "ordered_components": len(components),
+              "root_required_roles": len(ROLES),
+              "pointer_class_counts": dict(sorted(pointers.items())),
+              "covers_reference_materialization": False, "covers_runtime_instantiation": False}
+    if native_check is not None:
+        result["arm11"] = native_check(plan)
+    return result

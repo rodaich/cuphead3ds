@@ -18,6 +18,7 @@ from pathlib import Path
 try:
     from .cuphead_level_contract import collision_owner_summary, extract_private_veggies_bounds, prove_veggies_boot_contract
     from .cuphead_player_template import PlayerTemplateError, summarize_player_template
+    from .cuphead_player_template_native import PlayerTemplateNativeError, check_player_template_native
     from .cuphead_level_pose import summarize_veggies_anchor_pose
     from .cuphead_physics_settings import read_settings
     from .cuphead_parent_boot import ParentBootError, plan_active_self, plan_parents
@@ -28,6 +29,7 @@ try:
 except ImportError:
     from cuphead_level_contract import collision_owner_summary, extract_private_veggies_bounds, prove_veggies_boot_contract
     from cuphead_player_template import PlayerTemplateError, summarize_player_template
+    from cuphead_player_template_native import PlayerTemplateNativeError, check_player_template_native
     from cuphead_level_pose import summarize_veggies_anchor_pose
     from cuphead_physics_settings import read_settings
     from cuphead_parent_boot import ParentBootError, plan_active_self, plan_parents
@@ -344,7 +346,10 @@ def generate_script_payload(obj, header, types, externals, readers, resolver, sc
 
 
 def stage_graph(install: Path, selector: str, *, loader=None, resolve_externals=False, expand_externals=False,
-                generate_script_fields=False, physics_only=False, verify_player_template=False) -> dict:
+                generate_script_fields=False, physics_only=False, verify_player_template=False,
+                player_template_compiler=None) -> dict:
+    if player_template_compiler and not verify_player_template:
+        raise StageIndexError("native player-template check needs the verified original prefab planner")
     if verify_player_template and not (physics_only and generate_script_fields):
         raise StageIndexError("player template needs verified physics links and generated script fields")
     if physics_only and not expand_externals:
@@ -470,9 +475,17 @@ def stage_graph(install: Path, selector: str, *, loader=None, resolve_externals=
             except (KeyError, ValueError, TypeError, OSError) as exc:
                 raise PlayerTemplateError("player_template_target_decode_failed:" + type(exc).__name__) from None
 
+        def native_structure(plan):
+            try:
+                return check_player_template_native(plan, player_template_compiler)
+            except Exception as exc:
+                return {"status": str(exc) if isinstance(exc, PlayerTemplateNativeError) else type(exc).__name__,
+                        "covers_runtime_instantiation": False}
+
         template_summary = summarize_player_template(
             {"scene": selection, "serialized_file": level_path.name, "objects": result, "external_closure": closure},
             load_player_structure,
+            native_structure if player_template_compiler else None,
         )
     else:
         template_summary = None
@@ -529,6 +542,8 @@ def main(argv=None) -> int:
                         help="recover stripped Unity 2017 MonoBehaviour schemas from the local Managed DLLs")
     parser.add_argument("--verify-player-template", action="store_true",
                         help="validate the original player prefab structural closure; report safe counts only")
+    parser.add_argument("--execute-arm11-player-template", metavar="COMPILER",
+                        help="test the verified private prefab structure with ARM11 fixture wrappers")
     parser.add_argument("--private-bounds-json", type=Path,
                         help="write verified original level12 bounds inputs to a new local file, not stdout")
     parser.add_argument("--require-closed", action="store_true",
@@ -541,7 +556,8 @@ def main(argv=None) -> int:
     try:
         graph = stage_graph(args.installation, args.scene, resolve_externals=args.resolve_externals,
                             expand_externals=args.expand_externals, generate_script_fields=args.generate_script_fields,
-                            physics_only=args.physics_links, verify_player_template=args.verify_player_template)
+                            physics_only=args.physics_links, verify_player_template=args.verify_player_template,
+                            player_template_compiler=args.execute_arm11_player_template)
     except (OSError, StageIndexError) as exc:
         print(f"stage graph: {exc}", file=sys.stderr)
         return 1
