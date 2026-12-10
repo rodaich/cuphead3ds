@@ -15,6 +15,7 @@ on:
       - 'tools/cuphead_builder/cuphead_player_find_binding.py'
       - 'tools/cuphead_builder/cuphead_player_startup_probe.py'
       - 'tools/cuphead_builder/cuphead_transform_list_proof.py'
+      - 'tools/cuphead_builder/cuphead_transform_list_growth_probe.py'
       - 'tools/cuphead_builder/cuphead_collision_layout.py'
       - 'tools/cuphead_builder/cuphead_damage_binding.py'
       - 'tools/cuphead_builder/cuphead_motion_smoke.py'
@@ -181,4 +182,6 @@ jobs:
                 tools.cuphead_builder.test_cuphead_transform_list_proof -v
             python -m tools.cuphead_builder.cuphead_player_startup_probe "$workspace/damage-proof" \
               "$workspace/Assembly-CSharp.dll" --cc arm-none-eabi-gcc
+            python -m tools.cuphead_builder.cuphead_transform_list_growth_probe "$workspace/damage-proof" \
+              "$workspace/Assembly-CSharp.dll"
           fi
