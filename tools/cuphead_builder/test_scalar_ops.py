@@ -77,6 +77,36 @@ class ScalarOps(unittest.TestCase):
                 self.check(op, "0002080808", 2,
                            "return cup_aot_06000001(0x80000000u, 0xffffffffu);", trap=True)
 
+    def test_signed_integer_to_binary32(self):
+        self.check("conv.r4", "00010c08", 1,
+                   "return cup_aot_06000001(0xfffffffdu) != -3.0f || "
+                   "cup_aot_06000001(0x80000000u) != -2147483648.0f || "
+                   "cup_aot_06000001(16777217u) != 16777216.0f;")
+
+    def test_binary32_identity(self):
+        self.check("conv.r4", "00010c0c", 1,
+                   "union {float f; u32 b;} v = {.f = cup_aot_06000001(-0.0f)}; "
+                   "return cup_aot_06000001(2.5f) != 2.5f || v.b != 0x80000000u;")
+
+    def test_binary32_to_signed_integer(self):
+        self.check("conv.i4", "0001080c", 1,
+                   "return cup_aot_06000001(-3.75f) != 0xfffffffdu || "
+                   "cup_aot_06000001(3.75f) != 3u || "
+                   "cup_aot_06000001(-2147483648.0f) != 0x80000000u;")
+
+    def test_binary32_to_unsigned_integer(self):
+        self.check("conv.u4", "0001090c", 1,
+                   "return cup_aot_06000001(-0.75f) != 0u || "
+                   "cup_aot_06000001(3.75f) != 3u || "
+                   "cup_aot_06000001(4294967040.0f) != 0xffffff00u;")
+
+    def test_binary32_conversion_invalid_values_trap(self):
+        for op, value in (("conv.i4", "2147483648.0f"), ("conv.i4", "-2147483904.0f"),
+                          ("conv.u4", "-1.0f"), ("conv.u4", "4294967296.0f"),
+                          ("conv.i4", "__builtin_nanf(\"\")"), ("conv.u4", "__builtin_inff()")):
+            with self.subTest(op=op, value=value):
+                self.check(op, "0001080c", 1, f"return cup_aot_06000001({value});", trap=True)
+
     def test_reject_invalid_types(self):
         for op, signature, nargs in (("and", "00020c0c0c", 2), ("add", "000208080c", 2),
                                      ("conv.i1", "0001080c", 1), ("div", "00020c0c0c", 2)):
