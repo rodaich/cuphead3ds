@@ -18,9 +18,11 @@ import tempfile
 try:
     from . import cuphead_arm11_aot as aot
     from .cuphead_collision_layout import Metadata, blob, rows, table_name, type_name
+    from .cuphead_raycast_debug import WRAPPER, prove_debug_draw_line
 except ImportError:
     import cuphead_arm11_aot as aot
     from cuphead_collision_layout import Metadata, blob, rows, table_name, type_name
+    from cuphead_raycast_debug import WRAPPER, prove_debug_draw_line
 
 GAME = "Assembly-CSharp.dll"
 CORE = "UnityEngine.CoreModule.dll"
@@ -134,6 +136,8 @@ def probe(folder, dll, compiler):
     proofs = dict(raycast_platform_proof=platform, raycast_owner_math_proof=aot.audit_raycast_owner_math(index,core,mono),
                   raycast_world_position_proof=aot.audit_raycast_world_position(index,core),
                   raycast_geometry=aot.audit_raycast_directions(index,core,v2),
+                  raycast_color_proof=aot.audit_raycast_color(index,core),
+                  raycast_debug_proof=prove_debug_draw_line(dll,game[WRAPPER]),
                   single_boxcast_proof=aot.audit_single_boxcast_overload(physics))
     try:
         source = aot.emit_c(game, [ROOT], fields=fields, enum32=enum32, ref_types=refs,

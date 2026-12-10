@@ -140,6 +140,7 @@ def bounds_member(operand):
 
 EXTERNAL_SCOPES = {
     "UnityEngine.Rect": "UnityEngine.CoreModule",
+    "UnityEngine.Color": "UnityEngine.CoreModule",
     "UnityEngine.Vector2": "UnityEngine.CoreModule",
     "UnityEngine.Vector3": "UnityEngine.CoreModule",
     "UnityEngine.Quaternion": "UnityEngine.CoreModule",
@@ -152,7 +153,7 @@ EXTERNAL_SCOPES = {
 }
 CAMERA_VALUE_FIELDS = {"UnityEngine.Vector3": ("x", "y", "z"),
                        "UnityEngine.Quaternion": ("x", "y", "z", "w")}
-EXTERNAL_REF_NAMES = set(EXTERNAL_SCOPES) - {"UnityEngine.Rect", "UnityEngine.Vector2", *CAMERA_VALUE_FIELDS}
+EXTERNAL_REF_NAMES = set(EXTERNAL_SCOPES) - {"UnityEngine.Rect", "UnityEngine.Vector2", "UnityEngine.Color", *CAMERA_VALUE_FIELDS}
 BIN = {"add": "+", "sub": "-", "mul": "*", "and": "&", "or": "|", "xor": "^"}
 COMPARE = {
     "ceq": ("==", False), "cgt": (">", True), "cgt.un": (">", False),
@@ -1451,7 +1452,7 @@ def scoped_string_accessor(operand):
 
 def lower_method(token, record, get_sig, methods, fields, enum32, ref_types, method_owners,
                  local_signatures, factories, object_sizes, arena_ref_writes, base_prefixes, test_types,
-                 unity_registry, lookup_types, store_types, value_types, closed_lists, externals, array_types, fixed_time, vector2_math, camera_values, core_quat, boxcast_replay, hit_access, managed_ascii_casing, core_rect, bounds_positions, bounds_slots_setup, nullable_float, setup_layer_names, transform_helpers, transform_parent_property, level_bounds_insert, level_world_activation, raycast_geometry, single_boxcast_proof, raycast_world_position_proof, raycast_owner_math_proof, raycast_platform_proof, player_input_awake_proof):
+                 unity_registry, lookup_types, store_types, value_types, closed_lists, externals, array_types, fixed_time, vector2_math, camera_values, core_quat, boxcast_replay, hit_access, managed_ascii_casing, core_rect, bounds_positions, bounds_slots_setup, nullable_float, setup_layer_names, transform_helpers, transform_parent_property, level_bounds_insert, level_world_activation, raycast_geometry, single_boxcast_proof, raycast_world_position_proof, raycast_owner_math_proof, raycast_platform_proof, player_input_awake_proof, raycast_color_proof, raycast_debug_proof):
     require(record.get("body_status") == "decoded", "method body was not decoded")
     require(record.get("exception_handlers") == [], "exception handlers or unknown exception metadata")
     markers, result, instance = get_sig(token)
@@ -2477,6 +2478,25 @@ def lower_method(token, record, get_sig, methods, fields, enum32, ref_types, met
                 drops, adds = 2, 1
                 left, right = stack(2, required[0]), stack(1, required[1])
                 statement = f"{stack(2)} = !cup_u_equal({left}, {right});"
+            elif (raycast_color_proof and token==0x06003dae and own_token=="0x02000a1f"
+                  and record.get("assembly")=="Assembly-CSharp.dll" and record.get("type")=="LevelPlayerMotor"
+                  and record.get("name")=="HandleRaycasts" and record.get("signature_hex")=="200001"
+                  and op=="call" and unity_layer_member(operand,"UnityEngine.Color::get_red","00001165")
+                  and operand.get("rid")==0x272):
+                kind = "val:" + RAYCAST_COLOR
+                adds, pushed = 1, (kind,)
+                dst = stack(0,kind)
+                statement = " ".join(f"{dst}.w[{i}] = 0x{word:08x}u;" for i,word in enumerate(raycast_color_proof))
+            elif (raycast_debug_proof and token==0x06000f3a and own_token=="0x0200041f"
+                  and record.get("assembly")=="Assembly-CSharp.dll" and record.get("type")=="Debug"
+                  and record.get("name")=="DrawLine" and record.get("signature_hex")=="000301112111211165"
+                  and op=="call" and unity_layer_member(operand,"UnityEngine.Debug::DrawLine","000301112111211165")
+                  and operand.get("rid")==0x6b2):
+                vec, color = "val:" + BOUNDS_ABI["vec3"], "val:" + RAYCAST_COLOR
+                drops, required = 3, (vec,vec,color)
+                duration, depth = raycast_debug_proof[-2:]
+                statement = (f"if (!cup_u_debug_draw_line({stack(3,vec)}.w, {stack(2,vec)}.w, "
+                             f"{stack(1,color)}.w, 0x{duration:08x}u, {depth}u)) {{ __builtin_trap(); }}")
             elif (player_input_awake_proof and token==PLAYER_INPUT_BASE_AWAKE and op=="call"
                   and ins.get("offset")==player_input_awake_proof[0]
                   and record.get("assembly")=="Assembly-CSharp.dll" and own_token=="0x0200035c"
@@ -2945,7 +2965,7 @@ def field_layout(owner_name, owner_token, operand, fields, enum32, ref_types, th
     return offset, width, marker
 
 
-def emit_c(methods, roots, fields=None, enum32=None, ref_types=None, method_owners=None, local_signatures=None, factories=(), object_sizes=None, arena_ref_writes=False, base_prefixes=None, unity_registry=False, value_types=None, closed_lists=None, external_types=None, array_types=None, proven_collision_arrays=None, fixed_time=None, vector2_math=None, camera_values=None, core_quat=None, settings_hot=None, boxcast_replay=False, hit_access=None, managed_strings=False, managed_ascii_casing=False, core_rect=None, bounds_positions=False, bounds_slots_setup=False, nullable_float=False, setup_layer_names=None, transform_helpers=None, transform_parent_property=False, level_bounds_insert=False, level_world_activation=False, raycast_geometry=None, single_boxcast_proof=None, raycast_world_position_proof=None, raycast_owner_math_proof=None, raycast_platform_proof=None, player_input_awake_proof=None):
+def emit_c(methods, roots, fields=None, enum32=None, ref_types=None, method_owners=None, local_signatures=None, factories=(), object_sizes=None, arena_ref_writes=False, base_prefixes=None, unity_registry=False, value_types=None, closed_lists=None, external_types=None, array_types=None, proven_collision_arrays=None, fixed_time=None, vector2_math=None, camera_values=None, core_quat=None, settings_hot=None, boxcast_replay=False, hit_access=None, managed_strings=False, managed_ascii_casing=False, core_rect=None, bounds_positions=False, bounds_slots_setup=False, nullable_float=False, setup_layer_names=None, transform_helpers=None, transform_parent_property=False, level_bounds_insert=False, level_world_activation=False, raycast_geometry=None, single_boxcast_proof=None, raycast_world_position_proof=None, raycast_owner_math_proof=None, raycast_platform_proof=None, player_input_awake_proof=None, raycast_color_proof=None, raycast_debug_proof=None):
     """Lower selected methods and their same-module call closure."""
     signatures = {}
     definitions = {}
@@ -2983,6 +3003,23 @@ def emit_c(methods, roots, fields=None, enum32=None, ref_types=None, method_owne
     value_types = value_types or {}
     closed_lists = closed_lists or {}
     externals = external_types or {}
+    if raycast_color_proof is not None:
+        require(raycast_color_proof==(0x3f800000,0,0,0x3f800000)
+                and RAYCAST_COLOR not in value_types and RAYCAST_COLOR not in ref_types
+                and externals.get(RAYCAST_COLOR,"UnityEngine.Color")=="UnityEngine.Color",
+                "raycast Color needs exact audited red constructor/ABI")
+        value_types = {**value_types,RAYCAST_COLOR:16}
+        externals = {**externals,RAYCAST_COLOR:"UnityEngine.Color"}
+    if raycast_debug_proof is not None:
+        try:
+            from .cuphead_raycast_debug import PROOF, WRAPPER, exact_record
+        except ImportError:
+            from cuphead_raycast_debug import PROOF, WRAPPER, exact_record
+        require(raycast_debug_proof == PROOF and WRAPPER in methods and raycast_color_proof is not None
+                and externals.get(BOUNDS_ABI["vec3"])=="UnityEngine.Vector3"
+                and value_types.get(BOUNDS_ABI["vec3"])==12,
+                "raycast Debug.DrawLine needs original overload, Color and Vector3 ABI")
+        exact_record(methods[WRAPPER])
     require(type(nullable_float) is bool and NULLABLE_F32_TAG not in value_types and NULLABLE_F32_TAG not in ref_types,
             "invalid reserved Nullable<Single> compiler type")
     if nullable_float:
@@ -3175,8 +3212,10 @@ def emit_c(methods, roots, fields=None, enum32=None, ref_types=None, method_owne
     require(all((token.startswith("0x02") and size in (4, 8))
                 or (externals.get(token) == "UnityEngine.Vector2" and size == 8)
                 or (token in camera_values.values() and size in (12, 16))
+                or (raycast_color_proof and token==RAYCAST_COLOR and size==16)
                 or token in core_quat.values() or (bounds_positions and token in (BOUNDS_ABI["rect"], BOUNDS_ABI["vec3"]))
-                or ((nullable_float or transform_helpers or raycast_world_position_proof) and token == BOUNDS_ABI["vec3"]) or (core_rect and token == core_rect['rect'])
+                or ((nullable_float or transform_helpers or raycast_world_position_proof or raycast_debug_proof)
+                    and token == BOUNDS_ABI["vec3"]) or (core_rect and token == core_rect['rect'])
                 or (hit_access and token == hit_access["hit"] and size == 36)
                 for token, size in value_types.items()), "unverified external value type or aggregate ABI")
     require(all(not token.startswith("0x01") or externals.get(token) in EXTERNAL_REF_NAMES
@@ -3214,7 +3253,7 @@ def emit_c(methods, roots, fields=None, enum32=None, ref_types=None, method_owne
                 continue
             definitions[token], deps = lower_method(token, methods[token], get_sig, methods, fields or {}, enum32,
                                                       ref_types, method_owners, local_signatures, all_factories,
-                                                      object_sizes or {}, arena_ref_writes, base_prefixes, test_types, unity_registry, lookup_types, store_types, value_types, closed_lists, externals, array_types, fixed_time, vector2_math, camera_values, core_quat, boxcast_replay, hit_access, managed_ascii_casing, core_rect, bounds_positions, bounds_slots_setup, nullable_float, setup_layer_names, transform_helpers, transform_parent_property, level_bounds_insert, level_world_activation, raycast_geometry, single_boxcast_proof, raycast_world_position_proof, raycast_owner_math_proof, raycast_platform_proof, player_input_awake_proof)
+                                                      object_sizes or {}, arena_ref_writes, base_prefixes, test_types, unity_registry, lookup_types, store_types, value_types, closed_lists, externals, array_types, fixed_time, vector2_math, camera_values, core_quat, boxcast_replay, hit_access, managed_ascii_casing, core_rect, bounds_positions, bounds_slots_setup, nullable_float, setup_layer_names, transform_helpers, transform_parent_property, level_bounds_insert, level_world_activation, raycast_geometry, single_boxcast_proof, raycast_world_position_proof, raycast_owner_math_proof, raycast_platform_proof, player_input_awake_proof, raycast_color_proof, raycast_debug_proof)
         except Unsupported as exc:
             record = methods.get(token, {})
             raise Unsupported(f"{token:#010x} {record.get('type', '')}::{record.get('name', '')}: {exc}") from exc
@@ -3366,6 +3405,8 @@ def emit_c(methods, roots, fields=None, enum32=None, ref_types=None, method_owne
         header.append("extern int cup_u_read_component_gameobject(const unsigned char *, unsigned char **);")
     if player_input_awake_proof:
         header.append("extern int cup_u_set_monobehaviour_use_gui_layout(const unsigned char *, u32);")
+    if any("cup_u_debug_draw_line(" in body for body in bodies):
+        header.append("extern int cup_u_debug_draw_line(const u32 *, const u32 *, const u32 *, u32, u32);")
     if (raycast_geometry or raycast_owner_math_proof) and not (bounds_positions or bounds_slots_setup or level_bounds_insert):
         header.append("extern int cup_rt_matches_payload(const unsigned char *, u32, u32);")
     if any("cup_u_is_registered_gameobject(" in body for body in bodies):
@@ -3429,6 +3470,55 @@ def core_camera_layout(index):
             fields[f["metadata_token"]] = dict(owner=name, owner_token=token,
                 symbol=f"{name}::{f['name']}", signature_hex=f["signature_hex"], offset=4*i, object_size=size)
     return tokens, values, fields
+
+
+RAYCAST_COLOR = "0x01000019"
+
+
+def audit_raycast_color(index, core):
+    """Validate the exact CoreModule Color layout and the original red construction."""
+    check_external_types({RAYCAST_COLOR:"UnityEngine.Color"},index,"Assembly-CSharp.dll")
+    scope, owner = "UnityEngine.CoreModule.dll","0x02000122"
+    entries = [c for c in index["classes"] if c.get("assembly")==scope and c.get("metadata_token")==owner]
+    require(len(entries)==1 and entries[0].get("full_name")=="UnityEngine.Color"
+            and entries[0].get("layout_kind")=="sequential" and entries[0].get("base_type")=="System.ValueType",
+            "raycast Color requires exact sequential CoreModule type")
+    fields = entries[0].get("field_metadata") or []
+    require(all(type(f.get("static")) is bool for f in fields)
+            and [(f.get("name"),f.get("signature_hex"),f.get("metadata_token")) for f in fields if not f["static"]]
+            == [(name,"060c",f"0x040003{rid:02x}") for rid,name in enumerate("rgba",0x1d)],
+            "raycast Color requires r/g/b/a binary32 fields")
+    def body(token,name,sig,static,locals_hex):
+        row=core.get(token,{})
+        require(row.get("assembly")==scope and row.get("type")=="UnityEngine.Color"
+                and row.get("declaring_type_token")==owner and row.get("name")==name
+                and row.get("signature_hex")==sig and row.get("is_static") is static
+                and row.get("body_status")=="decoded" and row.get("exception_handlers")==[]
+                and (row.get("local_signature_hex") or "")==locals_hex,
+                "unverified original Color::"+name)
+        return row.get("instructions") or []
+    ctor=body(0x06001322,".ctor","2004010c0c0c0c",False,"")
+    require([i["opcode"] for i in ctor]==["nop","ldarg.0","ldarg.1","stfld","ldarg.0","ldarg.2","stfld",
+                                         "ldarg.0","ldarg.3","stfld","ldarg.0","ldarg.s","stfld","ret"]
+            and ctor[11].get("operand") in (4,"argument(0x0004)") and ctor[11].get("bytes")=="0e04",
+            "unexpected original four-component Color constructor body")
+    for n,name in enumerate("rgba"):
+        field=ctor[3*(n+1)].get("operand",{})
+        require(field.get("table")=="Field" and field.get("rid")==0x31d+n and field.get("declaring_type_token")==owner
+                and field.get("symbol")=="UnityEngine.Color::"+name
+                and ctor[3*(n+1)].get("bytes")==f"7d{0x1d+n:02x}030004",
+                "original Color constructor field order does not match exact layout")
+    red=body(0x06001335,"get_red","0000118488",True,"0701118488")
+    require([i["opcode"] for i in red]==["nop","ldc.r4","ldc.r4","ldc.r4","ldc.r4","newobj","stloc.0","br","ldloc.0","ret"]
+            and red[5].get("operand",{}).get("table")=="MethodDef"
+            and red[5]["operand"].get("rid")==0x1322 and red[5].get("bytes")=="7322130006"
+            and red[7].get("operand")==red[8].get("offset"),
+            "unverified original Color.get_red constructor/return")
+    words = tuple(bytes.fromhex(i.get("bytes") or "") for i in red[1:5])
+    require(all(len(x)==5 and x[0]==0x22 for x in words),"missing exact original Color binary32 literals")
+    rgba=tuple(int.from_bytes(x[1:],"little") for x in words)
+    require(rgba==(0x3f800000,0,0,0x3f800000),"original Color.get_red constants changed")
+    return rgba
 
 
 def audit_raycast_owner_math(index, core, mscorlib):
@@ -4138,6 +4228,8 @@ def main(argv=None):
         raycast_platform_proof = None
         player_input_awake = False
         player_input_awake_proof = None
+        raycast_color = False
+        raycast_color_proof = None
         raycast_owner_math_proof = None
         transform_helpers = None
         unity_vector2_math = False
@@ -4166,6 +4258,8 @@ def main(argv=None):
             require(type(unity_camera_values) is bool, "unity_camera_values must be Boolean")
             raycast_platform_lookup = layout.get("raycast_platform_lookup", False)
             require(type(raycast_platform_lookup) is bool, "raycast_platform_lookup must be Boolean")
+            raycast_color = layout.get("raycast_color",False)
+            require(type(raycast_color) is bool, "raycast_color must be Boolean")
             player_input_awake = layout.get("player_input_awake", False)
             require(type(player_input_awake) is bool, "player_input_awake must be Boolean")
             raycast_owner_math = layout.get("raycast_owner_math", False)
@@ -4245,6 +4339,9 @@ def main(argv=None):
                     "native string tag collides with an audited TypeDef")
             require(all(isinstance(v, dict) and v.get("tag") not in type_defs for v in closed_lists.values()),
                     "native list tag collides with an audited TypeDef")
+            if raycast_color:
+                require(args.assembly=="Assembly-CSharp.dll", "raycast Color needs original game scope")
+                raycast_color_proof = audit_raycast_color(index,read_methods(args.methods_jsonl,"UnityEngine.CoreModule.dll"))
             if raycast_owner_math:
                 require(args.assembly=="Assembly-CSharp.dll", "raycast owner/Abs requires original game assembly")
                 raycast_owner_math_proof = audit_raycast_owner_math(index,
@@ -4358,6 +4455,8 @@ def main(argv=None):
         require(not unity_vector2_math or vector2_math is not None, "Vector2 math requires an audited type index")
         require(not unity_camera_values or camera_values is not None, "camera values require an audited type index")
         require(not settings_hot_path or settings_hot is not None, "settings hot path requires an audited type index")
+        require(not raycast_color or raycast_color_proof is not None,
+                "raycast Color requires original CoreModule metadata")
         require(not raycast_owner_math or raycast_owner_math_proof is not None,
                 "raycast owner/Abs requires original CoreModule and mscorlib metadata")
         require(not raycast_world_position or raycast_world_position_proof is not None,
@@ -4392,7 +4491,7 @@ def main(argv=None):
             prove_setup_activation(args.original_game_assembly,methods[SETUP_COLLIDER])
         source = emit_c(methods, args.method, fields, enum32, ref_types,
                         method_owners, local_signatures, args.factory, object_sizes, arena_ref_writes, base_prefixes, unity_registry, value_types, closed_lists, externals, array_types, fixed_time=fixed_time, vector2_math=vector2_math, camera_values=camera_values, settings_hot=settings_hot,
-                        managed_strings=managed_strings, managed_ascii_casing=managed_ascii_casing, bounds_positions=bounds_positions, bounds_slots_setup=bounds_slots_setup, nullable_float=nullable_float, setup_layer_names=setup_layer_names, transform_helpers=transform_helpers, transform_parent_property=parent_property_proven, level_bounds_insert=level_bounds_insert, level_world_activation=activation_proven, raycast_geometry=raycast_geometry_proof, raycast_world_position_proof=raycast_world_position_proof, raycast_owner_math_proof=raycast_owner_math_proof, raycast_platform_proof=raycast_platform_proof, player_input_awake_proof=player_input_awake_proof)
+                        managed_strings=managed_strings, managed_ascii_casing=managed_ascii_casing, bounds_positions=bounds_positions, bounds_slots_setup=bounds_slots_setup, nullable_float=nullable_float, setup_layer_names=setup_layer_names, transform_helpers=transform_helpers, transform_parent_property=parent_property_proven, level_bounds_insert=level_bounds_insert, level_world_activation=activation_proven, raycast_geometry=raycast_geometry_proof, raycast_world_position_proof=raycast_world_position_proof, raycast_owner_math_proof=raycast_owner_math_proof, raycast_platform_proof=raycast_platform_proof, player_input_awake_proof=player_input_awake_proof, raycast_color_proof=raycast_color_proof)
         compile_object(source, args.output, shlex.split(args.cc))
     except (ValueError, OSError, KeyError, subprocess.CalledProcessError) as exc:
         parser.exit(1, f"ARM11 AOT: {exc}\n")

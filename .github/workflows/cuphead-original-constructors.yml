@@ -10,6 +10,7 @@ on:
       - 'tools/cuphead_builder/cuphead_arm11_aot.py'
       - 'tools/cuphead_builder/cuphead_deep_scan.py'
       - 'tools/cuphead_builder/cuphead_raycast_compile_probe.py'
+      - 'tools/cuphead_builder/cuphead_raycast_debug.py'
       - 'tools/cuphead_builder/cuphead_collision_layout.py'
       - 'tools/cuphead_builder/cuphead_damage_binding.py'
       - 'tools/cuphead_builder/cuphead_motion_smoke.py'
@@ -153,9 +154,12 @@ jobs:
           prove_raycast_platform_getcomponent(target / "Assembly-CSharp.dll", methods[0x06003dae])
           print("PASS: original raycast platform MethodSpec verified using only the managed installation")
           PY
-            CUPHEAD_PRIVATE_AUDIT="$workspace/damage-proof" CUPHEAD_REQUIRE_FULL_DEFAULT_CENTER=1 ARM11_CC=arm-none-eabi-gcc \
+            CUPHEAD_PRIVATE_AUDIT="$workspace/damage-proof" CUPHEAD_REQUIRE_FULL_DEFAULT_CENTER=1 \
+              CUPHEAD_ORIGINAL_GAME_ASSEMBLY="$workspace/Assembly-CSharp.dll" ARM11_CC=arm-none-eabi-gcc \
               python -m unittest tools.cuphead_builder.test_cuphead_raycast_world_position \
-                tools.cuphead_builder.test_cuphead_raycast_mathf_abs -v
+                tools.cuphead_builder.test_cuphead_raycast_mathf_abs \
+                tools.cuphead_builder.test_cuphead_raycast_color \
+                tools.cuphead_builder.test_cuphead_raycast_debug -v
             python -m tools.cuphead_builder.cuphead_raycast_compile_probe "$workspace/damage-proof" \
               "$workspace/Assembly-CSharp.dll" --cc arm-none-eabi-gcc
             CUPHEAD_PRIVATE_AUDIT="$workspace/damage-proof" \

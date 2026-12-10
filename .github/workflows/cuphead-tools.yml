@@ -112,7 +112,8 @@ jobs:
           python -m unittest tools.cuphead_builder.test_cuphead_arm11_aot \
             tools.cuphead_builder.test_collision_layout \
             tools.cuphead_builder.test_cuphead_player_input_awake \
-            tools.cuphead_builder.test_collider_property_state -v
+            tools.cuphead_builder.test_collider_property_state \
+            tools.cuphead_builder.test_unity_debug_line -v
 
   windows-azahar-helper:
     runs-on: windows-latest
