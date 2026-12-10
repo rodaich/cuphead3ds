@@ -147,14 +147,27 @@ class BundleAtlases:
             rows = [row for k, row in atlas_rows(tree) if k == expected]
             require(len(rows) == 1, "selected original SpriteAtlas key changed")
 
-            def texture(pointer):
+            def texture(pointer, *, include_metadata=False):
                 file_id, path_id = pointer["m_FileID"], pointer["m_PathID"]
                 require(type(file_id) is int and type(path_id) is int, "invalid atlas texture pointer")
                 if path_id == 0 and file_id == 0:
-                    return None
+                    return None, None
                 require(file_id == 0, "atlas texture requires verified external CAB")
                 obj = member.objects.get(path_id)
                 require(obj is not None and obj.type.name == "Texture2D", "atlas texture object not verified")
-                return (bundle, cab, path_id, "Texture2D")
-            return identity, texture(rows[0]["texture"]), texture(rows[0]["alphaTexture"]), rows[0]
+                identity = (bundle, cab, path_id, "Texture2D")
+                metadata = None
+                if include_metadata:
+                    try:
+                        # Parse the TypeTree header only, never decode or export image bytes.
+                        parsed = obj.read_typetree(check_read=True)
+                        w, h, fmt = (parsed.get(k) for k in ("m_Width", "m_Height", "m_TextureFormat"))
+                        if type(w) is int and type(h) is int and type(fmt) is int and w > 0 and h > 0:
+                            metadata = {"width": w, "height": h, "format": fmt}
+                    except Exception:
+                        pass  # Dimensions are a separate proof from the exact Texture2D PPtr.
+                return identity, metadata
+            tex, metadata = texture(rows[0]["texture"], include_metadata=True)
+            alpha, _ = texture(rows[0]["alphaTexture"])
+            return identity, tex, alpha, {**rows[0], "_texture_metadata": metadata}
         return self.loader(self.paths[bundle], lookup)

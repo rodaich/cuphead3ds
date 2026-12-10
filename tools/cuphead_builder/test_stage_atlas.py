@@ -5,10 +5,10 @@ import unittest
 
 try:
     from .cuphead_stage_atlas import BundleAtlases, DynamicAtlasIndex, StageIndexError
-    from .cuphead_stage_sprites import sprite_texture
+    from .cuphead_stage_sprites import mesh_mapping_class, sprite_texture
 except ImportError:
     from cuphead_stage_atlas import BundleAtlases, DynamicAtlasIndex, StageIndexError
-    from cuphead_stage_sprites import sprite_texture
+    from cuphead_stage_sprites import mesh_mapping_class, sprite_texture
 
 
 def asset(kind, pid, tree=None):
@@ -47,7 +47,7 @@ class AtlasTests(unittest.TestCase):
         def load(path, handler):
             self.assertEqual(path.name, "not_the_tag")
             return handler({"CAB-atlas": SimpleNamespace(objects={
-                91: asset("SpriteAtlas", 91, self.tree), 77: asset("Texture2D", 77)})})
+                91: asset("SpriteAtlas", 91, self.tree), 77: asset("Texture2D", 77, {"m_Width": 128, "m_Height": 256, "m_TextureFormat": 4})})})
         with TemporaryDirectory() as tmp:
             root = Path(tmp)
             (root / "not_the_tag").touch()
@@ -58,6 +58,12 @@ class AtlasTests(unittest.TestCase):
             self.assertEqual(result["texture"], ("not_the_tag", "CAB-atlas", 77, "Texture2D"))
             self.assertEqual(result["texture_rect"]["width"], 48)
             self.assertIsNone(result["alpha_texture"])
+            self.assertEqual(result["texture_dimensions"], {"width": 128, "height": 256, "format": 4})
+            result.update(settings_raw=1 | 2 | (3 << 2), atlas_downscale_multiplier=.5)
+            category = mesh_mapping_class({"sprite": result, "appearance": {"m_DrawMode": 0}})
+            self.assertIn("packed=1;packing=rectangle;rotation=3", category)
+            self.assertIn("draw=simple", category)
+            self.assertIn("scale=nonunit", category)
             self.tree["m_RenderDataMap"][0][1]["texture"]["m_FileID"] = 2
             with self.assertRaisesRegex(StageIndexError, "external CAB"):
                 atlases.texture_row(["atlas_Original"], self.key)

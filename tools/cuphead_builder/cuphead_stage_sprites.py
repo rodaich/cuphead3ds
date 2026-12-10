@@ -57,9 +57,21 @@ def sprite_texture(sprite, read, follow, dynamic=None):
     require(rect["width"] > 0 and rect["height"] > 0, "empty sprite texture rectangle")
     bits = rd["settingsRaw"]
     require(type(bits) is int and 0 <= bits <= 0xffffffff, "invalid Sprite packing settings")
+    source_relation = "unverified"
+    try:
+        source = follow(sprite, tree["m_RD"]["texture"], {"Texture2D"})
+        source_relation = "null" if source is None else "same" if source == tex else "different"
+    except (KeyError, ValueError, TypeError, OSError):
+        pass
     out = {"sprite": sprite, "atlas": atlas, "texture": tex,
-           "alpha_texture": alpha,
-           "texture_rect": rect, "settings_raw": bits}
+           "alpha_texture": alpha, "texture_rect": rect, "settings_raw": bits,
+           "source_texture_relation": source_relation}
+    dims = rd.get("_texture_metadata")
+    if dims is not None:
+        out["texture_dimensions"] = dims
+    scale = rd.get("downscaleMultiplier")
+    if type(scale) in (int, float) and math.isfinite(scale) and scale > 0:
+        out["atlas_downscale_multiplier"] = scale
     for name, keys in (("textureRectOffset", "xy"), ("atlasRectOffset", "xy"), ("uvTransform", "xyzw")):
         if name in rd:
             out[name] = vector(rd[name], keys)
@@ -239,9 +251,28 @@ def plan(install, scene, loader=None, bundle_root=None):
         counts["sprite_local_uv0_resolved"] = sum(row.get("mesh", {}).get("sprite_raw_uv0") is not None
                                                    for row in result)
         counts["resolved_mesh_final_atlas_uv"] = 0
+        counts["atlas_texture_dimensions_verified"] = sum(
+            row.get("sprite") is not None and "texture_dimensions" in row["sprite"] for row in result)
+        counts["sprite_mapping_classes"] = dict(sorted(Counter(
+            mesh_mapping_class(row) for row in result if row.get("sprite") is not None).items()))
         counts["sprite_mesh_issue_counts"] = dict(sorted(errors.items()))
     return {"scene": selection, "summary": counts, "renderers": result}
 
+
+def mesh_mapping_class(row):
+    sprite = row["sprite"]
+    atlas = sprite.get("atlas")
+    bits = sprite["settings_raw"]
+    # Unity 2017 SpriteSettings layout; do not infer a UV transform from these flags.
+    packed, mode, rotation, mesh_type = bits & 1, (bits >> 1) & 1, (bits >> 2) & 15, (bits >> 6) & 1
+    mode_name = {0: "tight", 1: "rectangle"}[mode]
+    scale = sprite.get("atlas_downscale_multiplier")
+    draw_mode = row.get("appearance", {}).get("m_DrawMode")
+    draw = {0: "simple", 1: "sliced", 2: "tiled"}.get(draw_mode, "unknown")
+    return (f"packed={packed};packing={mode_name};rotation={rotation};mesh={mesh_type};"
+            f"atlas={'present' if atlas else 'absent'};draw={draw};"
+            f"source_texture={sprite['source_texture_relation']};"
+            f"scale={'unverified' if scale is None else 'unit' if scale == 1 else 'nonunit'}")
 
 def main(argv=None):
     cli = argparse.ArgumentParser(description=__doc__)
