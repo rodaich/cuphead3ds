@@ -4,12 +4,14 @@ import hashlib
 import re
 
 try:
-    from .cuphead_prefab_binding import ENGINE_TAGS, UINT32_MAX, size_ok, register_authoritative_components
+    from .cuphead_levels_private_data import exclusive_write
+    from .cuphead_prefab_binding import ENGINE_TAGS, UINT32_MAX, size_ok, register_authoritative_components, managed_layout_index
     from .cuphead_stage_world_plan import build_plan, linked, refs, need
     from .cuphead_stage_graph import stage_graph
     from .cuphead_stage_index import data_directory
 except ImportError:
-    from cuphead_prefab_binding import ENGINE_TAGS, UINT32_MAX, size_ok, register_authoritative_components
+    from cuphead_levels_private_data import exclusive_write
+    from cuphead_prefab_binding import ENGINE_TAGS, UINT32_MAX, size_ok, register_authoritative_components, managed_layout_index
     from cuphead_stage_world_plan import build_plan, linked, refs, need
     from cuphead_stage_graph import stage_graph
     from cuphead_stage_index import data_directory
@@ -27,7 +29,7 @@ class SceneForestBatch:
 
 
 def bind_forest(graph, *, mono_scripts, managed_capabilities, assembly_sha256, engine_sizes,
-                reference_contracts=()):
+                reference_contracts=(), player_input_layout=None):
     """Build exact CupPrefab rows from one raw scene graph and independent ABIs.
 
     Reference contracts are (declaring native tag, exact PPtr field path,
@@ -40,9 +42,9 @@ def bind_forest(graph, *, mono_scripts, managed_capabilities, assembly_sha256, e
     owner_rows=[o for group in plan["roots"] for o in group["owners"]]
     owner_paths=[o["game_object"] for o in owner_rows]
     transform_indices={o["transform"]:i for i,o in enumerate(owner_rows)}
-    managed={}
     need(type(assembly_sha256) is str and re.fullmatch(r"[0-9a-f]{64}",assembly_sha256)
          and type(mono_scripts) is dict,"stage_forest_bad_layout_provenance")
+    managed=managed_layout_index((player_input_layout,),assembly_sha256) if player_input_layout is not None else {}
     register_authoritative_components(managed_capabilities,assembly_sha256,managed)
     need(type(engine_sizes) is dict and set(engine_sizes)<=set(ENGINE_TAGS)
          and all(size_ok(s) for s in engine_sizes.values()),"stage_forest_bad_engine_layouts")
@@ -141,3 +143,58 @@ def bind_original_root_pack(installation, **abi):
     need(before==digest(source),"stage_forest_serialized_file_changed")
     need(image==digest(original),"stage_forest_managed_file_changed")
     return bind_forest(graph,mono_scripts=scripts,**abi)
+
+
+def render_private_forest_source(batch):
+    """Serialize a trusted batch as a linkable 3DS unit without Python at runtime.
+
+    The unit is private and is deliberately no admission receipt. Only
+    numeric layout/pose/fixup rows are emitted, never raw object path IDs.
+    """
+    need(type(batch) is SceneForestBatch and 0<batch.roots<=len(batch.owners)<=256
+         and len(batch.owners)<=len(batch.components)<=256
+         and len(batch.slots)<=1024 and len(batch.fixups)<=1024,
+         "stage_forest_invalid_native_batch")
+    def word(v):
+        if type(v) is tuple:
+            return "{"+",".join(word(x) for x in v)+"}"
+        need(type(v) is int and 0<=v<=UINT32_MAX,"stage_forest_invalid_native_word")
+        return f"0x{v:08x}u"
+
+    lines=['/* PRIVATE: generated from one verified Cuphead installation. Do not distribute. */',
+           '#include "cuphead_root_pack_source.h"',
+           '#include "cuphead_prefab_materialize.h"']
+    def array(ctype,name,rows):
+        if not rows:
+            return "0,0u"
+        lines.append(f"static const {ctype} {name}[] = {{")
+        lines.extend("    "+word(r)+"," for r in rows)
+        lines.append("};")
+        return f"{name},{len(rows)}u"
+
+    owners=array("CupPrefabOwnerSpec","owner_specs",batch.owners)
+    components=array("CupPrefabComponentSpec","component_specs",batch.components)
+    slots=array("CupPrefabReferenceSlot","reference_slots",batch.slots)
+    fixups=array("CupPrefabReferenceFixup","reference_fixups",batch.fixups)
+    lines.extend([
+        f"const CupRootPackStructureInfo cup_root_pack_source_info = "
+        f"{{{batch.roots}u,{len(batch.owners)}u,{len(batch.components)}u}};",
+        "int cup_root_pack_materialize_structure(uint32_t generation,",
+        "    unsigned char **owners, uint32_t owner_count,",
+        "    unsigned char **components, uint32_t component_count)",
+        "{",
+        "    if (owner_count != cup_root_pack_source_info.owner_count ||",
+        "        component_count != cup_root_pack_source_info.component_count) return 0;",
+        f"    return cup_u_materialize_scene_forest(generation,{owners},{components},",
+        f"        cup_root_pack_source_info.root_count,{slots},{fixups},0,0,0,0,owners,components);",
+        "}",
+        "",
+    ])
+    return "\n".join(lines).encode("ascii")
+
+
+def generate_private_forest_source(installation,output,**abi):
+    """Build from the original install or reject before opening output."""
+    batch=bind_original_root_pack(installation,**abi)
+    exclusive_write(output,render_private_forest_source(batch))
+    return batch

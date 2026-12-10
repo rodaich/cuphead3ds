@@ -15,6 +15,7 @@ try:
     from . import cuphead_prefab_binding as bind
     from .cuphead_levels_private_data import exclusive_write
     from .cuphead_prefab_engine_abi import probe_native_prefab_engine_sizes
+    from .cuphead_stage_forest_binding import bind_forest, render_private_forest_source
     from .cuphead_stage_graph import stage_graph
     from .cuphead_stage_index import data_directory
     from .cuphead_stage_world_plan import build_plan, linked, refs, need, WorldPlanError
@@ -23,6 +24,7 @@ except ImportError:
     import cuphead_prefab_binding as bind
     from cuphead_levels_private_data import exclusive_write
     from cuphead_prefab_engine_abi import probe_native_prefab_engine_sizes
+    from cuphead_stage_forest_binding import bind_forest, render_private_forest_source
     from cuphead_stage_graph import stage_graph
     from cuphead_stage_index import data_directory
     from cuphead_stage_world_plan import build_plan, linked, refs, need, WorldPlanError
@@ -166,7 +168,10 @@ def source_digest(path):
 def main(argv=None):
     p=argparse.ArgumentParser(description=__doc__)
     p.add_argument("installation",type=Path)
-    p.add_argument("--private-gaps",type=Path)
+    output=p.add_mutually_exclusive_group()
+    output.add_argument("--private-gaps",type=Path)
+    output.add_argument("--private-structure-c",type=Path,
+                        help="Generate a private ARM32 structure unit only if every source wrapper ABI is proven")
     p.add_argument("--verify-scene-managed-layouts",action="store_true")
     args=p.parse_args(argv)
     phase="source"
@@ -188,7 +193,7 @@ def main(argv=None):
         phase="scene_extensions"
         proof=authenticate_scene_extensions(graph,scripts,dll,proof)
         stage_storage=None
-        if args.verify_scene_managed_layouts:
+        if args.verify_scene_managed_layouts or args.private_structure_c:
             phase="managed_scene_storage"
             try:
                 from .cuphead_stage_managed_storage import prove_observed_stage_storage
@@ -205,6 +210,15 @@ def main(argv=None):
                 "missing_native":out.missing_native,
                 "unverified_stage_layouts":stage_storage.refusals if stage_storage else ()},
                 sort_keys=True).encode("utf-8"))
+        if args.private_structure_c:
+            phase="private_structure_requires_complete_wrapper_abis"
+            need(out.safe_counts()["all_wrapper_abis_verified"],"stage_abi_unproven_structure")
+            phase="private_structure_binding"
+            batch=bind_forest(graph,mono_scripts=scripts,
+                              managed_capabilities=(*proof.capabilities,*stage_storage.capabilities),
+                              assembly_sha256=original,engine_sizes=native,player_input_layout=proof.player_input)
+            phase="private_structure_output"
+            exclusive_write(args.private_structure_c,render_private_forest_source(batch))
     except Exception:
         print(json.dumps(dict(status="original_root_pack_abi_inventory_unverified",stage=phase)))
         return 1

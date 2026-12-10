@@ -29,6 +29,7 @@ on:
       - tools/cuphead_builder/native/cuphead_unity_scene_view_state.c
       - tools/cuphead_builder/test_cuphead_stage_abi_coverage.py
       - tools/cuphead_builder/cuphead_stage_forest_binding.py
+      - tools/cuphead_builder/native/cuphead_root_pack_source.h
       - tools/cuphead_builder/test_cuphead_stage_forest_binding.py
       - tools/cuphead_builder/test_cuphead_stage_world_plan.py
       - tools/cuphead_builder/cuphead_stage_audio.py

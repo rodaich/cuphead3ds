@@ -1,4 +1,7 @@
 import os
+from pathlib import Path
+import tempfile
+from unittest.mock import patch
 import unittest
 
 from tools.cuphead_builder.cuphead_player_template_native import run_private_arm11
@@ -64,34 +67,42 @@ class StageForestBindingTests(unittest.TestCase):
     def test_source_bound_rows_execute_native_scene_forest_transaction(self):
         g,_,o=sample()
         batch=b.bind_forest(g,**o)
-        def c(v):
-            if isinstance(v,tuple):
-                return "{"+",".join(c(x) for x in v)+"}"
-            return str(v)+"u"
-        run_private_arm11(r"""
-#include "cuphead_prefab_materialize.h"
+        generated=b.render_private_forest_source(batch).decode("ascii")
+        run_private_arm11(generated+r"""
 #include "cuphead_object_arena.h"
 static _Alignas(8) unsigned char arena[8192];
-static const CupPrefabOwnerSpec owners[] = @owners@;
-static const CupPrefabComponentSpec components[] = @components@;
-static const CupPrefabReferenceSlot slots[] = @slots@;
-static const CupPrefabReferenceFixup fixups[] = @fixups@;
+static unsigned char *roots[4],*parts[5];
 static uint32_t load(const unsigned char *p) {
     return (uint32_t)p[0] | (uint32_t)p[1]<<8 | (uint32_t)p[2]<<16 | (uint32_t)p[3]<<24;
 }
 int main(void) {
-    unsigned char *roots[4],*parts[5];
-    if (!cup_rt_bind_arena(arena,sizeof arena) ||
-        !cup_u_materialize_scene_forest(cup_rt_generation(),owners,4,components,5,2,
-                                        slots,2,fixups,2,0,0,0,0,roots,parts)) return 1;
+    if (cup_root_pack_source_info.root_count!=2 || cup_root_pack_source_info.owner_count!=4 ||
+        cup_root_pack_source_info.component_count!=5 || !cup_rt_bind_arena(arena,sizeof arena)) return 1;
+    uint32_t generation = cup_rt_generation();
+    if (cup_root_pack_materialize_structure(generation,roots,3,parts,5) ||
+        cup_root_pack_materialize_structure(generation+1,roots,4,parts,5) || roots[0] || parts[0]) return 2;
+    if (!cup_root_pack_materialize_structure(generation,roots,4,parts,5)) return 3;
     if (cup_rt_typeof(parts[1])!=0x02001234u ||
-        load(parts[1])!=(uintptr_t)parts[4] || load(parts[1]+4)!=0) return 2;
+        load(parts[1])!=(uintptr_t)parts[4] || load(parts[1]+4)!=0) return 4;
     return 0;
 }
-""".replace("@owners@",c(batch.owners)).replace("@components@",c(batch.components))
-   .replace("@slots@",c(batch.slots)).replace("@fixups@",c(batch.fixups)),
-            os.environ["ARM11_CC"],
+""",os.environ["ARM11_CC"],
             extra_sources=("cuphead_prefab_materialize.c","cuphead_prefab_reference_boot.c"))
+
+    def test_private_export_refuses_overwrite_and_has_no_original_identities(self):
+        g,_,o=sample()
+        batch=b.bind_forest(g,**o)
+        with tempfile.TemporaryDirectory() as tmp:
+            out=Path(tmp)/"private.c"
+            with patch.object(b,"bind_original_root_pack",return_value=batch):
+                self.assertIs(b.generate_private_forest_source(Path("fixture"),out),batch)
+                before=out.read_bytes()
+                self.assertIn(b"cup_root_pack_materialize_structure",before)
+                self.assertNotIn(b"resources.assets",before)
+                self.assertNotIn(b"Authored",before)
+                with self.assertRaises(FileExistsError):
+                    b.generate_private_forest_source(Path("fixture"),out)
+                self.assertEqual(out.read_bytes(),before)
 
     def test_transform_failure_labels_are_distinct(self):
         for issue,change in (
