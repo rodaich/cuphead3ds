@@ -1,0 +1,68 @@
+"""Cross-build synthetic CIL fixtures and verify their ARM ELF object ABI."""
+import os
+from pathlib import Path
+import re
+import shlex
+import shutil
+import struct
+import subprocess
+import tempfile
+import unittest
+
+import cuphead_arm11_aot as aot
+from test_reference_ops import record, REFS
+from test_scalar_ops import fixture
+
+
+class ArmObjectTests(unittest.TestCase):
+    def test_armv6k_object_abi(self):
+        compiler = shlex.split(os.environ.get("ARM_CC", "arm-none-eabi-gcc"))
+        if not compiler or not shutil.which(compiler[0]):
+            if "ARM_CC" in os.environ:
+                self.fail("Explicit ARM_CC is not available")
+            self.skipTest("ARM cross-compiler is not installed")
+
+        methods = {}
+        def add(method):
+            methods[0x06000001 + len(methods)] = method
+
+        for op in ("div", "div.un", "rem", "rem.un", "add", "sub", "mul", "shl"):
+            add(fixture(op, "0002080808", 2))
+        for op in ("conv.i1", "conv.u1", "conv.i2", "conv.u2", "conv.i4", "conv.u4"):
+            add(fixture(op, "00010808", 1))
+        for op in ("add", "sub", "mul"):
+            add(fixture(op, "00020c0c0c", 2))
+        add(fixture("neg", "00010c0c", 1))
+        add(record("000112041204", [("ldarg.0", None), ("stloc.0", None),
+                                    ("ldloc.0", None), ("ret", None)],
+                   local_signature_hex="07011204"))
+        add(record("00020812041204", [("ldarg.0", None), ("ldarg.1", None),
+                                       ("ceq", None), ("ret", None)]))
+        target = {"kind": "metadata_token", "table": "TypeDef", "rid": 1,
+                  "symbol": "Fixture.Object"}
+        add(record("000112041204", [("ldarg.0", None), ("isinst", target), ("ret", None)]))
+        source = aot.emit_c(methods, list(methods), ref_types=REFS)
+
+        with tempfile.TemporaryDirectory() as tmp:
+            obj = Path(tmp) / "synthetic.o"
+            aot.compile_object(source, obj, compiler)
+            data = obj.read_bytes()
+            self.assertGreaterEqual(len(data), 52)
+            self.assertEqual(data[:7], b"\x7fELF\x01\x01\x01")
+            self.assertEqual(struct.unpack_from("<HH", data, 16), (1, 40),
+                             "expected ET_REL / EM_ARM")
+            flags, = struct.unpack_from("<I", data, 36)
+            self.assertEqual(flags & 0xff000000, 0x05000000, "expected ARM EABI5")
+            readelf = os.environ.get("ARM_READELF", "readelf")
+            self.assertIsNotNone(shutil.which(readelf), "readelf is required")
+            attrs = subprocess.check_output([readelf, "-A", str(obj)], text=True)
+            self.assertRegex(attrs, r"Tag_CPU_arch:\s*v6K\b")
+            self.assertRegex(attrs, r"Tag_ABI_VFP_args:\s*VFP registers")
+            symbols = subprocess.check_output([readelf, "-Ws", str(obj)], text=True)
+            for token in methods:
+                self.assertRegex(symbols, rf"\b{aot.export_name(token)}\b")
+            print(f"ARMv6K EABI5/VFP object: {len(methods)} synthetic functions, {len(data)} bytes")
+
+
+if __name__ == "__main__":
+    unittest.main()
