@@ -86,7 +86,7 @@ int main(void) {
     }
     printf("Synthetic CIL / ARM11 smoke test\n\n");
     if (status == 0) {
-        static const char marker[] = "SYNTHETIC_SPRITE_RENDER_PASS_38";
+        static const char marker[] = "SYNTHETIC_UNITY_BRIDGE_PASS_38";
         svcOutputDebugString(marker, sizeof(marker) - 1);
         FILE *proof = fopen("sdmc:/synthetic-arm11-pass.txt", "wb");
         if (proof) {
