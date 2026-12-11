@@ -6,6 +6,7 @@ translation is not evidence of a linked or executing application.
 """
 import cuphead_arm11_aot as aot
 import re
+from managed_native_layout import derive_direct_class_layouts
 
 TABLES={1:"TypeRef",2:"TypeDef",4:"Field",6:"MethodDef",10:"MemberRef",
         17:"StandAloneSig",27:"TypeSpec",43:"MethodSpec",112:"UserString"}
@@ -29,7 +30,7 @@ def classify(exc):
         ("reference_abi",("unbound class","reference abi","unbound local","reference type","bound typeref","unbound declaring")),
         ("external_call",("same-module methoddef","same-module","unity external","external method","memberref")),
         ("method_metadata",("unresolved methoddef","declaring typedef","method owner","method body was not decoded")),
-        ("unsupported_opcode",("unsupported opcode","unsupported instruction")),
+        ("unsupported_opcode",("unsupported opcode","unsupported instruction","opcode not implemented")),
         ("control_flow",("branch","evaluation stack","uninitialized","exception handler")),
         ("signature",("signature","parameter","enum binding","value-type")),
     ):
@@ -56,6 +57,8 @@ def public_reference_details(exc,records):
     )
     detail=next((tag for phrase,tag in patterns if phrase.lower() in message.lower()),"other")
     result={"detail":detail}
+    opcode=re.search(r"IL_[0-9a-fA-F]+ ([a-z0-9._]+):",message)
+    if opcode: result["blocking_opcode"]=opcode.group(1)
     if matched: result["public_type_references"]=matched
     return result
 
@@ -166,10 +169,11 @@ def probe_native_translation(path,identity):
             row=ix.row
             if row is not None and str(row.Name) in ("Awake","Start"):
                 roots[str(row.Name)]=0x06000000|records.method_ids[id(row)]
+        sizes,fields=derive_direct_class_layouts(records)
         result={}
         for name,token in roots.items():
             try:
-                source=aot.emit_c(records,[token],ref_types=records.refs,
+                source=aot.emit_c(records,[token],ref_types=records.refs,fields=fields,object_sizes=sizes,
                                   external_types=records.externals,unity_registry=True)
                 # Source remains ephemeral; no private method body or native output is published.
                 result[name]={"status":"translated_not_linked","generated_bytes":len(source.encode())}
@@ -177,6 +181,7 @@ def probe_native_translation(path,identity):
                 result[name]={"status":"blocked","reason":classify(exc),**public_reference_details(exc,records)}
             except Exception as exc:
                 result[name]={"status":"adapter_error","error_type":type(exc).__name__}
+        result["layout_summary"]={"planned_classes":len(sizes),"accessible_fields":len(fields)}
         return result
     finally:
         pe.close()
