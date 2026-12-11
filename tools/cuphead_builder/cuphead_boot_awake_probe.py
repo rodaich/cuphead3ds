@@ -7,6 +7,7 @@ from .cuphead_arm11_aot import emit_c,read_methods,Unsupported
 from .cuphead_boot_statics_proof import prove_boot_statics
 from .cuphead_collision_layout import Metadata
 from .cuphead_first_awake_proof import prove_first_awake,AWAKE
+from .cuphead_first_start_proof import prove_first_start
 from .cuphead_original_boot_scene import file_sha
 from .cuphead_persistent_awake_proof import prove_persistent_awake
 from .cuphead_playerinput_layout import playerinput_layout_from_metadata
@@ -70,7 +71,12 @@ def probe(assembly,methods_path,boot_scene,prefab):
             else:
                 refs["0x02000afc"]="SceneLoader"
                 prefab_result=lower(0x06000d96)
-        return first_result,prefab_result,layout_status
+        try:
+            prove_first_start(md,game,boot_scene,digest)
+            start_status="original coroutine entry and first two null yields verified; execution=false"
+        except (ValueError,KeyError,OSError):
+            start_status="original coroutine source bindings unverified; execution=false"
+        return first_result,prefab_result,layout_status,start_status
     finally:
         md.close()
 
@@ -85,12 +91,13 @@ def main(argv=None):
     try:
         boot=json.loads(args.boot_scene.read_text(encoding="utf-8"))
         prefab=json.loads(args.prefab.read_text(encoding="utf-8")) if args.prefab else None
-        result,prefab_result,layout_status=probe(args.original_assembly,args.managed_methods,boot,prefab)
+        result,prefab_result,layout_status,start_status=probe(args.original_assembly,args.managed_methods,boot,prefab)
     except (ValueError,OSError,KeyError,TypeError):
         print("Original first Awake: source bindings unverified; execution=false")
         return 1
     print("Original first Awake:",result)
     print("Original startup layout:",layout_status)
+    print("Original first Start:",start_status)
     if prefab_result is not None:
         print("Original startup prefab Awake:",prefab_result)
     return 0

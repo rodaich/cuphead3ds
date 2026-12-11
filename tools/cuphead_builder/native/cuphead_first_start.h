@@ -1,0 +1,35 @@
+#ifndef CUPHEAD_FIRST_START_H
+#define CUPHEAD_FIRST_START_H
+#include <stdint.h>
+
+#define CUP_FIRST_START_RECEIVER UINT32_C(0x020003ee)
+#define CUP_FIRST_START_ITERATOR UINT32_C(0x02000e8e)
+
+typedef enum {
+    CUP_FIRST_START_REJECT=-2, CUP_FIRST_START_FAIL=-1,
+    CUP_FIRST_START_WAIT=0, CUP_FIRST_START_DONE=1,
+    CUP_FIRST_START_HANDOFF=2
+} CupFirstStartStep;
+
+/* Invoke the actual compiled MoveNext; read Current only if it returns true.
+ * MoveNext success and its managed Boolean result are separate. */
+typedef int (*CupFirstStartMove)(void *, unsigned char *, uint32_t *, unsigned char **);
+
+typedef struct {
+    unsigned char *owner, *receiver, *iterator, *yielded;
+    CupFirstStartMove move;
+    void *context;
+    uint32_t generation, frame;
+    uint8_t state, busy;
+} CupFirstStart;
+
+/* Use one zero-initialized instance per scene-0 activation and pass only the
+ * freshly created original iterator, after verified Awake and before frame
+ * Update. The StartCoroutine call executes MoveNext synchronously. Null
+ * yields resume on a later frame; non-null yields require the real Unity
+ * scheduler and are handed off without calling MoveNext again. */
+CupFirstStartStep cup_first_start(CupFirstStart *, uint32_t frame, unsigned char *receiver,
+    unsigned char *iterator, CupFirstStartMove, void *context);
+CupFirstStartStep cup_first_start_tick(CupFirstStart *, uint32_t frame);
+int cup_first_start_yielded(const CupFirstStart *, unsigned char **out);
+#endif

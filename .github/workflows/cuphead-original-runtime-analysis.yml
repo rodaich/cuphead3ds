@@ -13,6 +13,7 @@ on:
       - tools/cuphead_builder/cuphead_original_boot_scene.py
       - tools/cuphead_builder/cuphead_startup_prefab_source.py
       - tools/cuphead_builder/cuphead_first_awake_proof.py
+      - tools/cuphead_builder/cuphead_first_start_proof.py
       - tools/cuphead_builder/cuphead_persistent_awake_proof.py
       - tools/cuphead_builder/cuphead_boot_awake_probe.py
       - tools/cuphead_builder/test_cuphead_first_awake.py

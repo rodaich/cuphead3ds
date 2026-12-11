@@ -1,0 +1,93 @@
+"""Authenticate the original scene-0 StartCoroutine and its first two yields."""
+from hashlib import sha256
+
+from .cuphead_arm11_aot import Unsupported, compressed_uint
+from .cuphead_collision_layout import blob, identity, rows, table_name, type_name
+from .cuphead_first_awake_proof import GAME, OWNER, START, need, source_receiver
+from .cuphead_transform_list_proof import at, exact_body, same_assembly
+
+FACTORY, ITERATOR, CTOR, MOVE = 0x06000d9d, 0x02000e8e, 0x06005b59, 0x06005b5a
+COROUTINE = 0x0a00016c
+BODIES = {
+    START: (OWNER,"Start","200001","979e7bc94544758a99329e0fa4a020f55bd455a575b1fc7d105de184d9f85a97",
+            {2:FACTORY,3:COROUTINE}),
+    FACTORY: (OWNER,"start_cr","20001251","47d0af4bc2c00cf378caf7018b58efa23f9a007491593042f03496e9fc98939f",
+              {0:CTOR,4:0x04006057}),
+    CTOR: (ITERATOR,".ctor","200001","35063fe8f70a26e6e6e5b76c461da04bb3d8e0c1d6196a646fdc62780e7259dd",
+           {1:0x0a00018c}),
+    MOVE: (ITERATOR,"MoveNext","200002","8b7da1c5c94d373c28aaac891b1ae80de7f6fde041990c5f2e627e990006aa71",
+           {1:0x0400605a,11:0x04006058,22:0x04006058}),
+}
+
+
+def verify_archive(methods):
+    for token,(owner,name,signature,digest,_) in BODIES.items():
+        row=methods[token]
+        need(tuple(row.get(k) for k in ("assembly","declaring_type_token","name",
+                                        "signature_hex","is_static","exception_handlers"))==
+             (GAME,f"0x{owner:08x}",name,signature,False,[]) and
+             sha256(bytes.fromhex("".join(i["bytes"] for i in row["instructions"]))).hexdigest()==digest,
+             "first_start_original_body_unverified")
+    call=methods[START]["instructions"][3]["operand"]
+    need(tuple(call.get(k) for k in ("table","rid","symbol","signature_hex","scope_assembly",
+                                     "scope_public_key_token"))==
+         ("MemberRef",COROUTINE&0xffffff,"UnityEngine.MonoBehaviour::StartCoroutine",
+          "200112451251","UnityEngine.CoreModule",""),"first_start_original_call_unverified")
+    return MOVE
+
+
+def prove_first_start(md,methods,plan,digest):
+    source_receiver(plan,digest)
+    verify_archive(methods)
+    tables=md.game.net.mdtables
+    for token,(owner,name,signature,_,edges) in BODIES.items():
+        exact_body(md.game,methods,owner&0xffffff,token&0xffffff,name,signature,edges=edges)
+    member=at(tables,"MemberRef",COROUTINE&0xffffff)
+    need(str(member.Name)=="StartCoroutine" and blob(member.Signature)==bytes.fromhex("200112451251")
+         and table_name(member.Class)=="TypeRef" and type_name(member.Class.row)=="UnityEngine.MonoBehaviour",
+         "first_start_wrong_engine_ref")
+    _,owner,module=md.resolve_ref(tables,member.Class.row)
+    core=md.load(md.directory/"UnityEngine.CoreModule.dll").net.mdtables
+    mono=md.load(md.directory/"mscorlib.dll").net.mdtables
+    mono_assembly=at(mono,"Assembly",1)
+    enum_defs=[r for r in rows(mono,"TypeDef") if type_name(r)=="System.Collections.IEnumerator"]
+    need(identity(mono_assembly)[-1].hex()=="b77a5c561934e089" and
+         len(enum_defs)==1 and enum_defs[0].Flags.tdInterface,
+         "first_start_wrong_monoclr_enumerator")
+
+    def enumerator_ref(row):
+        return type_name(row)=="System.Collections.IEnumerator" and same_assembly(
+            row.ResolutionScope,mono_assembly,"mscorlib")
+
+    caller_coroutine=at(tables,"TypeRef",0x11)
+    _,coroutine,coroutine_module=md.resolve_ref(tables,caller_coroutine)
+    need(type_name(coroutine)=="UnityEngine.Coroutine" and coroutine_module==module=="UnityEngine.CoreModule" and
+         enumerator_ref(at(tables,"TypeRef",0x14)),"first_start_wrong_signature_types")
+
+    def read_class(sig,pos):
+        if sig[pos:pos+1]!=b"\x12":
+            raise Unsupported("expected a class signature")
+        return compressed_uint(sig,pos+1)
+
+    def matches(entry):
+        r=entry.row
+        sig=blob(r.Signature)
+        if str(r.Name)!="StartCoroutine" or r.Flags.mdStatic or sig[:2]!=b"\x20\x01":
+            return False
+        try:
+            ret,pos=read_class(sig,2)
+            param,end=read_class(sig,pos)
+        except Unsupported:
+            return False
+        return (end==len(sig) and ret&3==0 and param&3==1 and
+                at(core,"TypeDef",ret>>2) is coroutine and enumerator_ref(at(core,"TypeRef",param>>2)))
+
+    need(sum(matches(i) for i in owner.MethodList)==1,"first_start_wrong_engine_overload")
+    nested=at(tables,"TypeDef",ITERATOR&0xffffff)
+    outer=at(tables,"TypeDef",OWNER&0xffffff)
+    need(type_name(nested)=="<start_cr>c__Iterator0" and
+         [r.EnclosingClass.row for r in rows(tables,"NestedClass") if r.NestedClass.row is nested]==[outer] and
+         any(r.Class.row is nested and table_name(r.Interface)=="TypeRef" and
+             enumerator_ref(r.Interface.row) for r in rows(tables,"InterfaceImpl")),
+         "first_start_wrong_iterator_type")
+    return MOVE

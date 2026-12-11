@@ -7,6 +7,7 @@ import tempfile
 import unittest
 
 from tools.cuphead_builder import cuphead_arm11_aot as aot,cuphead_first_awake_proof as p
+from tools.cuphead_builder import cuphead_first_start_proof as first_start
 from tools.cuphead_builder import cuphead_boot_statics_proof as boot_statics
 from tools.cuphead_builder import cuphead_startup_prefab_source as prefab
 from tools.cuphead_builder import cuphead_persistent_awake_proof as persistence
@@ -81,3 +82,28 @@ class FirstAwakeTests(unittest.TestCase):
                   "cuphead_boot_statics.c","cuphead_scene_membership.c","cuphead_unity_objects.c",
                   "cuphead_managed_string.c","cuphead_object_arena.c")],"-o",str(elf)],check=True)
             arm.FixedTimeTests.run_elf(self,elf,instruction_budget=250000)
+
+
+    @unittest.skipUnless(os.getenv("ARM11_CC"),"requires ARM11 compiler")
+    def test_original_first_start_null_yield_scheduler_on_arm11(self):
+        native=Path(__file__).with_name("native")
+        cc=shlex.split(os.environ["ARM11_CC"])
+        with tempfile.TemporaryDirectory() as tmp:
+            path=Path(tmp)
+            ld,elf=(path/x for x in ("entry.ld","test.elf"))
+            ld.write_text("ENTRY(main)\nSECTIONS { . = 0x10000; .text : { *(.text*) } }\n")
+            subprocess.run([*cc,"-march=armv6k","-marm","-mfloat-abi=hard","-mfpu=vfp","-ffreestanding",
+                "-nostdlib","-std=c11","-O2","-Wall","-Wextra","-Werror",f"-Wl,-e,main,-T,{ld}",
+                *[str(native/x) for x in ("cuphead_first_start_test.c","cuphead_first_start.c",
+                    "cuphead_unity_objects.c","cuphead_object_arena.c")],"-o",str(elf)],check=True)
+            arm.FixedTimeTests.run_elf(self,elf,instruction_budget=250000)
+
+
+    @unittest.skipUnless(audit(),"requires original CIL audit")
+    def test_original_start_and_iterator_body_match(self):
+        methods=aot.read_methods(audit(),p.GAME)
+        self.assertEqual(first_start.verify_archive(methods),first_start.MOVE)
+        cmd=methods[p.START]["instructions"][3]["operand"]
+        cmd["scope_assembly"]="Other"
+        with self.assertRaisesRegex(ValueError,"first_start_original_call_unverified"):
+            first_start.verify_archive(methods)
