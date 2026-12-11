@@ -127,3 +127,14 @@ int main(void){
     return 0;
 }
 ''',os.environ["ARM11_CC"],extra_sources=("cuphead_prefab_materialize.c","cuphead_prefab_reference_boot.c"))
+
+    def test_writes_enum_only_when_raw_signed_layout_was_proved(self):
+        data,abi=fixture()
+        layout=abi["linked_ui"]["layouts"][0]
+        layout["fields"]["0x04000002"]["signature_hex"]="061109"
+        self.assertEqual(len(bind(data,abi).writes),2)
+        layout["verified_i32_enum_fields"]=["0x04000002"]
+        rows=bind(data,abi)
+        self.assertEqual(rows.writes[0],(2,0,0xfffffffe))
+        if os.getenv("ARM11_CC"):
+            self.assertEqual(execute_scalar_writes_arm11(rows,os.environ["ARM11_CC"]),3)

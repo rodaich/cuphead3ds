@@ -20,6 +20,16 @@ ENGINE_VALUE_FIELDS={
     "UnityEngine.Color":("r","g","b","a"),
     "UnityEngine.Rect":("m_XMin","m_YMin","m_Width","m_Height"),
 }
+# The exact private linked TypeDef, not this name list, proves width and type.
+TEXT_ENUM_MODULES={"UnityEngine.CoreModule","UnityEngine.TextRenderingModule"}
+ENGINE_I32_ENUMS={
+    "UnityEngine.TextAnchor":TEXT_ENUM_MODULES,
+    "UnityEngine.FontStyle":TEXT_ENUM_MODULES,
+    "UnityEngine.HorizontalWrapMode":TEXT_ENUM_MODULES,
+    "UnityEngine.VerticalWrapMode":TEXT_ENUM_MODULES,
+    "UnityEngine.DrivenTransformProperties":{"UnityEngine.CoreModule"},
+    "UnityEngine.RenderMode":{"UnityEngine.CoreModule","UnityEngine.UIModule"},
+}
 ENGINE_REF_SCOPES={
     "UnityEngine.MonoBehaviour":"UnityEngine.CoreModule",
     "UnityEngine.GameObject":"UnityEngine.CoreModule",
@@ -314,29 +324,30 @@ class RawStorage:
         expected=UI_EVENT_ARGS.get(shape)
         if expected is None:
             return False
-        label="unverified_ui_closed_event"
+        label="unverified_ui_closed_event_"
         parent=row.Extends
         need(id(enclosing[0]) in self.type_ids and not row.Flags.tdInterface
-             and not row.Flags.tdAbstract and id(row) not in self.generic and
-             parent.row is not None and any(r is parent.row for r in rows(self.tables,"TypeSpec")),label)
+             and not row.Flags.tdAbstract and id(row) not in self.generic,label+"receiver")
+        need(parent.row is not None and any(r is parent.row for r in rows(self.tables,"TypeSpec")),label+"spec")
         sig=blob(parent.row.Signature)
-        need(sig[:2]==b"\x15\x12",label)
+        need(sig[:2]==b"\x15\x12",label+"signature")
         try:
             base,at=coded_index(sig,2)
             arity,at=coded_index(sig,at)
         except ValueError:
-            raise StageStorageError(label) from None
-        need(base&3==1 and arity==1 and sig[at:]==bytes([expected]),label)
+            raise StageStorageError(label+"format") from None
+        need(base&3==1 and arity==1 and sig[at:]==bytes([expected]),label+"argument")
         ref,_,_=self.row(base)
         table,generic=self.scoped(ref,"UnityEngine.CoreModule","UnityEngine.Events.UnityEvent`1")
         params=[g for g in rows(table,"GenericParam") if g.Owner.row is generic]
         parent=generic.Extends
-        need(not generic.Flags.tdInterface and not generic.Flags.tdAbstract and
-             len(params)==1 and params[0].Number==0 and
-             not any(g.Owner.row is params[0] for g in rows(table,"GenericParamConstraint")) and
-             table_name(parent)=="TypeDef" and parent.row is not None and
+        # The subclass is concrete. Abstract-vs-concrete of the authenticated
+        # generic base does not change reference representation.
+        need(not generic.Flags.tdInterface and len(params)==1 and params[0].Number==0 and
+             not any(g.Owner.row is params[0] for g in rows(table,"GenericParamConstraint")),label+"generic")
+        need(table_name(parent)=="TypeDef" and parent.row is not None and
              any(r is parent.row for r in rows(table,"TypeDef")) and
-             type_name(parent.row)=="UnityEngine.Events.UnityEventBase",label)
+             type_name(parent.row)=="UnityEngine.Events.UnityEventBase",label+"parent")
         self.prove_engine_event_reference(table,parent.row,"UnityEngine.CoreModule")
         return True
 
@@ -608,10 +619,36 @@ class RawStorage:
                  and not any(r.Owner.row is rect for r in rows(table,"GenericParam")),label)
         return 4,4
 
+    def engine_i32_enum(self,ref,name):
+        label="unverified_engine_i32_enum"
+        scope=ref.ResolutionScope
+        need(table_name(scope)=="AssemblyRef" and scope.row is not None,label)
+        module=str(scope.row.Name)
+        if module=="UnityEngine":
+            module=str(self.engine_forwarder(ref,name).Name)
+        need(module in ENGINE_I32_ENUMS[name],label)
+        table,target=self.scoped(ref,module,name)
+        parent=target.Extends
+        need(not target.Flags.tdInterface and not target.Flags.tdAbstract and
+             not any(g.Owner.row is target for g in rows(table,"GenericParam")) and
+             not any(g.Parent.row is target for g in rows(table,"ClassLayout")) and
+             table_name(parent)=="TypeRef" and parent.row is not None and
+             any(r is parent.row for r in rows(table,"TypeRef")),label)
+        self.scoped(parent.row,"mscorlib","System.Enum")
+        fields=[e.row for e in target.FieldList if not e.row.Flags.fdStatic]
+        need(len(fields)==1 and any(r is fields[0] for r in rows(table,"Field"))
+             and str(fields[0].Name)=="value__" and blob(fields[0].Signature)==b"\x06\x08"
+             and fields[0].Flags.fdRTSpecialName and fields[0].Flags.fdSpecialName
+             and not fields[0].Flags.fdHasFieldRVA and not fields[0].Flags.fdLiteral
+             and not any(r.Field.row is fields[0] for r in rows(table,"FieldLayout")),label)
+        return 4,4
+
     def value_shape(self,coded,trail=()):
         row,kind,tok=self.row(coded)
         name=type_name(row)
         if kind:
+            if name in ENGINE_I32_ENUMS:
+                return self.engine_i32_enum(row,name)
             if name==UI_TRACKER:
                 need(not trail,"unsupported_ui_value_reference")
                 return self.driven_rect_tracker(row)
@@ -723,7 +760,7 @@ class RawStorage:
             cursor=parent.row
 
         layout={"fields":{},"object_sizes":{},"inherited_prefixes":{},"reference_slot_shapes":{},
-                "ref_types":{},"external_types":{}}
+                "ref_types":{},"external_types":{},"verified_i32_enum_fields":[]}
         offset=0
         previous=None
 
@@ -787,6 +824,11 @@ class RawStorage:
                      "noncanonical_field_order")
                 try:
                     width,alignment,raw_ref,ref_kind=field_shape(sig,resolve,resolve_container,resolve_tween)
+                    if self.assembly==UNITY_UI+".dll" and sig[:2]==b"\x06\x11" and (width,alignment)==(4,4):
+                        target,external,_=self.row(coded_index(sig,2)[0])
+                        if ((external and type_name(target) in ENGINE_I32_ENUMS) or
+                            (not external and parent_type_name(target)=="System.Enum")):
+                            layout["verified_i32_enum_fields"].append(member)
                 except StageStorageError as exc:
                     exc.private.update(owner_type=owner,field_token=member,field_name=field_name)
                     raise

@@ -762,3 +762,37 @@ int main(void){
             member.Signature=member.Signature[:-1]+b"\x04"
             with self.assertRaisesRegex(m.StageStorageError,"unverified_driven_rect_tracker"):
                 ui.value_shape((len(ui.refs)<<2)|1)
+
+    def test_text_anchor_enum_stays_signed_32_bits_from_linked_metadata(self):
+        with tempfile.TemporaryDirectory() as directory:
+            raw,canon,_,_,_,_,_=self.linked_fixture(Path(directory))
+            ui=raw.linked_ui()
+            leaf=next(t for t in ui.types if str(t.TypeName)=="SyntheticControl")
+            module=Row(Name="UnityEngine.TextRenderingModule")
+            ref=Row(TypeNamespace="UnityEngine",TypeName="TextAnchor",ResolutionScope=link("AssemblyRef",module))
+            parent=Row(TypeNamespace="System",TypeName="Enum")
+            value=Row(Name="value__",Signature=b"\x06\x08",Flags=Row(fdStatic=False,fdRTSpecialName=True,
+                       fdSpecialName=True,fdHasFieldRVA=False,fdLiteral=False))
+            target=Row(TypeNamespace="UnityEngine",TypeName="TextAnchor",Flags=Row(tdInterface=False,tdAbstract=False),
+                       Extends=link("TypeRef",parent),FieldList=[Row(row=value)])
+            table=Row(TypeRef=Row(rows=[parent]),Field=Row(rows=[value]))
+            ui.refs.append(ref)
+            ui.ref_ids[id(ref)]=len(ui.refs)
+            orig=ui.scoped
+            def scoped(selected,image,name):
+                if selected is ref:
+                    self.assertEqual((image,name),("UnityEngine.TextRenderingModule","UnityEngine.TextAnchor"))
+                    return table,target
+                if selected is parent:
+                    self.assertEqual((image,name),("mscorlib","System.Enum"))
+                    return table,parent
+                return orig(selected,image,name)
+            ui.scoped=scoped
+            leaf.FieldList[0].row.Signature=bytes([6,0x11,(len(ui.refs)<<2)|1])
+            key=(m.UNITY_UI+".dll","UnityEngine.UI","SyntheticControl")
+            result=ui.build(key,(canon,))
+            self.assertEqual(result["verified_i32_enum_fields"],["0x04000001"])
+            self.assertEqual(result["authoritative_component"]["instance_payload_bytes"],4)
+            value.Signature=b"\x06\x09"
+            with self.assertRaisesRegex(m.StageStorageError,"unverified_engine_i32_enum"):
+                ui.build(key,(canon,))

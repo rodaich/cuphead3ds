@@ -65,6 +65,9 @@ def bind(prefab,abi):
                          and source_type in layout["object_sizes"],"boot_ui_scalar_field_owner")
                     name=parts[1]
                     kind=KINDS.get(f["signature_hex"])
+                    if (field_token in layout.get("verified_i32_enum_fields",()) and
+                        f["signature_hex"].startswith("0611")):
+                        kind=KINDS["0608"]
                     offset=f["offset"]
                     # Shadowed names are ambiguous even if only one declaration
                     # has a supported representation.
