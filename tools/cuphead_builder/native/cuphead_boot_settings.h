@@ -39,6 +39,20 @@ typedef struct {
  * setting generation before use. A successful getter can return CLR null. */
 int cup_aot_settings_data_get(void *,unsigned char **);
 
+/* Unity operations must be backed by the same live managed context. */
+typedef struct {
+    void *context;
+    int (*has_key)(void *,unsigned char *,uint32_t *);
+    int (*to_json)(void *,unsigned char *,unsigned char **);
+    int (*set_string)(void *,unsigned char *key,unsigned char *value);
+    int (*flush)(void *);
+    int (*fetch_action)(void *,unsigned char **);
+    int (*invoke_action)(void *,unsigned char *);
+} CupBootSettingsIo;
+int cup_aot_settings_pref_has_key(CupBootSettingsIo *,uint32_t *);
+int cup_aot_settings_pref_save(CupBootSettingsIo *,unsigned char *);
+int cup_aot_settings_pref_apply(CupBootSettingsIo *,const CupBootSettingsGetter *);
+
 /* Original default constructor, for a fresh exact CLR SettingsData payload.
  * Display getters and original mixer snapshot must be authenticated services.
  * Neither this nor the tail substitutes a PlayerPrefs/JsonUtility provider. */

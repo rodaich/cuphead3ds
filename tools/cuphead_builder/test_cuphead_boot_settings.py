@@ -155,3 +155,76 @@ int main(void)
     return 0;
 }
 ''',os.environ["ARM11_CC"])
+
+    def test_catch_resolves_signed_mscorlib_without_unity_only_resolver(self):
+        from pathlib import Path
+        from types import SimpleNamespace as N
+        from tools.cuphead_builder.cuphead_boot_settings_get import resolve_catch_type
+        signed=N(Name="mscorlib",MajorVersion=4,MinorVersion=0,BuildNumber=0,RevisionNumber=0,
+                 Culture="",PublicKey=bytes.fromhex("b77a5c561934e089"),Flags=N(afPublicKey=False))
+        target=N(TypeNamespace="System",TypeName="Object")
+        tables=N(Assembly=N(rows=[signed]),TypeDef=N(rows=[target]))
+        md=N(directory=Path("Managed"),load=lambda p:N(net=N(mdtables=tables)))
+        ref=N(TypeNamespace="System",TypeName="Object",ResolutionScope=N(table=N(name="AssemblyRef"),row=signed))
+        self.assertEqual(resolve_catch_type(md,ref),0x02000001)
+        ref.ResolutionScope.row=N(**{**vars(signed),"MajorVersion":2})
+        with self.assertRaisesRegex(ValueError,"catch_scope_unverified"):
+            resolve_catch_type(md,ref)
+
+    @unittest.skipUnless(os.getenv("ARM11_CC"),"requires ARM11 compiler")
+    def test_pref_apply_saves_reloaded_static_after_event(self):
+        from tools.cuphead_builder.cuphead_boot_settings_get import emit_io
+        run_private_arm11(emit_io("fixture-key")+r'''
+static _Alignas(8) unsigned char arena[512];
+static unsigned step,fail;
+static unsigned char *first,*replacement,*json,*key;
+static CupBootSettingsGetter getter;
+static int has_key(void *c,unsigned char *literal,uint32_t *out)
+{
+    if (c!=&step || literal!=key) return 0;
+    *out=1;
+    return 1;
+}
+static int fetch(void *c,unsigned char **out)
+{
+    if (c!=&step || step++!=0) return 0;
+    *out=first;
+    return 1;
+}
+static int invoke(void *c,unsigned char *action)
+{
+    if (c!=&step || step++!=1 || action!=first || fail) return 0;
+    getter.data=replacement;
+    return 1;
+}
+static int to_json(void *c,unsigned char *value,unsigned char **out)
+{
+    if (c!=&step || step++!=2 || value!=replacement) return 0;
+    *out=json;
+    return 1;
+}
+static int set_string(void *c,unsigned char *literal,unsigned char *value)
+{
+    return c==&step && step++==3 && literal==key && value==json;
+}
+static int flush(void *c) { return c==&step && step++==4; }
+int main(void)
+{
+    static const uint16_t chars[]={'f','i','x','t','u','r','e','-','k','e','y'};
+    if (!cup_rt_bind_arena(arena,sizeof arena)) return 1;
+    first=cup_rt_new(CUP_BOOT_SETTINGS_TYPE,56u);
+    replacement=cup_rt_new(CUP_BOOT_SETTINGS_TYPE,56u);
+    key=cup_rt_intern_string(chars,sizeof chars/sizeof *chars);
+    json=cup_rt_intern_string(0,0);
+    CupBootSettingsIo io={&step,has_key,to_json,set_string,flush,fetch,invoke};
+    getter.generation=cup_rt_generation();
+    getter.data=first;
+    uint32_t present=0;
+    if (!first || !replacement || !key || !json || !cup_aot_settings_pref_has_key(&io,&present) ||
+        present!=1) return 2;
+    if (!cup_aot_settings_pref_apply(&io,&getter) || step!=5u || getter.data!=replacement) return 3;
+    step=0; fail=1; getter.data=first;
+    if (cup_aot_settings_pref_apply(&io,&getter) || step!=2u || getter.data!=first) return 4;
+    return 0;
+}
+''',os.environ["ARM11_CC"],extra_sources=("cuphead_managed_string.c",))

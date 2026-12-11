@@ -110,15 +110,31 @@ def probe(assembly,methods_path,boot_scene,prefab,*,first_awake_source=None,pref
                     from .cuphead_boot_settings_get import emit_getter,verify_raw
                     try:
                         getter=emit_getter(game,verify_raw(md,game))
+                    except (ValueError,KeyError,TypeError,OSError,Unsupported,StopIteration) as exc:
+                        allowed={"boot_settings_getter_original_body_unverified",
+                                 "boot_settings_getter_raw_body_unverified",
+                                 "boot_settings_getter_handler_unverified",
+                                 "boot_settings_getter_catch_scope_unverified",
+                                 "boot_settings_getter_catch_type_unverified"}
+                        reason=str(exc) if str(exc) in allowed else "unverified"
+                        print("Original boot SettingsData getter:",f"phase={reason} execution=false")
+                    else:
+                        print("Original boot SettingsData getter:",
+                              "control flow translated; real services pending; execution=false")
+                settings_io=""
+                if settings:
+                    from .cuphead_boot_settings_get import emit_io,verify_io
+                    try:
+                        settings_io=emit_io(verify_io(md,game))
                     except (ValueError,KeyError,TypeError,OSError,Unsupported,StopIteration):
                         pass
-                    print("Original boot SettingsData getter:",
-                          "control flow translated; real services pending; execution=false" if getter else
-                          "raw handler or source unverified; execution=false")
+                    print("Original boot SettingsData IO:",
+                          "original key and Save/Apply order translated; execution=false" if settings_io else
+                          "key or source unverified; execution=false")
                 try:
                     prove_prefix(md,game)
                     complete=emit_complete(game) if native_noise and settings else ""
-                    exclusive_write(prefab_awake_source,(emit_prefix(game)+(native_noise or "")+settings+getter+complete).encode("ascii"))
+                    exclusive_write(prefab_awake_source,(emit_prefix(game)+(native_noise or "")+settings+getter+settings_io+complete).encode("ascii"))
                 except (ValueError,KeyError,TypeError,OSError,Unsupported):
                     prefab_result="original prefab Awake prefix source unverified; execution=false"
                 else:
