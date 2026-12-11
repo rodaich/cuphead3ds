@@ -11,6 +11,7 @@ import cuphead_arm11_aot as aot
 from test_arm_object import fixture_source
 from test_arm_execution import harness_source
 from synthetic_scene_runtime import SCENE_RUNTIME, FIXTURE_ROWS, scene_bytes
+from synthetic_scene_router import ROUTER_RUNTIME, ROUTER_FIXTURE, route_files
 from native_lifecycle_fixture import callback_source, native_scene_fixture
 from native_unity_api_fixture import api_fixture_source, API_RUNTIME
 from native_coroutine_fixture import coroutine_source, COROUTINE_RUNTIME
@@ -85,6 +86,10 @@ int main(void) {
     if (status == 0) status = verify_objects();
     if (status == 0) status = verify_strings();
     if (status == 0) status = verify_statics();
+    if (status == 0) status = verify_router(
+        "sdmc:/synthetic-route-10.bin","sdmc:/synthetic-route-20.bin",
+        "sdmc:/synthetic-route-30.bin","sdmc:/synthetic-route-40.bin",
+        "sdmc:/synthetic-route-never-created.bin","sdmc:/synthetic-route-fail.bin");
     u16 fb_w=0, fb_h=0;
     unsigned char *fb = gfxGetFramebuffer(GFX_TOP, GFX_LEFT, &fb_w, &fb_h);
     if (status == 0 && (!fb || fb_w != VIEW_H || fb_h != VIEW_W)) status = 65;
@@ -97,14 +102,14 @@ int main(void) {
     }
     printf("Synthetic CIL / ARM11 smoke test\n\n");
     if (status == 0) {
-        static const char marker[] = "SYNTHETIC_REFERENCE_STORE_PASS_65";
+        static const char marker[] = "SYNTHETIC_SCENE_ROUTER_PASS_4";
         svcOutputDebugString(marker, sizeof(marker) - 1);
         FILE *proof = fopen("sdmc:/synthetic-arm11-pass.txt", "wb");
         if (proof) {
             fputs(marker, proof);
             fclose(proof);
         }
-        printf("PASS: 65 functions + checked reference stores\n");
+        printf("PASS: 65 functions + four scene activations\n");
     } else {
         printf("FAIL: fixture %d\n", status);
     }
@@ -155,10 +160,11 @@ def build(output):
     aot.compile_object(object_source(), objects, common)
     aot.compile_object(string_source(), strings, common)
     aot.compile_object(static_source(), statics, common)
-    main_c.write_text(PACKAGE_READER + SCENE_RUNTIME + native_scene_fixture() + API_RUNTIME + COROUTINE_RUNTIME + OBJECT_RUNTIME + STRING_RUNTIME + STATIC_RUNTIME + SPRITE_RUNTIME + MAIN, encoding="utf-8")
+    main_c.write_text(PACKAGE_READER + SCENE_RUNTIME + ROUTER_RUNTIME + ROUTER_FIXTURE + native_scene_fixture() + API_RUNTIME + COROUTINE_RUNTIME + OBJECT_RUNTIME + STRING_RUNTIME + STATIC_RUNTIME + SPRITE_RUNTIME + MAIN, encoding="utf-8")
     (output / "synthetic-input.bin").write_bytes(package_bytes())
     (output / "synthetic-scene.bin").write_bytes(scene_bytes(FIXTURE_ROWS))
     (output / "synthetic-sprites.bin").write_bytes(sprite_bytes(SPRITES))
+    for name,data in route_files().items(): (output / name).write_bytes(data)
     subprocess.run([*common, "-march=armv6k", "-mtune=mpcore", "-marm",
                     "-mfloat-abi=hard", "-mfpu=vfp", "-O2", "-Wall",
                     "-Wextra", "-Werror", "-D__3DS__", "-specs=3dsx.specs",

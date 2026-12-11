@@ -19,7 +19,7 @@ jobs:
       - name: Validate original synthetic Unity serialized binary and hierarchy
         working-directory: tools/cuphead_builder
         run: |
-          python -m unittest test_unity_scene_bridge test_native_lifecycle_fixture test_native_unity_api_fixture test_native_coroutine_fixture test_native_object_fixture test_managed_native_layout test_native_string_fixture test_native_static_fixture
+          python -m unittest test_unity_scene_bridge test_native_lifecycle_fixture test_native_unity_api_fixture test_native_coroutine_fixture test_native_object_fixture test_managed_native_layout test_native_string_fixture test_native_static_fixture test_synthetic_scene_router
           python unity_scene_fixture.py unity-output
       - uses: actions/upload-artifact@v4
         with:
@@ -55,6 +55,7 @@ jobs:
             tools/cuphead_builder/synthetic-output/synthetic-input.bin
             tools/cuphead_builder/synthetic-output/synthetic-scene.bin
             tools/cuphead_builder/synthetic-output/synthetic-sprites.bin
+            tools/cuphead_builder/synthetic-output/synthetic-route-*.bin
           if-no-files-found: error
 
   azahar-smoke:
@@ -87,6 +88,7 @@ jobs:
           cp smoke/synthetic-input.bin "$XDG_DATA_HOME/azahar-emu/sdmc/synthetic-input.bin"
           cp smoke/synthetic-scene.bin "$XDG_DATA_HOME/azahar-emu/sdmc/synthetic-scene.bin"
           cp smoke/synthetic-sprites.bin "$XDG_DATA_HOME/azahar-emu/sdmc/synthetic-sprites.bin"
+          cp smoke/synthetic-route-*.bin "$XDG_DATA_HOME/azahar-emu/sdmc/"
           xvfb-run -a --server-args="-screen 0 1280x900x24" bash -e -c '
             ./azahar.AppImage "$PWD/smoke/synthetic-smoke.3dsx" > evidence/emulator.log 2>&1 &
             pid=$!
@@ -96,9 +98,9 @@ jobs:
               import -window root evidence/screen.png || true
               convert evidence/screen.png -filter point -resize 300% evidence/screen-ocr.png || true
               tesseract evidence/screen-ocr.png evidence/screen --psm 11 2>/dev/null || true
-              if grep -Fxq "SYNTHETIC_REFERENCE_STORE_PASS_65" "$XDG_DATA_HOME/azahar-emu/sdmc/synthetic-arm11-pass.txt" 2>/dev/null; then
+              if grep -Fxq "SYNTHETIC_SCENE_ROUTER_PASS_4" "$XDG_DATA_HOME/azahar-emu/sdmc/synthetic-arm11-pass.txt" 2>/dev/null; then
                 cat "$XDG_DATA_HOME/azahar-emu/sdmc/synthetic-arm11-pass.txt"
-                echo "Verified synthetic checked object reference stores and framebuffer CRC in Azahar"
+                echo "Verified four independent synthetic scene activations, failure handling and framebuffer CRC in Azahar"
                 exit 0
               fi
               if ! kill -0 "$pid" 2>/dev/null; then break; fi
