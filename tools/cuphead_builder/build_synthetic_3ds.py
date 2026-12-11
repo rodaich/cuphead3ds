@@ -10,7 +10,8 @@ import zlib
 import cuphead_arm11_aot as aot
 from test_arm_object import fixture_source
 from test_arm_execution import harness_source
-from synthetic_scene_runtime import SCENE_RUNTIME, SCENE_FIXTURE, FIXTURE_ROWS, scene_bytes
+from synthetic_scene_runtime import SCENE_RUNTIME, FIXTURE_ROWS, scene_bytes
+from native_lifecycle_fixture import callback_source, native_scene_fixture
 from synthetic_sprite_runtime import SPRITE_RUNTIME, SPRITES, sprite_bytes
 
 
@@ -86,14 +87,14 @@ int main(void) {
     }
     printf("Synthetic CIL / ARM11 smoke test\n\n");
     if (status == 0) {
-        static const char marker[] = "SYNTHETIC_UNITY_BRIDGE_PASS_38";
+        static const char marker[] = "SYNTHETIC_NATIVE_LIFECYCLE_PASS_44";
         svcOutputDebugString(marker, sizeof(marker) - 1);
         FILE *proof = fopen("sdmc:/synthetic-arm11-pass.txt", "wb");
         if (proof) {
             fputs(marker, proof);
             fclose(proof);
         }
-        printf("PASS: 38 functions + scene + sprite pixels\n");
+        printf("PASS: 44 functions + native callbacks\n");
     } else {
         printf("FAIL: fixture %d\n", status);
     }
@@ -126,13 +127,15 @@ def build(output):
     methods, source = fixture_source()
     generated = output / "generated.o"
     harness = output / "harness.o"
+    callbacks = output / "callbacks.o"
     main_c = output / "main.c"
     elf = output / "synthetic-smoke.elf"
     app = output / "synthetic-smoke.3dsx"
     common = [str(compiler), "-mword-relocations", "-mtp=soft"]
     aot.compile_object(source, generated, common)
     aot.compile_object(harness_source(methods), harness, common)
-    main_c.write_text(PACKAGE_READER + SCENE_RUNTIME + SCENE_FIXTURE + SPRITE_RUNTIME + MAIN, encoding="utf-8")
+    aot.compile_object(callback_source(), callbacks, common)
+    main_c.write_text(PACKAGE_READER + SCENE_RUNTIME + native_scene_fixture() + SPRITE_RUNTIME + MAIN, encoding="utf-8")
     (output / "synthetic-input.bin").write_bytes(package_bytes())
     (output / "synthetic-scene.bin").write_bytes(scene_bytes(FIXTURE_ROWS))
     (output / "synthetic-sprites.bin").write_bytes(sprite_bytes(SPRITES))
@@ -140,7 +143,7 @@ def build(output):
                     "-mfloat-abi=hard", "-mfpu=vfp", "-O2", "-Wall",
                     "-Wextra", "-Werror", "-D__3DS__", "-specs=3dsx.specs",
                     "-I" + str(ctru / "include"), str(main_c), str(generated),
-                    str(harness), "-L" + str(ctru / "lib"), "-lctru", "-lm",
+                    str(harness), str(callbacks), "-L" + str(ctru / "lib"), "-lctru", "-lm",
                     "-o", str(elf)], check=True)
     subprocess.run([converter, str(elf), str(app)], check=True)
     with app.open("rb") as f:
