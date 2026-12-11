@@ -3,11 +3,60 @@ import argparse
 import os
 from pathlib import Path
 import shutil
+import struct
 import subprocess
+import zlib
 
 import cuphead_arm11_aot as aot
 from test_arm_object import fixture_source
 from test_arm_execution import harness_source
+
+
+def package_bytes(lhs=7, rhs=5, expected=12):
+    """Build an original, synthetic little-endian data fixture."""
+    payload = struct.pack("<III", lhs, rhs, expected)
+    return struct.pack("<4sIII", b"SYN1", 1, len(payload), zlib.crc32(payload)) + payload
+
+
+PACKAGE_READER = r"""
+#include <stdint.h>
+#include <stdio.h>
+#include <string.h>
+
+extern unsigned int cup_aot_06000005(unsigned int, unsigned int);
+
+static uint32_t u32le(const unsigned char *p) {
+    return (uint32_t)p[0] | ((uint32_t)p[1] << 8) |
+           ((uint32_t)p[2] << 16) | ((uint32_t)p[3] << 24);
+}
+
+static uint32_t package_crc32(const unsigned char *p, size_t size) {
+    uint32_t crc = 0xffffffffu;
+    for (size_t i = 0; i < size; ++i) {
+        crc ^= p[i];
+        for (unsigned bit = 0; bit < 8; ++bit)
+            crc = (crc >> 1) ^ (0xedb88320u & (0u - (crc & 1u)));
+    }
+    return ~crc;
+}
+
+static int verify_package(const char *path) {
+    unsigned char data[28];
+    FILE *file = fopen(path, "rb");
+    if (!file) return 34;
+    size_t length = fread(data, 1, sizeof(data), file);
+    int extra = fgetc(file);
+    int error = ferror(file);
+    fclose(file);
+    if (error || length != sizeof(data) || extra != EOF ||
+        memcmp(data, "SYN1", 4) || u32le(data + 4) != 1 ||
+        u32le(data + 8) != 12) return 35;
+    if (package_crc32(data + 16, 12) != u32le(data + 12)) return 36;
+    if (cup_aot_06000005(u32le(data + 16), u32le(data + 20)) !=
+        u32le(data + 24)) return 37;
+    return 0;
+}
+"""
 
 
 MAIN = r"""
@@ -20,16 +69,17 @@ int main(void) {
     gfxInitDefault();
     consoleInit(GFX_TOP, NULL);
     int status = run();
+    if (status == 0) status = verify_package("sdmc:/synthetic-input.bin");
     printf("Synthetic CIL / ARM11 smoke test\n\n");
     if (status == 0) {
-        static const char marker[] = "SYNTHETIC_ARM11_PASS_33";
+        static const char marker[] = "SYNTHETIC_EXTERNAL_DATA_PASS_33";
         svcOutputDebugString(marker, sizeof(marker) - 1);
         FILE *proof = fopen("sdmc:/synthetic-arm11-pass.txt", "wb");
         if (proof) {
             fputs(marker, proof);
             fclose(proof);
         }
-        printf("PASS: all 33 functions\n");
+        printf("PASS: all 33 functions + external package\n");
     } else {
         printf("FAIL: fixture %d\n", status);
     }
@@ -68,7 +118,8 @@ def build(output):
     common = [str(compiler), "-mword-relocations", "-mtp=soft"]
     aot.compile_object(source, generated, common)
     aot.compile_object(harness_source(methods), harness, common)
-    main_c.write_text(MAIN, encoding="utf-8")
+    main_c.write_text(PACKAGE_READER + MAIN, encoding="utf-8")
+    (output / "synthetic-input.bin").write_bytes(package_bytes())
     subprocess.run([*common, "-march=armv6k", "-mtune=mpcore", "-marm",
                     "-mfloat-abi=hard", "-mfpu=vfp", "-O2", "-Wall",
                     "-Wextra", "-Werror", "-D__3DS__", "-specs=3dsx.specs",

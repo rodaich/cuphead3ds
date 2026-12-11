@@ -20,11 +20,13 @@ jobs:
             apt-get install -y python3
           fi
           python3 build_synthetic_3ds.py synthetic-output
-      - name: Upload test-only 3DSX
+      - name: Upload test-only 3DSX and external data
         uses: actions/upload-artifact@v4
         with:
           name: synthetic-arm11-smoke
-          path: tools/cuphead_builder/synthetic-output/synthetic-smoke.3dsx
+          path: |
+            tools/cuphead_builder/synthetic-output/synthetic-smoke.3dsx
+            tools/cuphead_builder/synthetic-output/synthetic-input.bin
           if-no-files-found: error
 
   azahar-smoke:
@@ -53,6 +55,8 @@ jobs:
           export LIBGL_ALWAYS_SOFTWARE=1
           export APPIMAGE_EXTRACT_AND_RUN=1
           export SDL_AUDIODRIVER=dummy
+          mkdir -p "$XDG_DATA_HOME/azahar-emu/sdmc"
+          cp smoke/synthetic-input.bin "$XDG_DATA_HOME/azahar-emu/sdmc/synthetic-input.bin"
           xvfb-run -a --server-args="-screen 0 1280x900x24" bash -e -c '
             ./azahar.AppImage "$PWD/smoke/synthetic-smoke.3dsx" > evidence/emulator.log 2>&1 &
             pid=$!
@@ -62,9 +66,9 @@ jobs:
               import -window root evidence/screen.png || true
               convert evidence/screen.png -filter point -resize 300% evidence/screen-ocr.png || true
               tesseract evidence/screen-ocr.png evidence/screen --psm 11 2>/dev/null || true
-              if grep -R -a -F -q --include="*.log" --include="*.txt" "SYNTHETIC_ARM11_PASS_33" evidence || grep -Eiq "PASS:.*all.*33.*functions" evidence/screen.txt; then
-                grep -R -a -F --include="synthetic-arm11-pass.txt" "SYNTHETIC_ARM11_PASS_33" evidence || true
-                echo "Verified synthetic 3DSX success marker in Azahar"
+              if grep -Fxq "SYNTHETIC_EXTERNAL_DATA_PASS_33" "$XDG_DATA_HOME/azahar-emu/sdmc/synthetic-arm11-pass.txt" 2>/dev/null; then
+                cat "$XDG_DATA_HOME/azahar-emu/sdmc/synthetic-arm11-pass.txt"
+                echo "Verified synthetic ARM11 code executed with external SD data in Azahar"
                 exit 0
               fi
               if ! kill -0 "$pid" 2>/dev/null; then break; fi
