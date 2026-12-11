@@ -48,8 +48,18 @@ SAFE_MANAGED_TYPE_FAMILIES={
     "UnityEngine.UI.Navigation":"ui_navigation","UnityEngine.UI.SpriteState":"sprite_state",
 }
 
+SAFE_SCOPE_TYPES={
+    "System.Object":"clr_object","System.ValueType":"clr_value","System.Enum":"clr_enum",
+    "System.MulticastDelegate":"clr_delegate","System.Action":"clr_action",
+    "UnityEngine.MonoBehaviour":"engine_behaviour","UnityEngine.Behaviour":"engine_behaviour_base",
+    "UnityEngine.ScriptableObject":"engine_scriptable","UnityEngine.Object":"engine_object",
+    "UnityEngine.EventSystems.UIBehaviour":"ui_behaviour","UnityEngine.RectOffset":"rect_offset",
+    "UnityEngine.Events.UnityEventBase":"event_base","UnityEngine.Events.UnityAction":"event_action",
+    "UnityEngine.Font":"engine_font","UnityEngine.RectTransform":"rect_transform",
+}
+
 SAFE_STORAGE_GAPS={
-    "unverified_component_inheritance","unverified_asset_loader_prefix","unverified_sprite_atlas_request_storage","unverified_component_layout","managed_storage_capacity",
+    "unverified_component_inheritance","unverified_asset_loader_prefix","unverified_sprite_atlas_request_storage","unverified_language_value_layout","unverified_component_layout","managed_storage_capacity",
     "unsupported_field_storage","unsupported_generic_storage","unsupported_reference_external_image",
     "unsupported_reference_base_shape","unsupported_reference_clr_class","opaque_value_storage",
     "unverified_script_typedef","linked_reference_image_unavailable","linked_reference_identity_mismatch",
@@ -127,6 +137,9 @@ def collect(prefab,digest,engine_sizes,managed):
                             managed_families[SAFE_MANAGED_MODULE_FAMILIES.get(evidence["base_module"],"other_base")]+=1
                         if "base_type" in evidence:
                             managed_families[SAFE_MANAGED_BASE_TYPES.get(evidence["base_type"],"other_base_type")]+=1
+                        for context in ("expected","actual"):
+                            if "scope_"+context in evidence:
+                                managed_families[context+"_"+SAFE_SCOPE_TYPES.get(evidence["scope_"+context],"other")]+=1
                         if "type_name" in evidence:
                             managed_families[SAFE_MANAGED_TYPE_FAMILIES.get(evidence["type_name"],"other_type")]+=1
             elif kind!="GameObject" and kind in engine_sizes:

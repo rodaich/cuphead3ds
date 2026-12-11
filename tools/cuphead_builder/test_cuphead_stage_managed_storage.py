@@ -1130,6 +1130,55 @@ int main(void){
             with self.assertRaisesRegex(m.StageStorageError,"unverified_rewired_store_prefix"):
                 raw.build(scope,(canon,))
 
+    def test_original_language_layout_group_scopes_the_embedded_reference(self):
+        from unittest.mock import patch
+        raw,canon,local,component=fixture()
+        val=Row(TypeNamespace="System",TypeName="ValueType")
+        enum=Row(TypeNamespace="System",TypeName="Enum")
+        rect=Row(TypeNamespace="UnityEngine",TypeName="RectOffset")
+        raw.refs.extend((val,enum))
+        raw.refs.extend([None]*0x42)
+        raw.refs[0x41]=rect
+        raw.ref_ids.update({id(val):2,id(enum):3,id(rect):0x42})
+        def fld(name,sig):
+            return Row(Name=name,Signature=bytes.fromhex(sig),Flags=Row(fdStatic=False,fdLiteral=False,
+                       fdHasFieldRVA=False,fdRTSpecialName=True,fdSpecialName=True))
+        int_value=fld("value__","0608")
+        enum_def=Row(TypeNamespace="",TypeName="Language",Extends=link("TypeRef",enum),
+                     FieldList=[Row(row=int_value)])
+        groupfields=[fld(f"field{i}",sig) for i,sig in enumerate(m.LOCAL_LANGUAGE_VALUES[0x915][1])]
+        flags=copy.copy(local.Flags)
+        flags.tdAutoLayout=False
+        flags.tdSequentialLayout=True
+        group=Row(TypeNamespace="",TypeName="LanguageLayoutGroup",Extends=link("TypeRef",val),
+                  Flags=flags,FieldList=[Row(row=f) for f in groupfields])
+        raw.types.extend(Row(TypeName="Unrelated",TypeNamespace="") for _ in range(0x919-len(raw.types)))
+        raw.types[0x919-1]=enum_def
+        raw.types[0x915-1]=group
+        raw.type_ids.update({id(enum_def):0x919,id(group):0x915})
+        raw.field_ids.update({id(f):0xf00+i for i,f in enumerate(groupfields)})
+        prior=raw.scoped
+        def scoped(r,module,name):
+            if any(r is x for x in (val,enum)):
+                self.assertEqual((module,name),("mscorlib","System."+r.TypeName))
+                return raw.tables,r
+            return prior(r,module,name)
+        raw.scoped=scoped
+        raw.resolve_reference=lambda coded:("0x01000042","UnityEngine.RectOffset") if coded==0x109 else None
+        first=component.FieldList[0].row
+        first.Signature=bytes.fromhex("0611a454")
+        key=(m.ASSEMBLY,"","FixtureSprite")
+        with self.assertRaisesRegex(m.StageStorageError,"unverified_language_value_layout"):
+            raw.build(key,(canon,))
+        with patch.object(m,"ASSET_LOADER_GAME_SHA",raw.digest):
+            out=raw.build(key,(canon,))
+            shape=out["reference_slot_shapes"]["0x04000002"]
+            self.assertEqual((shape["width"],shape["embedded_offsets"]),(20,[8]))
+            self.assertEqual(out["fields"]["0x04000003"]["offset"],24)
+            groupfields[2].Signature=b"\x06\x0e"
+            with self.assertRaisesRegex(m.StageStorageError,"unverified_language_value_layout"):
+                raw.build(key,(canon,))
+
     def test_pointer_input_prefix_layout_distinguishes_scoped_refs_from_runtime(self):
         from unittest.mock import patch
         raw,_,local,_=fixture()

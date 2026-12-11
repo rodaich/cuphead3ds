@@ -114,6 +114,12 @@ ASSET_LOADER_LEAVES={
 }
 ASSET_LOADER_FIELDS=("06128ec0","06128ea4","06151225020e15128e98011300",
                      "06151225020e15128e940213001300","0602")
+LOCAL_LANGUAGE_VALUES={
+    0x911:("LanguageFont",("0611a464","0602","060c","060c","060c","0602","060c","0602")),
+    0x913:("LanguageLayout",("0611a464","0602","061121","0602","060c","0602","060c")),
+    0x915:("LanguageLayoutGroup",("0611a464","0602","06128109","0602","060c")),
+}
+LOCAL_LANGUAGE_REFS={"LanguageLayoutGroup":(8,)}
 SCALARS={2:1,3:2,4:1,5:1,6:2,7:2,8:4,9:4,12:4}
 
 
@@ -190,7 +196,11 @@ class RawStorage:
         kind=table_name(scope)
         need(kind=="AssemblyRef" and scope.row is not None,
              "unexpected_nested_reference_scope" if kind=="TypeRef" else "unsupported_direct_reference_scope_kind")
-        need(type_name(ref)==expected_name,"declared_reference_name_mismatch")
+        actual_name=type_name(ref)
+        if actual_name!=expected_name:
+            exc=StageStorageError("declared_reference_name_mismatch")
+            exc.private.update(scope_expected=expected_name,scope_actual=actual_name,scope_module=module)
+            raise exc
         declared=str(scope.row.Name)
         declared_ref=scope.row
         if declared=="UnityEngine" and module in ENGINE_OBJECT_IMAGE_SCOPES:
@@ -974,6 +984,39 @@ class RawStorage:
         self.scoped(parent.row,"mscorlib","System.ValueType")
         return tok,end
 
+    def game_language_value(self,row,trail):
+        """Only the exact original localization struct, including typed padding."""
+        label="unverified_language_value_layout"
+        rid=self.type_ids[id(row)]
+        name,sigs=LOCAL_LANGUAGE_VALUES[rid]
+        need(self.digest==ASSET_LOADER_GAME_SHA and type_name(row)==name and
+             id(row) not in trail and len(trail)<8 and id(row) not in self.explicit and
+             id(row) not in self.generic and row.Flags.tdSequentialLayout and
+             not row.Flags.tdAutoLayout and not row.Flags.tdExplicitLayout and not row.Flags.tdInterface,label)
+        parent=row.Extends
+        need(table_name(parent)=="TypeRef" and id(parent.row) in self.ref_ids,label)
+        self.scoped(parent.row,"mscorlib","System.ValueType")
+        members=list(self.row_fields(row))
+        need(tuple(signature.hex() for _,_,signature in members)==sigs,label)
+        refs=[]
+        def resolve(kind,coded):
+            if kind==0x11:
+                width,alignment=self.value_shape(coded,(*trail,id(row)))
+                return width,alignment,None,None
+            tok,resolved=self.resolve_reference(coded)
+            need(name=="LanguageLayoutGroup" and resolved=="UnityEngine.RectOffset",label)
+            return 4,4,tok,"class"
+        offset=0
+        for _,_,signature in members:
+            width,alignment,_,ref_kind=field_shape(signature,resolve)
+            need(alignment in (1,2,4) and 0<width<=32,label)
+            offset=(offset+alignment-1)&-alignment
+            if ref_kind is not None:
+                refs.append(offset)
+            offset+=width
+        need(tuple(refs)==LOCAL_LANGUAGE_REFS.get(name,()) and offset<=64,label)
+        return (offset+3)&-4,4
+
     def value_shape(self,coded,trail=()):
         row,kind,tok=self.row(coded)
         name=type_name(row)
@@ -998,6 +1041,8 @@ class RawStorage:
                      ==tuple((n,b"\x06\x0c") for n in names),
                  "opaque_value_storage")
             return width,4
+        if self.assembly==ASSEMBLY and self.type_ids.get(id(row)) in LOCAL_LANGUAGE_VALUES:
+            return self.game_language_value(row,trail)
         if self.assembly==UNITY_UI+".dll" and parent_type_name(row)=="System.ValueType":
             if name in UI_EMBEDDED_REFS:
                 need(not trail,"unsupported_ui_value_reference")
@@ -1185,6 +1230,9 @@ class RawStorage:
                     layout["ref_types"][tok]=name
                     layout["external_types"][tok]=name
                     return width,alignment,tok,"embedded_ref_value"
+                if not external and self.assembly==ASSEMBLY and name in LOCAL_LANGUAGE_REFS:
+                    layout["ref_types"][tok]=name
+                    return width,alignment,tok,"embedded_ref_value"
                 if not external and self.assembly==UNITY_UI+".dll" and name in UI_EMBEDDED_REFS:
                     layout["ref_types"][tok]=name
                     return width,alignment,tok,"embedded_ref_value"
@@ -1274,7 +1322,8 @@ class RawStorage:
                     layout["reference_slot_shapes"][member]={"shape":ref_kind,"raw_type_token":raw_ref,"width":width}
                     if ref_kind=="embedded_ref_value":
                         value_name=layout["ref_types"][raw_ref]
-                        offsets=UI_EMBEDDED_REFS.get(value_name) if value_name!=UI_TRACKER else (0,)
+                        offsets=(0,) if value_name==UI_TRACKER else (
+                            UI_EMBEDDED_REFS.get(value_name) or LOCAL_LANGUAGE_REFS.get(value_name))
                         need(offsets is not None and all(0<=i<=width-4 for i in offsets),"unverified_ui_embedded_value")
                         layout["reference_slot_shapes"][member]["embedded_offsets"]=list(offsets)
             previous=owner
