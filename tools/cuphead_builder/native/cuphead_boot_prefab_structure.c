@@ -42,6 +42,7 @@ int cup_u_boot_prefab_materialize_structure(uint32_t generation,const CupBootPre
         return 0;
     CupPrefabOwnerSpec spatial[p->spatial_count];
     const unsigned char *names[p->spatial_count];
+    const CupRectAuthoredWords *rects[p->spatial_count];
     uint32_t start=0;
     for (uint32_t i=0;i<p->spatial_count;++i) {
         const CupBootPrefabSpatial *r=&p->spatial[i];
@@ -56,6 +57,7 @@ int cup_u_boot_prefab_materialize_structure(uint32_t generation,const CupBootPre
             return 0;
         spatial[i]=(CupPrefabOwnerSpec){p->owner_payload_bytes,r->parent,r->active,
             r->is_rect ? CUP_U_TRANSFORM_RECT : CUP_U_TRANSFORM_PLAIN,r->layer,r->local_pose};
+        rects[i]=r->is_rect ? &r->rect : 0;
         start=end;
     }
     if (start!=p->component_count) return 0;
@@ -76,8 +78,8 @@ int cup_u_boot_prefab_materialize_structure(uint32_t generation,const CupBootPre
         names[i]=cup_rt_intern_string(p->name_units+r->name_offset,r->name_length);
         if (!names[i]) return 0;
     }
-    return cup_u_materialize_scene_forest_with_canvas(generation,spatial,p->spatial_count,
+    return cup_u_materialize_original_boot_structure(generation,spatial,p->spatial_count,
         p->components,p->component_count,1u,slots,3u+p->extra_slot_count,fixups,3u+p->extra_fixup_count,
         p->scalar_slots,p->scalar_slot_count,p->scalar_writes,p->scalar_write_count,
-        names,p->canvas,p->canvas_count,out_owners,out_components);
+        names,p->canvas,p->canvas_count,rects,out_owners,out_components);
 }

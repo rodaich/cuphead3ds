@@ -274,7 +274,8 @@ class StartupPrefabSourceTests(unittest.TestCase):
         spatial=[dict(parent=None,transform_slot=0,active=1,layer=1,tag=0,name="Cup",
                       rect=False,pose=pose,rect_words=[]),
                  dict(parent=0,transform_slot=0,active=0,layer=2,tag=0,name="UI",
-                      rect=True,pose=pose,rect_words=[[0,0]]*5)]
+                      rect=True,pose=pose,rect_words=[[0x80000000,0],[0x3f800000,0x3f800000],
+                            [0xbf800000,0x40000000],[0x3f000000,0x40400000],[0x3f000000,0x3f000000]])]
         canvas=emit_canvas_view([[6,0xffffffff,1,0,1,0,1,2,0,0,0xffff8000,0,0x80000000,0]])
         run_private_arm11((emit_spatial(spatial)+canvas).decode("ascii")+emit_fixups(bound)+r'''
 #include "cuphead_boot_prefab_structure.h"
@@ -282,6 +283,7 @@ class StartupPrefabSourceTests(unittest.TestCase):
 #include "cuphead_unity_create.h"
 #include "cuphead_object_arena.h"
 static _Alignas(8) unsigned char arena[768];
+static CupBootPrefabSpatial invalid_spatial[2];
 static uint32_t word(const unsigned char *p) {
     return (uint32_t)p[0]|(uint32_t)p[1]<<8|(uint32_t)p[2]<<16|(uint32_t)p[3]<<24;
 }
@@ -307,7 +309,18 @@ int main(void)
     components[4].exact_native_tag=0x020003ee;
     if (cup_u_boot_prefab_materialize_structure(cup_rt_generation(),&p,out_owners,out) || out[1] || out_owners[0]) return 2;
     components[4].exact_native_tag=0x02000441;
+    for (unsigned i=0;i<sizeof invalid_spatial;++i)
+        ((volatile unsigned char *)invalid_spatial)[i]=((const unsigned char *)cup_boot_prefab_spatial)[i];
+    invalid_spatial[1].rect[4][1]=0x7f800000u;
+    p.spatial=invalid_spatial;
+    if (cup_u_boot_prefab_materialize_structure(cup_rt_generation(),&p,out_owners,out) || out[6] || out_owners[0])
+        return 8;
+    p.spatial=cup_boot_prefab_spatial;
     if (!cup_u_boot_prefab_materialize_structure(cup_rt_generation(),&p,out_owners,out)) return 3;
+    CupRectAuthoredWords rect;
+    if (cup_u_read_authored_rect(out[0],&rect) || !cup_u_read_authored_rect(out[2],&rect) ||
+        rect[0][0]!=0x80000000u || rect[2][0]!=0xbf800000u ||
+        rect[3][1]!=0x40400000u || rect[4][1]!=0x3f000000u) return 9;
     for (unsigned i=0;i<3;++i)
         if (word(out[1]+4u*(i+1u))!=(uint32_t)(uintptr_t)out[i+3]) return 4;
     const unsigned char *name=0;
@@ -321,6 +334,7 @@ int main(void)
         !cup_u_read_component_gameobject(out[6],&canvas_owner) || canvas_owner!=out_owners[1] ||
         words[0]!=1u || words[5]!=2u || words[8]!=0xffff8000u || words[10]!=0x80000000u)
         return 7;
+    if (!cup_u_finalize_destroy(out_owners[1]) || cup_u_read_authored_rect(out[2],&rect)) return 10;
     return 0;
 }
 ''',os.environ["ARM11_CC"],extra_sources=("cuphead_prefab_materialize.c","cuphead_prefab_reference_boot.c",

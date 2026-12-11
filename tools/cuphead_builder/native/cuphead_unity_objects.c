@@ -10,6 +10,7 @@
 #define MAX_OBJECTS 4096u
 #define INDEX_SLOTS (2u*MAX_OBJECTS)
 #define MAX_BATCH_SCRATCH 256u
+#define MAX_AUTHORED_RECTS 256u
 
 typedef struct {
     unsigned char *object;
@@ -27,9 +28,14 @@ typedef struct {
     unsigned has_complete_world_pose, has_verified_local_pose;
     unsigned verified_monobehaviour, has_use_gui_layout, use_gui_layout;
     CupTransformPoseWords local_pose;
+    uint16_t authored_rect_slot;
 } Entry;
 
 static Entry entries[MAX_OBJECTS];
+/* One compact store for verified original Rect rows. No heap allocation at
+ * startup or per-transform 40-byte storage for ordinary 3D objects. */
+static CupRectAuthoredWords authored_rects[MAX_AUTHORED_RECTS];
+static unsigned authored_rect_count;
 /* 0 is vacant; all other values are the stable Entry index plus one. */
 static uint16_t object_index[INDEX_SLOTS];
 /* An untouched bucket from a retired arena is empty in the new one. This
@@ -42,7 +48,7 @@ static void sync(void)
 {
     uint32_t current = cup_rt_generation();
     if (current != epoch) {
-        count = 0;
+        count = authored_rect_count = 0;
         epoch = current;
     }
 }
@@ -108,6 +114,7 @@ int cup_u_register(unsigned char *object, unsigned char *game_object)
     entry->object = object;
     entry->name = 0;
     entry->tag_name = 0;
+    entry->authored_rect_slot = 0;
     entry->owner = owner;
     entry->type = type;
     entry->alive = 1;
@@ -703,16 +710,16 @@ int cup_u_reparent_leaf_into_identity(const unsigned char *child, const unsigned
     return 1;
 }
 
-int cup_u_register_scene_forest_with_names(const CupPrefabOwnerBoot *owners, uint32_t owner_count,
+int cup_u_register_scene_forest_with_rects(const CupPrefabOwnerBoot *owners, uint32_t owner_count,
     const CupPrefabComponentBoot *components, uint32_t component_count, uint32_t expected_roots,
-    const unsigned char *const *owner_names)
+    const unsigned char *const *owner_names,const CupRectAuthoredWords *const *rects)
 {
     sync();
     if (!owners || !components || !expected_roots || expected_roots > owner_count ||
         owner_count > MAX_OBJECTS-count || component_count < owner_count ||
         component_count > MAX_OBJECTS-count-owner_count)
         return 0;
-    uint32_t roots = 0;
+    uint32_t roots=0,rect_count=0;
     for (uint32_t i = 0; i < owner_count; ++i) {
         const CupPrefabOwnerBoot *row = &owners[i];
         const CupTransformPoseWords *pose = row->authored_local_pose;
@@ -726,6 +733,15 @@ int cup_u_register_scene_forest_with_names(const CupPrefabOwnerBoot *owners, uin
             !pose_vector_finite(pose->scale,3) ||
             !((pose->rotation[0] | pose->rotation[1] | pose->rotation[2] | pose->rotation[3]) & 0x7fffffffu))
             return 0;
+        if (rects) {
+            const CupRectAuthoredWords *rect=rects[i];
+            if ((rect!=0)!=(row->transform_kind==CUP_U_TRANSFORM_RECT)) return 0;
+            if (rect) {
+                if (++rect_count>MAX_AUTHORED_RECTS-authored_rect_count) return 0;
+                for (unsigned pair=0;pair<5u;++pair)
+                    if (!pose_vector_finite((*rect)[pair],2u)) return 0;
+            }
+        }
         if (row->parent_owner_index == UINT32_MAX)
             ++roots;
         for (uint32_t j = 0; j < i; ++j)
@@ -784,8 +800,37 @@ int cup_u_register_scene_forest_with_names(const CupPrefabOwnerBoot *owners, uin
         for (unsigned n = 0; n < 4; ++n)
             transform->local_pose.rotation[n] = src->rotation[n];
         transform->has_verified_local_pose = 1;
+        if (rects && rects[i]) {
+            for (unsigned pair=0;pair<5u;++pair)
+                for (unsigned axis=0;axis<2u;++axis)
+                    authored_rects[authored_rect_count][pair][axis]=(*rects[i])[pair][axis];
+            transform->authored_rect_slot=(uint16_t)++authored_rect_count;
+        }
     }
     return 1;
+}
+
+int cup_u_read_authored_rect(const unsigned char *transform,CupRectAuthoredWords *out)
+{
+    sync();
+    unsigned i=live_component(transform,CUP_NATIVE_TRANSFORM);
+    if (!out || i==count || entries[i].transform_kind!=CUP_U_TRANSFORM_RECT ||
+        !entries[i].authored_rect_slot || entries[i].authored_rect_slot>authored_rect_count ||
+        !parent_path_valid(i,MAX_OBJECTS,CUP_NATIVE_TRANSFORM))
+        return 0;
+    const uint32_t (*words)[2]=authored_rects[entries[i].authored_rect_slot-1u];
+    for (unsigned pair=0;pair<5u;++pair)
+        for (unsigned axis=0;axis<2u;++axis)
+            (*out)[pair][axis]=words[pair][axis];
+    return 1;
+}
+
+int cup_u_register_scene_forest_with_names(const CupPrefabOwnerBoot *owners,uint32_t owner_count,
+    const CupPrefabComponentBoot *components,uint32_t component_count,uint32_t expected_roots,
+    const unsigned char *const *owner_names)
+{
+    return cup_u_register_scene_forest_with_rects(owners,owner_count,components,component_count,
+        expected_roots,owner_names,0);
 }
 
 int cup_u_register_scene_forest(const CupPrefabOwnerBoot *owners, uint32_t owner_count,

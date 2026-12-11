@@ -68,6 +68,10 @@ int cup_u_read_transform_world_position(const unsigned char *transform, uint32_t
 typedef struct {
     uint32_t position[3], rotation[4], scale[3];
 } CupTransformPoseWords;
+/* Original RectTransform anchor min, anchor max, anchored position, size
+ * delta, and pivot, all raw binary32 XY pairs. Not a calculated screen rect. */
+typedef uint32_t CupRectAuthoredWords[5][2];
+int cup_u_read_authored_rect(const unsigned char *transform,CupRectAuthoredWords *out);
 
 /* Atomically publish a source-authoritative complete pose, no reconstructed TRS.
  * A separate world position or rotation update clears the complete pose warrant. */
@@ -112,6 +116,9 @@ int cup_u_register_scene_forest(const CupPrefabOwnerBoot *owners, uint32_t owner
 int cup_u_register_scene_forest_with_names(const CupPrefabOwnerBoot *,uint32_t,
     const CupPrefabComponentBoot *,uint32_t,uint32_t,const unsigned char *const *);
 
+int cup_u_register_scene_forest_with_rects(const CupPrefabOwnerBoot *,uint32_t,
+    const CupPrefabComponentBoot *,uint32_t,uint32_t,const unsigned char *const *,
+    const CupRectAuthoredWords *const *);
 int cup_u_register_prefab_structure(const CupPrefabOwnerBoot *owners, uint32_t owner_count,
                                     const CupPrefabComponentBoot *components, uint32_t component_count);
 

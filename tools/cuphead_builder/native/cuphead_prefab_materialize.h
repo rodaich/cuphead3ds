@@ -60,6 +60,15 @@ int cup_u_materialize_scene_forest_with_canvas(uint32_t expected_generation,
     const unsigned char *const *owner_names,const CupBootCanvasViewRow *,uint32_t canvas_count,
     unsigned char **owners,unsigned char **components);
 
+/* Boot-source variant also commits authored RectTransform words during the
+ * same registry transaction, with one optional row pointer per owner. */
+int cup_u_materialize_original_boot_structure(uint32_t expected_generation,
+    const CupPrefabOwnerSpec *,uint32_t,const CupPrefabComponentSpec *,uint32_t,uint32_t,
+    const CupPrefabReferenceSlot *,uint32_t,const CupPrefabReferenceFixup *,uint32_t,
+    const CupPrefabScalarSlot *,uint32_t,const CupPrefabScalarWrite *,uint32_t,
+    const unsigned char *const *,const CupBootCanvasViewRow *,uint32_t,
+    const CupRectAuthoredWords *const *,unsigned char **,unsigned char **);
+
 /* Prepare only already source-verified rows resolved by the trusted loader to
  * its exact native type IDs and production payload sizes. Owners are parent
  * first; components are in authored order, grouped by owner; each needs one
