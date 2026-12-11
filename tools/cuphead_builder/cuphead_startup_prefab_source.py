@@ -407,13 +407,13 @@ def plan(installation,methods_path=None):
         noise=source_noise_prefab(resources,source_component)
     except (ValueError,KeyError,TypeError):
         pass
-    from .cuphead_boot_prefab_spatial import bind_spatial,canvas_authored
+    from .cuphead_boot_prefab_spatial import bind_spatial,canvas_authored,canvas_view_authored
     spatial=None
     try:
         spatial=bind_spatial(resources,data,owners)
     except (ValueError,KeyError,TypeError,OSError):
         pass
-    canvas=None
+    canvas=canvas_view=None
     if spatial:
         try:
             canvas=canvas_authored(resources,owners)
@@ -421,6 +421,12 @@ def plan(installation,methods_path=None):
                  "boot_prefab_spatial_source_changed")
         except (ValueError,KeyError,TypeError,OSError,OverflowError):
             canvas=None
+        try:
+            canvas_view=canvas_view_authored(resources,owners)
+            need(all(file_sha(data/f)==digest for f,digest in spatial["sources"].items()),
+                 "boot_prefab_spatial_source_changed")
+        except (ValueError,KeyError,TypeError,OSError,OverflowError):
+            canvas_view=None
     links=None
     if identities is not None:
         try:
@@ -430,7 +436,7 @@ def plan(installation,methods_path=None):
     return {"schema":"cuphead-startup-prefab-source-v1","original_assembly_sha256":file_sha(assembly),
             "root_source_sha256":file_sha(data/root[0]),"owners":owners,"resource_key":key,
             "resource_component":source_component,"closed_resource_type":OWNER,
-            "activation_links":links,"noise_prefab":noise,"spatial":spatial,"canvas":canvas,"covers_serialized_component_values":False,"covers_awake_execution":False}
+            "activation_links":links,"noise_prefab":noise,"spatial":spatial,"canvas":canvas,"canvas_view":canvas_view,"covers_serialized_component_values":False,"covers_awake_execution":False}
 
 
 def main(argv=None):
@@ -448,12 +454,20 @@ def main(argv=None):
                 json.dump(proof,stream,indent=2)
                 stream.write("\n")
         if args.private_spatial_source and proof["spatial"] is not None:
-            from .cuphead_boot_prefab_spatial import emit_spatial,emit_canvas
+            from .cuphead_boot_prefab_spatial import emit_spatial,emit_canvas,emit_canvas_view
             from .cuphead_levels_private_data import exclusive_write
             spatial_c=emit_spatial(proof["spatial"]["rows"])
             if proof["canvas"] is not None:
                 spatial_c+=emit_canvas(proof["canvas"])
+            if proof["canvas_view"] is not None:
+                spatial_c+=emit_canvas_view(proof["canvas_view"])
             exclusive_write(args.private_spatial_source,spatial_c)
+        view=proof["canvas_view"]
+        if view is not None:
+            print("Original startup prefab Canvas view:",
+                  f"canvases={len(view)} camera_links={sum(r[1]!=0xffffffff for r in view)} execution=false")
+        else:
+            print("Original startup prefab Canvas view: authored state unverified; execution=false")
         canvas=proof["canvas"]
         if canvas is not None:
             print("Original startup prefab canvas:",f"renderers={len(canvas['renderers'])} "
