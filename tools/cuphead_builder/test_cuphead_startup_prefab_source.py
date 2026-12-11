@@ -238,3 +238,61 @@ class StartupPrefabSourceTests(unittest.TestCase):
         del trees["second",2]["m_Pivot"]
         with self.assertRaisesRegex(ValueError,"transform_vector_shape"):
             spatial_state(provider,owners)
+
+    def test_clone_fixups_bind_all_three_verified_clr_reference_slots(self):
+        import os
+        from tools.cuphead_builder.cuphead_boot_prefab_fixups import bind_activation_fixups,emit_fixups
+        from tools.cuphead_builder.cuphead_player_template_native import run_private_arm11
+        def sig(tag):
+            coded=(tag&0xffffff)<<2
+            return "0612"+bytes((0x80|(coded>>8),coded&255)).hex()
+        image="d"*64
+        slots=[{"scope":("test.assets",i),"kind":"MonoBehaviour"} for i in (2,4,5,6)]
+        layout={"assembly_sha256":image,"object_sizes":{"0x020003ed":16},"fields":{}}
+        prefab={"original_assembly_sha256":image,"resource_component":slots[0]["scope"],
+                "owners":[{"components":[{"scope":("test.assets",1),"kind":"Transform"},slots[0]]},
+                          {"components":[{"scope":("test.assets",3),"kind":"Transform"},*slots[1:]]}],
+                "activation_links":[]}
+        for i,(rid,name,tag,_) in enumerate(p.ACTIVATION_FIELDS,1):
+            layout["fields"][f"0x{0x04000000|rid:08x}"]=dict(owner_token="0x020003ed",
+                symbol="Cuphead::"+name,object_size=16,offset=i*4,signature_hex=sig(tag))
+            prefab["activation_links"].append(dict(field=name,owner=1,component=i,type_tag=tag))
+        bound=bind_activation_fixups(prefab,layout)
+        self.assertEqual(bound[:3],(2,6,1))
+        self.assertEqual(bound[4],[(3,0,5),(3,1,6),(3,2,7)])
+        wrong=copy.deepcopy(layout)
+        wrong["fields"]["0x0400170e"]["offset"]=4
+        with self.assertRaisesRegex(ValueError,"invalid_field_slot"):
+            bind_activation_fixups(prefab,wrong)
+        if not os.getenv("ARM11_CC"):
+            return
+        run_private_arm11(emit_fixups(bound)+r'''
+#include "cuphead_prefab_materialize.h"
+#include "cuphead_unity_create.h"
+#include "cuphead_object_arena.h"
+static _Alignas(8) unsigned char arena[768];
+static uint32_t word(const unsigned char *p) {
+    return (uint32_t)p[0]|(uint32_t)p[1]<<8|(uint32_t)p[2]<<16|(uint32_t)p[3]<<24;
+}
+int main(void)
+{
+    static const CupPrefabOwnerSpec owners[]={
+        {4,UINT32_MAX,1,1,0,{{0,0,0},{0,0,0,0x3f800000},{0x3f800000,0x3f800000,0x3f800000}}},
+        {4,0,0,1,0,{{0,0,0},{0,0,0,0x3f800000},{0x3f800000,0x3f800000,0x3f800000}}}};
+    static CupPrefabComponentSpec components[]={{0,CUP_NATIVE_TRANSFORM,4},{0,0x020003ed,16},
+        {1,CUP_NATIVE_TRANSFORM,4},{1,0x02000c59,4},{1,0x02000441,4},{1,0x02000c0d,4}};
+    unsigned char *out_owners[2]={0},*out[6]={0};
+    const CupBootPrefabActivation *a=&cup_boot_prefab_activation;
+    if (!cup_rt_bind_arena(arena,sizeof arena) || a->owner_count!=2 || a->component_count!=6 ||
+        a->receiver_component_index!=1 || a->activation_count!=3) return 1;
+    components[4].exact_native_tag=0x020003ee;
+    if (cup_u_materialize_prefab_with_fixups(cup_rt_generation(),owners,2,components,6,a->slots,3,
+            a->writes,3,out_owners,out) || out[1] || out_owners[0]) return 2;
+    components[4].exact_native_tag=0x02000441;
+    if (!cup_u_materialize_prefab_with_fixups(cup_rt_generation(),owners,2,components,6,a->slots,3,
+            a->writes,3,out_owners,out)) return 3;
+    for (unsigned i=0;i<3;++i)
+        if (word(out[1]+4u*(i+1u))!=(uint32_t)(uintptr_t)out[i+3]) return 4;
+    return 0;
+}
+''',os.environ["ARM11_CC"],extra_sources=("cuphead_prefab_materialize.c","cuphead_prefab_reference_boot.c"))

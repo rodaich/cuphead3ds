@@ -31,6 +31,7 @@ def probe(assembly,methods_path,boot_scene,prefab,*,first_awake_source=None,pref
         fields,object_sizes,bases,layout_refs={},{},{},{}
         layout_status="not requested"
         native_noise=None
+        activation_data=""
         if prefab is not None:
             if not (prefab.get("schema")=="cuphead-startup-prefab-source-v1" and
                     prefab.get("original_assembly_sha256")==digest and
@@ -48,6 +49,15 @@ def probe(assembly,methods_path,boot_scene,prefab,*,first_awake_source=None,pref
                     fields.update(layout["fields"])
                     object_sizes.update(layout["object_sizes"])
                     bases.update(layout["inherited_prefixes"])
+                    if name=="Cuphead" and prefab.get("activation_links"):
+                        from .cuphead_boot_prefab_fixups import bind_activation_fixups,emit_fixups
+                        try:
+                            activation_data=emit_fixups(bind_activation_fixups(prefab,layout))
+                        except (ValueError,KeyError,TypeError,Unsupported):
+                            pass
+                        print("Original startup prefab clone fixups:",
+                              "authored slots compiled; execution=false" if activation_data else
+                              "authored or CLR slots unverified; execution=false")
                     if name=="Cuphead" and prefab.get("noise_prefab"):
                         from .cuphead_boot_noise_source import emit_noise_resume,noise_slot,prove_noise_call
                         try:
@@ -134,7 +144,7 @@ def probe(assembly,methods_path,boot_scene,prefab,*,first_awake_source=None,pref
                 try:
                     prove_prefix(md,game)
                     complete=emit_complete(game) if native_noise and settings else ""
-                    exclusive_write(prefab_awake_source,(emit_prefix(game)+(native_noise or "")+settings+getter+settings_io+complete).encode("ascii"))
+                    exclusive_write(prefab_awake_source,(emit_prefix(game)+(native_noise or "")+settings+getter+settings_io+complete+activation_data).encode("ascii"))
                 except (ValueError,KeyError,TypeError,OSError,Unsupported):
                     prefab_result="original prefab Awake prefix source unverified; execution=false"
                 else:
