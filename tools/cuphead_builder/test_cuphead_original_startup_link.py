@@ -24,7 +24,11 @@ class OriginalStartupLinkTests(unittest.TestCase):
         for role in link.ROLES:
             files[role]=root/(role+".o")
             files[role].write_bytes(elf_header())
-        manifest=dict(schema=link.SCHEMA,assembly_sha256=link.digest(assembly),
+        boot=root/"boot-scene.json"
+        boot.write_text(json.dumps(dict(schema="cuphead-original-boot-scene-v1",
+                                        original_assembly_sha256=link.digest(assembly),
+                                        scene={"build_index":0,"serialized_level":"level0"})),encoding="utf-8")
+        manifest=dict(schema=link.SCHEMA,assembly_sha256=link.digest(assembly),boot_scene_sha256=link.digest(boot),
                       objects={role:link.digest(obj) for role,obj in files.items()})
         (root/"original-startup.json").write_text(json.dumps(manifest),encoding="utf-8")
         return assembly,files,manifest
@@ -33,7 +37,7 @@ class OriginalStartupLinkTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             root=Path(tmp)
             output=root/"private"
-            with self.assertRaisesRegex(link.StartupLinkError,"startup_missing_private_manifest"):
+            with self.assertRaisesRegex(link.StartupLinkError,"startup_missing_or_invalid_private_manifest"):
                 link.build(root,root/"Assembly-CSharp.dll",output,root)
             self.assertFalse(output.exists())
 
@@ -52,6 +56,19 @@ class OriginalStartupLinkTests(unittest.TestCase):
             manifest["objects"]["original-methods"]=link.digest(files["original-methods"])
             (root/"original-startup.json").write_text(json.dumps(manifest),encoding="utf-8")
             with self.assertRaisesRegex(link.StartupLinkError,"startup_wrong_arm_elf_type"):
+                link.load_inputs(root,assembly)
+
+    def test_cannot_prepare_root_pack_directly_instead_of_original_first_scene(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root=Path(tmp)
+            assembly,_,manifest=self.inputs(root)
+            boot=root/"boot-scene.json"
+            wrong=json.loads(boot.read_text())
+            wrong["scene"]={"build_index":12,"serialized_level":"level12"}
+            boot.write_text(json.dumps(wrong),encoding="utf-8")
+            manifest["boot_scene_sha256"]=link.digest(boot)
+            (root/"original-startup.json").write_text(json.dumps(manifest),encoding="utf-8")
+            with self.assertRaisesRegex(link.StartupLinkError,"startup_unverified_original_boot_scene_plan"):
                 link.load_inputs(root,assembly)
 
     def test_role_check_rejects_disconnected_exports_and_preview_main(self):

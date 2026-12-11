@@ -97,24 +97,37 @@ def validate_roles(units,nm):
         seen.update(found)
 
 
-def load_inputs(directory,assembly):
-    path=directory/"original-startup.json"
-    need(path.is_file() and not path.is_symlink(),"startup_missing_private_manifest")
+def document(path,label,maximum):
+    need(path.is_file() and not path.is_symlink(),label)
     try:
         with path.open("rb") as source:
-            data=source.read(8193)
-        need(len(data)<=8192,"startup_invalid_private_manifest")
+            data=source.read(maximum+1)
+        need(len(data)<=maximum,label)
         entry=json.loads(data)
     except (OSError,UnicodeError,ValueError) as exc:
         if isinstance(exc,StartupLinkError):
             raise
-        raise StartupLinkError("startup_invalid_private_manifest") from None
-    need(isinstance(entry,dict) and set(entry)=={"schema","assembly_sha256","objects"} and
+        raise StartupLinkError(label) from None
+    return entry
+
+
+def load_inputs(directory,assembly):
+    entry=document(directory/"original-startup.json","startup_missing_or_invalid_private_manifest",8192)
+    need(isinstance(entry,dict) and set(entry)=={"schema","assembly_sha256","boot_scene_sha256","objects"} and
          entry["schema"]==SCHEMA and isinstance(entry["assembly_sha256"],str) and
          SHA.fullmatch(entry["assembly_sha256"]) and isinstance(entry["objects"],dict) and
          set(entry["objects"])==set(ROLES),"startup_invalid_private_manifest")
     need(assembly.is_file() and not assembly.is_symlink() and digest(assembly)==entry["assembly_sha256"],
          "startup_wrong_original_assembly")
+    boot_file=directory/"boot-scene.json"
+    boot=document(boot_file,"startup_missing_or_invalid_boot_scene_plan",4*1024*1024)
+    need(isinstance(entry["boot_scene_sha256"],str) and SHA.fullmatch(entry["boot_scene_sha256"]) and
+         digest(boot_file)==entry["boot_scene_sha256"] and isinstance(boot,dict) and
+         boot.get("schema")=="cuphead-original-boot-scene-v1" and
+         boot.get("original_assembly_sha256")==entry["assembly_sha256"] and
+         isinstance(boot.get("scene"),dict) and boot["scene"].get("build_index")==0 and
+         boot["scene"].get("serialized_level")=="level0",
+         "startup_unverified_original_boot_scene_plan")
     paths={}
     for role,expected in entry["objects"].items():
         candidate=directory/(role+".o")

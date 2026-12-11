@@ -1,4 +1,6 @@
-#include <3ds.h>
+#include <3ds/types.h>
+#include <3ds/services/apt.h>
+#include <3ds/services/gspgpu.h>
 #include "cuphead_object_arena.h"
 #include "cuphead_original_startup_3ds.h"
 

@@ -1,0 +1,184 @@
+"""Recover private bootstrap inputs from the first original player scene."""
+from __future__ import annotations
+
+import argparse
+from collections import defaultdict
+from hashlib import sha256
+import json
+import os
+from pathlib import Path
+
+from .cuphead_collision_layout import Metadata, blob, rows, table_name, type_name
+from .cuphead_stage_graph import stage_graph
+from .cuphead_stage_index import data_directory
+
+CALLBACKS=("Awake","OnEnable","Start")
+GAME="Assembly-CSharp.dll"
+
+
+class BootSceneError(ValueError):
+    pass
+
+
+def need(ok,label):
+    if not ok:
+        raise BootSceneError(label)
+
+
+def file_sha(path):
+    with path.open("rb") as source:
+        checksum=sha256()
+        for chunk in iter(lambda:source.read(1024*1024),b""):
+            checksum.update(chunk)
+    return checksum.hexdigest()
+
+
+def script_rows(graph,script_sources):
+    scene=graph["scene"]
+    need(scene["build_index"]==0 and scene["serialized_level"]=="level0" and
+         graph["serialized_file"]=="level0","boot_scene_wrong_player_build_index")
+    need(not graph["graph_issues"],"boot_scene_invalid_hierarchy")
+    objects={x["path_id"]:x for x in graph["objects"]}
+    found=[]
+    for node in objects.values():
+        if node["type"]!="MonoBehaviour":
+            continue
+        def edges(field):
+            return [r for r in node["references"] if r["field"]==field]
+        (owners,scripts)=(edges(x) for x in ("/m_GameObject","/m_Script"))
+        need(len(owners)==1 and owners[0]["status"]=="resolved_local" and
+             owners[0]["target_type"]=="GameObject","boot_scene_unbound_script_owner")
+        owner=objects.get(owners[0]["path_id"],{})
+        need(owner.get("type")=="GameObject" and
+             sum(r["status"]=="resolved_local" and r["path_id"]==node["path_id"] and
+                 r["field"].startswith("/m_Component/") for r in owner["references"])==1,
+             "boot_scene_unbound_script_slot")
+        identity=None
+        if len(scripts)==1:
+            edge=scripts[0]
+            if edge.get("target_type")=="MonoScript" and edge["status"]=="resolved_local":
+                identity=script_sources.get(("level0",edge["path_id"]))
+            elif edge.get("target_type")=="MonoScript" and edge["status"]=="resolved_external":
+                identity=script_sources.get((edge["target_file"],edge["path_id"]))
+        found.append({"component_path_id":node["path_id"],"owner_path_id":owner["path_id"],
+                      "script":identity,"serialized_status":node["status"],
+                      "enabled":node["fields"].get("m_Enabled"),"owner_active":owner["fields"].get("m_IsActive")})
+    return found
+
+
+def type_methods(tables):
+    types=rows(tables,"TypeDef")
+    tids={id(x):0x02000000|i for i,x in enumerate(types,1)}
+    mids={id(x):0x06000000|i for i,x in enumerate(rows(tables,"MethodDef"),1)}
+    byname=defaultdict(list)
+    for t in types:
+        byname[type_name(t)].append(t)
+    def callbacks(scope):
+        asm,namespace,name=scope
+        if asm not in (GAME,"Assembly-CSharp"):
+            return "external_assembly",[]
+        targets=byname[(namespace+"." if namespace else "")+name]
+        if len(targets)!=1:
+            return "unresolved_game_type",[]
+        t=targets[0]
+        record=[]
+        visited=set()
+        while id(t) not in visited:
+            visited.add(id(t))
+            for link in t.MethodList:
+                method=link.row
+                label=str(method.Name)
+                if label not in CALLBACKS:
+                    continue
+                record.append({"message":label,"method":mids[id(method)],"declaring_type":tids[id(t)],
+                               "plain_instance_void":blob(method.Signature)==b"\x20\x00\x01" and
+                               not method.Flags.mdStatic and not method.Flags.mdAbstract and
+                               method.ImplFlags.miManaged and method.ImplFlags.miIL and bool(method.Rva)})
+            parent=t.Extends
+            if table_name(parent)!="TypeDef":
+                return "game_type_found",record
+            t=parent.row
+        raise BootSceneError("boot_scene_cyclic_managed_hierarchy")
+    return callbacks
+
+
+def managed_startup_hooks(tables,resolve_scope):
+    method_rows={id(row):0x06000000|i for i,row in enumerate(rows(tables,"MethodDef"),1)}
+    hooks=[]
+    for attribute in rows(tables,"CustomAttribute"):
+        if table_name(attribute.Parent)!="MethodDef" or table_name(attribute.Type)!="MemberRef":
+            continue
+        ctor=attribute.Type.row
+        if table_name(ctor.Class)!="TypeRef":
+            continue
+        ref=ctor.Class.row
+        if type_name(ref)!="UnityEngine.RuntimeInitializeOnLoadMethodAttribute":
+            continue
+        need(resolve_scope(tables,ref)[2]=="UnityEngine.CoreModule" and str(ctor.Name)==".ctor",
+             "boot_scene_runtime_init_wrong_scope")
+        method=attribute.Parent.row
+        raw=blob(attribute.Value)
+        need(raw[:2]==b"\x01\x00" and method.Flags.mdStatic and
+             blob(method.Signature)==b"\x00\x00\x01" and method.ImplFlags.miManaged and bool(method.Rva),
+             "boot_scene_runtime_init_wrong_method")
+        # An enum argument is retained privately. Its Unity scheduling order
+        # requires a separate proof; do not assign a phase from the name.
+        hooks.append({"method":method_rows[id(method)],"attribute_blob_hex":raw.hex(),
+                      "constructor_signature_hex":blob(ctor.Signature).hex()})
+    need(len({x["method"] for x in hooks})==len(hooks),"boot_scene_duplicate_runtime_init")
+    return hooks
+
+
+def plan(installation):
+    data=data_directory(installation)
+    generated={}
+    graph=stage_graph(data,"0",generate_script_fields=True,private_scene_scripts=generated)
+    scene_scripts=script_rows(graph,generated)
+    asm=data/"Managed"/GAME
+    need(asm.is_file() and not asm.is_symlink(),"boot_scene_missing_original_assembly")
+    md=Metadata(asm)
+    try:
+        tables=md.game.net.mdtables
+        need(len(rows(tables,"Assembly"))==1 and str(rows(tables,"Assembly")[0].Name)=="Assembly-CSharp",
+             "boot_scene_wrong_original_image")
+        callbacks=type_methods(tables)
+        hooks=managed_startup_hooks(tables,md.resolve_ref)
+        for item in scene_scripts:
+            found,targets=callbacks(item["script"]) if item["script"] is not None else ("unbound_script",[])
+            item["lookup"]=found
+            item["candidate_methods"]=targets
+    finally:
+        md.close()
+    return {"schema":"cuphead-original-boot-scene-v1",
+            "original_assembly_sha256":file_sha(asm),"scene_source_sha256":file_sha(data/"level0"),
+            "scene":graph["scene"],"objects":graph["summary"]["object_count"],
+            "scripts":scene_scripts,"runtime_init_candidates":hooks,
+            "covers_dispatch_order":False,"covers_scene_activation":False}
+
+
+def main(argv=None):
+    cli=argparse.ArgumentParser(description=__doc__)
+    cli.add_argument("installation",type=Path)
+    cli.add_argument("--private-output",type=Path)
+    args=cli.parse_args(argv)
+    try:
+        item=plan(args.installation)
+        if args.private_output is not None:
+            with os.fdopen(os.open(args.private_output,os.O_WRONLY|os.O_CREAT|os.O_EXCL,0o600),"w",
+                           encoding="utf-8") as out:
+                json.dump(item,out,indent=2)
+                out.write("\n")
+        scripts=item["scripts"]
+        print("Original boot scene:",
+              f"build_index=0 objects={item['objects']} scripts={len(scripts)} "
+              f"bound_game_types={sum(x['lookup']=='game_type_found' for x in scripts)} "
+              f"unbound={sum(x['lookup']!='game_type_found' for x in scripts)} "
+              f"runtime_init_candidates={len(item['runtime_init_candidates'])} activation_verified=false")
+    except (ValueError,OSError,KeyError,TypeError):
+        print("Original boot scene: source or managed bindings unavailable; activation_verified=false")
+        return 1
+    return 0
+
+
+if __name__=="__main__":
+    raise SystemExit(main())

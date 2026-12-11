@@ -10,6 +10,8 @@ on:
       - .github/actions/publish-audit-reports/action.yml
       - tools/cuphead_builder/cuphead_deep_scan.py
       - tools/cuphead_builder/cuphead_stage_index.py
+      - tools/cuphead_builder/cuphead_original_boot_scene.py
+      - tools/cuphead_builder/test_cuphead_original_boot_scene.py
       - tools/cuphead_builder/cuphead_stage_timing.py
       - tools/cuphead_builder/cuphead_stage_graph.py
       - tools/cuphead_builder/cuphead_stage_world_plan.py
@@ -208,6 +210,14 @@ jobs:
               if any(term in name.casefold() for term in ("veggies", "tutorial", "forest")):
                   print("Original candidate:", scene["build_index"], name, scene["serialized_level"])
           PY
+
+      - name: Bind first original scene and its managed bootstrap candidates
+        continue-on-error: true
+        run: |
+          set -euo pipefail
+          python -m unittest tools.cuphead_builder.test_cuphead_original_boot_scene -v
+          python -m tools.cuphead_builder.cuphead_original_boot_scene "$(cat /tmp/cuphead-game-path.txt)" \
+            --private-output /tmp/cuphead-first-scene-private.json
 
       - name: Read original Unity TimeManager fixed step
         continue-on-error: true
