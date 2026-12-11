@@ -102,6 +102,7 @@ MONO_HASHSET="System.Collections.Generic.HashSet`1"
 ASSET_LOADER_GAME_SHA="d0eafb33fedb0eedcd5eda6d2423cc7b9fcb2e60c40e92814a0ff785e2d9cbed"
 ASSET_LOADER_LEAVES={
     0x3af:("MusicLoader","UnityEngine.AudioModule","UnityEngine.AudioClip"),
+    0x3b2:("SpriteAtlasLoader","UnityEngine.CoreModule","UnityEngine.U2D.SpriteAtlas"),
     0x3b3:("TextureLoader","UnityEngine.CoreModule","UnityEngine.Texture2D"),
 }
 ASSET_LOADER_FIELDS=("06128ec0","06128ea4","06151225020e15128e98011300",
@@ -271,8 +272,13 @@ class RawStorage:
         try:
             base_code,at=coded_index(sig,2)
             count,at=coded_index(sig,at)
-            need(base_code==0x3a4<<2 and count==1 and sig[at:at+1]==b"\x12",label)
-            arg,end=coded_index(sig,at+1)
+            need(base_code==0x3a4<<2 and count==1,label)
+            # Original TextureLoader.loadAssetSynchronous returns
+            # Texture2D[], whereas MusicLoader and SpriteAtlasLoader return
+            # individual reference objects.
+            prefix=b"\x1d\x12" if leaf_id==0x3b3 else b"\x12"
+            need(sig[at:at+len(prefix)]==prefix,label)
+            arg,end=coded_index(sig,at+len(prefix))
         except StageStorageError:
             raise
         except ValueError:
@@ -313,6 +319,31 @@ class RawStorage:
                 "instance_payload_bytes":20,
                 "fields":{token(0x04001510+i):{"offset":i*4,"width":1 if i==4 else 4,
                                                "reference":i!=4} for i in range(5)}}
+
+    def sprite_atlas_request_storage(self,decl,field_token,sig):
+        """Only a closed request Dictionary reference, not callback dispatch."""
+        label="unverified_sprite_atlas_request_storage"
+        need(self.digest==ASSET_LOADER_GAME_SHA and self.type_ids.get(id(decl))==0x3b2
+             and type_name(decl)=="SpriteAtlasLoader" and field_token=="0x0400156a" and
+             sig==bytes.fromhex("06151225020e1512050115125d01128085"),label)
+        token_,name=self.resolve_closed_container(0x25,2)
+        self.resolve_closed_container(5,1)
+        action,_,_=self.row(0x5d)
+        table,target=self.scoped(action,"UnityEngine.CoreModule","UnityEngine.Events.UnityAction`1")
+        types=rows(table,"TypeDef")
+        parent=target.Extends
+        need(len(types)>=0x1f6 and types[0x1f5] is target and target.Flags.tdSealed and
+             not target.Flags.tdInterface and not target.Flags.tdAbstract and not target.FieldList and
+             [g.Number for g in rows(table,"GenericParam") if g.Owner.row is target]==[0] and
+             table_name(parent)=="TypeRef" and any(row is parent.row for row in rows(table,"TypeRef")),label)
+        self.scoped(parent.row,"mscorlib","System.MulticastDelegate")
+        invoke=[e.row for e in target.MethodList if str(e.row.Name)=="Invoke"]
+        need(len(invoke)==1 and not invoke[0].Flags.mdStatic and invoke[0].ImplFlags.miRuntime and
+             int(invoke[0].Rva)==0 and blob(invoke[0].Signature)==b"\x20\x01\x01\x13\x00",label)
+        atlas,_,_=self.row(0x85)
+        table,target=self.scoped(atlas,"UnityEngine.CoreModule","UnityEngine.U2D.SpriteAtlas")
+        self.prove_engine_object(table,target,"UnityEngine.CoreModule")
+        return token_,name
 
     def empty_ui_prefix(self,ref):
         need(type_name(ref)==UI_BEHAVIOUR,"unverified_component_inheritance")
@@ -1053,6 +1084,7 @@ class RawStorage:
                         foreign_prefix=self.linked_ui_prefix(parent.row,canonical)
                     except StageStorageError as exc:
                         exc.private.setdefault("base_module",UNITY_UI)
+                        exc.private.setdefault("base_type",parent_name)
                         raise
                 else:
                     scope=getattr(parent.row,"ResolutionScope",None)
@@ -1150,7 +1182,13 @@ class RawStorage:
                 need(member not in layout["fields"] and member not in [r[0] for r in own],
                      "noncanonical_field_order")
                 try:
-                    width,alignment,raw_ref,ref_kind=field_shape(sig,resolve,resolve_container,resolve_tween,resolve_array)
+                    if asset_prefix is not None and self.type_ids.get(id(decl))==0x3b2:
+                        raw_ref,ref_name=self.sprite_atlas_request_storage(decl,member,sig)
+                        layout["ref_types"][raw_ref]=ref_name
+                        layout["external_types"][raw_ref]=ref_name
+                        width,alignment,ref_kind=4,4,"closed_generic_class"
+                    else:
+                        width,alignment,raw_ref,ref_kind=field_shape(sig,resolve,resolve_container,resolve_tween,resolve_array)
                     if self.assembly==UNITY_UI+".dll" and sig[:2]==b"\x06\x11" and (width,alignment)==(16,4):
                         target,external,_=self.row(coded_index(sig,2)[0])
                         if external and type_name(target)=="UnityEngine.Color" and ref_kind is None:

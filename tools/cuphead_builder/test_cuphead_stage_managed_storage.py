@@ -940,7 +940,7 @@ int main(void){
         operation=td(0x3a6,"LoadOperation",link("TypeRef",obj))
         td(0x3a9,"AssetLocationDatabase",link("TypeRef",script))
         td(0x3b0,"RuntimeSceneAssetDatabase",link("TypeRef",script))
-        spec=Row(Signature=bytes.fromhex("15128e90011211"))
+        spec=Row(Signature=bytes.fromhex("15128e90011d1211"))
         edge=link("TypeSpec",spec); edge.row_index=1
         td(0x3b3,"TextureLoader",edge)
         raw.tables.TypeSpec=Row(rows=[spec])
@@ -968,13 +968,60 @@ int main(void){
             self.assertEqual(out["closed_asset_loader_prefix"]["fields"]["0x04001513"],
                              {"offset":12,"width":4,"reference":True})
             self.assertEqual(out["fields"],{})
-            spec.Signature+=b"\x00"
+            valid=spec.Signature
+            spec.Signature=bytes.fromhex("15128e90011211")
+            with self.assertRaisesRegex(m.StageStorageError,"unverified_asset_loader_prefix"):
+                raw.build(scope,(canon,))
+            spec.Signature=valid+b"\x00"
             with self.assertRaisesRegex(m.StageStorageError,"unverified_asset_loader_prefix"):
                 raw.build(scope,(canon,))
             spec.Signature=spec.Signature[:-1]
             fields[-1].Signature=b"\x06\x05"
             with self.assertRaisesRegex(m.StageStorageError,"unverified_asset_loader_prefix"):
                 raw.build(scope,(canon,))
+
+    def test_atlas_requests_prove_nested_reference_and_reject_delegate_drift(self):
+        from unittest.mock import patch
+        raw,_,_,decl=fixture()
+        raw.type_ids[id(decl)]=0x3b2
+        decl.TypeName="SpriteAtlasLoader"
+        action_ref=Row(TypeNamespace="UnityEngine.Events",TypeName="UnityAction`1")
+        atlas=Row(TypeNamespace="UnityEngine.U2D",TypeName="SpriteAtlas")
+        delegate=Row(TypeNamespace="System",TypeName="MulticastDelegate")
+        raw.refs.extend([None]*(0x85>>2))
+        raw.refs[(0x5d>>2)-1]=action_ref
+        raw.refs[(0x85>>2)-1]=atlas
+        invoke=Row(Name="Invoke",Flags=Row(mdStatic=False),ImplFlags=Row(miRuntime=True),
+                   Rva=0,Signature=bytes.fromhex("2001011300"))
+        target=Row(Flags=Row(tdSealed=True,tdAbstract=False,tdInterface=False),FieldList=[],
+                   Extends=link("TypeRef",delegate),MethodList=[Row(row=invoke)])
+        table=Row(TypeDef=Row(rows=[None]*0x1f5+[target]),TypeRef=Row(rows=[delegate]),
+                  GenericParam=Row(rows=[Row(Number=0,Owner=link("TypeDef",target))]))
+        def scoped(r,module,name):
+            if r is action_ref:
+                self.assertEqual((module,name),("UnityEngine.CoreModule","UnityEngine.Events.UnityAction`1"))
+                return table,target
+            if r is delegate:
+                self.assertEqual((module,name),("mscorlib","System.MulticastDelegate"))
+            else:
+                self.assertIs(r,atlas)
+                self.assertEqual((module,name),("UnityEngine.CoreModule","UnityEngine.U2D.SpriteAtlas"))
+            return table,r
+        raw.scoped=scoped
+        raw.prove_engine_object=lambda t,r,mn:self.assertIs(r,atlas)
+        c={}
+        def container(code,n):
+            c[code]=n
+            return ("0x01000009","Dictionary") if code==0x25 else ("0x01000001","List")
+        raw.resolve_closed_container=container
+        sig=bytes.fromhex("06151225020e1512050115125d01128085")
+        with patch.object(m,"ASSET_LOADER_GAME_SHA",raw.digest):
+            self.assertEqual(raw.sprite_atlas_request_storage(decl,"0x0400156a",sig),
+                             ("0x01000009","Dictionary"))
+            self.assertEqual(c,{0x25:2,5:1})
+            invoke.Signature=b"\x20\x00\x01"
+            with self.assertRaisesRegex(m.StageStorageError,"unverified_sprite_atlas_request_storage"):
+                raw.sprite_atlas_request_storage(decl,"0x0400156a",sig)
 
     def test_rewired_input_base_restores_prefix_only_with_exact_field_proof(self):
         from unittest.mock import patch
