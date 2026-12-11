@@ -13,6 +13,12 @@ from tools.cuphead_builder import cuphead_arm11_runtime_link as link
 
 
 class Arm11RuntimeLinkTests(unittest.TestCase):
+    def test_preferences_adapters_are_not_part_of_freestanding_core(self):
+        units={p.name for p in link.sources(link.NATIVE)}
+        self.assertNotIn("cuphead_settings_pref_store.c",units)
+        self.assertNotIn("cuphead_boot_settings_session.c",units)
+        self.assertIn("cuphead_boot_prefab_structure.c",units)
+
     def test_specialization_requires_both_source_and_receipt(self):
         for arg in ("--installation", "--private-levels-receipt"):
             with self.subTest(arg=arg), redirect_stderr(io.StringIO()), self.assertRaises(SystemExit) as raised:
