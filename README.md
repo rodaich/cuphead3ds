@@ -143,6 +143,17 @@ Two internal builder targets prepare inputs for the eventual 3DS link:
 
 Neither target produces a `.3dsx`, a `.cia`, or playable SD files.
 
+The separate internal `startup-link` target is for the eventual original game,
+not the preview. It requires a local private manifest and four matching ARM
+objects: the portable runtime, original managed methods compiled with production
+layouts, private data bindings, and the real startup/scene provider. It checks
+their cross-object references and final link map before using devkitARM/libctru
+to package a private `.3dsx`. The existing compile probe's temporary object
+does not qualify. The complete original bootstrap/provider is still missing,
+so the target reports a blocker instead of repackaging the preview. Successful
+packaging will still require separate startup and gameplay tests in Azahar.
+
+
 ## Technical direction
 
 - **CPU/runtime:** native C/C++ targeting ARM11, with a CIL-to-native backend and a deliberately scoped managed-runtime compatibility layer. Original C# game methods remain the source of gameplay behavior; they are not to be replaced with hand-written sprite-demo logic.

@@ -27,6 +27,7 @@ for everything that needs the pack scripts. Its output is lines of tab-separated
     builder_cli.py cuphead check | probe [game] | build [game] [options] | dependencies <auditDir> [--output dir] | unity-bindings <auditDir> [--output dir] | arm11-aot <methods.jsonl> --method TOKEN --output FILE
         Cuphead UnityPy asset preparation and optional native renderer preview build.
     builder_cli.py cuphead runtime-object [--output FILE]
+    builder_cli.py cuphead startup-link --private-inputs DIR --original-assembly FILE --private-output DIR
     builder_cli.py cuphead stage-structure <game> --private-structure-c FILE
     builder_cli.py cuphead stage-pages <game> <private-plan> --private-output-dir DIR
     builder_cli.py cuphead stage-audio <game> <private-plan> --private-output-dir DIR
@@ -279,6 +280,9 @@ def main():
         if len(sys.argv) > 2 and sys.argv[2] == "runtime-object":
             from cuphead_builder.cuphead_arm11_runtime_link import main as cuphead_runtime_object
             return cuphead_runtime_object(sys.argv[3:])
+        if len(sys.argv) > 2 and sys.argv[2] == "startup-link":
+            from cuphead_builder.cuphead_original_startup_link import main as cuphead_startup_link
+            return cuphead_startup_link(sys.argv[3:])
         if len(sys.argv) > 2 and sys.argv[2] == "stage-structure":
             from cuphead_builder.cuphead_stage_abi_coverage import main as cuphead_stage_structure
             return cuphead_stage_structure(sys.argv[3:])

@@ -1,0 +1,208 @@
+"""Link a private original-startup 3DSX, with no preview or probe fallback."""
+from __future__ import annotations
+
+import argparse
+from hashlib import sha256
+import json
+import os
+from pathlib import Path
+import re
+import struct
+import subprocess
+import tempfile
+
+from .cuphead_arm11_runtime_link import FLAGS, NATIVE
+
+PLATFORM=Path(__file__).with_name("platform")
+EXE="cuphead-original-startup"
+
+# Defined symbols and real cross-object references. The managed exports are
+# generated from original CIL using production layouts, not the dry probe.
+MANAGED=frozenset({"cup_aot_original_startup","cup_aot_0600375b","cup_aot_06004426",
+                   "cup_aot_06008658","cup_aot_060012c4"})
+RUNTIME=frozenset({"cup_rt_generation","cup_scene_destination_start","cup_scene_destination_step",
+                   "cup_scene_destination_publish_forest"})
+SUPPORT=frozenset({"cup_levels_verified_source","cup_root_pack_forest_contract"})
+PROVIDER=frozenset({"cup_original_startup_open","cup_original_startup_tick","cup_original_startup_close",
+                    "cup_original_loader_step"})
+ROLES={
+    "runtime":(RUNTIME,{"cup_levels_verified_source"}),
+    "original-methods":(MANAGED,set()),
+    "original-data":(SUPPORT,set()),
+    "startup-provider":(PROVIDER,MANAGED | (RUNTIME-{"cup_rt_generation"}) |
+                        {"cup_root_pack_forest_contract"}),
+}
+SCHEMA="cuphead-original-startup-link-v1"
+ARM_EXPORT=re.compile(r"^(?:[0-9a-fA-F]+\s+)?([A-Za-z])\s+([A-Za-z_.$][\w.$@]*)$")
+SHA=re.compile(r"[0-9a-f]{64}")
+
+
+class StartupLinkError(ValueError):
+    pass
+
+
+def need(condition,label):
+    if not condition:
+        raise StartupLinkError(label)
+
+
+def invoke(command,label,env=None):
+    try:
+        result=subprocess.run([str(x) for x in command],capture_output=True,check=False,env=env)
+    except OSError:
+        raise StartupLinkError(label) from None
+    need(result.returncode==0,label)
+    return result.stdout
+
+
+def digest(path):
+    with path.open("rb") as source:
+        checksum=sha256()
+        for chunk in iter(lambda:source.read(1024*1024),b""):
+            checksum.update(chunk)
+    return checksum.hexdigest()
+
+
+def arm_elf(path,kind):
+    with path.open("rb") as stream:
+        h=stream.read(52)
+    need(len(h)==52 and h[:7]==b"\x7fELF\x01\x01\x01" and
+         struct.unpack_from("<HHI",h,16)==(kind,40,1) and
+         (struct.unpack_from("<I",h,36)[0]>>24)==5,
+         "startup_wrong_arm_elf_type")
+    if kind==2:
+        need(struct.unpack_from("<I",h,24)[0]!=0,"startup_missing_elf_entry")
+
+
+def symbol_sets(data):
+    strong,undefined=set(),set()
+    for raw in data.decode("ascii","replace").splitlines():
+        match=ARM_EXPORT.fullmatch(raw.strip())
+        if not match:
+            continue
+        kind,symbol=match.groups()
+        if kind in "TRDBS":
+            strong.add(symbol)
+        elif kind=="U":
+            undefined.add(symbol)
+    return strong,undefined
+
+
+def validate_roles(units,nm):
+    seen=set()
+    for role,(defs,refs) in ROLES.items():
+        found,needed=symbol_sets(invoke((nm,"-g",units[role]),"startup_symbol_inspection_failed"))
+        need(defs<=found and refs<=needed and "main" not in found and not (seen & found),
+             "startup_"+role.replace("-","_")+"_incomplete")
+        seen.update(found)
+
+
+def load_inputs(directory,assembly):
+    path=directory/"original-startup.json"
+    need(path.is_file() and not path.is_symlink(),"startup_missing_private_manifest")
+    try:
+        with path.open("rb") as source:
+            data=source.read(8193)
+        need(len(data)<=8192,"startup_invalid_private_manifest")
+        entry=json.loads(data)
+    except (OSError,UnicodeError,ValueError) as exc:
+        if isinstance(exc,StartupLinkError):
+            raise
+        raise StartupLinkError("startup_invalid_private_manifest") from None
+    need(isinstance(entry,dict) and set(entry)=={"schema","assembly_sha256","objects"} and
+         entry["schema"]==SCHEMA and isinstance(entry["assembly_sha256"],str) and
+         SHA.fullmatch(entry["assembly_sha256"]) and isinstance(entry["objects"],dict) and
+         set(entry["objects"])==set(ROLES),"startup_invalid_private_manifest")
+    need(assembly.is_file() and not assembly.is_symlink() and digest(assembly)==entry["assembly_sha256"],
+         "startup_wrong_original_assembly")
+    paths={}
+    for role,expected in entry["objects"].items():
+        candidate=directory/(role+".o")
+        need(isinstance(expected,str) and SHA.fullmatch(expected) and
+             candidate.is_file() and not candidate.is_symlink() and digest(candidate)==expected,
+             "startup_wrong_"+role.replace("-","_")+"_object")
+        arm_elf(candidate,1)
+        paths[role]=candidate
+    return paths
+
+
+def check_link(elf,link_map,nm):
+    arm_elf(elf,2)
+    strong,undefined=symbol_sets(invoke((nm,"-g",elf),"startup_symbol_inspection_failed"))
+    required=MANAGED | RUNTIME | SUPPORT | PROVIDER | {"main","aptMainLoop","cup_3ds_hid_poll"}
+    need(required<=strong and not undefined,"startup_original_exports_not_linked")
+    script=link_map.read_text(encoding="utf-8",errors="replace")
+    for symbol in required:
+        need(re.search(r"(?m)^\s*0x[0-9a-fA-F]+\s+"+re.escape(symbol)+r"(?:\s|$)",script),
+             "startup_original_symbol_missing_from_link_map")
+
+
+def build(directory,assembly,output,devkitpro):
+    need(not output.exists() and not output.is_symlink(),"startup_output_already_exists")
+    inputs=load_inputs(directory,assembly)
+    binroot=devkitpro/"devkitARM/bin"
+    cc,nm=(binroot/x for x in ("arm-none-eabi-gcc","arm-none-eabi-nm"))
+    converter=devkitpro/"tools/bin/3dsxtool"
+    ctrulib=devkitpro/"libctru"
+    portlibs=devkitpro/"portlibs/3ds"
+    need(all(x.is_file() and os.access(x,os.X_OK) for x in (cc,nm,converter)) and
+         (ctrulib/"lib/libctru.a").is_file(),"startup_devkitarm_or_libctru_missing")
+    validate_roles(inputs,nm)
+    env={**os.environ,"DEVKITPRO":str(devkitpro),"DEVKITARM":str(devkitpro/"devkitARM")}
+    arch=(*FLAGS,"-mtp=soft")
+    with tempfile.TemporaryDirectory(prefix="cuphead-private-startup-") as temporary:
+        tmp=Path(temporary)
+        objs=[]
+        for unit in (PLATFORM/"cuphead_original_startup_3ds.c",NATIVE/"cuphead_hid_3ds.c"):
+            obj=tmp/(unit.stem+".o")
+            invoke((cc,*arch,"-D__3DS__","-O2","-std=gnu11","-Wall","-Wextra","-Werror",
+                    "-mword-relocations","-ffunction-sections","-fdata-sections",
+                    "-I",NATIVE,"-isystem",ctrulib/"include","-c",unit,"-o",obj),
+                   "startup_platform_compile_failed",env)
+            objs.append(obj)
+        elf,link_map,image=(tmp/(EXE+x) for x in (".elf",".map",".3dsx"))
+        invoke((cc,*arch,"-specs=3dsx.specs",f"-Wl,-Map,{link_map},--gc-sections",
+                *objs,*inputs.values(),"-L",portlibs/"lib","-L",ctrulib/"lib",
+                "-Wl,--start-group","-lcitro2d","-lcitro3d","-lctru","-lm","-Wl,--end-group","-o",elf),
+               "startup_original_link_failed",env)
+        check_link(elf,link_map,nm)
+        invoke((converter,elf,image),"startup_3dsx_conversion_failed",env)
+        with image.open("rb") as source:
+            need(source.read(4)==b"3DSX" and os.fstat(source.fileno()).st_size>32,
+                 "startup_invalid_3dsx")
+        receipt=tmp/(EXE+".json")
+        receipt.write_text(json.dumps({"schema":SCHEMA,"assembly_sha256":digest(assembly),
+                                       "elf_sha256":digest(elf),"3dsx_sha256":digest(image),
+                                       "link_verified":True,"azahar_boot_verified":False},indent=2)+"\n",
+                           encoding="ascii")
+        # No files are exposed until after link and package checks. Only an
+        # explicitly named fresh private directory may receive original code.
+        output.mkdir(mode=0o700)
+        for src in (elf,link_map,image,receipt):
+            with os.fdopen(os.open(output/src.name,os.O_WRONLY|os.O_CREAT|os.O_EXCL,0o600),"wb") as dest:
+                with src.open("rb") as source:
+                    for chunk in iter(lambda:source.read(1024*1024),b""):
+                        dest.write(chunk)
+
+
+def main(argv=None):
+    parser=argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--private-inputs",type=Path,required=True)
+    parser.add_argument("--original-assembly",type=Path,required=True)
+    parser.add_argument("--private-output",type=Path,required=True)
+    parser.add_argument("--devkitpro",type=Path,default=Path(os.environ.get("DEVKITPRO","/opt/devkitpro")))
+    args=parser.parse_args(argv)
+    try:
+        build(args.private_inputs,args.original_assembly,args.private_output,args.devkitpro)
+    except StartupLinkError as exc:
+        print(f"Original Cuphead startup: {exc}; no validated build")
+        return 1
+    except OSError:
+        print("Original Cuphead startup: startup_local_io_failed; no validated build")
+        return 1
+    print("Original Cuphead startup: internal 3DSX linked; emulator boot not verified")
+    return 0
+
+
+if __name__=="__main__":
+    raise SystemExit(main())

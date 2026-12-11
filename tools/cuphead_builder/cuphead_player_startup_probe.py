@@ -2,6 +2,7 @@
 import argparse
 from tools.cuphead_builder.cuphead_chalice_history_proof import prove_chalice_history
 from tools.cuphead_builder.cuphead_dice_palace_static_proof import prove_dice_palace_statics
+from tools.cuphead_builder.cuphead_triggers_static_proof import prove_triggers_statics
 from contextlib import redirect_stderr, redirect_stdout
 from hashlib import sha256
 import io
@@ -205,6 +206,10 @@ def probe(folder,dll,compiler,private_original=None):
             binding["dice_palace_statics"]=prove_dice_palace_statics(md,methods)
         except (ValueError,KeyError,OSError):
             pass  # The linked proof check tracks any refusal; no guessed class state.
+        try:
+            binding["triggers_statics"]=prove_triggers_statics(md,methods)
+        except (ValueError,KeyError,OSError):
+            pass  # Preserve original thresholds and lack of class-init authority.
         provisional_map_fields={k: dict(f) for k,f in fields.items() if f["owner_token"]==aot.MAP_PROGRESS_OWNER}
         if "save_index" in binding:
             try:

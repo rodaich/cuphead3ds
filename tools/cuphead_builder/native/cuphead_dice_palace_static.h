@@ -11,5 +11,7 @@ int cup_u_dice_palace_read_hearts(unsigned char **array);
  * .cctor returns successfully. A cold read cannot create class state. */
 int cup_u_dice_palace_static_store(uint32_t generation, uint32_t site, uint32_t word);
 int cup_u_dice_palace_static_finish(uint32_t generation);
+/* Deferred original class-init only with authenticated beforefieldinit. */
+int cup_u_dice_palace_static_ensure(void (*cctor)(void));
 int cup_u_dice_palace_static_read(uint32_t field, uint32_t *word);
 #endif

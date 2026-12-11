@@ -6,7 +6,7 @@ static uint32_t active_generation;
 static uint8_t init_step, first_entry;
 static uint32_t chalice_player;
 static unsigned char *hearts, *pending_hearts;
-static uint32_t pending_generation;
+static uint32_t pending_generation, attempted_generation;
 
 unsigned char *cup_u_dice_palace_new_hearts(uint32_t count)
 {
@@ -100,4 +100,15 @@ int cup_u_dice_palace_static_read(uint32_t field, uint32_t *word)
     case 0x04002643u: *word = chalice_player; return 1;
     default: return 0;
     }
+}
+
+int cup_u_dice_palace_static_ensure(void (*cctor)(void))
+{
+    uint32_t now = cup_rt_generation();
+    if (!now || !cctor) return 0;
+    if (active_generation == now) return init_step == 4;
+    if (pending_generation == now || attempted_generation == now) return 0;
+    attempted_generation = now;
+    cctor();
+    return now == cup_rt_generation() && now == active_generation && init_step == 4;
 }

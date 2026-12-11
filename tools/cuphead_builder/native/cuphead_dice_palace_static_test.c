@@ -51,7 +51,8 @@ int main(void)
     CHECK(!cup_u_dice_palace_static_store(g,0x10b45cu,1));
 #ifdef CUP_DICE_PALACE_AOT_CCTOR
     /* This really executes the complete original eight-instruction .cctor. */
-    cup_aot_06001d5f();
+    CHECK(cup_u_dice_palace_static_ensure(cup_aot_06001d5f));
+    CHECK(cup_u_dice_palace_static_ensure(cup_aot_06001d5f));
     CHECK(cup_u_dice_palace_static_read(FIRST,&word) && word == 1);
     CHECK(cup_u_dice_palace_static_read(PLAYER,&word) && word == UINT32_MAX);
     CHECK(cup_u_dice_palace_read_hearts(&readback) && readback);

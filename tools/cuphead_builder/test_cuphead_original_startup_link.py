@@ -1,0 +1,88 @@
+import json
+from pathlib import Path
+import struct
+import tempfile
+import unittest
+from unittest.mock import patch
+
+from tools.cuphead_builder import cuphead_original_startup_link as link
+
+
+def elf_header(kind=1, machine=40, version=5):
+    r=bytearray(52)
+    r[:7]=b"\x7fELF\x01\x01\x01"
+    struct.pack_into("<HHII",r,16,kind,machine,1,0x10000 if kind==2 else 0)
+    struct.pack_into("<I",r,36,version<<24)
+    return bytes(r)
+
+
+class OriginalStartupLinkTests(unittest.TestCase):
+    def inputs(self,root):
+        assembly=root/"Assembly-CSharp.dll"
+        assembly.write_bytes(b"synthetic original identity")
+        files={}
+        for role in link.ROLES:
+            files[role]=root/(role+".o")
+            files[role].write_bytes(elf_header())
+        manifest=dict(schema=link.SCHEMA,assembly_sha256=link.digest(assembly),
+                      objects={role:link.digest(obj) for role,obj in files.items()})
+        (root/"original-startup.json").write_text(json.dumps(manifest),encoding="utf-8")
+        return assembly,files,manifest
+
+    def test_missing_inputs_cannot_produce_fallback_or_touch_output(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root=Path(tmp)
+            output=root/"private"
+            with self.assertRaisesRegex(link.StartupLinkError,"startup_missing_private_manifest"):
+                link.build(root,root/"Assembly-CSharp.dll",output,root)
+            self.assertFalse(output.exists())
+
+    def test_wrong_assembly_stale_file_and_non_arm_are_rejected(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root=Path(tmp)
+            assembly,files,manifest=self.inputs(root)
+            self.assertEqual(link.load_inputs(root,assembly),files)
+            other=root/"Other.dll"
+            other.write_bytes(b"other assembly")
+            with self.assertRaisesRegex(link.StartupLinkError,"startup_wrong_original_assembly"):
+                link.load_inputs(root,other)
+            files["original-methods"].write_bytes(elf_header(machine=62))
+            with self.assertRaisesRegex(link.StartupLinkError,"startup_wrong_original_methods_object"):
+                link.load_inputs(root,assembly)
+            manifest["objects"]["original-methods"]=link.digest(files["original-methods"])
+            (root/"original-startup.json").write_text(json.dumps(manifest),encoding="utf-8")
+            with self.assertRaisesRegex(link.StartupLinkError,"startup_wrong_arm_elf_type"):
+                link.load_inputs(root,assembly)
+
+    def test_role_check_rejects_disconnected_exports_and_preview_main(self):
+        roles={role:Path(role) for role in link.ROLES}
+        def table(role):
+            defs,refs=link.ROLES[role]
+            return ("\n".join(f"00000000 T {x}" for x in defs)+"\n"+
+                    "\n".join(f"         U {x}" for x in refs)+"\n").encode("ascii")
+        symbols={role:table(role) for role in roles}
+        with patch.object(link,"invoke",side_effect=lambda command,_:symbols[command[-1].name]):
+            link.validate_roles(roles,"nm")
+            symbols["startup-provider"]=symbols["startup-provider"].replace(b"         U cup_aot_06004426\n",b"")
+            with self.assertRaisesRegex(link.StartupLinkError,"startup_startup_provider_incomplete"):
+                link.validate_roles(roles,"nm")
+            symbols["startup-provider"]=table("startup-provider")+b"00000000 T main\n"
+            with self.assertRaisesRegex(link.StartupLinkError,"startup_startup_provider_incomplete"):
+                link.validate_roles(roles,"nm")
+
+    def test_final_map_must_confirm_actual_executable_exports(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root=Path(tmp)
+            elf,link_map=root/"startup.elf",root/"startup.map"
+            elf.write_bytes(elf_header(2))
+            required=link.MANAGED | link.RUNTIME | link.SUPPORT | link.PROVIDER | {"main","aptMainLoop","cup_3ds_hid_poll"}
+            symbols="\n".join(f"00010000 T {name}" for name in required).encode("ascii")
+            with patch.object(link,"invoke",return_value=symbols):
+                link_map.write_text("\n".join(f" 0x00010000 {name}" for name in required),encoding="utf-8")
+                link.check_link(elf,link_map,"nm")
+                link_map.write_text(link_map.read_text().replace("cup_aot_06008658","preview_frame"),encoding="utf-8")
+                with self.assertRaisesRegex(link.StartupLinkError,"startup_original_symbol_missing_from_link_map"):
+                    link.check_link(elf,link_map,"nm")
+            with patch.object(link,"invoke",return_value=symbols+b"\n         U unresolved_loader\n"):
+                with self.assertRaisesRegex(link.StartupLinkError,"startup_original_exports_not_linked"):
+                    link.check_link(elf,link_map,"nm")

@@ -241,6 +241,18 @@ jobs:
           done
           "${DEVKITPRO}/tools/bin/picasso" -o /tmp/cuphead-sprite-passthrough.shbin \
             tools/cuphead_builder/native/cuphead_pica_sprite_passthrough.v.pica
+      - name: Compile original-startup platform entry without a fallback
+        run: |
+          set -eu
+          sdk="${DEVKITPRO}/devkitARM/bin"
+          native=tools/cuphead_builder/native
+          "$sdk/arm-none-eabi-gcc" \
+            -std=gnu11 -Wall -Wextra -Werror -D__3DS__ -march=armv6k -mfloat-abi=hard -mfpu=vfp \
+            -isystem "${DEVKITPRO}/libctru/include" -I "$native" \
+            -c tools/cuphead_builder/platform/cuphead_original_startup_3ds.c -o /tmp/cuphead-original-startup-entry.o
+          for name in open tick close; do
+            "$sdk/arm-none-eabi-nm" -u /tmp/cuphead-original-startup-entry.o | grep -Eq " U cup_original_startup_${name}$"
+          done
       - name: Build standalone Cuphead renderer
         run: make -C cuphead_preview
       - name: Upload preview 3DSX

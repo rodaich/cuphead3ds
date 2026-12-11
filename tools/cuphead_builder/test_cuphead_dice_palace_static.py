@@ -32,7 +32,8 @@ class DicePalaceStaticTests(unittest.TestCase):
         finally:
             md.close()
         self.assertEqual((receipt["first_entry"],receipt["chalice_player"]),(p.FIRST,p.PLAYER))
-        self.assertEqual(receipt,p.receipt())
+        self.assertIs(type(receipt["before_field_init"]),bool)
+        self.assertEqual(receipt,p.receipt(receipt["before_field_init"]))
 
     @unittest.skipUnless(os.getenv("ARM11_CC") and audit(),"requires ARM11_CC and original audit")
     def test_complete_original_cctor_executes_and_publishes_all_three_slots_on_arm11(self):

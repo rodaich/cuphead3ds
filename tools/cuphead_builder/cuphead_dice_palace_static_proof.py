@@ -53,9 +53,10 @@ def need(condition,label):
         raise ValueError(label)
 
 
-def receipt():
+def receipt(before_field_init=False):
     return {"first_entry":FIRST,"chalice_player":PLAYER,"hearts":HEARTS,
-            "cctor":CCTOR,"array_tag":ARRAY_TAG,"element":INT32,"length":3}
+            "cctor":CCTOR,"array_tag":ARRAY_TAG,"element":INT32,"length":3,
+            "before_field_init":before_field_init}
 
 
 def level_init_reads(record):
@@ -144,4 +145,4 @@ def prove_dice_palace_statics(md,methods):
     cls=at(t,"TypeDef",OWNER&0xffffff)
     need(m.Flags.mdRTSpecialName and m.Flags.mdSpecialName and m.Flags.mdStatic and
          sum(str(x.row.Name)==".cctor" for x in cls.MethodList)==1,"dice_palace_wrong_cctor_flags")
-    return receipt()
+    return receipt(bool(cls.Flags.tdBeforeFieldInit))
