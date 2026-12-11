@@ -5,12 +5,14 @@ on:
     branches: [fix/cil-reference-ops]
     paths:
       - .github/workflows/private-unity-input-inventory.yml
-permissions: {}
+permissions:
+  contents: read
 jobs:
   inventory:
     runs-on: ubuntu-latest
     timeout-minutes: 25
     steps:
+      - uses: actions/checkout@v4
       - name: Install generic metadata reader
         run: python3 -m pip install 'UnityPy>=1.20,<2'
       - name: Check configured archive and scene metadata only
@@ -66,6 +68,8 @@ jobs:
           # No textures, audio, managed code, scene content, or archive artifacts
           # are exported, committed, or written to the workflow log.
           import UnityPy
+          sys.path.insert(0, str(pathlib.Path.cwd()/"tools/cuphead_builder"))
+          from unity_scene_bridge import collect_hierarchy, SceneBridgeError
           records = []
           for block in re.split(r"\n\s*\n", pathlib.Path(sys.argv[1]).read_text(errors="replace")):
               fields = dict(line.split(" = ", 1) for line in block.splitlines() if " = " in line)
@@ -101,6 +105,29 @@ jobs:
                                   scenes=data.get("scenes",data.get("m_Scenes"))
                                   if isinstance(scenes,list):
                                       report["build_settings_scene_count"]=len(scenes)
+                      if target=="level0":
+                          try:
+                              nodes=collect_hierarchy(env.objects)
+                              report["hierarchy_status"]="valid"
+                              report["root_objects"]=sum(parent is None for parent, active in nodes.values())
+                              report["active_objects"]=sum(active for parent, active in nodes.values())
+                              report["hierarchy_objects"]=len(nodes)
+                          except Exception as exc:
+                              report["hierarchy_status"]="unsupported"
+                              report["hierarchy_error_type"]=type(exc).__name__
+                          script_refs=collections.Counter()
+                          for obj in env.objects:
+                              if obj.type.name!="MonoBehaviour":
+                                  continue
+                              try:
+                                  data=obj.read_typetree()
+                                  ptr=data.get("m_Script",{})
+                                  fid=ptr.get("m_FileID")
+                                  pid=ptr.get("m_PathID")
+                                  script_refs["external" if fid else "local" if pid else "null"]+=1
+                              except Exception:
+                                  script_refs["unreadable"]+=1
+                          report["script_references"]=dict(script_refs)
                       print("PRIVATE_SCENE_METADATA",json.dumps(report))
               except Exception as exc:
                   print("PRIVATE_SCENE_METADATA",json.dumps({"file":target,"status":"parse_failed","error_type":type(exc).__name__}))
