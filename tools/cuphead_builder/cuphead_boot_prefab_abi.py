@@ -20,6 +20,8 @@ SAFE_UI_REFERENCE_FAMILIES={
     "UnityEngine.UI.ICanvasElement":"canvas_element","UnityEngine.TextGenerator":"text_generator",
     "UnityEngine.Font":"font","UnityEngine.CanvasRenderer":"canvas_renderer",
     "UnityEngine.Material":"material","UnityEngine.RectTransform":"rect_transform",
+    "UnityEngine.RectOffset":"rect_offset","UnityEngine.AnimationCurve":"animation_curve",
+    "UnityEngine.UI.CoroutineTween.TweenRunner`1":"tween_runner",
 }
 
 SAFE_STORAGE_GAPS={
@@ -28,6 +30,7 @@ SAFE_STORAGE_GAPS={
     "unsupported_reference_base_shape","unsupported_reference_clr_class","opaque_value_storage",
     "unverified_script_typedef","linked_reference_image_unavailable","linked_reference_identity_mismatch",
     "linked_ui_reference_unverified","declared_reference_module_mismatch","unverified_engine_forwarder",
+    "unverified_plain_engine_reference","unverified_ui_tween_storage",
     "unverified_engine_event_reference","unverified_ui_zero_prefix","unsupported_value_type","unsupported_field_signature",
     "unverified_concrete_script","linked_reference_typedef_not_unique","linked_reference_metadata_unavailable",
     "unsupported_direct_reference_scope_kind","unsupported_module_local_typeref","unsupported_module_ref_typeref",

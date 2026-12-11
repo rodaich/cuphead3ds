@@ -604,3 +604,74 @@ int main(void){
         invoke.Signature=b"\x20\x01\x01\x08"
         with self.assertRaisesRegex(m.StageStorageError,"unverified_engine_event_reference"):
             raw.resolve_reference((2<<2)|1)
+
+    def test_linked_tween_reference_needs_struct_constraint_and_actual_implementation(self):
+        with tempfile.TemporaryDirectory() as directory:
+            raw,canon,_,_,_,_,_=self.linked_fixture(Path(directory))
+            ui=raw.linked_ui()
+            def system(name):
+                out=Row(TypeNamespace="System",TypeName=name)
+                ui.refs.append(out)
+                ui.ref_ids[id(out)]=len(ui.refs)
+                return out
+            obj,struct=system("Object"),system("ValueType")
+            def typedef(fullname,parent=None,interface=False):
+                namespace,name=fullname.rsplit(".",1)
+                out=Row(TypeNamespace=namespace,TypeName=name,Extends=parent,
+                        Flags=Row(tdInterface=interface,tdAbstract=interface))
+                ui.types.append(out)
+                ui.type_ids[id(out)]=len(ui.types)
+                return out
+            runner=typedef(m.TWEEN_RUNNER,link("TypeRef",obj))
+            contract=typedef(m.TWEEN_INTERFACE,interface=True)
+            tween=typedef("UnityEngine.UI.CoroutineTween.ColorTween",link("TypeRef",struct))
+            g=Row(Owner=link("TypeDef",runner),Number=0,Flags=Row(
+                gpNotNullableValueTypeConstraint=True,gpDefaultConstructorConstraint=True,gpReferenceTypeConstraint=False))
+            ui.tables.GenericParam=Row(rows=[g])
+            ui.tables.GenericParamConstraint=Row(rows=[Row(Owner=link("GenericParam",g),Constraint=link("TypeDef",contract)),
+                                                       Row(Owner=link("GenericParam",g),Constraint=link("TypeRef",struct))])
+            ui.tables.InterfaceImpl=Row(rows=[Row(Class=link("TypeDef",tween),Interface=link("TypeDef",contract))])
+            ui.generic.add(id(runner))
+            orig=ui.scoped
+            def scope(ref,module,name):
+                if ref in (obj,struct):
+                    self.assertEqual((module,name),("mscorlib","System."+ref.TypeName))
+                    return ui.tables,ref
+                return orig(ref,module,name)
+            ui.scoped=scope
+            typedefs=ui.type_ids
+            def coded(n):
+                self.assertGreaterEqual(n,128)
+                return bytes([0x80|(n>>8),n&255])
+            signature=b"\x06\x15\x12"+coded(typedefs[id(runner)]<<2)+b"\x01\x11"+coded(typedefs[id(tween)]<<2)
+            leaf=next(t for t in ui.types if str(t.TypeName)=="SyntheticControl")
+            leaf.FieldList[0].row.Signature=signature
+            identity=(m.UNITY_UI+".dll","UnityEngine.UI","SyntheticControl")
+            layout=ui.build(identity,(canon,))
+            self.assertEqual(layout["authoritative_component"]["instance_payload_bytes"],4)
+            self.assertEqual(layout["reference_slot_shapes"]["0x04000001"]["shape"],"closed_generic_class")
+            ui.tables.InterfaceImpl.rows=[]
+            with self.assertRaisesRegex(m.StageStorageError,"unverified_ui_tween_storage"):
+                ui.build(identity,(canon,))
+
+    def test_rect_offset_reference_is_exact_core_module_class_not_unity_object(self):
+        raw,_,_,_=fixture()
+        known=Row(TypeNamespace="UnityEngine",TypeName="RectOffset",
+                  ResolutionScope=link("AssemblyRef",Row(Name="UnityEngine.CoreModule")))
+        parent=Row(TypeNamespace="System",TypeName="Object")
+        target=Row(TypeNamespace="UnityEngine",TypeName="RectOffset",Flags=Row(tdInterface=False,tdAbstract=False),
+                   Extends=link("TypeRef",parent))
+        core=Row(TypeRef=Row(rows=[parent]))
+        raw.refs.append(known)
+        def scoped(ref,module,name):
+            if ref is known:
+                self.assertEqual((module,name),("UnityEngine.CoreModule","UnityEngine.RectOffset"))
+                return core,target
+            self.assertIs(ref,parent)
+            self.assertEqual((module,name),("mscorlib","System.Object"))
+            return raw.tables,parent
+        raw.scoped=scoped
+        self.assertEqual(raw.resolve_reference((2<<2)|1),("0x01000002","UnityEngine.RectOffset"))
+        target.Flags.tdInterface=True
+        with self.assertRaisesRegex(m.StageStorageError,"unverified_plain_engine_reference"):
+            raw.resolve_reference((2<<2)|1)

@@ -43,6 +43,15 @@ ENGINE_OBJECT_IMAGE_SCOPES=frozenset(ENGINE_REF_SCOPES.values())|frozenset({
     "UnityEngine.DirectorModule","UnityEngine.ParticleSystemModule","UnityEngine.UI",
     "UnityEngine.UIModule","UnityEngine.TilemapModule","UnityEngine.TextRenderingModule",
 })
+PLAIN_ENGINE_REF_SCOPES={
+    "UnityEngine.RectOffset":"UnityEngine.CoreModule",
+    "UnityEngine.AnimationCurve":"UnityEngine.CoreModule",
+    "UnityEngine.Gradient":"UnityEngine.CoreModule",
+    "UnityEngine.TextGenerator":"UnityEngine.TextRenderingModule",
+}
+TWEEN_RUNNER="UnityEngine.UI.CoroutineTween.TweenRunner`1"
+TWEEN_INTERFACE="UnityEngine.UI.CoroutineTween.ITweenValue"
+TWEEN_VALUES={"UnityEngine.UI.CoroutineTween.ColorTween","UnityEngine.UI.CoroutineTween.FloatTween"}
 CLR_REFERENCE_TYPES={"System.Object","System.Action","System.Collections.IEnumerator"}
 CLR_CONTAINER_ARITIES={"System.Collections.Generic.List`1":1,
                        "System.Collections.Generic.Dictionary`2":2}
@@ -385,6 +394,57 @@ class RawStorage:
              any(r is parent.row for r in rows(table,"TypeRef")),"unverified_engine_event_reference")
         self.scoped(parent.row,"mscorlib","System.Object")
 
+    def prove_plain_engine_reference(self,table,target):
+        """Prove one ARM32 reference, not these native-backed object internals."""
+        parent=target.Extends
+        need(not target.Flags.tdInterface and not target.Flags.tdAbstract and
+             table_name(parent)=="TypeRef" and parent.row is not None and
+             any(r is parent.row for r in rows(table,"TypeRef")),
+             "unverified_plain_engine_reference")
+        self.scoped(parent.row,"mscorlib","System.Object")
+
+    def linked_tween_storage(self,coded,arity,sig,at):
+        """Accept only real closed TweenRunner<ColorTween|FloatTween> references.
+
+        The generic argument is not inlined into this CLR class-reference
+        slot. Verify the actual struct constraint and InterfaceImpl edge;
+        do not pretend to know the runner or argument's internal payload.
+        """
+        if self.assembly!=UNITY_UI+".dll" or coded&3 or arity!=1:
+            return None
+        generic,_,token=self.row(coded)
+        if type_name(generic)!=TWEEN_RUNNER:
+            return None
+        label="unverified_ui_tween_storage"
+        need(at<len(sig) and sig[at]==0x11,label)
+        try:
+            arg,end=coded_index(sig,at+1)
+        except ValueError:
+            raise StageStorageError(label) from None
+        value,kind,_=self.row(arg)
+        need(not kind and type_name(value) in TWEEN_VALUES and id(value) not in self.generic and
+             not generic.Flags.tdInterface and not generic.Flags.tdAbstract,label)
+        parent=generic.Extends
+        need(table_name(parent)=="TypeRef" and id(parent.row) in self.ref_ids,label)
+        self.scoped(parent.row,"mscorlib","System.Object")
+        value_parent=value.Extends
+        need(table_name(value_parent)=="TypeRef" and id(value_parent.row) in self.ref_ids,label)
+        self.scoped(value_parent.row,"mscorlib","System.ValueType")
+        g=[r for r in rows(self.tables,"GenericParam") if r.Owner.row is generic]
+        need(len(g)==1 and g[0].Number==0 and g[0].Flags.gpNotNullableValueTypeConstraint
+             and g[0].Flags.gpDefaultConstructorConstraint and not g[0].Flags.gpReferenceTypeConstraint,label)
+        constraints=[r.Constraint for r in rows(self.tables,"GenericParamConstraint") if r.Owner.row is g[0]]
+        interfaces=[r.row for r in constraints if table_name(r)=="TypeDef" and r.row is not None and
+                    id(r.row) in self.type_ids and type_name(r.row)==TWEEN_INTERFACE]
+        need(len(interfaces)==1 and interfaces[0].Flags.tdInterface and id(interfaces[0]) not in self.generic,label)
+        for constraint in constraints:
+            if constraint.row is interfaces[0]:
+                continue
+            need(table_name(constraint)=="TypeRef" and constraint.row is value_parent.row,label)
+        implementations=[r.Interface for r in rows(self.tables,"InterfaceImpl") if r.Class.row is value]
+        need(sum(table_name(r)=="TypeDef" and r.row is interfaces[0] for r in implementations)==1,label)
+        return token,type_name(generic),end
+
     def resolve_reference(self,coded):
         row,kind,tok=self.row(coded)
         name=type_name(row)
@@ -397,7 +457,7 @@ class RawStorage:
         try:
             if table_name(scope)=="TypeRef":
                 return tok,self.nested_engine_reference(row)
-            module=ENGINE_REF_SCOPES.get(name)
+            module=ENGINE_REF_SCOPES.get(name) or PLAIN_ENGINE_REF_SCOPES.get(name)
             if name in CLR_REFERENCE_TYPES:
                 module="mscorlib"
             # The original linked Unity/Mono profile defines non-generic
@@ -432,6 +492,8 @@ class RawStorage:
             elif name in ("UnityEngine.Events.UnityAction","UnityEngine.Events.UnityEvent",
                           "UnityEngine.Events.UnityEventBase"):
                 self.prove_engine_event_reference(table,target,module)
+            elif name in PLAIN_ENGINE_REF_SCOPES:
+                self.prove_plain_engine_reference(table,target)
             elif fallback:
                 self.prove_engine_object(table,target,module)
         except StageStorageError as exc:
@@ -582,10 +644,32 @@ class RawStorage:
             return 4,4,tok,"class"
 
         def resolve_container(coded,arity):
-            tok,label=self.resolve_closed_container(coded,arity)
+            try:
+                tok,label=self.resolve_closed_container(coded,arity)
+            except StageStorageError as exc:
+                tag,rid=coded&3,coded>>2
+                known=self.types if tag==0 else self.refs if tag==1 else ()
+                if 0<rid<=len(known):
+                    row,_,tok=self.row(coded)
+                    exc.private.setdefault("type_name",type_name(row))
+                    exc.private.setdefault("type_token",tok)
+                raise
             layout["ref_types"][tok]=label
             layout["external_types"][tok]=label
             return 4,4,tok,"closed_generic_class"
+
+        def resolve_tween(coded,arity,sig,at):
+            try:
+                proof=self.linked_tween_storage(coded,arity,sig,at)
+            except StageStorageError as exc:
+                if str(exc)=="unverified_ui_tween_storage":
+                    exc.private.setdefault("type_name",TWEEN_RUNNER)
+                raise
+            if proof is None:
+                return None
+            tok,label,end=proof
+            layout["ref_types"][tok]=label
+            return (4,4,tok,"closed_generic_class"),end
 
         for owner,fullname,decl in reversed(chain):
             need(owner not in layout["object_sizes"],"unverified_component_inheritance")
@@ -597,7 +681,7 @@ class RawStorage:
                 need(member not in layout["fields"] and member not in [r[0] for r in own],
                      "noncanonical_field_order")
                 try:
-                    width,alignment,raw_ref,ref_kind=field_shape(sig,resolve,resolve_container)
+                    width,alignment,raw_ref,ref_kind=field_shape(sig,resolve,resolve_container,resolve_tween)
                 except StageStorageError as exc:
                     exc.private.update(owner_type=owner,field_token=member,field_name=field_name)
                     raise
@@ -625,7 +709,7 @@ class RawStorage:
         return layout
 
 
-def field_shape(sig,resolve,resolve_container=None):
+def field_shape(sig,resolve,resolve_container=None,resolve_special=None):
     need(type(sig) is bytes and 2<=len(sig)<=32 and sig[0]==6,"unsupported_field_storage")
     def element(pos,depth):
         need(pos<len(sig) and depth<=4,"unsupported_field_storage")
@@ -656,6 +740,10 @@ def field_shape(sig,resolve,resolve_container=None):
             except ValueError:
                 raise StageStorageError(label) from None
             need(1<=arity<=2,label)
+            if resolve_special is not None:
+                special=resolve_special(coded,arity,sig,at)
+                if special is not None:
+                    return special
             container=resolve_container(coded,arity)
             for _ in range(arity):
                 _,at=element(at,depth+1)
