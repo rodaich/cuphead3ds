@@ -208,6 +208,59 @@ class StageManagedStorageTests(unittest.TestCase):
             raw.build((m.ASSEMBLY,"","FixtureSprite"),(canon,))
 
 
+    def test_original_profile_closed_delegate_and_hashset_slots(self):
+        cases=(
+            ("System","Action`1","mscorlib",0x6e4,1,"2001011300","MulticastDelegate"),
+            ("System","Action`2","System.Core",0x5c,2,"20020113001301","MulticastDelegate"),
+            ("System","Func`1","System.Core",0x5f,1,"20001300","MulticastDelegate"),
+            ("System","Func`2","System.Core",0x60,2,"200113011300","MulticastDelegate"),
+            ("System.Collections.Generic","HashSet`1","System.Core",0x11,1,None,"Object"),
+        )
+        for ns,name,mod,rid,n,sig,parent_name in cases:
+            with self.subTest(name=name):
+                raw,canon,_,child=fixture()
+                ref=Row(TypeNamespace=ns,TypeName=name)
+                raw.refs.append(ref)
+                parent=Row(TypeNamespace="System",TypeName=parent_name)
+                kind="TypeDef" if mod=="mscorlib" else "TypeRef"
+                invoke=Row(Name="Invoke",Flags=Row(mdStatic=False),
+                           ImplFlags=Row(miRuntime=True),Rva=0,
+                           Signature=bytes.fromhex(sig) if sig else b"")
+                target=Row(TypeNamespace=ns,TypeName=name,Extends=link(kind,parent),
+                           Flags=Row(tdAbstract=False,tdInterface=False,tdSealed=True),
+                           FieldList=[],MethodList=[Row(row=invoke)] if sig else [])
+                defs=[Row(TypeNamespace="",TypeName="Unrelated") for _ in range(rid)]
+                defs[rid-1]=target
+                if kind=="TypeDef":
+                    defs[0]=parent
+                params=[Row(Number=i,Owner=link("TypeDef",target)) for i in range(n)]
+                table=Row(TypeDef=Row(rows=defs),TypeRef=Row(rows=[parent] if kind=="TypeRef" else []),
+                          GenericParam=Row(rows=params))
+                inherited_scope=raw.scoped
+                def scoped(r,mn,tn):
+                    if r is ref:
+                        self.assertEqual((mn,tn),(mod,ns+"."+name))
+                        return table,target
+                    if r is parent:
+                        self.assertEqual((mn,tn),("mscorlib","System."+parent_name))
+                        return table,parent
+                    return inherited_scope(r,mn,tn)
+                raw.scoped=scoped
+                field=child.FieldList[0].row
+                field.Signature=b"\x06\x15\x12\x09"+bytes([n])+b"\x08"*n
+                out=raw.build((m.ASSEMBLY,"","FixtureSprite"),(canon,))
+                self.assertEqual(out["reference_slot_shapes"]["0x04000002"],
+                                 {"width":4,"shape":"closed_generic_class","raw_type_token":"0x01000002"})
+                self.assertFalse(out["covers_runtime_instantiation"])
+                if sig:
+                    invoke.Signature+=b"\x00"
+                    with self.assertRaisesRegex(m.StageStorageError,"unsupported_generic_storage"):
+                        raw.build((m.ASSEMBLY,"","FixtureSprite"),(canon,))
+                    invoke.Signature=bytes.fromhex(sig)
+                defs[rid-1]=None
+                with self.assertRaisesRegex(m.StageStorageError,"unsupported_generic_storage"):
+                    raw.build((m.ASSEMBLY,"","FixtureSprite"),(canon,))
+
     def test_fallback_storage_requires_exact_linked_unity_object_chain(self):
         with tempfile.TemporaryDirectory() as tmp:
             raw,canon,_,child=fixture()

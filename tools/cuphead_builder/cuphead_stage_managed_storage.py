@@ -81,6 +81,15 @@ UI_EVENT_ARGS={
 CLR_REFERENCE_TYPES={"System.Object","System.Action","System.Collections.IEnumerator"}
 CLR_CONTAINER_ARITIES={"System.Collections.Generic.List`1":1,
                        "System.Collections.Generic.Dictionary`2":2}
+# Exact declarations in the audited Unity/Mono profile. These prove a
+# field's reference width only, never delegate or collection execution.
+MONO_CLOSED_DELEGATES={
+    "System.Action`1":("mscorlib",0x6e4,1,b"\x20\x01\x01\x13\x00"),
+    "System.Action`2":("System.Core",0x5c,2,b"\x20\x02\x01\x13\x00\x13\x01"),
+    "System.Func`1":("System.Core",0x5f,1,b"\x20\x00\x13\x00"),
+    "System.Func`2":("System.Core",0x60,2,b"\x20\x01\x13\x01\x13\x00"),
+}
+MONO_HASHSET="System.Collections.Generic.HashSet`1"
 SCALARS={2:1,3:2,4:1,5:1,6:2,7:2,8:4,9:4,12:4}
 
 
@@ -588,17 +597,41 @@ class RawStorage:
         need(coded&3==1 and 0<coded>>2<=len(self.refs),"unsupported_generic_storage")
         row,_,tok=self.row(coded)
         name=type_name(row)
-        need(CLR_CONTAINER_ARITIES.get(name)==arity,
-             "unsupported_generic_storage")
-        table,target=self.scoped(row,"mscorlib",name)
+        label="unsupported_generic_storage"
+        delegate=MONO_CLOSED_DELEGATES.get(name)
+        is_hashset=name==MONO_HASHSET
+        if delegate:
+            module,rid,count,invoke_sig=delegate
+        elif is_hashset:
+            module,rid,count="System.Core",0x11,1
+        else:
+            module,rid,count="mscorlib",None,CLR_CONTAINER_ARITIES.get(name)
+        need(count==arity,label)
+        table,target=self.scoped(row,module,name)
+        definitions=rows(table,"TypeDef")
         params=sorted(g.Number for g in rows(table,"GenericParam") if g.Owner.row is target)
         parent=target.Extends
-        objects=[x for x in rows(table,"TypeDef") if type_name(x)=="System.Object"]
-        need(params==list(range(arity)) and len(objects)==1 and
-             table_name(parent)=="TypeDef" and parent.row is objects[0] and
-             not target.Flags.tdInterface and not target.Flags.tdAbstract,
-             "unsupported_generic_storage")
+        need(params==list(range(arity)) and not target.Flags.tdInterface and
+             not target.Flags.tdAbstract and (rid is None or
+             (rid<=len(definitions) and definitions[rid-1] is target)),label)
+        if delegate:
+            need(target.Flags.tdSealed and not target.FieldList,label)
+            self.prove_closed_clr_parent(table,parent,module,"System.MulticastDelegate",label)
+            invoke=[edge.row for edge in target.MethodList if str(edge.row.Name)=="Invoke"]
+            need(len(invoke)==1 and not invoke[0].Flags.mdStatic and invoke[0].ImplFlags.miRuntime
+                 and int(invoke[0].Rva)==0 and blob(invoke[0].Signature)==invoke_sig,label)
+        else:
+            self.prove_closed_clr_parent(table,parent,module,"System.Object",label)
         return tok,name
+
+    def prove_closed_clr_parent(self,table,parent,module,name,label):
+        if module=="mscorlib":
+            matches=[x for x in rows(table,"TypeDef") if type_name(x)==name]
+            need(len(matches)==1 and table_name(parent)=="TypeDef" and parent.row is matches[0],label)
+        else:
+            need(table_name(parent)=="TypeRef" and parent.row is not None and
+                 any(row is parent.row for row in rows(table,"TypeRef")),label)
+            self.scoped(parent.row,"mscorlib",name)
 
     def driven_rect_tracker(self,ref):
         """Verify the embedded List reference of the original CoreModule struct."""
