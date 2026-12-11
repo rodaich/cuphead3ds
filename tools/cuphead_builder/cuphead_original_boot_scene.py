@@ -129,13 +129,17 @@ def managed_startup_hooks(tables,resolve_scope):
     return hooks
 
 
-def plan(installation):
+def read_source(installation, *, native=False):
     data=data_directory(installation)
     generated={}
+    asm=data/"Managed"/GAME
+    serialized=data/"level0"
+    need(not asm.parent.is_symlink() and asm.is_file() and not asm.is_symlink(),
+         "boot_scene_missing_original_assembly")
+    need(serialized.is_file() and not serialized.is_symlink(),"boot_scene_missing_serialized_level")
+    image,scene_digest=file_sha(asm),file_sha(serialized)
     graph=stage_graph(data,"0",generate_script_fields=True,private_scene_scripts=generated)
     scene_scripts=script_rows(graph,generated)
-    asm=data/"Managed"/GAME
-    need(asm.is_file() and not asm.is_symlink(),"boot_scene_missing_original_assembly")
     md=Metadata(asm)
     try:
         tables=md.game.net.mdtables
@@ -147,23 +151,92 @@ def plan(installation):
             found,targets=callbacks(item["script"]) if item["script"] is not None else ("unbound_script",[])
             item["lookup"]=found
             item["candidate_methods"]=targets
+        receipt={"schema":"cuphead-original-boot-scene-v1",
+                 "original_assembly_sha256":image,"scene_source_sha256":scene_digest,
+                 "scene":graph["scene"],"objects":graph["summary"]["object_count"],
+                 "scripts":scene_scripts,"runtime_init_candidates":hooks,
+                 "covers_dispatch_order":False,"covers_scene_activation":False}
+        batch,receiver=None,None
+        if native:
+            from .cuphead_stage_managed_storage import RawStorage
+            from .cuphead_playerinput_layout import playerinput_layout_from_metadata
+            canonical=playerinput_layout_from_metadata(md,image)
+            storage=RawStorage(md,image).build((GAME,"","CupheadStartScene"),(canonical,))
+            batch,receiver=bind_native_boot_scene(graph,generated,receipt,storage)
     finally:
         md.close()
-    return {"schema":"cuphead-original-boot-scene-v1",
-            "original_assembly_sha256":file_sha(asm),"scene_source_sha256":file_sha(data/"level0"),
-            "scene":graph["scene"],"objects":graph["summary"]["object_count"],
-            "scripts":scene_scripts,"runtime_init_candidates":hooks,
-            "covers_dispatch_order":False,"covers_scene_activation":False}
+    need(image==file_sha(asm) and scene_digest==file_sha(serialized),"boot_scene_source_changed")
+    return receipt,batch,receiver
+
+
+def plan(installation):
+    return read_source(installation)[0]
+
+
+def bind_native_boot_scene(graph,scripts,receipt,layout,*,engine_sizes=None):
+    from .cuphead_first_awake_proof import OWNER,source_receiver
+    from .cuphead_prefab_engine_abi import probe_native_prefab_engine_sizes
+    from .cuphead_stage_forest_binding import bind_forest,bind_source_scalars,source_direct_reference_contracts
+    from .cuphead_stage_world_plan import build_plan
+
+    image=receipt["original_assembly_sha256"]
+    path=source_receiver(receipt,image)
+    capability=layout.get("authoritative_component",{})
+    need(layout.get("assembly_sha256")==image and
+         (capability.get("namespace"),capability.get("class"),capability.get("typedef_token"))==
+         ("","CupheadStartScene",OWNER),"boot_scene_wrong_native_receiver_layout")
+    owners={row["transform"]:row for g in build_plan(graph,boot=True)["roots"] for row in g["owners"]}
+    matches=[o for o in owners.values() if any(c["path_id"]==path for c in o["components"])]
+    need(len(matches)==1 and matches[0]["game_object"]==receipt["scripts"][0]["owner_path_id"],
+         "boot_scene_wrong_native_receiver_owner")
+    script,=receipt["scripts"]
+    need(type(script.get("enabled")) in (int,bool) and script["enabled"]==1,
+         "boot_scene_start_not_enabled")
+    ancestor=matches[0]
+    while ancestor:
+        need(ancestor["active_self"],"boot_scene_start_not_active")
+        ancestor=owners.get(ancestor["parent"])
+    abi=dict(mono_scripts=scripts,managed_capabilities=(capability,),assembly_sha256=image,
+             engine_sizes=probe_native_prefab_engine_sizes() if engine_sizes is None else engine_sizes,boot=True)
+    batch=bind_forest(graph,**abi)
+    links=source_direct_reference_contracts(graph,batch,(layout,),image)
+    if links:
+        batch=bind_forest(graph,reference_contracts=links,**abi)
+    batch=bind_source_scalars(graph,batch,(layout,),image)
+    receiver=batch.member_paths[len(batch.owners):].index(path)
+    need(batch.components[receiver][1]==OWNER,"boot_scene_unverified_native_receiver")
+    return batch,receiver
+
+
+def emit_native(installation,path,arm11_cc=None,*,receipt_path=None):
+    from .cuphead_levels_private_data import exclusive_write
+    from .cuphead_stage_forest_binding import render_private_forest_source,verify_scene_forest_arm11
+    receipt,batch,receiver=read_source(installation,native=True)
+    if arm11_cc:
+        verify_scene_forest_arm11(batch,arm11_cc,boot_receiver=receiver)
+    exclusive_write(path,render_private_forest_source(batch,boot_receiver=receiver))
+    if receipt_path:
+        exclusive_write(receipt_path,json.dumps(receipt,indent=2).encode("utf-8")+b"\n")
+    return receipt,batch,receiver
 
 
 def main(argv=None):
     cli=argparse.ArgumentParser(description=__doc__)
     cli.add_argument("installation",type=Path)
     cli.add_argument("--private-output",type=Path)
+    cli.add_argument("--private-native-source",type=Path)
+    cli.add_argument("--arm11-cc",default=os.getenv("ARM11_CC"))
     args=cli.parse_args(argv)
     try:
-        item=plan(args.installation)
-        if args.private_output is not None:
+        if args.private_native_source:
+            item,batch,_=emit_native(args.installation,args.private_native_source,args.arm11_cc,
+                                     receipt_path=args.private_output)
+            print("Original boot materializer:",
+                  f"roots={batch.roots} owners={len(batch.owners)} components={len(batch.components)} "
+                  f"arm11_structure={'passed' if args.arm11_cc else 'not_run'} activation_verified=false")
+        else:
+            item=plan(args.installation)
+        if args.private_output is not None and not args.private_native_source:
             with os.fdopen(os.open(args.private_output,os.O_WRONLY|os.O_CREAT|os.O_EXCL,0o600),"w",
                            encoding="utf-8") as out:
                 json.dump(item,out,indent=2)
@@ -182,8 +255,19 @@ def main(argv=None):
               f"bound_game_types={sum(x['lookup']=='game_type_found' for x in scripts)} "
               f"unbound={sum(x['lookup']!='game_type_found' for x in scripts)} "
               f"runtime_init_candidates={len(item['runtime_init_candidates'])} activation_verified=false")
-    except (ValueError,OSError,KeyError,TypeError):
-        print("Original boot scene: source or managed bindings unavailable; activation_verified=false")
+    except (ValueError,OSError,KeyError,TypeError) as exc:
+        if args.private_native_source:
+            safe={"boot_scene_missing_original_assembly","boot_scene_missing_serialized_level",
+                  "boot_scene_source_changed","boot_scene_wrong_native_receiver_layout",
+                  "boot_scene_wrong_native_receiver_owner","boot_scene_start_not_enabled","boot_scene_start_not_active",
+                  "stage_forest_unmapped_engine_type","stage_forest_unmapped_managed_type",
+                  "stage_world_bad_game_object_state","stage_world_authored_root_order_missing",
+                  "private_player_arm11_compile_unavailable","private_player_arm11_compile_failed",
+                  "private_player_arm11_execution_failed"}
+            code=str(exc)
+            print("Original boot materializer:",f"phase={code if code in safe else 'unverified'} activation_verified=false")
+        else:
+            print("Original boot scene: source or managed bindings unavailable; activation_verified=false")
         return 1
     return 0
 

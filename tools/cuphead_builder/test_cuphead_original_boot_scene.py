@@ -84,3 +84,53 @@ class OriginalBootSceneTests(unittest.TestCase):
         hook.Flags.mdStatic=False
         with self.assertRaisesRegex(boot.BootSceneError,"boot_scene_runtime_init_wrong_method"):
             boot.managed_startup_hooks(types,resolver)
+
+    def test_private_boot_forest_materializes_exact_native_receiver(self):
+        import copy
+        import os
+        from .cuphead_first_awake_proof import AWAKE,OWNER,START
+        from .cuphead_prefab_engine_abi import probe_native_prefab_engine_sizes
+        from .cuphead_stage_forest_binding import render_private_forest_source,verify_scene_forest_arm11
+        from .test_cuphead_stage_world_plan import fixture
+
+        graph=fixture()
+        graph.update(serialized_file="level0",scene={"build_index":0,"serialized_level":"level0"})
+        script=next(row for row in graph["objects"] if row["type"]=="MonoBehaviour")
+        script["fields"]["m_Enabled"]=1
+        script["references"].append(edge("/m_Script",99,"MonoScript","resolved_external",
+                                         file_id=1,target_file="sharedassets0.assets"))
+        sources={("sharedassets0.assets",99):("Assembly-CSharp.dll","","CupheadStartScene")}
+        item,=boot.script_rows(graph,sources)
+        item.update(lookup="game_type_found",candidate_methods=[
+            dict(message=event,method=token,declaring_type=OWNER,plain_instance_void=True)
+            for event,token in (("Awake",AWAKE),("Start",START))])
+        digest="a"*64
+        receipt={"schema":"cuphead-original-boot-scene-v1","scene":graph["scene"],
+            "scripts":[item],"runtime_init_candidates":[],"original_assembly_sha256":digest}
+        layout={"assembly_sha256":digest,"authoritative_component":{
+            "abi":"cuphead-arm32-source-component-v1","assembly":"Assembly-CSharp.dll",
+            "assembly_sha256":digest,"inherits_verified_engine_monobehaviour":True,
+            "namespace":"","class":"CupheadStartScene","typedef_token":OWNER,"instance_payload_bytes":16}}
+        sizes=probe_native_prefab_engine_sizes()
+        batch,receiver=boot.bind_native_boot_scene(graph,sources,receipt,layout,engine_sizes=sizes)
+        self.assertEqual((batch.roots,len(batch.owners),len(batch.components),receiver),(2,4,5,1))
+        self.assertEqual(batch.components[receiver],(0,OWNER,16))
+        source=render_private_forest_source(batch,boot_receiver=receiver)
+        self.assertIn(b"cup_boot_scene_forest_contract = {0u,",source)
+        self.assertNotIn(b"cup_root_pack_forest_contract",source)
+        self.assertNotIn(b"cup_aot_",source)
+        with self.assertRaisesRegex(ValueError,"unverified_native_receiver"):
+            render_private_forest_source(batch,boot_receiver=0)
+        if os.getenv("ARM11_CC"):
+            verify_scene_forest_arm11(batch,os.environ["ARM11_CC"],boot_receiver=receiver)
+        item["enabled"]=0
+        with self.assertRaisesRegex(ValueError,"start_not_enabled"):
+            boot.bind_native_boot_scene(graph,sources,receipt,layout,engine_sizes=sizes)
+        item["enabled"]=1
+        inactive=copy.deepcopy(graph)
+        inactive["objects"][0]["fields"]["m_IsActive"]=False
+        with self.assertRaisesRegex(ValueError,"start_not_active"):
+            boot.bind_native_boot_scene(inactive,sources,receipt,layout,engine_sizes=sizes)
+        with self.assertRaisesRegex(ValueError,"wrong_native_receiver_layout"):
+            boot.bind_native_boot_scene(graph,sources,receipt,dict(layout,assembly_sha256="b"*64),
+                                        engine_sizes=sizes)

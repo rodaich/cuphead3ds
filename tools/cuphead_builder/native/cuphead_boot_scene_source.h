@@ -1,0 +1,19 @@
+#ifndef CUPHEAD_BOOT_SCENE_SOURCE_H
+#define CUPHEAD_BOOT_SCENE_SOURCE_H
+
+#include "cuphead_scene_destination_world.h"
+
+typedef struct {
+    uint32_t root_count, owner_count, component_count, receiver_component_index;
+} CupBootSceneStructureInfo;
+
+/* Private BuildSettings scene-0 source. The receiver index identifies the
+ * original StartScene component in the materializer's component output.
+ * Neither the forest order nor this index is a Unity callback schedule. */
+extern const CupBootSceneStructureInfo cup_boot_scene_source_info;
+extern const CupSceneForestContract cup_boot_scene_forest_contract;
+int cup_boot_scene_materialize_structure(uint32_t generation,
+    unsigned char **owners, uint32_t owner_count,
+    unsigned char **components, uint32_t component_count);
+
+#endif

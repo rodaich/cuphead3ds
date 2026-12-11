@@ -228,6 +228,17 @@ jobs:
           python -m tools.cuphead_builder.cuphead_original_boot_scene "$(cat /tmp/cuphead-game-path.txt)" \
             --private-output /tmp/cuphead-first-scene-private.json
 
+      - name: Generate the private native materializer for boot scene 0
+        continue-on-error: true
+        run: |
+          set -euo pipefail
+          python -m tools.cuphead_builder.cuphead_original_boot_scene "$(cat /tmp/cuphead-game-path.txt)" \
+            --private-native-source "$RUNNER_TEMP/cuphead-original-boot-scene.c" \
+            --arm11-cc arm-none-eabi-gcc
+          arm-none-eabi-gcc -march=armv6k -marm -mfloat-abi=hard -mfpu=vfp \
+            -std=c11 -Wall -Wextra -Werror -I tools/cuphead_builder/native \
+            -c "$RUNNER_TEMP/cuphead-original-boot-scene.c" -o "$RUNNER_TEMP/cuphead-original-boot-scene.o"
+
       - name: Resolve original Cuphead.Init resource prefab without exporting source data
         continue-on-error: true
         run: |

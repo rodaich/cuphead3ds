@@ -95,11 +95,13 @@ def linked(ptr, nodes, kinds=None, allow_null=False):
     return target
 
 
-def build_plan(graph):
+def build_plan(graph, *, boot=False):
     selected = graph["scene"]
-    need(graph.get("schema") == 1 and graph.get("serialized_file") == "level12"
-         and selected.get("serialized_level") == "level12" and selected.get("build_index") == 12
-         and Path(selected.get("scene_path", "")).stem == "scene_level_veggies",
+    index,file=(0,"level0") if boot else (12,"level12")
+    need(graph.get("schema")==1 and graph.get("serialized_file")==file and
+         selected.get("serialized_level")==file and type(selected.get("build_index")) is int and
+         selected["build_index"]==index and
+         (boot or Path(selected.get("scene_path","")).stem=="scene_level_veggies"),
          "stage_world_wrong_original_destination")
     need(graph.get("graph_issues") == [], "stage_world_source_graph_inconsistent")
     nodes = {}
@@ -181,8 +183,8 @@ def build_plan(graph):
             stack.extend(reversed(row["children"]))
         groups.append({"root": root, "owners": rows})
     need(visited == transforms, "stage_world_unreachable_owner")
-    return {"schema": 1, "status": "verified_original_root_pack_structure",
-            "build_index": 12, "serialized_file": "level12", "roots": groups,
+    return {"schema": 1, "status": "verified_original_boot_structure" if boot else "verified_original_root_pack_structure",
+            "build_index": index, "serialized_file": file, "roots": groups,
             "covers_native_instantiation": False, "covers_native_component_state": False,
             "covers_unity_query_order": False, "covers_root_sibling_order": False}
 
