@@ -7,7 +7,8 @@ from .cuphead_arm11_aot import emit_c,read_methods,Unsupported
 from .cuphead_boot_statics_proof import prove_boot_statics
 from .cuphead_collision_layout import Metadata
 from .cuphead_first_awake_proof import prove_first_awake,AWAKE
-from .cuphead_first_start_proof import prove_first_start
+from .cuphead_first_start_proof import (ENUMERATOR_TAG,FACTORY,ITERATOR_TAG,ITERATOR_NAME,
+                                      factory_receipt,prove_first_start,prove_iterator_storage)
 from .cuphead_original_boot_scene import file_sha
 from .cuphead_persistent_awake_proof import prove_persistent_awake
 from .cuphead_playerinput_layout import playerinput_layout_from_metadata
@@ -73,7 +74,19 @@ def probe(assembly,methods_path,boot_scene,prefab):
                 prefab_result=lower(0x06000d96)
         try:
             prove_first_start(md,game,boot_scene,digest)
-            start_status="original coroutine entry and first two null yields verified; execution=false"
+            iterator_fields,iterator_sizes=prove_iterator_storage(md,digest)
+            factory_refs={ITERATOR_TAG:ITERATOR_NAME,ENUMERATOR_TAG:"System.Collections.IEnumerator",
+                          "0x020003ee":"CupheadStartScene","0x020009d2":"AbstractPlayerController"}
+            factory_only={"original_find_player_controllers_verified":True,
+                          "controller_type":0x020009d2,"call_offset":1,
+                          "first_start_factory":factory_receipt()}
+            try:
+                emit_c(game,[FACTORY],ref_types=factory_refs,fields=iterator_fields,object_sizes=iterator_sizes,
+                       arena_ref_writes=True,unity_registry=True,player_find_proof=factory_only)
+            except Unsupported as exc:
+                start_status=safe_frontier(exc)
+            else:
+                start_status="original coroutine factory translated; execution=false"
         except (ValueError,KeyError,OSError):
             start_status="original coroutine source bindings unverified; execution=false"
         return first_result,prefab_result,layout_status,start_status

@@ -107,3 +107,60 @@ class FirstAwakeTests(unittest.TestCase):
         cmd["scope_assembly"]="Other"
         with self.assertRaisesRegex(ValueError,"first_start_original_call_unverified"):
             first_start.verify_archive(methods)
+
+    @unittest.skipUnless(audit() and os.getenv("ARM11_CC"),"requires original CIL audit and ARM11 compiler")
+    def test_original_first_start_factory_captures_receiver_on_arm11(self):
+        import json
+        source=audit()
+        types_path=source.with_name("types.json")
+        if not types_path.is_file():
+            types_path=source.with_name("CUPHEAD-MANAGED-TYPE-INDEX.json")
+        if not types_path.is_file():
+            self.skipTest("matching original type index unavailable")
+        methods=aot.read_methods(source,p.GAME)
+        p0=first_start
+        original,=(
+            r for r in json.loads(types_path.read_text())["classes"]
+            if r["assembly"]==p.GAME and r.get("metadata_token")==p0.ITERATOR_TAG)
+        fields,sizes=p0.iterator_storage((f["metadata_token"],f["name"],bytes.fromhex(f["signature_hex"]))
+                                         for f in original["field_metadata"] if not f["static"])
+        refs={p0.ITERATOR_TAG:p0.ITERATOR_NAME,p0.ENUMERATOR_TAG:"System.Collections.IEnumerator",
+              "0x020003ee":"CupheadStartScene","0x020009d2":"AbstractPlayerController"}
+        proof=dict(original_find_player_controllers_verified=True,controller_type=0x020009d2,call_offset=1)
+        def emit():
+            return aot.emit_c(methods,[p0.FACTORY],ref_types=refs,fields=fields,object_sizes=sizes,
+                              arena_ref_writes=True,unity_registry=True,player_find_proof=proof)
+        with self.assertRaises(aot.Unsupported):
+            emit()
+        proof["first_start_factory"]=p0.factory_receipt()
+        gen=emit()
+        native=Path(__file__).with_name("native")
+        cc=shlex.split(os.environ["ARM11_CC"])
+        with tempfile.TemporaryDirectory() as tmp:
+            path=Path(tmp)
+            ld,elf,body,harness=(path/x for x in ("entry.ld","test.elf","original.c","main.c"))
+            ld.write_text("ENTRY(main)\nSECTIONS { . = 0x10000; .text : { *(.text*) } }\n")
+            body.write_text(gen)
+            harness.write_text("""
+#include "cuphead_object_arena.h"
+extern unsigned char *cup_aot_06000d9d(unsigned char *);
+static _Alignas(8) unsigned char storage[512];
+int main(void) {
+    if (!cup_rt_bind_arena(storage,sizeof storage)) return 1;
+    unsigned char *first=cup_rt_new(0x020003ee,4),*second=cup_rt_new(0x020003ee,4);
+    if (!first || !second) return 2;
+    unsigned char *a=cup_aot_06000d9d(first),*b=cup_aot_06000d9d(second);
+    if (!a || !b || a==b || !cup_rt_matches_payload(a,0x02000e8e,92)
+         || !cup_rt_matches_payload(b,0x02000e8e,92)) return 3;
+    for (unsigned i=0;i<92;i++) {
+        uint32_t x=i>=76 && i<80?(uint32_t)(uintptr_t)first>>(8*(i-76)):0;
+        uint32_t y=i>=76 && i<80?(uint32_t)(uintptr_t)second>>(8*(i-76)):0;
+        if (a[i]!=(unsigned char)x || b[i]!=(unsigned char)y) return 4;
+    }
+    return 0;
+}
+""")
+            subprocess.run([*cc,"-march=armv6k","-marm","-mfloat-abi=hard","-mfpu=vfp","-ffreestanding",
+                "-nostdlib","-std=c11","-O2",f"-Wl,-e,main,-T,{ld}","-I",str(native),
+                str(body),str(harness),str(native/"cuphead_object_arena.c"),"-o",str(elf)],check=True)
+            arm.FixedTimeTests.run_elf(self,elf,instruction_budget=250000)

@@ -2147,6 +2147,8 @@ def lower_method(token, record, get_sig, methods, fields, enum32, ref_types, met
         except (ValueError,KeyError,TypeError):
             raise Unsupported("original Cuphead bootstrap static method changed") from None
 
+    first_start_factory=bool(player_find_proof and "first_start_factory" in player_find_proof
+                             and token==0x06000d9d)
     first_awake=bool(player_find_proof and "first_awake" in player_find_proof and token==0x06000d9b)
     if first_awake:
         from tools.cuphead_builder.cuphead_first_awake_proof import verify_awake
@@ -5138,6 +5140,10 @@ def lower_method(token, record, get_sig, methods, fields, enum32, ref_types, met
                 require(height == drops, "incorrect stack height at return")
                 successors = []
                 required = (value_kind(result),) if returns else ()
+                if first_start_factory:
+                    require(required==("ref:0x01000014",) and types==("ref:0x02000e8e",),
+                            "original startup factory requires its concrete IEnumerator")
+                    required=types
                 statement = f"return {stack(1, types[-1])};" if returns else "return;"
                 if dlc_writes:
                     statement="if (!cup_u_dlc_finish()) { __builtin_trap(); } return;"
@@ -5815,6 +5821,22 @@ def emit_c(methods, roots, fields=None, enum32=None, ref_types=None, method_owne
         require(player_find_proof["boot_resource"]==resource_receipt() and 0x06000d92 in methods and
                 ref_types.get("0x020003ed")=="Cuphead" and ref_types.get("0x01000012")=="UnityEngine.GameObject"
                 and managed_strings and unity_registry,"invalid original Cuphead.Init resource proof")
+    if player_find_proof is not None and "first_start_factory" in player_find_proof:
+        from tools.cuphead_builder.cuphead_first_start_proof import (
+            BODIES,CAPTURE,ENUMERATOR_TAG,ITERATOR_NAME,ITERATOR_TAG,factory_receipt,verify_archive)
+        require(player_find_proof["first_start_factory"]==factory_receipt() and
+                set(roots)=={0x06000d9d} and not factories and BODIES.keys()<=methods.keys() and arena_ref_writes and
+                ref_types.get(ITERATOR_TAG)==ITERATOR_NAME and
+                ref_types.get(ENUMERATOR_TAG)=="System.Collections.IEnumerator" and
+                ref_types.get("0x020003ee")=="CupheadStartScene" and
+                (object_sizes or {}).get(ITERATOR_TAG)==92 and
+                (fields or {}).get(CAPTURE)=={"owner":ITERATOR_NAME,"owner_token":ITERATOR_TAG,
+                    "symbol":ITERATOR_NAME+"::$this","signature_hex":"06128fb8","offset":76,"object_size":92},
+                "invalid original first Start factory proof")
+        try:
+            verify_archive(methods)
+        except ValueError as exc:
+            raise Unsupported("invalid original first Start factory source") from exc
     if player_find_proof is not None and "first_awake" in player_find_proof:
         from tools.cuphead_builder.cuphead_first_awake_proof import receipt
         require(player_find_proof["first_awake"]==receipt() and {0x06000d9b,0x06000d92}<=methods.keys()
@@ -6153,6 +6175,7 @@ def emit_c(methods, roots, fields=None, enum32=None, ref_types=None, method_owne
                 or (hit_access and token == hit_access["hit"] and size == 36)
                 for token, size in value_types.items()), "unverified external value type or aggregate ABI")
     require(all(not token.startswith("0x01") or externals.get(token) in EXTERNAL_REF_NAMES
+                or (token=="0x01000014" and player_find_proof and "first_start_factory" in player_find_proof)
                 for token in ref_types), "unverified external reference type")
     for spec, bound in closed_lists.items():
         element = list_element(spec)

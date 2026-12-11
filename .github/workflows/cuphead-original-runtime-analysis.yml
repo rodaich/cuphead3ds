@@ -435,6 +435,13 @@ jobs:
             build/cuphead-full-runtime-audit/CUPHEAD-MANAGED-METHODS.jsonl \
             /tmp/cuphead-first-scene-private.json "${options[@]}"
 
+      - name: Execute the original startup iterator factory in an ARM11 fixture
+        env:
+          ARM11_CC: arm-none-eabi-gcc
+          CUPHEAD_PRIVATE_AUDIT: build/cuphead-full-runtime-audit
+        run: |
+          python -m unittest tools.cuphead_builder.test_cuphead_first_awake.FirstAwakeTests.test_original_first_start_factory_captures_receiver_on_arm11 -v
+
       - name: Resolve original Dialoguer Resources input without exporting values
         continue-on-error: true
         run: |

@@ -5,6 +5,7 @@ from .cuphead_arm11_aot import Unsupported, compressed_uint
 from .cuphead_collision_layout import blob, identity, rows, table_name, type_name
 from .cuphead_first_awake_proof import GAME, OWNER, START, need, source_receiver
 from .cuphead_transform_list_proof import at, exact_body, same_assembly
+from .cuphead_stage_managed_storage import RawStorage, field_shape
 
 FACTORY, ITERATOR, CTOR, MOVE = 0x06000d9d, 0x02000e8e, 0x06005b59, 0x06005b5a
 COROUTINE = 0x0a00016c
@@ -91,3 +92,58 @@ def prove_first_start(md,methods,plan,digest):
              enumerator_ref(r.Interface.row) for r in rows(tables,"InterfaceImpl")),
          "first_start_wrong_iterator_type")
     return MOVE
+
+
+ITERATOR_NAME="<start_cr>c__Iterator0"
+ITERATOR_TAG=f"0x{ITERATOR:08x}"
+ENUMERATOR_TAG="0x01000014"
+CAPTURE="0x04006057"
+FIELD_DIGEST="ff5e833c27d6ee0b420993d3a9ba3046808d0fef4e0ffedd4d6c5d6b06d47172"
+
+
+def iterator_storage(entries):
+    # Only the captured receiver is admitted to typed loads/stores here.
+    # Remaining fields establish its offset and allocation size, not dispatch.
+    entries=tuple(entries)
+    need(len(entries)==23 and sha256("\n".join(f"{tok} {name} {sig.hex()}" for tok,name,sig in entries)
+                                    .encode()).hexdigest()==FIELD_DIGEST,
+         "first_start_iterator_fields_unverified")
+    def class_word(kind,coded):
+        need(kind==0x12,"first_start_iterator_value_class_unsupported")
+        return 4,4,coded,"class"
+    offset=0
+    captured=None
+    for tok,name,sig in entries:
+        width,alignment,_,_=field_shape(sig,class_word)
+        offset=(offset+alignment-1)&-alignment
+        if tok==CAPTURE:
+            captured={"owner":ITERATOR_NAME,"owner_token":ITERATOR_TAG,
+                      "symbol":ITERATOR_NAME+"::"+name,"signature_hex":sig.hex(),"offset":offset}
+        offset+=width
+    size=(offset+3)&-4
+    need(captured is not None and captured["offset"]==76 and size==92,
+         "first_start_iterator_layout_unverified")
+    return {CAPTURE:{**captured,"object_size":size}}, {ITERATOR_TAG:size}
+
+
+def prove_iterator_storage(md,digest):
+    raw=RawStorage(md,digest)
+    t=md.game.net.mdtables
+    iterator=at(t,"TypeDef",ITERATOR&0xffffff)
+    base=iterator.Extends
+    mono=md.load(md.directory/"mscorlib.dll").net.mdtables
+    mono_assembly=at(mono,"Assembly",1)
+    need(iterator.Flags.tdAutoLayout and not iterator.Flags.tdExplicitLayout
+         and not iterator.Flags.tdSequentialLayout and not iterator.Flags.tdInterface
+         and not iterator.Flags.tdAbstract and id(iterator) not in raw.explicit and id(iterator) not in raw.generic
+         and table_name(base)=="TypeRef" and type_name(base.row)=="System.Object"
+         and same_assembly(base.row.ResolutionScope,mono_assembly,"mscorlib")
+         and identity(mono_assembly)[-1].hex()=="b77a5c561934e089"
+         and sum(type_name(r)=="System.Object" and not r.FieldList for r in rows(mono,"TypeDef"))==1,
+         "first_start_iterator_storage_root_unverified")
+    return iterator_storage(raw.row_fields(iterator))
+
+
+def factory_receipt():
+    return {"factory":FACTORY,"iterator":ITERATOR,"ctor":CTOR,"interface":ENUMERATOR_TAG,
+            "captured":CAPTURE,"size":92}
