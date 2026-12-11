@@ -105,10 +105,20 @@ def probe(assembly,methods_path,boot_scene,prefab,*,first_awake_source=None,pref
                     settings=""
                 print("Original boot SettingsData:", "constructor and Awake tail translated; execution=false"
                       if settings else "source unverified; execution=false")
+                getter=""
+                if settings:
+                    from .cuphead_boot_settings_get import emit_getter,verify_raw
+                    try:
+                        getter=emit_getter(game,verify_raw(md,game))
+                    except (ValueError,KeyError,TypeError,OSError,Unsupported,StopIteration):
+                        pass
+                    print("Original boot SettingsData getter:",
+                          "control flow translated; real services pending; execution=false" if getter else
+                          "raw handler or source unverified; execution=false")
                 try:
                     prove_prefix(md,game)
                     complete=emit_complete(game) if native_noise and settings else ""
-                    exclusive_write(prefab_awake_source,(emit_prefix(game)+(native_noise or "")+settings+complete).encode("ascii"))
+                    exclusive_write(prefab_awake_source,(emit_prefix(game)+(native_noise or "")+settings+getter+complete).encode("ascii"))
                 except (ValueError,KeyError,TypeError,OSError,Unsupported):
                     prefab_result="original prefab Awake prefix source unverified; execution=false"
                 else:

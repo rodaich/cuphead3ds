@@ -18,6 +18,7 @@ on:
       - tools/cuphead_builder/cuphead_boot_prefab_awake_arm.py
       - tools/cuphead_builder/cuphead_boot_noise_source.py
       - tools/cuphead_builder/cuphead_boot_settings_source.py
+      - tools/cuphead_builder/cuphead_boot_settings_get.py
       - tools/cuphead_builder/test_cuphead_boot_settings.py
       - tools/cuphead_builder/native/cuphead_boot_noise.c
       - tools/cuphead_builder/test_cuphead_boot_noise.py

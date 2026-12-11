@@ -86,3 +86,72 @@ int main(void)
     return 0;
 }
 ''',os.environ["ARM11_CC"],extra_sources=("cuphead_boot_statics.c",))
+
+    @unittest.skipUnless(audit() and os.getenv("ARM11_CC"),"requires original settings audit and ARM11 compiler")
+    def test_original_getter_routes_cached_json_and_defaults_without_masking_io_failure(self):
+        from tools.cuphead_builder.cuphead_boot_settings_get import emit_getter
+        methods=read_methods(audit(),GAME)
+        run_private_arm11(emit_getter(methods,0x02000019)+r'''
+static _Alignas(8) unsigned char arena[4096];
+static unsigned sequence,present,route;
+static unsigned char *loaded;
+static int audio(void *c,unsigned ordinal,uint32_t *bits)
+{
+    if (c!=&sequence || sequence!=ordinal) return 0;
+    *bits=0x80000000u+sequence++;
+    return 1;
+}
+static int has_key(void *c,uint32_t *out)
+{
+    if (c!=&sequence || sequence++!=3) return 0;
+    *out=present;
+    return 1;
+}
+static int json(void *c,uint32_t tag,unsigned char **out)
+{
+    if (c!=&sequence || sequence++!=4 || tag!=0x02000019u) return -1;
+    *out=loaded;
+    return (int)route;
+}
+int cup_aot_settings_data_ctor(unsigned char *value,const CupBootSettingsDisplay *display,
+                               const CupBootSettingsAudio *a)
+{
+    if (!display || !value || a->master_bits!=0x80000000u || a->sfx_bits!=0x80000001u ||
+        a->music_bits!=0x80000002u || sequence++!=(present ? 5u : 4u)) return 0;
+    value[0]=1;
+    return 1;
+}
+static int save(void *c,unsigned char *value)
+{
+    return c==&sequence && sequence++==(present ? 6u : 5u) && value && value[0]==1;
+}
+static int apply(void *c,unsigned char *value)
+{
+    unsigned expected=present ? (route==1u ? 5u : 7u) : 6u;
+    return c==&sequence && sequence++==expected && value;
+}
+int main(void)
+{
+    if (!cup_rt_bind_arena(arena,sizeof arena)) return 1;
+    const CupBootSettingsGetter template={.context=&sequence,.audio_value=audio,.has_key=has_key,
+        .load_json=json,.save=save,.apply=apply,.generation=cup_rt_generation()};
+    CupBootSettingsGetter s=template;
+    unsigned char *out=0;
+    if (!cup_aot_settings_data_get(&s,&out) || !out || out!=s.data || sequence!=7u) return 2;
+    if (!cup_aot_settings_data_get(&s,&out) || out!=s.data || sequence!=7u) return 3;
+    for (unsigned r=0;r<4;++r) {
+        sequence=0; s=template; present=1;
+        route=r==0 ? (unsigned)CUP_BOOT_SETTINGS_JSON_UNHANDLED :
+            r==1 ? CUP_BOOT_SETTINGS_JSON_CAUGHT : CUP_BOOT_SETTINGS_JSON_OK;
+        loaded=r==3 ? cup_rt_new(CUP_BOOT_SETTINGS_TYPE,56u) : 0;
+        out=arena;
+        int ok=cup_aot_settings_data_get(&s,&out);
+        if (r==0 && (ok || s.data || out!=arena || sequence!=5u)) return 4;
+        if (r==1 && (!ok || !out || out!=s.data || sequence!=8u)) return 5;
+        if (r==2 && (!ok || out || s.data || sequence!=5u)) return 6;
+        if (r==3 && (!ok || out!=loaded || s.data!=loaded || sequence!=6u)) return 7;
+        if (!s.original_audio_initialized || s.busy) return 8;
+    }
+    return 0;
+}
+''',os.environ["ARM11_CC"])
