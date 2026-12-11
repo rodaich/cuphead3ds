@@ -402,17 +402,22 @@ class RawStorage:
         token_,name=self.resolve_closed_container(0x25,2)
         self.resolve_closed_container(5,1)
         action,_,_=self.row(0x5d)
-        table,target=self.scoped(action,"UnityEngine.CoreModule","UnityEngine.Events.UnityAction`1")
-        types=rows(table,"TypeDef")
-        parent=target.Extends
-        need(len(types)>=0x1f6 and types[0x1f5] is target and target.Flags.tdSealed and
-             not target.Flags.tdInterface and not target.Flags.tdAbstract and not target.FieldList and
-             [g.Number for g in rows(table,"GenericParam") if g.Owner.row is target]==[0] and
-             table_name(parent)=="TypeRef" and any(row is parent.row for row in rows(table,"TypeRef")),label)
-        self.scoped(parent.row,"mscorlib","System.MulticastDelegate")
-        invoke=[e.row for e in target.MethodList if str(e.row.Name)=="Invoke"]
-        need(len(invoke)==1 and not invoke[0].Flags.mdStatic and invoke[0].ImplFlags.miRuntime and
-             int(invoke[0].Rva)==0 and blob(invoke[0].Signature)==b"\x20\x01\x01\x13\x00",label)
+        if type_name(action)=="System.Action`1":
+            # The user-managed queue uses the signed Mono delegate, not
+            # necessarily the UnityAction used by an engine event.
+            self.resolve_closed_container(0x5d,1)
+        else:
+            table,target=self.scoped(action,"UnityEngine.CoreModule","UnityEngine.Events.UnityAction`1")
+            types=rows(table,"TypeDef")
+            parent=target.Extends
+            need(len(types)>=0x1f6 and types[0x1f5] is target and target.Flags.tdSealed and
+                 not target.Flags.tdInterface and not target.Flags.tdAbstract and not target.FieldList and
+                 [g.Number for g in rows(table,"GenericParam") if g.Owner.row is target]==[0] and
+                 table_name(parent)=="TypeRef" and any(row is parent.row for row in rows(table,"TypeRef")),label)
+            self.scoped(parent.row,"mscorlib","System.MulticastDelegate")
+            invoke=[e.row for e in target.MethodList if str(e.row.Name)=="Invoke"]
+            need(len(invoke)==1 and not invoke[0].Flags.mdStatic and invoke[0].ImplFlags.miRuntime and
+                 int(invoke[0].Rva)==0 and blob(invoke[0].Signature)==b"\x20\x01\x01\x13\x00",label)
         atlas,_,_=self.row(0x85)
         table,target=self.scoped(atlas,"UnityEngine.CoreModule","UnityEngine.U2D.SpriteAtlas")
         self.prove_engine_object(table,target,"UnityEngine.CoreModule")
@@ -1020,6 +1025,48 @@ class RawStorage:
         need(tuple(refs)==LOCAL_LANGUAGE_REFS.get(name,()) and offset<=64,label)
         return (offset+3)&-4,4
 
+    def game_sequential_value(self,row,trail=()):
+        """Prove plain sequential game fields and embedded ref offsets only."""
+        label="unverified_game_sequential_value"
+        parent=row.Extends
+        flags=row.Flags
+        need(self.digest==ASSET_LOADER_GAME_SHA and id(row) in self.type_ids and
+             id(row) not in trail and len(trail)<6 and flags.tdSequentialLayout and
+             not flags.tdExplicitLayout and not flags.tdAutoLayout and not flags.tdInterface and
+             id(row) not in self.generic and id(row) not in self.explicit and
+             table_name(parent)=="TypeRef" and id(parent.row) in self.ref_ids,label)
+        self.scoped(parent.row,"mscorlib","System.ValueType")
+        offset,alignment=0,1
+        references=[]
+        members=list(self.row_fields(row))
+        need(0<len(members)<=64,label)
+        path=(*trail,id(row))
+        for _,_,sig in members:
+            embedded=[]
+            def resolve(kind,coded):
+                target,external,tok=self.row(coded)
+                if kind==0x12:
+                    tok,_=self.resolve_reference(coded)
+                    return 4,4,tok,"class"
+                if not external and parent_type_name(target)=="System.ValueType":
+                    width,align,refs=self.game_sequential_value(target,path)
+                    if sig[:2]==b"\x06\x11":
+                        embedded.extend(refs)
+                else:
+                    width,align=self.value_shape(coded,path)
+                return width,align,None,None
+            width,align,_,ref_kind=field_shape(sig,resolve)
+            need(0<width<=512 and align in (1,2,4) and
+                 (not embedded or ref_kind is None),label)
+            offset=(offset+align-1)&-align
+            for local in ((0,) if ref_kind is not None else embedded):
+                need(0<=local<=width-4 and not (offset+local)&3,label)
+                references.append(offset+local)
+            offset+=width
+            alignment=max(alignment,align)
+            need(offset<=512 and len(references)<=64,label)
+        return (offset+alignment-1)&-alignment,alignment,tuple(references)
+
     def value_shape(self,coded,trail=()):
         row,kind,tok=self.row(coded)
         name=type_name(row)
@@ -1044,8 +1091,11 @@ class RawStorage:
                      ==tuple((n,b"\x06\x0c") for n in names),
                  "opaque_value_storage")
             return width,4
-        if self.assembly==ASSEMBLY and self.type_ids.get(id(row)) in LOCAL_LANGUAGE_VALUES:
-            return self.game_language_value(row,trail)
+        if self.assembly==ASSEMBLY and parent_type_name(row)=="System.ValueType":
+            if self.type_ids.get(id(row)) in LOCAL_LANGUAGE_VALUES:
+                return self.game_language_value(row,trail)
+            width,alignment,_=self.game_sequential_value(row,trail)
+            return width,alignment
         if self.assembly==UNITY_UI+".dll" and parent_type_name(row)=="System.ValueType":
             if name in UI_EMBEDDED_REFS:
                 need(not trail,"unsupported_ui_value_reference")
@@ -1218,13 +1268,23 @@ class RawStorage:
             layout["closed_asset_loader_prefix"]=asset_prefix
             offset=asset_prefix["instance_payload_bytes"]
         previous=None
+        source_embedded_refs={}
 
         def resolve(kind,coded):
             if kind==0x11:
                 row,external,tok=self.row(coded)
                 name=type_name(row)
                 try:
-                    width,alignment=self.value_shape(coded)
+                    if (not external and self.assembly==ASSEMBLY and
+                        self.type_ids.get(id(row)) not in LOCAL_LANGUAGE_VALUES and
+                        parent_type_name(row)=="System.ValueType"):
+                        width,alignment,embedded=self.game_sequential_value(row)
+                        if embedded:
+                            source_embedded_refs[tok]=embedded
+                            layout["ref_types"][tok]=name
+                            return width,alignment,tok,"embedded_ref_value"
+                    else:
+                        width,alignment=self.value_shape(coded)
                 except StageStorageError as exc:
                     exc.private.setdefault("type_name",name)
                     exc.private.setdefault("type_token",tok)
@@ -1338,7 +1398,8 @@ class RawStorage:
                     if ref_kind=="embedded_ref_value":
                         value_name=layout["ref_types"][raw_ref]
                         offsets=(0,) if value_name==UI_TRACKER else (
-                            UI_EMBEDDED_REFS.get(value_name) or LOCAL_LANGUAGE_REFS.get(value_name))
+                            source_embedded_refs.get(raw_ref) or UI_EMBEDDED_REFS.get(value_name) or
+                            LOCAL_LANGUAGE_REFS.get(value_name))
                         need(offsets is not None and all(0<=i<=width-4 for i in offsets),"unverified_ui_embedded_value")
                         layout["reference_slot_shapes"][member]["embedded_offsets"]=list(offsets)
             previous=owner

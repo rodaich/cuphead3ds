@@ -74,6 +74,48 @@ class StageManagedStorageTests(unittest.TestCase):
         self.assertEqual(error.exception.private["scope_proof"],"selected_proof")
         self.assertEqual(error.exception.private["scope_actual"],"Fixture.Wrong")
 
+    def test_pinned_sequential_layout_preserves_nested_and_array_reference_words(self):
+        from unittest.mock import patch
+        raw,canon,local,child=fixture()
+        val=Row(TypeNamespace="System",TypeName="ValueType")
+        raw.refs.append(val)
+        raw.ref_ids[id(val)]=2
+        prior=raw.scoped
+        raw.scoped=lambda r,module,name: (raw.tables,val) if (r,module,name)==(
+            val,"mscorlib","System.ValueType") else prior(r,module,name)
+        def code(rid):
+            coded=rid<<2
+            return bytes([0x80|(coded>>8),coded&255])
+        next_rid=len(raw.types)+1
+        def make(rid,name,signatures):
+            flags=copy.copy(local.Flags)
+            flags.tdAutoLayout=False
+            flags.tdSequentialLayout=True
+            fields=[]
+            for sig in signatures:
+                field=Row(Name="slot",Signature=sig,Flags=Row(fdStatic=False,fdLiteral=False,fdHasFieldRVA=False))
+                raw.field_ids[id(field)]=len(raw.field_ids)+1
+                fields.append(Row(row=field))
+            row=Row(TypeNamespace="",TypeName=name,Extends=link("TypeRef",val),Flags=flags,FieldList=fields)
+            raw.types.append(row)
+            raw.type_ids[id(row)]=rid
+            return row
+        inner=make(next_rid,"Inner",(b"\x06\x08",b"\x06\x0e",b"\x06\x02"))
+        outer=make(next_rid+1,"Outer",(b"\x06\x02",b"\x06\x11"+code(next_rid),b"\x06\x1d\x0e"))
+        child.FieldList[0].row.Signature=b"\x06\x11"+code(next_rid+1)
+        key=(m.ASSEMBLY,"","FixtureSprite")
+        with self.assertRaisesRegex(m.StageStorageError,"unverified_game_sequential_value"):
+            raw.build(key,(canon,))
+        with patch.object(m,"ASSET_LOADER_GAME_SHA",raw.digest):
+            self.assertEqual(raw.game_sequential_value(inner),(12,4,(4,)))
+            proof=raw.build(key,(canon,))
+            shape=proof["reference_slot_shapes"]["0x04000002"]
+            self.assertEqual((shape["width"],shape["embedded_offsets"]),(20,[8,16]))
+            self.assertEqual(proof["fields"]["0x04000003"]["offset"],24)
+            outer.FieldList[1].row.Signature=b"\x06\x11"+code(next_rid+1)
+            with self.assertRaisesRegex(m.StageStorageError,"unverified_game_sequential_value"):
+                raw.build(key,(canon,))
+
     def test_parent_drift_nonlocal_and_unproven_types_fail_closed(self):
         raw,canon,parent,child=fixture()
         wrong=copy.deepcopy(canon);wrong["fields"]["0x04000001"]["offset"]=1
@@ -1046,6 +1088,11 @@ int main(void){
             invoke.Signature=b"\x20\x00\x01"
             with self.assertRaisesRegex(m.StageStorageError,"unverified_sprite_atlas_request_storage"):
                 raw.sprite_atlas_request_storage(decl,"0x0400156a",sig)
+            action_ref.TypeNamespace,action_ref.TypeName="System","Action`1"
+            self.assertEqual(raw.sprite_atlas_request_storage(decl,"0x0400156a",sig),
+                             ("0x01000009","Dictionary"))
+            self.assertEqual(c,{0x25:2,5:1,0x5d:1})
+
 
     def test_rewired_input_base_restores_prefix_only_with_exact_field_proof(self):
         from unittest.mock import patch
