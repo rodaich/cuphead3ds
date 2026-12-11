@@ -313,20 +313,28 @@ def declaring_type(token, record, method_owners):
     return audited or supplied
 
 
-def nonvirtual_instance(record):
-    """Only a proven nonvirtual instance MethodDef may lower callvirt directly."""
+def verified_method_flag(record, key, flag, expected):
     flags = record.get("method_flags") or ""
     if not isinstance(flags, str):
         return False
-    for key, flag in (("is_virtual", "mdVirtual"), ("is_static", "mdStatic")):
-        value = record.get(key)
-        legacy = re.findall(rf"^\s*{flag}[ \t]+(True|False)[ \t]*$", flags, re.MULTILINE)
-        if value is not None:
-            if value is not False or (legacy and legacy != ["False"]):
-                return False
-        elif legacy != ["False"]:
-            return False
-    return True
+    legacy = re.findall(rf"^\s*{flag}[ \t]+(True|False)[ \t]*$", flags, re.MULTILINE)
+    value = record.get(key)
+    if value is not None:
+        return value is expected and (not legacy or legacy == [str(expected)])
+    return legacy == [str(expected)]
+
+
+def nonvirtual_instance(record):
+    """Only a proven nonvirtual instance MethodDef may lower directly."""
+    return (verified_method_flag(record, "is_virtual", "mdVirtual", False)
+            and verified_method_flag(record, "is_static", "mdStatic", False))
+
+
+def final_virtual_instance(record):
+    """A final virtual class MethodDef cannot be overridden in its slot."""
+    return (verified_method_flag(record, "is_virtual", "mdVirtual", True)
+            and verified_method_flag(record, "is_final", "mdFinal", True)
+            and verified_method_flag(record, "is_static", "mdStatic", False))
 
 
 def locals_signature(token, record, enum32, overrides, ref_types=None):
@@ -932,8 +940,9 @@ def lower_method(token, record, get_sig, methods, fields, enum32, ref_types, met
                 native_args = []
                 guard = ""
                 if op == "callvirt":
-                    require(receiver and nonvirtual_instance(methods[callee]),
-                            "callvirt requires a verified nonvirtual instance MethodDef")
+                    require(receiver and (nonvirtual_instance(methods[callee])
+                                          or final_virtual_instance(methods[callee])),
+                            "callvirt requires a verified nonvirtual or final virtual instance MethodDef")
                     kind = types[-drops]
                     require(kind == "self" or is_ref(kind), "callvirt requires a typed object receiver")
                     obj_type = own_token if kind == "self" else kind[4:]

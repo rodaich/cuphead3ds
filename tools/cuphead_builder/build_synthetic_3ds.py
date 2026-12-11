@@ -72,14 +72,14 @@ int main(void) {
     if (status == 0) status = verify_package("sdmc:/synthetic-input.bin");
     printf("Synthetic CIL / ARM11 smoke test\n\n");
     if (status == 0) {
-        static const char marker[] = "SYNTHETIC_EXTERNAL_DATA_PASS_33";
+        static const char marker[] = "SYNTHETIC_EXTERNAL_DATA_PASS_35";
         svcOutputDebugString(marker, sizeof(marker) - 1);
         FILE *proof = fopen("sdmc:/synthetic-arm11-pass.txt", "wb");
         if (proof) {
             fputs(marker, proof);
             fclose(proof);
         }
-        printf("PASS: all 33 functions + external package\n");
+        printf("PASS: all 35 functions + external package\n");
     } else {
         printf("FAIL: fixture %d\n", status);
     }

@@ -66,7 +66,7 @@ jobs:
               import -window root evidence/screen.png || true
               convert evidence/screen.png -filter point -resize 300% evidence/screen-ocr.png || true
               tesseract evidence/screen-ocr.png evidence/screen --psm 11 2>/dev/null || true
-              if grep -Fxq "SYNTHETIC_EXTERNAL_DATA_PASS_33" "$XDG_DATA_HOME/azahar-emu/sdmc/synthetic-arm11-pass.txt" 2>/dev/null; then
+              if grep -Fxq "SYNTHETIC_EXTERNAL_DATA_PASS_35" "$XDG_DATA_HOME/azahar-emu/sdmc/synthetic-arm11-pass.txt" 2>/dev/null; then
                 cat "$XDG_DATA_HOME/azahar-emu/sdmc/synthetic-arm11-pass.txt"
                 echo "Verified synthetic ARM11 code executed with external SD data in Azahar"
                 exit 0

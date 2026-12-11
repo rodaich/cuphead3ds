@@ -108,6 +108,26 @@ class ReferenceOps(unittest.TestCase):
                              ("ldarg.1", None), ("cgt", None), ("ret", None)])},
                        [TOKEN], ref_types=REFS)
 
+    def test_final_virtual_call(self):
+        caller = record("0001081204", [("ldarg.0", None),
+                        ("callvirt", {"kind": "metadata_token", "table": "MethodDef", "rid": 2}),
+                        ("ret", None)])
+        callee = record("200008", [("ldc.i4.7", None), ("ret", None)],
+                        type="Fixture.Object", declaring_type_token=CLASS,
+                        is_static=False, is_virtual=True, is_final=True)
+        methods = {TOKEN: caller, TOKEN + 1: callee}
+        src = aot.emit_c(methods, [TOKEN], ref_types=REFS)
+        self.assertIn("if (!p_0) __builtin_trap()", src)
+        self.compile_and_run(src, "if (cup_aot_06000001(&obj) != 7) return 1;")
+        for attrs in ({"is_final": False}, {"is_final": None}, {"is_static": True},
+                      {"method_flags": "mdFinal False"}, {"is_virtual": None}):
+            with self.subTest(attrs=attrs), self.assertRaises(aot.Unsupported):
+                aot.emit_c({TOKEN: caller, TOKEN + 1: dict(callee, **attrs)}, [TOKEN], ref_types=REFS)
+        legacy = {k:v for k,v in callee.items() if k not in {"is_static", "is_virtual", "is_final"}}
+        legacy["method_flags"] = "mdStatic False\nmdVirtual True\nmdFinal True"
+        self.compile_and_run(aot.emit_c({TOKEN:caller,TOKEN+1:legacy},[TOKEN],ref_types=REFS),
+                             "if (cup_aot_06000001(&obj) != 7) return 1;")
+
     def test_direct_typeof_declaration(self):
         # Isolate header generation from any external engine-specific type binding.
         body = "u32 cup_aot_06000001(unsigned char *arg0) { return cup_rt_typeof(arg0); }"
