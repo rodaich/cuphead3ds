@@ -11,9 +11,11 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 25
     steps:
-      - name: Check configured archive and inventory only
+      - name: Install generic metadata reader
+        run: python3 -m pip install 'UnityPy>=1.20,<2'
+      - name: Check configured archive and scene metadata only
         env:
-          PRIVATE_ARCHIVE_URL: ${{ secrets.CUPHEAD_ASSETBUNDLE_URL }}
+          PRIVATE_ARCHIVE_URL: ${{ secrets.CUPHEAD_INSTALLATION_URL }}
         shell: bash
         run: |
           set -euo pipefail
@@ -34,8 +36,8 @@ jobs:
             echo "PRIVATE_ARCHIVE_LIST_FAILED"
             exit 4
           fi
-          python3 - "$listing" <<'PY'
-          import collections, json, pathlib, re, sys
+          python3 - "$listing" "$archive" <<'PY'
+          import collections, json, pathlib, re, sys, subprocess, tempfile
           counts = collections.Counter()
           for line in pathlib.Path(sys.argv[1]).read_text(errors="replace").splitlines():
               if not line.startswith("Path = "):
@@ -60,4 +62,46 @@ jobs:
           print("PRIVATE_ARCHIVE_INVENTORY",json.dumps({key:counts[key] for key in keys}))
           if not counts["entries"]:
               sys.exit(5)
+          # Inspect only the serialized metadata for global managers and level0.
+          # No textures, audio, managed code, scene content, or archive artifacts
+          # are exported, committed, or written to the workflow log.
+          import UnityPy
+          records = []
+          for block in re.split(r"\n\s*\n", pathlib.Path(sys.argv[1]).read_text(errors="replace")):
+              fields = dict(line.split(" = ", 1) for line in block.splitlines() if " = " in line)
+              if "Path" in fields:
+                  records.append(fields)
+          for target in ("globalgamemanagers", "level0"):
+              found = [x for x in records if x["Path"].replace(chr(92), "/").rsplit("/",1)[-1].lower()==target]
+              if len(found)!=1:
+                  print("PRIVATE_SCENE_METADATA",json.dumps({"file":target,"status":"missing_or_ambiguous","count":len(found)}))
+                  continue
+              entry=found[0]
+              size=int(entry.get("Size","0") or "0")
+              if not 0<size<=256*1024*1024:
+                  print("PRIVATE_SCENE_METADATA",json.dumps({"file":target,"status":"size_outside_limit","bytes":size}))
+                  continue
+              try:
+                  with tempfile.TemporaryDirectory() as tmp:
+                      out=pathlib.Path(tmp)/target
+                      with out.open("wb") as f:
+                          subprocess.run(["7z","x","-so","-spd",sys.argv[2],"--",entry["Path"]],stdout=f,stderr=subprocess.DEVNULL,check=True,timeout=180)
+                      if out.stat().st_size != size:
+                          raise ValueError("size mismatch")
+                      env=UnityPy.load(str(out))
+                      types=collections.Counter(obj.type.name for obj in env.objects)
+                      report={"file":target,"status":"parsed","bytes":size,"object_count":sum(types.values()),
+                              "game_objects":types["GameObject"],"transforms":types["Transform"]+types["RectTransform"],
+                              "script_components":types["MonoBehaviour"],"build_settings":types["BuildSettings"],
+                              "renderer_components":sum(v for k,v in types.items() if k.endswith("Renderer"))}
+                      if target=="globalgamemanagers":
+                          for obj in env.objects:
+                              if obj.type.name=="BuildSettings":
+                                  data=obj.read_typetree()
+                                  scenes=data.get("scenes",data.get("m_Scenes"))
+                                  if isinstance(scenes,list):
+                                      report["build_settings_scene_count"]=len(scenes)
+                      print("PRIVATE_SCENE_METADATA",json.dumps(report))
+              except Exception as exc:
+                  print("PRIVATE_SCENE_METADATA",json.dumps({"file":target,"status":"parse_failed","error_type":type(exc).__name__}))
           PY
