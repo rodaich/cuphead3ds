@@ -88,10 +88,10 @@ class OriginalBootSceneTests(unittest.TestCase):
     def test_private_boot_forest_materializes_exact_native_receiver(self):
         import copy
         import os
-        from .cuphead_first_awake_proof import AWAKE,OWNER,START
-        from .cuphead_prefab_engine_abi import probe_native_prefab_engine_sizes
-        from .cuphead_stage_forest_binding import render_private_forest_source,verify_scene_forest_arm11
-        from .test_cuphead_stage_world_plan import fixture
+        from tools.cuphead_builder.cuphead_first_awake_proof import AWAKE,OWNER,START
+        from tools.cuphead_builder.cuphead_prefab_engine_abi import probe_native_prefab_engine_sizes
+        from tools.cuphead_builder.cuphead_stage_forest_binding import render_private_forest_source,verify_scene_forest_arm11
+        from tools.cuphead_builder.test_cuphead_stage_world_plan import fixture
 
         graph=fixture()
         graph.update(serialized_file="level0",scene={"build_index":0,"serialized_level":"level0"})
