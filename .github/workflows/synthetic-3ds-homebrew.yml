@@ -62,8 +62,8 @@ jobs:
               import -window root evidence/screen.png || true
               convert evidence/screen.png -filter point -resize 300% evidence/screen-ocr.png || true
               tesseract evidence/screen-ocr.png evidence/screen --psm 11 2>/dev/null || true
-              if grep -R -a -F -q --include="*.log" --include="*.txt" "SYNTHETIC_ARM11_PASS_27" evidence || grep -Eiq "PASS:.*all.*27.*functions" evidence/screen.txt; then
-                grep -R -a -F --include="synthetic-arm11-pass.txt" "SYNTHETIC_ARM11_PASS_27" evidence || true
+              if grep -R -a -F -q --include="*.log" --include="*.txt" "SYNTHETIC_ARM11_PASS_33" evidence || grep -Eiq "PASS:.*all.*33.*functions" evidence/screen.txt; then
+                grep -R -a -F --include="synthetic-arm11-pass.txt" "SYNTHETIC_ARM11_PASS_33" evidence || true
                 echo "Verified synthetic 3DSX success marker in Azahar"
                 exit 0
               fi

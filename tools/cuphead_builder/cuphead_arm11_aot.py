@@ -694,6 +694,12 @@ def lower_method(token, record, get_sig, methods, fields, enum32, ref_types, met
                 drops, adds = 2, 1
                 required, pushed = (kind, kind), (kind,)
                 statement = f"{stack(2, kind)} = {stack(2, kind)} {BIN[op]} {stack(1, kind)};"
+            elif op in {"add.ovf", "sub.ovf", "mul.ovf", "add.ovf.un", "sub.ovf.un", "mul.ovf.un"}:
+                require(height >= 2 and types[-2:] == ("value", "value"),
+                        "checked integer arithmetic requires two int32 operands")
+                drops, adds = 2, 1
+                helper = "cup_checked_" + op.replace(".", "_")
+                statement = f"{stack(2)} = {helper}({stack(2)}, {stack(1)});"
             elif op in {"neg", "not"}:
                 require(height >= 1, "evaluation stack underflow")
                 kind = types[-1]
@@ -1178,6 +1184,21 @@ def emit_c(methods, roots, fields=None, enum32=None, ref_types=None, method_owne
                           "u32 x = (a >> 31) ? 0u - a : a; "
                           "u32 y = (b >> 31) ? 0u - b : b; "
                           f"u32 r = x {operator} y; return ({sign} >> 31) ? 0u - r : r; }}")
+    # Compute checked Int32/UInt32 operations entirely through unsigned
+    # magnitudes and bit patterns; never evaluate signed C overflow.
+    checked = {
+        "add_ovf": "u32 r = a + b; if ((~(a ^ b) & (a ^ r)) >> 31) __builtin_trap(); return r;",
+        "sub_ovf": "u32 r = a - b; if (((a ^ b) & (a ^ r)) >> 31) __builtin_trap(); return r;",
+        "mul_ovf": ("u32 neg = (a ^ b) >> 31; u32 x = (a >> 31) ? 0u-a : a; "
+                    "u32 y = (b >> 31) ? 0u-b : b; u32 limit = neg ? 0x80000000u : 0x7fffffffu; "
+                    "if (y && x > limit/y) __builtin_trap(); u32 r = x*y; return neg ? 0u-r : r;"),
+        "add_ovf_un": "if (a > 0xffffffffu-b) __builtin_trap(); return a+b;",
+        "sub_ovf_un": "if (a < b) __builtin_trap(); return a-b;",
+        "mul_ovf_un": "if (b && a > 0xffffffffu/b) __builtin_trap(); return a*b;",
+    }
+    for op, body in checked.items():
+        if any(f"cup_checked_{op}(" in code for code in bodies):
+            header.append(f"static inline u32 cup_checked_{op}(u32 a, u32 b) {{ {body} }}")
     if any("cup_ref(" in x for x in bodies):
         header += ['_Static_assert(sizeof(void *) == 4, "32-bit native object references required");',
                    "static inline unsigned char *cup_ref(u32 v) { return (unsigned char *)(__UINTPTR_TYPE__)v; }"]

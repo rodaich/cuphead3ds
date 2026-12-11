@@ -41,6 +41,8 @@ def fixture_source():
     add(fixture("conv.r4", "00010c08", 1))
     add(fixture("conv.i4", "0001080c", 1))
     add(fixture("conv.u4", "0001090c", 1))
+    for op in ("add.ovf", "sub.ovf", "mul.ovf", "add.ovf.un", "sub.ovf.un", "mul.ovf.un"):
+        add(fixture(op, "0002080808", 2))
     source = aot.emit_c(methods, list(methods), ref_types=REFS)
 
     return methods, source
@@ -55,7 +57,7 @@ class ArmObjectTests(unittest.TestCase):
             subprocess.run(["cc", "-std=c11", "-Wall", "-Wextra", "-Werror",
                             "-O2", "-fno-fast-math", "-c", str(c), "-o", str(obj)], check=True)
             self.assertGreater(obj.stat().st_size, 0)
-            self.assertEqual(len(methods), 27)
+            self.assertEqual(len(methods), 33)
 
     def test_armv6k_object_abi(self):
         compiler = shlex.split(os.environ.get("ARM_CC", "arm-none-eabi-gcc"))

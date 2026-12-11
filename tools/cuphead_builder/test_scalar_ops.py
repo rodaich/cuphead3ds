@@ -107,6 +107,39 @@ class ScalarOps(unittest.TestCase):
             with self.subTest(op=op, value=value):
                 self.check(op, "0001080c", 1, f"return cup_aot_06000001({value});", trap=True)
 
+    def test_checked_integer_arithmetic(self):
+        cases = {
+            "add.ovf": [("0x7ffffffeu", "1u", "0x7fffffffu"), ("0xffffffffu", "2u", "1u"), ("0x80000000u", "0u", "0x80000000u")],
+            "sub.ovf": [("0x80000001u", "1u", "0x80000000u"), ("0u", "1u", "0xffffffffu")],
+            "mul.ovf": [("0x80000000u", "1u", "0x80000000u"), ("0xfffffffdu", "7u", "0xffffffebu"), ("0xffffffffu", "0xffffffffu", "1u")],
+            "add.ovf.un": [("0xfffffffeu", "1u", "0xffffffffu")],
+            "sub.ovf.un": [("0xffffffffu", "1u", "0xfffffffeu"), ("1u", "1u", "0u")],
+            "mul.ovf.un": [("0xffffu", "0x10001u", "0xffffffffu"), ("0xffffffffu", "0u", "0u")],
+        }
+        for op, rows in cases.items():
+            with self.subTest(op=op):
+                checks = [f"cup_aot_06000001({a}, {b}) != {expected}" for a, b, expected in rows]
+                self.check(op, "0002080808", 2, "return " + " || ".join(checks) + ";")
+
+    def test_checked_integer_overflow_traps(self):
+        cases = {
+            "add.ovf": [("0x7fffffffu", "1u"), ("0x80000000u", "0xffffffffu")],
+            "sub.ovf": [("0x80000000u", "1u"), ("0x7fffffffu", "0xffffffffu")],
+            "mul.ovf": [("0x80000000u", "0xffffffffu"), ("0x40000000u", "2u"), ("0x80000000u", "2u")],
+            "add.ovf.un": [("0xffffffffu", "1u")],
+            "sub.ovf.un": [("0u", "1u")],
+            "mul.ovf.un": [("0x10000u", "0x10000u")],
+        }
+        for op, rows in cases.items():
+            for a, b in rows:
+                with self.subTest(op=op, lhs=a, rhs=b):
+                    self.check(op, "0002080808", 2, f"return cup_aot_06000001({a}, {b});", trap=True)
+
+    def test_checked_arithmetic_rejects_float_operands(self):
+        for op in ("add.ovf", "sub.ovf", "mul.ovf", "add.ovf.un", "sub.ovf.un", "mul.ovf.un"):
+            with self.subTest(op=op), self.assertRaises(aot.Unsupported):
+                aot.emit_c({TOKEN: fixture(op, "00020c0c0c", 2)}, [TOKEN])
+
     def test_reject_invalid_types(self):
         for op, signature, nargs in (("and", "00020c0c0c", 2), ("add", "000208080c", 2),
                                      ("conv.i1", "0001080c", 1), ("div", "00020c0c0c", 2)):
