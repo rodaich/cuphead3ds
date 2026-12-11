@@ -226,7 +226,7 @@ class AotTests(unittest.TestCase):
         self.assertIn("cup_f32(0x3f800000u)", src)
         self.assertIn("!(f_0 >= f_1)", src)
         rows[FLOAT_ORD]["instructions"][4] = instruction(10, "ldc.i4.1")
-        with self.assertRaisesRegex(Unsupported, "evaluation stack type mismatch"):
+        with self.assertRaisesRegex(Unsupported, "unsupported operand types for comparison"):
             emit_c(rows, [FLOAT_ORD], LAYOUT, ENUM32)
 
     def test_type_index_only_accepts_verified_same_module_enum(self):
