@@ -35,6 +35,7 @@ SAFE_STORAGE_GAPS={
     "unsupported_field_storage","unsupported_generic_storage","unsupported_reference_external_image",
     "unsupported_reference_base_shape","unsupported_reference_clr_class","opaque_value_storage",
     "unverified_script_typedef","linked_reference_image_unavailable","linked_reference_identity_mismatch",
+    "linked_ui_prefix_image_mismatch","linked_ui_prefix_identity_mismatch",
     "linked_ui_reference_unverified","declared_reference_module_mismatch","unverified_engine_forwarder",
     "unverified_plain_engine_reference","unverified_ui_tween_storage",
     "unverified_driven_rect_tracker","unverified_driven_rect_tracker_empty_size",

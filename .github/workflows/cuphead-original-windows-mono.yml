@@ -13,6 +13,8 @@ on:
     paths:
       - '.github/workflows/cuphead-original-windows-mono.yml'
       - 'tools/cuphead_builder/cuphead_levels_mono_runtime_probe.py'
+      - 'tools/cuphead_builder/cuphead_tracker_mono_probe.py'
+      - 'tools/cuphead_builder/test_cuphead_tracker_mono_probe.py'
       - 'tools/cuphead_builder/cuphead_levels_mono_inputs.py'
       - 'tools/cuphead_builder/cuphead_levels_private_data.py'
       - 'tools/cuphead_builder/cuphead_coin_progress_aot.py'
@@ -68,6 +70,18 @@ jobs:
           architecture: x86
       - if: steps.sources.outputs.arch == 'x86'
         run: python -m pip install dnfile dncil
+      - name: Measure the shipped fieldless UI tracker in bundled Mono
+        continue-on-error: true
+        env:
+          MONO_FRAMEWORK: ${{ inputs.framework || 'v2.0.50727' }}
+        shell: pwsh
+        run: |
+          $privatePath = Join-Path $env:RUNNER_TEMP 'cuphead-mono-private'
+          python -m unittest tools.cuphead_builder.test_cuphead_tracker_mono_probe -v
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          python -m tools.cuphead_builder.cuphead_tracker_mono_probe "$privatePath" --framework "$env:MONO_FRAMEWORK"
+          exit $LASTEXITCODE
+
       - name: Compile the read-only camera and scene-order observers against original Unity assemblies
         continue-on-error: true
         shell: pwsh

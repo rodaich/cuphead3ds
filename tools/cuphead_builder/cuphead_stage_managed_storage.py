@@ -208,6 +208,22 @@ class RawStorage:
         image=self.linked_image(refs[0],UNITY_UI)
         return RawStorage(self.md,hashlib.sha256(bytes(image.__data__)).hexdigest(),image=image)
 
+    def linked_ui_prefix(self,ref,canonical):
+        name=type_name(ref)
+        namespace=str(ref.TypeNamespace or "")
+        need(namespace in ("UnityEngine.UI","UnityEngine.EventSystems"),
+             "unverified_component_inheritance")
+        table,target=self.scoped(ref,UNITY_UI,name)
+        linked=self.linked_ui()
+        need(table is linked.tables and id(target) in linked.type_ids,"linked_ui_prefix_image_mismatch")
+        proof=linked.build((UNITY_UI+".dll",namespace,str(ref.TypeName)),canonical,_prefix=True)
+        abi=proof["authoritative_component"]
+        need(abi["typedef_token"]==(0x02000000|linked.type_ids[id(target)]) and
+             abi["assembly_sha256"]==linked.digest,"linked_ui_prefix_identity_mismatch")
+        # Preserve the fully image-scoped base proof separately. Never merge
+        # foreign numeric TypeDef or Field RIDs into a game image dictionary.
+        return proof
+
     def empty_ui_prefix(self,ref):
         need(type_name(ref)==UI_BEHAVIOUR,"unverified_component_inheritance")
         table,base=self.scoped(ref,UNITY_UI,UI_BEHAVIOUR)
@@ -751,15 +767,17 @@ class RawStorage:
             need(bool(name),"noncanonical_instance_field")
             yield token(0x04000000|rid),name,blob(f.Signature)
 
-    def build(self,scope,canonical):
+    def build(self,scope,canonical,*,_prefix=False):
         asm,namespace,name=scope
-        need(asm==self.assembly,"foreign_script_image")
+        need(asm==self.assembly and (not _prefix or asm==UNITY_UI+".dll"),"foreign_script_image")
         matches=[t for t in self.types if str(t.TypeName)==name and str(t.TypeNamespace or "")==namespace
                  and id(t) not in self.nested]
         need(len(matches)==1,"unverified_script_typedef")
         target=matches[0]
-        need(not target.Flags.tdAbstract and not target.Flags.tdInterface,"unverified_concrete_script")
+        need((_prefix or not target.Flags.tdAbstract) and not target.Flags.tdInterface,
+             "unverified_concrete_script")
         cursor=target
+        foreign_prefix=None
         chain=[]
         visited=set()
         while True:
@@ -782,6 +800,9 @@ class RawStorage:
                     self.scoped(parent.row,"UnityEngine.CoreModule",parent_name)
                 elif self.assembly==ASSEMBLY and parent_name==UI_BEHAVIOUR:
                     self.empty_ui_prefix(parent.row)
+                elif self.assembly==ASSEMBLY and parent_name.startswith(
+                        ("UnityEngine.UI.","UnityEngine.EventSystems.")):
+                    foreign_prefix=self.linked_ui_prefix(parent.row,canonical)
                 else:
                     raise StageStorageError("unverified_component_inheritance")
                 break
@@ -792,6 +813,9 @@ class RawStorage:
         layout={"fields":{},"object_sizes":{},"inherited_prefixes":{},"reference_slot_shapes":{},
                 "ref_types":{},"external_types":{},"verified_i32_enum_fields":[]}
         offset=0
+        if foreign_prefix is not None:
+            layout["linked_ui_prefix"]=foreign_prefix
+            offset=foreign_prefix["authoritative_component"]["instance_payload_bytes"]
         previous=None
 
         def resolve(kind,coded):
@@ -888,7 +912,7 @@ class RawStorage:
         size=layout["object_sizes"][own_token]
         need(0<size<=65532 and not size&3,"managed_storage_capacity")
         layout.update(assembly=self.assembly,assembly_sha256=self.digest,engine_root_payload_prefix=0,
-                      covers_runtime_instantiation=False,authoritative_component={
+                      covers_runtime_instantiation=False,external_prefix_only=_prefix,authoritative_component={
             "abi":"cuphead-arm32-source-component-v1","assembly":self.assembly,"assembly_sha256":self.digest,
             "inherits_verified_engine_monobehaviour":True,"namespace":namespace,"class":name,
             "typedef_token":int(own_token,16),"instance_payload_bytes":size})

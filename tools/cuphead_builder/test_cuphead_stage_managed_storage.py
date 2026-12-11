@@ -860,3 +860,27 @@ int main(void){
             vertex.Flags.tdExplicitLayout=True
             with self.assertRaisesRegex(m.StageStorageError,"unverified_ui_vertex_array"):
                 ui.build(scope,(canon,))
+
+    def test_game_inherits_authentic_ui_prefix_without_reusing_foreign_tokens(self):
+        with tempfile.TemporaryDirectory() as directory:
+            raw,canon,child,unused,_,foreign_leaf,_=self.linked_fixture(Path(directory))
+            foreign_leaf.Flags=copy.copy(foreign_leaf.Flags)
+            foreign_leaf.Flags.tdAbstract=True
+            ref=Row(TypeNamespace="UnityEngine.UI",TypeName="SyntheticControl",
+                    ResolutionScope=unused.ResolutionScope)
+            raw.refs.append(ref)
+            raw.ref_ids[id(ref)]=3
+            child.Extends=link("TypeRef",ref)
+            result=raw.build((m.ASSEMBLY,"","FixtureSprite"),(canon,))
+            base=result["linked_ui_prefix"]
+            self.assertTrue(base["external_prefix_only"])
+            self.assertEqual(base["authoritative_component"]["assembly"],m.UNITY_UI+".dll")
+            self.assertEqual(base["authoritative_component"]["instance_payload_bytes"],4)
+            self.assertEqual(set(result["fields"]),{"0x04000002","0x04000003"})
+            self.assertEqual(result["fields"]["0x04000002"]["offset"],4)
+            self.assertEqual(result["authoritative_component"]["instance_payload_bytes"],12)
+            with self.assertRaisesRegex(m.StageStorageError,"unverified_concrete_script"):
+                raw.linked_ui().build((m.UNITY_UI+".dll","UnityEngine.UI","SyntheticControl"),(canon,))
+            foreign_leaf.FieldList[0].row.Signature=b"\x06\x0d"
+            with self.assertRaisesRegex(m.StageStorageError,"unsupported_field_storage"):
+                raw.build((m.ASSEMBLY,"","FixtureSprite"),(canon,))
