@@ -48,6 +48,20 @@ int cup_u_scene_membership_publish_world(uint32_t generation,
     const CupSceneWorldRoot *roots, uint32_t root_count,
     CupSceneMembershipOrder order, void *context);
 
+/* Bind the root GameObject passed to a verified original DontDestroyOnLoad
+ * call. No reparenting or synthetic creation: it must already be in the
+ * tracked world. The active scene root list itself remains scene-scoped. */
+int cup_u_scene_membership_mark_persistent(uint32_t generation,const unsigned char *game_object);
+
+/* Versioned same-arena handoff. New world roots are the original active scene
+ * in its authored order. Previously marked roots persist in the separate
+ * DontDestroy scope; all other old members must already be genuine registry
+ * tombstones after the original unload lifecycle. No object is destroyed by
+ * this API, and rejection leaves the membership and revision unchanged. */
+uint32_t cup_u_scene_membership_world_revision(uint32_t generation);
+int cup_u_scene_membership_replace_world(uint32_t generation,uint32_t revision,
+    const CupSceneWorldRoot *roots,uint32_t root_count,CupSceneMembershipOrder order,void *context);
+
 /* Copy GameObject handles in the published original root order. No output
  * on stale, incomplete or changed membership, or a short caller buffer. */
 int cup_u_scene_membership_copy_roots(uint32_t generation, unsigned char **output,

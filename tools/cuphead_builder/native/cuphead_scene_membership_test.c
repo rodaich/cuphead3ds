@@ -214,8 +214,46 @@ int main(void)
         || !cup_u_scene_membership_copy_roots(generation,output_roots,2,&output_count)
         || output_count!=2 || output_roots[0]!=games[1] || output_roots[1]!=games[0])
         return 22;
-    if (!cup_u_scene_membership_remove(generation,root2)
-        || cup_u_scene_membership_copy_roots(generation,output_roots,2,&output_count))
+    const uint32_t original_revision=cup_u_scene_membership_world_revision(generation);
+    unsigned char *destination,*destination_actor,*destination_go;
+    if (!original_revision || !cup_u_scene_membership_mark_persistent(generation,games[0]) ||
+        !cup_u_scene_membership_mark_persistent(generation,games[0]) ||
+        cup_u_scene_membership_remove(generation,root1) ||
+        !cup_u_scene_membership_copy_roots(generation,output_roots,2,&output_count) ||
+        output_count!=1 || output_roots[0]!=games[1] ||
+        !make_owner(&destination,&destination_actor,0,1) ||
+        !cup_u_read_component_gameobject(destination,&destination_go))
         return 23;
+    const uint32_t revision=cup_u_scene_membership_world_revision(generation);
+    CupSceneMembershipComponent new_members[]={{destination,destination,0},{destination_actor,destination,0}};
+    CupSceneWorldRoot new_root={destination,new_members,2};
+    CupMaterializedSceneWorld handoff={generation,37,77,&new_root,1,order_scene,&calls};
+    static CupSceneDestinationAsync transition;
+    if (revision!=original_revision+1 ||
+        !cup_scene_destination_start(&transition,&backend,&authored,0x240222,4,9,scene_name) ||
+        transition.source_world_revision!=revision ||
+        cup_scene_destination_publish_world(&transition,&handoff) || transition.world_published)
+        return 24;
+    if (!cup_u_finalize_destroy(root2) || !cup_u_finalize_destroy(actor2) ||
+        cup_scene_destination_publish_world(&transition,&handoff) ||
+        !cup_u_finalize_destroy(games[1]) ||
+        cup_u_scene_membership_replace_world(generation,original_revision,&new_root,1,order_scene,&calls))
+        return 25;
+    new_members[1].transform=root1;
+    if (cup_scene_destination_publish_world(&transition,&handoff) || transition.world_published ||
+        cup_u_scene_membership_world_revision(generation)!=revision)
+        return 26;
+    new_members[1].transform=destination;
+    if (!cup_scene_destination_publish_world(&transition,&handoff) ||
+        cup_scene_destination_publish_world(&transition,&handoff) ||
+        cup_u_scene_membership_world_revision(generation)!=revision+1 ||
+        !cup_u_scene_membership_copy_roots(generation,output_roots,2,&output_count) ||
+        output_count!=1 || output_roots[0]!=destination_go ||
+        !cup_u_scene_contains_live(generation,actor1,ACTOR,root1) ||
+        cup_u_scene_contains_live(generation,actor2,ACTOR,root2) ||
+        !cup_u_find_active_components(accepts,ARRAY,&out) ||
+        !cup_rt_read_mapped_array_count(out,ARRAY,4,0,&n) || n!=2 ||
+        !array_element(out,0,actor1) || !array_element(out,1,destination_actor))
+        return 27;
     return 0;
 }

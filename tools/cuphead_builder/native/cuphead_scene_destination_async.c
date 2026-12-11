@@ -1,5 +1,6 @@
 #include "cuphead_scene_destination_async.h"
 #include "cuphead_object_arena.h"
+#include "cuphead_scene_membership.h"
 
 enum { ACTIVE=1, DONE, FAILED };
 
@@ -16,6 +17,7 @@ int cup_scene_destination_start(CupSceneDestinationAsync *op,
     op->busy=1;
     op->backend=*backend;
     op->generation=g;
+    op->source_world_revision=cup_u_scene_membership_world_revision(g);
     const int started=op->backend.load_async(op->backend.context,index,&handle);
     op->busy=0;
     if (started!=1 || !handle || g!=cup_rt_generation()) {

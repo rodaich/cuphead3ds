@@ -19,7 +19,7 @@ typedef enum {
 
 typedef struct {
     CupSceneDestinationBackend backend;
-    uint32_t generation, handle, build_index, last_yield_frame;
+    uint32_t generation, handle, build_index, last_yield_frame, source_world_revision;
     uint8_t state, yielded, busy, world_published;
 } CupSceneDestinationAsync;
 

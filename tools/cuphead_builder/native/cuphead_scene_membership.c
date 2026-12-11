@@ -6,12 +6,12 @@
 enum { CAPACITY=256 };
 typedef struct {
     CupSceneComponentRow row;
-    const unsigned char *root;
+    const unsigned char *root, *owner;
 } Member;
 static Member members[CAPACITY];
 static CupSceneComponentRow candidates[CAPACITY], ordered[CAPACITY];
-static uint32_t used, scene_generation, observed_root_count;
-static const unsigned char *observed_roots[CAPACITY];
+static uint32_t used, scene_generation, observed_root_count, world_revision, persistent_count;
+static const unsigned char *observed_roots[CAPACITY], *persistent_roots[CAPACITY];
 static int complete, enumerating;
 static CupSceneMembershipOrder ordering;
 static void *order_context;
@@ -31,6 +31,8 @@ int cup_u_scene_membership_open(uint32_t generation, CupSceneMembershipOrder ord
     order_context=context;
     used=0;
     observed_root_count=0;
+    persistent_count=0;
+    world_revision=0;
     complete=0;
     return 1;
 }
@@ -101,7 +103,10 @@ static void write_members(Member *destination,const unsigned char *root,
     for (uint32_t i=0;i<count;++i) {
         const CupSceneMembershipComponent *r=&components[i];
         Member *m=&destination[i];
+        unsigned char *owner=0;
+        (void)cup_u_read_component_gameobject(r->component,&owner);
         m->root=root;
+        m->owner=owner;
         m->row.component=r->component;
         m->row.transform=r->transform;
         m->row.loaded_scene_instance=1;
@@ -109,10 +114,53 @@ static void write_members(Member *destination,const unsigned char *root,
     }
 }
 
+static int persistent_slot(const unsigned char *root)
+{
+    for (uint32_t i=0;i<persistent_count;++i)
+        if (persistent_roots[i]==root)
+            return (int)i;
+    return -1;
+}
+
+uint32_t cup_u_scene_membership_world_revision(uint32_t generation)
+{
+    return !enumerating && current(generation) ? world_revision : 0;
+}
+
+int cup_u_scene_membership_mark_persistent(uint32_t generation,const unsigned char *game_object)
+{
+    if (enumerating || !current(generation) || world_revision==UINT32_MAX ||
+        !cup_u_is_registered_gameobject(game_object,CUP_NATIVE_GAMEOBJECT))
+        return 0;
+    const unsigned char *root=cup_u_get_transform((unsigned char *)game_object,CUP_NATIVE_TRANSFORM);
+    unsigned char *parent=0;
+    if (!root || !cup_u_read_transform_parent(root,CUP_NATIVE_TRANSFORM,&parent) || parent)
+        return 0;
+    for (uint32_t i=0;i<used;++i)
+        if (members[i].root==root && members[i].row.component==root) {
+            if (persistent_slot(root)>=0)
+                return 1;
+            if (persistent_count>=CAPACITY)
+                return 0;
+            persistent_roots[persistent_count++]=root;
+            for (uint32_t j=0;j<observed_root_count;++j)
+                if (observed_roots[j]==root) {
+                    for (uint32_t k=j+1;k<observed_root_count;++k)
+                        observed_roots[k-1]=observed_roots[k];
+                    --observed_root_count;
+                    break;
+                }
+            if (world_revision)
+                ++world_revision;
+            return 1;
+        }
+    return 0;
+}
+
 int cup_u_scene_membership_admit(uint32_t generation, const unsigned char *root,
     const CupSceneMembershipComponent *components, uint32_t count)
 {
-    if (enumerating || !current(generation) || count>CAPACITY-used
+    if (enumerating || !current(generation) || world_revision==UINT32_MAX || count>CAPACITY-used
         || !validate_root(root,components,count))
         return 0;
     for (uint32_t i=0;i<used;++i)
@@ -120,22 +168,20 @@ int cup_u_scene_membership_admit(uint32_t generation, const unsigned char *root,
             return 0;
     write_members(members+used,root,components,count);
     used+=count;
+    if (world_revision)
+        ++world_revision;
     observed_root_count=0;
     return 1;
 }
 
-int cup_u_scene_membership_publish_world(uint32_t generation, const CupSceneWorldRoot *roots,
-    uint32_t root_count, CupSceneMembershipOrder order, void *context)
+static int check_new_world(const CupSceneWorldRoot *roots,uint32_t count,uint32_t available)
 {
-    if (enumerating || !generation || generation!=cup_rt_generation()
-        || generation==scene_generation || !order || !roots || !root_count || root_count>CAPACITY)
+    if (!roots || !count || count>CAPACITY)
         return 0;
-    uint32_t total=0;
-    /* No callback or publication during preflight. Every row must be valid,
-     * including the final root; never expose a partially admitted world. */
-    for (uint32_t i=0;i<root_count;++i) {
+    /* Never expose part of a replacement if any row fails. */
+    for (uint32_t i=0;i<count;++i) {
         const CupSceneWorldRoot *r=&roots[i];
-        if (r->count>CAPACITY-total || !validate_root(r->root,r->components,r->count))
+        if (r->count>available || !validate_root(r->root,r->components,r->count))
             return 0;
         for (uint32_t j=0;j<i;++j) {
             if (r->root==roots[j].root)
@@ -144,20 +190,96 @@ int cup_u_scene_membership_publish_world(uint32_t generation, const CupSceneWorl
                 if (in_table(roots[j].components,roots[j].count,r->components[k].component))
                     return 0;
         }
-        total+=r->count;
+        available-=r->count;
     }
-    uint32_t offset=0;
-    for (uint32_t i=0;i<root_count;++i) {
+    return 1;
+}
+
+static void commit_world(uint32_t generation,const CupSceneWorldRoot *roots,
+    uint32_t count,uint32_t offset,CupSceneMembershipOrder order,void *context)
+{
+    for (uint32_t i=0;i<count;++i) {
         write_members(members+offset,roots[i].root,roots[i].components,roots[i].count);
         observed_roots[i]=roots[i].root;
         offset+=roots[i].count;
     }
-    used=total;
-    observed_root_count=root_count;
+    used=offset;
+    observed_root_count=count;
     ordering=order;
     order_context=context;
     scene_generation=generation;
     complete=1;
+}
+
+int cup_u_scene_membership_publish_world(uint32_t generation,const CupSceneWorldRoot *roots,
+    uint32_t root_count,CupSceneMembershipOrder order,void *context)
+{
+    if (enumerating || !generation || generation!=cup_rt_generation() ||
+        generation==scene_generation || !order || !check_new_world(roots,root_count,CAPACITY))
+        return 0;
+    persistent_count=0;
+    world_revision=1;
+    commit_world(generation,roots,root_count,0,order,context);
+    return 1;
+}
+
+static int retained_ancestry(const Member *member)
+{
+    const unsigned char *current_transform=member->row.transform;
+    for (uint32_t depth=0;depth<used;++depth) {
+        unsigned char *parent=0;
+        int same_tree=0;
+        for (uint32_t k=0;k<used;++k)
+            if (members[k].row.component==current_transform && members[k].root==member->root) {
+                same_tree=1;
+                break;
+            }
+        if (!same_tree || !cup_u_read_transform_parent(current_transform,CUP_NATIVE_TRANSFORM,&parent))
+            return 0;
+        if (current_transform==member->root)
+            return parent==0;
+        if (!parent)
+            return 0;
+        current_transform=parent;
+    }
+    return 0;
+}
+
+int cup_u_scene_membership_replace_world(uint32_t generation,uint32_t revision,
+    const CupSceneWorldRoot *roots,uint32_t root_count,CupSceneMembershipOrder order,void *context)
+{
+    if (enumerating || !current(generation) || !revision || revision!=world_revision ||
+        revision==UINT32_MAX || !order || !roots || !root_count || root_count>CAPACITY)
+        return 0;
+    uint32_t retained=0;
+    for (uint32_t i=0;i<used;++i) {
+        const Member *m=&members[i];
+        if (persistent_slot(m->root)>=0) {
+            const CupSceneMembershipComponent row={m->row.component,m->row.transform,m->row.excluded_by_dontsave};
+            if (!component_matches(&row) || !retained_ancestry(m))
+                return 0;
+            ++retained;
+        } else {
+            uint32_t tag=cup_rt_typeof(m->row.component);
+            if (!cup_u_is_known_component(m->row.component,tag) ||
+                cup_u_is_registered_component(m->row.component,tag) ||
+                cup_rt_typeof(m->owner)!=CUP_NATIVE_GAMEOBJECT ||
+                cup_u_is_registered_gameobject(m->owner,CUP_NATIVE_GAMEOBJECT))
+                return 0;
+        }
+    }
+    if (!check_new_world(roots,root_count,CAPACITY-retained))
+        return 0;
+    for (uint32_t i=0;i<root_count;++i)
+        for (uint32_t j=0;j<used;++j)
+            if (in_table(roots[i].components,roots[i].count,members[j].row.component))
+                return 0;
+    uint32_t offset=0;
+    for (uint32_t i=0;i<used;++i)
+        if (persistent_slot(members[i].root)>=0)
+            members[offset++]=members[i];
+    ++world_revision;
+    commit_world(generation,roots,root_count,offset,order,context);
     return 1;
 }
 
@@ -184,7 +306,10 @@ int cup_u_scene_membership_copy_roots(uint32_t generation,unsigned char **output
 
 int cup_u_scene_membership_remove(uint32_t generation, const unsigned char *root)
 {
-    if (enumerating || !current(generation) || !root)
+    if (enumerating || !current(generation) || !root || world_revision==UINT32_MAX)
+        return 0;
+    const int slot=persistent_slot(root);
+    if (slot>=0 && cup_u_is_registered_component(root,CUP_NATIVE_TRANSFORM))
         return 0;
     uint32_t keep=0;
     for (uint32_t i=0; i<used; ++i)
@@ -193,6 +318,10 @@ int cup_u_scene_membership_remove(uint32_t generation, const unsigned char *root
     if (keep==used)
         return 0;
     used=keep;
+    if (slot>=0)
+        persistent_roots[slot]=persistent_roots[--persistent_count];
+    if (world_revision)
+        ++world_revision;
     observed_root_count=0;
     return 1;
 }

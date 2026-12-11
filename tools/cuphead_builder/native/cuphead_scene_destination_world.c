@@ -6,9 +6,14 @@ int cup_scene_destination_publish_world(CupSceneDestinationAsync *op,
     const CupMaterializedSceneWorld *world)
 {
     if (!world || !cup_scene_destination_accepts_world(op,world->generation,
-                                                       world->build_index,world->loader_handle) ||
-        !cup_u_scene_membership_publish_world(world->generation,world->roots,world->root_count,
-                                              world->order,world->order_context))
+                                                       world->build_index,world->loader_handle))
+        return 0;
+    const int published=op->source_world_revision ?
+        cup_u_scene_membership_replace_world(world->generation,op->source_world_revision,
+            world->roots,world->root_count,world->order,world->order_context) :
+        cup_u_scene_membership_publish_world(world->generation,world->roots,world->root_count,
+            world->order,world->order_context);
+    if (!published)
         return 0;
     op->world_published=1;
     return 1;
