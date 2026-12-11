@@ -33,14 +33,14 @@ SAFE_UI_REFERENCE_FAMILIES={
 SAFE_MANAGED_MODULE_FAMILIES={"UnityEngine.UI":"unity_ui","Rewired_Core":"rewired",
                               "Rewired_Core.dll":"rewired","mscorlib":"clr"}
 SAFE_MANAGED_TYPE_FAMILIES={
-    "System.Action`1":"action1","System.Action`2":"action2","System.Func`1":"func1","System.Func`2":"func2",
+    "AssetLoader`1":"asset_loader","System.Action`1":"action1","System.Action`2":"action2","System.Func`1":"func1","System.Func`2":"func2",
     "System.Collections.Generic.List`1":"list","System.Collections.Generic.Dictionary`2":"dictionary",
     "System.Collections.Generic.HashSet`1":"hashset","UnityEngine.Events.UnityEvent`1":"unity_event1",
     "UnityEngine.UI.Navigation":"ui_navigation","UnityEngine.UI.SpriteState":"sprite_state",
 }
 
 SAFE_STORAGE_GAPS={
-    "unverified_component_inheritance","unverified_component_layout","managed_storage_capacity",
+    "unverified_component_inheritance","unverified_asset_loader_prefix","unverified_component_layout","managed_storage_capacity",
     "unsupported_field_storage","unsupported_generic_storage","unsupported_reference_external_image",
     "unsupported_reference_base_shape","unsupported_reference_clr_class","opaque_value_storage",
     "unverified_script_typedef","linked_reference_image_unavailable","linked_reference_identity_mismatch",

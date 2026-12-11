@@ -99,6 +99,13 @@ MONO_CLOSED_DELEGATES={
     "System.Func`2":("System.Core",0x60,2,b"\x20\x01\x13\x01\x13\x00"),
 }
 MONO_HASHSET="System.Collections.Generic.HashSet`1"
+ASSET_LOADER_GAME_SHA="d0eafb33fedb0eedcd5eda6d2423cc7b9fcb2e60c40e92814a0ff785e2d9cbed"
+ASSET_LOADER_LEAVES={
+    0x3af:("MusicLoader","UnityEngine.AudioModule","UnityEngine.AudioClip"),
+    0x3b3:("TextureLoader","UnityEngine.CoreModule","UnityEngine.Texture2D"),
+}
+ASSET_LOADER_FIELDS=("06128ec0","06128ea4","06151225020e15128e98011300",
+                     "06151225020e15128e940213001300","0602")
 SCALARS={2:1,3:2,4:1,5:1,6:2,7:2,8:4,9:4,12:4}
 
 
@@ -248,6 +255,64 @@ class RawStorage:
         # Preserve the fully image-scoped base proof separately. Never merge
         # foreign numeric TypeDef or Field RIDs into a game image dictionary.
         return proof
+
+    def asset_loader_prefix(self,leaf):
+        """Storage for exact closed loader parents; not loader execution."""
+        label="unverified_asset_loader_prefix"
+        leaf_id=self.type_ids.get(id(leaf))
+        leaf_name,module,arg_name=ASSET_LOADER_LEAVES[leaf_id]
+        specs=rows(self.tables,"TypeSpec")
+        edge=leaf.Extends
+        need(self.digest==ASSET_LOADER_GAME_SHA and type_name(leaf)==leaf_name and
+             type(edge.row_index) is int and 1<=edge.row_index<=len(specs) and
+             specs[edge.row_index-1] is edge.row,label)
+        sig=blob(edge.row.Signature)
+        need(sig[:2]==b"\x15\x12",label)
+        try:
+            base_code,at=coded_index(sig,2)
+            count,at=coded_index(sig,at)
+            need(base_code==0x3a4<<2 and count==1 and sig[at:at+1]==b"\x12",label)
+            arg,end=coded_index(sig,at+1)
+        except StageStorageError:
+            raise
+        except ValueError:
+            raise StageStorageError(label) from None
+        need(end==len(sig) and arg&3==1 and 0<arg>>2<=len(self.refs),label)
+        ref,_,_=self.row(arg)
+        arg_table,target=self.scoped(ref,module,arg_name)
+        self.prove_engine_object(arg_table,target,module)
+        base=self.types[0x3a3]
+        engine=base.Extends
+        params=rows(self.tables,"GenericParam")
+        need(type_name(base)=="AssetLoader`1" and base.Flags.tdAutoLayout and
+             not base.Flags.tdExplicitLayout and not base.Flags.tdSequentialLayout and
+             not base.Flags.tdInterface and id(base) not in self.explicit and
+             [g.Number for g in params if g.Owner.row is base]==[0] and
+             table_name(engine)=="TypeRef" and id(engine.row) in self.ref_ids,label)
+        self.scoped(engine.row,"UnityEngine.CoreModule","UnityEngine.MonoBehaviour")
+        nested=rows(self.tables,"NestedClass")
+        for rid,name,arity in ((0x3a5,"AssetContainer`1",2),(0x3a6,"LoadOperation",1)):
+            child=self.types[rid-1]
+            parent=child.Extends
+            need(type_name(child)==name and not child.Flags.tdInterface and
+                 [r.EnclosingClass.row for r in nested if r.NestedClass.row is child]==[base] and
+                 sorted(g.Number for g in params if g.Owner.row is child)==list(range(arity)) and
+                 table_name(parent)=="TypeRef" and id(parent.row) in self.ref_ids,label)
+            self.scoped(parent.row,"mscorlib","System.Object")
+        for rid,name in ((0x3b0,"RuntimeSceneAssetDatabase"),(0x3a9,"AssetLocationDatabase")):
+            child=self.types[rid-1]
+            parent=child.Extends
+            need(type_name(child)==name and not child.Flags.tdInterface and id(child) not in self.generic and
+                 table_name(parent)=="TypeRef" and id(parent.row) in self.ref_ids,label)
+            self.scoped(parent.row,"UnityEngine.CoreModule","UnityEngine.ScriptableObject")
+        self.resolve_closed_container(0x25,2)
+        fields=list(self.row_fields(base))
+        need(tuple(f[0] for f in fields)==tuple(token(0x04001510+i) for i in range(5)) and
+             tuple(f[2].hex() for f in fields)==ASSET_LOADER_FIELDS,label)
+        return {"typedef_token":0x020003a4,"assembly_sha256":self.digest,
+                "instance_payload_bytes":20,
+                "fields":{token(0x04001510+i):{"offset":i*4,"width":1 if i==4 else 4,
+                                               "reference":i!=4} for i in range(5)}}
 
     def empty_ui_prefix(self,ref):
         need(type_name(ref)==UI_BEHAVIOUR,"unverified_component_inheritance")
@@ -945,6 +1010,7 @@ class RawStorage:
         cursor=target
         foreign_prefix=None
         rewired_prefix=None
+        asset_prefix=None
         chain=[]
         visited=set()
         while True:
@@ -957,6 +1023,13 @@ class RawStorage:
             chain.append((token(0x02000000|rid),type_name(cursor),cursor))
             parent=cursor.Extends
             parent_kind=table_name(parent)
+            if parent_kind=="TypeSpec" and self.assembly==ASSEMBLY and rid in ASSET_LOADER_LEAVES:
+                try:
+                    asset_prefix=self.asset_loader_prefix(cursor)
+                except StageStorageError as exc:
+                    exc.private.setdefault("type_name","AssetLoader`1")
+                    raise
+                break
             if parent_kind=="TypeRef":
                 # Direct Unity MonoBehaviours and same-image derived wrappers
                 # share the measured zero-byte managed engine prefix. Native
@@ -1001,6 +1074,9 @@ class RawStorage:
         if rewired_prefix is not None:
             layout["linked_rewired_prefix"]=rewired_prefix
             offset=rewired_prefix["instance_payload_bytes"]
+        if asset_prefix is not None:
+            layout["closed_asset_loader_prefix"]=asset_prefix
+            offset=asset_prefix["instance_payload_bytes"]
         previous=None
 
         def resolve(kind,coded):

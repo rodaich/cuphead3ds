@@ -914,6 +914,68 @@ int main(void){
             with self.assertRaisesRegex(m.StageStorageError,"unverified_ui_vertex_array"):
                 ui.build(scope,(canon,))
 
+    def test_pinned_closed_asset_loader_prefix_rejects_argument_and_member_drift(self):
+        from unittest.mock import patch
+        raw,canon,local,_=fixture()
+        mono=local.Extends.row
+        obj=Row(TypeNamespace="System",TypeName="Object")
+        script=Row(TypeNamespace="UnityEngine",TypeName="ScriptableObject")
+        tex=Row(TypeNamespace="UnityEngine",TypeName="Texture2D")
+        raw.refs.extend([obj,script,tex])
+        raw.ref_ids.update({id(x):i for i,x in enumerate(raw.refs,1)})
+        def td(rid,name,parent,fields=()):
+            node=Row(TypeNamespace="",TypeName=name,Extends=parent,Flags=copy.copy(local.Flags),
+                     FieldList=[Row(row=f) for f in fields])
+            while len(raw.types)<rid:
+                raw.types.append(Row(TypeNamespace="",TypeName="Unrelated"))
+            raw.types[rid-1]=node
+            raw.type_ids[id(node)]=rid
+            return node
+        fields=[Row(Name=f"member{i}",Signature=bytes.fromhex(sig),
+                    Flags=Row(fdStatic=False,fdLiteral=False,fdHasFieldRVA=False))
+                for i,sig in enumerate(m.ASSET_LOADER_FIELDS)]
+        raw.field_ids.update({id(x):0x1510+i for i,x in enumerate(fields)})
+        base=td(0x3a4,"AssetLoader`1",link("TypeRef",mono),fields)
+        container=td(0x3a5,"AssetContainer`1",link("TypeRef",obj))
+        operation=td(0x3a6,"LoadOperation",link("TypeRef",obj))
+        td(0x3a9,"AssetLocationDatabase",link("TypeRef",script))
+        td(0x3b0,"RuntimeSceneAssetDatabase",link("TypeRef",script))
+        spec=Row(Signature=bytes.fromhex("15128e90011211"))
+        edge=link("TypeSpec",spec); edge.row_index=1
+        td(0x3b3,"TextureLoader",edge)
+        raw.tables.TypeSpec=Row(rows=[spec])
+        raw.tables.NestedClass=Row(rows=[Row(NestedClass=link("TypeDef",x),EnclosingClass=link("TypeDef",base))
+                                       for x in (container,operation)])
+        raw.tables.GenericParam=Row(rows=[Row(Number=i,Owner=link("TypeDef",t))
+                                         for t,n in ((base,1),(container,2),(operation,1)) for i in range(n)])
+        raw.generic={id(x) for x in (base,container,operation)}
+        prior=raw.scoped
+        def scoped(x,module,name):
+            if any(x is r for r in (obj,script,tex)):
+                self.assertEqual(module,"mscorlib" if x is obj else "UnityEngine.CoreModule")
+                self.assertEqual(name,x.TypeNamespace+"."+x.TypeName)
+                return raw.tables,x
+            return prior(x,module,name)
+        raw.scoped=scoped
+        raw.prove_engine_object=lambda table,t,module:self.assertIs(t,tex)
+        raw.resolve_closed_container=lambda code,n:self.assertEqual((code,n),(0x25,2))
+        scope=(m.ASSEMBLY,"","TextureLoader")
+        with self.assertRaisesRegex(m.StageStorageError,"unverified_asset_loader_prefix"):
+            raw.build(scope,(canon,))
+        with patch.object(m,"ASSET_LOADER_GAME_SHA",raw.digest):
+            out=raw.build(scope,(canon,))
+            self.assertEqual(out["authoritative_component"]["instance_payload_bytes"],20)
+            self.assertEqual(out["closed_asset_loader_prefix"]["fields"]["0x04001513"],
+                             {"offset":12,"width":4,"reference":True})
+            self.assertEqual(out["fields"],{})
+            spec.Signature+=b"\x00"
+            with self.assertRaisesRegex(m.StageStorageError,"unverified_asset_loader_prefix"):
+                raw.build(scope,(canon,))
+            spec.Signature=spec.Signature[:-1]
+            fields[-1].Signature=b"\x06\x05"
+            with self.assertRaisesRegex(m.StageStorageError,"unverified_asset_loader_prefix"):
+                raw.build(scope,(canon,))
+
     def test_rewired_input_base_restores_prefix_only_with_exact_field_proof(self):
         from unittest.mock import patch
         raw,canon,local,child=fixture()
