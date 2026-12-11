@@ -13,6 +13,13 @@ except ImportError:
 
 UNITY_UI="UnityEngine.UI"
 UI_BEHAVIOUR="UnityEngine.EventSystems.UIBehaviour"
+UI_POINTER_INPUT="UnityEngine.EventSystems.PointerInputModule"
+UI_BASE_INPUT="UnityEngine.EventSystems.BaseInputModule"
+AUDITED_UI_SHA="d6925513e19634dd3872abe83367690b87d64bee00cf2ef3e197dced056f7312"
+UI_INPUT_MODULE_FIELDS=(
+    (0x27,0x7d,("06151205011178","06128080","061254","06128088","06128098","06128098")),
+    (0x28,0x87,("0615121d020812808c","061280a8")),
+)
 REWIRED="Rewired_Core"
 REWIRED_EMPTY_STORE="Rewired.Data.UserDataStore"
 REWIRED_EMPTY_STORE_RID=0x1ab
@@ -249,6 +256,8 @@ class RawStorage:
         table,target=self.scoped(ref,UNITY_UI,name)
         linked=self.linked_ui()
         need(table is linked.tables and id(target) in linked.type_ids,"linked_ui_prefix_image_mismatch")
+        if name==UI_POINTER_INPUT:
+            return linked.ui_pointer_input_prefix(target)
         proof=linked.build((UNITY_UI+".dll",namespace,str(ref.TypeName)),canonical,_prefix=True)
         abi=proof["authoritative_component"]
         need(abi["typedef_token"]==(0x02000000|linked.type_ids[id(target)]) and
@@ -256,6 +265,57 @@ class RawStorage:
         # Preserve the fully image-scoped base proof separately. Never merge
         # foreign numeric TypeDef or Field RIDs into a game image dictionary.
         return proof
+
+    def ui_pointer_input_prefix(self,target):
+        """Proof of original UI input-module fields, not input/UI dispatch."""
+        label="unverified_ui_pointer_input_prefix"
+        need(self.assembly==UNITY_UI+".dll" and self.digest==AUDITED_UI_SHA and
+             len(self.types)>=0x2a and self.types[0x27] is target,label)
+        base=self.types[0x26]
+        ui=getattr(base.Extends,"row",None)
+        need(type_name(target)==UI_POINTER_INPUT and type_name(base)==UI_BASE_INPUT and
+             table_name(target.Extends)=="TypeDef" and target.Extends.row is base and
+             table_name(base.Extends)=="TypeDef" and id(ui) in self.type_ids and type_name(ui)==UI_BEHAVIOUR,label)
+        for cls in (target,base,ui):
+            flags=cls.Flags
+            need(flags.tdAutoLayout and not flags.tdSequentialLayout and not flags.tdExplicitLayout and
+                 not flags.tdInterface and id(cls) not in self.generic and id(cls) not in self.explicit,label)
+        need(not list(self.row_fields(ui)) and table_name(ui.Extends)=="TypeRef" and
+             id(ui.Extends.row) in self.ref_ids,label)
+        self.scoped(ui.Extends.row,"UnityEngine.CoreModule","UnityEngine.MonoBehaviour")
+        self.resolve_closed_container(5,1)
+        self.resolve_closed_container(0x1d,2)
+        raycast,external,_=self.row(0x78)
+        parent=raycast.Extends
+        need(not external and self.type_ids.get(id(raycast))==0x1e and
+             type_name(raycast)=="UnityEngine.EventSystems.RaycastResult" and
+             raycast.Flags.tdSequentialLayout and not raycast.Flags.tdInterface and
+             table_name(parent)=="TypeRef" and id(parent.row) in self.ref_ids,label)
+        self.scoped(parent.row,"mscorlib","System.ValueType")
+        for code,expected in ((0x8080,"UnityEngine.EventSystems.AxisEventData"),
+                (0x54,"UnityEngine.EventSystems.EventSystem"),(0x8088,"UnityEngine.EventSystems.BaseEventData"),
+                (0x8098,"UnityEngine.EventSystems.BaseInput"),(0x808c,"UnityEngine.EventSystems.PointerEventData"),
+                (0x80a8,"MouseState")):
+            # These are the two-byte encoded TypeDefOrRef indexes in the
+            # pinned field signatures; drop the compression marker.
+            tok,name=self.resolve_reference(code&0x3fff)
+            need(tok.startswith("0x02") and name==expected,label)
+        owners={}
+        fields={}
+        offset=0
+        for rid,start,sigs in UI_INPUT_MODULE_FIELDS:
+            members=list(self.row_fields(self.types[rid-1]))
+            need(len(members)==len(sigs),label)
+            for i,(member,expected) in enumerate(zip(members,sigs)):
+                key,name,sig=member
+                need(key==token(0x04000000|start+i) and sig.hex()==expected,label)
+                fields[key]={"name":name,"offset":offset,"width":4,"reference":True}
+                offset+=4
+            owners[token(0x02000000|rid)]=offset
+        return {"external_prefix_only":True,"covers_runtime_instantiation":False,
+                "object_sizes":owners,"scoped_input_fields":fields,
+                "authoritative_component":{"assembly":self.assembly,"assembly_sha256":self.digest,
+                    "typedef_token":0x02000028,"instance_payload_bytes":offset}}
 
     def asset_loader_prefix(self,leaf):
         """Storage for exact closed loader parents; not loader execution."""

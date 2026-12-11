@@ -1130,6 +1130,57 @@ int main(void){
             with self.assertRaisesRegex(m.StageStorageError,"unverified_rewired_store_prefix"):
                 raw.build(scope,(canon,))
 
+    def test_pointer_input_prefix_layout_distinguishes_scoped_refs_from_runtime(self):
+        from unittest.mock import patch
+        raw,_,local,_=fixture()
+        raw.assembly=m.UNITY_UI+".dll"
+        root=local.Extends.row
+        value=Row(TypeNamespace="System",TypeName="ValueType")
+        raw.ref_ids[id(value)]=2
+        def td(name,extends):
+            ns,short=name.rsplit(".",1)
+            return Row(TypeNamespace=ns,TypeName=short,Extends=extends,Flags=copy.copy(local.Flags),FieldList=[])
+        ui=td(m.UI_BEHAVIOUR,link("TypeRef",root))
+        base=td(m.UI_BASE_INPUT,link("TypeDef",ui))
+        pointer=td(m.UI_POINTER_INPUT,link("TypeDef",base))
+        ray=td("UnityEngine.EventSystems.RaycastResult",link("TypeRef",value))
+        ray.Flags.tdSequentialLayout=True
+        for rid,obj in ((0x1e,ray),(0x27,base),(0x28,pointer),(0x30,ui)):
+            raw.types[rid-1]=obj
+            raw.type_ids[id(obj)]=rid
+        for obj,(_,start,sigs) in zip((base,pointer),m.UI_INPUT_MODULE_FIELDS):
+            for i,sig in enumerate(sigs):
+                f=Row(Name=f"field{i}",Signature=bytes.fromhex(sig),
+                      Flags=Row(fdStatic=False,fdLiteral=False,fdHasFieldRVA=False))
+                obj.FieldList.append(Row(row=f))
+                raw.field_ids[id(f)]=start+i
+        containers={}
+        def container(code,n):
+            containers[code]=n
+        raw.resolve_closed_container=container
+        by_code={0x80:"UnityEngine.EventSystems.AxisEventData",0x54:"UnityEngine.EventSystems.EventSystem",
+                 0x88:"UnityEngine.EventSystems.BaseEventData",0x98:"UnityEngine.EventSystems.BaseInput",
+                 0x8c:"UnityEngine.EventSystems.PointerEventData",0xa8:"MouseState"}
+        raw.resolve_reference=lambda x:("0x02000000",by_code[x])
+        prior=raw.scoped
+        def scoped(r,module,name):
+            if r is value:
+                self.assertEqual((module,name),("mscorlib","System.ValueType"))
+                return raw.tables,r
+            return prior(r,module,name)
+        raw.scoped=scoped
+        with self.assertRaisesRegex(m.StageStorageError,"unverified_ui_pointer_input_prefix"):
+            raw.ui_pointer_input_prefix(pointer)
+        with patch.object(m,"AUDITED_UI_SHA",raw.digest):
+            proof=raw.ui_pointer_input_prefix(pointer)
+            self.assertFalse(proof["covers_runtime_instantiation"])
+            self.assertEqual(proof["object_sizes"],{"0x02000027":24,"0x02000028":32})
+            self.assertEqual(containers,{5:1,0x1d:2})
+            self.assertEqual(proof["scoped_input_fields"]["0x04000087"]["offset"],24)
+            pointer.FieldList[0].row.Signature=b"\x06\x0e"
+            with self.assertRaisesRegex(m.StageStorageError,"unverified_ui_pointer_input_prefix"):
+                raw.ui_pointer_input_prefix(pointer)
+
     def test_game_inherits_authentic_ui_prefix_without_reusing_foreign_tokens(self):
         with tempfile.TemporaryDirectory() as directory:
             raw,canon,child,unused,_,foreign_leaf,_=self.linked_fixture(Path(directory))
