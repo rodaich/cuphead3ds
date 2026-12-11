@@ -914,6 +914,72 @@ int main(void){
             with self.assertRaisesRegex(m.StageStorageError,"unverified_ui_vertex_array"):
                 ui.build(scope,(canon,))
 
+    def test_rewired_input_base_restores_prefix_only_with_exact_field_proof(self):
+        from unittest.mock import patch
+        raw,canon,local,child=fixture()
+        root=local.Extends.row
+        ref=Row(TypeNamespace="Rewired",TypeName="InputManager_Base",
+                ResolutionScope=link("AssemblyRef",Row(Name="Rewired_Core")))
+        raw.refs.append(ref)
+        raw.ref_ids[id(ref)]=2
+        child.Extends=link("TypeRef",ref)
+        def f(name,sig):
+            return Row(Name=name,Signature=bytes.fromhex(sig),Flags=Row(fdStatic=False,
+                       fdLiteral=False,fdHasFieldRVA=False,fdRTSpecialName=True))
+        basefields=[f("member",x) for x in m.REWIRED_INPUT_FIELDS]
+        base=Row(Extends=link("TypeRef",root),Flags=copy.copy(local.Flags),
+                 FieldList=[Row(row=x) for x in basefields])
+        defs=[None]*0x279
+        defs[0x207]=base
+        fields=[None]*0xca9 + basefields
+        refs=[root]
+        for rid,ns,name,parent_ns,parent_name in (
+                (0x198,"Rewired.Data","UserData","System","Object"),
+                (0xcf,"Rewired.Data","ControllerDataFiles","UnityEngine","ScriptableObject"),
+                (0x277,"Rewired.Platforms","EditorPlatform","System","Enum"),
+                (0x276,"Rewired.Platforms","Platform","System","Enum"),
+                (0x278,"Rewired.Platforms","WebplayerPlatform","System","Enum")):
+            parent=Row(TypeNamespace=parent_ns,TypeName=parent_name)
+            refs.append(parent)
+            members=[]
+            if parent_name=="Enum":
+                members=[f("value__","0608")]
+                fields.extend(members)
+            defs[rid-1]=Row(TypeNamespace=ns,TypeName=name,Extends=link("TypeRef",parent),
+                            Flags=copy.copy(local.Flags),FieldList=[Row(row=x) for x in members])
+        table=Row(TypeDef=Row(rows=defs),TypeRef=Row(rows=refs),Field=Row(rows=fields))
+        fixture_bytes=b"controlled rewired input image"
+        image=Row(net=Row(mdtables=table),__data__=fixture_bytes)
+        prior=raw.scoped
+        def scoped(r,module,name):
+            if r is ref:
+                self.assertEqual((module,name),("Rewired_Core","Rewired.InputManager_Base"))
+                return table,base
+            if any(r is test for test in refs[1:]):
+                self.assertEqual(name,r.TypeNamespace+"."+r.TypeName)
+                self.assertEqual(module,"mscorlib" if r.TypeNamespace=="System" else "UnityEngine.CoreModule")
+                return table,r
+            return prior(r,module,name)
+        raw.scoped=scoped
+        raw.linked_image=lambda r,mn:image if r is ref.ResolutionScope.row and mn=="Rewired_Core" else None
+        scope=(m.ASSEMBLY,"","FixtureSprite")
+        with patch.object(m,"AUDITED_REWIRED_SHA",hashlib.sha256(fixture_bytes).hexdigest()):
+            result=raw.build(scope,(canon,))
+            prefix=result["linked_rewired_prefix"]
+            self.assertEqual(prefix["instance_payload_bytes"],36)
+            self.assertEqual(prefix["fields"]["0x04000cab"],{"width":4,"offset":4,"reference":True})
+            self.assertEqual(prefix["fields"]["0x04000cb1"],{"width":4,"offset":20,"reference":False})
+            self.assertEqual(result["fields"]["0x04000002"]["offset"],36)
+            self.assertEqual(result["authoritative_component"]["instance_payload_bytes"],44)
+            bad=defs[0x276-1].FieldList[0].row
+            bad.Signature=b"\x06\x09"
+            with self.assertRaisesRegex(m.StageStorageError,"unverified_rewired_input_prefix"):
+                raw.build(scope,(canon,))
+            bad.Signature=b"\x06\x08"
+            basefields[1].Signature=b"\x06\x0e"
+            with self.assertRaisesRegex(m.StageStorageError,"unverified_rewired_input_prefix"):
+                raw.build(scope,(canon,))
+
     def test_exact_empty_rewired_base_never_contributes_foreign_offsets(self):
         from unittest.mock import patch
         raw,canon,local,child=fixture()

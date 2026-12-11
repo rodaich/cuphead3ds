@@ -16,6 +16,11 @@ UI_BEHAVIOUR="UnityEngine.EventSystems.UIBehaviour"
 REWIRED="Rewired_Core"
 REWIRED_EMPTY_STORE="Rewired.Data.UserDataStore"
 REWIRED_EMPTY_STORE_RID=0x1ab
+REWIRED_INPUT_BASE="Rewired.InputManager_Base"
+REWIRED_INPUT_BASE_RID=0x208
+REWIRED_INPUT_FIELDS=("0602","06128660","0612833c","0602","0602","0602",
+                      "061189dc","061189d8","061189e0","0602","0608")
+REWIRED_INPUT_FIELD_SIZES=(1,4,4,1,1,1,4,4,4,1,4)
 AUDITED_REWIRED_SHA="85bc58b11e3f1bb160ecd9ef51ede81b3e81c293a78625e7dca0ad1da9a25602"
 STRONG_MONO=bytes.fromhex("b77a5c561934e089")
 ENGINE_VALUE_FIELDS={
@@ -280,6 +285,58 @@ class RawStorage:
         self.scoped(parent.row,"UnityEngine.CoreModule","UnityEngine.MonoBehaviour")
         return {"assembly":REWIRED+".dll","assembly_sha256":digest,
                 "typedef_token":0x02000000|REWIRED_EMPTY_STORE_RID,"instance_payload_bytes":0}
+
+    def rewired_input_prefix(self,ref):
+        """Record the scoped ARM32 storage prefix, not Rewired behavior."""
+        label="unverified_rewired_input_prefix"
+        table,base=self.scoped(ref,REWIRED,REWIRED_INPUT_BASE)
+        image=self.linked_image(ref.ResolutionScope.row,REWIRED)
+        digest=hashlib.sha256(bytes(image.__data__)).hexdigest()
+        defs=rows(table,"TypeDef")
+        refs=rows(table,"TypeRef")
+        fields=rows(table,"Field")
+        explicit={id(edge.Field.row) for edge in rows(table,"FieldLayout")}
+        generic={id(edge.Owner.row) for edge in rows(table,"GenericParam")}
+        parent=base.Extends
+        need(image.net.mdtables is table and digest==AUDITED_REWIRED_SHA and
+             len(defs)>0x278 and defs[REWIRED_INPUT_BASE_RID-1] is base and
+             base.Flags.tdAutoLayout and not base.Flags.tdSequentialLayout and
+             not base.Flags.tdExplicitLayout and not base.Flags.tdInterface and id(base) not in generic and
+             not any(edge.Parent.row is base for edge in rows(table,"ClassLayout")) and
+             table_name(parent)=="TypeRef" and any(row is parent.row for row in refs),label)
+        self.scoped(parent.row,"UnityEngine.CoreModule","UnityEngine.MonoBehaviour")
+        actual=[edge.row for edge in base.FieldList]
+        need(len(actual)==len(REWIRED_INPUT_FIELDS) and len(fields)>=0xcb4,label)
+        for i,(field,signature) in enumerate(zip(actual,REWIRED_INPUT_FIELDS)):
+            need(field is fields[0xca9+i] and not field.Flags.fdStatic and not field.Flags.fdLiteral and
+                 not field.Flags.fdHasFieldRVA and id(field) not in explicit and
+                 blob(field.Signature).hex()==signature,label)
+        for rid,name,module,expected in (
+                (0x198,"Rewired.Data.UserData","mscorlib","System.Object"),
+                (0xcf,"Rewired.Data.ControllerDataFiles","UnityEngine.CoreModule","UnityEngine.ScriptableObject"),
+                (0x277,"Rewired.Platforms.EditorPlatform","mscorlib","System.Enum"),
+                (0x276,"Rewired.Platforms.Platform","mscorlib","System.Enum"),
+                (0x278,"Rewired.Platforms.WebplayerPlatform","mscorlib","System.Enum")):
+            target=defs[rid-1]
+            parent=target.Extends
+            need(type_name(target)==name and not target.Flags.tdInterface and id(target) not in generic and
+                 table_name(parent)=="TypeRef" and any(row is parent.row for row in refs),label)
+            self.scoped(parent.row,module,expected)
+            if expected=="System.Enum":
+                instance=[e.row for e in target.FieldList if not e.row.Flags.fdStatic]
+                need(len(instance)==1 and any(f is instance[0] for f in fields) and
+                     str(instance[0].Name)=="value__" and instance[0].Flags.fdRTSpecialName and
+                     not instance[0].Flags.fdLiteral and not instance[0].Flags.fdHasFieldRVA and
+                     id(instance[0]) not in explicit and blob(instance[0].Signature)==b"\x06\x08",label)
+        offset=0
+        scoped_fields={}
+        for i,width in enumerate(REWIRED_INPUT_FIELD_SIZES):
+            offset=(offset+width-1)&-width
+            scoped_fields[token(0x04000caa+i)]={"offset":offset,"width":width,"reference":i in (1,2)}
+            offset+=width
+        return {"assembly":REWIRED+".dll","assembly_sha256":digest,
+                "typedef_token":0x02000000|REWIRED_INPUT_BASE_RID,
+                "instance_payload_bytes":offset,"fields":scoped_fields}
 
     def nested_engine_reference(self,row):
         """Walk original TypeRefs and linked NestedClass ownership together."""
@@ -908,9 +965,10 @@ class RawStorage:
                 parent_name=type_name(parent.row)
                 if parent_name=="UnityEngine.MonoBehaviour":
                     self.scoped(parent.row,"UnityEngine.CoreModule",parent_name)
-                elif self.assembly==ASSEMBLY and parent_name==REWIRED_EMPTY_STORE:
+                elif self.assembly==ASSEMBLY and parent_name in (REWIRED_EMPTY_STORE,REWIRED_INPUT_BASE):
                     try:
-                        rewired_prefix=self.empty_rewired_store(parent.row)
+                        rewired_prefix=(self.empty_rewired_store if parent_name==REWIRED_EMPTY_STORE
+                                        else self.rewired_input_prefix)(parent.row)
                     except StageStorageError as exc:
                         exc.private.setdefault("base_module",REWIRED)
                         raise
@@ -942,6 +1000,7 @@ class RawStorage:
             offset=foreign_prefix["authoritative_component"]["instance_payload_bytes"]
         if rewired_prefix is not None:
             layout["linked_rewired_prefix"]=rewired_prefix
+            offset=rewired_prefix["instance_payload_bytes"]
         previous=None
 
         def resolve(kind,coded):
