@@ -76,5 +76,6 @@ def emit_spatial(rows):
         head=(parent,r["transform_slot"],r["active"],r["layer"],r["tag"],*span,int(r["rect"]))
         values=(*head,r["pose"],r["rect_words"] or ((0,0),)*5)
         lines.append(word(values)+",")
-    lines+=["};",f"const uint32_t cup_boot_prefab_spatial_count={len(rows)}u;",""]
+    lines+=["};",f"const uint32_t cup_boot_prefab_spatial_count={len(rows)}u;",
+            f"const uint32_t cup_boot_prefab_name_count={len(names)}u;",""]
     return "\n".join(lines).encode("ascii")

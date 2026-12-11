@@ -12,6 +12,7 @@ typedef struct {
 } CupBootPrefabSpatial;
 
 extern const uint16_t cup_boot_prefab_names[];
+extern const uint32_t cup_boot_prefab_name_count;
 extern const CupBootPrefabSpatial cup_boot_prefab_spatial[];
 extern const uint32_t cup_boot_prefab_spatial_count;
 #endif

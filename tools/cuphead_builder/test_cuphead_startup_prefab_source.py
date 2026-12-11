@@ -266,8 +266,15 @@ class StartupPrefabSourceTests(unittest.TestCase):
             bind_activation_fixups(prefab,wrong)
         if not os.getenv("ARM11_CC"):
             return
-        run_private_arm11(emit_fixups(bound)+r'''
-#include "cuphead_prefab_materialize.h"
+        from tools.cuphead_builder.cuphead_boot_prefab_spatial import emit_spatial
+        pose=[[0,0,0],[0,0,0,0x3f800000],[0x3f800000]*3]
+        spatial=[dict(parent=None,transform_slot=0,active=1,layer=1,tag=0,name="Cup",
+                      rect=False,pose=pose,rect_words=[]),
+                 dict(parent=0,transform_slot=0,active=0,layer=2,tag=0,name="UI",
+                      rect=True,pose=pose,rect_words=[[0,0]]*5)]
+        run_private_arm11(emit_spatial(spatial).decode("ascii")+emit_fixups(bound)+r'''
+#include "cuphead_boot_prefab_structure.h"
+#include "cuphead_managed_string.h"
 #include "cuphead_unity_create.h"
 #include "cuphead_object_arena.h"
 static _Alignas(8) unsigned char arena[768];
@@ -276,23 +283,28 @@ static uint32_t word(const unsigned char *p) {
 }
 int main(void)
 {
-    static const CupPrefabOwnerSpec owners[]={
-        {4,UINT32_MAX,1,1,0,{{0,0,0},{0,0,0,0x3f800000},{0x3f800000,0x3f800000,0x3f800000}}},
-        {4,0,0,1,0,{{0,0,0},{0,0,0,0x3f800000},{0x3f800000,0x3f800000,0x3f800000}}}};
     static CupPrefabComponentSpec components[]={{0,CUP_NATIVE_TRANSFORM,4},{0,0x020003ed,16},
         {1,CUP_NATIVE_TRANSFORM,4},{1,0x02000c59,4},{1,0x02000441,4},{1,0x02000c0d,4}};
     unsigned char *out_owners[2]={0},*out[6]={0};
     const CupBootPrefabActivation *a=&cup_boot_prefab_activation;
     if (!cup_rt_bind_arena(arena,sizeof arena) || a->owner_count!=2 || a->component_count!=6 ||
         a->receiver_component_index!=1 || a->activation_count!=3) return 1;
+    const CupBootPrefabStructurePlan p={
+        .spatial=cup_boot_prefab_spatial,.name_units=cup_boot_prefab_names,
+        .spatial_count=cup_boot_prefab_spatial_count,.name_count=cup_boot_prefab_name_count,
+        .owner_payload_bytes=4,.activation=a,.components=components,.component_count=6
+    };
     components[4].exact_native_tag=0x020003ee;
-    if (cup_u_materialize_prefab_with_fixups(cup_rt_generation(),owners,2,components,6,a->slots,3,
-            a->writes,3,out_owners,out) || out[1] || out_owners[0]) return 2;
+    if (cup_u_boot_prefab_materialize_structure(cup_rt_generation(),&p,out_owners,out) || out[1] || out_owners[0]) return 2;
     components[4].exact_native_tag=0x02000441;
-    if (!cup_u_materialize_prefab_with_fixups(cup_rt_generation(),owners,2,components,6,a->slots,3,
-            a->writes,3,out_owners,out)) return 3;
+    if (!cup_u_boot_prefab_materialize_structure(cup_rt_generation(),&p,out_owners,out)) return 3;
     for (unsigned i=0;i<3;++i)
         if (word(out[1]+4u*(i+1u))!=(uint32_t)(uintptr_t)out[i+3]) return 4;
+    const unsigned char *name=0;
+    uint32_t length=0;
+    if (!cup_u_read_named_gameobject(out_owners[1],&name) ||
+        !cup_rt_string_length(name,&length) || length!=2) return 5;
     return 0;
 }
-''',os.environ["ARM11_CC"],extra_sources=("cuphead_prefab_materialize.c","cuphead_prefab_reference_boot.c"))
+''',os.environ["ARM11_CC"],extra_sources=("cuphead_prefab_materialize.c","cuphead_prefab_reference_boot.c",
+                                        "cuphead_boot_prefab_structure.c","cuphead_managed_string.c"))
