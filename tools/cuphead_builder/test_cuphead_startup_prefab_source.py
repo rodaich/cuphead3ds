@@ -78,3 +78,22 @@ class StartupPrefabSourceTests(unittest.TestCase):
         method.Signature=bytes.fromhex("20001280f0")
         linked[id(call_game_object)]=copy.copy(game_object)
         self.assertFalse(prove())
+
+    def test_activation_references_bind_only_to_typed_prefab_slots(self):
+        root=("resources.assets",1)
+        src=("resources.assets",3)
+        dest=("child.assets",17)
+        nodes=graph_nodes()
+        nodes[src]["references"].append(ref("/rewired",17,"MonoBehaviour","child.assets"))
+        owners=[
+            {"scope":root,"components":[{"scope":src,"script":("Assembly-CSharp.dll","","Cuphead")}]},
+            {"scope":("child.assets",4),"components":[{"scope":dest,"script":("Assembly-CSharp.dll","Rewired","InputManager")}]},
+        ]
+        expected={"rewired":("Rewired","InputManager",0x02000c59)}
+        self.assertEqual(p.activation_links(resources(nodes),owners,expected),
+                         [{"field":"rewired","type_tag":0x02000c59,"owner":1,"component":0}])
+        with self.assertRaisesRegex(p.StartupPrefabError,"activation_target_outside_tree"):
+            p.activation_links(resources(nodes),owners[:1],expected)
+        owners[1]["components"][0]["script"]=("Foreign.dll","Rewired","InputManager")
+        with self.assertRaisesRegex(p.StartupPrefabError,"activation_target_wrong_script"):
+            p.activation_links(resources(nodes),owners,expected)

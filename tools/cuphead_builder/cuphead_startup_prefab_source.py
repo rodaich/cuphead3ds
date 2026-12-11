@@ -25,6 +25,11 @@ CHILD=re.compile(r"/m_Children/([0-9]+)")
 GET_OWNER,SET_ACTIVE=0x0a00015c,0x0a00015d
 ACTIVATIONS={0x8c8be:(0x02000c59,0x8c8c4),0x8c8d3:(0x02000441,0x8c8d9),
              0x8c8e8:(0x02000c0d,0x8c8ee)}
+ACTIVATION_FIELDS=(
+    (0x170c,"rewired",0x02000c59,0x8c8b9),
+    (0x170e,"eventSystem",0x02000441,0x8c8ce),
+    (0x170d,"controlMapper",0x02000c0d,0x8c8e3),
+)
 ACTIVATE_MEMBERS=((GET_OWNER,"UnityEngine.Component","get_gameObject","20001249"),
                   (SET_ACTIVE,"UnityEngine.GameObject","SetActive","20010102"))
 
@@ -56,6 +61,11 @@ def verify_init_calls(record):
         need((i["offset"],i["opcode"],operand.get("kind"),operand.get("table"),operand.get("rid"))==
              (offset,"call","metadata_token","MethodSpec",rid),"startup_prefab_wrong_callsite")
     by_offset={i["offset"]:i for i in code}
+    for rid,name,_,site in ACTIVATION_FIELDS:
+        field=by_offset[site]
+        op=field.get("operand") or {}
+        need(field["opcode"]=="ldfld" and tuple(op.get(k) for k in ("kind","table","rid","symbol"))==
+             ("metadata_token","Field",rid,"Cuphead::"+name),"startup_prefab_unverified_activation_field")
     for address,(_,setter) in ACTIVATIONS.items():
         for site,(token,cla,name,sig) in zip((address,setter),ACTIVATE_MEMBERS):
             i=by_offset[site]
@@ -76,7 +86,8 @@ def bound_resource(md,methods=None):
          raw_method.ImplFlags.miManaged and raw_method.Rva,"startup_prefab_wrong_init_flags")
     il=CilMethodBody(_DnfileMethodBodyReader(pe,raw_method))
     code=il.instructions
-    edges={0x8c87d:0x2b000070,0x8c882:0x2b000071,**activation}
+    edges={0x8c87d:0x2b000070,0x8c882:0x2b000071,**activation,
+           **{site:0x04000000|rid for rid,_,_,site in ACTIVATION_FIELDS}}
     need(not il.exception_handlers and len(code)>6 and
          {i.offset:getattr(i.operand,"value",0) for i in code if i.offset in edges}==edges,
          "startup_prefab_wrong_raw_initializer")
@@ -86,8 +97,9 @@ def bound_resource(md,methods=None):
                    if row["offset"] in edges}
         exact_body(pe,methods,OWNER&0xffffff,INIT&0xffffff,"Init","00010102",edges=raw_edges)
     for token,cla,name,sig in ACTIVATE_MEMBERS:
-        need(exact_linked_member(md,t,token,cla,name,sig,False),
-             "startup_prefab_unlinked_activation_overload")
+        with startup_phase("managed_owner_method" if token==GET_OWNER else "managed_activation_method"):
+            need(exact_linked_member(md,t,token,cla,name,sig,False),
+                 "startup_prefab_unlinked_activation_overload")
     need(type_name(at(t,"TypeDef",OWNER&0xffffff))=="Cuphead" and
          sha256(b"".join(i.get_bytes() for i in code)).hexdigest()==DIGEST,
          "startup_prefab_cuphead_init_changed")
@@ -109,14 +121,16 @@ def bound_resource(md,methods=None):
         token,end=class_token_at(inst,3,allow_external=True)
         need(token.startswith("0x01") and end==len(inst),"startup_prefab_wrong_generic_type")
         ref=at(t,"TypeRef",int(token,16)&0xffffff)
-        _,linked,scope=md.resolve_ref(t,ref)
+        with startup_phase("managed_generic_type_scope"):
+            _,linked,scope=md.resolve_ref(t,ref)
         need(scope=="UnityEngine.CoreModule" and type_name(linked)=="UnityEngine.GameObject",
              "startup_prefab_generic_type_not_gameobject")
         member=spec.Method.row
         need(table_name(member.Class)=="TypeRef" and type_name(member.Class.row)==cla and
              str(member.Name)==name and blob(member.Signature).hex()==signature,
              "startup_prefab_wrong_core_overload")
-        _,linked_owner,module=md.resolve_ref(t,member.Class.row)
+        with startup_phase("managed_generic_method_scope"):
+            _,linked_owner,module=md.resolve_ref(t,member.Class.row)
         need(module=="UnityEngine.CoreModule" and type_name(linked_owner)==cla and
              sum(str(m.row.Name)==name and blob(m.row.Signature).hex()==signature and
                  m.row.Flags.mdStatic for m in linked_owner.MethodList)==1,
@@ -214,13 +228,71 @@ def graph(resources,root):
     return owners
 
 
-SAFE_PHASES={"managed_binding","resource_index","resource_root","prefab_hierarchy"}
+def activation_field_identities(md):
+    tables=md.game.net.mdtables
+    cuphead=at(tables,"TypeDef",OWNER&0xffffff)
+    result={}
+    for rid,name,tag,_ in ACTIVATION_FIELDS:
+        field=at(tables,"Field",rid)
+        sig=blob(field.Signature)
+        need(str(field.Name)==name and not field.Flags.fdStatic and not field.Flags.fdNotSerialized and
+             any(r.row is field for r in cuphead.FieldList) and sig[:2]==b"\x06\x12",
+             "startup_prefab_activation_field_unverified")
+        token,end=class_token_at(sig,2)
+        need(token==f"0x{tag:08x}" and end==len(sig),"startup_prefab_activation_field_unverified")
+        authored=at(tables,"TypeDef",tag&0xffffff)
+        result[name]=(str(authored.TypeNamespace or ""),str(authored.TypeName),tag)
+    return result
+
+
+def activation_links(resources,owners,identities):
+    root_script,=(row for row in owners[0]["components"]
+                  if row.get("script") in ((GAME,"","Cuphead"),("Assembly-CSharp","","Cuphead")))
+    source=tuple(root_script["scope"])
+    node=resources.resolver.load_node(*source)
+    need(node["status"] in ("decoded","script_generated"),"startup_prefab_activation_source_unverified")
+    # The clone must resolve to actual remapped component slots, never to
+    # file/path IDs interpreted as arena pointers or assets outside the tree.
+    slots={tuple(c["scope"]):(owner_index,slot,c)
+           for owner_index,owner in enumerate(owners) for slot,c in enumerate(owner["components"])}
+    bindings=[]
+    for name,(namespace,script,tag) in identities.items():
+        pointer,_=resolve(source,one_ref(node,"/"+name),{"MonoBehaviour"})
+        match=slots.get(pointer)
+        need(match is not None,"startup_prefab_activation_target_outside_tree")
+        owner_index,slot,item=match
+        need(tuple(item.get("script") or ()) in ((GAME,namespace,script),("Assembly-CSharp",namespace,script)),
+             "startup_prefab_activation_target_wrong_script")
+        bindings.append({"field":name,"type_tag":tag,"owner":owner_index,"component":slot})
+    return bindings
+
+
+SAFE_PHASES={"managed_binding","managed_owner_method","managed_activation_method","managed_generic_type_scope",
+             "managed_generic_method_scope","resource_index","resource_root","prefab_hierarchy"}
+RAW_FAILURES={
+    "startup_prefab_wrong_init_flags":"managed_init_flags",
+    "startup_prefab_wrong_raw_initializer":"managed_init_edges",
+    "startup_prefab_cuphead_init_changed":"managed_init_body",
+    "startup_prefab_resource_literal_unverified":"managed_key_instruction",
+    "startup_prefab_resource_key_unverified":"managed_key_encoding",
+    "startup_prefab_generic_method_unverified":"managed_methodspec_encoding",
+    "startup_prefab_wrong_generic_type":"managed_methodspec_argument",
+    "startup_prefab_generic_type_not_gameobject":"managed_methodspec_type",
+    "startup_prefab_wrong_core_overload":"managed_methodspec_memberref",
+    "startup_prefab_unlinked_core_method":"managed_methodspec_target",
+    "startup_prefab_load_clone_types_disagree":"managed_methodspec_identity",
+}
 
 
 @contextmanager
 def startup_phase(label):
     try:
         yield
+    except StartupPrefabError as exc:
+        # Preserve only module-owned fixed labels, never engine error text.
+        if str(exc) in SAFE_PHASES or str(exc) in RAW_FAILURES:
+            raise
+        raise StartupPrefabError(label) from None
     except Exception:
         raise StartupPrefabError(label) from None
 
@@ -233,6 +305,10 @@ def plan(installation,methods_path=None):
         md=Metadata(assembly)
         try:
             key=bound_resource(md,read_methods(methods_path,GAME) if methods_path is not None else None)
+            try:
+                identities=activation_field_identities(md)
+            except (ValueError,KeyError,Unsupported):
+                identities=None
         finally:
             md.close()
     import UnityPy
@@ -243,9 +319,15 @@ def plan(installation,methods_path=None):
         root=resources.follow(source,pointer,"GameObject")
     with startup_phase("prefab_hierarchy"):
         owners=graph(resources,root)
+    links=None
+    if identities is not None:
+        try:
+            links=activation_links(resources,owners,identities)
+        except (ValueError,KeyError,TypeError):
+            pass
     return {"schema":"cuphead-startup-prefab-source-v1","original_assembly_sha256":file_sha(assembly),
             "root_source_sha256":file_sha(data/root[0]),"owners":owners,"resource_key":key,
-            "covers_serialized_component_values":False,"covers_awake_execution":False}
+            "activation_links":links,"covers_serialized_component_values":False,"covers_awake_execution":False}
 
 
 def main(argv=None):
@@ -263,9 +345,11 @@ def main(argv=None):
                 stream.write("\n")
         owners=proof["owners"]
         print("Original startup prefab:",f"owners={len(owners)} "
-              f"components={sum(len(o['components']) for o in owners)} awake_verified=false")
+              f"components={sum(len(o['components']) for o in owners)} "
+              f"activation_links={len(proof['activation_links'] or ())} awake_verified=false")
     except (ValueError,OSError,KeyError,TypeError,Unsupported) as exc:
-        stage=str(exc) if isinstance(exc,StartupPrefabError) and str(exc) in SAFE_PHASES else "unverified"
+        label=str(exc) if isinstance(exc,StartupPrefabError) else ""
+        stage=RAW_FAILURES.get(label,label if label in SAFE_PHASES else "unverified")
         print("Original startup prefab:",f"phase={stage} awake_verified=false")
         return 1
     return 0

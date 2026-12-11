@@ -73,8 +73,10 @@ def probe(assembly,methods_path,boot_scene,prefab):
             else:
                 refs["0x02000afc"]="SceneLoader"
                 prefab_result=lower(0x06000d96)
+        start_phase="managed_coroutine"
         try:
             prove_first_start(md,game,boot_scene,digest)
+            start_phase="iterator_storage"
             iterator_fields,iterator_sizes=prove_iterator_storage(md,digest,move_fields=True)
             factory_refs={ITERATOR_TAG:ITERATOR_NAME,ENUMERATOR_TAG:"System.Collections.IEnumerator",
                           "0x020003ee":"CupheadStartScene","0x020009d2":"AbstractPlayerController"}
@@ -87,10 +89,11 @@ def probe(assembly,methods_path,boot_scene,prefab):
             except Unsupported as exc:
                 start_status=safe_frontier(exc)
             else:
+                start_phase="move_entry"
                 emit_move_entry(game,iterator_fields,iterator_sizes)
                 start_status="original coroutine factory and entry translated; execution=false"
-        except (ValueError,KeyError,OSError):
-            start_status="original coroutine source bindings unverified; execution=false"
+        except (ValueError,KeyError,OSError,Unsupported):
+            start_status=f"phase={start_phase} original coroutine source bindings unverified; execution=false"
         return first_result,prefab_result,layout_status,start_status
     finally:
         md.close()
