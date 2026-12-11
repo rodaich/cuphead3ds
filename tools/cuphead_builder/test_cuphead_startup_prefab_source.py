@@ -272,7 +272,7 @@ class StartupPrefabSourceTests(unittest.TestCase):
         if not os.getenv("ARM11_CC"):
             return
         from tools.cuphead_builder.cuphead_boot_prefab_spatial import emit_spatial,emit_canvas_view,emit_canvas
-        from tools.cuphead_builder.cuphead_boot_prefab_abi import emit,emit_source_structure
+        from tools.cuphead_builder.cuphead_boot_prefab_abi import emit,emit_source_structure,execute_source_structure_arm11
         pose=[[0,0,0],[0,0,0,0x3f800000],[0x3f800000]*3]
         spatial=[dict(parent=None,transform_slot=0,active=1,layer=1,tag=0,name="Cup",
                       rect=False,pose=pose,rect_words=[]),
@@ -290,7 +290,16 @@ class StartupPrefabSourceTests(unittest.TestCase):
                                   scalar_rows=0,reference_rows=0)
         canvas=emit_canvas_view(canvas_views)+emit_canvas(canvas_catalog)
         source=emit_source_structure(prefab,report,scalar_rows=0,reference_rows=0)
-        run_private_arm11((emit_spatial(spatial)+canvas).decode("ascii")+emit_fixups(bound)+emit(report)+source+r'''
+        generated=(emit_spatial(spatial)+canvas).decode("ascii")+emit_fixups(bound)+emit(report)+source
+        from tools.cuphead_builder.cuphead_boot_prefab_ui_state import emit as emit_ui,emit_links
+        from tools.cuphead_builder.cuphead_prefab_scalar_source import VerifiedScalarRows
+        scalar=emit_ui(VerifiedScalarRows(((0x020003ed,16,0,3),),((3,0,0x80000000),),1,0))
+        refs=emit_links((((0x02000c59,4,0,0x02fffff9),),((5,0,1),),0))
+        authored=emit_source_structure(prefab,report,scalar_rows=1,reference_rows=1)
+        execute_source_structure_arm11(generated[:-len(source)]+scalar+refs+authored,
+                                       os.environ["ARM11_CC"],owners=2,components=9,
+                                       scalar_rows=1,reference_rows=1)
+        run_private_arm11(generated+r'''
 #include "cuphead_boot_prefab_structure.h"
 #include "cuphead_managed_string.h"
 #include "cuphead_unity_create.h"

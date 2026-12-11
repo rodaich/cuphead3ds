@@ -474,7 +474,8 @@ jobs:
             options+=(--prefab /tmp/cuphead-original-startup-prefab.json
                       --private-first-awake-source "$RUNNER_TEMP/cuphead-original-first-awake.c"
                       --private-prefab-awake-source "$RUNNER_TEMP/cuphead-original-prefab-awake.c"
-                      --private-prefab-ui-layouts "$RUNNER_TEMP/cuphead-original-prefab-ui-layouts.json")
+                      --private-prefab-ui-layouts "$RUNNER_TEMP/cuphead-original-prefab-ui-layouts.json"
+                      --structure-arm11-compiler arm-none-eabi-gcc)
           fi
           python -m tools.cuphead_builder.cuphead_boot_awake_probe \
             "$game/Cuphead_Data/Managed/Assembly-CSharp.dll" \

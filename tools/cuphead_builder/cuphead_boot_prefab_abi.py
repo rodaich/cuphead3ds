@@ -363,3 +363,75 @@ int cup_boot_prefab_materialize_source_structure(uint32_t generation,
 {scalars}{references}    return cup_u_boot_prefab_materialize_structure(generation,&plan,owners,components);
 }}
 '''
+
+
+def execute_source_structure_arm11(source,compiler,*,owners,components,scalar_rows,reference_rows):
+    """Execute the private source structure and verify outputs, never Awake."""
+    from .cuphead_player_template_native import run_private_arm11
+    need(type(owners) is int and 1<=owners<=128 and type(components) is int and
+         1<=components<=1024 and type(scalar_rows) is int and 0<=scalar_rows<=1024 and
+         type(reference_rows) is int and 0<=reference_rows<=1024,
+         "boot_prefab_arm11_fixture_capacity")
+    prefix=(f"#define OWNERS {owners}u\n#define COMPONENTS {components}u\n"
+            f"#define SCALARS {scalar_rows}u\n#define REFS {reference_rows}u\n")
+    witness=r'''
+#include "cuphead_boot_prefab_abi.h"
+#include "cuphead_boot_prefab_fixups.h"
+#include "cuphead_object_arena.h"
+#include "cuphead_unity_create.h"
+static _Alignas(8) unsigned char arena[512u*1024u];
+static unsigned char *owners[OWNERS],*components[COMPONENTS];
+
+#if SCALARS || REFS
+static unsigned char *member(uint32_t i)
+{
+    return i<OWNERS ? owners[i] : i-OWNERS<COMPONENTS ? components[i-OWNERS] : 0;
+}
+static uint32_t word(const unsigned char *p)
+{
+    return (uint32_t)p[0]|((uint32_t)p[1]<<8)|((uint32_t)p[2]<<16)|((uint32_t)p[3]<<24);
+}
+#endif
+int main(void)
+{
+    if (!cup_rt_bind_arena(arena,sizeof arena) ||
+        !cup_boot_prefab_materialize_source_structure(cup_rt_generation(),owners,OWNERS,components,COMPONENTS))
+        return 1;
+    if (cup_boot_prefab_activation.owner_count!=OWNERS || cup_boot_prefab_activation.component_count!=COMPONENTS)
+        return 2;
+    for (uint32_t i=0;i<OWNERS;++i) {
+        const unsigned char *name=0;
+        if (!owners[i] || !cup_u_read_named_gameobject(owners[i],&name) || !name) return 3;
+    }
+    for (uint32_t i=0;i<COMPONENTS;++i) {
+        const CupPrefabComponentSpec *s=&cup_boot_prefab_component_abi[i];
+        unsigned char *owner=0;
+        if (s->owner_index>=OWNERS || !components[i] || cup_rt_typeof(components[i])!=s->exact_native_tag ||
+            !cup_u_read_component_gameobject(components[i],&owner) || owner!=owners[s->owner_index]) return 4;
+    }
+#if SCALARS
+    for (uint32_t i=0;i<SCALARS;++i) {
+        const CupPrefabScalarWrite *w=&cup_boot_prefab_ui_scalar_writes[i];
+        if (w->slot_index>=cup_boot_prefab_ui_scalar_slot_count) return 5;
+        const CupPrefabScalarSlot *s=&cup_boot_prefab_ui_scalar_slots[w->slot_index];
+        const unsigned char *src=member(w->source_index);
+        if (!src || (s->kind==CUP_PREFAB_BOOL ? src[s->offset] : word(src+s->offset))!=w->bits) return 6;
+    }
+#endif
+#if REFS
+    for (uint32_t i=0;i<REFS;++i) {
+        const CupPrefabReferenceFixup *w=&cup_boot_prefab_ui_ref_writes[i];
+        if (w->slot_index>=cup_boot_prefab_ui_ref_slot_count) return 7;
+        const CupPrefabReferenceSlot *s=&cup_boot_prefab_ui_ref_slots[w->slot_index];
+        const unsigned char *src=member(w->source_index);
+        const unsigned char *dest=w->target_index==UINT32_MAX ? 0 : member(w->target_index);
+        if (!src || (w->target_index!=UINT32_MAX && !dest) ||
+            word(src+s->offset)!=(uint32_t)(uintptr_t)dest) return 8;
+    }
+#endif
+    return 0;
+}
+'''
+    run_private_arm11(prefix+source+witness,compiler,extra_sources=(
+        "cuphead_prefab_materialize.c","cuphead_prefab_reference_boot.c",
+        "cuphead_boot_prefab_structure.c","cuphead_managed_string.c","cuphead_unity_scene_view_state.c"))

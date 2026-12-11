@@ -18,7 +18,7 @@ from .cuphead_raycast_compile_probe import safe_frontier
 from .cuphead_startup_prefab_source import OWNER,bound_resource,resource_receipt
 
 
-def probe(assembly,methods_path,boot_scene,prefab,*,first_awake_source=None,prefab_awake_source=None,prefab_ui_layouts=None):
+def probe(assembly,methods_path,boot_scene,prefab,*,first_awake_source=None,prefab_awake_source=None,prefab_ui_layouts=None,structure_compiler=None):
     game=read_methods(methods_path,"Assembly-CSharp.dll")
     md=Metadata(assembly)
     try:
@@ -139,6 +139,23 @@ def probe(assembly,methods_path,boot_scene,prefab,*,first_awake_source=None,pref
                     from .cuphead_boot_prefab_abi import emit_source_structure
                     boot_structure_source=emit_source_structure(prefab,original_abi,
                         scalar_rows=ui_scalar_count,reference_rows=ui_ref_count)
+                if boot_structure_source and activation_data and structure_compiler:
+                    from .cuphead_boot_prefab_abi import execute_source_structure_arm11
+                    from .cuphead_boot_prefab_spatial import emit_spatial,emit_canvas,emit_canvas_view
+                    from .cuphead_player_template_native import PlayerTemplateNativeError
+                    try:
+                        spatial=(emit_spatial(prefab["spatial"]["rows"])+emit_canvas_view(prefab["canvas_view"])+
+                                 emit_canvas(prefab["canvas"])).decode("ascii")
+                        execute_source_structure_arm11(spatial+activation_data+prefab_abi+
+                            ui_scalar_source+ui_ref_source+boot_structure_source,structure_compiler,
+                            owners=original_abi["owner_count"],components=len(original_abi["components"]),
+                            scalar_rows=ui_scalar_count,reference_rows=ui_ref_count)
+                    except (ValueError,OSError,KeyError,TypeError,PlayerTemplateNativeError):
+                        print("Original startup prefab native structure: ARM11 check failed; lifecycle=false")
+                    else:
+                        print("Original startup prefab native structure:",
+                              f"owners={original_abi['owner_count']} components={len(original_abi['components'])} "
+                              f"scalars={ui_scalar_count} refs={ui_ref_count} ARM11 passed; lifecycle=false")
                 print("Original startup prefab source binding:",
                       "structural entry emitted; execution=false" if boot_structure_source else
                       "awaiting complete component ABI; execution=false")
@@ -267,13 +284,14 @@ def main(argv=None):
     parser.add_argument("--private-first-awake-source",type=Path)
     parser.add_argument("--private-prefab-awake-source",type=Path)
     parser.add_argument("--private-prefab-ui-layouts",type=Path)
+    parser.add_argument("--structure-arm11-compiler")
     args=parser.parse_args(argv)
     try:
         boot=json.loads(args.boot_scene.read_text(encoding="utf-8"))
         prefab=json.loads(args.prefab.read_text(encoding="utf-8")) if args.prefab else None
         result,prefab_result,layout_status,start_status=probe(args.original_assembly,args.managed_methods,boot,prefab,
             first_awake_source=args.private_first_awake_source,prefab_awake_source=args.private_prefab_awake_source,
-            prefab_ui_layouts=args.private_prefab_ui_layouts)
+            prefab_ui_layouts=args.private_prefab_ui_layouts,structure_compiler=args.structure_arm11_compiler)
     except (ValueError,OSError,KeyError,TypeError):
         print("Original first Awake: source bindings unverified; execution=false")
         return 1
