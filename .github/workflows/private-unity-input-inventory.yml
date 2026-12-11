@@ -17,7 +17,7 @@ jobs:
         run: python3 -m pip install 'UnityPy>=1.20,<2' dnfile dncil
       - name: Run generic reference tests
         working-directory: tools/cuphead_builder
-        run: python3 -m unittest test_unity_reference_index test_unity_scene_bridge test_managed_script_index test_callback_dependency_audit
+        run: python3 -m unittest test_unity_reference_index test_unity_scene_bridge test_managed_script_index test_callback_dependency_audit test_managed_call_graph
       - name: Check configured archive and scene metadata only
         env:
           PRIVATE_ARCHIVE_URL: ${{ secrets.CUPHEAD_INSTALLATION_URL }}
@@ -76,6 +76,7 @@ jobs:
           from unity_reference_index import resolve_pointer, select_archive_member, ReferenceError
           from managed_script_index import script_identity, assembly_filename, inspect_assembly
           from callback_dependency_audit import audit_lifecycle
+          from managed_call_graph import audit_closure
           records = []
           for block in re.split(r"\n\s*\n", pathlib.Path(sys.argv[1]).read_text(errors="replace")):
               fields = dict(line.split(" = ", 1) for line in block.splitlines() if " = " in line)
@@ -127,6 +128,7 @@ jobs:
                           managed_outcomes=collections.Counter()
                           lifecycle=collections.Counter()
                           callback_audits=[]
+                          call_graphs=[]
                           def load_external(reference):
                               member=select_archive_member(reference,[rec['Path'] for rec in records],entry['Path'])
                               if member in external_cache:
@@ -175,6 +177,7 @@ jobs:
                                               raise ValueError("assembly size mismatch")
                                           methods=inspect_assembly(dll,identity)
                                           callback_audits.append(audit_lifecycle(dll,identity))
+                                          call_graphs.append(audit_closure(dll,identity))
                                           managed_outcomes["matched_type"]+=1
                                           for callback,present in methods.items():
                                               if present: lifecycle[callback]+=1
@@ -191,6 +194,7 @@ jobs:
                           report["managed_metadata_matches"]=dict(managed_outcomes)
                           report["declared_lifecycle_callbacks"]=dict(lifecycle)
                           report["callback_dependency_audits"]=callback_audits
+                          report["call_graphs"]=call_graphs
                       print("PRIVATE_SCENE_METADATA",json.dumps(report))
               except Exception as exc:
                   print("PRIVATE_SCENE_METADATA",json.dumps({"file":target,"status":"parse_failed","error_type":type(exc).__name__}))
