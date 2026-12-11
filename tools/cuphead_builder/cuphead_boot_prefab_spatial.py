@@ -108,6 +108,66 @@ def canvas_authored(resources,owners):
     return {"renderers":renderers,"groups":groups}
 
 
+# Widths from the stock 2017.4.9f1 Canvas type tree. These are
+# serialized values, not a PICA200 projection or a layout solution.
+CANVAS_SIGNED=(("m_RenderMode",32),("m_AdditionalShaderChannelsFlag",32),
+               ("m_SortingLayerID",32),("m_SortingOrder",16),("m_TargetDisplay",8))
+CANVAS_FLAGS=("m_Enabled","m_PixelPerfect","m_ReceivesEvents","m_OverrideSorting",
+              "m_OverridePixelPerfect")
+CANVAS_FLOATS=("m_PlaneDistance","m_SortingBucketNormalizedSize")
+
+
+def canvas_view_authored(resources,owners):
+    from struct import pack,unpack
+    components=[c for owner in owners for c in owner["components"]]
+    cameras={tuple(c["scope"]):i for i,c in enumerate(components) if c["kind"]=="Camera"}
+    need(len(cameras)==sum(c["kind"]=="Camera" for c in components),
+         "boot_prefab_canvas_duplicate_camera")
+    result=[]
+    for i,c in enumerate(components):
+        if c["kind"]!="Canvas":
+            continue
+        scope=tuple(c["scope"])
+        tree=resources.read(scope)
+        need(set(tree)=={"m_GameObject","m_Camera",*CANVAS_FLAGS,*CANVAS_FLOATS,
+                         *(key for key,_ in CANVAS_SIGNED)},"boot_prefab_canvas_schema")
+        pointer=tree["m_Camera"]
+        need(isinstance(pointer,dict) and set(pointer)=={"m_FileID","m_PathID"} and
+             all(type(n) is int for n in pointer.values()),"boot_prefab_canvas_camera_shape")
+        if pointer["m_PathID"]==0:
+            need(pointer["m_FileID"]==0,"boot_prefab_canvas_camera_null_scope")
+            camera=0xffffffff
+        else:
+            target=resources.follow(scope,pointer,"Camera")
+            need(target in cameras,"boot_prefab_canvas_camera_not_in_clone")
+            camera=cameras[target]
+        flags=tuple(bit(tree[name]) for name in CANVAS_FLAGS)
+        signed=[]
+        for name,width in CANVAS_SIGNED:
+            value=tree[name]
+            need(type(value) is int and -(1<<(width-1))<=value<(1<<(width-1)),
+                 "boot_prefab_canvas_signed_width")
+            signed.append(value&0xffffffff)
+        floats=[]
+        for name in CANVAS_FLOATS:
+            value=tree[name]
+            need(type(value) is float and abs(value)<float("inf"),"boot_prefab_canvas_float")
+            raw=pack("<f",value)
+            need(unpack("<f",raw)[0]==value,"boot_prefab_canvas_float_width")
+            floats.append(unpack("<I",raw)[0])
+        result.append([i,camera,*flags,*signed,*floats])
+    return result
+
+
+def emit_canvas_view(rows):
+    need(all(len(row)==14 and all(type(v) is int and 0<=v<=0xffffffff for v in row)
+             for row in rows),"boot_prefab_canvas_row_shape")
+    body=",\n".join("{"+",".join(f"0x{x:08x}u" for x in row)+"}" for row in rows) or "{0}"
+    return (("#include \"cuphead_boot_prefab_canvas.h\"\n"
+             "const CupBootCanvasViewRow cup_boot_prefab_canvas_views[]={\n"+body+"\n};\n")
+            +f"const uint32_t cup_boot_prefab_canvas_view_count={len(rows)}u;\n").encode("ascii")
+
+
 def emit_canvas(authored):
     group=authored["groups"]
     rows=",\n".join("{"+str(index)+"u,{"+",".join(f"0x{x:08x}u" for x in state)+"}}"
