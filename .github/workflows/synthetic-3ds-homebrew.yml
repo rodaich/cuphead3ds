@@ -19,7 +19,7 @@ jobs:
       - name: Validate original synthetic Unity serialized binary and hierarchy
         working-directory: tools/cuphead_builder
         run: |
-          python -m unittest test_unity_scene_bridge test_native_lifecycle_fixture
+          python -m unittest test_unity_scene_bridge test_native_lifecycle_fixture test_native_unity_api_fixture
           python unity_scene_fixture.py unity-output
       - uses: actions/upload-artifact@v4
         with:
@@ -96,9 +96,9 @@ jobs:
               import -window root evidence/screen.png || true
               convert evidence/screen.png -filter point -resize 300% evidence/screen-ocr.png || true
               tesseract evidence/screen-ocr.png evidence/screen --psm 11 2>/dev/null || true
-              if grep -Fxq "SYNTHETIC_NATIVE_LIFECYCLE_PASS_44" "$XDG_DATA_HOME/azahar-emu/sdmc/synthetic-arm11-pass.txt" 2>/dev/null; then
+              if grep -Fxq "SYNTHETIC_UNITY_API_PASS_46" "$XDG_DATA_HOME/azahar-emu/sdmc/synthetic-arm11-pass.txt" 2>/dev/null; then
                 cat "$XDG_DATA_HOME/azahar-emu/sdmc/synthetic-arm11-pass.txt"
-                echo "Verified synthetic Unity scene bridge, six AOT instance callbacks and framebuffer CRC in Azahar"
+                echo "Verified synthetic Unity API calls, scene lifecycle and framebuffer CRC in Azahar"
                 exit 0
               fi
               if ! kill -0 "$pid" 2>/dev/null; then break; fi

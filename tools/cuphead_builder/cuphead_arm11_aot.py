@@ -434,6 +434,25 @@ def unity_equality(operand):
             and operand.get("signature_hex") == "000202128205128205")
 
 
+def unity_public_member(operand, symbol, sig=None):
+    return (isinstance(operand, dict) and operand.get("kind") == "metadata_token"
+            and operand.get("table") == "MemberRef"
+            and operand.get("symbol") == symbol
+            and operand.get("scope_assembly") in ("UnityEngine.CoreModule", "UnityEngine")
+            and (sig is None or operand.get("signature_hex") == sig))
+
+
+def unity_game_object_type(operand, externals):
+    if not unity_public_member(operand, "UnityEngine.Component::get_gameObject"):
+        return None
+    blob = bytes.fromhex(operand.get("signature_hex") or "")
+    require(blob[:3] == b"\x20\x00\x12", "unexpected Component.gameObject signature")
+    token, end = class_token_at(blob, 3, allow_external=True)
+    require(end == len(blob) and externals.get(token) == "UnityEngine.GameObject",
+            "unverified GameObject reference ABI")
+    return token
+
+
 def unity_transform_type(operand, externals):
     if not (isinstance(operand, dict) and operand.get("kind") == "metadata_token"
             and operand.get("table") == "MemberRef"
@@ -896,6 +915,23 @@ def lower_method(token, record, get_sig, methods, fields, enum32, ref_types, met
                 kind = "val:" + zero_type
                 adds, pushed = 1, (kind,)
                 statement = f"{stack(0, kind)} = ({ctype(kind)}){{0}};"
+            elif unity_registry and op == "call" and unity_public_member(operand, "UnityEngine.Application::set_targetFrameRate", "00010108"):
+                require(height >= 1 and types[-1] == "value", "targetFrameRate requires Int32")
+                drops, required = 1, ("value",)
+                statement = f"cup_u_set_target_frame_rate({stack(1)});"
+            elif unity_registry and op in {"call", "callvirt"} and (game_type := unity_game_object_type(operand, externals)):
+                require(height and (types[-1] == "self" or is_ref(types[-1])), "gameObject requires a registered component")
+                required = (types[-1],)
+                result_kind = "ref:" + game_type
+                drops = adds = 1
+                pushed = (result_kind,)
+                statement = f"{stack(1, result_kind)} = cup_u_get_game_object({stack(1, types[-1])});"
+            elif unity_registry and op in {"call", "callvirt"} and unity_public_member(operand, "UnityEngine.GameObject::SetActive", "20010102"):
+                require(height >= 2 and is_ref(types[-2]) and externals.get(types[-2][4:]) == "UnityEngine.GameObject" and types[-1] == "value",
+                        "SetActive requires a typed GameObject and Boolean")
+                required = types[-2:]
+                drops = 2
+                statement = f"cup_u_set_active({stack(2, types[-2])}, {stack(1)});"
             elif unity_registry and op == "call" and unity_equality(operand):
                 require(height >= 2 and all(is_ref(x) or x in ("self", "null") for x in types[-2:]),
                         "Unity Object equality requires two references")
@@ -1270,6 +1306,12 @@ def emit_c(methods, roots, fields=None, enum32=None, ref_types=None, method_owne
         header += ["extern int cup_rt_store_ref(unsigned char *slot, unsigned char *object, u32 type_token);"]
     if test_types or store_types or any("cup_rt_typeof(" in body for body in bodies):
         header.append("extern u32 cup_rt_typeof(const unsigned char *object);")
+    if any("cup_u_set_target_frame_rate(" in x for x in bodies):
+        header.append("extern void cup_u_set_target_frame_rate(u32 rate);")
+    if any("cup_u_get_game_object(" in x for x in bodies):
+        header.append("extern unsigned char *cup_u_get_game_object(unsigned char *component);")
+    if any("cup_u_set_active(" in x for x in bodies):
+        header.append("extern void cup_u_set_active(unsigned char *object, u32 active);")
     if any("cup_u_equal(" in x for x in bodies):
         header.append("extern u32 cup_u_equal(unsigned char *left, unsigned char *right);")
     if any("cup_match_collider2d" in x for x in bodies):
