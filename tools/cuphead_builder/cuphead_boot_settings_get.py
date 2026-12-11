@@ -183,7 +183,7 @@ def emit_io(key):
 #include "cuphead_object_arena.h"
 #include "cuphead_managed_string.h"
 
-static unsigned char *settings_pref_key(void)
+unsigned char *cup_aot_settings_pref_key(void)
 {
     const uint16_t units[]={PREF_KEY_UNITS};
     return cup_rt_intern_string(units,sizeof units/sizeof *units);
@@ -193,7 +193,7 @@ int cup_aot_settings_pref_has_key(CupBootSettingsIo *io,uint32_t *present)
 {
     if (!io || !io->has_key || !present) return 0;
     const uint32_t generation=cup_rt_generation();
-    unsigned char *key=settings_pref_key();
+    unsigned char *key=cup_aot_settings_pref_key();
     uint32_t value=0;
     if (!key || io->has_key(io->context,key,&value)!=1 || value>1u || generation!=cup_rt_generation())
         return 0;
@@ -211,7 +211,7 @@ int cup_aot_settings_pref_save(CupBootSettingsIo *io,unsigned char *data)
     if (io->to_json(io->context,data,&value)!=1 || generation!=cup_rt_generation() ||
         !cup_rt_string_length(value,&length))
         return 0;
-    unsigned char *key=settings_pref_key();
+    unsigned char *key=cup_aot_settings_pref_key();
     return key && io->set_string(io->context,key,value)==1 && generation==cup_rt_generation() &&
         io->flush(io->context)==1 && generation==cup_rt_generation();
 }

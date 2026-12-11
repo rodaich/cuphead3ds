@@ -228,3 +228,66 @@ int main(void)
     return 0;
 }
 ''',os.environ["ARM11_CC"],extra_sources=("cuphead_managed_string.c",))
+
+    def test_pref_store_journal_round_trips_and_recovers_without_treating_corruption_as_absent(self):
+        from pathlib import Path
+        import shutil
+        import subprocess
+        import tempfile
+        compiler=shutil.which("cc")
+        if not compiler:
+            self.skipTest("host C compiler unavailable")
+        native=Path(__file__).with_name("native")
+        with tempfile.TemporaryDirectory() as tmp:
+            root=Path(tmp)
+            data=root/"data"
+            data.mkdir()
+            source=root/"test.c"
+            source.write_text(r'''
+#include "cuphead_settings_pref_store.h"
+#include "cuphead_managed_string.h"
+#include "cuphead_object_arena.h"
+#include <stdio.h>
+
+static _Alignas(8) unsigned char arena[8192], other[8192];
+
+static int truncate_file(const char *path)
+{
+    FILE *f=fopen(path,"wb");
+    return f && fclose(f)==0;
+}
+int main(int argc,char **argv)
+{
+    if (argc!=2 || !cup_rt_bind_arena(arena,sizeof arena)) return 1;
+    uint16_t k[]={'k'},w[]={'w'},a[]={0,0xd83d,0xde00},b[]={'b'};
+    unsigned char *key=cup_rt_intern_string(k,1),*wrong=cup_rt_intern_string(w,1),
+                  *first=cup_rt_intern_string(a,3),*second=cup_rt_intern_string(b,1),*value=0;
+    CupSettingsPrefStore s={0},probe={0};
+    uint32_t present=5;
+    if (!key || !wrong || !first || !second || !cup_settings_pref_open(&s,argv[1],key) ||
+        !cup_settings_pref_has_key(&s,key,&present) || present ||
+        cup_settings_pref_has_key(&s,wrong,&present)) return 2;
+    if (!cup_settings_pref_set_string(&s,key,first) ||
+        !cup_settings_pref_get_string(&s,key,&value) || value!=first ||
+        !cup_settings_pref_open(&probe,argv[1],key) ||
+        !cup_settings_pref_has_key(&probe,key,&present) || present) return 3;
+    if (!cup_settings_pref_flush(&s) || s.serial!=1 ||
+        !cup_settings_pref_set_string(&s,key,second) || !cup_settings_pref_flush(&s) || s.serial!=2 ||
+        !cup_settings_pref_open(&probe,argv[1],key) || !cup_settings_pref_get_string(&probe,key,&value) ||
+        value!=second || probe.serial!=2) return 4;
+    if (cup_settings_pref_open(&probe,argv[1],wrong) ||
+        !truncate_file(s.paths[s.active]) || !cup_settings_pref_open(&probe,argv[1],key) ||
+        !cup_settings_pref_get_string(&probe,key,&value) || value!=first || probe.serial!=1) return 5;
+    if (!truncate_file(s.paths[s.active^1]) || cup_settings_pref_open(&probe,argv[1],key)) return 6;
+    if (!cup_rt_bind_arena(other,sizeof other) || cup_settings_pref_get_string(&s,key,&value) ||
+        cup_settings_pref_flush(&s)) return 7;
+    return 0;
+}
+''',encoding="ascii")
+            executable=root/"test"
+            subprocess.run([compiler,"-std=c11","-Wall","-Wextra","-Werror","-fsanitize=undefined",
+                            "-fno-sanitize-recover=all","-I",str(native),str(source),
+                            *(str(native/(name+".c")) for name in (
+                                "cuphead_settings_pref_store","cuphead_managed_string","cuphead_object_arena")),
+                            "-o",str(executable)],check=True,capture_output=True)
+            subprocess.run([str(executable),str(data)],check=True,capture_output=True)

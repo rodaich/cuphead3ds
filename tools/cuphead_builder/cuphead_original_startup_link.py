@@ -171,7 +171,8 @@ def build(directory,assembly,output,devkitpro):
     with tempfile.TemporaryDirectory(prefix="cuphead-private-startup-") as temporary:
         tmp=Path(temporary)
         objs=[]
-        for unit in (PLATFORM/"cuphead_original_startup_3ds.c",NATIVE/"cuphead_hid_3ds.c"):
+        for unit in (PLATFORM/"cuphead_original_startup_3ds.c",NATIVE/"cuphead_hid_3ds.c",
+                     NATIVE/"cuphead_settings_pref_store.c"):
             obj=tmp/(unit.stem+".o")
             invoke((cc,*arch,"-D__3DS__","-O2","-std=gnu11","-Wall","-Wextra","-Werror",
                     "-mword-relocations","-ffunction-sections","-fdata-sections",

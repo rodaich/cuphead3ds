@@ -49,6 +49,7 @@ typedef struct {
     int (*fetch_action)(void *,unsigned char **);
     int (*invoke_action)(void *,unsigned char *);
 } CupBootSettingsIo;
+unsigned char *cup_aot_settings_pref_key(void);
 int cup_aot_settings_pref_has_key(CupBootSettingsIo *,uint32_t *);
 int cup_aot_settings_pref_save(CupBootSettingsIo *,unsigned char *);
 int cup_aot_settings_pref_apply(CupBootSettingsIo *,const CupBootSettingsGetter *);
