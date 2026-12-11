@@ -98,6 +98,31 @@ class StartupPrefabSourceTests(unittest.TestCase):
         with self.assertRaisesRegex(p.StartupPrefabError,"activation_target_wrong_script"):
             p.activation_links(resources(nodes),owners,expected)
 
+    def test_all_activation_links_survive_a_one_shot_resolved_reference_stream(self):
+        source=("resources.assets",3)
+        target_file="child.assets"
+        identities={"rewired":("Rewired","InputManager",0x02000c59),
+                    "eventSystem":("","CupheadEventSystem",0x02000441),
+                    "controlMapper":("Rewired","ControlMapper",0x02000c0d)}
+        references=[ref("/m_GameObject",1,"GameObject")]
+        components=[]
+        for i,(field,(namespace,script,_)) in enumerate(identities.items(),17):
+            references.append(ref("/"+field,i,"MonoBehaviour",target_file))
+            components.append({"scope":(target_file,i),
+                               "script":("Assembly-CSharp.dll",namespace,script)})
+        owners=[{"components":[{"scope":source,"script":("Assembly-CSharp.dll","","Cuphead")}]},
+                {"components":components}]
+        def load_node(*loc):
+            self.assertEqual(loc,source)
+            return {"status":"script_generated","references":(r for r in references)}
+        resource=SimpleNamespace(resolver=SimpleNamespace(load_node=load_node))
+        self.assertEqual(p.activation_links(resource,owners,identities),
+                         [{"field":field,"type_tag":tag,"owner":1,"component":i}
+                          for i,(field,(_,_,tag)) in enumerate(identities.items())])
+        references.append(references[1])
+        with self.assertRaisesRegex(p.StartupPrefabError,"required_edge_unverified"):
+            p.activation_links(resource,owners,identities)
+
     def test_boot_calls_bind_the_local_component_not_gameobject(self):
         concrete=SimpleNamespace(TypeNamespace="",TypeName="Cuphead",
                                  Flags=SimpleNamespace(tdInterface=False,tdAbstract=False))

@@ -313,7 +313,7 @@ def activation_links(resources,owners,identities):
     root_script,=(row for row in owners[0]["components"]
                   if row.get("script") in ((GAME,"","Cuphead"),("Assembly-CSharp","","Cuphead")))
     source=tuple(root_script["scope"])
-    node=resources.resolver.load_node(*source)
+    node=prefab_node(resources.resolver,source)
     need(node["status"] in ("decoded","script_generated"),"startup_prefab_activation_source_unverified")
     # The clone must resolve to actual remapped component slots, never to
     # file/path IDs interpreted as arena pointers or assets outside the tree.
