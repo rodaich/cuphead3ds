@@ -914,6 +914,47 @@ int main(void){
             with self.assertRaisesRegex(m.StageStorageError,"unverified_ui_vertex_array"):
                 ui.build(scope,(canon,))
 
+    def test_exact_empty_rewired_base_never_contributes_foreign_offsets(self):
+        from unittest.mock import patch
+        raw,canon,local,child=fixture()
+        root=local.Extends.row
+        ref=Row(TypeNamespace="Rewired.Data",TypeName="UserDataStore",
+                ResolutionScope=link("AssemblyRef",Row(Name="Rewired_Core")))
+        raw.refs.append(ref)
+        raw.ref_ids[id(ref)]=2
+        child.Extends=link("TypeRef",ref)
+        base=Row(Extends=link("TypeRef",root),Flags=copy.copy(local.Flags),FieldList=[])
+        definitions=[None]*0x1ab
+        definitions[-1]=base
+        table=Row(TypeDef=Row(rows=definitions),TypeRef=Row(rows=[root]))
+        fixture_bytes=b"controlled rewired image"
+        image=Row(net=Row(mdtables=table),__data__=fixture_bytes)
+        prior=raw.scoped
+        def scoped(r,module,name):
+            if r is ref:
+                self.assertEqual((module,name),("Rewired_Core","Rewired.Data.UserDataStore"))
+                return table,base
+            return prior(r,module,name)
+        raw.scoped=scoped
+        raw.linked_image=lambda r,mn:image if r is ref.ResolutionScope.row and mn=="Rewired_Core" else None
+        scope=(m.ASSEMBLY,"","FixtureSprite")
+        with self.assertRaisesRegex(m.StageStorageError,"unverified_rewired_store_prefix"):
+            raw.build(scope,(canon,))
+        with patch.object(m,"AUDITED_REWIRED_SHA",hashlib.sha256(fixture_bytes).hexdigest()):
+            result=raw.build(scope,(canon,))
+            self.assertEqual(result["linked_rewired_prefix"]["instance_payload_bytes"],0)
+            self.assertEqual(result["linked_rewired_prefix"]["typedef_token"],0x020001ab)
+            self.assertEqual(result["authoritative_component"]["instance_payload_bytes"],8)
+            self.assertEqual(result["fields"]["0x04000002"]["offset"],0)
+            self.assertEqual(raw.resolve_reference(9),("0x01000002","Rewired.Data.UserDataStore"))
+            base.FieldList=local.FieldList
+            with self.assertRaisesRegex(m.StageStorageError,"unverified_rewired_store_prefix"):
+                raw.build(scope,(canon,))
+            base.FieldList=[]
+            table.ClassLayout=Row(rows=[Row(Parent=link("TypeDef",base))])
+            with self.assertRaisesRegex(m.StageStorageError,"unverified_rewired_store_prefix"):
+                raw.build(scope,(canon,))
+
     def test_game_inherits_authentic_ui_prefix_without_reusing_foreign_tokens(self):
         with tempfile.TemporaryDirectory() as directory:
             raw,canon,child,unused,_,foreign_leaf,_=self.linked_fixture(Path(directory))

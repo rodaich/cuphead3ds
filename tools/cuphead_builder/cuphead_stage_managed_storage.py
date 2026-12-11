@@ -13,6 +13,10 @@ except ImportError:
 
 UNITY_UI="UnityEngine.UI"
 UI_BEHAVIOUR="UnityEngine.EventSystems.UIBehaviour"
+REWIRED="Rewired_Core"
+REWIRED_EMPTY_STORE="Rewired.Data.UserDataStore"
+REWIRED_EMPTY_STORE_RID=0x1ab
+AUDITED_REWIRED_SHA="85bc58b11e3f1bb160ecd9ef51ede81b3e81c293a78625e7dca0ad1da9a25602"
 STRONG_MONO=bytes.fromhex("b77a5c561934e089")
 ENGINE_VALUE_FIELDS={
     "UnityEngine.Vector2":("x","y"),"UnityEngine.Vector3":("x","y","z"),
@@ -255,6 +259,27 @@ class RawStorage:
              and type_name(parent.row)=="UnityEngine.MonoBehaviour",
              "unverified_ui_zero_prefix")
         self.scoped(parent.row,"UnityEngine.CoreModule","UnityEngine.MonoBehaviour")
+
+    def empty_rewired_store(self,ref):
+        """No inherited managed fields for the exact audited Rewired store."""
+        label="unverified_rewired_store_prefix"
+        table,base=self.scoped(ref,REWIRED,REWIRED_EMPTY_STORE)
+        image=self.linked_image(ref.ResolutionScope.row,REWIRED)
+        digest=hashlib.sha256(bytes(image.__data__)).hexdigest()
+        definitions=rows(table,"TypeDef")
+        parent=base.Extends
+        need(image.net.mdtables is table and digest==AUDITED_REWIRED_SHA and
+             len(definitions)>=REWIRED_EMPTY_STORE_RID and definitions[REWIRED_EMPTY_STORE_RID-1] is base
+             and base.Flags.tdAutoLayout and not base.Flags.tdSequentialLayout and
+             not base.Flags.tdExplicitLayout and not base.Flags.tdInterface and not base.FieldList and
+             not any(edge.Owner.row is base for edge in rows(table,"GenericParam")) and
+             not any(edge.Parent.row is base for edge in rows(table,"ClassLayout")) and
+             table_name(parent)=="TypeRef" and parent.row is not None and
+             any(row is parent.row for row in rows(table,"TypeRef")) and
+             type_name(parent.row)=="UnityEngine.MonoBehaviour",label)
+        self.scoped(parent.row,"UnityEngine.CoreModule","UnityEngine.MonoBehaviour")
+        return {"assembly":REWIRED+".dll","assembly_sha256":digest,
+                "typedef_token":0x02000000|REWIRED_EMPTY_STORE_RID,"instance_payload_bytes":0}
 
     def nested_engine_reference(self,row):
         """Walk original TypeRefs and linked NestedClass ownership together."""
@@ -549,6 +574,9 @@ class RawStorage:
         try:
             if table_name(scope)=="TypeRef":
                 return tok,self.nested_engine_reference(row)
+            if self.assembly==ASSEMBLY and name==REWIRED_EMPTY_STORE:
+                self.empty_rewired_store(row)
+                return tok,name
             module=ENGINE_REF_SCOPES.get(name) or PLAIN_ENGINE_REF_SCOPES.get(name)
             if name in CLR_REFERENCE_TYPES:
                 module="mscorlib"
@@ -859,6 +887,7 @@ class RawStorage:
              "unverified_concrete_script")
         cursor=target
         foreign_prefix=None
+        rewired_prefix=None
         chain=[]
         visited=set()
         while True:
@@ -879,6 +908,12 @@ class RawStorage:
                 parent_name=type_name(parent.row)
                 if parent_name=="UnityEngine.MonoBehaviour":
                     self.scoped(parent.row,"UnityEngine.CoreModule",parent_name)
+                elif self.assembly==ASSEMBLY and parent_name==REWIRED_EMPTY_STORE:
+                    try:
+                        rewired_prefix=self.empty_rewired_store(parent.row)
+                    except StageStorageError as exc:
+                        exc.private.setdefault("base_module",REWIRED)
+                        raise
                 elif self.assembly==ASSEMBLY and parent_name==UI_BEHAVIOUR:
                     self.empty_ui_prefix(parent.row)
                 elif self.assembly==ASSEMBLY and parent_name.startswith(
@@ -905,6 +940,8 @@ class RawStorage:
         if foreign_prefix is not None:
             layout["linked_ui_prefix"]=foreign_prefix
             offset=foreign_prefix["authoritative_component"]["instance_payload_bytes"]
+        if rewired_prefix is not None:
+            layout["linked_rewired_prefix"]=rewired_prefix
         previous=None
 
         def resolve(kind,coded):
