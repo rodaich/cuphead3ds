@@ -1,0 +1,119 @@
+import os
+from types import SimpleNamespace
+import unittest
+
+from tools.cuphead_builder.cuphead_boot_noise_source import emit_noise_resume,noise_slot,source_noise_prefab
+from tools.cuphead_builder.cuphead_player_template_native import run_private_arm11
+
+class BootNoiseTests(unittest.TestCase):
+    def test_typed_source_and_slot_never_accept_unrelated_components(self):
+        from tools.cuphead_builder.test_cuphead_startup_prefab_source import ref
+        base=("a.assets",1)
+        target=("b.assets",2)
+        script=("b.assets",8)
+        rows={base:{"status":"script_generated","references":[
+                        ref("/noiseHandler",2,"MonoBehaviour","b.assets")]},
+              target:{"status":"script_header","references":[ref("/m_GameObject",3,"GameObject"),
+                                                            ref("/m_Script",8,"MonoScript")]},
+              ("b.assets",3):{"type":"GameObject","references":[ref("/m_Component/0/component",2,"MonoBehaviour")]}}
+        meta={"m_AssemblyName":"Assembly-CSharp.dll","m_Namespace":"","m_ClassName":"AudioNoiseHandler"}
+        api=SimpleNamespace(resolver=SimpleNamespace(load_node=lambda *location:rows[location]),
+                            read=lambda key:meta if key==script else {})
+        self.assertEqual(source_noise_prefab(api,base),
+                         {"component":target,"owner":("b.assets",3),"type_tag":0x020003ce})
+        meta["m_Namespace"]="Other"
+        with self.assertRaisesRegex(ValueError,"wrong_prefab_script"):
+            source_noise_prefab(api,base)
+        field={"owner_token":"0x020003ed","symbol":"Cuphead::noiseHandler",
+               "object_size":16,"offset":8,"signature_hex":"06128f38"}
+        layout={"fields":{"0x0400170b":field},"object_sizes":{"0x020003ed":16}}
+        self.assertEqual(noise_slot(layout),(16,8))
+        field["offset"]=9
+        with self.assertRaisesRegex(ValueError,"wrong_native_slot"):
+            noise_slot(layout)
+
+    @unittest.skipUnless(os.getenv("ARM11_CC"),"requires ARM11 compiler")
+    def test_noise_clone_updates_field_and_retains_world_pose_and_membership(self):
+        run_private_arm11(emit_noise_resume((12,4))+r'''
+#include "cuphead_boot_statics.h"
+#include "cuphead_scene_membership.h"
+#include "cuphead_unity_create.h"
+#include "cuphead_unity_objects.h"
+static _Alignas(8) unsigned char arena[4096];
+static unsigned char *created,*created_tr;
+static unsigned calls,fail_pose;
+static const CupTransformPoseWords identity={
+    {0,0,0},{0,0,0,0x3f800000u},{0x3f800000u,0x3f800000u,0x3f800000u}
+};
+static const CupTransformPoseWords position={
+    {0x3f800000u,0x40000000u,0x80000000u},{0,0,0,0x3f800000u},
+    {0x3f800000u,0x3f800000u,0x3f800000u}
+};
+
+static unsigned char *boot(uint32_t tag,uint32_t size,const CupTransformPoseWords *pose,
+    unsigned char **go,unsigned char **tr,int admit)
+{
+    *go=cup_rt_new(CUP_NATIVE_GAMEOBJECT,4); *tr=cup_rt_new(CUP_NATIVE_TRANSFORM,4);
+    unsigned char *actor=cup_rt_new(tag,size);
+    const CupPrefabOwnerBoot owner={*go,*tr,UINT32_MAX,1u,CUP_U_TRANSFORM_PLAIN,0u,pose};
+    const CupPrefabComponentBoot components[]={{*tr,0},{actor,0}};
+    const CupSceneMembershipComponent rows[]={{*tr,*tr,0},{actor,*tr,0}};
+    if (!actor || !cup_u_register_prefab_structure(&owner,1,components,2) ||
+        !cup_u_publish_complete_world_pose(*tr,pose) ||
+        (admit && !cup_u_scene_membership_admit(cup_rt_generation(),*tr,rows,2))) return 0;
+    return actor;
+}
+static int instantiate(void *expected,unsigned char *source,unsigned char **out)
+{
+    if (expected!=source) return 0;
+    ++calls;
+    unsigned char *owner;
+    created=boot(0x020003ceu,4,&position,&owner,&created_tr,!fail_pose);
+    *out=created;
+    return created!=0;
+}
+static int order(const CupSceneComponentRow *rows,uint32_t n,uint32_t *out,void *ctx)
+{
+    if (!rows || !out || ctx) return 0;
+    for(uint32_t i=0;i<n;++i) out[i]=i;
+    return 1;
+}
+static uint32_t word(const unsigned char *p)
+{
+    return (uint32_t)p[0]|(uint32_t)p[1]<<8|(uint32_t)p[2]<<16|(uint32_t)p[3]<<24;
+}
+int main(void)
+{
+    if (!cup_rt_bind_arena(arena,sizeof arena) ||
+        !cup_u_scene_membership_open(cup_rt_generation(),order,0)) return 1;
+    uint32_t g=cup_rt_generation();
+    unsigned char *cup_go,*cup_tr,*source_go,*source_tr;
+    unsigned char *cup=boot(0x020003edu,12,&identity,&cup_go,&cup_tr,1);
+    unsigned char *source=boot(0x020003ceu,4,&position,&source_go,&source_tr,0);
+    if (!cup || !source || !cup_u_boot_store_current(cup) ||
+        !cup_u_scene_membership_set_complete(g,1) ||
+        !cup_rt_store_ref(cup+4,source,0x020003ceu) ||
+        cup_aot_boot_noise_resume(cup,source,instantiate,source) || calls) return 2;
+    if (!cup_u_scene_membership_mark_persistent(g,cup_go) ||
+        !cup_aot_boot_noise_resume(cup,source,instantiate,source) || calls!=1 ||
+        !created || created==source || word(cup+4)!=(uint32_t)(uintptr_t)created ||
+        !cup_u_scene_contains_live(g,created,0x020003ceu,created_tr)) return 3;
+    unsigned char *parent=0;
+    CupTransformPoseWords pose;
+    if (!cup_u_read_transform_parent(created_tr,CUP_NATIVE_TRANSFORM,&parent) || parent!=cup_tr ||
+        !cup_u_read_verified_local_pose(created_tr,&pose) ||
+        pose.position[0]!=position.position[0] || pose.position[1]!=position.position[1] ||
+        pose.position[2]!=position.position[2] ||
+        !cup_u_read_complete_world_pose(created_tr,&pose) || pose.position[2]!=position.position[2] ||
+        cup_aot_boot_noise_resume(cup,source,instantiate,source) || calls!=1 ||
+        cup_u_scene_membership_remove(g,created_tr)) return 4;
+    /* Admission/SetParent fault occurs after the managed field assignment. */
+    fail_pose=1;
+    if (!cup_rt_store_ref(cup+4,source,0x020003ceu) ||
+        cup_aot_boot_noise_resume(cup,source,instantiate,source) || calls!=2 ||
+        word(cup+4)!=(uint32_t)(uintptr_t)created ||
+        !cup_u_read_transform_parent(created_tr,CUP_NATIVE_TRANSFORM,&parent) || parent) return 5;
+    return 0;
+}
+''',os.environ["ARM11_CC"],extra_sources=("cuphead_boot_noise.c","cuphead_boot_statics.c",
+                                         "cuphead_scene_membership.c"))

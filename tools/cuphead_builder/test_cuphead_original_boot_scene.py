@@ -119,6 +119,16 @@ class OriginalBootSceneTests(unittest.TestCase):
         self.assertIn(b"cup_boot_scene_forest_contract = {0u,",source)
         self.assertNotIn(b"cup_root_pack_forest_contract",source)
         self.assertNotIn(b"cup_aot_",source)
+        owner=next(row for row in graph["objects"] if row["path_id"]==20)
+        for slot,key,pid,enabled in ((2,"GUILayer",80,1),(3,"FlareLayer",81,0)):
+            owner["references"].append(edge(f"/m_Component/{slot}/component",pid,key,file_id=0))
+            graph["objects"].append(dict(type=key,path_id=pid,status="decoded",
+                fields={"m_Enabled":enabled},references=[edge("/m_GameObject",20,"GameObject",file_id=0)]))
+        legacy,first=boot.bind_native_boot_scene(graph,sources,receipt,layout,engine_sizes=sizes)
+        self.assertEqual(legacy.legacy_layers,((2,0x02ffffec,1),(3,0x02ffffed,0)))
+        self.assertEqual(first,receiver)
+        if os.getenv("ARM11_CC"):
+            verify_scene_forest_arm11(legacy,os.environ["ARM11_CC"],boot_receiver=first)
         with self.assertRaisesRegex(ValueError,"unverified_native_receiver"):
             render_private_forest_source(batch,boot_receiver=0)
         if os.getenv("ARM11_CC"):

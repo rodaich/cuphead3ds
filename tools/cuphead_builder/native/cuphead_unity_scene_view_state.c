@@ -77,3 +77,27 @@ int cup_u_read_camera_state(const unsigned char *camera,CupCameraAuthoredState *
     *state=(CupCameraAuthoredState){(flags>>1)&1u,(flags>>2)&1u,size,fov,near_clip,far_clip,depth,read_word(camera+24)};
     return 1;
 }
+
+uint32_t cup_u_legacy_view_layer_payload_bytes(void) { return 4u; }
+
+static int legacy_view(const unsigned char *layer,uint32_t kind)
+{
+    return (kind==CUP_NATIVE_GUI_LAYER || kind==CUP_NATIVE_FLARE_LAYER) &&
+           verified(layer,kind,cup_u_legacy_view_layer_payload_bytes());
+}
+
+int cup_u_publish_legacy_view_layer(unsigned char *layer,uint32_t kind,uint32_t enabled)
+{
+    if (!legacy_view(layer,kind) || enabled>1u) return 0;
+    write_word(layer,1u|(enabled<<1));
+    return 1;
+}
+
+int cup_u_read_legacy_view_layer(const unsigned char *layer,uint32_t kind,uint32_t *enabled)
+{
+    if (!enabled || !legacy_view(layer,kind)) return 0;
+    const uint32_t flags=read_word(layer);
+    if (flags!=1u && flags!=3u) return 0;
+    *enabled=flags>>1;
+    return 1;
+}

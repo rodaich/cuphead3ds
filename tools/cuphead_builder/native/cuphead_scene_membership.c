@@ -398,6 +398,49 @@ static const Member *scene_member(const unsigned char *component)
     return 0;
 }
 
+int cup_u_scene_reparent_leaf_to_persistent_identity(uint32_t generation,
+    const unsigned char *child,const unsigned char *parent)
+{
+    if (enumerating || !complete || !current(generation) || world_revision==UINT32_MAX ||
+        !child || !parent || child==parent || persistent_slot(child)>=0 || persistent_slot(parent)<0)
+        return 0;
+    const Member *c=scene_member(child),*p=scene_member(parent);
+    uint32_t active_child=0,active_parent=0;
+    unsigned char *prior=0;
+    if (!c || !p || c->root!=child || p->root!=parent ||
+        !cup_u_read_transform_parent(child,CUP_NATIVE_TRANSFORM,&prior) || prior ||
+        !cup_u_read_transform_parent(parent,CUP_NATIVE_TRANSFORM,&prior) || prior ||
+        !cup_u_read_transform_owner_active_in_hierarchy(child,CUP_NATIVE_TRANSFORM,&active_child) ||
+        !cup_u_read_transform_owner_active_in_hierarchy(parent,CUP_NATIVE_TRANSFORM,&active_parent) ||
+        active_child!=1u || active_parent!=1u)
+        return 0;
+    for (uint32_t i=0;i<used;++i)
+        if (members[i].root==child) {
+            const CupSceneComponentRow *r=&members[i].row;
+            const CupSceneMembershipComponent part={r->component,r->transform,r->excluded_by_dontsave};
+            if (r->transform!=child || !component_matches(&part))
+                return 0;
+        }
+    /* This single-threaded registry operation validates and commits only
+     * after proving that the child is a leaf and the parent world is exact
+     * identity. No callbacks/intermediate membership state are exposed. */
+    if (!cup_u_reparent_leaf_into_identity(child,parent))
+        return 0;
+    for (uint32_t i=0;i<used;++i)
+        if (members[i].root==child)
+            members[i].root=parent;
+    for (uint32_t i=0;i<observed_root_count;++i)
+        if (observed_roots[i]==child) {
+            for (uint32_t j=i+1;j<observed_root_count;++j)
+                observed_roots[j-1]=observed_roots[j];
+            --observed_root_count;
+            break;
+        }
+    if (world_revision)
+        ++world_revision;
+    return 1;
+}
+
 int cup_u_scene_contains_live(uint32_t generation,const unsigned char *component,uint32_t type,
                               const unsigned char *transform)
 {

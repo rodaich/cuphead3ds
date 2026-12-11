@@ -32,6 +32,7 @@ class SceneForestBatch:
     scalar_slots: tuple = field(default=(),repr=False)
     scalar_writes: tuple = field(default=(),repr=False)
     level_stats_payload: tuple = field(default=(),repr=False)
+    legacy_layers: tuple = field(default=(),repr=False)
 
 
 def bind_level_stats_payload(batch, layouts, assembly_sha256):
@@ -204,7 +205,7 @@ def bind_forest(graph, *, mono_scripts, managed_capabilities, assembly_sha256, e
         need(kind in engine_sizes,"stage_forest_unmapped_engine_type")
         return ENGINE_TAGS[kind],engine_sizes[kind]
 
-    owners,components,component_paths,identities=[],[],[],[]
+    owners,components,component_paths,identities,legacy=[],[],[],[],[]
     file=plan["serialized_file"]
     for i,row in enumerate(owner_rows):
         parent=row["parent"]
@@ -238,6 +239,11 @@ def bind_forest(graph, *, mono_scripts, managed_capabilities, assembly_sha256, e
                 tag,size=managed[identity]
             else:
                 tag,size=engine(kind)
+            if kind in {"GUILayer","FlareLayer"}:
+                enabled=nodes[path]["fields"].get("m_Enabled")
+                need(nodes[path]["status"]=="decoded" and type(enabled) in (int,bool) and enabled in (0,1),
+                     "stage_forest_legacy_view_layer_flag_unverified")
+                legacy.append((len(components),tag,int(enabled)))
             components.append((i,tag,size))
             component_paths.append(path)
             identities.append(key)
@@ -276,7 +282,7 @@ def bind_forest(graph, *, mono_scripts, managed_capabilities, assembly_sha256, e
         need(len(raw)<=4096,"stage_forest_owner_name_capacity")
         names.append(tuple(raw[i]|raw[i+1]<<8 for i in range(0,len(raw),2)))
     return SceneForestBatch(len(plan["roots"]),tuple(owners),tuple(components),tuple(slots),tuple(fixups),
-                            paths,tuple(identities),tuple(names))
+                            paths,tuple(identities),tuple(names),legacy_layers=tuple(legacy))
 
 
 def bind_original_root_pack(installation, **abi):
@@ -339,6 +345,16 @@ def render_private_forest_source(batch, *, boot_receiver=None):
         lines.append("};")
         return f"{name},{len(rows)}u"
 
+    if batch.legacy_layers:
+        lines.append('#include "cuphead_unity_scene_view_state.h"')
+        for index,tag,enabled in batch.legacy_layers:
+            need(type(index) is int and 0<=index<len(batch.components) and
+                 tag in (ENGINE_TAGS["GUILayer"],ENGINE_TAGS["FlareLayer"]) and
+                 batch.components[index][1:]==(tag,4) and type(enabled) is int and enabled in (0,1),
+                 "stage_forest_bad_legacy_view_layer")
+        need(len({row[0] for row in batch.legacy_layers})==len(batch.legacy_layers),
+             "stage_forest_bad_legacy_view_layer")
+        lines.append("static const uint32_t legacy_layers[][3] = "+word(batch.legacy_layers)+";")
     descriptor=batch.level_stats_payload
     if descriptor:
         need(type(descriptor) is tuple and len(descriptor)==4 and
@@ -386,8 +402,14 @@ def render_private_forest_source(batch, *, boot_receiver=None):
         "        names[i]=cup_rt_intern_string(owner_name_units+owner_name_spans[i][0],owner_name_spans[i][1]);",
         "        if (!names[i]) return 0;",
         "    }",
-        f"    return cup_u_materialize_scene_forest_with_names(generation,{owners},{components},",
-        f"        {stem}_source_info.root_count,{slots},{fixups},{scalar_slots},{scalar_writes},names,owners,components);",
+        f"    if (!cup_u_materialize_scene_forest_with_names(generation,{owners},{components},",
+        f"        {stem}_source_info.root_count,{slots},{fixups},{scalar_slots},{scalar_writes},names,owners,components)) return 0;",
+        *([
+            "    for (uint32_t i=0;i<sizeof(legacy_layers)/sizeof(legacy_layers[0]);++i)",
+            "        if (!cup_u_publish_legacy_view_layer(components[legacy_layers[i][0]],",
+            "            legacy_layers[i][1],legacy_layers[i][2])) return 0;",
+        ] if batch.legacy_layers else []),
+        "    return 1;",
         "}",
         "",
     ])
@@ -507,6 +529,15 @@ int main(void) {
     for (uint32_t i=0;i<n;++i)
         if (published_roots[i]!=grouped_roots[root_order[i]]) return 16;
 """.replace("@owners@",str(owners)).replace("@components@",str(components)).replace("@roots@",str(batch.roots))+marker+after
+    if batch.legacy_layers:
+        before,marker,after=source.rpartition("    return 0;")
+        source=before+"""
+    for (uint32_t i=0;i<sizeof(legacy_layers)/sizeof(legacy_layers[0]);++i) {
+        uint32_t enabled=2u;
+        if (!cup_u_read_legacy_view_layer(verification_components[legacy_layers[i][0]],
+                legacy_layers[i][1],&enabled) || enabled!=legacy_layers[i][2]) return 17;
+    }
+"""+marker+after
     if batch.scalar_writes:
         checks=r"""
     for (uint32_t i=0;i<sizeof(scalar_writes)/sizeof(scalar_writes[0]);++i) {
@@ -556,6 +587,8 @@ int main(void) {
         need(bool(marker),"stage_forest_missing_fixture_exit")
         source=prefix+checks+marker+tail
     extra=("cuphead_prefab_materialize.c","cuphead_prefab_reference_boot.c","cuphead_managed_string.c")
+    if batch.legacy_layers:
+        extra+=("cuphead_unity_scene_view_state.c",)
     if boot_receiver is not None:
         extra+=("cuphead_scene_destination_world.c","cuphead_scene_destination_async.c",
                 "cuphead_scene_membership.c","cuphead_scene_handoff.c")

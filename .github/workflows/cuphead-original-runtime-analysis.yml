@@ -16,6 +16,11 @@ on:
       - tools/cuphead_builder/cuphead_first_awake_proof.py
       - tools/cuphead_builder/cuphead_first_awake_arm.py
       - tools/cuphead_builder/cuphead_boot_prefab_awake_arm.py
+      - tools/cuphead_builder/cuphead_boot_noise_source.py
+      - tools/cuphead_builder/native/cuphead_boot_noise.c
+      - tools/cuphead_builder/test_cuphead_boot_noise.py
+      - tools/cuphead_builder/cuphead_start_fx_source.py
+      - tools/cuphead_builder/test_cuphead_start_fx_source.py
       - tools/cuphead_builder/cuphead_first_start_proof.py
       - tools/cuphead_builder/cuphead_first_start_arm.py
       - tools/cuphead_builder/cuphead_persistent_awake_proof.py
@@ -125,6 +130,9 @@ jobs:
           sudo apt-get install -y --no-install-recommends p7zip-full gcc-arm-none-eabi
           python -m pip install --upgrade pip
           python -m pip install UnityPy==1.25.4 Pillow dnfile dncil pyelftools unicorn
+          if ! python -m pip install TypeTreeGeneratorAPI==0.0.10; then
+            echo "Optional managed typetree generator unavailable; retaining verified MonoBehaviour headers."
+          fi
 
       - name: Download original Cuphead sources from configured secrets
         timeout-minutes: 25
@@ -237,9 +245,14 @@ jobs:
           python -m tools.cuphead_builder.cuphead_original_boot_scene "$(cat /tmp/cuphead-game-path.txt)" \
             --private-native-source "$RUNNER_TEMP/cuphead-original-boot-scene.c" \
             --arm11-cc arm-none-eabi-gcc
-          arm-none-eabi-gcc -march=armv6k -marm -mfloat-abi=hard -mfpu=vfp \
-            -std=c11 -Wall -Wextra -Werror -I tools/cuphead_builder/native \
-            -c "$RUNNER_TEMP/cuphead-original-boot-scene.c" -o "$RUNNER_TEMP/cuphead-original-boot-scene.o"
+          if ! arm-none-eabi-gcc -march=armv6k -marm -mfloat-abi=hard -mfpu=vfp \
+              -std=c11 -Wall -Wextra -Werror -I tools/cuphead_builder/native \
+              -c "$RUNNER_TEMP/cuphead-original-boot-scene.c" \
+              -o "$RUNNER_TEMP/cuphead-original-boot-scene.o" >/dev/null 2>&1; then
+            echo "Original boot scene object: compile failed"
+            exit 1
+          fi
+          echo "Original boot scene object: ARM11 compiled; execution=false"
 
       - name: Resolve original Cuphead.Init resource prefab without exporting source data
         continue-on-error: true
@@ -270,9 +283,6 @@ jobs:
           print(matches[0]["build_index"])
           PY
           )"
-          if ! python -m pip install TypeTreeGeneratorAPI==0.0.10; then
-            echo "Optional managed typetree generator unavailable; retaining verified MonoBehaviour headers."
-          fi
           python tools/cuphead_builder/cuphead_stage_graph.py "$GAME" --scene "$SELECTOR" --summary-only --expand-externals --generate-script-fields \
             > "$RUNNER_TEMP/cuphead-original-stage-summary.json"
           cat "$RUNNER_TEMP/cuphead-original-stage-summary.json"
@@ -482,7 +492,18 @@ jobs:
           python -m unittest -v \
             tools.cuphead_builder.test_cuphead_first_awake.FirstAwakeTests.test_original_first_start_factory_captures_receiver_on_arm11 \
             tools.cuphead_builder.test_cuphead_first_awake.FirstAwakeTests.test_original_light_awake_runs_native_boot_resource_path \
-            tools.cuphead_builder.test_cuphead_first_awake.FirstAwakeTests.test_original_boot_prefab_awake_prefix_on_arm11
+            tools.cuphead_builder.test_cuphead_first_awake.FirstAwakeTests.test_original_boot_prefab_awake_prefix_on_arm11 \
+            tools.cuphead_builder.test_cuphead_boot_noise
+
+      - name: Read private boot screen FX textures without guessing Unity order
+        continue-on-error: true
+        env:
+          CUPHEAD_PRIVATE_AUDIT: build/cuphead-full-runtime-audit
+        run: |
+          set -euo pipefail
+          python -m unittest tools.cuphead_builder.test_cuphead_start_fx_source -v
+          python -m tools.cuphead_builder.cuphead_start_fx_source "$(cat /tmp/cuphead-game-path.txt)" \
+            build/cuphead-full-runtime-audit/CUPHEAD-MANAGED-METHODS.jsonl
 
       - name: Resolve original Dialoguer Resources input without exporting values
         continue-on-error: true

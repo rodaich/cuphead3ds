@@ -4,6 +4,8 @@
 
 #define CUP_NATIVE_AUDIO_LISTENER UINT32_C(0x02fffff0)
 #define CUP_NATIVE_CAMERA UINT32_C(0x02fffff1)
+#define CUP_NATIVE_GUI_LAYER UINT32_C(0x02ffffec)
+#define CUP_NATIVE_FLARE_LAYER UINT32_C(0x02ffffed)
 
 typedef struct {
     uint32_t enabled,orthographic;
@@ -18,4 +20,9 @@ int cup_u_publish_audio_listener_enabled(unsigned char *,uint32_t);
 int cup_u_read_audio_listener_enabled(const unsigned char *,uint32_t *);
 int cup_u_publish_camera_state(unsigned char *,const CupCameraAuthoredState *);
 int cup_u_read_camera_state(const unsigned char *,CupCameraAuthoredState *);
+/* Unity 2017 scene components; stores the exact authored flag without
+ * approximating either legacy GUI dispatch or lens-flare rendering. */
+uint32_t cup_u_legacy_view_layer_payload_bytes(void);
+int cup_u_publish_legacy_view_layer(unsigned char *,uint32_t,uint32_t);
+int cup_u_read_legacy_view_layer(const unsigned char *,uint32_t,uint32_t *);
 #endif

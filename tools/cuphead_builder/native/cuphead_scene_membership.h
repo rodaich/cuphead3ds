@@ -68,6 +68,12 @@ int cup_u_scene_membership_replace_world(uint32_t generation,uint32_t revision,
 int cup_u_scene_membership_copy_roots(uint32_t generation, unsigned char **output,
     uint32_t capacity, uint32_t *count);
 
+/* Exact SetParent(worldPositionStays=true) subset: already-active scene
+ * leaf under a verified identity persistent root; atomically retargets its
+ * membership too so scene replacement does not destroy the new child. */
+int cup_u_scene_reparent_leaf_to_persistent_identity(uint32_t generation,
+    const unsigned char *child,const unsigned char *parent);
+
 int cup_u_scene_membership_remove(uint32_t generation, const unsigned char *root);
 
 /* Can bind this adapter directly with cup_u_bind_scene_enumerator(...,0).

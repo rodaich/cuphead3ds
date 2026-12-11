@@ -20,6 +20,12 @@ class BootSceneError(ValueError):
     pass
 
 
+class UnmappedNativeBootClasses(BootSceneError):
+    def __init__(self,classes):
+        super().__init__("stage_forest_unmapped_engine_type")
+        self.classes=tuple(classes)
+
+
 def need(ok,label):
     if not ok:
         raise BootSceneError(label)
@@ -196,8 +202,15 @@ def bind_native_boot_scene(graph,scripts,receipt,layout,*,engine_sizes=None):
     while ancestor:
         need(ancestor["active_self"],"boot_scene_start_not_active")
         ancestor=owners.get(ancestor["parent"])
+    sizes=probe_native_prefab_engine_sizes() if engine_sizes is None else engine_sizes
+    unmapped={c["type"] for owner in owners.values() for c in owner["components"]
+              if c["type"]!="MonoBehaviour" and c["type"] not in sizes}
+    if unmapped:
+        from UnityPy.enums import ClassIDType
+        standard={kind.name for kind in ClassIDType}
+        raise UnmappedNativeBootClasses(sorted(unmapped & standard)[:16])
     abi=dict(mono_scripts=scripts,managed_capabilities=(capability,),assembly_sha256=image,
-             engine_sizes=probe_native_prefab_engine_sizes() if engine_sizes is None else engine_sizes,boot=True)
+             engine_sizes=sizes,boot=True)
     batch=bind_forest(graph,**abi)
     links=source_direct_reference_contracts(graph,batch,(layout,),image)
     if links:
@@ -261,11 +274,15 @@ def main(argv=None):
                   "boot_scene_source_changed","boot_scene_wrong_native_receiver_layout",
                   "boot_scene_wrong_native_receiver_owner","boot_scene_start_not_enabled","boot_scene_start_not_active",
                   "stage_forest_unmapped_engine_type","stage_forest_unmapped_managed_type",
+                  "stage_forest_legacy_view_layer_flag_unverified",
                   "stage_world_bad_game_object_state","stage_world_authored_root_order_missing",
                   "private_player_arm11_compile_unavailable","private_player_arm11_compile_failed",
                   "private_player_arm11_execution_failed"}
             code=str(exc)
-            print("Original boot materializer:",f"phase={code if code in safe else 'unverified'} activation_verified=false")
+            engine=(" builtin_classes="+",".join(exc.classes) if isinstance(exc,UnmappedNativeBootClasses)
+                    and exc.classes else "")
+            print("Original boot materializer:",
+                  f"phase={code if code in safe else 'unverified'}{engine} activation_verified=false")
         else:
             print("Original boot scene: source or managed bindings unavailable; activation_verified=false")
         return 1

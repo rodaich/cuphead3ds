@@ -401,6 +401,12 @@ def plan(installation,methods_path=None):
         source,pointer=lookup_boot_resource(resources.manager_trees(),key)
     with startup_phase("prefab_hierarchy"):
         root,owners,source_component=resource_prefab(resources,source,pointer)
+    from .cuphead_boot_noise_source import source_noise_prefab
+    noise=None
+    try:
+        noise=source_noise_prefab(resources,source_component)
+    except (ValueError,KeyError,TypeError):
+        pass
     links=None
     if identities is not None:
         try:
@@ -410,7 +416,7 @@ def plan(installation,methods_path=None):
     return {"schema":"cuphead-startup-prefab-source-v1","original_assembly_sha256":file_sha(assembly),
             "root_source_sha256":file_sha(data/root[0]),"owners":owners,"resource_key":key,
             "resource_component":source_component,"closed_resource_type":OWNER,
-            "activation_links":links,"covers_serialized_component_values":False,"covers_awake_execution":False}
+            "activation_links":links,"noise_prefab":noise,"covers_serialized_component_values":False,"covers_awake_execution":False}
 
 
 def main(argv=None):
@@ -429,7 +435,8 @@ def main(argv=None):
         owners=proof["owners"]
         print("Original startup prefab:",f"owners={len(owners)} "
               f"components={sum(len(o['components']) for o in owners)} "
-              f"activation_links={len(proof['activation_links'] or ())} awake_verified=false")
+              f"activation_links={len(proof['activation_links'] or ())} "
+              f"noise_source={'verified' if proof['noise_prefab'] else 'unverified'} awake_verified=false")
     except (ValueError,OSError,KeyError,TypeError,Unsupported) as exc:
         label=str(exc) if isinstance(exc,StartupPrefabError) else ""
         stage=RAW_FAILURES.get(label,label if label in SAFE_PHASES else "unverified")

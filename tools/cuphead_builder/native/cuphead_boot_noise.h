@@ -1,0 +1,20 @@
+#ifndef CUPHEAD_BOOT_NOISE_H
+#define CUPHEAD_BOOT_NOISE_H
+#include <stdint.h>
+
+typedef struct {
+    uint32_t size, noise_offset;
+} CupBootNoiseSlot;
+typedef int (*CupBootNoiseInstantiate)(void *,unsigned char *prototype,unsigned char **clone);
+
+/* Original noise segment of Cuphead.Awake. Caller must supply the native
+ * field layout and exact authored prototype extracted from the same build;
+ * instantiate the matching active clone and execute its original callbacks.
+ * On SetParent failure the already assigned CLR field remains changed,
+ * matching the original statement order. Never reports the whole Awake done. */
+int cup_boot_noise_install(uint32_t generation,unsigned char *cuphead,const CupBootNoiseSlot *,
+    unsigned char *authored_prototype,CupBootNoiseInstantiate,void *context);
+/* Emitted only when the raw field/MethodSpec and serialized source bind. */
+int cup_aot_boot_noise_resume(unsigned char *cuphead,unsigned char *prototype,
+    CupBootNoiseInstantiate,void *context);
+#endif

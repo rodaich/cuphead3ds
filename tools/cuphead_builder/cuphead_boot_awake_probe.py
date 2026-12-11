@@ -30,6 +30,7 @@ def probe(assembly,methods_path,boot_scene,prefab,*,first_awake_source=None,pref
         external={}
         fields,object_sizes,bases,layout_refs={},{},{},{}
         layout_status="not requested"
+        native_noise=None
         if prefab is not None:
             if not (prefab.get("schema")=="cuphead-startup-prefab-source-v1" and
                     prefab.get("original_assembly_sha256")==digest and
@@ -47,6 +48,16 @@ def probe(assembly,methods_path,boot_scene,prefab,*,first_awake_source=None,pref
                     fields.update(layout["fields"])
                     object_sizes.update(layout["object_sizes"])
                     bases.update(layout["inherited_prefixes"])
+                    if name=="Cuphead" and prefab.get("noise_prefab"):
+                        from .cuphead_boot_noise_source import emit_noise_resume,noise_slot,prove_noise_call
+                        try:
+                            prove_noise_call(md,game)
+                            native_noise=emit_noise_resume(noise_slot(layout))
+                        except (ValueError,KeyError,TypeError,Unsupported):
+                            noise_status="unverified"
+                        else:
+                            noise_status="verified"
+                        print("Original boot noise slot:",noise_status)
                     layout_refs.update((k,v) for k,v in layout["ref_types"].items() if k.startswith("0x02"))
                 layout_status="verified canonical Cuphead and CupheadStartScene payloads"
             except StageStorageError as exc:
@@ -89,11 +100,13 @@ def probe(assembly,methods_path,boot_scene,prefab,*,first_awake_source=None,pref
                 from .cuphead_levels_private_data import exclusive_write
                 try:
                     prove_prefix(md,game)
-                    exclusive_write(prefab_awake_source,emit_prefix(game).encode("ascii"))
+                    exclusive_write(prefab_awake_source,(emit_prefix(game)+(native_noise or "")).encode("ascii"))
                 except (ValueError,KeyError,TypeError,OSError,Unsupported):
                     prefab_result="original prefab Awake prefix source unverified; execution=false"
                 else:
-                    prefab_result="original prefab Awake prefix translated; noise continuation pending; execution=false"
+                    prefab_result=("original prefab Awake prefix and typed noise continuation translated; execution=false"
+                                   if native_noise else
+                                   "original prefab Awake prefix translated; noise continuation pending; execution=false")
         start_phase="managed_coroutine"
         try:
             prove_first_start(md,game,boot_scene,digest)
