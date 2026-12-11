@@ -1,0 +1,63 @@
+name: Private Unity input inventory
+on:
+  workflow_dispatch:
+  push:
+    branches: [fix/cil-reference-ops]
+    paths:
+      - .github/workflows/private-unity-input-inventory.yml
+permissions: {}
+jobs:
+  inventory:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - name: Check configured archive and inventory only
+        env:
+          PRIVATE_ARCHIVE_URL: ${{ secrets.CUPHEAD_ASSETBUNDLE_URL }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [ -z "$PRIVATE_ARCHIVE_URL" ]; then
+            echo "PRIVATE_ARCHIVE_SECRET_MISSING"
+            exit 2
+          fi
+          echo "PRIVATE_ARCHIVE_SECRET_PRESENT"
+          archive="$(mktemp)"
+          listing="$(mktemp)"
+          trap 'rm -f "$archive" "$listing"' EXIT
+          if ! curl --proto '=https' --proto-redir '=https' --silent --fail --location --retry 2 --connect-timeout 30 --max-time 900 --output "$archive" "$PRIVATE_ARCHIVE_URL"; then
+            echo "PRIVATE_ARCHIVE_DOWNLOAD_FAILED"
+            exit 3
+          fi
+          unset PRIVATE_ARCHIVE_URL
+          if ! 7z l -slt -ba "$archive" > "$listing" 2>/dev/null; then
+            echo "PRIVATE_ARCHIVE_LIST_FAILED"
+            exit 4
+          fi
+          python3 - "$listing" <<'PY'
+          import collections, json, pathlib, re, sys
+          counts = collections.Counter()
+          for line in pathlib.Path(sys.argv[1]).read_text(errors="replace").splitlines():
+              if not line.startswith("Path = "):
+                  continue
+              name = line[7:].replace(chr(92), "/").lower()
+              base = name.rsplit("/", 1)[-1]
+              counts["entries"] += 1
+              if base == "globalgamemanagers":
+                  counts["globalgamemanagers"] += 1
+              if re.fullmatch(r"level[0-9]+", base):
+                  counts["serialized_level"] += 1
+              if base.endswith(".assets"):
+                  counts["serialized_assets"] += 1
+              if base in ("assembly-csharp.dll", "assembly-csharp-firstpass.dll"):
+                  counts["managed_game_assembly"] += 1
+              if "assetbundles/" in name:
+                  counts["assetbundle_entries"] += 1
+              if re.search(r"\.(zip|rar|7z|part[0-9]+|[0-9]{3})$", base):
+                  counts["nested_or_split_archive"] += 1
+          keys = ["entries","globalgamemanagers","serialized_level","serialized_assets",
+                  "managed_game_assembly","assetbundle_entries","nested_or_split_archive"]
+          print("PRIVATE_ARCHIVE_INVENTORY",json.dumps({key:counts[key] for key in keys}))
+          if not counts["entries"]:
+              sys.exit(5)
+          PY
