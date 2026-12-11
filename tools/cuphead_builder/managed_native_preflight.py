@@ -86,7 +86,9 @@ class Records:
             name=full_name(row)
             if name in ALLOWED:
                 token=f"0x{0x01000000|i:08x}"
-                self.refs[token]=self.externals[token]=name
+                self.externals[token]=name
+                if name != "UnityEngine.Vector2":
+                    self.refs[token]=name
     def row(self,table,rid):
         if not isinstance(rid,int) or rid<1: return None
         name=TABLES.get(table)
