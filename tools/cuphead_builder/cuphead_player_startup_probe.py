@@ -4,6 +4,7 @@ from tools.cuphead_builder.cuphead_chalice_history_proof import prove_chalice_hi
 from tools.cuphead_builder.cuphead_dice_palace_static_proof import prove_dice_palace_statics
 from tools.cuphead_builder.cuphead_triggers_static_proof import prove_triggers_statics
 from tools.cuphead_builder.cuphead_dlc_statics_proof import prove_dlc_statics
+from tools.cuphead_builder.cuphead_boot_statics_proof import prove_boot_statics
 from contextlib import redirect_stderr, redirect_stdout
 from hashlib import sha256
 import io
@@ -215,6 +216,10 @@ def probe(folder,dll,compiler,private_original=None):
             binding["dlc_statics"]=prove_dlc_statics(md,methods)
         except (ValueError,KeyError,OSError):
             pass  # No invented achievement key or platform fallback.
+        try:
+            binding["boot_statics"]=prove_boot_statics(md,methods)
+        except (ValueError,KeyError,OSError):
+            pass  # No counterfeit boot instance or progression flags.
         provisional_map_fields={k: dict(f) for k,f in fields.items() if f["owner_token"]==aot.MAP_PROGRESS_OWNER}
         if "save_index" in binding:
             try:

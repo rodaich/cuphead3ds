@@ -2139,6 +2139,14 @@ def lower_method(token, record, get_sig, methods, fields, enum32, ref_types, met
         except (ValueError,KeyError,TypeError):
             raise Unsupported("original DLC string class method changed") from None
 
+    boot_statics={}
+    if player_find_proof and "boot_statics" in player_find_proof and token in (0x06000d90,0x06000d91,0x06000d92,0x06000d98):
+        from tools.cuphead_builder.cuphead_boot_statics_proof import scoped_sites
+        try:
+            boot_statics=scoped_sites(token,record)
+        except (ValueError,KeyError,TypeError):
+            raise Unsupported("original Cuphead bootstrap static method changed") from None
+
     death_factory=player_find_proof.get("player_death_factory") if player_find_proof and token==0x06003cab else None
     if death_factory:
         require(tuple(record.get(k) for k in ("assembly","declaring_type_token","type","name","signature_hex","is_static","is_virtual"))==
@@ -3764,6 +3772,21 @@ def lower_method(token, record, get_sig, methods, fields, enum32, ref_types, met
             elif op == "ldfld" and height and types[-1] == "collider-projection":
                 drops = adds = 1
                 required,pushed = ("collider-projection",),("float",)
+            elif ins["offset"] in boot_statics and op in ("ldsfld","stsfld"):
+                field,_=boot_statics[ins["offset"]]
+                singleton=field==0x0400170a
+                kind="ref:0x020003ed" if singleton else "value"
+                if op=="ldsfld":
+                    adds,pushed=1,(kind,)
+                    dest=stack(0,kind)
+                    call=(f"cup_u_boot_read_current(&{dest})" if singleton else
+                          f"cup_u_boot_read_flag(0x{field:08x}u,&{dest})")
+                else:
+                    drops,required=1,(kind,)
+                    source="0" if singleton and height and types[-1]=="null" else stack(1,kind)
+                    call=(f"cup_u_boot_store_current({source})" if singleton else
+                          f"cup_u_boot_store_flag(0x{ins['offset']:x}u,{source})")
+                statement=f"if (!{call}) {{ __builtin_trap(); }}"
             elif op=="stsfld" and ins["offset"] in dlc_writes:
                 kind="ref:"+MANAGED_STRING_TAG
                 drops,required=1,(kind,)
@@ -5718,6 +5741,11 @@ def emit_c(methods, roots, fields=None, enum32=None, ref_types=None, method_owne
                 ref_types.get("0x02000acb")=="PlayerManager" and
                 all(t in methods for t in (0x06004280,0x06001290,0x0600425b,0x060042c8)),
                 "invalid original Chalice history storage proof")
+    if player_find_proof is not None and "boot_statics" in player_find_proof:
+        from tools.cuphead_builder.cuphead_boot_statics_proof import receipt, SOURCES
+        require(player_find_proof["boot_statics"]==receipt() and SOURCES.keys()<=methods.keys() and
+                ref_types.get("0x020003ed")=="Cuphead" and unity_registry,
+                "invalid original Cuphead bootstrap static fields")
     if player_find_proof is not None and "dlc_statics" in player_find_proof:
         from tools.cuphead_builder.cuphead_dlc_statics_proof import receipt
         dlc=player_find_proof["dlc_statics"]
@@ -6355,6 +6383,10 @@ def emit_c(methods, roots, fields=None, enum32=None, ref_types=None, method_owne
     if any("cup_u_dice_palace_static_finish(" in body for body in bodies):
         header.append("extern u32 cup_rt_generation(void);")
     for symbol,proto in (
+        ("cup_u_boot_read_current","int cup_u_boot_read_current(unsigned char **);"),
+        ("cup_u_boot_store_current","int cup_u_boot_store_current(unsigned char *);"),
+        ("cup_u_boot_read_flag","int cup_u_boot_read_flag(u32,u32 *);"),
+        ("cup_u_boot_store_flag","int cup_u_boot_store_flag(u32,u32);"),
         ("cup_u_dlc_ensure","int cup_u_dlc_ensure(void (*)(void));"),
         ("cup_u_dlc_store","int cup_u_dlc_store(u32,unsigned char *);"),
         ("cup_u_dlc_finish","int cup_u_dlc_finish(void);"),
