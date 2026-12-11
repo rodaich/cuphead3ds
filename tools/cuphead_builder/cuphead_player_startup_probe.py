@@ -3,6 +3,7 @@ import argparse
 from tools.cuphead_builder.cuphead_chalice_history_proof import prove_chalice_history
 from tools.cuphead_builder.cuphead_dice_palace_static_proof import prove_dice_palace_statics
 from tools.cuphead_builder.cuphead_triggers_static_proof import prove_triggers_statics
+from tools.cuphead_builder.cuphead_dlc_statics_proof import prove_dlc_statics
 from contextlib import redirect_stderr, redirect_stdout
 from hashlib import sha256
 import io
@@ -210,6 +211,10 @@ def probe(folder,dll,compiler,private_original=None):
             binding["triggers_statics"]=prove_triggers_statics(md,methods)
         except (ValueError,KeyError,OSError):
             pass  # Preserve original thresholds and lack of class-init authority.
+        try:
+            binding["dlc_statics"]=prove_dlc_statics(md,methods)
+        except (ValueError,KeyError,OSError):
+            pass  # No invented achievement key or platform fallback.
         provisional_map_fields={k: dict(f) for k,f in fields.items() if f["owner_token"]==aot.MAP_PROGRESS_OWNER}
         if "save_index" in binding:
             try:
@@ -445,7 +450,7 @@ def probe(folder,dll,compiler,private_original=None):
                         unity_registry=True,arena_ref_writes=True,external_types=external,object_sizes=object_sizes,
                         value_types=values,vector2_math=vec2,camera_values=camera,player_find_proof=binding,
                         deferred_destroy_proof=cleanup,map_progress_proof=map_progress,coin_progress_binding=coin_binding,
-                        level_progress_binding=level_binding,managed_strings=dialogue_progress is not None,
+                        level_progress_binding=level_binding,managed_strings=dialogue_progress is not None or "dlc_statics" in binding,
                         dialogue_progress_proof=dialogue_progress)
     except aot.Unsupported as exc:
         summary=safe_frontier(exc)

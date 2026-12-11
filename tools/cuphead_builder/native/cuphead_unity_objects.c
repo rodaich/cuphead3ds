@@ -4,7 +4,12 @@
 #include "cuphead_managed_string.h"
 #include "cuphead_unity_name_internal.h"
 
-#define MAX_OBJECTS 256u
+/* Boot + Root Pack scene + one original player already require >256
+ * identities. Retain CLR tombstones across same-arena scene changes.
+ * This is a bounded initial port registry, not a general managed GC. */
+#define MAX_OBJECTS 4096u
+#define INDEX_SLOTS (2u*MAX_OBJECTS)
+#define MAX_BATCH_SCRATCH 256u
 
 typedef struct {
     unsigned char *object;
@@ -25,6 +30,8 @@ typedef struct {
 } Entry;
 
 static Entry entries[MAX_OBJECTS];
+/* 0 is vacant; all other values are the stable Entry index plus one. */
+static uint16_t object_index[INDEX_SLOTS];
 static unsigned count;
 static uint32_t epoch;
 
@@ -32,17 +39,35 @@ static void sync(void)
 {
     uint32_t current = cup_rt_generation();
     if (current != epoch) {
+        /* Clearing the index does not allocate or reuse objects in the
+         * previous managed generation. Volatile avoids freestanding memset. */
+        volatile uint16_t *clear=object_index;
+        for (unsigned i=0;i<INDEX_SLOTS;++i)
+            clear[i]=0;
         count = 0;
         epoch = current;
     }
 }
 
+static unsigned find_slot(const unsigned char *object)
+{
+    const uintptr_t base=(uintptr_t)object >> 3;
+    unsigned at=(unsigned)((base ^ (base >> 11)) * UINT32_C(2654435761)) & (INDEX_SLOTS-1u);
+    /* Load never exceeds one half. No deletion: destroyed references
+     * remain distinguishable from never-registered addresses. */
+    for (unsigned step=0;step<INDEX_SLOTS;++step) {
+        const uint16_t value=object_index[at];
+        if (!value || entries[value-1u].object==object)
+            return at;
+        at=(at+1u)&(INDEX_SLOTS-1u);
+    }
+    __builtin_trap();
+}
+
 static unsigned find(const unsigned char *object)
 {
-    for (unsigned i = 0; i < count; ++i)
-        if (entries[i].object == object)
-            return i;
-    return count;
+    const uint16_t value=object_index[find_slot(object)];
+    return value ? value-1u : count;
 }
 
 /* A newer ancestor snapshot can make every derived descendant world value
@@ -94,6 +119,7 @@ int cup_u_register(unsigned char *object, unsigned char *game_object)
     entry->verified_monobehaviour = 0;
     entry->has_use_gui_layout = 0;
     entry->use_gui_layout = 0;
+    object_index[find_slot(object)]=(uint16_t)(count+1u);
     ++count;
     return 1;
 }
@@ -397,7 +423,7 @@ int cup_u_plan_active_self(const unsigned char *owner, uint32_t transform_type, 
     if (!transform_type || next_self > 1 || !change_count || (capacity && !changes) ||
         target == count || entries[target].owner != target || !entries[target].alive)
         return 0;
-    CupActiveChange verified[MAX_OBJECTS];
+    CupActiveChange verified[MAX_BATCH_SCRATCH];
     unsigned n = 0;
     for (unsigned i = 0; i < count; ++i) {
         if (entries[i].owner != i || !entries[i].alive)
@@ -431,7 +457,7 @@ int cup_u_plan_active_self(const unsigned char *owner, uint32_t transform_type, 
             node = entries[node].parent;
         }
         if (before != after) {
-            if (n >= capacity)
+            if (n >= capacity || n >= MAX_BATCH_SCRATCH)
                 return 0;
             verified[n].owner = entries[i].object;
             verified[n].was_active_in_hierarchy = before;
@@ -457,9 +483,9 @@ int cup_u_publish_transform_hierarchy(const CupTransformBoot *rows, uint32_t cou
                                       uint32_t transform_type)
 {
     sync();
-    if (!rows || !count_rows || count_rows > MAX_OBJECTS)
+    if (!rows || !count_rows || count_rows > MAX_BATCH_SCRATCH)
         return 0;
-    unsigned verified[MAX_OBJECTS];
+    unsigned verified[MAX_BATCH_SCRATCH];
     for (uint32_t i = 0; i < count_rows; ++i) {
         unsigned found = live_component(rows[i].transform, transform_type);
         uint32_t parent = rows[i].parent_index;

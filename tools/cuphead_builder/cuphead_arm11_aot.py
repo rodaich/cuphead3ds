@@ -2127,6 +2127,18 @@ def lower_method(token, record, get_sig, methods, fields, enum32, ref_types, met
         except (ValueError,KeyError,TypeError):
             raise Unsupported("original Triggers static method changed") from None
 
+    dlc=player_find_proof.get("dlc_statics") if player_find_proof else None
+    dlc_writes=dlc_reads={}
+    if dlc is not None and token in (0x06003a6c,0x060042c8,0x060042e6):
+        from tools.cuphead_builder import cuphead_dlc_statics_proof as dlc_proof
+        try:
+            if token==dlc_proof.CCTOR:
+                dlc_writes=dlc_proof.verify_cctor(record)
+            else:
+                dlc_reads=dlc_proof.verify_read(token,record)
+        except (ValueError,KeyError,TypeError):
+            raise Unsupported("original DLC string class method changed") from None
+
     death_factory=player_find_proof.get("player_death_factory") if player_find_proof and token==0x06003cab else None
     if death_factory:
         require(tuple(record.get(k) for k in ("assembly","declaring_type_token","type","name","signature_hex","is_static","is_virtual"))==
@@ -3752,6 +3764,20 @@ def lower_method(token, record, get_sig, methods, fields, enum32, ref_types, met
             elif op == "ldfld" and height and types[-1] == "collider-projection":
                 drops = adds = 1
                 required,pushed = ("collider-projection",),("float",)
+            elif op=="stsfld" and ins["offset"] in dlc_writes:
+                kind="ref:"+MANAGED_STRING_TAG
+                drops,required=1,(kind,)
+                field=dlc_writes[ins["offset"]]
+                statement=f"if (!cup_u_dlc_store(0x{field:08x}u,{stack(1,kind)})) {{ __builtin_trap(); }}"
+            elif op=="ldsfld" and ins["offset"] in dlc_reads:
+                kind="ref:"+MANAGED_STRING_TAG
+                adds,pushed=1,(kind,)
+                field=dlc_reads[ins["offset"]]
+                guard=""
+                if dlc["before_field_init"]:
+                    dependencies.add(0x06003a6c)
+                    guard="if (!cup_u_dlc_ensure(cup_aot_06003a6c)) { __builtin_trap(); } "
+                statement=guard+f"if (!cup_u_dlc_read(0x{field:08x}u,&{stack(0,kind)})) {{ __builtin_trap(); }}"
             elif triggers_cctor and op=="stsfld":
                 drops,required=1,("value",)
                 statement=(f"if (!cup_u_triggers_store(0x{ins['offset']:x}u,{stack(1)})) "
@@ -5027,6 +5053,8 @@ def lower_method(token, record, get_sig, methods, fields, enum32, ref_types, met
                 successors = []
                 required = (value_kind(result),) if returns else ()
                 statement = f"return {stack(1, types[-1])};" if returns else "return;"
+                if dlc_writes:
+                    statement="if (!cup_u_dlc_finish()) { __builtin_trap(); } return;"
                 if triggers_cctor:
                     statement="if (!cup_u_triggers_finish()) { __builtin_trap(); } return;"
                 if dice_palace_cctor:
@@ -5690,6 +5718,13 @@ def emit_c(methods, roots, fields=None, enum32=None, ref_types=None, method_owne
                 ref_types.get("0x02000acb")=="PlayerManager" and
                 all(t in methods for t in (0x06004280,0x06001290,0x0600425b,0x060042c8)),
                 "invalid original Chalice history storage proof")
+    if player_find_proof is not None and "dlc_statics" in player_find_proof:
+        from tools.cuphead_builder.cuphead_dlc_statics_proof import receipt
+        dlc=player_find_proof["dlc_statics"]
+        late=dlc.get("before_field_init")
+        require(type(late) is bool and dlc==receipt(late) and {0x06003a6c,0x060042c8,0x060042e6}<=methods.keys()
+                and ref_types.get("0x020009ba")=="DLC" and managed_strings,
+                "invalid original DLC readonly string proof")
     if player_find_proof is not None and "triggers_statics" in player_find_proof:
         from tools.cuphead_builder.cuphead_triggers_static_proof import receipt
         trigger=player_find_proof["triggers_statics"]
@@ -6320,6 +6355,10 @@ def emit_c(methods, roots, fields=None, enum32=None, ref_types=None, method_owne
     if any("cup_u_dice_palace_static_finish(" in body for body in bodies):
         header.append("extern u32 cup_rt_generation(void);")
     for symbol,proto in (
+        ("cup_u_dlc_ensure","int cup_u_dlc_ensure(void (*)(void));"),
+        ("cup_u_dlc_store","int cup_u_dlc_store(u32,unsigned char *);"),
+        ("cup_u_dlc_finish","int cup_u_dlc_finish(void);"),
+        ("cup_u_dlc_read","int cup_u_dlc_read(u32,unsigned char **);"),
         ("cup_u_triggers_ensure","int cup_u_triggers_ensure(void (*)(void));"),
         ("cup_u_triggers_store","int cup_u_triggers_store(u32,u32);"),
         ("cup_u_triggers_finish","int cup_u_triggers_finish(void);"),

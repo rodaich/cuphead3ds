@@ -169,6 +169,14 @@ def main(argv=None):
                 json.dump(item,out,indent=2)
                 out.write("\n")
         scripts=item["scripts"]
+        # Emit only established callback labels and MethodDef IDs. Class
+        # names, scene paths, properties and original IL stay private.
+        for event in CALLBACKS:
+            candidates=sorted({m["method"] for script in scripts for m in script["candidate_methods"]
+                               if m["message"]==event and m["plain_instance_void"]})
+            if candidates:
+                print(f"Original boot callback candidates ({event}):",
+                      ",".join(f"0x{x:08x}" for x in candidates))
         print("Original boot scene:",
               f"build_index=0 objects={item['objects']} scripts={len(scripts)} "
               f"bound_game_types={sum(x['lookup']=='game_type_found' for x in scripts)} "
