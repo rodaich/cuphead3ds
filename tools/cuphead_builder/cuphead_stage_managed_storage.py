@@ -11,6 +11,8 @@ except ImportError:
     from cuphead_collision_layout import Metadata, blob, identity, rows, table_name, type_name
     from cuphead_playerinput_layout import ASSEMBLY, BASE, coded_index
 
+UNITY_UI="UnityEngine.UI"
+UI_BEHAVIOUR="UnityEngine.EventSystems.UIBehaviour"
 STRONG_MONO=bytes.fromhex("b77a5c561934e089")
 ENGINE_VALUE_WIDTHS={"UnityEngine.Vector2":8,"UnityEngine.Vector3":12}
 ENGINE_REF_SCOPES={
@@ -75,17 +77,19 @@ def parent_type_name(row):
 
 class RawStorage:
     """Authenticate metadata once, then prove the subset reached from source."""
-    def __init__(self,md,digest):
+    def __init__(self,md,digest,*,image=None):
         self.md=md
-        self.tables=md.game.net.mdtables
+        self.assembly=ASSEMBLY if image is None else UNITY_UI+".dll"
+        image=md.game if image is None else image
+        self.tables=image.net.mdtables
         self.types=rows(self.tables,"TypeDef")
         self.refs=rows(self.tables,"TypeRef")
         self.fields=rows(self.tables,"Field")
         self.digest=digest
         game=rows(self.tables,"Assembly")
         need(type(digest) is str and re.fullmatch(r"[a-f0-9]{64}",digest)
-             and hashlib.sha256(bytes(md.game.__data__)).hexdigest()==digest
-             and len(game)==1 and str(game[0].Name)==ASSEMBLY[:-4],"wrong_game_image")
+             and hashlib.sha256(bytes(image.__data__)).hexdigest()==digest
+             and len(game)==1 and str(game[0].Name)==self.assembly[:-4],"wrong_game_image")
         self.type_ids={id(row):i for i,row in enumerate(self.types,1)}
         self.ref_ids={id(row):i for i,row in enumerate(self.refs,1)}
         self.field_ids={id(row):i for i,row in enumerate(self.fields,1)}
@@ -115,22 +119,54 @@ class RawStorage:
              "unexpected_nested_reference_scope" if kind=="TypeRef" else "unsupported_direct_reference_scope_kind")
         need(str(scope.row.Name)==module,"declared_reference_module_mismatch")
         need(type_name(ref)==expected_name,"declared_reference_name_mismatch")
-        expected=identity(scope.row)
-        if module in ("mscorlib","System.Core"):
-            need(expected[-1]==STRONG_MONO,"unsigned_clr_scope")
-        path=self.md.directory/(module+".dll")
-        need(path.is_file() and not path.is_symlink(),"linked_reference_image_unavailable")
-        try:
-            table=self.md.load(path).net.mdtables
-        except (OSError,ValueError):
-            raise StageStorageError("linked_reference_metadata_unavailable") from None
-        assemblies=rows(table,"Assembly")
-        need(len(assemblies)==1 and identity(assemblies[0])==expected,"linked_reference_identity_mismatch")
+        table=self.linked_image(scope.row,module).net.mdtables
         nested={id(n.NestedClass.row) for n in rows(table,"NestedClass")}
         targets=[r for r in rows(table,"TypeDef") if type_name(r)==expected_name and id(r) not in nested]
         need(len(targets)==1,"linked_reference_typedef_not_unique")
         self.external_cache[key]=(table,targets[0])
         return self.external_cache[key]
+
+    def linked_image(self,assembly_ref,module):
+        need(type(module) is str and re.fullmatch(r"[A-Za-z_][A-Za-z0-9_.]*",module)
+             and ".." not in module,"invalid_linked_assembly_name")
+        expected=identity(assembly_ref)
+        need(expected[0]==module,"declared_reference_module_mismatch")
+        if module in ("mscorlib","System.Core"):
+            need(expected[-1]==STRONG_MONO,"unsigned_clr_scope")
+        path=self.md.directory/(module+".dll")
+        need(path.is_file() and not path.is_symlink(),"linked_reference_image_unavailable")
+        try:
+            image=self.md.load(path)
+        except (OSError,ValueError):
+            raise StageStorageError("linked_reference_metadata_unavailable") from None
+        assemblies=rows(image.net.mdtables,"Assembly")
+        need(len(assemblies)==1 and identity(assemblies[0])==expected,"linked_reference_identity_mismatch")
+        return image
+
+    def linked_ui(self):
+        # Authenticate the loaded image through the game's AssemblyRef,
+        # not the similarly named MonoScript asset record or filesystem alone.
+        need(self.assembly==ASSEMBLY,"linked_ui_wrong_origin")
+        refs=[r for r in rows(self.tables,"AssemblyRef") if str(r.Name)==UNITY_UI]
+        need(len(refs)==1,"linked_ui_reference_unverified")
+        image=self.linked_image(refs[0],UNITY_UI)
+        return RawStorage(self.md,hashlib.sha256(bytes(image.__data__)).hexdigest(),image=image)
+
+    def empty_ui_prefix(self,ref):
+        need(type_name(ref)==UI_BEHAVIOUR,"unverified_component_inheritance")
+        table,base=self.scoped(ref,UNITY_UI,UI_BEHAVIOUR)
+        parent=base.Extends
+        fields=rows(table,"Field")
+        need(base.Flags.tdAutoLayout and not base.Flags.tdInterface and not base.Flags.tdExplicitLayout
+             and not base.Flags.tdSequentialLayout and not any(e.Owner.row is base for e in rows(table,"GenericParam"))
+             and not any(e.Parent.row is base for e in rows(table,"ClassLayout"))
+             and all(any(row is edge.row for row in fields) and edge.row.Flags.fdStatic
+                     for edge in base.FieldList)
+             and table_name(parent)=="TypeRef" and parent.row is not None
+             and any(row is parent.row for row in rows(table,"TypeRef"))
+             and type_name(parent.row)=="UnityEngine.MonoBehaviour",
+             "unverified_ui_zero_prefix")
+        self.scoped(parent.row,"UnityEngine.CoreModule","UnityEngine.MonoBehaviour")
 
     def nested_engine_reference(self,row):
         """Walk original TypeRefs and linked NestedClass ownership together."""
@@ -228,7 +264,7 @@ class RawStorage:
 
     def is_reference(self,row):
         need(id(row) not in self.generic,"unsupported_generic_storage")
-        if table_name(getattr(row,"Extends",None))=="TypeSpec" and self.type_ids.get(id(row))==0x2e3:
+        if table_name(getattr(row,"Extends",None))=="TypeSpec" and self.assembly==ASSEMBLY and self.type_ids.get(id(row))==0x2e3:
             self.prove_veggies_properties_reference(row)
         else:
             need(parent_type_name(row) not in ("System.ValueType","System.Enum"),
@@ -397,7 +433,7 @@ class RawStorage:
 
     def build(self,scope,canonical):
         asm,namespace,name=scope
-        need(asm==ASSEMBLY,"foreign_script_image")
+        need(asm==self.assembly,"foreign_script_image")
         matches=[t for t in self.types if str(t.TypeName)==name and str(t.TypeNamespace or "")==namespace
                  and id(t) not in self.nested]
         need(len(matches)==1,"unverified_script_typedef")
@@ -420,12 +456,16 @@ class RawStorage:
                 # Direct Unity MonoBehaviours and same-image derived wrappers
                 # share the measured zero-byte managed engine prefix. Native
                 # engine state is separate; all other roots remain unproven.
-                need(id(parent.row) in self.ref_ids and
-                     type_name(parent.row)=="UnityEngine.MonoBehaviour",
-                     "unverified_component_inheritance")
-                self.scoped(parent.row,"UnityEngine.CoreModule","UnityEngine.MonoBehaviour")
+                need(id(parent.row) in self.ref_ids,"unverified_component_inheritance")
+                parent_name=type_name(parent.row)
+                if parent_name=="UnityEngine.MonoBehaviour":
+                    self.scoped(parent.row,"UnityEngine.CoreModule",parent_name)
+                elif self.assembly==ASSEMBLY and parent_name==UI_BEHAVIOUR:
+                    self.empty_ui_prefix(parent.row)
+                else:
+                    raise StageStorageError("unverified_component_inheritance")
                 break
-            need(chain[-1][:2]!=(BASE,"AbstractMonoBehaviour") and
+            need((self.assembly!=ASSEMBLY or chain[-1][:2]!=(BASE,"AbstractMonoBehaviour")) and
                  parent_kind=="TypeDef" and parent.row is not None,"unverified_component_inheritance")
             cursor=parent.row
 
@@ -476,13 +516,13 @@ class RawStorage:
                 if ref_kind is not None:
                     layout["reference_slot_shapes"][member]={"shape":ref_kind,"raw_type_token":raw_ref,"width":width}
             previous=owner
-        compare_canonical(layout,canonical)
+        compare_canonical(layout,canonical,same_image=self.assembly==ASSEMBLY)
         own_token=chain[0][0]
         size=layout["object_sizes"][own_token]
         need(0<size<=65532 and not size&3,"managed_storage_capacity")
-        layout.update(assembly=ASSEMBLY,assembly_sha256=self.digest,engine_root_payload_prefix=0,
+        layout.update(assembly=self.assembly,assembly_sha256=self.digest,engine_root_payload_prefix=0,
                       covers_runtime_instantiation=False,authoritative_component={
-            "abi":"cuphead-arm32-source-component-v1","assembly":ASSEMBLY,"assembly_sha256":self.digest,
+            "abi":"cuphead-arm32-source-component-v1","assembly":self.assembly,"assembly_sha256":self.digest,
             "inherits_verified_engine_monobehaviour":True,"namespace":namespace,"class":name,
             "typedef_token":int(own_token,16),"instance_payload_bytes":size})
         return layout
@@ -529,13 +569,15 @@ def field_shape(sig,resolve,resolve_container=None):
     return shape
 
 
-def compare_canonical(new,known):
+def compare_canonical(new,known,*,same_image=True):
     """Every shared prefix must preserve both field shape and native offset."""
     shared=set(new["object_sizes"])
     # Require a project-canonical proof of the engine root contract even
     # for a disjoint inheritance chain, but compare only shared TypeDefs.
     need(any(BASE in p["object_sizes"] and p.get("engine_root_payload_prefix")==0
              for p in known),"canonical_parent_missing")
+    if not same_image:
+        return  # CLR RIDs are local to each metadata image.
     for old in known:
         common=shared & old["object_sizes"].keys()
         for owner in common:

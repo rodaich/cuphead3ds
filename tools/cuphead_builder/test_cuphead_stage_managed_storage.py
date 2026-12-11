@@ -349,3 +349,82 @@ class StageManagedStorageTests(unittest.TestCase):
             raw.external_cache.clear()
             with self.assertRaisesRegex(m.StageStorageError,"unsigned_clr_scope"):
                 raw.resolve_reference((2<<2)|1)
+
+
+class LinkedUnityUiStorageTests(unittest.TestCase):
+    def linked_fixture(self,directory):
+        raw,canon,parent,child=fixture()
+        def assembly(name):
+            return Row(Name=name,MajorVersion=1,MinorVersion=2,BuildNumber=3,RevisionNumber=4,
+                       Culture="",PublicKey=b"",Flags=Row(afPublicKey=False))
+        ui_identity=assembly(m.UNITY_UI)
+        core_identity=assembly("UnityEngine.CoreModule")
+        ui_ref=copy.deepcopy(ui_identity)
+        core_ref=copy.deepcopy(core_identity)
+        raw.tables.AssemblyRef=Row(rows=[ui_ref])
+        core_type=Row(TypeNamespace="UnityEngine",TypeName="MonoBehaviour")
+        engine_ref=Row(TypeNamespace="UnityEngine",TypeName="MonoBehaviour",
+                       ResolutionScope=link("AssemblyRef",core_ref))
+        local_ref=Row(TypeNamespace="UnityEngine.EventSystems",TypeName="UIBehaviour",
+                      ResolutionScope=link("AssemblyRef",ui_ref))
+        raw.refs.append(local_ref)
+        raw.ref_ids[id(local_ref)]=2
+        external_base=copy.copy(parent)
+        external_base.TypeName="UIBehaviour"
+        external_base.TypeNamespace="UnityEngine.EventSystems"
+        external_base.Extends=link("TypeRef",engine_ref)
+        external_base.FieldList=[]
+        external_leaf=copy.copy(child)
+        external_leaf.TypeName="SyntheticControl"
+        external_leaf.TypeNamespace="UnityEngine.UI"
+        external_leaf.Extends=link("TypeDef",external_base)
+        external_leaf.FieldList=[child.FieldList[0]]
+        own=external_leaf.FieldList[0].row
+        # Deliberate same numeric TypeDef/Field RID as the game base,
+        # with different fields and payload; RID namespaces cannot alias.
+        ui_types=[copy.copy(t) for t in raw.types[:0x35b]]+[external_leaf,external_base]
+        ui_fields=[own]
+        ui_tables=Row(TypeDef=Row(rows=ui_types),TypeRef=Row(rows=[engine_ref]),Field=Row(rows=ui_fields),
+                      Assembly=Row(rows=[ui_identity]))
+        core_tables=Row(TypeDef=Row(rows=[core_type]),Assembly=Row(rows=[core_identity]))
+        ui=Row(net=Row(mdtables=ui_tables),__data__=b"controlled UI bytes")
+        for module in (m.UNITY_UI,"UnityEngine.CoreModule"):
+            (directory/(module+".dll")).write_bytes(b"synthetic fixture")
+        raw.md.directory=directory
+        raw.md.load=lambda path:ui if path.name==m.UNITY_UI+".dll" else Row(net=Row(mdtables=core_tables))
+        del raw.scoped
+        return raw,canon,child,local_ref,external_base,external_leaf,ui_identity
+
+    def test_foreign_layout_uses_scoped_tokens_not_game_offsets(self):
+        from tools.cuphead_builder.cuphead_boot_prefab_abi import linked_ui_layouts
+        with tempfile.TemporaryDirectory() as directory:
+            raw,canon,_,_,_,_,identity=self.linked_fixture(Path(directory))
+            foreign=raw.linked_ui()
+            scope=(m.UNITY_UI+".dll","UnityEngine.UI","SyntheticControl")
+            result=foreign.build(scope,(canon,))
+            abi=result["authoritative_component"]
+            self.assertEqual(abi["typedef_token"],int(m.BASE,16))
+            self.assertEqual(result["fields"]["0x04000001"]["symbol"],"UnityEngine.UI.SyntheticControl::other")
+            self.assertEqual(result["fields"]["0x04000001"]["offset"],0)
+            self.assertEqual(abi["instance_payload_bytes"],4)
+            self.assertNotEqual(abi["assembly_sha256"],raw.digest)
+            mocked={"owners":[{"components":[{"kind":"MonoBehaviour","script":list(scope)}]*2}]}
+            inventory=linked_ui_layouts(mocked,raw,(canon,))
+            self.assertEqual((inventory["source_rows"],inventory["verified_rows"],len(inventory["layouts"])),(2,2,1))
+            self.assertEqual(inventory["component_slots"],[[0,0],[1,0]])
+            self.assertFalse(inventory["execution"])
+            identity.RevisionNumber+=1
+            with self.assertRaisesRegex(m.StageStorageError,"linked_reference_identity_mismatch"):
+                raw.linked_ui()
+
+    def test_game_external_prefix_requires_empty_linked_base(self):
+        with tempfile.TemporaryDirectory() as directory:
+            raw,canon,child,ref,external_base,leaf,_=self.linked_fixture(Path(directory))
+            child.Extends=link("TypeRef",ref)
+            scope=(m.ASSEMBLY,"","FixtureSprite")
+            result=raw.build(scope,(canon,))
+            self.assertEqual(result["fields"]["0x04000002"]["offset"],0)
+            self.assertEqual(result["authoritative_component"]["instance_payload_bytes"],8)
+            external_base.FieldList=leaf.FieldList
+            with self.assertRaisesRegex(m.StageStorageError,"unverified_ui_zero_prefix"):
+                raw.build(scope,(canon,))

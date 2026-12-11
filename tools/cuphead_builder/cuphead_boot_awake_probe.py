@@ -18,7 +18,7 @@ from .cuphead_raycast_compile_probe import safe_frontier
 from .cuphead_startup_prefab_source import OWNER,bound_resource,resource_receipt
 
 
-def probe(assembly,methods_path,boot_scene,prefab,*,first_awake_source=None,prefab_awake_source=None):
+def probe(assembly,methods_path,boot_scene,prefab,*,first_awake_source=None,prefab_awake_source=None,prefab_ui_layouts=None):
     game=read_methods(methods_path,"Assembly-CSharp.dll")
     md=Metadata(assembly)
     try:
@@ -80,6 +80,16 @@ def probe(assembly,methods_path,boot_scene,prefab,*,first_awake_source=None,pref
                 from UnityPy.enums import ClassIDType
                 original_abi=prove_abi(prefab,md,digest,(playerinput_layout_from_metadata(md,digest),))
                 counts=original_abi["counts"]
+                ui=original_abi["linked_ui"]
+                if prefab_ui_layouts is not None:
+                    from .cuphead_levels_private_data import exclusive_write
+                    receipt={"schema":"cuphead-original-startup-ui-layouts-v1",
+                             "game_assembly_sha256":digest,
+                             "root_source_sha256":prefab["root_source_sha256"],**ui}
+                    exclusive_write(prefab_ui_layouts,json.dumps(receipt,separators=(",",":")).encode("utf-8"))
+                print("Original startup prefab UI layouts:",
+                      f"source_rows={ui['source_rows']} verified_rows={ui['verified_rows']} "
+                      f"verified_types={len(ui['layouts'])} execution=false")
                 safe_engine={x.name for x in ClassIDType}
                 gaps=",".join(k+":"+str(n) for k,n in sorted(original_abi["engine_missing"].items())
                               if k in safe_engine)
@@ -216,12 +226,14 @@ def main(argv=None):
     parser.add_argument("--prefab",type=Path)
     parser.add_argument("--private-first-awake-source",type=Path)
     parser.add_argument("--private-prefab-awake-source",type=Path)
+    parser.add_argument("--private-prefab-ui-layouts",type=Path)
     args=parser.parse_args(argv)
     try:
         boot=json.loads(args.boot_scene.read_text(encoding="utf-8"))
         prefab=json.loads(args.prefab.read_text(encoding="utf-8")) if args.prefab else None
         result,prefab_result,layout_status,start_status=probe(args.original_assembly,args.managed_methods,boot,prefab,
-            first_awake_source=args.private_first_awake_source,prefab_awake_source=args.private_prefab_awake_source)
+            first_awake_source=args.private_first_awake_source,prefab_awake_source=args.private_prefab_awake_source,
+            prefab_ui_layouts=args.private_prefab_ui_layouts)
     except (ValueError,OSError,KeyError,TypeError):
         print("Original first Awake: source bindings unverified; execution=false")
         return 1

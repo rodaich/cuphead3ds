@@ -2,7 +2,7 @@
 from collections import Counter
 
 from .cuphead_prefab_binding import ENGINE_TAGS,size_ok
-from .cuphead_stage_managed_storage import RawStorage,StageStorageError
+from .cuphead_stage_managed_storage import RawStorage,StageStorageError,UNITY_UI
 from .cuphead_startup_prefab_source import GAME,need
 
 
@@ -72,6 +72,36 @@ def collect(prefab,digest,engine_sizes,managed):
             "components":resolved,"counts":counts,"engine_missing":engine_missing,"managed_missing":managed_missing}
 
 
+def linked_ui_layouts(prefab,raw,canonical):
+    """Scoped private layouts; never substitute a foreign RID for a game tag."""
+    ui_rows={}
+    components=(comp for owner in prefab["owners"] for comp in owner["components"])
+    for slot,comp in enumerate(components):
+        script=tuple(comp.get("script") or ())
+        if (comp["kind"]=="MonoBehaviour" and len(script)==3
+                and script[0] in (UNITY_UI,UNITY_UI+".dll")):
+            ui_rows.setdefault((UNITY_UI+".dll",*script[1:]),[]).append(slot)
+    result={"source_rows":sum(map(len,ui_rows.values())),"verified_rows":0,
+            "layouts":[],"component_slots":[],"execution":False}
+    if not ui_rows:
+        return result
+    try:
+        linked=raw.linked_ui()
+    except StageStorageError:
+        return result
+    for scope in sorted(ui_rows):
+        try:
+            layout=linked.build(scope,canonical)
+        except StageStorageError:
+            continue
+        layout_index=len(result["layouts"])
+        result["layouts"].append(layout)
+        result["component_slots"].extend([slot,layout_index] for slot in ui_rows[scope])
+        result["verified_rows"]+=len(ui_rows[scope])
+    result["component_slots"].sort()
+    return result
+
+
 def prove(prefab,md,digest,canonical):
     from .cuphead_prefab_engine_abi import probe_native_prefab_engine_sizes
     raw=RawStorage(md,digest)
@@ -82,8 +112,10 @@ def prove(prefab,md,digest,canonical):
     if (not isinstance(rows,list) or not all(isinstance(row,list) and len(row)==14 for row in rows)
             or [row[0] for row in rows]!=canvas):
         sizes.pop("Canvas")
-    return collect(prefab,digest,sizes,
+    report=collect(prefab,digest,sizes,
                    lambda identity:raw.build(identity,canonical)["authoritative_component"])
+    report["linked_ui"]=linked_ui_layouts(prefab,raw,canonical)
+    return report
 
 
 def emit(report):
