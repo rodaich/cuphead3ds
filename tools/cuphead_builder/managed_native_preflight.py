@@ -12,7 +12,7 @@ TABLES={1:"TypeRef",2:"TypeDef",4:"Field",6:"MethodDef",10:"MemberRef",
         17:"StandAloneSig",27:"TypeSpec",43:"MethodSpec",112:"UserString"}
 ALLOWED={"UnityEngine.GameObject","UnityEngine.Vector2","UnityEngine.Transform",
          "UnityEngine.Collider2D","UnityEngine.BoxCollider2D","UnityEngine.Coroutine",
-         "System.Collections.IEnumerator","System.IDisposable"}
+         "System.Collections.IEnumerator","System.IDisposable","System.String"}
 
 def full_name(row):
     ns=str(getattr(row,"TypeNamespace",""))
@@ -62,6 +62,38 @@ def public_reference_details(exc,records):
     if matched: result["public_type_references"]=matched
     return result
 
+def constructor_layout_details(exc,records,sizes):
+    """Report only structural aggregates for a blocked constructor."""
+    match=re.search(r"0x(06[0-9a-fA-F]{6}).*?IL_([0-9a-fA-F]+) newobj:",str(exc))
+    if not match: return {}
+    record=records.get(int(match.group(1),16),{})
+    offset=int(match.group(2),16)
+    args=[x.get("operand") for x in record.get("instructions",[]) if x["offset"]==offset]
+    if len(args)!=1 or not isinstance(args[0],dict): return {}
+    arg=args[0]
+    result={"operand_table":arg.get("table","unknown")}
+    owner=records.owner.get(arg.get("rid")) if arg.get("table")=="MethodDef" else None
+    if owner:
+        token=owner[0]
+        row=records.row(2,int(token,16)&0xffffff)
+        if row is not None:
+            parent=getattr(getattr(row,"Extends",None),"row",None)
+            scope=getattr(getattr(parent,"ResolutionScope",None),"row",None)
+            markers={}
+            for ix in row.FieldList:
+                f=ix.row
+                if f is None or f.Flags.fdStatic: continue
+                sig=blob_hex(f.Signature)
+                key="0x"+sig[2:4] if len(sig)>=4 else "unknown"
+                markers[key]=markers.get(key,0)+1
+            result.update(layout_planned=token in sizes,
+                          field_type_markers=markers,
+                          direct_system_object=full_name(parent)=="System.Object",
+                          base_scope_is_mscorlib=str(getattr(scope,"Name",""))=="mscorlib",
+                          abstract=bool(row.Flags.tdAbstract),
+                          interface=bool(row.Flags.tdInterface))
+    return {"constructor_layout":result}
+
 class Records:
     def __init__(self,pe,read_body):
         self.pe=pe
@@ -92,6 +124,10 @@ class Records:
                 self.externals[token]=name
                 if name != "UnityEngine.Vector2":
                     self.refs[token]=name
+        if "System.String" not in self.refs.values():
+            intrinsic="0x02fffffa"
+            if intrinsic in self.refs: raise ValueError("intrinsic tag collision")
+            self.refs[intrinsic]="System.String"
     def row(self,table,rid):
         if not isinstance(rid,int) or rid<1: return None
         name=TABLES.get(table)
@@ -178,7 +214,7 @@ def probe_native_translation(path,identity):
                 # Source remains ephemeral; no private method body or native output is published.
                 result[name]={"status":"translated_not_linked","generated_bytes":len(source.encode())}
             except aot.Unsupported as exc:
-                result[name]={"status":"blocked","reason":classify(exc),**public_reference_details(exc,records)}
+                result[name]={"status":"blocked","reason":classify(exc),**public_reference_details(exc,records),**constructor_layout_details(exc,records,sizes)}
             except Exception as exc:
                 result[name]={"status":"adapter_error","error_type":type(exc).__name__}
         result["layout_summary"]={"planned_classes":len(sizes),"accessible_fields":len(fields)}

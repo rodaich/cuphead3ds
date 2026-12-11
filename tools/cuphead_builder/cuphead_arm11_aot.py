@@ -101,6 +101,12 @@ def is_ref(kind):
     return isinstance(kind, str) and kind.startswith("ref:")
 
 
+def string_ref_token(ref_types):
+    tokens=[token for token,name in ref_types.items() if name=="System.String"]
+    require(len(tokens)==1, "unbound or ambiguous System.String reference ABI")
+    return tokens[0]
+
+
 def signature(record, enum32=None, ref_types=None, value_types=None):
     blob = bytes.fromhex(record.get("signature_hex") or "")
     require(len(blob) >= 3 and blob[0] in {0, 0x20} and blob[1] <= 32,
@@ -109,6 +115,8 @@ def signature(record, enum32=None, ref_types=None, value_types=None):
     ref_types = ref_types or {}
 
     def abi_type(index):
+        if index < len(blob) and blob[index] == 0x0e:
+            return "ref:" + string_ref_token(ref_types), index+1
         if index < len(blob) and blob[index] == 0x12:
             token, end = class_token_at(blob, index + 1, allow_external=True)
             require(token in ref_types, f"unbound class signature TypeDef {token}")
@@ -351,7 +359,10 @@ def locals_signature(token, record, enum32, overrides, ref_types=None):
     require(count <= 256, "too many local slots for this backend")
     slots = []
     for _ in range(count):
-        if index < len(blob) and blob[index] == 0x12:
+        if index < len(blob) and blob[index] == 0x0e:
+            marker = "ref:" + string_ref_token(ref_types or {})
+            index += 1
+        elif index < len(blob) and blob[index] == 0x12:
             class_token, index = class_token_at(blob, index + 1, allow_external=True)
             require(class_token in (ref_types or {}), f"unbound local reference type {class_token}")
             marker = "ref:" + class_token
@@ -665,6 +676,15 @@ def lower_method(token, record, get_sig, methods, fields, enum32, ref_types, met
                 bits = int.from_bytes(encoded[1:], "little")
                 adds, pushed = 1, ("float",)
                 statement = f"{stack(0, 'float')} = cup_f32(0x{bits:08x}u);"
+            elif op == "ldstr":
+                require(isinstance(operand,dict) and operand.get("kind")=="metadata_token"
+                        and operand.get("table")=="UserString", "ldstr requires a user-string metadata token")
+                rid=operand.get("rid")
+                require(type(rid) is int and 0<rid<=0xffffff, "invalid user-string token")
+                kind="ref:"+string_ref_token(ref_types)
+                adds, pushed=1,(kind,)
+                dest=stack(0,kind)
+                statement=f"{dest} = cup_rt_get_string(0x{0x70000000|rid:08x}u); if (!{dest}) __builtin_trap();"
             elif op == "ldnull":
                 adds, pushed = 1, ("null",)
             elif op == "dup":
@@ -1253,11 +1273,11 @@ def emit_c(methods, roots, fields=None, enum32=None, ref_types=None, method_owne
                 and not binding["reference_offset"] % 4, "invalid proven collision-array ABI")
     array_types = array_types | proven_collision_arrays
     require(len({v["tag"] for v in array_types.values()}) == len(array_types), "duplicate native array tags")
-    require(all(token.startswith("0x01") and name in ("UnityEngine.GameObject", "UnityEngine.Vector2", "UnityEngine.Transform", "UnityEngine.Collider2D", "UnityEngine.BoxCollider2D", "UnityEngine.Coroutine", "System.Collections.IEnumerator", "System.IDisposable")
+    require(all(token.startswith("0x01") and name in ("UnityEngine.GameObject", "UnityEngine.Vector2", "UnityEngine.Transform", "UnityEngine.Collider2D", "UnityEngine.BoxCollider2D", "UnityEngine.Coroutine", "System.Collections.IEnumerator", "System.IDisposable", "System.String")
                 for token,name in externals.items()), "unsupported Unity external type")
     require(all(not token.startswith("0x01") or externals.get(token) == "UnityEngine.Vector2"
                 for token in value_types), "unverified external value type")
-    require(all(not token.startswith("0x01") or externals.get(token) in ("UnityEngine.GameObject", "UnityEngine.Transform", "UnityEngine.Collider2D", "UnityEngine.BoxCollider2D", "UnityEngine.Coroutine", "System.Collections.IEnumerator", "System.IDisposable")
+    require(all(not token.startswith("0x01") or externals.get(token) in ("UnityEngine.GameObject", "UnityEngine.Transform", "UnityEngine.Collider2D", "UnityEngine.BoxCollider2D", "UnityEngine.Coroutine", "System.Collections.IEnumerator", "System.IDisposable", "System.String")
                 for token in ref_types), "unverified external reference type")
     for spec, bound in closed_lists.items():
         element = list_element(spec)
@@ -1361,6 +1381,8 @@ def emit_c(methods, roots, fields=None, enum32=None, ref_types=None, method_owne
         header.append("extern u32 cup_rt_iter_move(unsigned char *iterator);")
     if any("cup_rt_iter_dispose(" in x for x in bodies):
         header.append("extern void cup_rt_iter_dispose(unsigned char *iterator);")
+    if any("cup_rt_get_string(" in x for x in bodies):
+        header.append("extern unsigned char *cup_rt_get_string(u32 token);")
     if any("cup_u_equal(" in x for x in bodies):
         header.append("extern u32 cup_u_equal(unsigned char *left, unsigned char *right);")
     if any("cup_match_collider2d" in x for x in bodies):

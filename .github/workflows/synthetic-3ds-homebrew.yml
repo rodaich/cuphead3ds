@@ -19,7 +19,7 @@ jobs:
       - name: Validate original synthetic Unity serialized binary and hierarchy
         working-directory: tools/cuphead_builder
         run: |
-          python -m unittest test_unity_scene_bridge test_native_lifecycle_fixture test_native_unity_api_fixture test_native_coroutine_fixture test_native_object_fixture test_managed_native_layout
+          python -m unittest test_unity_scene_bridge test_native_lifecycle_fixture test_native_unity_api_fixture test_native_coroutine_fixture test_native_object_fixture test_managed_native_layout test_native_string_fixture
           python unity_scene_fixture.py unity-output
       - uses: actions/upload-artifact@v4
         with:
@@ -96,9 +96,9 @@ jobs:
               import -window root evidence/screen.png || true
               convert evidence/screen.png -filter point -resize 300% evidence/screen-ocr.png || true
               tesseract evidence/screen-ocr.png evidence/screen --psm 11 2>/dev/null || true
-              if grep -Fxq "SYNTHETIC_OBJECT_ARENA_PASS_53" "$XDG_DATA_HOME/azahar-emu/sdmc/synthetic-arm11-pass.txt" 2>/dev/null; then
+              if grep -Fxq "SYNTHETIC_STRING_PASS_56" "$XDG_DATA_HOME/azahar-emu/sdmc/synthetic-arm11-pass.txt" 2>/dev/null; then
                 cat "$XDG_DATA_HOME/azahar-emu/sdmc/synthetic-arm11-pass.txt"
-                echo "Verified synthetic managed constructor allocation, coroutine scheduling and framebuffer CRC in Azahar"
+                echo "Verified synthetic managed strings, constructor allocation, coroutine scheduling and framebuffer CRC in Azahar"
                 exit 0
               fi
               if ! kill -0 "$pid" 2>/dev/null; then break; fi
