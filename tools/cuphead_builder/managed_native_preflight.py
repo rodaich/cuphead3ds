@@ -5,6 +5,7 @@ implementations. It reports only aggregate status/categories; even successful
 translation is not evidence of a linked or executing application.
 """
 import cuphead_arm11_aot as aot
+import re
 
 TABLES={1:"TypeRef",2:"TypeDef",4:"Field",6:"MethodDef",10:"MemberRef",
         17:"StandAloneSig",27:"TypeSpec",43:"MethodSpec",112:"UserString"}
@@ -34,6 +35,29 @@ def classify(exc):
     ):
         if any(term in msg for term in terms): return key
     return "other_backend_constraint"
+
+def public_reference_details(exc,records):
+    message=str(exc)
+    matched=[]
+    for tok in sorted(set(re.findall(r"0x01[0-9a-fA-F]{6}",message))):
+        row=records.row(1,int(tok,16)&0xffffff)
+        name=full_name(row) if row is not None else ""
+        if name.startswith(("System.","UnityEngine.")):
+            matched.append({"type":name,"registered":tok.lower() in records.externals})
+    patterns=(
+        ("unbound class signature","unbound_class_signature"),
+        ("unbound local reference type","unbound_local_reference"),
+        ("unverified coroutine reference ABI","coroutine_signature"),
+        ("unverified GameObject reference ABI","game_object_signature"),
+        ("unbound referenced class TypeDef","unbound_field_reference"),
+        ("unverified external reference type","external_allowlist"),
+        ("unsupported external reference","unsupported_external_reference"),
+        ("unsupported external isinst","external_type_test"),
+    )
+    detail=next((tag for phrase,tag in patterns if phrase.lower() in message.lower()),"other")
+    result={"detail":detail}
+    if matched: result["public_type_references"]=matched
+    return result
 
 class Records:
     def __init__(self,pe,read_body):
@@ -148,7 +172,7 @@ def probe_native_translation(path,identity):
                 # Source remains ephemeral; no private method body or native output is published.
                 result[name]={"status":"translated_not_linked","generated_bytes":len(source.encode())}
             except aot.Unsupported as exc:
-                result[name]={"status":"blocked","reason":classify(exc)}
+                result[name]={"status":"blocked","reason":classify(exc),**public_reference_details(exc,records)}
             except Exception as exc:
                 result[name]={"status":"adapter_error","error_type":type(exc).__name__}
         return result
