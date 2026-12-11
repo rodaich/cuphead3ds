@@ -15,6 +15,14 @@ typedef enum {
  * MoveNext success and its managed Boolean result are separate. */
 typedef int (*CupFirstStartMove)(void *, unsigned char *, uint32_t *, unsigned char **);
 
+/* Optional full-method continuation for states beyond the compiled entry.
+ * It must be the real MoveNext and publish no partial result on failure. */
+typedef struct {
+    CupFirstStartMove move;
+    void *context;
+} CupFirstStartContinuation;
+int cup_first_start_move_entry(void *,unsigned char *,uint32_t *,unsigned char **);
+
 typedef struct {
     unsigned char *owner, *receiver, *iterator, *yielded;
     CupFirstStartMove move;

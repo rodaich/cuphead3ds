@@ -8,6 +8,7 @@ import unittest
 
 from tools.cuphead_builder import cuphead_arm11_aot as aot,cuphead_first_awake_proof as p
 from tools.cuphead_builder import cuphead_first_start_proof as first_start
+from tools.cuphead_builder import cuphead_first_start_arm as start_arm
 from tools.cuphead_builder import cuphead_boot_statics_proof as boot_statics
 from tools.cuphead_builder import cuphead_startup_prefab_source as prefab
 from tools.cuphead_builder import cuphead_persistent_awake_proof as persistence
@@ -124,6 +125,13 @@ class FirstAwakeTests(unittest.TestCase):
             if r["assembly"]==p.GAME and r.get("metadata_token")==p0.ITERATOR_TAG)
         fields,sizes=p0.iterator_storage((f["metadata_token"],f["name"],bytes.fromhex(f["signature_hex"]))
                                          for f in original["field_metadata"] if not f["static"])
+        move_layout,_=p0.iterator_storage((
+                                 (f["metadata_token"],f["name"],bytes.fromhex(f["signature_hex"]))
+                                 for f in original["field_metadata"] if not f["static"]),move_fields=True)
+        move=start_arm.emit_move_entry(methods,move_layout,sizes)
+        move_layout[start_arm.PC]["offset"]=84
+        with self.assertRaisesRegex(ValueError,"first_start_bad_move_layout"):
+            start_arm.emit_move_entry(methods,move_layout,sizes)
         refs={p0.ITERATOR_TAG:p0.ITERATOR_NAME,p0.ENUMERATOR_TAG:"System.Collections.IEnumerator",
               "0x020003ee":"CupheadStartScene","0x020009d2":"AbstractPlayerController"}
         proof=dict(original_find_player_controllers_verified=True,controller_type=0x020009d2,call_offset=1)
@@ -141,10 +149,23 @@ class FirstAwakeTests(unittest.TestCase):
             ld,elf,body,harness=(path/x for x in ("entry.ld","test.elf","original.c","main.c"))
             ld.write_text("ENTRY(main)\nSECTIONS { . = 0x10000; .text : { *(.text*) } }\n")
             body.write_text(gen)
+            entry=path/"move.c"
+            entry.write_text(move)
             harness.write_text("""
 #include "cuphead_object_arena.h"
+#include "cuphead_first_start.h"
+#include "cuphead_unity_create.h"
+#include "cuphead_unity_objects.h"
 extern unsigned char *cup_aot_06000d9d(unsigned char *);
 static _Alignas(8) unsigned char storage[512];
+static CupFirstStart scheduler;
+static unsigned calls;
+static int unavailable(void *opaque,unsigned char *it,uint32_t *more,unsigned char **current) {
+    if (opaque==&scheduler && it[88]==2u && it[89]==0u && it[90]==0u && it[91]==0u) calls++;
+    (void)more;
+    (void)current;
+    return 0;
+}
 int main(void) {
     if (!cup_rt_bind_arena(storage,sizeof storage)) return 1;
     unsigned char *first=cup_rt_new(0x020003ee,4),*second=cup_rt_new(0x020003ee,4);
@@ -157,10 +178,30 @@ int main(void) {
         uint32_t y=i>=76 && i<80?(uint32_t)(uintptr_t)second>>(8*(i-76)):0;
         if (a[i]!=(unsigned char)x || b[i]!=(unsigned char)y) return 4;
     }
+    unsigned char *owner=cup_rt_new(CUP_NATIVE_GAMEOBJECT,4);
+    if (!owner || !cup_u_register(owner,owner) || !cup_u_register(first,owner)) return 5;
+    CupFirstStartContinuation c={unavailable,&scheduler};
+    if (cup_first_start(&scheduler,4,first,a,cup_first_start_move_entry,&c)!=CUP_FIRST_START_WAIT ||
+        a[88]!=1u || cup_first_start_tick(&scheduler,4)!=CUP_FIRST_START_WAIT || a[88]!=1u ||
+        cup_first_start_tick(&scheduler,5)!=CUP_FIRST_START_WAIT || a[88]!=2u || calls) return 6;
+    if (cup_first_start_tick(&scheduler,6)!=CUP_FIRST_START_FAIL || a[88]!=2u || calls!=1 ||
+        cup_first_start_tick(&scheduler,7)!=CUP_FIRST_START_FAIL || calls!=1) return 7;
+    uint32_t more=9;
+    unsigned char *current=owner;
+    b[80]=23u;
+    b[84]=1u;
+    if (cup_first_start_move_entry(0,b,&more,&current)!=1 || more!=1u || current ||
+        b[80]!=0u || b[88]!=255u || b[91]!=255u) return 8;
+    b[80]=42u;
+    current=owner;
+    if (cup_first_start_move_entry(0,b,&more,&current)!=1 || more!=0u || current!=owner ||
+        b[80]!=42u || b[88]!=255u) return 9;
     return 0;
 }
 """)
             subprocess.run([*cc,"-march=armv6k","-marm","-mfloat-abi=hard","-mfpu=vfp","-ffreestanding",
                 "-nostdlib","-std=c11","-O2",f"-Wl,-e,main,-T,{ld}","-I",str(native),
-                str(body),str(harness),str(native/"cuphead_object_arena.c"),"-o",str(elf)],check=True)
+                str(body),str(entry),str(harness),
+                *[str(native/f) for f in ("cuphead_first_start.c","cuphead_unity_objects.c","cuphead_object_arena.c")],
+                "-o",str(elf)],check=True)
             arm.FixedTimeTests.run_elf(self,elf,instruction_budget=250000)

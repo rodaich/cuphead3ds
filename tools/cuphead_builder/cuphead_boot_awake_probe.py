@@ -7,6 +7,7 @@ from .cuphead_arm11_aot import emit_c,read_methods,Unsupported
 from .cuphead_boot_statics_proof import prove_boot_statics
 from .cuphead_collision_layout import Metadata
 from .cuphead_first_awake_proof import prove_first_awake,AWAKE
+from .cuphead_first_start_arm import emit_move_entry
 from .cuphead_first_start_proof import (ENUMERATOR_TAG,FACTORY,ITERATOR_TAG,ITERATOR_NAME,
                                       factory_receipt,prove_first_start,prove_iterator_storage)
 from .cuphead_original_boot_scene import file_sha
@@ -74,7 +75,7 @@ def probe(assembly,methods_path,boot_scene,prefab):
                 prefab_result=lower(0x06000d96)
         try:
             prove_first_start(md,game,boot_scene,digest)
-            iterator_fields,iterator_sizes=prove_iterator_storage(md,digest)
+            iterator_fields,iterator_sizes=prove_iterator_storage(md,digest,move_fields=True)
             factory_refs={ITERATOR_TAG:ITERATOR_NAME,ENUMERATOR_TAG:"System.Collections.IEnumerator",
                           "0x020003ee":"CupheadStartScene","0x020009d2":"AbstractPlayerController"}
             factory_only={"original_find_player_controllers_verified":True,
@@ -86,7 +87,8 @@ def probe(assembly,methods_path,boot_scene,prefab):
             except Unsupported as exc:
                 start_status=safe_frontier(exc)
             else:
-                start_status="original coroutine factory translated; execution=false"
+                emit_move_entry(game,iterator_fields,iterator_sizes)
+                start_status="original coroutine factory and entry translated; execution=false"
         except (ValueError,KeyError,OSError):
             start_status="original coroutine source bindings unverified; execution=false"
         return first_result,prefab_result,layout_status,start_status

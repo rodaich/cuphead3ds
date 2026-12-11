@@ -1,7 +1,8 @@
 """Authenticate the two original Awake call sites moving their owner to DontDestroyOnLoad."""
 from hashlib import sha256
 
-from tools.cuphead_builder.cuphead_collision_layout import blob,table_name,type_name
+from tools.cuphead_builder.cuphead_collision_layout import type_name
+from tools.cuphead_builder.cuphead_boot_engine_member import exact_linked_member
 from tools.cuphead_builder.cuphead_transform_list_proof import GAME,at,exact_body
 
 GET_OWNER,DONT_DESTROY=0x0a00015c,0x0a000430
@@ -51,14 +52,7 @@ def verify_caller(token,record):
 def prove_persistent_awake(md,methods):
     t=md.game.net.mdtables
     for token,cla,name,sig,is_static in MEMBERS:
-        m=at(t,"MemberRef",token&0xffffff)
-        need(str(m.Name)==name and blob(m.Signature).hex()==sig and
-             table_name(m.Class)=="TypeRef" and type_name(m.Class.row)==cla,"persistent_awake_wrong_member")
-        _,owner,module=md.resolve_ref(t,m.Class.row)
-        need(module=="UnityEngine.CoreModule" and
-             sum(str(x.row.Name)==name and blob(x.row.Signature).hex()==sig and
-                 bool(x.row.Flags.mdStatic)==is_static for x in owner.MethodList)==1,
-             "persistent_awake_wrong_core_method")
+        need(exact_linked_member(md,t,token,cla,name,sig,is_static),"persistent_awake_wrong_core_method")
     for target,(owner,name,_,_,_) in SITES.items():
         need(type_name(at(t,"TypeDef",owner&0xffffff))==name,"persistent_awake_wrong_type")
         method=methods[target]

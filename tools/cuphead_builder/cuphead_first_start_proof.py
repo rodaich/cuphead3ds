@@ -101,9 +101,8 @@ CAPTURE="0x04006057"
 FIELD_DIGEST="ff5e833c27d6ee0b420993d3a9ba3046808d0fef4e0ffedd4d6c5d6b06d47172"
 
 
-def iterator_storage(entries):
-    # Only the captured receiver is admitted to typed loads/stores here.
-    # Remaining fields establish its offset and allocation size, not dispatch.
+def iterator_storage(entries,*,move_fields=False):
+    # Remaining fields establish the offset and allocation size, not dispatch.
     entries=tuple(entries)
     need(len(entries)==23 and sha256("\n".join(f"{tok} {name} {sig.hex()}" for tok,name,sig in entries)
                                     .encode()).hexdigest()==FIELD_DIGEST,
@@ -112,21 +111,21 @@ def iterator_storage(entries):
         need(kind==0x12,"first_start_iterator_value_class_unsupported")
         return 4,4,coded,"class"
     offset=0
-    captured=None
+    selected={}
     for tok,name,sig in entries:
         width,alignment,_,_=field_shape(sig,class_word)
         offset=(offset+alignment-1)&-alignment
-        if tok==CAPTURE:
-            captured={"owner":ITERATOR_NAME,"owner_token":ITERATOR_TAG,
+        if tok==CAPTURE or (move_fields and tok in {"0x04006058","0x04006059","0x0400605a"}):
+            selected[tok]={"owner":ITERATOR_NAME,"owner_token":ITERATOR_TAG,
                       "symbol":ITERATOR_NAME+"::"+name,"signature_hex":sig.hex(),"offset":offset}
         offset+=width
     size=(offset+3)&-4
-    need(captured is not None and captured["offset"]==76 and size==92,
+    need(CAPTURE in selected and selected[CAPTURE]["offset"]==76 and size==92,
          "first_start_iterator_layout_unverified")
-    return {CAPTURE:{**captured,"object_size":size}}, {ITERATOR_TAG:size}
+    return {tok:{**field,"object_size":size} for tok,field in selected.items()}, {ITERATOR_TAG:size}
 
 
-def prove_iterator_storage(md,digest):
+def prove_iterator_storage(md,digest,*,move_fields=False):
     raw=RawStorage(md,digest)
     t=md.game.net.mdtables
     iterator=at(t,"TypeDef",ITERATOR&0xffffff)
@@ -141,7 +140,7 @@ def prove_iterator_storage(md,digest):
          and identity(mono_assembly)[-1].hex()=="b77a5c561934e089"
          and sum(type_name(r)=="System.Object" and not r.FieldList for r in rows(mono,"TypeDef"))==1,
          "first_start_iterator_storage_root_unverified")
-    return iterator_storage(raw.row_fields(iterator))
+    return iterator_storage(raw.row_fields(iterator),move_fields=move_fields)
 
 
 def factory_receipt():

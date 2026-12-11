@@ -2,15 +2,17 @@
 from __future__ import annotations
 
 import argparse
+from contextlib import contextmanager
 from hashlib import sha256
 import json
 import os
 from pathlib import Path
 import re
 
-from .cuphead_arm11_aot import class_token_at, read_methods
+from .cuphead_arm11_aot import Unsupported, class_token_at, read_methods
+from .cuphead_boot_engine_member import exact_linked_member
 from .cuphead_collision_layout import Metadata, blob, table_name, type_name, CilMethodBody, _DnfileMethodBodyReader
-from .cuphead_dialoguer_resource import Resources, lookup_resource, resource_phase
+from .cuphead_dialoguer_resource import Resources, lookup_resource
 from .cuphead_original_boot_scene import file_sha
 from .cuphead_stage_index import data_directory
 from .cuphead_transform_list_proof import GAME, at, exact_body, exact_method
@@ -84,14 +86,7 @@ def bound_resource(md,methods=None):
                    if row["offset"] in edges}
         exact_body(pe,methods,OWNER&0xffffff,INIT&0xffffff,"Init","00010102",edges=raw_edges)
     for token,cla,name,sig in ACTIVATE_MEMBERS:
-        m=at(t,"MemberRef",token&0xffffff)
-        need(str(m.Name)==name and blob(m.Signature).hex()==sig and
-             table_name(m.Class)=="TypeRef" and type_name(m.Class.row)==cla,
-             "startup_prefab_wrong_activation_overload")
-        _,linked_owner,module=md.resolve_ref(t,m.Class.row)
-        need(module=="UnityEngine.CoreModule" and
-             sum(str(row.row.Name)==name and blob(row.row.Signature).hex()==sig and
-                 not row.row.Flags.mdStatic for row in linked_owner.MethodList)==1,
+        need(exact_linked_member(md,t,token,cla,name,sig,False),
              "startup_prefab_unlinked_activation_overload")
     need(type_name(at(t,"TypeDef",OWNER&0xffffff))=="Cuphead" and
          sha256(b"".join(i.get_bytes() for i in code)).hexdigest()==DIGEST,
@@ -219,20 +214,34 @@ def graph(resources,root):
     return owners
 
 
+SAFE_PHASES={"managed_binding","resource_index","resource_root","prefab_hierarchy"}
+
+
+@contextmanager
+def startup_phase(label):
+    try:
+        yield
+    except Exception:
+        raise StartupPrefabError(label) from None
+
+
 def plan(installation,methods_path=None):
     data=data_directory(installation)
     assembly=data/"Managed"/GAME
     need(assembly.is_file() and not assembly.is_symlink(),"startup_prefab_original_assembly_missing")
-    md=Metadata(assembly)
-    try:
-        key=bound_resource(md,read_methods(methods_path,GAME) if methods_path is not None else None)
-    finally:
-        md.close()
+    with startup_phase("managed_binding"):
+        md=Metadata(assembly)
+        try:
+            key=bound_resource(md,read_methods(methods_path,GAME) if methods_path is not None else None)
+        finally:
+            md.close()
     import UnityPy
-    with resource_phase("startup_prefab_resource_ingest_unverified"):
+    with startup_phase("resource_index"):
         resources=Resources(data,UnityPy.load)
+    with startup_phase("resource_root"):
         source,pointer=lookup_resource(resources.manager_trees(),key)
         root=resources.follow(source,pointer,"GameObject")
+    with startup_phase("prefab_hierarchy"):
         owners=graph(resources,root)
     return {"schema":"cuphead-startup-prefab-source-v1","original_assembly_sha256":file_sha(assembly),
             "root_source_sha256":file_sha(data/root[0]),"owners":owners,"resource_key":key,
@@ -255,8 +264,9 @@ def main(argv=None):
         owners=proof["owners"]
         print("Original startup prefab:",f"owners={len(owners)} "
               f"components={sum(len(o['components']) for o in owners)} awake_verified=false")
-    except (ValueError,OSError,KeyError,TypeError):
-        print("Original startup prefab: exact resource or structural hierarchy unverified; awake_verified=false")
+    except (ValueError,OSError,KeyError,TypeError,Unsupported) as exc:
+        stage=str(exc) if isinstance(exc,StartupPrefabError) and str(exc) in SAFE_PHASES else "unverified"
+        print("Original startup prefab:",f"phase={stage} awake_verified=false")
         return 1
     return 0
 

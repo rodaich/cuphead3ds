@@ -54,3 +54,27 @@ class StartupPrefabSourceTests(unittest.TestCase):
         script=dict(m_AssemblyName="Other.dll",m_Namespace="",m_ClassName="Cuphead")
         with self.assertRaisesRegex(p.StartupPrefabError,"startup_prefab_cuphead_component_not_unique_at_root"):
             p.graph(resources(nodes,script),("resources.assets",1))
+
+    def test_linked_member_resolves_distinct_type_tokens_without_name_only_match(self):
+        from tools.cuphead_builder.cuphead_boot_engine_member import exact_linked_member
+        S=SimpleNamespace
+        method=S(Name="get_gameObject",Signature=bytes.fromhex("20001280f0"),Flags=S(mdStatic=False))
+        decl=S(TypeNamespace="UnityEngine",TypeName="Component",MethodList=[S(row=method)])
+        call_decl=S(TypeNamespace="UnityEngine",TypeName="Component")
+        game_object=S(TypeNamespace="UnityEngine",TypeName="GameObject")
+        call_game_object=S(TypeNamespace="UnityEngine",TypeName="GameObject")
+        decl_edge=S(table=S(name="TypeRef"),row=call_decl)
+        m=S(Class=decl_edge,Name=method.Name,Signature=bytes.fromhex("20001249"))
+        caller=S(MemberRef=S(rows=[None]*(0x15c-1)+[m]),TypeRef=S(rows=[None]*17+[call_game_object]))
+        core=S(MethodDef=S(rows=[None]*(0x360-1)+[method]),
+               TypeDef=S(rows=[None]*59+[game_object]))
+        linked={id(call_decl):decl,id(call_game_object):game_object}
+        md=S(resolve_ref=lambda table,ref:(core,linked[id(ref)],"UnityEngine.CoreModule"))
+        def prove():
+            return exact_linked_member(md,caller,0x0a00015c,"UnityEngine.Component","get_gameObject","20001249",False)
+        self.assertTrue(prove())
+        method.Signature=m.Signature
+        self.assertFalse(prove())
+        method.Signature=bytes.fromhex("20001280f0")
+        linked[id(call_game_object)]=copy.copy(game_object)
+        self.assertFalse(prove())

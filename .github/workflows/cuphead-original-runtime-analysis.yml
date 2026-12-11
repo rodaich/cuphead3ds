@@ -12,8 +12,10 @@ on:
       - tools/cuphead_builder/cuphead_stage_index.py
       - tools/cuphead_builder/cuphead_original_boot_scene.py
       - tools/cuphead_builder/cuphead_startup_prefab_source.py
+      - tools/cuphead_builder/cuphead_boot_engine_member.py
       - tools/cuphead_builder/cuphead_first_awake_proof.py
       - tools/cuphead_builder/cuphead_first_start_proof.py
+      - tools/cuphead_builder/cuphead_first_start_arm.py
       - tools/cuphead_builder/cuphead_persistent_awake_proof.py
       - tools/cuphead_builder/cuphead_boot_awake_probe.py
       - tools/cuphead_builder/test_cuphead_first_awake.py
@@ -435,7 +437,7 @@ jobs:
             build/cuphead-full-runtime-audit/CUPHEAD-MANAGED-METHODS.jsonl \
             /tmp/cuphead-first-scene-private.json "${options[@]}"
 
-      - name: Execute the original startup iterator factory in an ARM11 fixture
+      - name: Execute the original startup iterator entry in an ARM11 fixture
         env:
           ARM11_CC: arm-none-eabi-gcc
           CUPHEAD_PRIVATE_AUDIT: build/cuphead-full-runtime-audit
