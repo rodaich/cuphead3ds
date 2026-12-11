@@ -4,6 +4,8 @@
 
 #define CUP_NATIVE_AUDIO_LISTENER UINT32_C(0x02fffff0)
 #define CUP_NATIVE_CAMERA UINT32_C(0x02fffff1)
+#define CUP_NATIVE_CANVAS_RENDERER UINT32_C(0x02ffffea)
+#define CUP_NATIVE_CANVAS_GROUP UINT32_C(0x02ffffeb)
 #define CUP_NATIVE_GUI_LAYER UINT32_C(0x02ffffec)
 #define CUP_NATIVE_FLARE_LAYER UINT32_C(0x02ffffed)
 
@@ -25,4 +27,13 @@ int cup_u_read_camera_state(const unsigned char *,CupCameraAuthoredState *);
 uint32_t cup_u_legacy_view_layer_payload_bytes(void);
 int cup_u_publish_legacy_view_layer(unsigned char *,uint32_t,uint32_t);
 int cup_u_read_legacy_view_layer(const unsigned char *,uint32_t,uint32_t *);
+/* Unity 2017 CanvasRenderer has only an authored owner PPtr. CanvasGroup
+ * retains exact fields; interaction, hierarchy and draw still belong to UI. */
+typedef struct {
+    uint32_t enabled,alpha,interactable,blocks_raycasts,ignore_parent_groups;
+} CupCanvasGroupAuthored;
+uint32_t cup_u_canvas_renderer_payload_bytes(void);
+uint32_t cup_u_canvas_group_payload_bytes(void);
+int cup_u_publish_canvas_group(unsigned char *,const CupCanvasGroupAuthored *);
+int cup_u_read_canvas_group(const unsigned char *,CupCanvasGroupAuthored *);
 #endif

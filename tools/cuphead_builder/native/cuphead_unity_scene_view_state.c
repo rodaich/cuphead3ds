@@ -101,3 +101,26 @@ int cup_u_read_legacy_view_layer(const unsigned char *layer,uint32_t kind,uint32
     *enabled=flags>>1;
     return 1;
 }
+
+uint32_t cup_u_canvas_renderer_payload_bytes(void) { return 4u; }
+uint32_t cup_u_canvas_group_payload_bytes(void) { return 8u; }
+
+int cup_u_publish_canvas_group(unsigned char *obj,const CupCanvasGroupAuthored *input)
+{
+    if (!input || !verified(obj,CUP_NATIVE_CANVAS_GROUP,cup_u_canvas_group_payload_bytes()) ||
+        input->enabled>1u || !finite_word(input->alpha) || input->interactable>1u ||
+        input->blocks_raycasts>1u || input->ignore_parent_groups>1u) return 0;
+    write_word(obj,1u | input->enabled<<1 | input->interactable<<2 |
+                    input->blocks_raycasts<<3 | input->ignore_parent_groups<<4);
+    write_word(obj+4,input->alpha);
+    return 1;
+}
+
+int cup_u_read_canvas_group(const unsigned char *obj,CupCanvasGroupAuthored *out)
+{
+    if (!out || !verified(obj,CUP_NATIVE_CANVAS_GROUP,cup_u_canvas_group_payload_bytes())) return 0;
+    const uint32_t flags=read_word(obj),alpha=read_word(obj+4);
+    if (!(flags&1u) || (flags>>5)!=0 || !finite_word(alpha)) return 0;
+    *out=(CupCanvasGroupAuthored){(flags>>1)&1u,alpha,(flags>>2)&1u,(flags>>3)&1u,(flags>>4)&1u};
+    return 1;
+}

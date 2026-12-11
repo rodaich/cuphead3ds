@@ -79,3 +79,46 @@ def emit_spatial(rows):
     lines+=["};",f"const uint32_t cup_boot_prefab_spatial_count={len(rows)}u;",
             f"const uint32_t cup_boot_prefab_name_count={len(names)}u;",""]
     return "\n".join(lines).encode("ascii")
+
+
+def canvas_authored(resources,owners):
+    """Unity 2017 stock CanvasRenderer owns only a PPtr, unlike newer trees."""
+    from struct import pack,unpack
+    renderers=[]
+    groups=[]
+    index=0
+    for owner in owners:
+        for comp in owner["components"]:
+            if comp["kind"] in ("CanvasRenderer","CanvasGroup"):
+                tree=resources.read(tuple(comp["scope"]))
+                if comp["kind"]=="CanvasRenderer":
+                    need(set(tree)=={"m_GameObject"},"boot_prefab_ui_wrong_renderer_schema")
+                    renderers.append(index)
+                else:
+                    flags=("m_Enabled","m_Interactable","m_BlocksRaycasts","m_IgnoreParentGroups")
+                    need(set(tree)=={"m_GameObject","m_Alpha",*flags} and
+                         type(tree.get("m_Alpha")) is float,"boot_prefab_ui_wrong_group_schema")
+                    alpha=tree["m_Alpha"]
+                    raw=pack("<f",alpha)
+                    need(unpack("<f",raw)[0]==alpha and abs(alpha)!=float("inf"),
+                         "boot_prefab_ui_bad_group_alpha")
+                    enabled,interactable,blocks,ignore=(bit(tree[name]) for name in flags)
+                    groups.append([index,[enabled,unpack("<I",raw)[0],interactable,blocks,ignore]])
+            index+=1
+    return {"renderers":renderers,"groups":groups}
+
+
+def emit_canvas(authored):
+    group=authored["groups"]
+    rows=",\n".join("{"+str(index)+"u,{"+",".join(f"0x{x:08x}u" for x in state)+"}}"
+                    for index,state in group) if group else "{0,{0,0,0,0,0}}"
+    renderers=",".join(f"{i}u" for i in authored["renderers"]) or "0u"
+    return f'''
+#include "cuphead_boot_prefab_canvas.h"
+const CupBootCanvasGroupRow cup_boot_prefab_canvas_groups[]={{
+{rows}
+}};
+const uint32_t cup_boot_prefab_canvas_group_count={len(group)}u;
+const uint32_t cup_boot_prefab_canvas_renderer_slots[]={{{renderers}}};
+const uint32_t cup_boot_prefab_canvas_renderer_count={len(authored["renderers"])}u;
+'''.encode("ascii")

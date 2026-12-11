@@ -25,13 +25,14 @@ static CupPrefabComponentSpec components[] = {
     {0,CUP_NATIVE_RIGIDBODY_2D,0}, {1,CUP_NATIVE_TRANSFORM,0},
     {1,CUP_NATIVE_SPRITE_RENDERER,0}, {1,CUP_NATIVE_ANIMATOR,0},
     {1,CUP_NATIVE_AUDIO_LISTENER,0},{1,CUP_NATIVE_CAMERA,0},{1,CUP_NATIVE_AUDIO_SOURCE,0},
-    {1,CUP_NATIVE_GUI_LAYER,0},{1,CUP_NATIVE_FLARE_LAYER,0}
+    {1,CUP_NATIVE_GUI_LAYER,0},{1,CUP_NATIVE_FLARE_LAYER,0},
+    {1,CUP_NATIVE_CANVAS_RENDERER,0},{1,CUP_NATIVE_CANVAS_GROUP,0}
 };
 
 int main(void)
 {
-    unsigned char *owner_row[2], *component_row[11];
-    uint32_t sizes[11], check, sprite_bytes, animator_bytes;
+    unsigned char *owner_row[2], *component_row[13];
+    uint32_t sizes[13], check, sprite_bytes, animator_bytes;
     if (!cup_rt_bind_arena(arena,sizeof(arena)))
         return 1;
     unsigned char *label = cup_rt_intern_string(name,3);
@@ -61,7 +62,10 @@ int main(void)
     sizes[9] = components[9].payload_bytes = cup_u_legacy_view_layer_payload_bytes();
     sizes[10] = components[10].payload_bytes = cup_u_legacy_view_layer_payload_bytes();
 
-    if (!cup_u_materialize_prefab_structure(cup_rt_generation(),owners,2,components,11,
+    sizes[11]=components[11].payload_bytes=cup_u_canvas_renderer_payload_bytes();
+    sizes[12]=components[12].payload_bytes=cup_u_canvas_group_payload_bytes();
+
+    if (!cup_u_materialize_prefab_structure(cup_rt_generation(),owners,2,components,13,
                                            owner_row,component_row)
         || !cup_u_transform_is_plain(component_row[0])
         || cup_u_transform_is_plain(component_row[3])
@@ -182,6 +186,24 @@ int main(void)
         !cup_u_read_legacy_view_layer(component_row[9],CUP_NATIVE_GUI_LAYER,&flag) || flag!=1u ||
         !cup_u_read_legacy_view_layer(component_row[10],CUP_NATIVE_FLARE_LAYER,&flag) || flag!=0u)
         return 16;
+    uint32_t renderer_size,group_size;
+    unsigned char *ui_owner=0;
+    CupCanvasGroupAuthored group_in={1u,0x80000000u,1u,0u,1u},group_out={0};
+    if (!cup_rt_read_payload_size(component_row[11],CUP_NATIVE_CANVAS_RENDERER,&renderer_size) ||
+        !cup_rt_read_payload_size(component_row[12],CUP_NATIVE_CANVAS_GROUP,&group_size) ||
+        !cup_u_read_component_gameobject(component_row[11],&ui_owner) || ui_owner!=owner_row[1] ||
+        renderer_size!=sizes[11] || group_size!=sizes[12] ||
+        cup_u_read_canvas_group(component_row[12],&group_out) ||
+        cup_u_publish_canvas_group(component_row[11],&group_in) ||
+        !cup_u_publish_canvas_group(component_row[12],&group_in) ||
+        !cup_u_read_canvas_group(component_row[12],&group_out) || group_out.alpha!=0x80000000u ||
+        group_out.enabled!=1u || group_out.interactable!=1u || group_out.blocks_raycasts ||
+        group_out.ignore_parent_groups!=1u)
+        return 17;
+    group_in.alpha=0x7fc00000u;
+    if (cup_u_publish_canvas_group(component_row[12],&group_in) ||
+        !cup_u_read_canvas_group(component_row[12],&group_out) || group_out.alpha!=0x80000000u)
+        return 18;
     if (!cup_u_finalize_destroy(animator) || cup_u_read_animator_settings(animator,&animator_out)
         || cup_u_publish_animator_settings(animator,&animator_in)
         || !cup_rt_bind_arena(arena,sizeof(arena)) || cup_u_read_animator_settings(animator,&animator_out)
@@ -191,7 +213,7 @@ int main(void)
 #ifdef CUP_PREFAB_ABI_HOST_REPORT
     printf("GameObject %08x %u\nTransform %08x %u\nRectTransform %08x %u\n"
            "BoxCollider2D %08x %u\nRigidbody2D %08x %u\nSpriteRenderer %08x %u\nAnimator %08x %u\nAudioListener %08x %u\nCamera %08x %u\nAudioSource %08x %u\n"
-           "GUILayer %08x %u\nFlareLayer %08x %u\n",
+           "GUILayer %08x %u\nFlareLayer %08x %u\nCanvasRenderer %08x %u\nCanvasGroup %08x %u\n",
            (unsigned)CUP_NATIVE_GAMEOBJECT,(unsigned)sizes[0],
            (unsigned)CUP_NATIVE_TRANSFORM,(unsigned)sizes[1],
            (unsigned)CUP_NATIVE_TRANSFORM,(unsigned)check,
@@ -203,10 +225,12 @@ int main(void)
            (unsigned)CUP_NATIVE_CAMERA,(unsigned)camera_bytes,
            (unsigned)CUP_NATIVE_AUDIO_SOURCE,(unsigned)audio_bytes,
            (unsigned)CUP_NATIVE_GUI_LAYER,(unsigned)gui_size,
-           (unsigned)CUP_NATIVE_FLARE_LAYER,(unsigned)flare_size);
+           (unsigned)CUP_NATIVE_FLARE_LAYER,(unsigned)flare_size,
+           (unsigned)CUP_NATIVE_CANVAS_RENDERER,(unsigned)renderer_size,
+           (unsigned)CUP_NATIVE_CANVAS_GROUP,(unsigned)group_size);
 #else
     /* Host witness is used to produce sizes. This ARM target guards parity. */
-    if (sizes[0]!=4 || sizes[1]!=4 || sizes[2]!=28 || sizes[3]!=20 || sprite_bytes!=28 || animator_bytes!=12 || listener_bytes!=4 || camera_bytes!=28 || audio_bytes!=36 || gui_size!=4 || flare_size!=4)
+    if (sizes[0]!=4 || sizes[1]!=4 || sizes[2]!=28 || sizes[3]!=20 || sprite_bytes!=28 || animator_bytes!=12 || listener_bytes!=4 || camera_bytes!=28 || audio_bytes!=36 || gui_size!=4 || flare_size!=4 || renderer_size!=4 || group_size!=8)
         return 6;
 #endif
     return 0;

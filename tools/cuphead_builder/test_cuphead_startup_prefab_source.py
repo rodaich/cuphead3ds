@@ -343,3 +343,21 @@ int main(void)
             raise StageStorageError("unsupported_field_signature")
         result=collect(inputs,digest,sizes,unproven)
         self.assertEqual(result["counts"]["managed_unverified"],2)
+
+    def test_original_canvas_renderer_has_no_newer_flag_and_canvas_group_preserves_alpha(self):
+        from tools.cuphead_builder.cuphead_boot_prefab_spatial import canvas_authored,emit_canvas
+        a,b=("source",1),("source",2)
+        owners=[{"components":[{"kind":"CanvasRenderer","scope":a},{"kind":"CanvasGroup","scope":b}]}]
+        data={a:{"m_GameObject":{}},b:{"m_GameObject":{},"m_Enabled":1,"m_Alpha":-0.0,
+            "m_Interactable":True,"m_BlocksRaycasts":False,"m_IgnoreParentGroups":True}}
+        get=SimpleNamespace(read=lambda node:data[node])
+        actual=canvas_authored(get,owners)
+        self.assertEqual(actual,{"renderers":[0],"groups":[[1,[1,0x80000000,1,0,1]]]})
+        self.assertIn(b"0x80000000u",emit_canvas(actual))
+        data[a]["m_CullTransparentMesh"]=False
+        with self.assertRaisesRegex(ValueError,"wrong_renderer_schema"):
+            canvas_authored(get,owners)
+        del data[a]["m_CullTransparentMesh"]
+        data[b]["m_Alpha"]=float("inf")
+        with self.assertRaisesRegex(ValueError,"bad_group_alpha"):
+            canvas_authored(get,owners)
