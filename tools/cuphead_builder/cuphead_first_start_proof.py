@@ -17,18 +17,28 @@ BODIES = {
     CTOR: (ITERATOR,".ctor","200001","35063fe8f70a26e6e6e5b76c461da04bb3d8e0c1d6196a646fdc62780e7259dd",
            {1:0x0a00018c}),
     MOVE: (ITERATOR,"MoveNext","200002","8b7da1c5c94d373c28aaac891b1ae80de7f6fde041990c5f2e627e990006aa71",
-           {1:0x0400605a,11:0x04006058,22:0x04006058}),
+           {1:0x0400605a,5:0x0400605a,11:0x04006058,13:0x04006059,17:0x0400605a,
+            21:0x04006058,23:0x04006059,27:0x0400605a}),
 }
 
 
 def verify_archive(methods):
-    for token,(owner,name,signature,digest,_) in BODIES.items():
+    for token,(owner,name,signature,digest,edges) in BODIES.items():
         row=methods[token]
         need(tuple(row.get(k) for k in ("assembly","declaring_type_token","name",
                                         "signature_hex","is_static","exception_handlers"))==
              (GAME,f"0x{owner:08x}",name,signature,False,[]) and
              sha256(bytes.fromhex("".join(i["bytes"] for i in row["instructions"]))).hexdigest()==digest,
              "first_start_original_body_unverified")
+        for index,expected in edges.items():
+            inst=row["instructions"][index]
+            operand=inst.get("operand")
+            # CIL metadata operands are four little-endian bytes after the opcode.
+            # Cross-check archive bytes and decoded operand for each raw pin.
+            need(isinstance(operand,dict) and operand.get("rid")==expected&0xffffff and
+                 operand.get("table")=={0x04:"Field",0x06:"MethodDef",0x0a:"MemberRef"}[expected>>24] and
+                 int.from_bytes(bytes.fromhex(inst["bytes"])[-4:],"little")==expected,
+                 "first_start_original_edge_unverified")
     call=methods[START]["instructions"][3]["operand"]
     need(tuple(call.get(k) for k in ("table","rid","symbol","signature_hex","scope_assembly",
                                      "scope_public_key_token"))==

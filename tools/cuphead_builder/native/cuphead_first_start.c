@@ -38,13 +38,20 @@ static CupFirstStartStep evaluate(CupFirstStart *s,uint32_t frame)
     return CUP_FIRST_START_WAIT;
 }
 
+int cup_first_start_ready(const CupFirstStart *s,uint32_t frame,unsigned char *receiver)
+{
+    unsigned char *owner=0;
+    return s && s->state==FRESH && !s->busy && frame &&
+        cup_rt_typeof(receiver)==CUP_FIRST_START_RECEIVER &&
+        cup_u_read_component_gameobject(receiver,&owner);
+}
+
 CupFirstStartStep cup_first_start(CupFirstStart *s,uint32_t frame,unsigned char *receiver,
     unsigned char *iterator,CupFirstStartMove move,void *context)
 {
     unsigned char *owner=0;
-    if (!s || s->state!=FRESH || s->busy || !frame || !move ||
-        cup_rt_typeof(receiver)!=CUP_FIRST_START_RECEIVER ||
-        cup_rt_typeof(iterator)!=CUP_FIRST_START_ITERATOR ||
+    if (!move || cup_rt_typeof(iterator)!=CUP_FIRST_START_ITERATOR ||
+        !cup_first_start_ready(s,frame,receiver) ||
         !cup_u_read_component_gameobject(receiver,&owner))
         return CUP_FIRST_START_REJECT;
     s->owner=owner;

@@ -104,6 +104,11 @@ class FirstAwakeTests(unittest.TestCase):
     def test_original_start_and_iterator_body_match(self):
         methods=aot.read_methods(audit(),p.GAME)
         self.assertEqual(first_start.verify_archive(methods),first_start.MOVE)
+        edge=methods[first_start.MOVE]["instructions"][21]["operand"]
+        edge["rid"]=0x6059
+        with self.assertRaisesRegex(ValueError,"first_start_original_edge_unverified"):
+            first_start.verify_archive(methods)
+        edge["rid"]=0x6058
         cmd=methods[p.START]["instructions"][3]["operand"]
         cmd["scope_assembly"]="Other"
         with self.assertRaisesRegex(ValueError,"first_start_original_call_unverified"):
@@ -178,13 +183,20 @@ int main(void) {
         uint32_t y=i>=76 && i<80?(uint32_t)(uintptr_t)second>>(8*(i-76)):0;
         if (a[i]!=(unsigned char)x || b[i]!=(unsigned char)y) return 4;
     }
+    if (cup_aot_06000d9c(&scheduler,4,first,0)!=CUP_FIRST_START_REJECT ||
+        scheduler.iterator) return 10;
     unsigned char *owner=cup_rt_new(CUP_NATIVE_GAMEOBJECT,4);
     if (!owner || !cup_u_register(owner,owner) || !cup_u_register(first,owner)) return 5;
     CupFirstStartContinuation c={unavailable,&scheduler};
-    if (cup_first_start(&scheduler,4,first,a,cup_first_start_move_entry,&c)!=CUP_FIRST_START_WAIT ||
-        a[88]!=1u || cup_first_start_tick(&scheduler,4)!=CUP_FIRST_START_WAIT || a[88]!=1u ||
-        cup_first_start_tick(&scheduler,5)!=CUP_FIRST_START_WAIT || a[88]!=2u || calls) return 6;
-    if (cup_first_start_tick(&scheduler,6)!=CUP_FIRST_START_FAIL || a[88]!=2u || calls!=1 ||
+    if (cup_aot_06000d9c(&scheduler,4,first,&c)!=CUP_FIRST_START_WAIT) return 6;
+    unsigned char *started=scheduler.iterator;
+    if (!started || started==a || started==b || started[88]!=1u ||
+        started[76]!=a[76] || started[77]!=a[77] || started[78]!=a[78] || started[79]!=a[79] ||
+        cup_aot_06000d9c(&scheduler,4,first,&c)!=CUP_FIRST_START_REJECT ||
+        scheduler.iterator!=started || cup_first_start_tick(&scheduler,4)!=CUP_FIRST_START_WAIT ||
+        started[88]!=1u || cup_first_start_tick(&scheduler,5)!=CUP_FIRST_START_WAIT ||
+        started[88]!=2u || calls) return 11;
+    if (cup_first_start_tick(&scheduler,6)!=CUP_FIRST_START_FAIL || started[88]!=2u || calls!=1 ||
         cup_first_start_tick(&scheduler,7)!=CUP_FIRST_START_FAIL || calls!=1) return 7;
     uint32_t more=9;
     unsigned char *current=owner;

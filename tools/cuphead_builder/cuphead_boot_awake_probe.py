@@ -92,11 +92,12 @@ def probe(assembly,methods_path,boot_scene,prefab):
             else:
                 start_phase="move_entry"
                 emit_move_entry(game,iterator_fields,iterator_sizes)
-                start_status="original coroutine factory and entry translated; execution=false"
+                start_status="original Start callback, factory and entry translated; execution=false"
         except (ValueError,KeyError,OSError,Unsupported) as exc:
             safe={
                 "first_start_raw_start","first_start_raw_factory","first_start_raw_ctor","first_start_raw_move",
                 "first_start_raw_dependency","first_start_original_body_unverified","first_start_original_call_unverified",
+                "first_start_original_edge_unverified",
                 "first_start_wrong_engine_ref","first_start_wrong_monoclr_enumerator","first_start_wrong_signature_types",
                 "first_start_wrong_engine_overload","first_start_wrong_iterator_type","first_start_iterator_storage_root_unverified",
                 "first_start_iterator_fields_unverified","first_start_iterator_layout_unverified","first_start_bad_move_layout",

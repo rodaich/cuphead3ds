@@ -53,6 +53,22 @@ def emit_move_entry(methods,fields,sizes):
 #include "cuphead_first_start.h"
 #include "cuphead_object_arena.h"
 
+extern unsigned char *cup_aot_06000d9d(unsigned char *);
+
+/* Original scene callback: call start_cr, invoke StartCoroutine on this
+ * receiver synchronously, and pop its handle. This entry is valid only for
+ * this exact Start body, which does not inspect or retain the handle. */
+CupFirstStartStep cup_aot_06000d9c(CupFirstStart *scheduler,uint32_t frame,
+                                  unsigned char *receiver,CupFirstStartContinuation *next)
+{{
+    if (!cup_first_start_ready(scheduler,frame,receiver))
+        return CUP_FIRST_START_REJECT;
+    unsigned char *iterator=cup_aot_06000d9d(receiver);
+    if (!cup_rt_matches_payload(iterator,CUP_FIRST_START_ITERATOR,{total}u))
+        return CUP_FIRST_START_FAIL;
+    return cup_first_start(scheduler,frame,receiver,iterator,cup_first_start_move_entry,next);
+}}
+
 static uint32_t read_word(const unsigned char *p)
 {{
     return (uint32_t)p[0] | (uint32_t)p[1]<<8 | (uint32_t)p[2]<<16 | (uint32_t)p[3]<<24;

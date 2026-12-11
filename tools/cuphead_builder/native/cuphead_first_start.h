@@ -31,6 +31,12 @@ typedef struct {
     uint8_t state, busy;
 } CupFirstStart;
 
+/* Emitted only from the authenticated original Start and iterator bodies.
+ * The caller owns scheduler and continuation storage through all resumes. */
+CupFirstStartStep cup_aot_06000d9c(CupFirstStart *,uint32_t frame,
+    unsigned char *receiver,CupFirstStartContinuation *);
+int cup_first_start_ready(const CupFirstStart *,uint32_t frame,unsigned char *receiver);
+
 /* Use one zero-initialized instance per scene-0 activation and pass only the
  * freshly created original iterator, after verified Awake and before frame
  * Update. The StartCoroutine call executes MoveNext synchronously. Null
