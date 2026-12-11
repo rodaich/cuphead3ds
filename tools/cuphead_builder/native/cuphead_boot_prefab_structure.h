@@ -21,6 +21,7 @@ typedef struct {
     uint32_t scalar_write_count;
     const CupBootCanvasViewRow *canvas;
     uint32_t canvas_count;
+    const CupBootCanvasCatalog *ui_catalog;
 } CupBootPrefabStructurePlan;
 
 /* Uses the same private source's independently validated component sizes and

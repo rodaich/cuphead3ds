@@ -43,6 +43,8 @@ int cup_u_boot_prefab_materialize_structure(uint32_t generation,const CupBootPre
     CupPrefabOwnerSpec spatial[p->spatial_count];
     const unsigned char *names[p->spatial_count];
     const CupRectAuthoredWords *rects[p->spatial_count];
+    const CupBootCanvasCatalog empty={0,0,0,0};
+    const CupBootCanvasCatalog *catalog=p->ui_catalog ? p->ui_catalog : &empty;
     uint32_t start=0;
     for (uint32_t i=0;i<p->spatial_count;++i) {
         const CupBootPrefabSpatial *r=&p->spatial[i];
@@ -81,5 +83,5 @@ int cup_u_boot_prefab_materialize_structure(uint32_t generation,const CupBootPre
     return cup_u_materialize_original_boot_structure(generation,spatial,p->spatial_count,
         p->components,p->component_count,1u,slots,3u+p->extra_slot_count,fixups,3u+p->extra_fixup_count,
         p->scalar_slots,p->scalar_slot_count,p->scalar_writes,p->scalar_write_count,
-        names,p->canvas,p->canvas_count,rects,out_owners,out_components);
+        names,p->canvas,p->canvas_count,rects,catalog,out_owners,out_components);
 }

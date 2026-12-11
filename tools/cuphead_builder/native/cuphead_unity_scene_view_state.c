@@ -102,17 +102,16 @@ int cup_u_read_legacy_view_layer(const unsigned char *layer,uint32_t kind,uint32
     return 1;
 }
 
-uint32_t cup_u_canvas_renderer_payload_bytes(void) { return 4u; }
-uint32_t cup_u_canvas_group_payload_bytes(void) { return 8u; }
+uint32_t cup_u_canvas_renderer_payload_bytes(void) { return CUP_CANVAS_RENDERER_PAYLOAD_BYTES; }
+uint32_t cup_u_canvas_group_payload_bytes(void) { return CUP_CANVAS_GROUP_PAYLOAD_BYTES; }
 
 int cup_u_publish_canvas_group(unsigned char *obj,const CupCanvasGroupAuthored *input)
 {
-    if (!input || !verified(obj,CUP_NATIVE_CANVAS_GROUP,cup_u_canvas_group_payload_bytes()) ||
-        input->enabled>1u || !finite_word(input->alpha) || input->interactable>1u ||
-        input->blocks_raycasts>1u || input->ignore_parent_groups>1u) return 0;
-    write_word(obj,1u | input->enabled<<1 | input->interactable<<2 |
-                    input->blocks_raycasts<<3 | input->ignore_parent_groups<<4);
-    write_word(obj+4,input->alpha);
+    uint32_t words[2];
+    if (!verified(obj,CUP_NATIVE_CANVAS_GROUP,cup_u_canvas_group_payload_bytes()) ||
+        !cup_u_encode_canvas_group(input,words)) return 0;
+    write_word(obj,words[0]);
+    write_word(obj+4,words[1]);
     return 1;
 }
 

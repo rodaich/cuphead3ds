@@ -850,9 +850,17 @@ class RawStorage:
                     self.empty_ui_prefix(parent.row)
                 elif self.assembly==ASSEMBLY and parent_name.startswith(
                         ("UnityEngine.UI.","UnityEngine.EventSystems.")):
-                    foreign_prefix=self.linked_ui_prefix(parent.row,canonical)
+                    try:
+                        foreign_prefix=self.linked_ui_prefix(parent.row,canonical)
+                    except StageStorageError as exc:
+                        exc.private.setdefault("base_module",UNITY_UI)
+                        raise
                 else:
-                    raise StageStorageError("unverified_component_inheritance")
+                    scope=getattr(parent.row,"ResolutionScope",None)
+                    detail=StageStorageError("unverified_component_inheritance")
+                    if table_name(scope)=="AssemblyRef" and scope.row is not None:
+                        detail.private["base_module"]=str(scope.row.Name)
+                    raise detail
                 break
             need((self.assembly!=ASSEMBLY or chain[-1][:2]!=(BASE,"AbstractMonoBehaviour")) and
                  parent_kind=="TypeDef" and parent.row is not None,"unverified_component_inheritance")

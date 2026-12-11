@@ -254,14 +254,16 @@ class StartupPrefabSourceTests(unittest.TestCase):
         prefab={"original_assembly_sha256":image,"resource_component":slots[0]["scope"],
                 "owners":[{"components":[{"scope":("test.assets",1),"kind":"Transform"},slots[0]]},
                           {"components":[{"scope":("test.assets",3),"kind":"Transform"},*slots[1:],
-                                         {"scope":("test.assets",7),"kind":"Canvas"}]}],
+                                         {"scope":("test.assets",7),"kind":"Canvas"},
+                                         {"scope":("test.assets",8),"kind":"CanvasGroup"},
+                                         {"scope":("test.assets",9),"kind":"CanvasRenderer"}]}],
                 "activation_links":[]}
         for i,(rid,name,tag,_) in enumerate(p.ACTIVATION_FIELDS,1):
             layout["fields"][f"0x{0x04000000|rid:08x}"]=dict(owner_token="0x020003ed",
                 symbol="Cuphead::"+name,object_size=16,offset=i*4,signature_hex=sig(tag))
             prefab["activation_links"].append(dict(field=name,owner=1,component=i,type_tag=tag))
         bound=bind_activation_fixups(prefab,layout)
-        self.assertEqual(bound[:3],(2,7,1))
+        self.assertEqual(bound[:3],(2,9,1))
         self.assertEqual(bound[4],[(3,0,5),(3,1,6),(3,2,7)])
         wrong=copy.deepcopy(layout)
         wrong["fields"]["0x0400170e"]["offset"]=4
@@ -269,15 +271,26 @@ class StartupPrefabSourceTests(unittest.TestCase):
             bind_activation_fixups(prefab,wrong)
         if not os.getenv("ARM11_CC"):
             return
-        from tools.cuphead_builder.cuphead_boot_prefab_spatial import emit_spatial,emit_canvas_view
+        from tools.cuphead_builder.cuphead_boot_prefab_spatial import emit_spatial,emit_canvas_view,emit_canvas
+        from tools.cuphead_builder.cuphead_boot_prefab_abi import emit,emit_source_structure
         pose=[[0,0,0],[0,0,0,0x3f800000],[0x3f800000]*3]
         spatial=[dict(parent=None,transform_slot=0,active=1,layer=1,tag=0,name="Cup",
                       rect=False,pose=pose,rect_words=[]),
                  dict(parent=0,transform_slot=0,active=0,layer=2,tag=0,name="UI",
                       rect=True,pose=pose,rect_words=[[0x80000000,0],[0x3f800000,0x3f800000],
                             [0xbf800000,0x40000000],[0x3f000000,0x40400000],[0x3f000000,0x3f000000]])]
-        canvas=emit_canvas_view([[6,0xffffffff,1,0,1,0,1,2,0,0,0xffff8000,0,0x80000000,0]])
-        run_private_arm11((emit_spatial(spatial)+canvas).decode("ascii")+emit_fixups(bound)+r'''
+        canvas_views=[[6,0xffffffff,1,0,1,0,1,2,0,0,0xffff8000,0,0x80000000,0]]
+        canvas_catalog={"groups":[[7,[1,0x80000000,1,0,1]]],"renderers":[8]}
+        prefab.update(spatial={"rows":spatial},canvas=canvas_catalog,canvas_view=canvas_views)
+        report={"owner_count":2,"owner_size":4,"components":[(0,0x02fffffe,4),(0,0x020003ed,16),
+                 (1,0x02fffffe,4),(1,0x02000c59,4),(1,0x02000441,4),(1,0x02000c0d,4),
+                 (1,0x02ffffe9,56),(1,0x02ffffeb,8),(1,0x02ffffea,4)]}
+        with self.assertRaisesRegex(ValueError,"boot_prefab_source_abi_incomplete"):
+            emit_source_structure(prefab,{**report,"components":report["components"][:-1]+[None]},
+                                  scalar_rows=0,reference_rows=0)
+        canvas=emit_canvas_view(canvas_views)+emit_canvas(canvas_catalog)
+        source=emit_source_structure(prefab,report,scalar_rows=0,reference_rows=0)
+        run_private_arm11((emit_spatial(spatial)+canvas).decode("ascii")+emit_fixups(bound)+emit(report)+source+r'''
 #include "cuphead_boot_prefab_structure.h"
 #include "cuphead_managed_string.h"
 #include "cuphead_unity_create.h"
@@ -291,21 +304,25 @@ int main(void)
 {
     static CupPrefabComponentSpec components[]={{0,CUP_NATIVE_TRANSFORM,4},{0,0x020003ed,16},
         {1,CUP_NATIVE_TRANSFORM,4},{1,0x02000c59,4},{1,0x02000441,4},{1,0x02000c0d,4},
-        {1,CUP_NATIVE_CANVAS,CUP_CANVAS_PAYLOAD_BYTES}};
-    static unsigned char *out_owners[2],*out[7];
+        {1,CUP_NATIVE_CANVAS,CUP_CANVAS_PAYLOAD_BYTES},
+        {1,CUP_NATIVE_CANVAS_GROUP,CUP_CANVAS_GROUP_PAYLOAD_BYTES},
+        {1,CUP_NATIVE_CANVAS_RENDERER,CUP_CANVAS_RENDERER_PAYLOAD_BYTES}};
+    static unsigned char *out_owners[2],*out[9];
     const CupBootPrefabActivation *a=&cup_boot_prefab_activation;
-    if (!cup_rt_bind_arena(arena,sizeof arena) || a->owner_count!=2 || a->component_count!=7 ||
+    if (!cup_rt_bind_arena(arena,sizeof arena) || a->owner_count!=2 || a->component_count!=9 ||
         a->receiver_component_index!=1 || a->activation_count!=3) return 1;
     /* Keep omitted optional fields zero without a freestanding libc call. */
     static CupBootPrefabStructurePlan p={
         .spatial=cup_boot_prefab_spatial,.name_units=cup_boot_prefab_names,
         .owner_payload_bytes=4,.activation=&cup_boot_prefab_activation,
-        .components=components,.component_count=7,.canvas=cup_boot_prefab_canvas_views
+        .components=components,.component_count=9,.canvas=cup_boot_prefab_canvas_views
     };
     p.spatial_count=cup_boot_prefab_spatial_count;
     p.name_count=cup_boot_prefab_name_count;
     if (cup_u_boot_prefab_materialize_structure(cup_rt_generation(),&p,out_owners,out) || out[6] || out_owners[0]) return 6;
     p.canvas_count=cup_boot_prefab_canvas_view_count;
+    const CupBootCanvasCatalog valid_catalog={cup_boot_prefab_canvas_groups,1,cup_boot_prefab_canvas_renderer_slots,1};
+    p.ui_catalog=&valid_catalog;
     components[4].exact_native_tag=0x020003ee;
     if (cup_u_boot_prefab_materialize_structure(cup_rt_generation(),&p,out_owners,out) || out[1] || out_owners[0]) return 2;
     components[4].exact_native_tag=0x02000441;
@@ -316,7 +333,19 @@ int main(void)
     if (cup_u_boot_prefab_materialize_structure(cup_rt_generation(),&p,out_owners,out) || out[6] || out_owners[0])
         return 8;
     p.spatial=cup_boot_prefab_spatial;
-    if (!cup_u_boot_prefab_materialize_structure(cup_rt_generation(),&p,out_owners,out)) return 3;
+    static const CupBootCanvasGroupRow bad_group={7,{1,0x7f800000u,1,0,1}};
+    CupBootCanvasCatalog bad_catalog={&bad_group,1,cup_boot_prefab_canvas_renderer_slots,1};
+    p.ui_catalog=&bad_catalog;
+    if (cup_u_boot_prefab_materialize_structure(cup_rt_generation(),&p,out_owners,out) || out[6] || out_owners[0])
+        return 11;
+    if (cup_boot_prefab_materialize_source_structure(cup_rt_generation(),out_owners,1,out,9) ||
+        !cup_boot_prefab_materialize_source_structure(cup_rt_generation(),out_owners,2,out,9)) return 3;
+    CupCanvasGroupAuthored group;
+    unsigned char *renderer_owner=0;
+    if (!cup_u_read_canvas_group(out[7],&group) || group.alpha!=0x80000000u ||
+        group.enabled!=1 || group.interactable!=1 || group.blocks_raycasts!=0 || group.ignore_parent_groups!=1 ||
+        !cup_u_read_component_gameobject(out[8],&renderer_owner) || renderer_owner!=out_owners[1])
+        return 12;
     CupRectAuthoredWords rect;
     if (cup_u_read_authored_rect(out[0],&rect) || !cup_u_read_authored_rect(out[2],&rect) ||
         rect[0][0]!=0x80000000u || rect[2][0]!=0xbf800000u ||
@@ -372,9 +401,13 @@ int main(void)
         with self.assertRaisesRegex(ValueError,"script_identity_mismatch"):
             collect(inputs,digest,sizes,lambda _:bad)
         def unproven(_):
-            raise StageStorageError("unsupported_field_signature")
+            error=StageStorageError("unsupported_field_signature")
+            error.private.update(base_module="Rewired_Core",type_name="Private.Fixture")
+            raise error
         result=collect(inputs,digest,sizes,unproven)
         self.assertEqual(result["counts"]["managed_unverified"],2)
+        self.assertEqual(result["managed_families"],{"rewired":2,"other_type":2})
+        self.assertEqual(result["private_managed_refusals"][0]["type_name"],"Private.Fixture")
 
     def test_original_canvas_renderer_has_no_newer_flag_and_canvas_group_preserves_alpha(self):
         from tools.cuphead_builder.cuphead_boot_prefab_spatial import canvas_authored,emit_canvas

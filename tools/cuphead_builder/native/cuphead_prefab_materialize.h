@@ -67,7 +67,7 @@ int cup_u_materialize_original_boot_structure(uint32_t expected_generation,
     const CupPrefabReferenceSlot *,uint32_t,const CupPrefabReferenceFixup *,uint32_t,
     const CupPrefabScalarSlot *,uint32_t,const CupPrefabScalarWrite *,uint32_t,
     const unsigned char *const *,const CupBootCanvasViewRow *,uint32_t,
-    const CupRectAuthoredWords *const *,unsigned char **,unsigned char **);
+    const CupRectAuthoredWords *const *,const CupBootCanvasCatalog *,unsigned char **,unsigned char **);
 
 /* Prepare only already source-verified rows resolved by the trusted loader to
  * its exact native type IDs and production payload sizes. Owners are parent

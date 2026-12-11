@@ -8,6 +8,12 @@ extern const CupBootCanvasGroupRow cup_boot_prefab_canvas_groups[];
 extern const uint32_t cup_boot_prefab_canvas_group_count;
 extern const uint32_t cup_boot_prefab_canvas_renderer_slots[];
 extern const uint32_t cup_boot_prefab_canvas_renderer_count;
+typedef struct {
+    const CupBootCanvasGroupRow *groups;
+    uint32_t group_count;
+    const uint32_t *renderer_slots;
+    uint32_t renderer_count;
+} CupBootCanvasCatalog;
 /* Signed serialized scalars use their complete sign-extended words.
  * camera_index is a scoped Camera slot in the clone, or UINT32_MAX for null. */
 typedef struct {

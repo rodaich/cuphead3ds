@@ -17,4 +17,8 @@ extern const CupPrefabReferenceSlot cup_boot_prefab_ui_ref_slots[];
 extern const CupPrefabReferenceFixup cup_boot_prefab_ui_ref_writes[];
 extern const uint32_t cup_boot_prefab_ui_ref_slot_count;
 extern const uint32_t cup_boot_prefab_ui_ref_write_count;
+/* Private symbol emitted only with complete authenticated component ABI and
+ * matched stock rows. Structural only: no Awake or scene admission. */
+int cup_boot_prefab_materialize_source_structure(uint32_t,
+    unsigned char **,uint32_t,unsigned char **,uint32_t);
 #endif

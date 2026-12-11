@@ -34,6 +34,19 @@ int cup_u_read_legacy_view_layer(const unsigned char *,uint32_t,uint32_t *);
 typedef struct {
     uint32_t enabled,alpha,interactable,blocks_raycasts,ignore_parent_groups;
 } CupCanvasGroupAuthored;
+#define CUP_CANVAS_RENDERER_PAYLOAD_BYTES 4u
+#define CUP_CANVAS_GROUP_PAYLOAD_BYTES 8u
+static inline int cup_u_encode_canvas_group(const CupCanvasGroupAuthored *input,uint32_t words[2])
+{
+    if (!input || !words || input->enabled>1u || input->interactable>1u ||
+        input->blocks_raycasts>1u || input->ignore_parent_groups>1u ||
+        (input->alpha&0x7f800000u)==0x7f800000u)
+        return 0;
+    words[0]=1u | input->enabled<<1 | input->interactable<<2 |
+                  input->blocks_raycasts<<3 | input->ignore_parent_groups<<4;
+    words[1]=input->alpha;
+    return 1;
+}
 uint32_t cup_u_canvas_renderer_payload_bytes(void);
 uint32_t cup_u_canvas_group_payload_bytes(void);
 int cup_u_publish_canvas_group(unsigned char *,const CupCanvasGroupAuthored *);

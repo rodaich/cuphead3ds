@@ -30,6 +30,15 @@ SAFE_UI_REFERENCE_FAMILIES={
     "UnityEngine.UI.CoroutineTween.TweenRunner`1":"tween_runner",
 }
 
+SAFE_MANAGED_MODULE_FAMILIES={"UnityEngine.UI":"unity_ui","Rewired_Core":"rewired",
+                              "Rewired_Core.dll":"rewired","mscorlib":"clr"}
+SAFE_MANAGED_TYPE_FAMILIES={
+    "System.Action`1":"action1","System.Action`2":"action2","System.Func`1":"func1","System.Func`2":"func2",
+    "System.Collections.Generic.List`1":"list","System.Collections.Generic.Dictionary`2":"dictionary",
+    "System.Collections.Generic.HashSet`1":"hashset","UnityEngine.Events.UnityEvent`1":"unity_event1",
+    "UnityEngine.UI.Navigation":"ui_navigation","UnityEngine.UI.SpriteState":"sprite_state",
+}
+
 SAFE_STORAGE_GAPS={
     "unverified_component_inheritance","unverified_component_layout","managed_storage_capacity",
     "unsupported_field_storage","unsupported_generic_storage","unsupported_reference_external_image",
@@ -65,6 +74,8 @@ def collect(prefab,digest,engine_sizes,managed):
     memo={}
     identities={}
     reasons={}
+    details={}
+    managed_families=Counter()
     for owner_index,owner in enumerate(prefab["owners"]):
         for component in owner["components"]:
             kind=component["kind"]
@@ -84,6 +95,7 @@ def collect(prefab,digest,engine_sizes,managed):
                         except StageStorageError as exc:
                             value=None
                             reasons[key]=str(exc) if str(exc) in SAFE_STORAGE_GAPS else "other"
+                            details[key]=dict(exc.private)
                         if value is not None:
                             need(tuple(value.get(k) for k in ("abi","assembly","assembly_sha256",
                                       "inherits_verified_engine_monobehaviour","namespace","class"))==
@@ -100,6 +112,11 @@ def collect(prefab,digest,engine_sizes,managed):
                     counts["managed" if abi else "managed_unverified"]+=1
                     if not abi:
                         managed_missing[reasons.get(key,"other")]+=1
+                        evidence=details.get(key,{})
+                        if "base_module" in evidence:
+                            managed_families[SAFE_MANAGED_MODULE_FAMILIES.get(evidence["base_module"],"other_base")]+=1
+                        if "type_name" in evidence:
+                            managed_families[SAFE_MANAGED_TYPE_FAMILIES.get(evidence["type_name"],"other_type")]+=1
             elif kind!="GameObject" and kind in engine_sizes:
                 tag,size=ENGINE_TAGS[kind],engine_sizes[kind]
                 need(size_ok(size),"boot_prefab_abi_bad_engine_layout")
@@ -112,7 +129,9 @@ def collect(prefab,digest,engine_sizes,managed):
             resolved.append(None if abi is None else (owner_index,*abi))
     need(1<=len(resolved)<=1024,"boot_prefab_abi_component_count")
     return {"owner_count":len(prefab["owners"]),"owner_size":engine_sizes["GameObject"],
-            "components":resolved,"counts":counts,"engine_missing":engine_missing,"managed_missing":managed_missing}
+            "components":resolved,"counts":counts,"engine_missing":engine_missing,"managed_missing":managed_missing,
+            "managed_families":managed_families,"private_managed_refusals":[
+                {"identity":key,"gap":reasons[key],**details[key]} for key in sorted(details)]}
 
 
 def linked_ui_layouts(prefab,raw,canonical):
@@ -239,4 +258,83 @@ const CupPrefabComponentSpec cup_boot_prefab_component_abi[]={{
 }};
 const uint32_t cup_boot_prefab_component_abi_count={len(rows)}u;
 const uint32_t cup_boot_prefab_gameobject_size={report["owner_size"]}u;
+'''
+
+
+def emit_source_structure(prefab,report,*,scalar_rows,reference_rows):
+    """Wire complete ABI and authored source rows to the native transaction.
+
+    Emits no lifecycle or scene-admission callback. An incomplete ABI or
+    unsourced stock UI component is a hard refusal, not zero-filled data.
+    """
+    rows=report["components"]
+    owners=prefab["owners"]
+    flat=[c for o in owners for c in o["components"]]
+    spatial=prefab.get("spatial")
+    canvas=prefab.get("canvas")
+    views=prefab.get("canvas_view")
+    need(bool(rows) and all(r is not None for r in rows) and len(rows)==len(flat)
+         and report["owner_count"]==len(owners),"boot_prefab_source_abi_incomplete")
+    need(isinstance(spatial,dict) and len(spatial.get("rows",()))==len(owners)
+         and isinstance(canvas,dict) and isinstance(views,list) and
+         len(prefab.get("activation_links") or ())==3,"boot_prefab_source_rows_missing")
+    need(type(scalar_rows) is int and scalar_rows>=0 and type(reference_rows) is int and reference_rows>=0,
+         "boot_prefab_source_field_count")
+    def exact(kind,indices):
+        need(indices==[i for i,c in enumerate(flat) if c["kind"]==kind],"boot_prefab_source_ui_order")
+    exact("CanvasRenderer",canvas["renderers"])
+    exact("CanvasGroup",[r[0] for r in canvas["groups"]])
+    exact("Canvas",[r[0] for r in views])
+    scalars=("""    plan.scalar_slots=cup_boot_prefab_ui_scalar_slots;
+    plan.scalar_slot_count=cup_boot_prefab_ui_scalar_slot_count;
+    plan.scalar_writes=cup_boot_prefab_ui_scalar_writes;
+    plan.scalar_write_count=cup_boot_prefab_ui_scalar_write_count;
+""" if scalar_rows else """    plan.scalar_slots=0;
+    plan.scalar_slot_count=0;
+    plan.scalar_writes=0;
+    plan.scalar_write_count=0;
+""")
+    references=("""    plan.extra_slots=cup_boot_prefab_ui_ref_slots;
+    plan.extra_slot_count=cup_boot_prefab_ui_ref_slot_count;
+    plan.extra_fixups=cup_boot_prefab_ui_ref_writes;
+    plan.extra_fixup_count=cup_boot_prefab_ui_ref_write_count;
+""" if reference_rows else """    plan.extra_slots=0;
+    plan.extra_slot_count=0;
+    plan.extra_fixups=0;
+    plan.extra_fixup_count=0;
+""")
+    extra_checks=(" ||\n        cup_boot_prefab_ui_scalar_write_count!="+str(scalar_rows)+"u") if scalar_rows else ""
+    if reference_rows:
+        extra_checks+=" ||\n        cup_boot_prefab_ui_ref_write_count!="+str(reference_rows)+"u"
+    return f'''
+/* Original source-wired structural clone. No Awake or scene publication. */
+#include "cuphead_boot_prefab_abi.h"
+#include "cuphead_boot_prefab_structure.h"
+int cup_boot_prefab_materialize_source_structure(uint32_t generation,
+    unsigned char **owners,uint32_t owner_count,unsigned char **components,uint32_t component_count)
+{{
+    if (owner_count!={len(owners)}u || component_count!={len(rows)}u ||
+        cup_boot_prefab_spatial_count!=owner_count || cup_boot_prefab_component_abi_count!=component_count ||
+        cup_boot_prefab_canvas_view_count!={len(views)}u ||
+        cup_boot_prefab_canvas_group_count!={len(canvas['groups'])}u ||
+        cup_boot_prefab_canvas_renderer_count!={len(canvas['renderers'])}u{extra_checks})
+        return 0;
+    const CupBootCanvasCatalog catalog={{
+        cup_boot_prefab_canvas_groups,cup_boot_prefab_canvas_group_count,
+        cup_boot_prefab_canvas_renderer_slots,cup_boot_prefab_canvas_renderer_count
+    }};
+    CupBootPrefabStructurePlan plan;
+    plan.spatial=cup_boot_prefab_spatial;
+    plan.name_units=cup_boot_prefab_names;
+    plan.spatial_count=owner_count;
+    plan.name_count=cup_boot_prefab_name_count;
+    plan.owner_payload_bytes=cup_boot_prefab_gameobject_size;
+    plan.activation=&cup_boot_prefab_activation;
+    plan.components=cup_boot_prefab_component_abi;
+    plan.component_count=component_count;
+    plan.canvas=cup_boot_prefab_canvas_views;
+    plan.canvas_count=cup_boot_prefab_canvas_view_count;
+    plan.ui_catalog=&catalog;
+{scalars}{references}    return cup_u_boot_prefab_materialize_structure(generation,&plan,owners,components);
+}}
 '''

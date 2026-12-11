@@ -33,7 +33,8 @@ def probe(assembly,methods_path,boot_scene,prefab,*,first_awake_source=None,pref
         native_noise=None
         activation_data=""
         prefab_abi=""
-        ui_scalar_source=ui_ref_source=""
+        ui_scalar_source=ui_ref_source=boot_structure_source=""
+        ui_scalar_count=ui_ref_count=0
         if prefab is not None:
             if not (prefab.get("schema")=="cuphead-startup-prefab-source-v1" and
                     prefab.get("original_assembly_sha256")==digest and
@@ -86,7 +87,8 @@ def probe(assembly,methods_path,boot_scene,prefab,*,first_awake_source=None,pref
                     from .cuphead_levels_private_data import exclusive_write
                     receipt={"schema":"cuphead-original-startup-ui-layouts-v1",
                              "game_assembly_sha256":digest,
-                             "root_source_sha256":prefab["root_source_sha256"],**ui}
+                             "root_source_sha256":prefab["root_source_sha256"],
+                             "game_managed_refusals":original_abi["private_managed_refusals"],**ui}
                     exclusive_write(prefab_ui_layouts,json.dumps(receipt,separators=(",",":")).encode("utf-8"))
                 print("Original startup prefab UI layouts:",
                       f"source_rows={ui['source_rows']} verified_rows={ui['verified_rows']} "
@@ -107,12 +109,15 @@ def probe(assembly,methods_path,boot_scene,prefab,*,first_awake_source=None,pref
                           "engine","managed","engine_unmapped","managed_unverified","foreign_script","foreign_ui_bound"))+
                       (f" builtin_gaps={gaps}" if gaps else "")+
                       (f" managed_gaps={managed_gaps}" if managed_gaps else "")+
+                      (" managed_families="+",".join(f"{k}:{n}" for k,n in sorted(original_abi["managed_families"].items()))
+                       if original_abi["managed_families"] else "")+
                       f" complete={'true' if prefab_abi else 'false'} execution=false")
                 from .cuphead_boot_prefab_ui_state import bind as bind_ui,emit as emit_ui
                 try:
                     authored=bind_ui(prefab,original_abi)
                     if authored.writes:
                         ui_scalar_source=emit_ui(authored)
+                        ui_scalar_count=len(authored.writes)
                 except (ValueError,KeyError,TypeError):
                     print("Original startup prefab UI scalars: source unverified; execution=false")
                 else:
@@ -124,11 +129,19 @@ def probe(assembly,methods_path,boot_scene,prefab,*,first_awake_source=None,pref
                     links=bind_links(prefab,original_abi)
                     if links[1]:
                         ui_ref_source=emit_links(links)
+                        ui_ref_count=len(links[1])
                 except (ValueError,KeyError,TypeError,Unsupported):
                     print("Original startup prefab UI refs: source unverified; execution=false")
                 else:
                     print("Original startup prefab UI refs:",
                           f"writes={len(links[1])} unbound={links[2]} execution=false")
+                if prefab_abi:
+                    from .cuphead_boot_prefab_abi import emit_source_structure
+                    boot_structure_source=emit_source_structure(prefab,original_abi,
+                        scalar_rows=ui_scalar_count,reference_rows=ui_ref_count)
+                print("Original startup prefab source binding:",
+                      "structural entry emitted; execution=false" if boot_structure_source else
+                      "awaiting complete component ABI; execution=false")
             except (ValueError,KeyError,TypeError,OSError,Unsupported):
                 print("Original startup prefab component ABI: source unverified; execution=false")
         # No synthetic receiver fields or provisional dry-slot ABI.
@@ -201,7 +214,7 @@ def probe(assembly,methods_path,boot_scene,prefab,*,first_awake_source=None,pref
                 try:
                     prove_prefix(md,game)
                     complete=emit_complete(game) if native_noise and settings else ""
-                    exclusive_write(prefab_awake_source,(emit_prefix(game)+(native_noise or "")+settings+getter+settings_io+complete+activation_data+prefab_abi+ui_scalar_source+ui_ref_source).encode("ascii"))
+                    exclusive_write(prefab_awake_source,(emit_prefix(game)+(native_noise or "")+settings+getter+settings_io+complete+activation_data+prefab_abi+ui_scalar_source+ui_ref_source+boot_structure_source).encode("ascii"))
                 except (ValueError,KeyError,TypeError,OSError,Unsupported):
                     prefab_result="original prefab Awake prefix source unverified; execution=false"
                 else:
