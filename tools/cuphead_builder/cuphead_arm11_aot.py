@@ -502,7 +502,8 @@ def unity_vector2_zero(operand, externals, value_types):
 
 def lower_method(token, record, get_sig, methods, fields, enum32, ref_types, method_owners,
                  local_signatures, factories, object_sizes, arena_ref_writes, base_prefixes, test_types,
-                 unity_registry, lookup_types, store_types, value_types, closed_lists, externals, array_types):
+                 unity_registry, lookup_types, store_types, value_types, closed_lists, externals, array_types, virtual_dispatch=None):
+    virtual_dispatch = virtual_dispatch or {}
     require(record.get("body_status") == "decoded", "method body was not decoded")
     require(record.get("exception_handlers") == [], "exception handlers or unknown exception metadata")
     markers, result, instance = get_sig(token)
@@ -939,10 +940,15 @@ def lower_method(token, record, get_sig, methods, fields, enum32, ref_types, met
                 receivers = ()
                 native_args = []
                 guard = ""
+                dispatch = None
                 if op == "callvirt":
-                    require(receiver and (nonvirtual_instance(methods[callee])
-                                          or final_virtual_instance(methods[callee])),
-                            "callvirt requires a verified nonvirtual or final virtual instance MethodDef")
+                    direct = nonvirtual_instance(methods[callee]) or final_virtual_instance(methods[callee])
+                    dispatch = None if direct else virtual_dispatch.get(callee)
+                    require(receiver and (direct or (
+                            isinstance(dispatch, dict) and bool(dispatch)
+                            and verified_method_flag(methods[callee], "is_virtual", "mdVirtual", True)
+                            and verified_method_flag(methods[callee], "is_static", "mdStatic", False))),
+                            "callvirt requires a verified nonvirtual or final virtual instance MethodDef, or explicit dispatch binding")
                     kind = types[-drops]
                     require(kind == "self" or is_ref(kind), "callvirt requires a typed object receiver")
                     obj_type = own_token if kind == "self" else kind[4:]
@@ -969,11 +975,43 @@ def lower_method(token, record, get_sig, methods, fields, enum32, ref_types, met
                 required = receivers + callee_kinds
                 adds = int(callee_result != 1)
                 pushed = (callee_return,) if adds else ()
-                dependencies.add(callee)
                 native_args += [stack(callee_args-i, kind)
                                 for i, kind in enumerate(types[height-callee_args:])]
                 assignment = stack(drops, callee_return) + " = " if adds else ""
-                statement = f"{guard}{assignment}{export_name(callee)}({', '.join(native_args)});"
+                if dispatch is None:
+                    dependencies.add(callee)
+                    statement = f"{guard}{assignment}{export_name(callee)}({', '.join(native_args)});"
+                else:
+                    # The caller supplies the resolved closed-world method slot table.
+                    # Verify ownership, type hierarchy, signature, and virtual method
+                    # metadata before emitting any native target; do not infer overrides.
+                    cases = []
+                    require(isinstance(methods[callee].get("name"), str) and methods[callee]["name"],
+                            "virtual dispatch declaration requires a method name")
+                    for runtime_type, implementation in dispatch.items():
+                        require(isinstance(runtime_type, str)
+                                and re.fullmatch(r"0x02[0-9a-f]{6}", runtime_type)
+                                and runtime_type in ref_types
+                                and reachable_base(runtime_type, target_type, base_prefixes),
+                                "virtual dispatch has an invalid runtime type")
+                        require(type(implementation) is int and implementation in methods,
+                                "virtual dispatch has an unknown implementation")
+                        target = methods[implementation]
+                        owner = declaring_type(implementation, target, method_owners)
+                        require(owner in ref_types and ref_types[owner] == target.get("type")
+                                and reachable_base(owner, target_type, base_prefixes)
+                                and reachable_base(runtime_type, owner, base_prefixes)
+                                and get_sig(implementation) == get_sig(callee)
+                                and target.get("name") == methods[callee]["name"]
+                                and target.get("body_status") == "decoded"
+                                and verified_method_flag(target, "is_virtual", "mdVirtual", True)
+                                and verified_method_flag(target, "is_static", "mdStatic", False),
+                                "virtual dispatch implementation does not match the declared slot")
+                        if reachable_base(runtime_type, obj_type, base_prefixes):
+                            dependencies.add(implementation)
+                            cases.append(f"case {runtime_type}u: {assignment}{export_name(implementation)}({', '.join(native_args)}); break;")
+                    require(bool(cases), "virtual dispatch has no implementation for the receiver")
+                    statement = f"{guard}switch (cup_rt_typeof({obj})) {{ {' '.join(cases)} default: __builtin_trap(); }}"
             elif op == "ret":
                 drops = int(returns)
                 require(height == drops, "incorrect stack height at return")
@@ -1100,7 +1138,7 @@ def field_layout(owner_name, owner_token, operand, fields, enum32, ref_types, th
     return offset, width, marker
 
 
-def emit_c(methods, roots, fields=None, enum32=None, ref_types=None, method_owners=None, local_signatures=None, factories=(), object_sizes=None, arena_ref_writes=False, base_prefixes=None, unity_registry=False, value_types=None, closed_lists=None, external_types=None, array_types=None, proven_collision_arrays=None):
+def emit_c(methods, roots, fields=None, enum32=None, ref_types=None, method_owners=None, local_signatures=None, factories=(), object_sizes=None, arena_ref_writes=False, base_prefixes=None, unity_registry=False, value_types=None, closed_lists=None, external_types=None, array_types=None, proven_collision_arrays=None, virtual_dispatch=None):
     """Lower selected methods and their same-module call closure."""
     signatures = {}
     definitions = {}
@@ -1112,6 +1150,8 @@ def emit_c(methods, roots, fields=None, enum32=None, ref_types=None, method_owne
     closed_lists = closed_lists or {}
     externals = external_types or {}
     array_types = array_types or {}
+    virtual_dispatch = {} if virtual_dispatch is None else virtual_dispatch
+    require(isinstance(virtual_dispatch, dict), "virtual dispatch bindings must be a mapping")
     for element, binding in array_types.items():
         require(re.fullmatch(r"0x02[0-9a-f]{6}", element) and element in value_types
                 and isinstance(binding, dict) and set(binding) == {"name", "tag"}
@@ -1169,7 +1209,7 @@ def emit_c(methods, roots, fields=None, enum32=None, ref_types=None, method_owne
             get_sig(token)
             definitions[token], deps = lower_method(token, methods[token], get_sig, methods, fields or {}, enum32,
                                                       ref_types, method_owners, local_signatures, all_factories,
-                                                      object_sizes or {}, arena_ref_writes, base_prefixes, test_types, unity_registry, lookup_types, store_types, value_types, closed_lists, externals, array_types)
+                                                      object_sizes or {}, arena_ref_writes, base_prefixes, test_types, unity_registry, lookup_types, store_types, value_types, closed_lists, externals, array_types, virtual_dispatch)
         except Unsupported as exc:
             record = methods.get(token, {})
             raise Unsupported(f"{token:#010x} {record.get('type', '')}::{record.get('name', '')}: {exc}") from exc

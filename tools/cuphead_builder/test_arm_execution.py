@@ -17,10 +17,10 @@ def harness_source(methods):
                            for token, method in methods.items())
     return "typedef unsigned int u32;\n" + prototypes + r"""
 u32 cup_rt_typeof(const unsigned char *object) {
-    return object ? (*object == 1 ? 0x02000001u : 0x02000002u) : 0;
+    return object ? (*object == 1 ? 0x02000001u : *object == 3 ? 0x02000003u : 0x02000002u) : 0;
 }
 int run(void) {
-    unsigned char good = 1, bad = 2;
+    unsigned char good = 1, bad = 2, derived = 3;
     union {float f; u32 bits;} negzero = {.f = cup_aot_06000012(0.0f)};
     if (cup_aot_06000001(0xfffffff9u, 3u) != 0xfffffffeu) return 1;
     if (cup_aot_06000002(0xffffffffu, 3u) != 0x55555555u) return 2;
@@ -60,6 +60,7 @@ int run(void) {
     if (cup_aot_06000020(0xffffffffu, 1u) != 0xfffffffeu) return 32;
     if (cup_aot_06000021(0xffffu, 0x10001u) != 0xffffffffu) return 33;
     if (cup_aot_06000022(&good) != 7u) return 34;
+    if (cup_aot_06000024(&good) != 2u || cup_aot_06000024(&derived) != 7u) return 35;
     return 0;
 }
 """
@@ -104,7 +105,7 @@ class ArmExecutionTests(unittest.TestCase):
             result = subprocess.run([emulator, "-cpu", "arm1176", str(exe)], timeout=30)
             self.assertEqual(result.returncode, 0,
                              f"ARM1176 test failed (fixture index {result.returncode})")
-            print("ARM1176 execution: all 35 synthetic functions returned expected results")
+            print("ARM1176 execution: all 38 synthetic functions returned expected results")
 
 
 if __name__ == "__main__":

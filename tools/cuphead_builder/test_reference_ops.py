@@ -128,6 +128,47 @@ class ReferenceOps(unittest.TestCase):
         self.compile_and_run(aot.emit_c({TOKEN:caller,TOKEN+1:legacy},[TOKEN],ref_types=REFS),
                              "if (cup_aot_06000001(&obj) != 7) return 1;")
 
+    def test_explicit_virtual_dispatch(self):
+        derived = "0x02000002"
+        refs = {**REFS, derived: "Fixture.Derived"}
+        caller = record("0001081204", [("ldarg.0", None),
+                        ("callvirt", {"kind": "metadata_token", "table": "MethodDef", "rid": 2}),
+                        ("ret", None)])
+        base = record("200008", [("ldc.i4.2", None), ("ret", None)],
+                      type="Fixture.Object", declaring_type_token=CLASS, name="Read",
+                      is_static=False, is_virtual=True, is_final=False)
+        override = record("200008", [("ldc.i4.7", None), ("ret", None)],
+                          type="Fixture.Derived", declaring_type_token=derived, name="Read",
+                          is_static=False, is_virtual=True, is_final=False)
+        methods = {TOKEN:caller,TOKEN+1:base,TOKEN+2:override}
+        kwargs = dict(ref_types=refs,base_prefixes={derived:CLASS})
+        dispatch = {TOKEN+1: {CLASS:TOKEN+1,derived:TOKEN+2}}
+        with self.assertRaises(aot.Unsupported):
+            aot.emit_c(methods,[TOKEN],**kwargs)
+        src = aot.emit_c(methods,[TOKEN],virtual_dispatch=dispatch,**kwargs)
+        src += "\nu32 cup_rt_typeof(const unsigned char *p) { return p ? (*p == 1 ? 0x02000001u : *p == 2 ? 0x02000002u : 0x02000003u) : 0; }\n"
+        with tempfile.TemporaryDirectory() as tmp:
+            c,exe=Path(tmp)/"fixture.c",Path(tmp)/"fixture"
+            c.write_text(src+"\nint main(int argc, char **argv) { (void)argv; unsigned char a=1,b=2,c=3; "
+                         "if (argc==2) return cup_aot_06000001(&c); "
+                         "if (argc==3) return cup_aot_06000001(0); "
+                         "return cup_aot_06000001(&a)!=2 || cup_aot_06000001(&b)!=7; }")
+            subprocess.run(["cc","-std=c11","-Wall","-Wextra","-Werror",str(c),"-o",str(exe)],check=True)
+            subprocess.run([str(exe)],check=True)
+            for args in (["unknown"],["null","receiver"]):
+                status=subprocess.run([str(exe),*args]).returncode
+                if os.name=="nt":
+                    self.assertEqual(status & 0xffffffff,0xc000001d)
+                else:
+                    self.assertLess(status,0)
+        for invalid in ({TOKEN+1:{CLASS:TOKEN+2}}, {TOKEN+1:{derived:0x060000ff}},
+                        {TOKEN+1:{"0x02000003":TOKEN+1}}, {TOKEN+1:{}}):
+            with self.subTest(binding=invalid), self.assertRaises(aot.Unsupported):
+                aot.emit_c(methods,[TOKEN],virtual_dispatch=invalid,**kwargs)
+        wrong = dict(override, name="Other")
+        with self.assertRaises(aot.Unsupported):
+            aot.emit_c({**methods,TOKEN+2:wrong},[TOKEN],virtual_dispatch=dispatch,**kwargs)
+
     def test_direct_typeof_declaration(self):
         # Isolate header generation from any external engine-specific type binding.
         body = "u32 cup_aot_06000001(unsigned char *arg0) { return cup_rt_typeof(arg0); }"

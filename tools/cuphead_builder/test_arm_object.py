@@ -49,7 +49,20 @@ def fixture_source():
     add(record("200008", [("ldc.i4.7", None), ("ret", None)],
                type="Fixture.Object", declaring_type_token="0x02000001",
                is_static=False, is_virtual=True, is_final=True))
-    source = aot.emit_c(methods, list(methods), ref_types=REFS)
+    add(record("0001081204", [("ldarg.0", None),
+                             ("callvirt", {"kind":"metadata_token","table":"MethodDef","rid":37}),
+                             ("ret",None)]))
+    add(record("200008",[("ldc.i4.2",None),("ret",None)],name="Read",
+               type="Fixture.Object",declaring_type_token="0x02000001",
+               is_virtual=True,is_static=False,is_final=False))
+    add(record("200008",[("ldc.i4.7",None),("ret",None)],name="Read",
+               type="Fixture.Derived",declaring_type_token="0x02000003",
+               is_virtual=True,is_static=False,is_final=False))
+    source = aot.emit_c(methods, list(methods),
+                        ref_types={**REFS,"0x02000003":"Fixture.Derived"},
+                        base_prefixes={"0x02000003":"0x02000001"},
+                        virtual_dispatch={0x06000025:{"0x02000001":0x06000025,
+                                                     "0x02000003":0x06000026}})
 
     return methods, source
 
@@ -63,7 +76,7 @@ class ArmObjectTests(unittest.TestCase):
             subprocess.run(["cc", "-std=c11", "-Wall", "-Wextra", "-Werror",
                             "-O2", "-fno-fast-math", "-c", str(c), "-o", str(obj)], check=True)
             self.assertGreater(obj.stat().st_size, 0)
-            self.assertEqual(len(methods), 35)
+            self.assertEqual(len(methods), 38)
 
     def test_armv6k_object_abi(self):
         compiler = shlex.split(os.environ.get("ARM_CC", "arm-none-eabi-gcc"))
