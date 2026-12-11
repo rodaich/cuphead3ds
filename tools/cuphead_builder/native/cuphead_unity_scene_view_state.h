@@ -4,6 +4,8 @@
 
 #define CUP_NATIVE_AUDIO_LISTENER UINT32_C(0x02fffff0)
 #define CUP_NATIVE_CAMERA UINT32_C(0x02fffff1)
+#define CUP_CAMERA_PAYLOAD_BYTES 28u
+#define CUP_NATIVE_CANVAS UINT32_C(0x02ffffe9)
 #define CUP_NATIVE_CANVAS_RENDERER UINT32_C(0x02ffffea)
 #define CUP_NATIVE_CANVAS_GROUP UINT32_C(0x02ffffeb)
 #define CUP_NATIVE_GUI_LAYER UINT32_C(0x02ffffec)
@@ -36,4 +38,13 @@ uint32_t cup_u_canvas_renderer_payload_bytes(void);
 uint32_t cup_u_canvas_group_payload_bytes(void);
 int cup_u_publish_canvas_group(unsigned char *,const CupCanvasGroupAuthored *);
 int cup_u_read_canvas_group(const unsigned char *,CupCanvasGroupAuthored *);
+/* Native ARM32 storage begins with a presence word and managed Camera ref,
+ * followed by twelve source-ordered words (the fields after camera_index in
+ * CupBootCanvasViewRow). A null Camera is returned as null, not inferred. */
+#define CUP_CANVAS_WORD_COUNT 12u
+#define CUP_CANVAS_PAYLOAD_BYTES ((2u+CUP_CANVAS_WORD_COUNT)*4u)
+#define CUP_CANVAS_AUTHORED_MARKER UINT32_C(1)
+uint32_t cup_u_canvas_payload_bytes(void);
+int cup_u_read_canvas(const unsigned char *,uint32_t (*)[CUP_CANVAS_WORD_COUNT],
+                      const unsigned char **camera);
 #endif

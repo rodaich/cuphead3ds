@@ -3,6 +3,7 @@
 
 #include "cuphead_unity_objects.h"
 #include "cuphead_prefab_reference_boot.h"
+#include "cuphead_boot_prefab_canvas.h"
 
 typedef struct {
     uint32_t payload_bytes, parent_owner_index, active_self, transform_kind, layer;
@@ -48,6 +49,16 @@ int cup_u_materialize_scene_forest_with_names(uint32_t expected_generation,
     const CupPrefabReferenceSlot *,uint32_t,const CupPrefabReferenceFixup *,uint32_t,
     const CupPrefabScalarSlot *,uint32_t,const CupPrefabScalarWrite *,uint32_t,
     const unsigned char *const *owner_names,unsigned char **owners,unsigned char **components);
+
+/* Exact native Canvas state is written inside the fresh-object transaction.
+ * Each Canvas must have exactly one authored row, and each optional Camera
+ * reference must point at an exact Camera member of the same fresh clone. */
+int cup_u_materialize_scene_forest_with_canvas(uint32_t expected_generation,
+    const CupPrefabOwnerSpec *,uint32_t,const CupPrefabComponentSpec *,uint32_t,uint32_t expected_roots,
+    const CupPrefabReferenceSlot *,uint32_t,const CupPrefabReferenceFixup *,uint32_t,
+    const CupPrefabScalarSlot *,uint32_t,const CupPrefabScalarWrite *,uint32_t,
+    const unsigned char *const *owner_names,const CupBootCanvasViewRow *,uint32_t canvas_count,
+    unsigned char **owners,unsigned char **components);
 
 /* Prepare only already source-verified rows resolved by the trusted loader to
  * its exact native type IDs and production payload sizes. Owners are parent

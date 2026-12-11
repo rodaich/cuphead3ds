@@ -25,6 +25,7 @@ ENGINE_TAGS = {
     "AudioSource": 0x02ffffef,  # Cold native wrapper; authored assets are restored separately.
     "AudioListener": 0x02fffff0,
     "Camera": 0x02fffff1,
+    "Canvas": 0x02ffffe9,
     "CanvasRenderer": 0x02ffffea,
     "CanvasGroup": 0x02ffffeb,
     "GUILayer": 0x02ffffec,

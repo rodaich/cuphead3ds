@@ -16,6 +16,8 @@ typedef struct {
     const CupPrefabScalarWrite *writes;
     uint32_t scalar_count, write_count;
     const unsigned char *const *owner_names;
+    const CupBootCanvasViewRow *canvas;
+    uint32_t canvas_count;
 } PrefabPublication;
 
 static int bind_fresh_slots(PrefabPublication *p, unsigned char *const *fresh, uint32_t count)
@@ -85,6 +87,58 @@ static int restore_scalars(const PrefabPublication *p, unsigned char *const *fre
     return 1;
 }
 
+static void canvas_word(unsigned char *dst,uint32_t bits)
+{
+    for (unsigned b=0;b<4u;++b) dst[b]=(unsigned char)(bits>>(8u*b));
+}
+
+static int signed_fits(uint32_t word,uint32_t half)
+{
+    return word<half || word>=0u-half;
+}
+
+static int restore_canvas(const PrefabPublication *p,unsigned char *const *fresh)
+{
+    uint32_t row_index=0u;
+    if (p->canvas_count>p->component_count ||
+        (p->canvas_count && !p->canvas) || (p->slot_count && !p->slots) || p->slot_count>1024u)
+        return 0;
+    for (uint32_t j=0;j<p->slot_count;++j)
+        if (p->slots[j].source_tag==CUP_NATIVE_CANVAS) return 0;
+    for (uint32_t i=0;i<p->component_count;++i) {
+        if (p->components[i].exact_native_tag!=CUP_NATIVE_CANVAS) continue;
+        if (row_index>=p->canvas_count || p->components[i].payload_bytes!=CUP_CANVAS_PAYLOAD_BYTES)
+            return 0;
+        const CupBootCanvasViewRow *row=&p->canvas[row_index++];
+        if (row->component_index!=i || row->enabled>1u || row->pixel_perfect>1u ||
+            row->receives_events>1u || row->override_sorting>1u || row->override_pixel_perfect>1u ||
+            !signed_fits(row->sorting_order,32768u) || !signed_fits(row->target_display,128u) ||
+            (row->plane_distance_bits&0x7fffffffu)>=0x7f800000u ||
+            (row->sorting_bucket_normalized_size_bits&0x7fffffffu)>=0x7f800000u)
+            return 0;
+        uint32_t camera=0;
+        if (row->camera_index!=UINT32_MAX) {
+            const uint32_t target=row->camera_index;
+            if (target>=p->component_count || p->components[target].exact_native_tag!=CUP_NATIVE_CAMERA ||
+                p->components[target].payload_bytes!=CUP_CAMERA_PAYLOAD_BYTES)
+                return 0;
+            uintptr_t ptr=(uintptr_t)fresh[p->owner_count+target];
+            camera=(uint32_t)ptr;
+            if ((uintptr_t)camera!=ptr || !camera) return 0;
+        }
+        const uint32_t words[]={row->enabled,row->pixel_perfect,row->receives_events,
+            row->override_sorting,row->override_pixel_perfect,row->render_mode,
+            row->additional_shader_channels,row->sorting_layer_id,row->sorting_order,
+            row->target_display,row->plane_distance_bits,row->sorting_bucket_normalized_size_bits};
+        _Static_assert(sizeof(words)==CUP_CANVAS_WORD_COUNT*4u,"Canvas word count");
+        unsigned char *dst=fresh[p->owner_count+i];
+        canvas_word(dst,CUP_CANVAS_AUTHORED_MARKER);
+        canvas_word(dst+4u,camera);
+        for (unsigned j=0;j<CUP_CANVAS_WORD_COUNT;++j) canvas_word(dst+8u+4u*j,words[j]);
+    }
+    return row_index==p->canvas_count;
+}
+
 static int publish_structure(unsigned char *const *fresh, uint32_t count, void *context)
 {
     PrefabPublication *p = context;
@@ -115,18 +169,19 @@ static int publish_structure(unsigned char *const *fresh, uint32_t count, void *
         return 0;
     if ((p->scalar_count || p->write_count) && !restore_scalars(p,fresh,count))
         return 0;
+    if (!restore_canvas(p,fresh)) return 0;
     return cup_u_register_scene_forest_with_names(p->owner_rows,p->owner_count,
         p->component_rows,p->component_count,p->root_count,p->owner_names);
 }
 
-int cup_u_materialize_scene_forest_with_names(uint32_t expected_generation,
+int cup_u_materialize_scene_forest_with_canvas(uint32_t expected_generation,
     const CupPrefabOwnerSpec *owners, uint32_t owner_count,
     const CupPrefabComponentSpec *components, uint32_t component_count, uint32_t expected_roots,
     const CupPrefabReferenceSlot *slots, uint32_t slot_count,
     const CupPrefabReferenceFixup *fixups, uint32_t fixup_count,
     const CupPrefabScalarSlot *scalars, uint32_t scalar_count,
     const CupPrefabScalarWrite *writes, uint32_t write_count,
-    const unsigned char *const *owner_names,
+    const unsigned char *const *owner_names,const CupBootCanvasViewRow *canvas,uint32_t canvas_count,
     unsigned char **owner_handles, unsigned char **component_handles)
 {
     if (!owners || !components || !owner_handles || !component_handles ||
@@ -159,7 +214,7 @@ int cup_u_materialize_scene_forest_with_names(uint32_t expected_generation,
             return 0;
     PrefabPublication p = {owners, components, owner_rows, component_rows, owner_count, component_count, expected_roots,
                            expected_generation,slot_count,fixup_count,slots,fixups,
-                           scalars,writes,scalar_count,write_count,owner_names};
+                           scalars,writes,scalar_count,write_count,owner_names,canvas,canvas_count};
     if (!cup_rt_publish_fresh_batch(expected_generation, specs, total, publish_structure, &p))
         return 0;
     for (uint32_t i = 0; i < owner_count; ++i)
@@ -167,6 +222,21 @@ int cup_u_materialize_scene_forest_with_names(uint32_t expected_generation,
     for (uint32_t i = 0; i < component_count; ++i)
         component_handles[i] = component_rows[i].component;
     return 1;
+}
+
+int cup_u_materialize_scene_forest_with_names(uint32_t expected_generation,
+    const CupPrefabOwnerSpec *owners,uint32_t owner_count,
+    const CupPrefabComponentSpec *components,uint32_t component_count,uint32_t expected_roots,
+    const CupPrefabReferenceSlot *slots,uint32_t slot_count,
+    const CupPrefabReferenceFixup *fixups,uint32_t fixup_count,
+    const CupPrefabScalarSlot *scalars,uint32_t scalar_count,
+    const CupPrefabScalarWrite *writes,uint32_t write_count,
+    const unsigned char *const *owner_names,
+    unsigned char **owner_handles,unsigned char **component_handles)
+{
+    return cup_u_materialize_scene_forest_with_canvas(expected_generation,owners,owner_count,
+        components,component_count,expected_roots,slots,slot_count,fixups,fixup_count,
+        scalars,scalar_count,writes,write_count,owner_names,0,0,owner_handles,component_handles);
 }
 
 int cup_u_materialize_scene_forest(uint32_t expected_generation,

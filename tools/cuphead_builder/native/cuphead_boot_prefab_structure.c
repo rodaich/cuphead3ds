@@ -76,8 +76,8 @@ int cup_u_boot_prefab_materialize_structure(uint32_t generation,const CupBootPre
         names[i]=cup_rt_intern_string(p->name_units+r->name_offset,r->name_length);
         if (!names[i]) return 0;
     }
-    return cup_u_materialize_scene_forest_with_names(generation,spatial,p->spatial_count,
+    return cup_u_materialize_scene_forest_with_canvas(generation,spatial,p->spatial_count,
         p->components,p->component_count,1u,slots,3u+p->extra_slot_count,fixups,3u+p->extra_fixup_count,
         p->scalar_slots,p->scalar_slot_count,p->scalar_writes,p->scalar_write_count,
-        names,out_owners,out_components);
+        names,p->canvas,p->canvas_count,out_owners,out_components);
 }

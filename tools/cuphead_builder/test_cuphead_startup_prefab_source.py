@@ -253,14 +253,15 @@ class StartupPrefabSourceTests(unittest.TestCase):
         layout={"assembly_sha256":image,"object_sizes":{"0x020003ed":16},"fields":{}}
         prefab={"original_assembly_sha256":image,"resource_component":slots[0]["scope"],
                 "owners":[{"components":[{"scope":("test.assets",1),"kind":"Transform"},slots[0]]},
-                          {"components":[{"scope":("test.assets",3),"kind":"Transform"},*slots[1:]]}],
+                          {"components":[{"scope":("test.assets",3),"kind":"Transform"},*slots[1:],
+                                         {"scope":("test.assets",7),"kind":"Canvas"}]}],
                 "activation_links":[]}
         for i,(rid,name,tag,_) in enumerate(p.ACTIVATION_FIELDS,1):
             layout["fields"][f"0x{0x04000000|rid:08x}"]=dict(owner_token="0x020003ed",
                 symbol="Cuphead::"+name,object_size=16,offset=i*4,signature_hex=sig(tag))
             prefab["activation_links"].append(dict(field=name,owner=1,component=i,type_tag=tag))
         bound=bind_activation_fixups(prefab,layout)
-        self.assertEqual(bound[:3],(2,6,1))
+        self.assertEqual(bound[:3],(2,7,1))
         self.assertEqual(bound[4],[(3,0,5),(3,1,6),(3,2,7)])
         wrong=copy.deepcopy(layout)
         wrong["fields"]["0x0400170e"]["offset"]=4
@@ -268,13 +269,14 @@ class StartupPrefabSourceTests(unittest.TestCase):
             bind_activation_fixups(prefab,wrong)
         if not os.getenv("ARM11_CC"):
             return
-        from tools.cuphead_builder.cuphead_boot_prefab_spatial import emit_spatial
+        from tools.cuphead_builder.cuphead_boot_prefab_spatial import emit_spatial,emit_canvas_view
         pose=[[0,0,0],[0,0,0,0x3f800000],[0x3f800000]*3]
         spatial=[dict(parent=None,transform_slot=0,active=1,layer=1,tag=0,name="Cup",
                       rect=False,pose=pose,rect_words=[]),
                  dict(parent=0,transform_slot=0,active=0,layer=2,tag=0,name="UI",
                       rect=True,pose=pose,rect_words=[[0,0]]*5)]
-        run_private_arm11(emit_spatial(spatial).decode("ascii")+emit_fixups(bound)+r'''
+        canvas=emit_canvas_view([[6,0xffffffff,1,0,1,0,1,2,0,0,0xffff8000,0,0x80000000,0]])
+        run_private_arm11((emit_spatial(spatial)+canvas).decode("ascii")+emit_fixups(bound)+r'''
 #include "cuphead_boot_prefab_structure.h"
 #include "cuphead_managed_string.h"
 #include "cuphead_unity_create.h"
@@ -286,19 +288,22 @@ static uint32_t word(const unsigned char *p) {
 int main(void)
 {
     static CupPrefabComponentSpec components[]={{0,CUP_NATIVE_TRANSFORM,4},{0,0x020003ed,16},
-        {1,CUP_NATIVE_TRANSFORM,4},{1,0x02000c59,4},{1,0x02000441,4},{1,0x02000c0d,4}};
-    static unsigned char *out_owners[2],*out[6];
+        {1,CUP_NATIVE_TRANSFORM,4},{1,0x02000c59,4},{1,0x02000441,4},{1,0x02000c0d,4},
+        {1,CUP_NATIVE_CANVAS,CUP_CANVAS_PAYLOAD_BYTES}};
+    static unsigned char *out_owners[2],*out[7];
     const CupBootPrefabActivation *a=&cup_boot_prefab_activation;
-    if (!cup_rt_bind_arena(arena,sizeof arena) || a->owner_count!=2 || a->component_count!=6 ||
+    if (!cup_rt_bind_arena(arena,sizeof arena) || a->owner_count!=2 || a->component_count!=7 ||
         a->receiver_component_index!=1 || a->activation_count!=3) return 1;
     /* Keep omitted optional fields zero without a freestanding libc call. */
     static CupBootPrefabStructurePlan p={
         .spatial=cup_boot_prefab_spatial,.name_units=cup_boot_prefab_names,
         .owner_payload_bytes=4,.activation=&cup_boot_prefab_activation,
-        .components=components,.component_count=6
+        .components=components,.component_count=7,.canvas=cup_boot_prefab_canvas_views
     };
     p.spatial_count=cup_boot_prefab_spatial_count;
     p.name_count=cup_boot_prefab_name_count;
+    if (cup_u_boot_prefab_materialize_structure(cup_rt_generation(),&p,out_owners,out) || out[6] || out_owners[0]) return 6;
+    p.canvas_count=cup_boot_prefab_canvas_view_count;
     components[4].exact_native_tag=0x020003ee;
     if (cup_u_boot_prefab_materialize_structure(cup_rt_generation(),&p,out_owners,out) || out[1] || out_owners[0]) return 2;
     components[4].exact_native_tag=0x02000441;
@@ -309,10 +314,18 @@ int main(void)
     uint32_t length=0;
     if (!cup_u_read_named_gameobject(out_owners[1],&name) ||
         !cup_rt_string_length(name,&length) || length!=2) return 5;
+    uint32_t words[CUP_CANVAS_WORD_COUNT];
+    const unsigned char *camera=out[6];
+    unsigned char *canvas_owner=0;
+    if (!cup_u_read_canvas(out[6],&words,&camera) || camera ||
+        !cup_u_read_component_gameobject(out[6],&canvas_owner) || canvas_owner!=out_owners[1] ||
+        words[0]!=1u || words[5]!=2u || words[8]!=0xffff8000u || words[10]!=0x80000000u)
+        return 7;
     return 0;
 }
 ''',os.environ["ARM11_CC"],extra_sources=("cuphead_prefab_materialize.c","cuphead_prefab_reference_boot.c",
-                                        "cuphead_boot_prefab_structure.c","cuphead_managed_string.c"))
+                                        "cuphead_boot_prefab_structure.c","cuphead_managed_string.c",
+                                        "cuphead_unity_scene_view_state.c"))
 
     def test_component_abi_never_emits_a_partial_or_cross_image_plan(self):
         from tools.cuphead_builder.cuphead_boot_prefab_abi import collect,emit

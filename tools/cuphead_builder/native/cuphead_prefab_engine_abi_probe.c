@@ -26,13 +26,16 @@ static CupPrefabComponentSpec components[] = {
     {1,CUP_NATIVE_SPRITE_RENDERER,0}, {1,CUP_NATIVE_ANIMATOR,0},
     {1,CUP_NATIVE_AUDIO_LISTENER,0},{1,CUP_NATIVE_CAMERA,0},{1,CUP_NATIVE_AUDIO_SOURCE,0},
     {1,CUP_NATIVE_GUI_LAYER,0},{1,CUP_NATIVE_FLARE_LAYER,0},
-    {1,CUP_NATIVE_CANVAS_RENDERER,0},{1,CUP_NATIVE_CANVAS_GROUP,0}
+    {1,CUP_NATIVE_CANVAS_RENDERER,0},{1,CUP_NATIVE_CANVAS_GROUP,0},{1,CUP_NATIVE_CANVAS,0}
 };
+
+static CupBootCanvasViewRow canvas={13,4,1,0,1,0,1,2,0xffffffffu,
+                                    0xfffffffdu,0xffff8000u,0xffffff80u,0x80000000u,0x3f000000u};
 
 int main(void)
 {
-    unsigned char *owner_row[2], *component_row[13];
-    uint32_t sizes[13], check, sprite_bytes, animator_bytes;
+    static unsigned char *owner_row[2], *component_row[14];
+    uint32_t sizes[14], check, sprite_bytes, animator_bytes;
     if (!cup_rt_bind_arena(arena,sizeof(arena)))
         return 1;
     unsigned char *label = cup_rt_intern_string(name,3);
@@ -65,8 +68,15 @@ int main(void)
     sizes[11]=components[11].payload_bytes=cup_u_canvas_renderer_payload_bytes();
     sizes[12]=components[12].payload_bytes=cup_u_canvas_group_payload_bytes();
 
-    if (!cup_u_materialize_prefab_structure(cup_rt_generation(),owners,2,components,13,
-                                           owner_row,component_row)
+    sizes[13]=components[13].payload_bytes=cup_u_canvas_payload_bytes();
+    const uint32_t generation=cup_rt_generation();
+    /* Wrong clone target rolls back, including outputs and the registered owner. */
+    if (cup_u_materialize_scene_forest_with_canvas(generation,owners,2,components,14,1,
+        0,0,0,0,0,0,0,0,0,&canvas,1,owner_row,component_row) || owner_row[0] || component_row[13])
+        return 19;
+    canvas.camera_index=UINTPTR_MAX==UINT32_MAX ? 7u : UINT32_MAX;
+    if (!cup_u_materialize_scene_forest_with_canvas(generation,owners,2,components,14,1,
+        0,0,0,0,0,0,0,0,0,&canvas,1,owner_row,component_row)
         || !cup_u_transform_is_plain(component_row[0])
         || cup_u_transform_is_plain(component_row[3])
         || cup_u_get_transform(owner_row[1],CUP_NATIVE_TRANSFORM)!=component_row[3]
@@ -158,10 +168,19 @@ int main(void)
         camera_out.far_clip!=camera_in.far_clip || camera_out.depth!=camera_in.depth ||
         camera_out.culling_mask!=0x80000001u)
         return 13;
+    uint32_t canvas_size,canvas_words[CUP_CANVAS_WORD_COUNT];
+    const unsigned char *canvas_camera=0;
+    if (!cup_rt_read_payload_size(component_row[13],CUP_NATIVE_CANVAS,&canvas_size) ||
+        canvas_size!=sizes[13] || !cup_u_read_canvas(component_row[13],&canvas_words,&canvas_camera) ||
+        canvas_camera!=(canvas.camera_index==UINT32_MAX ? 0 : component_row[7]) ||
+        canvas_words[0]!=1u || canvas_words[1]!=0u || canvas_words[8]!=0xffff8000u ||
+        canvas_words[9]!=0xffffff80u || canvas_words[10]!=0x80000000u || canvas_words[11]!=0x3f000000u)
+        return 20;
     camera_in.depth=0x7f800000u;
     if (cup_u_publish_camera_state(camera,&camera_in) || !cup_u_read_camera_state(camera,&camera_out) ||
         camera_out.depth!=0u || !cup_u_finalize_destroy(camera) ||
-        cup_u_read_camera_state(camera,&camera_out) || cup_u_publish_camera_state(camera,&camera_in))
+        cup_u_read_camera_state(camera,&camera_out) || cup_u_publish_camera_state(camera,&camera_in) ||
+        (canvas.camera_index!=UINT32_MAX && cup_u_read_canvas(component_row[13],&canvas_words,&canvas_camera)))
         return 14;
     uint32_t audio_bytes;
     unsigned char *audio=component_row[8], *audio_owner=0;
@@ -208,12 +227,13 @@ int main(void)
         || cup_u_publish_animator_settings(animator,&animator_in)
         || !cup_rt_bind_arena(arena,sizeof(arena)) || cup_u_read_animator_settings(animator,&animator_out)
         || cup_u_read_sprite_renderer_appearance(wrong_abi,&readback)
-        || cup_u_read_audio_listener_enabled(listener,&listener_value))
+        || cup_u_read_audio_listener_enabled(listener,&listener_value)
+        || cup_u_read_canvas(component_row[13],&canvas_words,&canvas_camera))
         return 12;
 #ifdef CUP_PREFAB_ABI_HOST_REPORT
     printf("GameObject %08x %u\nTransform %08x %u\nRectTransform %08x %u\n"
            "BoxCollider2D %08x %u\nRigidbody2D %08x %u\nSpriteRenderer %08x %u\nAnimator %08x %u\nAudioListener %08x %u\nCamera %08x %u\nAudioSource %08x %u\n"
-           "GUILayer %08x %u\nFlareLayer %08x %u\nCanvasRenderer %08x %u\nCanvasGroup %08x %u\n",
+           "GUILayer %08x %u\nFlareLayer %08x %u\nCanvasRenderer %08x %u\nCanvasGroup %08x %u\nCanvas %08x %u\n",
            (unsigned)CUP_NATIVE_GAMEOBJECT,(unsigned)sizes[0],
            (unsigned)CUP_NATIVE_TRANSFORM,(unsigned)sizes[1],
            (unsigned)CUP_NATIVE_TRANSFORM,(unsigned)check,
@@ -227,10 +247,11 @@ int main(void)
            (unsigned)CUP_NATIVE_GUI_LAYER,(unsigned)gui_size,
            (unsigned)CUP_NATIVE_FLARE_LAYER,(unsigned)flare_size,
            (unsigned)CUP_NATIVE_CANVAS_RENDERER,(unsigned)renderer_size,
-           (unsigned)CUP_NATIVE_CANVAS_GROUP,(unsigned)group_size);
+           (unsigned)CUP_NATIVE_CANVAS_GROUP,(unsigned)group_size,
+           (unsigned)CUP_NATIVE_CANVAS,(unsigned)canvas_size);
 #else
     /* Host witness is used to produce sizes. This ARM target guards parity. */
-    if (sizes[0]!=4 || sizes[1]!=4 || sizes[2]!=28 || sizes[3]!=20 || sprite_bytes!=28 || animator_bytes!=12 || listener_bytes!=4 || camera_bytes!=28 || audio_bytes!=36 || gui_size!=4 || flare_size!=4 || renderer_size!=4 || group_size!=8)
+    if (sizes[0]!=4 || sizes[1]!=4 || sizes[2]!=28 || sizes[3]!=20 || sprite_bytes!=28 || animator_bytes!=12 || listener_bytes!=4 || camera_bytes!=28 || audio_bytes!=36 || gui_size!=4 || flare_size!=4 || renderer_size!=4 || group_size!=8 || canvas_size!=56)
         return 6;
 #endif
     return 0;

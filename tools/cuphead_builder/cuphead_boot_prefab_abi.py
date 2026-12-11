@@ -75,7 +75,14 @@ def collect(prefab,digest,engine_sizes,managed):
 def prove(prefab,md,digest,canonical):
     from .cuphead_prefab_engine_abi import probe_native_prefab_engine_sizes
     raw=RawStorage(md,digest)
-    return collect(prefab,digest,probe_native_prefab_engine_sizes(),
+    sizes=probe_native_prefab_engine_sizes()
+    components=[c for owner in prefab["owners"] for c in owner["components"]]
+    canvas=[i for i,c in enumerate(components) if c["kind"]=="Canvas"]
+    rows=prefab.get("canvas_view")
+    if (not isinstance(rows,list) or not all(isinstance(row,list) and len(row)==14 for row in rows)
+            or [row[0] for row in rows]!=canvas):
+        sizes.pop("Canvas")
+    return collect(prefab,digest,sizes,
                    lambda identity:raw.build(identity,canonical)["authoritative_component"])
 
 

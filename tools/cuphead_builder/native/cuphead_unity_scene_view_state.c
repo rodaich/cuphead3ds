@@ -5,7 +5,7 @@
 typedef struct { uint32_t flags; } AudioListenerStorage;
 typedef struct { uint32_t flags,settings[6]; } CameraStorage;
 _Static_assert(sizeof(AudioListenerStorage)==4u,"AudioListener wrapper width");
-_Static_assert(sizeof(CameraStorage)==28u,"Camera wrapper width");
+_Static_assert(sizeof(CameraStorage)==CUP_CAMERA_PAYLOAD_BYTES,"Camera wrapper width");
 
 uint32_t cup_u_audio_listener_payload_bytes(void) { return sizeof(AudioListenerStorage); }
 uint32_t cup_u_camera_payload_bytes(void) { return sizeof(CameraStorage); }
@@ -122,5 +122,22 @@ int cup_u_read_canvas_group(const unsigned char *obj,CupCanvasGroupAuthored *out
     const uint32_t flags=read_word(obj),alpha=read_word(obj+4);
     if (!(flags&1u) || (flags>>5)!=0 || !finite_word(alpha)) return 0;
     *out=(CupCanvasGroupAuthored){(flags>>1)&1u,alpha,(flags>>2)&1u,(flags>>3)&1u,(flags>>4)&1u};
+    return 1;
+}
+
+uint32_t cup_u_canvas_payload_bytes(void) { return CUP_CANVAS_PAYLOAD_BYTES; }
+
+int cup_u_read_canvas(const unsigned char *obj,uint32_t (*out)[CUP_CANVAS_WORD_COUNT],
+                      const unsigned char **camera)
+{
+    if (!out || !camera || !verified(obj,CUP_NATIVE_CANVAS,CUP_CANVAS_PAYLOAD_BYTES) ||
+        read_word(obj)!=CUP_CANVAS_AUTHORED_MARKER)
+        return 0;
+    const unsigned char *resolved=(const unsigned char *)(uintptr_t)read_word(obj+4u);
+    if (resolved && !verified(resolved,CUP_NATIVE_CAMERA,sizeof(CameraStorage)))
+        return 0;
+    for (unsigned i=0;i<CUP_CANVAS_WORD_COUNT;++i)
+        (*out)[i]=read_word(obj+8u+4u*i);
+    *camera=resolved;
     return 1;
 }

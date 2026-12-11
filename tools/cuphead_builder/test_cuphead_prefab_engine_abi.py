@@ -15,7 +15,7 @@ except ImportError:
     import test_cuphead_fixed_time as arm
 
 
-SIZES = {"GameObject":4,"Transform":4,"RectTransform":4,"BoxCollider2D":28,"Rigidbody2D":20,"SpriteRenderer":28,"Animator":12,"AudioListener":4,"Camera":28,"AudioSource":36,"GUILayer":4,"FlareLayer":4,"CanvasRenderer":4,"CanvasGroup":8}
+SIZES = {"GameObject":4,"Transform":4,"RectTransform":4,"BoxCollider2D":28,"Rigidbody2D":20,"SpriteRenderer":28,"Animator":12,"AudioListener":4,"Camera":28,"AudioSource":36,"GUILayer":4,"FlareLayer":4,"CanvasRenderer":4,"CanvasGroup":8,"Canvas":56}
 
 
 class PrefabEngineAbiTests(unittest.TestCase):
@@ -28,7 +28,7 @@ class PrefabEngineAbiTests(unittest.TestCase):
     def test_report_refuses_unknown_missing_and_forged_rows(self):
         valid = "\n".join(f"{k} {abi.ENGINE_TAGS[k]:08x} {v}" for k,v in SIZES.items())
         self.assertEqual(abi.parse_probe_report(valid),SIZES)
-        for bad in (valid+"\nCanvas 02fffff9 4",valid.split("\n",1)[1],valid+"\nGameObject 02fffff9 4",
+        for bad in (valid.replace("Canvas 02ffffe9 56","Canvas 02fffff9 56"),valid.split("\n",1)[1],valid+"\nGameObject 02fffff9 4",
                     valid.replace("Transform 02fffffe 4","Transform 02fffff9 4"),
                     valid.replace("RectTransform 02fffffe 4","RectTransform 02fffffe 8")):
             with self.subTest(bad=bad), self.assertRaises(abi.PrefabBindingError):
