@@ -291,3 +291,105 @@ int main(int argc,char **argv)
                                 "cuphead_settings_pref_store","cuphead_managed_string","cuphead_object_arena")),
                             "-o",str(executable)],check=True,capture_output=True)
             subprocess.run([str(executable),str(data)],check=True,capture_output=True)
+
+    @unittest.skipUnless(audit(),"requires original settings audit")
+    def test_session_connects_generated_getter_with_real_file_reopen(self):
+        from pathlib import Path
+        import shutil
+        import subprocess
+        import tempfile
+        from tools.cuphead_builder.cuphead_boot_settings_get import emit_getter,emit_io
+        compiler=shutil.which("cc")
+        source=audit()
+        index=source.with_name("types.json")
+        if not index.is_file():
+            index=source.with_name("CUPHEAD-MANAGED-TYPE-INDEX.json")
+        if not compiler or not index.is_file():
+            self.skipTest("host compiler or original type index unavailable")
+        original,=(x for x in json.loads(index.read_text())["classes"]
+                   if x["assembly"]==GAME and x.get("metadata_token")==f"0x{TYPE:08x}")
+        fields=tuple((r["metadata_token"],r["name"],bytes.fromhex(r["signature_hex"]))
+                     for r in original["field_metadata"] if not r["static"])
+        methods=read_methods(source,GAME)
+        entry=emit_native(methods,fields)+emit_getter(methods,0x02000001)+emit_io("session-fixture")
+        native=Path(__file__).with_name("native")
+        with tempfile.TemporaryDirectory() as tmp:
+            root=Path(tmp)
+            data=root/"data"
+            data.mkdir()
+            code=root/"test.c"
+            code.write_text(entry+r'''
+#include "cuphead_boot_settings_session.h"
+static _Alignas(8) unsigned char arena[8192],other[8192];
+static unsigned audio_count,serializes,deserializes,apply_calls;
+static CupBootSettingsSession s;
+static int audio(void *c,unsigned channel,uint32_t *out)
+{
+    (void)c;
+    if (audio_count++%3u!=channel) return 0;
+    *out=0x3f800000u;
+    return 1;
+}
+static int resolution(void *c,uint32_t *w,uint32_t *h)
+{
+    (void)c; *w=400; *h=240; return 1;
+}
+static int display(void *c,uint32_t *value) { (void)c; *value=0; return 1; }
+static int to_json(void *c,unsigned char *value,unsigned char **out)
+{
+    (void)c;
+    const uint16_t json[]={'{','}'};
+    if (value!=s.getter.data) return 0;
+    ++serializes;
+    *out=cup_rt_intern_string(json,2u);
+    return *out!=0;
+}
+static int from_json(void *c,unsigned char *text,uint32_t tag,unsigned char **out)
+{
+    (void)c;
+    uint16_t a,b;
+    if (tag!=0x02000001u || !cup_rt_string_char_at(text,0,&a) ||
+        !cup_rt_string_char_at(text,1,&b) || a!='{' || b!='}')
+        return CUP_BOOT_SETTINGS_JSON_UNHANDLED;
+    ++deserializes;
+    *out=cup_rt_new(CUP_BOOT_SETTINGS_TYPE,56u);
+    return *out ? CUP_BOOT_SETTINGS_JSON_OK : CUP_BOOT_SETTINGS_JSON_UNHANDLED;
+}
+static int action(void *c,unsigned char **out) { (void)c; *out=s.getter.data; return *out!=0; }
+static int invoke(void *c,unsigned char *event)
+{
+    (void)c;
+    if (event!=s.getter.data) return 0;
+    ++apply_calls;
+    return 1;
+}
+int main(int argc,char **argv)
+{
+    const CupBootSettingsServices services={0,{0,resolution,display,display},
+        audio,from_json,to_json,action,invoke};
+    unsigned char *data=0;
+    if (argc!=2 || !cup_rt_bind_arena(arena,sizeof arena) ||
+        !cup_boot_settings_session_open(&s,argv[1],&services) ||
+        cup_boot_settings_session_open(&s,argv[1],&services) ||
+        !cup_boot_settings_session_get(&s,&data) || !data ||
+        audio_count!=3 || serializes!=2 || deserializes || apply_calls!=1 || s.prefs.serial!=2)
+        return 1;
+    if (!cup_boot_settings_session_get(&s,&data) || audio_count!=3 ||
+        serializes!=2 || apply_calls!=1) return 2;
+    if (!cup_rt_bind_arena(other,sizeof other) || cup_boot_settings_session_get(&s,&data) ||
+        !cup_boot_settings_session_open(&s,argv[1],&services) ||
+        !cup_boot_settings_session_get(&s,&data) || !data ||
+        audio_count!=6 || serializes!=3 || deserializes!=1 || apply_calls!=2 || s.prefs.serial!=3)
+        return 3;
+    return 0;
+}
+''',encoding="ascii")
+            exe=root/"test"
+            subprocess.run([compiler,"-std=c11","-Wall","-Wextra","-Werror","-fsanitize=undefined",
+                            "-fno-sanitize-recover=all","-ffunction-sections","-Wl,--gc-sections",
+                            "-I",str(native),str(code),
+                            *(str(native/(name+".c")) for name in (
+                                "cuphead_boot_settings_session","cuphead_settings_pref_store",
+                                "cuphead_managed_string","cuphead_object_arena")),
+                            "-o",str(exe)],check=True,capture_output=True)
+            subprocess.run([str(exe),str(data)],check=True,capture_output=True)

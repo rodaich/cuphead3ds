@@ -20,6 +20,10 @@ EXE="cuphead-original-startup"
 # generated from original CIL using production layouts, not the dry probe.
 MANAGED=frozenset({"cup_aot_original_startup","cup_aot_0600375b","cup_aot_06004426",
                    "cup_aot_06008658","cup_aot_060012c4","cup_aot_06000d9b","cup_aot_06000d9c"})
+SETTINGS_METHODS=frozenset({"cup_aot_boot_prefab_awake","cup_aot_settings_data_get",
+                            "cup_aot_settings_pref_key","cup_aot_settings_pref_has_key",
+                            "cup_aot_settings_pref_save","cup_aot_settings_pref_apply"})
+SETTINGS_SESSION=frozenset({"cup_boot_settings_session_open","cup_boot_settings_session_get"})
 BOOT_MATERIALIZER="cup_u_materialize_scene_forest_with_names"
 BOOT_ADMISSION="cup_scene_boot_publish_forest"
 BOOT_SCENE=frozenset({"cup_boot_scene_source_info","cup_boot_scene_forest_contract",
@@ -31,11 +35,11 @@ PROVIDER=frozenset({"cup_original_startup_open","cup_original_startup_tick","cup
                     "cup_original_loader_step"})
 ROLES={
     "runtime":(RUNTIME,{"cup_levels_verified_source"}),
-    "original-methods":(MANAGED,set()),
+    "original-methods":(MANAGED | SETTINGS_METHODS,set()),
     "original-data":(SUPPORT,{BOOT_MATERIALIZER,BOOT_ADMISSION}),
     "startup-provider":(PROVIDER,MANAGED | (RUNTIME-{"cup_rt_generation","cup_u_first_awake_read_frame_rate",
                                                    BOOT_MATERIALIZER,BOOT_ADMISSION}) |
-                        BOOT_SCENE | {"cup_root_pack_forest_contract"}),
+                        BOOT_SCENE | SETTINGS_SESSION | {"cup_root_pack_forest_contract","cup_aot_boot_prefab_awake"}),
 }
 SCHEMA="cuphead-original-startup-link-v1"
 ARM_EXPORT=re.compile(r"^(?:[0-9a-fA-F]+\s+)?([A-Za-z])\s+([A-Za-z_.$][\w.$@]*)$")
@@ -147,7 +151,7 @@ def load_inputs(directory,assembly):
 def check_link(elf,link_map,nm):
     arm_elf(elf,2)
     strong,undefined=symbol_sets(invoke((nm,"-g",elf),"startup_symbol_inspection_failed"))
-    required=MANAGED | RUNTIME | SUPPORT | PROVIDER | {"main","aptMainLoop","cup_3ds_hid_poll"}
+    required=MANAGED | SETTINGS_METHODS | SETTINGS_SESSION | RUNTIME | SUPPORT | PROVIDER | {"main","aptMainLoop","cup_3ds_hid_poll"}
     need(required<=strong and not undefined,"startup_original_exports_not_linked")
     script=link_map.read_text(encoding="utf-8",errors="replace")
     for symbol in required:
@@ -172,7 +176,7 @@ def build(directory,assembly,output,devkitpro):
         tmp=Path(temporary)
         objs=[]
         for unit in (PLATFORM/"cuphead_original_startup_3ds.c",NATIVE/"cuphead_hid_3ds.c",
-                     NATIVE/"cuphead_settings_pref_store.c"):
+                     NATIVE/"cuphead_settings_pref_store.c",NATIVE/"cuphead_boot_settings_session.c"):
             obj=tmp/(unit.stem+".o")
             invoke((cc,*arch,"-D__3DS__","-O2","-std=gnu11","-Wall","-Wextra","-Werror",
                     "-mword-relocations","-ffunction-sections","-fdata-sections",
