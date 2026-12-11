@@ -32,6 +32,9 @@ typedef struct {
 static Entry entries[MAX_OBJECTS];
 /* 0 is vacant; all other values are the stable Entry index plus one. */
 static uint16_t object_index[INDEX_SLOTS];
+/* An untouched bucket from a retired arena is empty in the new one. This
+ * avoids a table-wide clear on the first registered component after boot. */
+static uint32_t index_generation[INDEX_SLOTS];
 static unsigned count;
 static uint32_t epoch;
 
@@ -39,14 +42,14 @@ static void sync(void)
 {
     uint32_t current = cup_rt_generation();
     if (current != epoch) {
-        /* Clearing the index does not allocate or reuse objects in the
-         * previous managed generation. Volatile avoids freestanding memset. */
-        volatile uint16_t *clear=object_index;
-        for (unsigned i=0;i<INDEX_SLOTS;++i)
-            clear[i]=0;
         count = 0;
         epoch = current;
     }
+}
+
+static uint16_t bucket_value(unsigned bucket)
+{
+    return index_generation[bucket]==epoch ? object_index[bucket] : 0;
 }
 
 static unsigned find_slot(const unsigned char *object)
@@ -56,7 +59,7 @@ static unsigned find_slot(const unsigned char *object)
     /* Load never exceeds one half. No deletion: destroyed references
      * remain distinguishable from never-registered addresses. */
     for (unsigned step=0;step<INDEX_SLOTS;++step) {
-        const uint16_t value=object_index[at];
+        const uint16_t value=bucket_value(at);
         if (!value || entries[value-1u].object==object)
             return at;
         at=(at+1u)&(INDEX_SLOTS-1u);
@@ -66,7 +69,7 @@ static unsigned find_slot(const unsigned char *object)
 
 static unsigned find(const unsigned char *object)
 {
-    const uint16_t value=object_index[find_slot(object)];
+    const uint16_t value=bucket_value(find_slot(object));
     return value ? value-1u : count;
 }
 
@@ -119,7 +122,9 @@ int cup_u_register(unsigned char *object, unsigned char *game_object)
     entry->verified_monobehaviour = 0;
     entry->has_use_gui_layout = 0;
     entry->use_gui_layout = 0;
-    object_index[find_slot(object)]=(uint16_t)(count+1u);
+    unsigned bucket=find_slot(object);
+    object_index[bucket]=(uint16_t)(count+1u);
+    index_generation[bucket]=epoch;
     ++count;
     return 1;
 }

@@ -1,0 +1,81 @@
+"""Compile the real first game callback without invented object layouts."""
+import argparse
+import json
+from pathlib import Path
+
+from .cuphead_arm11_aot import emit_c,read_methods,Unsupported
+from .cuphead_boot_statics_proof import prove_boot_statics
+from .cuphead_collision_layout import Metadata
+from .cuphead_first_awake_proof import prove_first_awake,AWAKE
+from .cuphead_original_boot_scene import file_sha
+from .cuphead_persistent_awake_proof import prove_persistent_awake
+from .cuphead_raycast_compile_probe import safe_frontier
+from .cuphead_startup_prefab_source import bound_resource,resource_receipt
+
+
+def probe(assembly,methods_path,boot_scene,prefab):
+    game=read_methods(methods_path,"Assembly-CSharp.dll")
+    md=Metadata(assembly)
+    try:
+        digest=file_sha(assembly)
+        first=prove_first_awake(md,game,boot_scene,digest)
+        boot=prove_boot_statics(md,game)
+        proof=dict(original_find_player_controllers_verified=True,
+                   controller_type=0x020009d2,call_offset=1,first_awake=first,boot_statics=boot)
+        external={}
+        if prefab is not None:
+            if not (prefab.get("schema")=="cuphead-startup-prefab-source-v1" and
+                    prefab.get("original_assembly_sha256")==digest and
+                    prefab.get("owners") and
+                    prefab.get("resource_key")==bound_resource(md,game)):
+                raise ValueError("first_awake_private_prefab_receipt_unverified")
+            proof["boot_resource"]=resource_receipt()
+            external["0x01000012"]="UnityEngine.GameObject"
+        # Verified declarative identities only. No synthetic receiver fields
+        # or provisional dry-slot ABI are supplied for these roots.
+        refs={"0x020003ed":"Cuphead","0x020003ee":"CupheadStartScene",
+              "0x020009d2":"AbstractPlayerController",**external}
+        def lower(root):
+            try:
+                emit_c(game,[root],ref_types=refs,external_types=external,
+                       unity_registry=True,managed_strings=True,player_find_proof=proof)
+            except Unsupported as exc:
+                return safe_frontier(exc)
+            return "original Awake closure translated; execution=false"
+        first_result=lower(AWAKE)
+        prefab_result=None
+        if prefab is not None:
+            try:
+                proof["persistent_awake"]=prove_persistent_awake(md,game)
+            except (ValueError,KeyError,OSError):
+                prefab_result="original persistence call sites unverified; execution=false"
+            else:
+                refs["0x02000afc"]="SceneLoader"
+                prefab_result=lower(0x06000d96)
+        return first_result,prefab_result
+    finally:
+        md.close()
+
+
+def main(argv=None):
+    parser=argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("original_assembly",type=Path)
+    parser.add_argument("managed_methods",type=Path)
+    parser.add_argument("boot_scene",type=Path)
+    parser.add_argument("--prefab",type=Path)
+    args=parser.parse_args(argv)
+    try:
+        boot=json.loads(args.boot_scene.read_text(encoding="utf-8"))
+        prefab=json.loads(args.prefab.read_text(encoding="utf-8")) if args.prefab else None
+        result,prefab_result=probe(args.original_assembly,args.managed_methods,boot,prefab)
+    except (ValueError,OSError,KeyError,TypeError):
+        print("Original first Awake: source bindings unverified; execution=false")
+        return 1
+    print("Original first Awake:",result)
+    if prefab_result is not None:
+        print("Original startup prefab Awake:",prefab_result)
+    return 0
+
+
+if __name__=="__main__":
+    raise SystemExit(main())

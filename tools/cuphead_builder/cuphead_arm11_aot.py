@@ -2147,6 +2147,30 @@ def lower_method(token, record, get_sig, methods, fields, enum32, ref_types, met
         except (ValueError,KeyError,TypeError):
             raise Unsupported("original Cuphead bootstrap static method changed") from None
 
+    first_awake=bool(player_find_proof and "first_awake" in player_find_proof and token==0x06000d9b)
+    if first_awake:
+        from tools.cuphead_builder.cuphead_first_awake_proof import verify_awake
+        try:
+            verify_awake(record)
+        except (ValueError,KeyError,TypeError):
+            raise Unsupported("unverified first original Awake body") from None
+
+    boot_resource=bool(player_find_proof and "boot_resource" in player_find_proof and token==0x06000d92)
+    if boot_resource:
+        from tools.cuphead_builder.cuphead_startup_prefab_source import verify_init_calls
+        try:
+            verify_init_calls(record)
+        except (ValueError,KeyError,TypeError):
+            raise Unsupported("unverified original Cuphead.Init prefab call") from None
+
+    persistent_awake={}
+    if player_find_proof and "persistent_awake" in player_find_proof and token in (0x06000d96,0x0600443c):
+        from tools.cuphead_builder.cuphead_persistent_awake_proof import verify_caller
+        try:
+            persistent_awake=verify_caller(token,record)
+        except (ValueError,KeyError,TypeError):
+            raise Unsupported("unverified original persistent Awake call site") from None
+
     death_factory=player_find_proof.get("player_death_factory") if player_find_proof and token==0x06003cab else None
     if death_factory:
         require(tuple(record.get(k) for k in ("assembly","declaring_type_token","type","name","signature_hex","is_static","is_virtual"))==
@@ -3772,6 +3796,27 @@ def lower_method(token, record, get_sig, methods, fields, enum32, ref_types, met
             elif op == "ldfld" and height and types[-1] == "collider-projection":
                 drops = adds = 1
                 required,pushed = ("collider-projection",),("float",)
+            elif op=="call" and ins["offset"] in persistent_awake:
+                kind="ref:0x01000012"
+                if persistent_awake[ins["offset"]]==0x0a00015c:
+                    drops,adds,required,pushed=1,1,("self",),(kind,)
+                    statement=(f"if (!cup_u_read_component_gameobject(self,&{stack(1,kind)})) "
+                               "{ __builtin_trap(); }")
+                else:
+                    drops,required=1,(kind,)
+                    statement=(f"if (!cup_u_scene_membership_mark_persistent(cup_rt_generation(),{stack(1,kind)})) "
+                               "{ __builtin_trap(); }")
+            elif boot_resource and op=="call" and ins["offset"] in (0x8c87d,0x8c882):
+                kind="ref:0x01000012"
+                load=ins["offset"]==0x8c87d
+                source="ref:"+MANAGED_STRING_TAG if load else kind
+                drops,adds,required,pushed=1,1,(source,),(kind,)
+                service="cup_u_boot_resource_load" if load else "cup_u_boot_resource_instantiate"
+                statement=(f"if (!{service}({stack(1,source)},&{stack(1,kind)})) "
+                           "{ __builtin_trap(); }")
+            elif first_awake and op=="call" and ins["offset"]==0x8ca4c:
+                drops,required=1,("value",)
+                statement=f"if (!cup_u_first_awake_request_frame_rate({stack(1)})) {{ __builtin_trap(); }}"
             elif ins["offset"] in boot_statics and op in ("ldsfld","stsfld"):
                 field,_=boot_statics[ins["offset"]]
                 singleton=field==0x0400170a
@@ -5741,6 +5786,22 @@ def emit_c(methods, roots, fields=None, enum32=None, ref_types=None, method_owne
                 ref_types.get("0x02000acb")=="PlayerManager" and
                 all(t in methods for t in (0x06004280,0x06001290,0x0600425b,0x060042c8)),
                 "invalid original Chalice history storage proof")
+    if player_find_proof is not None and "persistent_awake" in player_find_proof:
+        from tools.cuphead_builder.cuphead_persistent_awake_proof import receipt
+        require(player_find_proof["persistent_awake"]==receipt() and {0x06000d96,0x0600443c}<=methods.keys() and
+                ref_types.get("0x020003ed")=="Cuphead" and ref_types.get("0x02000afc")=="SceneLoader" and
+                ref_types.get("0x01000012")=="UnityEngine.GameObject" and unity_registry,
+                "invalid original persistent Awake proof")
+    if player_find_proof is not None and "boot_resource" in player_find_proof:
+        from tools.cuphead_builder.cuphead_startup_prefab_source import resource_receipt
+        require(player_find_proof["boot_resource"]==resource_receipt() and 0x06000d92 in methods and
+                ref_types.get("0x020003ed")=="Cuphead" and ref_types.get("0x01000012")=="UnityEngine.GameObject"
+                and managed_strings and unity_registry,"invalid original Cuphead.Init resource proof")
+    if player_find_proof is not None and "first_awake" in player_find_proof:
+        from tools.cuphead_builder.cuphead_first_awake_proof import receipt
+        require(player_find_proof["first_awake"]==receipt() and {0x06000d9b,0x06000d92}<=methods.keys()
+                and ref_types.get("0x020003ee")=="CupheadStartScene" and unity_registry,
+                "invalid original first Awake scene proof")
     if player_find_proof is not None and "boot_statics" in player_find_proof:
         from tools.cuphead_builder.cuphead_boot_statics_proof import receipt, SOURCES
         require(player_find_proof["boot_statics"]==receipt() and SOURCES.keys()<=methods.keys() and
@@ -6334,6 +6395,9 @@ def emit_c(methods, roots, fields=None, enum32=None, ref_types=None, method_owne
         header.append("extern int cup_u_sprite_sites_get_material(const unsigned char *,unsigned char **);")
     if any("cup_u_set_gameobject_active_scoped(" in body for body in bodies):
         header.append("extern int cup_u_set_gameobject_active_scoped(const unsigned char *,u32);")
+    if any("cup_u_scene_membership_mark_persistent(" in body for body in bodies):
+        header.append("extern int cup_u_scene_membership_mark_persistent(u32,const unsigned char *);")
+        header.append("extern u32 cup_rt_generation(void);")
     if any("cup_u_read_component_gameobject(" in body for body in bodies):
         header.append("extern int cup_u_read_component_gameobject(const unsigned char *, unsigned char **);")
     for symbol,prototype in (
@@ -6383,6 +6447,9 @@ def emit_c(methods, roots, fields=None, enum32=None, ref_types=None, method_owne
     if any("cup_u_dice_palace_static_finish(" in body for body in bodies):
         header.append("extern u32 cup_rt_generation(void);")
     for symbol,proto in (
+        ("cup_u_boot_resource_load","int cup_u_boot_resource_load(unsigned char *,unsigned char **);"),
+        ("cup_u_boot_resource_instantiate","int cup_u_boot_resource_instantiate(unsigned char *,unsigned char **);"),
+        ("cup_u_first_awake_request_frame_rate","int cup_u_first_awake_request_frame_rate(u32);"),
         ("cup_u_boot_read_current","int cup_u_boot_read_current(unsigned char **);"),
         ("cup_u_boot_store_current","int cup_u_boot_store_current(unsigned char *);"),
         ("cup_u_boot_read_flag","int cup_u_boot_read_flag(u32,u32 *);"),

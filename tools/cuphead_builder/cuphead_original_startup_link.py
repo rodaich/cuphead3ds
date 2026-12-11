@@ -19,9 +19,9 @@ EXE="cuphead-original-startup"
 # Defined symbols and real cross-object references. The managed exports are
 # generated from original CIL using production layouts, not the dry probe.
 MANAGED=frozenset({"cup_aot_original_startup","cup_aot_0600375b","cup_aot_06004426",
-                   "cup_aot_06008658","cup_aot_060012c4"})
+                   "cup_aot_06008658","cup_aot_060012c4","cup_aot_06000d9b","cup_aot_06000d9c"})
 RUNTIME=frozenset({"cup_rt_generation","cup_scene_destination_start","cup_scene_destination_step",
-                   "cup_scene_destination_publish_forest"})
+                   "cup_scene_destination_publish_forest","cup_u_first_awake_read_frame_rate"})
 SUPPORT=frozenset({"cup_levels_verified_source","cup_root_pack_forest_contract"})
 PROVIDER=frozenset({"cup_original_startup_open","cup_original_startup_tick","cup_original_startup_close",
                     "cup_original_loader_step"})
@@ -29,7 +29,7 @@ ROLES={
     "runtime":(RUNTIME,{"cup_levels_verified_source"}),
     "original-methods":(MANAGED,set()),
     "original-data":(SUPPORT,set()),
-    "startup-provider":(PROVIDER,MANAGED | (RUNTIME-{"cup_rt_generation"}) |
+    "startup-provider":(PROVIDER,MANAGED | (RUNTIME-{"cup_rt_generation","cup_u_first_awake_read_frame_rate"}) |
                         {"cup_root_pack_forest_contract"}),
 }
 SCHEMA="cuphead-original-startup-link-v1"

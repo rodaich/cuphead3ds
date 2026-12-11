@@ -12,6 +12,10 @@ on:
       - tools/cuphead_builder/cuphead_stage_index.py
       - tools/cuphead_builder/cuphead_original_boot_scene.py
       - tools/cuphead_builder/cuphead_startup_prefab_source.py
+      - tools/cuphead_builder/cuphead_first_awake_proof.py
+      - tools/cuphead_builder/cuphead_persistent_awake_proof.py
+      - tools/cuphead_builder/cuphead_boot_awake_probe.py
+      - tools/cuphead_builder/test_cuphead_first_awake.py
       - tools/cuphead_builder/test_cuphead_startup_prefab_source.py
       - tools/cuphead_builder/test_cuphead_original_boot_scene.py
       - tools/cuphead_builder/cuphead_stage_timing.py
@@ -416,6 +420,20 @@ jobs:
           python -m tools.cuphead_builder.cuphead_startup_prefab_source "$(cat /tmp/cuphead-game-path.txt)" \
             build/cuphead-full-runtime-audit/CUPHEAD-MANAGED-METHODS.jsonl \
             --private-output /tmp/cuphead-original-startup-prefab.json
+
+      - name: Compile the verified first original Awake without placeholder layouts
+        continue-on-error: true
+        run: |
+          set -euo pipefail
+          game="$(cat /tmp/cuphead-game-path.txt)"
+          options=()
+          if test -s /tmp/cuphead-original-startup-prefab.json; then
+            options+=(--prefab /tmp/cuphead-original-startup-prefab.json)
+          fi
+          python -m tools.cuphead_builder.cuphead_boot_awake_probe \
+            "$game/Cuphead_Data/Managed/Assembly-CSharp.dll" \
+            build/cuphead-full-runtime-audit/CUPHEAD-MANAGED-METHODS.jsonl \
+            /tmp/cuphead-first-scene-private.json "${options[@]}"
 
       - name: Resolve original Dialoguer Resources input without exporting values
         continue-on-error: true

@@ -2,6 +2,7 @@
 #include <3ds/services/apt.h>
 #include <3ds/services/gspgpu.h>
 #include "cuphead_object_arena.h"
+#include "cuphead_first_awake.h"
 #include "cuphead_original_startup_3ds.h"
 
 int main(void)
@@ -12,7 +13,11 @@ int main(void)
     uint32_t frame=0;
     int result=0;
     while (aptMainLoop()) {
-        uint32_t generation=cup_rt_generation();
+        uint32_t generation=cup_rt_generation(),rate;
+        if (!cup_u_first_awake_read_frame_rate(&rate) || rate!=60u) {
+            result=1;
+            break;
+        }
         if (hid.owner && hid.generation!=generation && !cup_3ds_hid_close(&hid)) {
             result=1;
             break;

@@ -122,6 +122,16 @@ static int persistent_slot(const unsigned char *root)
     return -1;
 }
 
+int cup_u_scene_membership_is_persistent(uint32_t generation,unsigned char *game_object)
+{
+    if (enumerating || !current(generation) ||
+        !cup_u_is_registered_gameobject(game_object,CUP_NATIVE_GAMEOBJECT))
+        return 0;
+    unsigned char *root=cup_u_get_transform(game_object,CUP_NATIVE_TRANSFORM),*parent=0;
+    return root && persistent_slot(root)>=0 &&
+           cup_u_read_transform_parent(root,CUP_NATIVE_TRANSFORM,&parent) && parent==0;
+}
+
 uint32_t cup_u_scene_membership_world_revision(uint32_t generation)
 {
     return !enumerating && current(generation) ? world_revision : 0;

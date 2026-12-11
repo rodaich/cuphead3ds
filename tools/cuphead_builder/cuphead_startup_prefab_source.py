@@ -31,9 +31,29 @@ def need(ok,label):
         raise StartupPrefabError(label)
 
 
+def resource_receipt():
+    return {"method":INIT,"owner":OWNER,"load":0x2b000070,"clone":0x2b000071,
+            "load_site":0x8c87d,"clone_site":0x8c882}
+
+
+def verify_init_calls(record):
+    code=record["instructions"]
+    need(tuple(record.get(k) for k in ("assembly","declaring_type_token","name","signature_hex",
+                                       "is_static","exception_handlers"))==
+         (GAME,"0x020003ed","Init","00010102",True,[]) and
+         sha256(bytes.fromhex("".join(i["bytes"] for i in code))).hexdigest()==DIGEST,
+         "startup_prefab_cuphead_init_changed")
+    for n,offset,rid in ((5,0x8c87d,0x70),(6,0x8c882,0x71)):
+        i=code[n]
+        operand=i.get("operand") or {}
+        need((i["offset"],i["opcode"],operand.get("kind"),operand.get("table"),operand.get("rid"))==
+             (offset,"call","metadata_token","MethodSpec",rid),"startup_prefab_wrong_callsite")
+
+
 def bound_resource(md,methods):
     pe=md.game
     t=pe.net.mdtables
+    verify_init_calls(methods[INIT])
     code,_=exact_body(pe,methods,OWNER&0xffffff,INIT&0xffffff,"Init","00010102",
                       edges={5:0x2b000070,6:0x2b000071})
     need(type_name(at(t,"TypeDef",OWNER&0xffffff))=="Cuphead" and

@@ -52,6 +52,7 @@ int cup_u_scene_membership_publish_world(uint32_t generation,
  * call. No reparenting or synthetic creation: it must already be in the
  * tracked world. The active scene root list itself remains scene-scoped. */
 int cup_u_scene_membership_mark_persistent(uint32_t generation,const unsigned char *game_object);
+int cup_u_scene_membership_is_persistent(uint32_t generation,unsigned char *game_object);
 
 /* Versioned same-arena handoff. New world roots are the original active scene
  * in its authored order. Previously marked roots persist in the separate

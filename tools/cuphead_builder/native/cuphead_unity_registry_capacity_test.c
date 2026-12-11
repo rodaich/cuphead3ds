@@ -45,5 +45,11 @@ int main(void)
     CHECK(!cup_u_is_known_component(retired_component,TEST_BEHAVIOUR));
     CHECK(make_one(&live_owner,&live_transform,&live_component));
     CHECK(cup_u_read_component_gameobject(live_component,&observed) && observed==live_owner);
+    CHECK(cup_rt_bind_arena(arena,sizeof arena));
+    CHECK(!cup_u_is_known_component(retired_component,TEST_BEHAVIOUR));
+    CHECK(make_one(&live_owner,&live_transform,&live_component));
+    CHECK(live_owner==retired_owner && live_transform==retired_transform && live_component==retired_component &&
+          cup_u_is_registered_component(live_component,TEST_BEHAVIOUR) &&
+          !cup_u_equal(live_component,0));
     return 0;
 }

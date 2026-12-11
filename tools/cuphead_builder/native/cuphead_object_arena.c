@@ -18,7 +18,7 @@ static void put_u32(unsigned char *p, uint32_t v)
 int cup_rt_bind_arena(void *storage, uint32_t bytes)
 {
     uintptr_t start = (uintptr_t)storage;
-    if (batch_in_progress || !start || (start & (ALIGNMENT - 1u)) || bytes < HEADER_BYTES + ALIGNMENT
+    if (batch_in_progress || generation==UINT32_MAX || !start || (start & (ALIGNMENT - 1u)) || bytes < HEADER_BYTES + ALIGNMENT
         || UINTPTR_MAX - start < bytes)
         return 0;
     arena = storage;
