@@ -2156,10 +2156,14 @@ def lower_method(token, record, get_sig, methods, fields, enum32, ref_types, met
             raise Unsupported("unverified first original Awake body") from None
 
     boot_resource=bool(player_find_proof and "boot_resource" in player_find_proof and token==0x06000d92)
+    boot_activate_go={}
+    boot_activate_set=()
     if boot_resource:
-        from tools.cuphead_builder.cuphead_startup_prefab_source import verify_init_calls
+        from tools.cuphead_builder.cuphead_startup_prefab_source import verify_init_calls, ACTIVATIONS
         try:
             verify_init_calls(record)
+            boot_activate_go={off:tag for off,(tag,_) in ACTIVATIONS.items()}
+            boot_activate_set=tuple(site for _,site in ACTIVATIONS.values())
         except (ValueError,KeyError,TypeError):
             raise Unsupported("unverified original Cuphead.Init prefab call") from None
 
@@ -3806,6 +3810,20 @@ def lower_method(token, record, get_sig, methods, fields, enum32, ref_types, met
                     drops,required=1,(kind,)
                     statement=(f"if (!cup_u_scene_membership_mark_persistent(cup_rt_generation(),{stack(1,kind)})) "
                                "{ __builtin_trap(); }")
+            elif op=="callvirt" and ins["offset"] in boot_activate_go:
+                kind="ref:0x01000012"
+                tag=f"0x{boot_activate_go[ins['offset']]:08x}"
+                component="ref:"+tag
+                drops,adds,required,pushed=1,1,(component,),(kind,)
+                src=stack(1,component)
+                statement=(f"if (!cup_u_is_registered_component({src},{tag}u) || "
+                           f"!cup_u_read_component_gameobject({src},&{stack(1,kind)})) "
+                           "{ __builtin_trap(); }")
+            elif op=="callvirt" and ins["offset"] in boot_activate_set:
+                kind="ref:0x01000012"
+                drops,required=2,(kind,"value")
+                statement=(f"if (!cup_u_set_gameobject_active_scoped({stack(2,kind)},{stack(1)})) "
+                           "{ __builtin_trap(); }")
             elif boot_resource and op=="call" and ins["offset"] in (0x8c87d,0x8c882):
                 kind="ref:0x01000012"
                 load=ins["offset"]==0x8c87d

@@ -9,17 +9,22 @@ from pathlib import Path
 import re
 
 from .cuphead_arm11_aot import class_token_at, read_methods
-from .cuphead_collision_layout import Metadata, blob, table_name, type_name
+from .cuphead_collision_layout import Metadata, blob, table_name, type_name, CilMethodBody, _DnfileMethodBodyReader
 from .cuphead_dialoguer_resource import Resources, lookup_resource, resource_phase
 from .cuphead_original_boot_scene import file_sha
 from .cuphead_stage_index import data_directory
-from .cuphead_transform_list_proof import GAME, at, exact_body
+from .cuphead_transform_list_proof import GAME, at, exact_body, exact_method
 
 INIT=0x06000d92
 OWNER=0x020003ed
 DIGEST="6cee413cd4047fd443967f23b436b8990638cd20fa63b4a370472b56bfbc38cb"
 COMPONENT=re.compile(r"/m_Component/([0-9]+)/component")
 CHILD=re.compile(r"/m_Children/([0-9]+)")
+GET_OWNER,SET_ACTIVE=0x0a00015c,0x0a00015d
+ACTIVATIONS={0x8c8be:(0x02000c59,0x8c8c4),0x8c8d3:(0x02000441,0x8c8d9),
+             0x8c8e8:(0x02000c0d,0x8c8ee)}
+ACTIVATE_MEMBERS=((GET_OWNER,"UnityEngine.Component","get_gameObject","20001249"),
+                  (SET_ACTIVE,"UnityEngine.GameObject","SetActive","20010102"))
 
 
 class StartupPrefabError(ValueError):
@@ -48,14 +53,46 @@ def verify_init_calls(record):
         operand=i.get("operand") or {}
         need((i["offset"],i["opcode"],operand.get("kind"),operand.get("table"),operand.get("rid"))==
              (offset,"call","metadata_token","MethodSpec",rid),"startup_prefab_wrong_callsite")
+    by_offset={i["offset"]:i for i in code}
+    for address,(_,setter) in ACTIVATIONS.items():
+        for site,(token,cla,name,sig) in zip((address,setter),ACTIVATE_MEMBERS):
+            i=by_offset[site]
+            op=i.get("operand") or {}
+            need(i["opcode"]=="callvirt" and tuple(op.get(k) for k in
+                 ("kind","table","rid","symbol","signature_hex","scope_assembly","scope_public_key_token"))==
+                ("metadata_token","MemberRef",token&0xffffff,cla+"::"+name,sig,"UnityEngine.CoreModule",""),
+                 "startup_prefab_unverified_activation_call")
 
 
-def bound_resource(md,methods):
+def bound_resource(md,methods=None):
     pe=md.game
     t=pe.net.mdtables
-    verify_init_calls(methods[INIT])
-    code,_=exact_body(pe,methods,OWNER&0xffffff,INIT&0xffffff,"Init","00010102",
-                      edges={5:0x2b000070,6:0x2b000071})
+    activation={site:GET_OWNER for site in ACTIVATIONS}
+    activation.update({setter:SET_ACTIVE for _,setter in ACTIVATIONS.values()})
+    raw_method=exact_method(t,OWNER&0xffffff,INIT&0xffffff,"Init","00010102")
+    need(raw_method.Flags.mdStatic and not raw_method.Flags.mdAbstract and raw_method.ImplFlags.miIL and
+         raw_method.ImplFlags.miManaged and raw_method.Rva,"startup_prefab_wrong_init_flags")
+    il=CilMethodBody(_DnfileMethodBodyReader(pe,raw_method))
+    code=il.instructions
+    edges={0x8c87d:0x2b000070,0x8c882:0x2b000071,**activation}
+    need(not il.exception_handlers and len(code)>6 and
+         {i.offset:getattr(i.operand,"value",0) for i in code if i.offset in edges}==edges,
+         "startup_prefab_wrong_raw_initializer")
+    if methods is not None:
+        verify_init_calls(methods[INIT])
+        raw_edges={i:edges[row["offset"]] for i,row in enumerate(methods[INIT]["instructions"])
+                   if row["offset"] in edges}
+        exact_body(pe,methods,OWNER&0xffffff,INIT&0xffffff,"Init","00010102",edges=raw_edges)
+    for token,cla,name,sig in ACTIVATE_MEMBERS:
+        m=at(t,"MemberRef",token&0xffffff)
+        need(str(m.Name)==name and blob(m.Signature).hex()==sig and
+             table_name(m.Class)=="TypeRef" and type_name(m.Class.row)==cla,
+             "startup_prefab_wrong_activation_overload")
+        _,linked_owner,module=md.resolve_ref(t,m.Class.row)
+        need(module=="UnityEngine.CoreModule" and
+             sum(str(row.row.Name)==name and blob(row.row.Signature).hex()==sig and
+                 not row.row.Flags.mdStatic for row in linked_owner.MethodList)==1,
+             "startup_prefab_unlinked_activation_overload")
     need(type_name(at(t,"TypeDef",OWNER&0xffffff))=="Cuphead" and
          sha256(b"".join(i.get_bytes() for i in code)).hexdigest()==DIGEST,
          "startup_prefab_cuphead_init_changed")
@@ -64,7 +101,7 @@ def bound_resource(md,methods):
          "startup_prefab_resource_literal_unverified")
     key=pe.net.user_strings.get(literal&0xffffff)
     need(isinstance(getattr(key,"value",None),str) and key.value and
-         key.value==methods[INIT]["instructions"][4]["operand"]["value"] and
+         (methods is None or key.value==methods[INIT]["instructions"][4]["operand"]["value"]) and
          all(0x20<=ord(c)<0x7f for c in key.value) and len(key.value)<=240,
          "startup_prefab_resource_key_unverified")
     bound_types=[]
@@ -182,13 +219,13 @@ def graph(resources,root):
     return owners
 
 
-def plan(installation,methods_path):
+def plan(installation,methods_path=None):
     data=data_directory(installation)
     assembly=data/"Managed"/GAME
     need(assembly.is_file() and not assembly.is_symlink(),"startup_prefab_original_assembly_missing")
     md=Metadata(assembly)
     try:
-        key=bound_resource(md,read_methods(methods_path,GAME))
+        key=bound_resource(md,read_methods(methods_path,GAME) if methods_path is not None else None)
     finally:
         md.close()
     import UnityPy
@@ -205,7 +242,7 @@ def plan(installation,methods_path):
 def main(argv=None):
     cli=argparse.ArgumentParser(description=__doc__)
     cli.add_argument("installation",type=Path)
-    cli.add_argument("methods",type=Path)
+    cli.add_argument("methods",type=Path,nargs="?")
     cli.add_argument("--private-output",type=Path)
     args=cli.parse_args(argv)
     try:

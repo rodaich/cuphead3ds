@@ -9,6 +9,8 @@ from .cuphead_collision_layout import Metadata
 from .cuphead_first_awake_proof import prove_first_awake,AWAKE
 from .cuphead_original_boot_scene import file_sha
 from .cuphead_persistent_awake_proof import prove_persistent_awake
+from .cuphead_playerinput_layout import playerinput_layout_from_metadata
+from .cuphead_stage_managed_storage import RawStorage,StageStorageError
 from .cuphead_raycast_compile_probe import safe_frontier
 from .cuphead_startup_prefab_source import bound_resource,resource_receipt
 
@@ -23,6 +25,8 @@ def probe(assembly,methods_path,boot_scene,prefab):
         proof=dict(original_find_player_controllers_verified=True,
                    controller_type=0x020009d2,call_offset=1,first_awake=first,boot_statics=boot)
         external={}
+        fields,object_sizes,bases,layout_refs={},{},{},{}
+        layout_status="not requested"
         if prefab is not None:
             if not (prefab.get("schema")=="cuphead-startup-prefab-source-v1" and
                     prefab.get("original_assembly_sha256")==digest and
@@ -31,13 +35,27 @@ def probe(assembly,methods_path,boot_scene,prefab):
                 raise ValueError("first_awake_private_prefab_receipt_unverified")
             proof["boot_resource"]=resource_receipt()
             external["0x01000012"]="UnityEngine.GameObject"
-        # Verified declarative identities only. No synthetic receiver fields
-        # or provisional dry-slot ABI are supplied for these roots.
-        refs={"0x020003ed":"Cuphead","0x020003ee":"CupheadStartScene",
+            try:
+                canonical=playerinput_layout_from_metadata(md,digest)
+                raw=RawStorage(md,digest)
+                for name in ("CupheadStartScene","Cuphead"):
+                    layout=raw.build(("Assembly-CSharp.dll","",name),(canonical,))
+                    fields.update(layout["fields"])
+                    object_sizes.update(layout["object_sizes"])
+                    bases.update(layout["inherited_prefixes"])
+                    layout_refs.update((k,v) for k,v in layout["ref_types"].items() if k.startswith("0x02"))
+                layout_status="verified canonical Cuphead and CupheadStartScene payloads"
+            except StageStorageError as exc:
+                layout_status="canonical payload unverified: "+str(exc)
+            except (ValueError,KeyError,OSError):
+                layout_status="canonical base payload unverified"
+        # No synthetic receiver fields or provisional dry-slot ABI.
+        refs={**layout_refs,"0x020003ed":"Cuphead","0x020003ee":"CupheadStartScene",
               "0x020009d2":"AbstractPlayerController",**external}
         def lower(root):
             try:
-                emit_c(game,[root],ref_types=refs,external_types=external,
+                emit_c(game,[root],ref_types=refs,external_types=external,fields=fields,
+                       object_sizes=object_sizes,base_prefixes=bases,arena_ref_writes=True,
                        unity_registry=True,managed_strings=True,player_find_proof=proof)
             except Unsupported as exc:
                 return safe_frontier(exc)
@@ -52,7 +70,7 @@ def probe(assembly,methods_path,boot_scene,prefab):
             else:
                 refs["0x02000afc"]="SceneLoader"
                 prefab_result=lower(0x06000d96)
-        return first_result,prefab_result
+        return first_result,prefab_result,layout_status
     finally:
         md.close()
 
@@ -67,11 +85,12 @@ def main(argv=None):
     try:
         boot=json.loads(args.boot_scene.read_text(encoding="utf-8"))
         prefab=json.loads(args.prefab.read_text(encoding="utf-8")) if args.prefab else None
-        result,prefab_result=probe(args.original_assembly,args.managed_methods,boot,prefab)
+        result,prefab_result,layout_status=probe(args.original_assembly,args.managed_methods,boot,prefab)
     except (ValueError,OSError,KeyError,TypeError):
         print("Original first Awake: source bindings unverified; execution=false")
         return 1
     print("Original first Awake:",result)
+    print("Original startup layout:",layout_status)
     if prefab_result is not None:
         print("Original startup prefab Awake:",prefab_result)
     return 0

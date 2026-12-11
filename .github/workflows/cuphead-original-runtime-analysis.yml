@@ -225,6 +225,14 @@ jobs:
           python -m tools.cuphead_builder.cuphead_original_boot_scene "$(cat /tmp/cuphead-game-path.txt)" \
             --private-output /tmp/cuphead-first-scene-private.json
 
+      - name: Resolve original Cuphead.Init resource prefab without exporting source data
+        continue-on-error: true
+        run: |
+          set -euo pipefail
+          python -m unittest tools.cuphead_builder.test_cuphead_startup_prefab_source -v
+          python -m tools.cuphead_builder.cuphead_startup_prefab_source "$(cat /tmp/cuphead-game-path.txt)" \
+            --private-output /tmp/cuphead-original-startup-prefab.json
+
       - name: Read original Unity TimeManager fixed step
         continue-on-error: true
         run: |
@@ -411,15 +419,6 @@ jobs:
           python tools/cuphead_builder/cuphead_dependency_map.py build/cuphead-full-runtime-audit --output build/cuphead-dependency-map
           python tools/cuphead_builder/cuphead_cil_backend.py build/cuphead-full-runtime-audit/CUPHEAD-MANAGED-METHODS.jsonl --output build/cuphead-cil-arm11-backend
           python -m unittest tools.cuphead_builder.test_cuphead_cil_backend -v
-
-      - name: Resolve original Cuphead.Init resource prefab without exporting source data
-        continue-on-error: true
-        run: |
-          set -euo pipefail
-          python -m unittest tools.cuphead_builder.test_cuphead_startup_prefab_source -v
-          python -m tools.cuphead_builder.cuphead_startup_prefab_source "$(cat /tmp/cuphead-game-path.txt)" \
-            build/cuphead-full-runtime-audit/CUPHEAD-MANAGED-METHODS.jsonl \
-            --private-output /tmp/cuphead-original-startup-prefab.json
 
       - name: Compile the verified first original Awake without placeholder layouts
         continue-on-error: true
