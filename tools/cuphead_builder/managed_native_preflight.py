@@ -192,6 +192,18 @@ class Records:
         self.cache[token]=rec
         return rec
 
+def static_field_inventory(records):
+    """Metadata-only bindings; values and class initialization remain runtime obligations."""
+    result={}
+    for rid,(owner,name) in records.field_owner.items():
+        row=records.row(4,rid)
+        if row is None or not row.Flags.fdStatic: continue
+        if row.Flags.fdLiteral or row.Flags.fdHasFieldRVA or row.Flags.fdHasFieldMarshal: continue
+        token=f"0x{0x04000000|rid:08x}"
+        result[token]={"static":True,"init_only":bool(row.Flags.fdInitOnly),"owner_token":owner,
+                       "symbol":name+"::"+str(row.Name),"signature_hex":blob_hex(row.Signature)}
+    return result
+
 def probe_native_translation(path,identity):
     import dnfile
     from dncil.cil.body.reader import read_method_body_from_bytes
@@ -206,18 +218,19 @@ def probe_native_translation(path,identity):
             if row is not None and str(row.Name) in ("Awake","Start"):
                 roots[str(row.Name)]=0x06000000|records.method_ids[id(row)]
         sizes,fields=derive_direct_class_layouts(records)
+        static_fields=static_field_inventory(records)
         result={}
         for name,token in roots.items():
             try:
                 source=aot.emit_c(records,[token],ref_types=records.refs,fields=fields,object_sizes=sizes,
-                                  external_types=records.externals,unity_registry=True)
+                                  external_types=records.externals,unity_registry=True,static_fields=static_fields)
                 # Source remains ephemeral; no private method body or native output is published.
                 result[name]={"status":"translated_not_linked","generated_bytes":len(source.encode())}
             except aot.Unsupported as exc:
                 result[name]={"status":"blocked","reason":classify(exc),**public_reference_details(exc,records),**constructor_layout_details(exc,records,sizes)}
             except Exception as exc:
                 result[name]={"status":"adapter_error","error_type":type(exc).__name__}
-        result["layout_summary"]={"planned_classes":len(sizes),"accessible_fields":len(fields)}
+        result["layout_summary"]={"planned_classes":len(sizes),"accessible_fields":len(fields),"static_metadata_fields":len(static_fields)}
         return result
     finally:
         pe.close()

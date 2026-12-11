@@ -9,6 +9,19 @@ import cuphead_arm11_aot as aot
 def align(n,a):
     return (n+a-1)//a*a
 
+def array_element_end(data,at,depth=0):
+    """Validate a bounded SZARRAY element signature without exposing its storage."""
+    if depth>8 or at>=len(data): raise ValueError("invalid array element")
+    mark=data[at]
+    if mark in (2,3,4,5,6,7,8,9,10,11,12,13,14,24,25,28):
+        return at+1
+    if mark in (17,18):
+        _,end=aot.class_token_at(data,at+1,allow_external=True)
+        return end
+    if mark==29:
+        return array_element_end(data,at+1,depth+1)
+    raise ValueError("unverified array element representation")
+
 def plan_payload(fields,ref_types):
     """Fields are (metadata token, symbol, CLI signature); return size and slots."""
     at=0
@@ -26,6 +39,9 @@ def plan_payload(fields,ref_types):
             bind=True
         elif marker in (14,28) and len(data)==2: # string/object: opaque reserved reference slot
             width=4
+        elif marker==29:
+            if array_element_end(data,2)!=len(data): raise ValueError("trailing array signature")
+            width=4  # reserve opaque reference only; array operations still require a separate ABI
         elif marker==18:
             target,end=aot.class_token_at(data,2,allow_external=True)
             if end!=len(data): raise ValueError("trailing class field signature")

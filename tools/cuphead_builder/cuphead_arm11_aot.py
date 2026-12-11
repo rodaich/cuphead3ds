@@ -554,7 +554,8 @@ def unity_vector2_zero(operand, externals, value_types):
 
 def lower_method(token, record, get_sig, methods, fields, enum32, ref_types, method_owners,
                  local_signatures, factories, object_sizes, arena_ref_writes, base_prefixes, test_types,
-                 unity_registry, lookup_types, store_types, value_types, closed_lists, externals, array_types, virtual_dispatch=None):
+                 unity_registry, lookup_types, store_types, value_types, closed_lists, externals, array_types, virtual_dispatch=None, static_fields=None):
+    static_fields = static_fields or {}
     virtual_dispatch = virtual_dispatch or {}
     require(record.get("body_status") == "decoded", "method body was not decoded")
     require(record.get("exception_handlers") == [], "exception handlers or unknown exception metadata")
@@ -696,6 +697,29 @@ def lower_method(token, record, get_sig, methods, fields, enum32, ref_types, met
             elif op == "pop":
                 require(height >= 1, "evaluation stack underflow")
                 drops, required = 1, (types[-1],)
+            elif op in {"ldsfld", "stsfld"}:
+                field_token, owner, marker = static_field_type(operand, static_fields, enum32, ref_types)
+                kind = value_kind(marker)
+                args = f"{owner}u, {field_token}u"
+                if is_ref(kind):
+                    args += f", {kind[4:]}u"
+                suffix = "ref" if is_ref(kind) else "u32"
+                if op == "ldsfld":
+                    adds, pushed = 1, (kind,)
+                    expr = f"cup_rt_load_static_{suffix}({args})"
+                    if marker == 2: expr = f"({expr} != 0)"
+                    if kind == "float": expr = f"cup_f32({expr})"
+                    statement = f"{stack(0,kind)} = {expr};"
+                else:
+                    require(not static_fields[field_token].get("init_only") or
+                            (record.get("name")==".cctor" and own_token==owner),
+                            "readonly static field store outside its type initializer")
+                    require(height >= 1, "static store requires a value")
+                    drops, required = 1, (kind,)
+                    expr = stack(1,types[-1])
+                    if marker == 2: expr = f"({expr} != 0)"
+                    if kind == "float": expr = f"cup_u32({expr})"
+                    statement = f"cup_rt_store_static_{suffix}({args}, {expr});"
             elif op in {"ldfld", "stfld"}:
                 obj_depth = 1 if op == "ldfld" else 2
                 require(height >= obj_depth, "evaluation stack underflow")
@@ -1237,7 +1261,34 @@ def field_layout(owner_name, owner_token, operand, fields, enum32, ref_types, th
     return offset, width, marker
 
 
-def emit_c(methods, roots, fields=None, enum32=None, ref_types=None, method_owners=None, local_signatures=None, factories=(), object_sizes=None, arena_ref_writes=False, base_prefixes=None, unity_registry=False, value_types=None, closed_lists=None, external_types=None, array_types=None, proven_collision_arrays=None, virtual_dispatch=None):
+def static_field_type(operand, bindings, enum32, ref_types):
+    """Accept only an explicitly audited local static field; runtime owns initialization."""
+    require(isinstance(operand,dict) and operand.get("kind")=="metadata_token"
+            and operand.get("table")=="Field", "static access requires a local FieldDef")
+    rid=operand.get("rid")
+    require(type(rid) is int and 0<rid<=0xffffff, "invalid static FieldDef RID")
+    token=f"0x{0x04000000|rid:08x}"
+    binding=bindings.get(token)
+    require(isinstance(binding,dict) and binding.get("static") is True
+            and isinstance(binding.get("symbol"),str) and binding.get("symbol")==operand.get("symbol"), "no verified static field binding")
+    owner=binding.get("owner_token")
+    require(owner==operand.get("declaring_type_token") and owner in ref_types
+            and owner.startswith("0x02") and binding["symbol"].startswith(ref_types[owner]+"::"),
+            "static field owner identity mismatch")
+    blob=bytes.fromhex(binding.get("signature_hex",""))
+    require(len(blob)>=2 and blob[0]==6,"invalid static field signature")
+    if blob[1]==14:
+        marker,end="ref:"+string_ref_token(ref_types),2
+    elif blob[1]==18:
+        target,end=class_token_at(blob,2,allow_external=True)
+        require(target in ref_types,"unbound static reference type")
+        marker="ref:"+target
+    else:
+        marker,end=scalar_type(blob,1,enum32)
+    require(end==len(blob) and marker!=1,"invalid static field type")
+    return token,owner,marker
+
+def emit_c(methods, roots, fields=None, enum32=None, ref_types=None, method_owners=None, local_signatures=None, factories=(), object_sizes=None, arena_ref_writes=False, base_prefixes=None, unity_registry=False, value_types=None, closed_lists=None, external_types=None, array_types=None, proven_collision_arrays=None, virtual_dispatch=None, static_fields=None):
     """Lower selected methods and their same-module call closure."""
     signatures = {}
     definitions = {}
@@ -1308,7 +1359,7 @@ def emit_c(methods, roots, fields=None, enum32=None, ref_types=None, method_owne
             get_sig(token)
             definitions[token], deps = lower_method(token, methods[token], get_sig, methods, fields or {}, enum32,
                                                       ref_types, method_owners, local_signatures, all_factories,
-                                                      object_sizes or {}, arena_ref_writes, base_prefixes, test_types, unity_registry, lookup_types, store_types, value_types, closed_lists, externals, array_types, virtual_dispatch)
+                                                      object_sizes or {}, arena_ref_writes, base_prefixes, test_types, unity_registry, lookup_types, store_types, value_types, closed_lists, externals, array_types, virtual_dispatch, static_fields)
         except Unsupported as exc:
             record = methods.get(token, {})
             raise Unsupported(f"{token:#010x} {record.get('type', '')}::{record.get('name', '')}: {exc}") from exc
@@ -1381,6 +1432,13 @@ def emit_c(methods, roots, fields=None, enum32=None, ref_types=None, method_owne
         header.append("extern u32 cup_rt_iter_move(unsigned char *iterator);")
     if any("cup_rt_iter_dispose(" in x for x in bodies):
         header.append("extern void cup_rt_iter_dispose(unsigned char *iterator);")
+    for symbol, prototype in (
+        ("cup_rt_load_static_u32","extern u32 cup_rt_load_static_u32(u32 owner, u32 field);"),
+        ("cup_rt_store_static_u32","extern void cup_rt_store_static_u32(u32 owner, u32 field, u32 value);"),
+        ("cup_rt_load_static_ref","extern unsigned char *cup_rt_load_static_ref(u32 owner, u32 field, u32 type);"),
+        ("cup_rt_store_static_ref","extern void cup_rt_store_static_ref(u32 owner, u32 field, u32 type, unsigned char *value);"),
+    ):
+        if any(symbol+"(" in x for x in bodies): header.append(prototype)
     if any("cup_rt_get_string(" in x for x in bodies):
         header.append("extern unsigned char *cup_rt_get_string(u32 token);")
     if any("cup_u_equal(" in x for x in bodies):
