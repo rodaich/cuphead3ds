@@ -8,6 +8,14 @@ from tools.cuphead_builder.cuphead_player_template_native import run_private_arm
 from tools.cuphead_builder.test_cuphead_player_camera_levelinit import audit
 
 
+def host_exec_options():
+    # The Windows CI MinGW compiler does not supply the UBSan runtime.
+    # Run the same behavioral fixture there without the optional instrumentation.
+    if os.name=="nt":
+        return ".exe",[]
+    return "",["-fsanitize=undefined","-fno-sanitize-recover=all"]
+
+
 class BootSettingsTests(unittest.TestCase):
     @unittest.skipUnless(audit(),"requires the original settings audit")
     def test_original_payload_and_awake_tail(self):
@@ -287,9 +295,9 @@ int main(int argc,char **argv)
     return 0;
 }
 ''',encoding="ascii")
-            executable=root/"test"
-            subprocess.run([compiler,"-std=c11","-Wall","-Wextra","-Werror","-fsanitize=undefined",
-                            "-fno-sanitize-recover=all","-I",str(native),str(source),
+            suffix,sanitize=host_exec_options()
+            executable=root/("test"+suffix)
+            subprocess.run([compiler,"-std=c11","-Wall","-Wextra","-Werror",*sanitize,"-I",str(native),str(source),
                             *(str(native/(name+".c")) for name in (
                                 "cuphead_settings_pref_store","cuphead_managed_string","cuphead_object_arena")),
                             "-o",str(executable)],check=True,capture_output=True)
@@ -387,9 +395,10 @@ int main(int argc,char **argv)
     return 0;
 }
 ''',encoding="ascii")
-            exe=root/"test"
-            subprocess.run([compiler,"-std=c11","-Wall","-Wextra","-Werror","-fsanitize=undefined",
-                            "-fno-sanitize-recover=all","-ffunction-sections","-Wl,--gc-sections",
+            suffix,sanitize=host_exec_options()
+            exe=root/("test"+suffix)
+            subprocess.run([compiler,"-std=c11","-Wall","-Wextra","-Werror",*sanitize,
+                            "-ffunction-sections","-Wl,--gc-sections",
                             "-I",str(native),str(code),
                             *(str(native/(name+".c")) for name in (
                                 "cuphead_boot_settings_session","cuphead_settings_pref_store",
