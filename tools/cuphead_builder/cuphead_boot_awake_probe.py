@@ -33,7 +33,7 @@ def probe(assembly,methods_path,boot_scene,prefab,*,first_awake_source=None,pref
         native_noise=None
         activation_data=""
         prefab_abi=""
-        ui_scalar_source=""
+        ui_scalar_source=ui_ref_source=""
         if prefab is not None:
             if not (prefab.get("schema")=="cuphead-startup-prefab-source-v1" and
                     prefab.get("original_assembly_sha256")==digest and
@@ -93,7 +93,9 @@ def probe(assembly,methods_path,boot_scene,prefab,*,first_awake_source=None,pref
                       f"verified_types={len(ui['layouts'])} "
                       f"storage_bound={counts['foreign_ui_bound']} "+
                       ("gaps="+",".join(f"{k}:{v}" for k,v in sorted(ui["layout_gaps"].items()))+" "
-                       if ui["layout_gaps"] else "")+"execution=false")
+                       if ui["layout_gaps"] else "")+
+                      ("reference_families="+",".join(f"{k}:{v}" for k,v in sorted(ui["reference_families"].items()))+" "
+                       if ui["reference_families"] else "")+"execution=false")
                 safe_engine={x.name for x in ClassIDType}
                 gaps=",".join(k+":"+str(n) for k,n in sorted(original_abi["engine_missing"].items())
                               if k in safe_engine)
@@ -117,6 +119,16 @@ def probe(assembly,methods_path,boot_scene,prefab,*,first_awake_source=None,pref
                     print("Original startup prefab UI scalars:",
                           f"components={authored.captured_component_count} writes={len(authored.writes)} "
                           f"unbound_words={authored.unbound_word_count} execution=false")
+                from .cuphead_boot_prefab_ui_state import bind_links,emit_links
+                try:
+                    links=bind_links(prefab,original_abi)
+                    if links[1]:
+                        ui_ref_source=emit_links(links)
+                except (ValueError,KeyError,TypeError,Unsupported):
+                    print("Original startup prefab UI refs: source unverified; execution=false")
+                else:
+                    print("Original startup prefab UI refs:",
+                          f"writes={len(links[1])} unbound={links[2]} execution=false")
             except (ValueError,KeyError,TypeError,OSError,Unsupported):
                 print("Original startup prefab component ABI: source unverified; execution=false")
         # No synthetic receiver fields or provisional dry-slot ABI.
@@ -189,7 +201,7 @@ def probe(assembly,methods_path,boot_scene,prefab,*,first_awake_source=None,pref
                 try:
                     prove_prefix(md,game)
                     complete=emit_complete(game) if native_noise and settings else ""
-                    exclusive_write(prefab_awake_source,(emit_prefix(game)+(native_noise or "")+settings+getter+settings_io+complete+activation_data+prefab_abi+ui_scalar_source).encode("ascii"))
+                    exclusive_write(prefab_awake_source,(emit_prefix(game)+(native_noise or "")+settings+getter+settings_io+complete+activation_data+prefab_abi+ui_scalar_source+ui_ref_source).encode("ascii"))
                 except (ValueError,KeyError,TypeError,OSError,Unsupported):
                     prefab_result="original prefab Awake prefix source unverified; execution=false"
                 else:

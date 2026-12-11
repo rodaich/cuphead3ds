@@ -354,6 +354,37 @@ class RawStorage:
              and int(invoke[0].Rva)==0 and blob(invoke[0].Signature)==b"\x20\x00\x01",
              "system_core_action_unverified_invoke")
 
+    def prove_engine_event_reference(self,table,target,module):
+        """Verify pointer storage for known UnityEvent class/delegate roots."""
+        name=type_name(target)
+        need(module=="UnityEngine.CoreModule" and
+             name in ("UnityEngine.Events.UnityAction","UnityEngine.Events.UnityEvent",
+                      "UnityEngine.Events.UnityEventBase") and
+             not target.Flags.tdInterface,"unverified_engine_event_reference")
+        parent=target.Extends
+        if name=="UnityEngine.Events.UnityAction":
+            need(target.Flags.tdSealed and not target.Flags.tdAbstract and not target.FieldList and
+                 table_name(parent)=="TypeRef" and parent.row is not None and
+                 any(r is parent.row for r in rows(table,"TypeRef")),"unverified_engine_event_reference")
+            self.scoped(parent.row,"mscorlib","System.MulticastDelegate")
+            invoke=[e.row for e in target.MethodList if str(e.row.Name)=="Invoke"]
+            need(len(invoke)==1 and not invoke[0].Flags.mdStatic and invoke[0].ImplFlags.miRuntime and
+                 int(invoke[0].Rva)==0 and blob(invoke[0].Signature)==b"\x20\x00\x01",
+                 "unverified_engine_event_reference")
+            return
+        if name=="UnityEngine.Events.UnityEvent":
+            need(not target.Flags.tdAbstract and table_name(parent)=="TypeDef" and
+                 parent.row is not None and any(r is parent.row for r in rows(table,"TypeDef")) and
+                 type_name(parent.row)=="UnityEngine.Events.UnityEventBase",
+                 "unverified_engine_event_reference")
+            target=parent.row
+            parent=target.Extends
+        need(target.Flags.tdAbstract and not target.Flags.tdInterface and
+             not any(g.Owner.row is target for g in rows(table,"GenericParam")) and
+             table_name(parent)=="TypeRef" and parent.row is not None and
+             any(r is parent.row for r in rows(table,"TypeRef")),"unverified_engine_event_reference")
+        self.scoped(parent.row,"mscorlib","System.Object")
+
     def resolve_reference(self,coded):
         row,kind,tok=self.row(coded)
         name=type_name(row)
@@ -398,6 +429,9 @@ class RawStorage:
                  "misdeclared_reference_storage")
             if core_action:
                 self.prove_system_core_action(table,target)
+            elif name in ("UnityEngine.Events.UnityAction","UnityEngine.Events.UnityEvent",
+                          "UnityEngine.Events.UnityEventBase"):
+                self.prove_engine_event_reference(table,target,module)
             elif fallback:
                 self.prove_engine_object(table,target,module)
         except StageStorageError as exc:

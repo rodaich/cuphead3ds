@@ -13,13 +13,22 @@ from .cuphead_startup_prefab_source import GAME,need
 UI_NATIVE_BASE=0x02a00000
 UI_NATIVE_LIMIT=0x02b00000
 
+# Public SDK names only; other class/field identities remain private.
+SAFE_UI_REFERENCE_FAMILIES={
+    "UnityEngine.Events.UnityAction":"event_action","UnityEngine.Events.UnityEvent":"event",
+    "UnityEngine.Events.UnityEventBase":"event_base","UnityEngine.UI.VertexHelper":"vertex_helper",
+    "UnityEngine.UI.ICanvasElement":"canvas_element","UnityEngine.TextGenerator":"text_generator",
+    "UnityEngine.Font":"font","UnityEngine.CanvasRenderer":"canvas_renderer",
+    "UnityEngine.Material":"material","UnityEngine.RectTransform":"rect_transform",
+}
+
 SAFE_STORAGE_GAPS={
     "unverified_component_inheritance","unverified_component_layout","managed_storage_capacity",
     "unsupported_field_storage","unsupported_generic_storage","unsupported_reference_external_image",
     "unsupported_reference_base_shape","unsupported_reference_clr_class","opaque_value_storage",
     "unverified_script_typedef","linked_reference_image_unavailable","linked_reference_identity_mismatch",
     "linked_ui_reference_unverified","declared_reference_module_mismatch","unverified_engine_forwarder",
-    "unverified_ui_zero_prefix","unsupported_value_type","unsupported_field_signature",
+    "unverified_engine_event_reference","unverified_ui_zero_prefix","unsupported_value_type","unsupported_field_signature",
     "unverified_concrete_script","linked_reference_typedef_not_unique","linked_reference_metadata_unavailable",
     "unsupported_direct_reference_scope_kind","unsupported_module_local_typeref","unsupported_module_ref_typeref",
     "unresolved_assembly_ref_typeref","misdeclared_reference_storage","unresolved_reference_base",
@@ -102,7 +111,7 @@ def linked_ui_layouts(prefab,raw,canonical):
             ui_rows.setdefault((UNITY_UI+".dll",*script[1:]),[]).append(slot)
     result={"source_rows":sum(map(len,ui_rows.values())),"verified_rows":0,
             "layouts":[],"component_slots":[],"execution":False,"linked_image_sha256":None,
-            "layout_gaps":Counter()}
+            "layout_gaps":Counter(),"reference_families":Counter(),"private_refusals":[]}
     if not ui_rows:
         return result
     try:
@@ -115,7 +124,12 @@ def linked_ui_layouts(prefab,raw,canonical):
         try:
             layout=linked.build(scope,canonical)
         except StageStorageError as exc:
-            result["layout_gaps"][str(exc) if str(exc) in SAFE_STORAGE_GAPS else "other"]+=len(ui_rows[scope])
+            label=str(exc) if str(exc) in SAFE_STORAGE_GAPS else "other"
+            result["layout_gaps"][label]+=len(ui_rows[scope])
+            result["private_refusals"].append({"identity":scope,"reason":label,**exc.private})
+            if "type_name" in exc.private:
+                family=SAFE_UI_REFERENCE_FAMILIES.get(exc.private["type_name"],"other")
+                result["reference_families"][family]+=len(ui_rows[scope])
             continue
         layout_index=len(result["layouts"])
         result["layouts"].append(layout)

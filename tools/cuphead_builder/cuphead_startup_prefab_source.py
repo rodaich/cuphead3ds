@@ -190,6 +190,7 @@ def prefab_node(resolver,location):
 
 
 def graph(resources,root):
+    from .cuphead_boot_prefab_ui_state import capture_links
     r=resources.resolver
     stack=[(root,None,None)]
     owners,seen_owners,seen_components=[],set(),set()
@@ -226,6 +227,9 @@ def graph(resources,root):
                 need(all(type(x) is str for x in ident) and ident[0] and ident[2],
                      "startup_prefab_unverified_monobehaviour")
                 row["script"]=ident
+                ui_pointers=capture_links(row,candidate["references"])
+                if ui_pointers:
+                    row["strict_ui_pointers"]=ui_pointers
                 scripts.append((owner_index,ident))
             components.append(row)
         need(len(all_poses)==1,"startup_prefab_missing_or_duplicate_transform")
@@ -431,6 +435,10 @@ def plan(installation,methods_path=None):
                  "boot_prefab_spatial_source_changed")
         except (ValueError,KeyError,TypeError,OSError,OverflowError):
             canvas_view=None
+    if spatial is None:
+        for owner in owners:
+            for row in owner["components"]:
+                row.pop("strict_ui_pointers",None)
     links=None
     if identities is not None:
         try:

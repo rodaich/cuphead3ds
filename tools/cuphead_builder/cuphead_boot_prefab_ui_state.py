@@ -111,3 +111,134 @@ const CupPrefabScalarWrite cup_boot_prefab_ui_scalar_writes[]={{
 const uint32_t cup_boot_prefab_ui_scalar_slot_count={len(rows.slots)}u;
 const uint32_t cup_boot_prefab_ui_scalar_write_count={len(rows.writes)}u;
 '''
+
+
+def capture_links(component,edges):
+    """Capture only direct, script-derived PPtrs; nested events are separate."""
+    from .cuphead_script_schema import HEADER
+    if (component.get("status")!="script_generated" or
+        component["script"][0] not in (UNITY_UI,UNITY_UI+".dll")):
+        return []
+    selected=[]
+    for edge in edges:
+        field=edge.get("field","")
+        if field.startswith("/") and field.count("/")==1 and field[1:] and field[1:] not in HEADER:
+            selected.append(edge)
+    need(len(selected)<=256 and len({e["field"] for e in selected})==len(selected),
+         "boot_ui_ref_source_pointers")
+    return selected
+
+
+def bind_links(prefab,abi):
+    """Exact same-clone class PPtrs. No base-class assertion or lazy loads."""
+    from .cuphead_arm11_aot import class_token_at
+    from .cuphead_prefab_binding import ENGINE_TAGS
+    from .cuphead_startup_prefab_source import resolve
+    ui=abi["linked_ui"]
+    layouts=ui["layouts"]
+    lookup=dict(ui["component_slots"])
+    type_map={f"0x{r['typedef_token']:08x}":r for r in ui.get("runtime_storage_tags",())}
+    components=[(i,c) for i,o in enumerate(prefab["owners"]) for c in o["components"]]
+    owners=prefab["owners"]
+    n=len(owners)
+    need(len(components)==len(abi["components"]) and abi["owner_count"]==n,"boot_ui_ref_scope_count")
+    members={}
+    for i,o in enumerate(owners):
+        scope=tuple(o["scope"])
+        need(scope not in members,"boot_ui_ref_duplicate_scope")
+        members[scope]=(i,"GameObject",ENGINE_TAGS["GameObject"])
+    for i,(_,c) in enumerate(components):
+        scope=tuple(c["scope"])
+        need(scope not in members,"boot_ui_ref_duplicate_scope")
+        wrapper=abi["components"][i]
+        members[scope]=(n+i,c["kind"],None if wrapper is None else wrapper[1])
+    slots,writes,ids=[],[],{}
+    unbound=0
+    for index,(owner,c) in enumerate(components):
+        edges=c.get("strict_ui_pointers")
+        if not edges:
+            continue
+        need(c["kind"]=="MonoBehaviour" and capture_links(c,edges)==edges,"boot_ui_ref_authored_source")
+        if index not in lookup:
+            unbound+=len(edges)
+            continue
+        layout=layouts[lookup[index]]
+        proof=layout["authoritative_component"]
+        own=type_map[f"0x{proof['typedef_token']:08x}"]
+        size=proof["instance_payload_bytes"]
+        need(own["image_sha256"]==proof["assembly_sha256"]==ui["linked_image_sha256"] and
+             tuple(c["script"][1:])==(proof["namespace"],proof["class"]) and
+             abi["components"][index]==(owner,own["native_tag"],size),"boot_ui_ref_source_abi")
+        fields={}
+        for token,row in layout["fields"].items():
+            name=row["symbol"].split("::",1)[1]
+            fields[name]=None if name in fields else (token,row)
+        for edge in edges:
+            hit=fields.get(edge["field"][1:])
+            if hit is None:
+                unbound+=1
+                continue
+            token,row=hit
+            shape=layout["reference_slot_shapes"].get(token,{})
+            raw=shape.get("raw_type_token")
+            sig=bytes.fromhex(row["signature_hex"])
+            if shape.get("shape")!="class" or shape.get("width")!=4 or sig[:2]!=b"\x06\x12":
+                unbound+=1
+                continue
+            target_token,end=class_token_at(sig,2,allow_external=True)
+            need(target_token==raw and end==len(sig),"boot_ui_ref_signature")
+            if raw.startswith("0x02") and raw in type_map:
+                target=type_map[raw]
+                need(target["image_sha256"]==own["image_sha256"],"boot_ui_ref_target_image")
+                target_tag,target_kinds=target["native_tag"],{"MonoBehaviour"}
+            elif raw.startswith("0x01"):
+                # Only raw-authenticated external TypeRefs in the exact Unity
+                # engine domain can be bound to known native wrapper tags.
+                name=layout["external_types"].get(raw,"")
+                kind=name.removeprefix("UnityEngine.")
+                if not name.startswith("UnityEngine.") or kind not in ENGINE_TAGS:
+                    unbound+=1
+                    continue
+                target_tag,target_kinds=ENGINE_TAGS[kind],{kind}
+            else:
+                unbound+=1
+                continue
+            if edge["status"]=="null" and edge["file_id"]==edge["path_id"]==0:
+                target_index=0xffffffff
+            elif edge["status"] in ("resolved_local","resolved_external"):
+                scope,kind=resolve(tuple(c["scope"]),edge)
+                member=members.get(scope)
+                if not member or kind not in target_kinds or member[1:]!=(kind,target_tag):
+                    unbound+=1
+                    continue
+                target_index=member[0]
+            else:
+                unbound+=1
+                continue
+            offset=row["offset"]
+            need(type(offset) is int and 0<=offset<=size-4 and offset%4==0,"boot_ui_ref_offset")
+            descriptor=(own["native_tag"],size,offset,target_tag)
+            if descriptor not in ids:
+                ids[descriptor]=len(slots)
+                slots.append(descriptor)
+            writes.append((n+index,ids[descriptor],target_index))
+            need(len(slots)<=1024 and len(writes)<=1024,"boot_ui_ref_capacity")
+    return tuple(slots),tuple(writes),unbound
+
+
+def emit_links(bound):
+    slots,writes,_=bound
+    need(bool(slots) and bool(writes),"boot_ui_ref_empty")
+    def table(rows):
+        return ",\n".join("{"+",".join(f"0x{x:08x}u" for x in row)+"}" for row in rows)
+    return f'''
+#include "cuphead_boot_prefab_abi.h"
+const CupPrefabReferenceSlot cup_boot_prefab_ui_ref_slots[]={{
+{table(slots)}
+}};
+const CupPrefabReferenceFixup cup_boot_prefab_ui_ref_writes[]={{
+{table(writes)}
+}};
+const uint32_t cup_boot_prefab_ui_ref_slot_count={len(slots)}u;
+const uint32_t cup_boot_prefab_ui_ref_write_count={len(writes)}u;
+'''

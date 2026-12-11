@@ -576,3 +576,31 @@ int main(void){
             ui.explicit.add(id(struct))
             with self.assertRaisesRegex(m.StageStorageError,"unsupported_ui_value_layout"):
                 ui.value_shape(coded)
+
+    def test_exact_unity_event_delegate_reference_does_not_require_unity_object_base(self):
+        raw,_,_,_=fixture()
+        core=Row(Name="UnityEngine.CoreModule")
+        mono=Row(Name="mscorlib")
+        requested=Row(TypeNamespace="UnityEngine.Events",TypeName="UnityAction",ResolutionScope=link("AssemblyRef",core))
+        parent=Row(TypeNamespace="System",TypeName="MulticastDelegate",ResolutionScope=link("AssemblyRef",mono))
+        invoke=Row(Name="Invoke",Flags=Row(mdStatic=False),ImplFlags=Row(miRuntime=True),Rva=0,
+                   Signature=b"\x20\x00\x01")
+        action=Row(TypeNamespace=requested.TypeNamespace,TypeName=requested.TypeName,
+                   Flags=Row(tdInterface=False,tdSealed=True,tdAbstract=False),FieldList=[],
+                   Extends=link("TypeRef",parent),MethodList=[Row(row=invoke)])
+        core_table=Row(TypeRef=Row(rows=[parent]))
+        raw.refs.append(requested)
+        calls=[]
+        def scoped(ref,module,name):
+            calls.append((module,name))
+            if ref is requested:
+                return core_table,action
+            self.assertIs(ref,parent)
+            self.assertEqual((module,name),("mscorlib","System.MulticastDelegate"))
+            return raw.tables,parent
+        raw.scoped=scoped
+        self.assertEqual(raw.resolve_reference((2<<2)|1),("0x01000002","UnityEngine.Events.UnityAction"))
+        self.assertEqual(calls[1],("mscorlib","System.MulticastDelegate"))
+        invoke.Signature=b"\x20\x01\x01\x08"
+        with self.assertRaisesRegex(m.StageStorageError,"unverified_engine_event_reference"):
+            raw.resolve_reference((2<<2)|1)

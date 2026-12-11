@@ -69,3 +69,61 @@ class OriginalBootUiStateTests(unittest.TestCase):
         self.assertEqual(rows.writes,())
         with self.assertRaisesRegex(ValueError,"boot_ui_scalar_empty"):
             emit(rows)
+
+    def test_authored_reference_uses_file_scope_then_new_clone_pointer(self):
+        from tools.cuphead_builder.cuphead_boot_prefab_ui_state import bind_links,emit_links
+        from tools.cuphead_builder.cuphead_player_template_native import run_private_arm11
+        data,abi=fixture()
+        first=data["owners"][0]
+        first["scope"]=["level0",9]
+        data["owners"].append({"scope":["shared.assets",9],"components":[
+            {"scope":["shared.assets",10],"kind":"Transform","status":"decoded"}]})
+        abi["owner_count"]=2
+        abi["components"].append((1,0x02fffffe,4))
+        ui=abi["linked_ui"]
+        ui["runtime_storage_tags"][0]["image_sha256"]=ui["linked_image_sha256"]
+        c=first["components"][1]
+        c["strict_ui_pointers"]=[{"field":"/linked","file_id":0,"path_id":9,
+                                   "target_type":"GameObject","status":"resolved_local"}]
+        control=ui["layouts"][0]
+        control["fields"]["0x04000006"]={"owner_token":"0x02000009","symbol":"UnityEngine.UI.FixtureControl::linked",
+                                         "signature_hex":"061205","offset":16}
+        control["reference_slot_shapes"]={"0x04000006":{"shape":"class","width":4,"raw_type_token":"0x01000001"}}
+        control["external_types"]={"0x01000001":"UnityEngine.GameObject"}
+        # The same pathID exists in both files; the selected local file
+        # matches the source component's (not the first owner's) namespace.
+        bound=bind_links(data,abi)
+        self.assertEqual(bound,(((0x02a00009,20,16,0x02fffff9),),((3,0,1),),0))
+        bad=copy.deepcopy(data)
+        bad["owners"][0]["components"][1]["strict_ui_pointers"][0].update(
+            status="resolved_external",target_file="some-other.assets",file_id=2)
+        self.assertEqual(bind_links(bad,abi),((),(),1))
+        null=copy.deepcopy(data)
+        null["owners"][0]["components"][1]["strict_ui_pointers"][0].update(status="null",path_id=0)
+        self.assertEqual(bind_links(null,abi)[1][0][2],0xffffffff)
+        null["owners"][0]["components"][1]["strict_ui_pointers"][0]["file_id"]=1
+        self.assertEqual(bind_links(null,abi),((),(),1))
+        if not os.getenv("ARM11_CC"):
+            return
+        run_private_arm11(emit_links(bound)+r'''
+#include "cuphead_object_arena.h"
+#include "cuphead_unity_create.h"
+static _Alignas(8) unsigned char arena[256];
+static const CupPrefabOwnerSpec owners[]={
+    {4,UINT32_MAX,1,CUP_U_TRANSFORM_PLAIN,0,{{0,0,0},{0,0,0,0x3f800000u},{0x3f800000u,0x3f800000u,0x3f800000u}}},
+    {4,0,1,CUP_U_TRANSFORM_PLAIN,0,{{0,0,0},{0,0,0,0x3f800000u},{0x3f800000u,0x3f800000u,0x3f800000u}}}};
+static const CupPrefabComponentSpec components[]={{0,CUP_NATIVE_TRANSFORM,4},{0,0x02a00009,20},
+                                                  {1,CUP_NATIVE_TRANSFORM,4}};
+int main(void){
+    unsigned char *out_owner[2],*out[3];
+    if(!cup_rt_bind_arena(arena,sizeof arena) ||
+       !cup_u_materialize_prefab_with_fixups(cup_rt_generation(),owners,2,components,3,
+                                            cup_boot_prefab_ui_ref_slots,cup_boot_prefab_ui_ref_slot_count,
+                                            cup_boot_prefab_ui_ref_writes,cup_boot_prefab_ui_ref_write_count,
+                                            out_owner,out)) return 1;
+    const unsigned char *p=out[1]+16;
+    uint32_t target=(uint32_t)p[0]|(uint32_t)p[1]<<8|(uint32_t)p[2]<<16|(uint32_t)p[3]<<24;
+    if(target!=(uint32_t)(uintptr_t)out_owner[1] || target==(uint32_t)(uintptr_t)out_owner[0]) return 2;
+    return 0;
+}
+''',os.environ["ARM11_CC"],extra_sources=("cuphead_prefab_materialize.c","cuphead_prefab_reference_boot.c"))

@@ -13,4 +13,8 @@ extern const CupPrefabScalarSlot cup_boot_prefab_ui_scalar_slots[];
 extern const CupPrefabScalarWrite cup_boot_prefab_ui_scalar_writes[];
 extern const uint32_t cup_boot_prefab_ui_scalar_slot_count;
 extern const uint32_t cup_boot_prefab_ui_scalar_write_count;
+extern const CupPrefabReferenceSlot cup_boot_prefab_ui_ref_slots[];
+extern const CupPrefabReferenceFixup cup_boot_prefab_ui_ref_writes[];
+extern const uint32_t cup_boot_prefab_ui_ref_slot_count;
+extern const uint32_t cup_boot_prefab_ui_ref_write_count;
 #endif
