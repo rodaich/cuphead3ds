@@ -15,6 +15,7 @@ on:
       - tools/cuphead_builder/cuphead_boot_engine_member.py
       - tools/cuphead_builder/cuphead_first_awake_proof.py
       - tools/cuphead_builder/cuphead_first_awake_arm.py
+      - tools/cuphead_builder/cuphead_boot_prefab_awake_arm.py
       - tools/cuphead_builder/cuphead_first_start_proof.py
       - tools/cuphead_builder/cuphead_first_start_arm.py
       - tools/cuphead_builder/cuphead_persistent_awake_proof.py
@@ -443,7 +444,8 @@ jobs:
           options=()
           if test -s /tmp/cuphead-original-startup-prefab.json; then
             options+=(--prefab /tmp/cuphead-original-startup-prefab.json
-                      --private-first-awake-source "$RUNNER_TEMP/cuphead-original-first-awake.c")
+                      --private-first-awake-source "$RUNNER_TEMP/cuphead-original-first-awake.c"
+                      --private-prefab-awake-source "$RUNNER_TEMP/cuphead-original-prefab-awake.c")
           fi
           python -m tools.cuphead_builder.cuphead_boot_awake_probe \
             "$game/Cuphead_Data/Managed/Assembly-CSharp.dll" \
@@ -461,6 +463,17 @@ jobs:
             echo "Original first Awake object: ARM11 compiled; execution=false"
           fi
 
+          if test -s "$RUNNER_TEMP/cuphead-original-prefab-awake.c"; then
+            if ! arm-none-eabi-gcc -march=armv6k -marm -mfloat-abi=hard -mfpu=vfp \
+                -std=c11 -Wall -Wextra -Werror -I tools/cuphead_builder/native \
+                -c "$RUNNER_TEMP/cuphead-original-prefab-awake.c" \
+                -o "$RUNNER_TEMP/cuphead-original-prefab-awake.o" >/dev/null 2>&1; then
+              echo "Original prefab Awake object: compile failed"
+              exit 1
+            fi
+            echo "Original prefab Awake object: ARM11 compiled; continuation pending"
+          fi
+
       - name: Execute the original startup iterator entry in an ARM11 fixture
         env:
           ARM11_CC: arm-none-eabi-gcc
@@ -468,7 +481,8 @@ jobs:
         run: |
           python -m unittest -v \
             tools.cuphead_builder.test_cuphead_first_awake.FirstAwakeTests.test_original_first_start_factory_captures_receiver_on_arm11 \
-            tools.cuphead_builder.test_cuphead_first_awake.FirstAwakeTests.test_original_light_awake_runs_native_boot_resource_path
+            tools.cuphead_builder.test_cuphead_first_awake.FirstAwakeTests.test_original_light_awake_runs_native_boot_resource_path \
+            tools.cuphead_builder.test_cuphead_first_awake.FirstAwakeTests.test_original_boot_prefab_awake_prefix_on_arm11
 
       - name: Resolve original Dialoguer Resources input without exporting values
         continue-on-error: true

@@ -18,7 +18,7 @@ from .cuphead_raycast_compile_probe import safe_frontier
 from .cuphead_startup_prefab_source import OWNER,bound_resource,resource_receipt
 
 
-def probe(assembly,methods_path,boot_scene,prefab,*,first_awake_source=None):
+def probe(assembly,methods_path,boot_scene,prefab,*,first_awake_source=None,prefab_awake_source=None):
     game=read_methods(methods_path,"Assembly-CSharp.dll")
     md=Metadata(assembly)
     try:
@@ -84,6 +84,16 @@ def probe(assembly,methods_path,boot_scene,prefab,*,first_awake_source=None):
             else:
                 refs["0x02000afc"]="SceneLoader"
                 prefab_result=lower(0x06000d96)
+            if prefab_awake_source is not None:
+                from .cuphead_boot_prefab_awake_arm import prove_prefix,emit_prefix
+                from .cuphead_levels_private_data import exclusive_write
+                try:
+                    prove_prefix(md,game)
+                    exclusive_write(prefab_awake_source,emit_prefix(game).encode("ascii"))
+                except (ValueError,KeyError,TypeError,OSError,Unsupported):
+                    prefab_result="original prefab Awake prefix source unverified; execution=false"
+                else:
+                    prefab_result="original prefab Awake prefix translated; noise continuation pending; execution=false"
         start_phase="managed_coroutine"
         try:
             prove_first_start(md,game,boot_scene,digest)
@@ -126,12 +136,13 @@ def main(argv=None):
     parser.add_argument("boot_scene",type=Path)
     parser.add_argument("--prefab",type=Path)
     parser.add_argument("--private-first-awake-source",type=Path)
+    parser.add_argument("--private-prefab-awake-source",type=Path)
     args=parser.parse_args(argv)
     try:
         boot=json.loads(args.boot_scene.read_text(encoding="utf-8"))
         prefab=json.loads(args.prefab.read_text(encoding="utf-8")) if args.prefab else None
         result,prefab_result,layout_status,start_status=probe(args.original_assembly,args.managed_methods,boot,prefab,
-            first_awake_source=args.private_first_awake_source)
+            first_awake_source=args.private_first_awake_source,prefab_awake_source=args.private_prefab_awake_source)
     except (ValueError,OSError,KeyError,TypeError):
         print("Original first Awake: source bindings unverified; execution=false")
         return 1

@@ -291,3 +291,69 @@ int main(void) {
         run_private_arm11(program,os.environ["ARM11_CC"],extra_sources=(
             "cuphead_first_awake.c","cuphead_boot_resource.c","cuphead_boot_statics.c",
             "cuphead_scene_membership.c","cuphead_managed_string.c"))
+
+    @unittest.skipUnless(audit() and os.getenv("ARM11_CC"),"requires original CIL audit and ARM11 compiler")
+    def test_original_boot_prefab_awake_prefix_on_arm11(self):
+        from tools.cuphead_builder.cuphead_boot_prefab_awake_arm import emit_prefix
+        from tools.cuphead_builder.cuphead_player_template_native import run_private_arm11
+
+        methods=aot.read_methods(audit(),p.GAME)
+        program=emit_prefix(methods)+r"""
+static _Alignas(8) unsigned char arena[4096];
+static CupDestroyQueue queue;
+static unsigned scheduled, destroyed;
+
+static int schedule(void *ctx,unsigned char *go,uint32_t generation) {
+    if (ctx!=&queue || !go || generation!=cup_rt_generation()) return 0;
+    ++scheduled;
+    return 1;
+}
+static int destroy(void *ctx,unsigned char *go,uint32_t generation) {
+    if (ctx!=&queue || !go || generation!=cup_rt_generation()) return 0;
+    ++destroyed;
+    return 1;
+}
+
+static unsigned char *clone_owner(unsigned char **go) {
+    static const uint16_t named[]={'T','e','s','t','(','C','l','o','n','e',')'};
+    unsigned char *name=cup_rt_intern_string(named,11);
+    unsigned char *tr=cup_rt_new(CUP_NATIVE_TRANSFORM,4);
+    unsigned char *actor=cup_rt_new(0x020003edu,4);
+    *go=cup_rt_new(CUP_NATIVE_GAMEOBJECT,4);
+    if (!tr || !actor || !*go || !name || !cup_u_register_named_gameobject(*go,tr,name) ||
+        !cup_u_register(actor,*go) || !cup_u_publish_transform_parent(tr,0,CUP_NATIVE_TRANSFORM) ||
+        !cup_u_publish_gameobject_active_self(*go,1u) ||
+        !cup_u_publish_monobehaviour_provenance(actor)) return 0;
+    const CupSceneMembershipComponent rows[]={{tr,tr,0},{actor,tr,0}};
+    return cup_u_scene_membership_admit(cup_rt_generation(),tr,rows,2) ? actor : 0;
+}
+
+int main(void) {
+    if (!cup_rt_bind_arena(arena,sizeof arena) || cup_aot_boot_prefab_awake_prefix(0)!=CUP_PREFAB_AWAKE_FAULT)
+        return 1;
+    const uint32_t generation=cup_rt_generation();
+    if (!cup_u_scene_membership_open(generation,0,0)) return 2;
+    unsigned char *owner=0,*duplicate_owner=0,*current=0,*actor=clone_owner(&owner);
+    unsigned char *duplicate=clone_owner(&duplicate_owner);
+    if (!actor || !duplicate || !cup_u_scene_membership_set_complete(generation,1) ||
+        !cup_u_destroy_queue_init(&queue,schedule,destroy,&queue) ||
+        !cup_u_bind_active_destroy_queue(&queue) || !cup_u_destroy_begin_update(&queue)) return 3;
+    const unsigned char *name=0;
+    uint32_t units=0,layout=1;
+    if (cup_aot_boot_prefab_awake_prefix(actor)!=CUP_PREFAB_AWAKE_CONTINUE ||
+        !cup_u_boot_read_current(&current) || current!=actor ||
+        !cup_u_scene_membership_is_persistent(generation,owner) ||
+        !cup_u_read_monobehaviour_use_gui_layout(actor,&layout) || layout ||
+        !cup_u_read_named_gameobject(owner,&name) || !cup_rt_string_length(name,&units) || units!=4u ||
+        scheduled || destroyed) return 4;
+    if (cup_aot_boot_prefab_awake_prefix(duplicate)!=CUP_PREFAB_AWAKE_DUPLICATE_RETURN ||
+        !cup_u_boot_read_current(&current) || current!=actor || scheduled!=1u || destroyed ||
+        queue.pending[0]!=duplicate_owner || !cup_u_is_registered_gameobject(duplicate_owner,CUP_NATIVE_GAMEOBJECT) ||
+        cup_u_scene_membership_is_persistent(generation,duplicate_owner)) return 5;
+    return 0;
+}
+"""
+        run_private_arm11(program,os.environ["ARM11_CC"],extra_sources=(
+            "cuphead_boot_owner_name.c","cuphead_boot_statics.c","cuphead_death_effect_name.c",
+            "cuphead_managed_string.c","cuphead_scene_membership.c","cuphead_unity_destroy.c",
+            "cuphead_unity_create.c"))
