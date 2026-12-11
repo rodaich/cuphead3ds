@@ -15,6 +15,9 @@ jobs:
       - uses: actions/checkout@v4
       - name: Install generic metadata reader
         run: python3 -m pip install 'UnityPy>=1.20,<2'
+      - name: Run generic reference tests
+        working-directory: tools/cuphead_builder
+        run: python3 -m unittest test_unity_reference_index test_unity_scene_bridge
       - name: Check configured archive and scene metadata only
         env:
           PRIVATE_ARCHIVE_URL: ${{ secrets.CUPHEAD_INSTALLATION_URL }}
@@ -70,6 +73,7 @@ jobs:
           import UnityPy
           sys.path.insert(0, str(pathlib.Path.cwd()/"tools/cuphead_builder"))
           from unity_scene_bridge import collect_hierarchy, SceneBridgeError
+          from unity_reference_index import resolve_pointer, select_archive_member, ReferenceError
           records = []
           for block in re.split(r"\n\s*\n", pathlib.Path(sys.argv[1]).read_text(errors="replace")):
               fields = dict(line.split(" = ", 1) for line in block.splitlines() if " = " in line)
@@ -116,6 +120,30 @@ jobs:
                               report["hierarchy_status"]="unsupported"
                               report["hierarchy_error_type"]=type(exc).__name__
                           script_refs=collections.Counter()
+                          outcomes=collections.Counter()
+                          external_cache={}
+                          def load_external(reference):
+                              member=select_archive_member(reference,[rec['Path'] for rec in records],entry['Path'])
+                              if member in external_cache:
+                                  return external_cache[member]
+                              matches=[rec for rec in records if rec['Path']==member]
+                              if len(matches)!=1:
+                                  raise ReferenceError('ambiguous archive record')
+                              ref_size=int(matches[0].get('Size','0') or '0')
+                              if not 0<ref_size<=256*1024*1024:
+                                  raise ReferenceError('external size outside limit')
+                              ext_out=pathlib.Path(tmp)/('reference-'+str(len(external_cache))+'.assets')
+                              with ext_out.open('wb') as f:
+                                  subprocess.run(['7z','x','-so','-spd',sys.argv[2],'--',member],stdout=f,stderr=subprocess.DEVNULL,check=True,timeout=180)
+                              if ext_out.stat().st_size!=ref_size:
+                                  raise ReferenceError('external size mismatch')
+                              ext_env=UnityPy.load(str(ext_out))
+                              owners={id(x.assets_file):x.assets_file for x in ext_env.objects}
+                              if len(owners)!=1:
+                                  raise ReferenceError('external is not one serialized file')
+                              resolved=next(iter(owners.values()))
+                              external_cache[member]=resolved
+                              return resolved
                           for obj in env.objects:
                               if obj.type.name!="MonoBehaviour":
                                   continue
@@ -125,9 +153,17 @@ jobs:
                                   fid=ptr.get("m_FileID")
                                   pid=ptr.get("m_PathID")
                                   script_refs["external" if fid else "local" if pid else "null"]+=1
+                                  try:
+                                      ident,script=resolve_pointer(obj.assets_file,ptr,load_external,"MonoScript")
+                                      outcomes["resolved_mono_script"]+=1
+                                  except ReferenceError as exc:
+                                      outcomes["unresolved:"+str(exc)]+=1
+                                  except Exception as exc:
+                                      outcomes["unresolved:"+type(exc).__name__]+=1
                               except Exception:
                                   script_refs["unreadable"]+=1
                           report["script_references"]=dict(script_refs)
+                          report["script_reference_resolution"]=dict(outcomes)
                       print("PRIVATE_SCENE_METADATA",json.dumps(report))
               except Exception as exc:
                   print("PRIVATE_SCENE_METADATA",json.dumps({"file":target,"status":"parse_failed","error_type":type(exc).__name__}))
