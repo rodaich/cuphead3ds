@@ -675,3 +675,90 @@ int main(void){
         target.Flags.tdInterface=True
         with self.assertRaisesRegex(m.StageStorageError,"unverified_plain_engine_reference"):
             raw.resolve_reference((2<<2)|1)
+
+    def test_nested_closed_cull_event_has_real_generic_parent_and_exact_argument(self):
+        with tempfile.TemporaryDirectory() as directory:
+            raw,canon,_,_,_,_,_=self.linked_fixture(Path(directory))
+            ui=raw.linked_ui()
+            leaf=next(t for t in ui.types if str(t.TypeName)=="SyntheticControl")
+            def addtd(namespace,name,abstract=False):
+                row=Row(TypeNamespace=namespace,TypeName=name,
+                        Flags=Row(tdInterface=False,tdAbstract=abstract))
+                ui.types.append(row)
+                ui.type_ids[id(row)]=len(ui.types)
+                return row
+            outer=addtd("UnityEngine.UI","MaskableGraphic",True)
+            event=addtd("","CullStateChangedEvent")
+            clr_object=Row(TypeNamespace="System",TypeName="Object")
+            core_base=Row(TypeNamespace="UnityEngine.Events",TypeName="UnityEventBase",
+                          Extends=link("TypeRef",clr_object),Flags=Row(tdInterface=False,tdAbstract=True))
+            core_generic=Row(TypeNamespace="UnityEngine.Events",TypeName="UnityEvent`1",
+                             Extends=link("TypeDef",core_base),Flags=Row(tdInterface=False,tdAbstract=False))
+            core_ref=Row(TypeNamespace="UnityEngine.Events",TypeName="UnityEvent`1")
+            core_table=Row(TypeDef=Row(rows=[core_base,core_generic]),TypeRef=Row(rows=[clr_object]),
+                           GenericParam=Row(rows=[Row(Owner=link("TypeDef",core_generic),Number=0)]))
+            ui.refs.append(core_ref)
+            ui.ref_ids[id(core_ref)]=len(ui.refs)
+            base=(len(ui.refs)<<2)|1
+            spec=Row(Signature=bytes([0x15,0x12,base,1,2]))
+            ui.tables.TypeSpec=Row(rows=[spec])
+            event.Extends=link("TypeSpec",spec)
+            ui.tables.NestedClass=Row(rows=[Row(NestedClass=link("TypeDef",event),
+                                              EnclosingClass=link("TypeDef",outer))])
+            before=ui.scoped
+            def scoped(ref,module,name):
+                if ref is core_ref:
+                    self.assertEqual((module,name),("UnityEngine.CoreModule","UnityEngine.Events.UnityEvent`1"))
+                    return core_table,core_generic
+                if ref is clr_object:
+                    self.assertEqual((module,name),("mscorlib","System.Object"))
+                    return core_table,clr_object
+                return before(ref,module,name)
+            ui.scoped=scoped
+            code=ui.type_ids[id(event)]<<2
+            leaf.FieldList[0].row.Signature=bytes([6,0x12,0x80|(code>>8),code&255])
+            out=ui.build((m.UNITY_UI+".dll","UnityEngine.UI","SyntheticControl"),(canon,))
+            self.assertEqual(out["reference_slot_shapes"]["0x04000001"]["shape"],"class")
+            spec.Signature=spec.Signature[:-1]+b"\x08"
+            with self.assertRaisesRegex(m.StageStorageError,"unverified_ui_closed_event"):
+                ui.resolve_reference(code)
+
+    def test_core_tracker_requires_exact_embedded_list_reference(self):
+        with tempfile.TemporaryDirectory() as directory:
+            raw,canon,_,_,_,_,_=self.linked_fixture(Path(directory))
+            ui=raw.linked_ui()
+            value=Row(TypeNamespace="System",TypeName="ValueType")
+            list_ref=Row(TypeNamespace="System.Collections.Generic",TypeName="List`1")
+            tracker_ref=Row(TypeNamespace="UnityEngine",TypeName="DrivenRectTransformTracker")
+            rect=Row(TypeNamespace="UnityEngine",TypeName="RectTransform",Flags=Row(tdInterface=False))
+            obj=Row(TypeNamespace="System",TypeName="Object")
+            actual_list=Row(TypeNamespace=list_ref.TypeNamespace,TypeName=list_ref.TypeName,
+                            Extends=link("TypeDef",obj),Flags=Row(tdInterface=False,tdAbstract=False))
+            list_table=Row(TypeDef=Row(rows=[obj,actual_list]),
+                           GenericParam=Row(rows=[Row(Owner=link("TypeDef",actual_list),Number=0)]))
+            member=Row(Name="m_Tracked",Signature=b"\x06\x15\x12\x09\x01\x12\x08",
+                       Flags=Row(fdStatic=False,fdHasFieldRVA=False,fdLiteral=False))
+            tracker=Row(TypeNamespace=tracker_ref.TypeNamespace,TypeName=tracker_ref.TypeName,
+                        Extends=link("TypeRef",value),FieldList=[Row(row=member)],
+                        Flags=Row(tdAutoLayout=False,tdExplicitLayout=False,tdSequentialLayout=True))
+            core=Row(TypeDef=Row(rows=[tracker,rect]),TypeRef=Row(rows=[value,list_ref]),Field=Row(rows=[member]))
+            ui.refs.append(tracker_ref)
+            arguments=[(tracker_ref,"UnityEngine.CoreModule",m.UI_TRACKER,core,tracker),
+                       (value,"mscorlib","System.ValueType",list_table,value),
+                       (list_ref,"mscorlib","System.Collections.Generic.List`1",list_table,actual_list)]
+            previous=ui.scoped
+            def scoped(ref,module,name):
+                for source,expected_module,expected_name,table,selected in arguments:
+                    if ref is source:
+                        self.assertEqual((module,name),(expected_module,expected_name))
+                        return table,selected
+                return previous(ref,module,name)
+            ui.scoped=scoped
+            leaf=next(t for t in ui.types if str(t.TypeName)=="SyntheticControl")
+            leaf.FieldList[0].row.Signature=bytes([6,0x11,(len(ui.refs)<<2)|1])
+            layout=ui.build((m.UNITY_UI+".dll","UnityEngine.UI","SyntheticControl"),(canon,))
+            self.assertEqual(layout["reference_slot_shapes"]["0x04000001"]["shape"],"embedded_ref_value")
+            self.assertEqual(layout["authoritative_component"]["instance_payload_bytes"],4)
+            member.Signature=member.Signature[:-1]+b"\x04"
+            with self.assertRaisesRegex(m.StageStorageError,"unverified_driven_rect_tracker"):
+                ui.value_shape((len(ui.refs)<<2)|1)

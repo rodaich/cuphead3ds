@@ -52,6 +52,14 @@ PLAIN_ENGINE_REF_SCOPES={
 TWEEN_RUNNER="UnityEngine.UI.CoroutineTween.TweenRunner`1"
 TWEEN_INTERFACE="UnityEngine.UI.CoroutineTween.ITweenValue"
 TWEEN_VALUES={"UnityEngine.UI.CoroutineTween.ColorTween","UnityEngine.UI.CoroutineTween.FloatTween"}
+UI_TRACKER="UnityEngine.DrivenRectTransformTracker"
+UI_EVENT_ARGS={
+    ("UnityEngine.UI.MaskableGraphic","CullStateChangedEvent"):0x02,
+    ("UnityEngine.UI.Toggle","ToggleEvent"):0x02,
+    ("UnityEngine.UI.Slider","SliderEvent"):0x0c,
+    ("UnityEngine.UI.Scrollbar","ScrollEvent"):0x0c,
+    ("UnityEngine.UI.Dropdown","DropdownEvent"):0x08,
+}
 CLR_REFERENCE_TYPES={"System.Object","System.Action","System.Collections.IEnumerator"}
 CLR_CONTAINER_ARITIES={"System.Collections.Generic.List`1":1,
                        "System.Collections.Generic.Dictionary`2":2}
@@ -299,13 +307,49 @@ class RawStorage:
         args=self.closed_local_base(row,0x479,3)
         need(args[0]==(0x12,0x2e7) and set(args[1:])==set(enums),reason)
 
+    def prove_ui_nested_event_reference(self,row):
+        """Prove known nested UnityEvent<T> subclass references, not events."""
+        enclosing=[r.EnclosingClass.row for r in rows(self.tables,"NestedClass") if r.NestedClass.row is row]
+        shape=(type_name(enclosing[0]),str(row.TypeName)) if len(enclosing)==1 and enclosing[0] is not None else ()
+        expected=UI_EVENT_ARGS.get(shape)
+        if expected is None:
+            return False
+        label="unverified_ui_closed_event"
+        parent=row.Extends
+        need(id(enclosing[0]) in self.type_ids and not row.Flags.tdInterface
+             and not row.Flags.tdAbstract and id(row) not in self.generic and
+             parent.row is not None and any(r is parent.row for r in rows(self.tables,"TypeSpec")),label)
+        sig=blob(parent.row.Signature)
+        need(sig[:2]==b"\x15\x12",label)
+        try:
+            base,at=coded_index(sig,2)
+            arity,at=coded_index(sig,at)
+        except ValueError:
+            raise StageStorageError(label) from None
+        need(base&3==1 and arity==1 and sig[at:]==bytes([expected]),label)
+        ref,_,_=self.row(base)
+        table,generic=self.scoped(ref,"UnityEngine.CoreModule","UnityEngine.Events.UnityEvent`1")
+        params=[g for g in rows(table,"GenericParam") if g.Owner.row is generic]
+        parent=generic.Extends
+        need(not generic.Flags.tdInterface and not generic.Flags.tdAbstract and
+             len(params)==1 and params[0].Number==0 and
+             not any(g.Owner.row is params[0] for g in rows(table,"GenericParamConstraint")) and
+             table_name(parent)=="TypeDef" and parent.row is not None and
+             any(r is parent.row for r in rows(table,"TypeDef")) and
+             type_name(parent.row)=="UnityEngine.Events.UnityEventBase",label)
+        self.prove_engine_event_reference(table,parent.row,"UnityEngine.CoreModule")
+        return True
+
     def is_reference(self,row):
         need(id(row) not in self.generic,"unsupported_generic_storage")
-        if table_name(getattr(row,"Extends",None))=="TypeSpec" and self.assembly==ASSEMBLY and self.type_ids.get(id(row))==0x2e3:
-            self.prove_veggies_properties_reference(row)
-        else:
-            need(parent_type_name(row) not in ("System.ValueType","System.Enum"),
-                 "misdeclared_reference_storage")
+        if table_name(getattr(row,"Extends",None))=="TypeSpec":
+            if self.assembly==ASSEMBLY and self.type_ids.get(id(row))==0x2e3:
+                self.prove_veggies_properties_reference(row)
+                return
+            if self.assembly==UNITY_UI+".dll" and self.prove_ui_nested_event_reference(row):
+                return
+        need(parent_type_name(row) not in ("System.ValueType","System.Enum"),
+             "misdeclared_reference_storage")
 
     def prove_engine_object(self,table,target,module):
         """Close actual CLR inheritance within linked official Unity assemblies."""
@@ -449,7 +493,11 @@ class RawStorage:
         row,kind,tok=self.row(coded)
         name=type_name(row)
         if not kind:
-            self.is_reference(row)
+            try:
+                self.is_reference(row)
+            except StageStorageError as exc:
+                exc.private.update(type_name=name,type_token=tok)
+                raise
             return tok,name
         scope=row.ResolutionScope
         declared=str(scope.row.Name) if table_name(scope)=="AssemblyRef" and scope.row is not None else ""
@@ -517,10 +565,56 @@ class RawStorage:
              "unsupported_generic_storage")
         return tok,name
 
+    def driven_rect_tracker(self,ref):
+        """Verify the embedded List reference of the original CoreModule struct."""
+        label="unverified_driven_rect_tracker"
+        table,target=self.scoped(ref,"UnityEngine.CoreModule",UI_TRACKER)
+        parent=target.Extends
+        need(target.Flags.tdSequentialLayout and not target.Flags.tdExplicitLayout and
+             not target.Flags.tdAutoLayout and not any(g.Owner.row is target for g in rows(table,"GenericParam")) and
+             not any(r.Parent.row is target for r in rows(table,"ClassLayout")) and
+             table_name(parent)=="TypeRef" and parent.row is not None and
+             any(r is parent.row for r in rows(table,"TypeRef")),label)
+        self.scoped(parent.row,"mscorlib","System.ValueType")
+        fields=[e.row for e in target.FieldList if not e.row.Flags.fdStatic]
+        need(len(fields)==1 and str(fields[0].Name)=="m_Tracked" and
+             any(r is fields[0] for r in rows(table,"Field")) and
+             not fields[0].Flags.fdHasFieldRVA and not fields[0].Flags.fdLiteral and
+             not any(r.Field.row is fields[0] for r in rows(table,"FieldLayout")),label)
+        sig=blob(fields[0].Signature)
+        need(sig[:3]==b"\x06\x15\x12",label)
+        try:
+            base,at=coded_index(sig,3)
+            n,at=coded_index(sig,at)
+            need(n==1 and sig[at:at+1]==b"\x12",label)
+            arg,end=coded_index(sig,at+1)
+        except ValueError:
+            raise StageStorageError(label) from None
+        refs,types=rows(table,"TypeRef"),rows(table,"TypeDef")
+        need(end==len(sig) and base&3==1 and 0<base>>2<=len(refs) and arg&3 in (0,1),label)
+        lt,generic=self.scoped(refs[(base>>2)-1],"mscorlib","System.Collections.Generic.List`1")
+        parent=generic.Extends
+        g=[r for r in rows(lt,"GenericParam") if r.Owner.row is generic]
+        need(len(g)==1 and g[0].Number==0 and not generic.Flags.tdInterface and not generic.Flags.tdAbstract and
+             table_name(parent)=="TypeDef" and parent.row is not None and
+             any(r is parent.row for r in rows(lt,"TypeDef")) and type_name(parent.row)=="System.Object",label)
+        args=refs if arg&3 else types
+        need(0<arg>>2<=len(args),label)
+        rect=args[(arg>>2)-1]
+        if arg&3:
+            self.scoped(rect,"UnityEngine.CoreModule","UnityEngine.RectTransform")
+        else:
+            need(type_name(rect)=="UnityEngine.RectTransform" and not rect.Flags.tdInterface
+                 and not any(r.Owner.row is rect for r in rows(table,"GenericParam")),label)
+        return 4,4
+
     def value_shape(self,coded,trail=()):
         row,kind,tok=self.row(coded)
         name=type_name(row)
         if kind:
+            if name==UI_TRACKER:
+                need(not trail,"unsupported_ui_value_reference")
+                return self.driven_rect_tracker(row)
             names=ENGINE_VALUE_FIELDS.get(name)
             need(names is not None,"opaque_value_storage")
             width=len(names)*4
@@ -635,7 +729,18 @@ class RawStorage:
 
         def resolve(kind,coded):
             if kind==0x11:
-                width,alignment=self.value_shape(coded)
+                row,external,tok=self.row(coded)
+                name=type_name(row)
+                try:
+                    width,alignment=self.value_shape(coded)
+                except StageStorageError as exc:
+                    exc.private.setdefault("type_name",name)
+                    exc.private.setdefault("type_token",tok)
+                    raise
+                if external and name==UI_TRACKER:
+                    layout["ref_types"][tok]=name
+                    layout["external_types"][tok]=name
+                    return width,alignment,tok,"embedded_ref_value"
                 return width,alignment,None,None
             tok,label=self.resolve_reference(coded)
             layout["ref_types"][tok]=label
