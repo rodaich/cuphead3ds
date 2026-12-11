@@ -54,6 +54,8 @@ def public_reference_details(exc,records):
         ("unverified external reference type","external_allowlist"),
         ("unsupported external reference","unsupported_external_reference"),
         ("unsupported external isinst","external_type_test"),
+        ("evaluation stack type mismatch","stack_type_mismatch"),
+        ("incorrect stack height at return","return_stack_height"),
     )
     detail=next((tag for phrase,tag in patterns if phrase.lower() in message.lower()),"other")
     result={"detail":detail}
@@ -104,8 +106,8 @@ def blocked_operand_details(exc,records,fields):
     if len(args)!=1 or not isinstance(args[0],dict): return {}
     arg=args[0]
     result={"table":arg.get("table","unknown")}
-    if arg.get("table")=="MemberRef":
-        symbol=arg.get("symbol","")
+    if arg.get("table") in ("MemberRef","MethodSpec"):
+        symbol=arg.get("declaring_symbol",arg.get("symbol",""))
         assembly=arg.get("scope_assembly","")
         if symbol.startswith(("System.","UnityEngine.")) and (assembly in ("mscorlib","System","System.Core") or assembly.startswith("UnityEngine")):
             result.update(public_api=symbol,public_assembly=assembly,signature_hex=arg.get("signature_hex",""))
@@ -152,6 +154,16 @@ class Records:
             intrinsic="0x02fffffa"
             if intrinsic in self.refs: raise ValueError("intrinsic tag collision")
             self.refs[intrinsic]="System.String"
+    @staticmethod
+    def member_reference(row):
+        owner=getattr(getattr(row,"Class",None),"row",None)
+        if owner is None: return {}
+        rec={"symbol":full_name(owner)+"::"+str(row.Name),"signature_hex":blob_hex(row.Signature)}
+        scope=getattr(getattr(owner,"ResolutionScope",None),"row",None)
+        if scope is not None:
+            rec["scope_assembly"]=str(getattr(scope,"Name",""))
+            rec["scope_public_key_token"]=blob_hex(getattr(scope,"PublicKey",None))
+        return rec
     def row(self,table,rid):
         if not isinstance(rid,int) or rid<1: return None
         name=TABLES.get(table)
@@ -175,13 +187,15 @@ class Records:
                 rec["declaring_type_token"],name=owner
                 rec["symbol"]=name+"::"+str(row.Name)
         if table==10:
-            owner=getattr(getattr(row,"Class",None),"row",None)
-            name=full_name(owner)
-            rec.update(symbol=name+"::"+str(row.Name),signature_hex=blob_hex(row.Signature))
-            scope=getattr(getattr(owner,"ResolutionScope",None),"row",None)
-            if scope is not None:
-                rec["scope_assembly"]=str(getattr(scope,"Name",""))
-                rec["scope_public_key_token"]=blob_hex(getattr(scope,"PublicKey",None))
+            rec.update(self.member_reference(row))
+        if table==43:
+            method=getattr(getattr(row,"Method",None),"row",None)
+            if method is not None:
+                member=self.member_reference(method)
+                if member:
+                    rec["declaring_symbol"]=member.pop("symbol")
+                    rec.update(member)
+                    rec["instantiation_hex"]=blob_hex(row.Instantiation)
         return rec
     def __contains__(self,token):
         return type(token) is int and (token>>24)==6 and 0<(token&0xffffff)<=len(self.method_rows)
