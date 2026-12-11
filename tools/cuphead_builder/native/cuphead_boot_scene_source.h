@@ -16,4 +16,8 @@ int cup_boot_scene_materialize_structure(uint32_t generation,
     unsigned char **owners, uint32_t owner_count,
     unsigned char **components, uint32_t component_count);
 
+/* Publish the exact already-materialized scene and select the source
+ * receiver. Resolved Unity state and ordering must be supplied by the caller. */
+int cup_boot_scene_publish(const CupVerifiedSceneForestInstance *,unsigned char **receiver_out);
+
 #endif

@@ -87,6 +87,10 @@ class OriginalStartupLinkTests(unittest.TestCase):
                 b"         U cup_boot_scene_materialize_structure\n",b"")
             with self.assertRaisesRegex(link.StartupLinkError,"startup_startup_provider_incomplete"):
                 link.validate_roles(roles,"nm")
+            symbols["startup-provider"]=table("startup-provider").replace(
+                b"         U cup_boot_scene_publish\n",b"")
+            with self.assertRaisesRegex(link.StartupLinkError,"startup_startup_provider_incomplete"):
+                link.validate_roles(roles,"nm")
             symbols["startup-provider"]=table("startup-provider")
             symbols["original-data"]=symbols["original-data"].replace(
                 b"         U cup_u_materialize_scene_forest_with_names\n",b"")

@@ -46,4 +46,10 @@ typedef struct {
 int cup_scene_destination_publish_forest(CupSceneDestinationAsync *,
     const CupSceneForestContract *,const CupVerifiedSceneForestInstance *);
 
+/* Scene 0, before any async SceneLoader operation. The authored loader
+ * still supplies complete state, DontSave flags, exact root order and a
+ * Unity encounter-order provider. Return the admitted active receiver only;
+ * no Awake, Start, or resource callbacks are synthesized here. */
+int cup_scene_boot_publish_forest(const CupSceneForestContract *,
+    const CupVerifiedSceneForestInstance *,uint32_t receiver_index,unsigned char **receiver_out);
 #endif

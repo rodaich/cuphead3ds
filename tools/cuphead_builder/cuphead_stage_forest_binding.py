@@ -391,6 +391,15 @@ def render_private_forest_source(batch, *, boot_receiver=None):
         "}",
         "",
     ])
+    if boot:
+        lines.extend([
+            "int cup_boot_scene_publish(const CupVerifiedSceneForestInstance *scene,unsigned char **receiver)",
+            "{",
+            "    return cup_scene_boot_publish_forest(&cup_boot_scene_forest_contract,scene,",
+            "        cup_boot_scene_source_info.receiver_component_index,receiver);",
+            "}",
+            "",
+        ])
     return "\n".join(lines).encode("ascii")
 
 
@@ -409,6 +418,14 @@ def verify_scene_forest_arm11(batch,compiler, *, boot_receiver=None):
         from cuphead_player_template_native import run_private_arm11
     source=render_private_forest_source(batch,boot_receiver=boot_receiver).decode("ascii")
     owners,components=len(batch.owners),len(batch.components)
+    if boot_receiver is not None:
+        source+=r"""
+static int order_fixture(const CupSceneComponentRow *rows,uint32_t n,uint32_t *out,void *ctx) {
+    if (!rows || !out || ctx) return 0;
+    for (uint32_t i=0;i<n;++i) out[i]=i;
+    return 1;
+}
+"""
     source+=r"""
 #include "cuphead_unity_create.h"
 static _Alignas(8) unsigned char arena[512u*1024u];
@@ -447,7 +464,49 @@ int main(void) {
     if (cup_boot_scene_forest_contract.build_index!=0u ||
         cup_rt_typeof(verification_components[cup_boot_scene_source_info.receiver_component_index])
             !=0x020003eeu) return 9;
-"""+marker+after
+    static uint8_t flags[@components@];
+    static uint32_t root_order[@roots@];
+    for (uint32_t i=0;i<@roots@u;++i) root_order[i]=@roots@u-i-1u;
+    CupVerifiedSceneForestInstance scene={
+        cup_rt_generation(),0u,@owners@u,@components@u,verification_owners,verification_components,
+        flags,0,0,root_order,@roots@u,
+    };
+    unsigned char *receiver=0, *transform=0, *owner=0;
+    if (cup_boot_scene_publish(&scene,&receiver) || receiver ||
+        cup_u_scene_membership_world_revision(scene.generation)) return 10;
+    scene.order=order_fixture;
+    scene.loader_handle=1u;
+    if (cup_boot_scene_publish(&scene,&receiver) || receiver) return 11;
+    scene.loader_handle=0;
+    const uint32_t start_owner=component_specs[cup_boot_scene_source_info.receiver_component_index].owner_index;
+    if (!cup_u_publish_gameobject_active_self(verification_owners[start_owner],0u) ||
+        cup_boot_scene_publish(&scene,&receiver) || receiver ||
+        cup_u_scene_membership_world_revision(scene.generation) ||
+        !cup_u_publish_gameobject_active_self(verification_owners[start_owner],1u)) return 13;
+    if (@roots@u>1u) {
+        uint32_t first=root_order[0];
+        root_order[0]=root_order[1];
+        if (cup_boot_scene_publish(&scene,&receiver) || receiver ||
+            cup_u_scene_membership_world_revision(scene.generation)) return 14;
+        root_order[0]=first;
+    }
+    if (!cup_boot_scene_publish(&scene,&receiver) ||
+        receiver!=verification_components[cup_boot_scene_source_info.receiver_component_index] ||
+        !cup_u_read_component_gameobject(receiver,&owner) ||
+        !(transform=cup_u_get_transform(owner,CUP_NATIVE_TRANSFORM)) ||
+        !cup_u_scene_contains_live(scene.generation,receiver,0x020003eeu,transform) ||
+        cup_u_scene_membership_world_revision(scene.generation)!=1u ||
+        cup_boot_scene_publish(&scene,&receiver)) return 12;
+    unsigned char *published_roots[@roots@],*grouped_roots[@roots@];
+    uint32_t n=0, grouped=0;
+    if (!cup_u_scene_membership_copy_roots(scene.generation,published_roots,@roots@u,&n) ||
+        n!=@roots@u) return 15;
+    for (uint32_t i=0;i<@owners@u;++i)
+        if (owner_specs[i].parent_owner_index==UINT32_MAX)
+            grouped_roots[grouped++]=verification_owners[i];
+    for (uint32_t i=0;i<n;++i)
+        if (published_roots[i]!=grouped_roots[root_order[i]]) return 16;
+""".replace("@owners@",str(owners)).replace("@components@",str(components)).replace("@roots@",str(batch.roots))+marker+after
     if batch.scalar_writes:
         checks=r"""
     for (uint32_t i=0;i<sizeof(scalar_writes)/sizeof(scalar_writes[0]);++i) {
@@ -496,5 +555,8 @@ int main(void) {
         prefix,marker,tail=source.rpartition("    return 0;")
         need(bool(marker),"stage_forest_missing_fixture_exit")
         source=prefix+checks+marker+tail
-    run_private_arm11(source,compiler,extra_sources=("cuphead_prefab_materialize.c",
-                      "cuphead_prefab_reference_boot.c","cuphead_managed_string.c"))
+    extra=("cuphead_prefab_materialize.c","cuphead_prefab_reference_boot.c","cuphead_managed_string.c")
+    if boot_receiver is not None:
+        extra+=("cuphead_scene_destination_world.c","cuphead_scene_destination_async.c",
+                "cuphead_scene_membership.c","cuphead_scene_handoff.c")
+    run_private_arm11(source,compiler,extra_sources=extra)
