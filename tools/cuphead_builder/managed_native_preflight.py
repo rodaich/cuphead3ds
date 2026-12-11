@@ -1,0 +1,156 @@
+"""Feed local managed metadata into the generic AOT backend, without exporting code.
+
+The probe never supplies fabricated object layouts, runtime adapters, or native
+implementations. It reports only aggregate status/categories; even successful
+translation is not evidence of a linked or executing application.
+"""
+import cuphead_arm11_aot as aot
+
+TABLES={1:"TypeRef",2:"TypeDef",4:"Field",6:"MethodDef",10:"MemberRef",
+        17:"StandAloneSig",27:"TypeSpec",43:"MethodSpec",112:"UserString"}
+ALLOWED={"UnityEngine.GameObject","UnityEngine.Vector2","UnityEngine.Transform",
+         "UnityEngine.Collider2D","UnityEngine.BoxCollider2D","UnityEngine.Coroutine",
+         "System.Collections.IEnumerator","System.IDisposable"}
+
+def full_name(row):
+    ns=str(getattr(row,"TypeNamespace",""))
+    name=str(getattr(row,"TypeName",""))
+    return f"{ns}.{name}" if ns else name
+
+def blob_hex(value):
+    raw=getattr(value,"value",value)
+    return bytes(raw).hex() if isinstance(raw,(bytes,bytearray)) else ""
+
+def classify(exc):
+    msg=str(exc).lower()
+    for key, terms in (
+        ("object_layout",("object layout","object size","runtime binding","field identity","constructor factory","field is outside","verified constructor","newobj","factory")),
+        ("reference_abi",("unbound class","reference abi","unbound local","reference type","bound typeref","unbound declaring")),
+        ("external_call",("same-module methoddef","same-module","unity external","external method","memberref")),
+        ("method_metadata",("unresolved methoddef","declaring typedef","method owner","method body was not decoded")),
+        ("unsupported_opcode",("unsupported opcode","unsupported instruction")),
+        ("control_flow",("branch","evaluation stack","uninitialized","exception handler")),
+        ("signature",("signature","parameter","enum binding","value-type")),
+    ):
+        if any(term in msg for term in terms): return key
+    return "other_backend_constraint"
+
+class Records:
+    def __init__(self,pe,read_body):
+        self.pe=pe
+        self.tables=pe.net.mdtables
+        self.read_body=read_body
+        self.method_rows=self.tables.MethodDef.rows
+        self.types=self.tables.TypeDef.rows
+        self.owner={}
+        self.method_ids={id(r):i for i,r in enumerate(self.method_rows,1)}
+        self.field_owner={}
+        self.field_ids={id(r):i for i,r in enumerate(getattr(self.tables.Field,"rows",()),1)}
+        self.refs={}
+        self.externals={}
+        self.cache={}
+        for i,row in enumerate(self.types,1):
+            token=f"0x{0x02000000|i:08x}"
+            self.refs[token]=full_name(row)
+            for idx in row.MethodList:
+                if idx.row is not None and id(idx.row) in self.method_ids:
+                    self.owner[self.method_ids[id(idx.row)]]=(token,full_name(row))
+            for idx in row.FieldList:
+                if idx.row is not None and id(idx.row) in self.field_ids:
+                    self.field_owner[self.field_ids[id(idx.row)]]=(token,full_name(row))
+        for i,row in enumerate(self.tables.TypeRef.rows,1):
+            name=full_name(row)
+            if name in ALLOWED:
+                token=f"0x{0x01000000|i:08x}"
+                self.refs[token]=self.externals[token]=name
+    def row(self,table,rid):
+        if not isinstance(rid,int) or rid<1: return None
+        name=TABLES.get(table)
+        rows=getattr(getattr(self.tables,name,None),"rows",())
+        return rows[rid-1] if rid<=len(rows) else None
+    def operand(self,arg):
+        if arg is None or isinstance(arg,(int,float,str)): return arg
+        if isinstance(arg,list): return [self.operand(a) for a in arg]
+        index=getattr(arg,"index",None)
+        if type(index) is int: return index
+        table=getattr(arg,"table",None);rid=getattr(arg,"rid",None)
+        if type(table) is not int or type(rid) is not int: return {"kind":"unresolved_operand"}
+        rec={"kind":"metadata_token","table":TABLES.get(table,"Other"),"rid":rid}
+        row=self.row(table,rid)
+        if row is None: return rec
+        if table in (1,2):
+            rec["symbol"]=full_name(row)
+        if table in (4,6):
+            owner=(self.field_owner if table==4 else self.owner).get(rid)
+            if owner:
+                rec["declaring_type_token"],name=owner
+                rec["symbol"]=name+"::"+str(row.Name)
+        if table==10:
+            owner=getattr(getattr(row,"Class",None),"row",None)
+            name=full_name(owner)
+            rec.update(symbol=name+"::"+str(row.Name),signature_hex=blob_hex(row.Signature))
+            scope=getattr(getattr(owner,"ResolutionScope",None),"row",None)
+            if scope is not None:
+                rec["scope_assembly"]=str(getattr(scope,"Name",""))
+                rec["scope_public_key_token"]=blob_hex(getattr(scope,"PublicKey",None))
+        return rec
+    def __contains__(self,token):
+        return type(token) is int and (token>>24)==6 and 0<(token&0xffffff)<=len(self.method_rows)
+    def get(self,token,default=None):
+        return self[token] if token in self else default
+    def __getitem__(self,token):
+        if token in self.cache: return self.cache[token]
+        if token not in self: raise KeyError(token)
+        rid=token&0xffffff
+        row=self.method_rows[rid-1]
+        owner,name=self.owner.get(rid,(None,""))
+        rec={"type":name,"name":str(row.Name),"declaring_type_token":owner,
+             "signature_hex":blob_hex(row.Signature),"body_status":"missing",
+             "exception_handlers":[],"instructions":[],
+             "is_static":bool(row.Flags.mdStatic),"is_virtual":bool(row.Flags.mdVirtual),
+             "is_final":bool(row.Flags.mdFinal)}
+        if row.Rva:
+            try:
+                body=self.read_body(self.pe.get_data(row.Rva,1024*1024))
+                rec["instructions"]=[{"offset":int(x.offset),"opcode":str(x.opcode),
+                                      "operand":self.operand(x.operand)} for x in body.instructions]
+                rec["exception_handlers"]=[{} for _ in body.exception_handlers]
+                rec["init_locals"]=getattr(body.flags,"InitLocals",False) is True
+                locals_token=getattr(body,"local_var_sig_tok",None)
+                if locals_token:
+                    local_row=self.row(locals_token.table,locals_token.rid)
+                    if local_row is None: raise ValueError("missing local signature")
+                    rec["local_signature_hex"]=blob_hex(local_row.Signature)
+                rec["body_status"]="decoded"
+            except Exception:
+                rec["body_status"]="decode_failed"
+        self.cache[token]=rec
+        return rec
+
+def probe_native_translation(path,identity):
+    import dnfile
+    from dncil.cil.body.reader import read_method_body_from_bytes
+    pe=dnfile.dnPE(str(path))
+    try:
+        records=Records(pe,read_method_body_from_bytes)
+        matches=[row for row in records.types if str(row.TypeName)==identity.klass and str(row.TypeNamespace)==identity.namespace]
+        if len(matches)!=1: raise ValueError("expected one type")
+        roots={}
+        for ix in matches[0].MethodList:
+            row=ix.row
+            if row is not None and str(row.Name) in ("Awake","Start"):
+                roots[str(row.Name)]=0x06000000|records.method_ids[id(row)]
+        result={}
+        for name,token in roots.items():
+            try:
+                source=aot.emit_c(records,[token],ref_types=records.refs,
+                                  external_types=records.externals,unity_registry=True)
+                # Source remains ephemeral; no private method body or native output is published.
+                result[name]={"status":"translated_not_linked","generated_bytes":len(source.encode())}
+            except aot.Unsupported as exc:
+                result[name]={"status":"blocked","reason":classify(exc)}
+            except Exception as exc:
+                result[name]={"status":"adapter_error","error_type":type(exc).__name__}
+        return result
+    finally:
+        pe.close()
