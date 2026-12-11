@@ -50,6 +50,30 @@ class StageManagedStorageTests(unittest.TestCase):
         self.assertFalse(out["covers_runtime_instantiation"])
         self.assertNotIn("FixtureSprite",repr(m.StageStorageEvidence((out,),())))
 
+    def test_opaque_storage_records_link_category_without_changing_refusal(self):
+        raw,canon,_,child=fixture()
+        field=child.FieldList[0].row
+        field.Signature=b"\x06\x11\x09"
+        ref=Row(TypeNamespace="Fixture",TypeName="Opaque",
+                ResolutionScope=link("AssemblyRef",Row(Name="Fixture.Module")))
+        raw.refs.append(ref)
+        with self.assertRaisesRegex(m.StageStorageError,"^opaque_value_storage$") as error:
+            raw.build((m.ASSEMBLY,"","FixtureSprite"),(canon,))
+        self.assertEqual(error.exception.private["opaque_origin"],"linked")
+        self.assertEqual(error.exception.private["opaque_module"],"Fixture.Module")
+
+    def test_scope_name_mismatch_records_callsite_and_refuses_before_loading(self):
+        raw,_,_,_=fixture()
+        ref=Row(TypeNamespace="Fixture",TypeName="Wrong",
+                ResolutionScope=link("AssemblyRef",Row(Name="Fixture.Module")))
+        raw.scoped=m.RawStorage.scoped.__get__(raw)
+        def selected_proof():
+            return raw.scoped(ref,"Fixture.Module","Fixture.Other")
+        with self.assertRaisesRegex(m.StageStorageError,"^declared_reference_name_mismatch$") as error:
+            selected_proof()
+        self.assertEqual(error.exception.private["scope_proof"],"selected_proof")
+        self.assertEqual(error.exception.private["scope_actual"],"Fixture.Wrong")
+
     def test_parent_drift_nonlocal_and_unproven_types_fail_closed(self):
         raw,canon,parent,child=fixture()
         wrong=copy.deepcopy(canon);wrong["fields"]["0x04000001"]["offset"]=1

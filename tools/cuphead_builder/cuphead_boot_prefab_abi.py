@@ -56,7 +56,25 @@ SAFE_SCOPE_TYPES={
     "UnityEngine.EventSystems.UIBehaviour":"ui_behaviour","UnityEngine.RectOffset":"rect_offset",
     "UnityEngine.Events.UnityEventBase":"event_base","UnityEngine.Events.UnityAction":"event_action",
     "UnityEngine.Font":"engine_font","UnityEngine.RectTransform":"rect_transform",
+    "UnityEngine.Events.UnityEvent`1":"unity_event1","UnityEngine.Events.UnityEvent`2":"unity_event2",
+    "UnityEngine.Events.UnityAction`1":"unity_action1","UnityEngine.Events.UnityAction`2":"unity_action2",
+    "UnityEngine.Texture2D":"texture2d","UnityEngine.AudioClip":"audio_clip",
+    "UnityEngine.U2D.SpriteAtlas":"sprite_atlas","System.Collections.Generic.List`1":"list",
 }
+
+SAFE_SCOPE_PROOFS={
+    "asset_loader_prefix":"asset_loader","sprite_atlas_request_storage":"atlas_request",
+    "ui_pointer_input_prefix":"ui_pointer","prove_ui_nested_event_reference":"ui_event",
+    "driven_rect_tracker":"rect_tracker","resolve_closed_container":"generic_container",
+    "prove_closed_clr_parent":"generic_parent","prove_engine_object":"engine_inheritance",
+    "prove_plain_engine_reference":"engine_class","value_shape":"engine_value",
+}
+SAFE_OPAQUE_ORIGINS={"linked","nested","local_struct","local_enum","local_other"}
+SAFE_OPAQUE_MODULES={"UnityEngine":"unity_facade","UnityEngine.CoreModule":"core",
+    "UnityEngine.UI":"ui","UnityEngine.AnimationModule":"animation","UnityEngine.UIModule":"ui_engine",
+    "UnityEngine.TextRenderingModule":"text","UnityEngine.Physics2DModule":"physics2d",
+    "System":"system","mscorlib":"clr","Rewired_Core":"rewired"}
+
 
 SAFE_STORAGE_GAPS={
     "unverified_component_inheritance","unverified_asset_loader_prefix","unverified_sprite_atlas_request_storage","unverified_language_value_layout","unverified_component_layout","managed_storage_capacity",
@@ -140,8 +158,17 @@ def collect(prefab,digest,engine_sizes,managed):
                         for context in ("expected","actual"):
                             if "scope_"+context in evidence:
                                 managed_families[context+"_"+SAFE_SCOPE_TYPES.get(evidence["scope_"+context],"other")]+=1
+                        if "scope_proof" in evidence:
+                            managed_families["proof_"+SAFE_SCOPE_PROOFS.get(evidence["scope_proof"],"other")]+=1
+                        if "opaque_origin" in evidence:
+                            origin=evidence["opaque_origin"]
+                            managed_families["opaque_"+(origin if origin in SAFE_OPAQUE_ORIGINS else "other")]+=1
+                        if "opaque_module" in evidence:
+                            managed_families["opaque_module_"+SAFE_OPAQUE_MODULES.get(evidence["opaque_module"],"other")]+=1
                         if "type_name" in evidence:
-                            managed_families[SAFE_MANAGED_TYPE_FAMILIES.get(evidence["type_name"],"other_type")]+=1
+                            name=evidence["type_name"]
+                            alias=SAFE_MANAGED_TYPE_FAMILIES.get(name) or SAFE_UI_REFERENCE_FAMILIES.get(name)
+                            managed_families[alias or "other_type"]+=1
             elif kind!="GameObject" and kind in engine_sizes:
                 tag,size=ENGINE_TAGS[kind],engine_sizes[kind]
                 need(size_ok(size),"boot_prefab_abi_bad_engine_layout")

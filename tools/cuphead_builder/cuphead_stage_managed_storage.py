@@ -3,6 +3,7 @@ from collections import Counter
 from dataclasses import dataclass, field
 import hashlib
 import re
+import sys
 
 try:
     from .cuphead_collision_layout import Metadata, blob, identity, rows, table_name, type_name
@@ -199,7 +200,9 @@ class RawStorage:
         actual_name=type_name(ref)
         if actual_name!=expected_name:
             exc=StageStorageError("declared_reference_name_mismatch")
-            exc.private.update(scope_expected=expected_name,scope_actual=actual_name,scope_module=module)
+            frame=getattr(sys,"_getframe",None)
+            exc.private.update(scope_expected=expected_name,scope_actual=actual_name,scope_module=module,
+                               scope_proof=frame(1).f_code.co_name if frame is not None else "")
             raise exc
         declared=str(scope.row.Name)
         declared_ref=scope.row
@@ -1225,6 +1228,18 @@ class RawStorage:
                 except StageStorageError as exc:
                     exc.private.setdefault("type_name",name)
                     exc.private.setdefault("type_token",tok)
+                    if str(exc)=="opaque_value_storage":
+                        if external:
+                            scope=getattr(row,"ResolutionScope",None)
+                            exc.private.setdefault("opaque_origin","linked" if table_name(scope)=="AssemblyRef" else "nested")
+                            if table_name(scope)=="AssemblyRef" and scope.row is not None:
+                                exc.private.setdefault("opaque_module",str(scope.row.Name))
+                        else:
+                            parent=getattr(row,"Extends",None)
+                            parent_name=(type_name(parent.row) if table_name(parent) in ("TypeRef","TypeDef")
+                                         and parent.row is not None else None)
+                            exc.private.setdefault("opaque_origin",
+                                {"System.Enum":"local_enum","System.ValueType":"local_struct"}.get(parent_name,"local_other"))
                     raise
                 if external and name==UI_TRACKER and width==4:
                     layout["ref_types"][tok]=name

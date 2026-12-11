@@ -417,6 +417,18 @@ int main(void)
         self.assertEqual(result["counts"]["managed_unverified"],2)
         self.assertEqual(result["managed_families"],{"rewired":2,"other_type":2})
         self.assertEqual(result["private_managed_refusals"][0]["type_name"],"Private.Fixture")
+        def opaque(_):
+            exc=StageStorageError("opaque_value_storage")
+            exc.private.update(opaque_origin="linked",opaque_module="Private.Assembly",
+                               scope_expected="UnityEngine.Events.UnityEvent`1",scope_actual="Private.Type",
+                               scope_proof="prove_ui_nested_event_reference")
+            raise exc
+        result=collect(inputs,digest,sizes,opaque)
+        self.assertEqual(result["managed_families"],{"opaque_linked":2,"opaque_module_other":2,
+                         "expected_unity_event1":2,"actual_other":2,"proof_ui_event":2})
+        self.assertNotIn("Private",repr(result["managed_families"]))
+        self.assertEqual(result["private_managed_refusals"][0]["scope_actual"],"Private.Type")
+
 
     def test_original_canvas_renderer_has_no_newer_flag_and_canvas_group_preserves_alpha(self):
         from tools.cuphead_builder.cuphead_boot_prefab_spatial import canvas_authored,emit_canvas
