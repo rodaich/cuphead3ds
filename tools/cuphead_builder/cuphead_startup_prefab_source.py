@@ -404,11 +404,13 @@ def plan(installation,methods_path=None):
     with startup_phase("resource_root"):
         source,pointer=lookup_boot_resource(resources.manager_trees(),key)
     resources.resolver.private_scalars={}
+    resources.resolver.private_rgba={}
     with startup_phase("prefab_hierarchy"):
         root,owners,source_component=resource_prefab(resources,source,pointer)
     from .cuphead_boot_prefab_ui_state import capture
-    strict_ui_scalars=capture(owners,resources.resolver.private_scalars)
+    strict_ui_scalars=capture(owners,resources.resolver.private_scalars,resources.resolver.private_rgba)
     resources.resolver.private_scalars=None
+    resources.resolver.private_rgba=None
     from .cuphead_boot_noise_source import source_noise_prefab
     noise=None
     try:

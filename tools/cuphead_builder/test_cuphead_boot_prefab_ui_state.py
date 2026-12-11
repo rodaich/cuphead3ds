@@ -43,6 +43,34 @@ class OriginalBootUiStateTests(unittest.TestCase):
         if os.getenv("ARM11_CC"):
             self.assertEqual(execute_scalar_writes_arm11(rows,os.environ["ARM11_CC"]),3)
 
+    def test_rgba_writes_all_authored_bits_only_for_proved_color(self):
+        from tools.cuphead_builder.cuphead_prefab_scalar_source import source_rgba
+        data,abi=fixture()
+        source=data["strict_ui_scalars"][0]
+        rgba={"r":-0.0,"g":1.25,"b":0.5,"a":1.0}
+        source["rgba"]=source_rgba({"tint":rgba,"notExact":{**rgba,"a":0.1},
+                                     "decoy":{**rgba,"extra":1},"wrongType":{**rgba,"r":0}},
+                                    ("tint","notExact","decoy","wrongType"))
+        expected=(0x80000000,0x3fa00000,0x3f000000,0x3f800000)
+        self.assertEqual(source["rgba"],{"tint":expected})
+        self.assertEqual(bind(data,abi).unbound_word_count,6)
+        layout=abi["linked_ui"]["layouts"][0]
+        layout["authoritative_component"]["instance_payload_bytes"]=36
+        layout["object_sizes"]["0x02000009"]=36
+        layout["fields"]["0x04000006"]={"owner_token":"0x02000009","signature_hex":"06110d",
+            "symbol":"UnityEngine.UI.FixtureControl::tint","offset":20}
+        layout["verified_rgba_fields"]=["0x04000006"]
+        abi["components"][1]=(0,0x02a00009,36)
+        rows=bind(data,abi)
+        self.assertEqual(rows.unbound_word_count,2)
+        self.assertEqual([s[2:] for s in rows.slots[-4:]],[(20,3),(24,3),(28,3),(32,3)])
+        self.assertEqual(tuple(w[2] for w in rows.writes[-4:]),expected)
+        if os.getenv("ARM11_CC"):
+            self.assertEqual(execute_scalar_writes_arm11(rows,os.environ["ARM11_CC"]),7)
+        source["rgba"]["tint"]=(0,0,0,0x7f800000)
+        with self.assertRaisesRegex(ValueError,"boot_ui_scalar_rgba_word"):
+            bind(data,abi)
+
     def test_refuses_same_pathid_in_different_scope_and_wrong_native_layout(self):
         data,abi=fixture()
         for problem in ("scope","layout","finite","duplicate"):

@@ -993,7 +993,7 @@ class RawStorage:
             cursor=parent.row
 
         layout={"fields":{},"object_sizes":{},"inherited_prefixes":{},"reference_slot_shapes":{},
-                "ref_types":{},"external_types":{},"verified_i32_enum_fields":[]}
+                "ref_types":{},"external_types":{},"verified_i32_enum_fields":[],"verified_rgba_fields":[]}
         offset=0
         if foreign_prefix is not None:
             layout["linked_ui_prefix"]=foreign_prefix
@@ -1075,6 +1075,10 @@ class RawStorage:
                      "noncanonical_field_order")
                 try:
                     width,alignment,raw_ref,ref_kind=field_shape(sig,resolve,resolve_container,resolve_tween,resolve_array)
+                    if self.assembly==UNITY_UI+".dll" and sig[:2]==b"\x06\x11" and (width,alignment)==(16,4):
+                        target,external,_=self.row(coded_index(sig,2)[0])
+                        if external and type_name(target)=="UnityEngine.Color" and ref_kind is None:
+                            layout["verified_rgba_fields"].append(member)
                     if self.assembly==UNITY_UI+".dll" and sig[:2]==b"\x06\x11" and (width,alignment)==(4,4):
                         target,external,_=self.row(coded_index(sig,2)[0])
                         if ((external and type_name(target) in ENGINE_I32_ENUMS) or

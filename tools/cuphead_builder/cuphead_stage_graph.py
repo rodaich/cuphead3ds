@@ -20,7 +20,7 @@ try:
     from .cuphead_player_template import PlayerTemplateError, summarize_player_template
     from .cuphead_prefab_sprite_source import verify_sprite_appearance_arm11
     from .cuphead_prefab_animator_source import SERIALIZED_FIELDS as ANIMATOR_FIELDS, verify_animator_settings_arm11
-    from .cuphead_prefab_scalar_source import source_scalars
+    from .cuphead_prefab_scalar_source import source_rgba,source_scalars
     from .cuphead_original_player_spawn import OriginalSpawnError, private_original_solo_spawn, read_raw_spawn_methods
     from .cuphead_player_template_native import PlayerTemplateNativeError, check_player_template_native
     from .cuphead_level_pose import summarize_veggies_anchor_pose
@@ -35,7 +35,7 @@ except ImportError:
     from cuphead_player_template import PlayerTemplateError, summarize_player_template
     from cuphead_prefab_sprite_source import verify_sprite_appearance_arm11
     from cuphead_prefab_animator_source import SERIALIZED_FIELDS as ANIMATOR_FIELDS, verify_animator_settings_arm11
-    from cuphead_prefab_scalar_source import source_scalars
+    from cuphead_prefab_scalar_source import source_rgba,source_scalars
     from cuphead_original_player_spawn import OriginalSpawnError, private_original_solo_spawn, read_raw_spawn_methods
     from cuphead_player_template_native import PlayerTemplateNativeError, check_player_template_native
     from cuphead_level_pose import summarize_veggies_anchor_pose
@@ -133,6 +133,7 @@ class LocalExternalResolver:
     def __init__(self, data, loader, schemas=None, physics_only=False, private_scalars=None, private_animators=None):
         self.schemas = schemas
         self.private_scalars = private_scalars
+        self.private_rgba = None
         self.private_animators = private_animators
         self.physics_only = physics_only
         self.data, self.loader = data.resolve(strict=True), loader
@@ -217,6 +218,8 @@ class LocalExternalResolver:
                     if self.private_scalars is not None:
                         source=(filename,pid,kind)
                         self.private_scalars[source]=source_scalars(tree,keys)
+                    if self.private_rgba is not None:
+                        self.private_rgba[(filename,pid,kind)]=source_rgba(tree,keys)
                     status = "script_generated"
                 except Exception:
                     pass  # Closure records header-only as incomplete.

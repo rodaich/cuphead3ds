@@ -4,7 +4,7 @@ from .cuphead_stage_managed_storage import UNITY_UI
 from .cuphead_startup_prefab_source import need
 
 
-def capture(owners,scalars):
+def capture(owners,scalars,rgba=None):
     """Only the resolver's exact-byte script-derived rows, never stock fields."""
     result=[]
     components=(c for o in owners for c in o["components"])
@@ -15,7 +15,13 @@ def capture(owners,scalars):
             continue
         words=scalars.get((*c["scope"],"MonoBehaviour"))
         need(isinstance(words,dict),"boot_ui_missing_strict_scalars")
-        result.append({"slot":slot,"scope":c["scope"],"script":script,"words":words})
+        captured={"slot":slot,"scope":c["scope"],"script":script,"words":words}
+        if rgba is not None:
+            values=rgba.get((*c["scope"],"MonoBehaviour"))
+            need(isinstance(values,dict),"boot_ui_missing_strict_rgba")
+            if values:
+                captured["rgba"]=values
+        result.append(captured)
     return result
 
 
@@ -68,6 +74,11 @@ def bind(prefab,abi):
                     if (field_token in layout.get("verified_i32_enum_fields",()) and
                         f["signature_hex"].startswith("0611")):
                         kind=KINDS["0608"]
+                    if field_token in layout.get("verified_rgba_fields",()):
+                        need(f["signature_hex"].startswith("0611") and kind is None and
+                             0<=f["offset"]<=layout["object_sizes"][source_type]-16,
+                             "boot_ui_scalar_rgba_layout")
+                        kind=4  # Decomposed to four ordinary float writes below.
                     offset=f["offset"]
                     # Shadowed names are ambiguous even if only one declaration
                     # has a supported representation.
@@ -75,6 +86,15 @@ def bind(prefab,abi):
                         tag,size,offset,kind)
                 fields[key]=candidates
             candidates=fields[key]
+        def append(candidate,bits):
+            if candidate not in seen:
+                seen[candidate]=len(slots)
+                slots.append(candidate)
+            writes.append((abi["owner_count"]+index,seen[candidate],bits))
+            need(len(writes)<=1024 and len(slots)<=1024,"boot_ui_scalar_capacity")
+
+        rgba=source.get("rgba",{})
+        need(isinstance(rgba,dict) and not (words.keys() & rgba.keys()),"boot_ui_scalar_rgba_source")
         for name,word in sorted(words.items()):
             need(type(name) is str and name and isinstance(word,(list,tuple)) and len(word)==2,
                  "boot_ui_scalar_word_shape")
@@ -90,11 +110,19 @@ def bind(prefab,abi):
             width=1 if kind==1 else 4
             need(type(offset) is int and 0<=offset<=size-width and (width==1 or not offset&3),
                  "boot_ui_scalar_offset")
-            if candidate not in seen:
-                seen[candidate]=len(slots)
-                slots.append(candidate)
-            writes.append((abi["owner_count"]+index,seen[candidate],bits))
-            need(len(writes)<=1024 and len(slots)<=1024,"boot_ui_scalar_capacity")
+            append(candidate,bits)
+        for name,bits in sorted(rgba.items()):
+            need(type(name) is str and name and isinstance(bits,(tuple,list)) and len(bits)==4 and
+                 all(type(x) is int and 0<=x<=0xffffffff and (x&0x7f800000)!=0x7f800000 for x in bits),
+                 "boot_ui_scalar_rgba_word")
+            candidate=candidates.get(name)
+            if candidate is None or candidate[3]!=4:
+                unbound+=4
+                continue
+            tag,size,offset,_=candidate
+            need(type(offset) is int and 0<=offset<=size-16 and not offset&3,"boot_ui_scalar_rgba_offset")
+            for i,x in enumerate(bits):
+                append((tag,size,offset+4*i,3),x)
     return VerifiedScalarRows(tuple(slots),tuple(writes),captured,unbound)
 
 

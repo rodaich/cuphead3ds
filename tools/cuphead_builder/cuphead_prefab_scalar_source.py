@@ -32,6 +32,22 @@ def source_scalars(decoded, keys):
     return result
 
 
+RGBA=("r","g","b","a")
+
+
+def source_rgba(decoded,keys):
+    """Four exact binary32 words from an unambiguous strict decoded struct."""
+    result={}
+    for name in keys:
+        value=decoded[name]
+        if type(value) is not dict or set(value)!=set(RGBA):
+            continue
+        words=source_scalars(value,RGBA)
+        if len(words)==4 and all(word[0]==3 for word in words.values()):
+            result[name]=tuple(words[key][1] for key in RGBA)
+    return result
+
+
 @dataclass(frozen=True)
 class VerifiedScalarRows:
     slots: tuple = field(repr=False)
