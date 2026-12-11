@@ -141,3 +141,35 @@ class StartupPrefabSourceTests(unittest.TestCase):
             p.lookup_boot_resource([(source,table)],"GameObjects\\Cuphead")
         decoy={"m_Container":[("gameobjects/cuphead",ptr),("gameobjectſ/cuphead",None)]}
         self.assertEqual(p.lookup_boot_resource([(source,decoy)],key),(source,ptr))
+
+    def test_production_resolver_edges_are_read_repeatedly_when_binding_hierarchy(self):
+        from pathlib import Path
+        from tools.cuphead_builder.cuphead_stage_graph import LocalExternalResolver
+
+        file=Path("resources.assets")
+        def ptr(pid):
+            return {"m_FileID":0,"m_PathID":pid}
+        kind={1:"GameObject",2:"Transform",3:"MonoBehaviour",4:"GameObject",5:"Transform",9:"MonoScript"}
+        trees={
+            1:{"m_Component":[{"component":ptr(2)},{"component":ptr(3)}]},
+            2:{"m_GameObject":ptr(1),"m_Father":ptr(0),"m_Children":[ptr(5)]},
+            3:{"m_GameObject":ptr(1),"m_Script":ptr(9)},
+            4:{"m_Component":[{"component":ptr(5)}]},
+            5:{"m_GameObject":ptr(4),"m_Father":ptr(2),"m_Children":[]},
+            9:{"m_AssemblyName":"Assembly-CSharp.dll","m_Namespace":"","m_ClassName":"Cuphead"},
+        }
+        resolver=object.__new__(LocalExternalResolver)
+        resolver.paths_by_name={file.name:file}
+        resolver.readers={file:{i:SimpleNamespace(parse_as_dict=lambda i=i:trees[i]) for i in trees}}
+        resolver.cache={file:kind}
+        resolver.external_lists={file:[]}
+        resolver.physics_only=False
+        resolver.private_animators=None
+        api=SimpleNamespace(resolver=resolver,read=lambda source:trees[source[1]])
+        pose=p.prefab_node(resolver,(file.name,2))
+        self.assertEqual(p.one_ref(pose,"/m_GameObject")["path_id"],1)
+        self.assertEqual(p.one_ref(pose,"/m_Father")["status"],"null")
+        self.assertEqual(p.numbered(pose,p.CHILD)[0]["path_id"],5)
+        rows=p.graph(api,(file.name,1))
+        self.assertEqual([row["parent"] for row in rows],[None,0])
+        self.assertEqual([row["scope"] for row in rows],[(file.name,1),(file.name,4)])

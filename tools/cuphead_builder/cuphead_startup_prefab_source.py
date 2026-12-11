@@ -181,6 +181,14 @@ def resolve(node,ref,expected=None):
     return (source,pid),kind
 
 
+def prefab_node(resolver,location):
+    node=resolver.load_node(*location)
+    # The closure walker streams these references to honor its edge budget.
+    # The prefab binder examines the same node several times; snapshot only
+    # here so validating m_GameObject cannot consume m_Father and m_Children.
+    return {**node,"references":tuple(node["references"])}
+
+
 def graph(resources,root):
     r=resources.resolver
     stack=[(root,None,None)]
@@ -191,7 +199,8 @@ def graph(resources,root):
         owner,expected_transform,parent=stack.pop()
         need(owner not in seen_owners and len(seen_owners)<1024,"startup_prefab_bounded_hierarchy")
         seen_owners.add(owner)
-        node=r.load_node(*owner)
+        with startup_phase("prefab_owner_decode"):
+            node=prefab_node(r,owner)
         need(node["type"]=="GameObject" and node["status"]=="decoded","startup_prefab_wrong_gameobject")
         components=[]
         all_poses=[]
@@ -201,7 +210,8 @@ def graph(resources,root):
             need(pointer not in seen_components and len(seen_components)<4096,
                  "startup_prefab_duplicate_or_excess_component")
             seen_components.add(pointer)
-            candidate=r.load_node(*pointer)
+            with startup_phase("prefab_component_decode"):
+                candidate=prefab_node(r,pointer)
             need(candidate["type"]==kind and
                  resolve(pointer,one_ref(candidate,"/m_GameObject"),{"GameObject"})[0]==owner,
                  "startup_prefab_component_has_wrong_owner")
@@ -210,7 +220,8 @@ def graph(resources,root):
                 all_poses.append((pointer,candidate))
             elif kind=="MonoBehaviour":
                 script=resolve(pointer,one_ref(candidate,"/m_Script"),{"MonoScript"})[0]
-                authored=resources.read(script)
+                with startup_phase("prefab_script_decode"):
+                    authored=resources.read(script)
                 ident=tuple(authored.get(k) for k in ("m_AssemblyName","m_Namespace","m_ClassName"))
                 need(all(type(x) is str for x in ident) and ident[0] and ident[2],
                      "startup_prefab_unverified_monobehaviour")
@@ -232,7 +243,8 @@ def graph(resources,root):
         children=[]
         for child_ref in numbered(pose,CHILD):
             child=resolve(transform,child_ref,transforms)[0]
-            child_pose=r.load_node(*child)
+            with startup_phase("prefab_child_decode"):
+                child_pose=prefab_node(r,child)
             target=resolve(child,one_ref(child_pose,"/m_GameObject"),{"GameObject"})[0]
             children.append((target,child,(transform,owner_index)))
         stack.extend(reversed(children))
@@ -266,12 +278,13 @@ def resource_prefab(resources,source,pointer):
     # A Resources entry may point at the prefab root or at the component.
     # In both cases authenticate the unique original Cuphead on the root.
     target_component=None
-    try:
-        root=resources.follow(source,pointer,"GameObject")
-    except ValueError:
-        target_component=resources.follow(source,pointer,"MonoBehaviour")
-        node=resources.resolver.load_node(*target_component)
-        root=resolve(target_component,one_ref(node,"/m_GameObject"),{"GameObject"})[0]
+    with startup_phase("prefab_resource_target"):
+        try:
+            root=resources.follow(source,pointer,"GameObject")
+        except ValueError:
+            target_component=resources.follow(source,pointer,"MonoBehaviour")
+            node=prefab_node(resources.resolver,target_component)
+            root=resolve(target_component,one_ref(node,"/m_GameObject"),{"GameObject"})[0]
     owners=graph(resources,root)
     main,=(tuple(c["scope"]) for c in owners[0]["components"]
            if c.get("script") in ((GAME,"","Cuphead"),("Assembly-CSharp","","Cuphead")))
@@ -319,7 +332,9 @@ def activation_links(resources,owners,identities):
 
 
 SAFE_PHASES={"managed_binding","managed_owner_method","managed_activation_method","managed_generic_type_scope",
-             "managed_generic_method_scope","resource_index","resource_root","resource_table_shape","prefab_hierarchy"}
+             "managed_generic_method_scope","resource_index","resource_root","resource_table_shape","prefab_hierarchy",
+             "prefab_resource_target","prefab_owner_decode","prefab_component_decode","prefab_script_decode",
+             "prefab_child_decode"}
 RAW_FAILURES={
     "startup_prefab_wrong_init_flags":"managed_init_flags",
     "startup_prefab_wrong_raw_initializer":"managed_init_edges",
@@ -335,6 +350,20 @@ RAW_FAILURES={
     "startup_prefab_resource_manager_shape":"resource_manager_shape",
     "startup_prefab_resource_missing":"resource_key_missing",
     "startup_prefab_resource_duplicate":"resource_key_ambiguous",
+    "startup_prefab_bounded_hierarchy":"prefab_non_tree_or_capacity",
+    "startup_prefab_wrong_gameobject":"prefab_owner_type",
+    "startup_prefab_required_edge_unverified":"prefab_edge_missing_or_repeated",
+    "startup_prefab_wrong_scoped_target":"prefab_edge_target",
+    "startup_prefab_duplicate_or_excess_component":"prefab_component_reuse_or_capacity",
+    "startup_prefab_component_has_wrong_owner":"prefab_component_owner",
+    "startup_prefab_unverified_monobehaviour":"prefab_script_identity",
+    "startup_prefab_missing_or_duplicate_transform":"prefab_owner_transform",
+    "startup_prefab_wrong_child_transform":"prefab_child_transform",
+    "startup_prefab_resource_is_not_root":"prefab_root_transform",
+    "startup_prefab_wrong_parent_transform":"prefab_parent_transform",
+    "startup_prefab_cuphead_component_not_unique_at_root":"prefab_cuphead_identity",
+    "startup_prefab_wrong_resource_component":"prefab_resource_component",
+    "startup_prefab_object_slots_unverified":"prefab_slot_order",
 }
 
 
