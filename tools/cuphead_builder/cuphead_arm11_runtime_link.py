@@ -14,7 +14,9 @@ import tempfile
 NATIVE = Path(__file__).resolve().parent / "native"
 PLATFORM_ONLY = {"cuphead_pica_sprite_draw.c", "cuphead_pica_tex_citro3d.c",
                  "cuphead_pica_page_archive.c", "cuphead_ndsp_pcm16_3ds.c",
-                 "cuphead_stage_pcm_file_3ds.c","cuphead_hid_3ds.c"}  # SDK graphics/audio and platform stdio
+                 "cuphead_stage_pcm_file_3ds.c","cuphead_hid_3ds.c",
+                 # SDK stdio adapter and the session that binds it to generated CIL.
+                 "cuphead_settings_pref_store.c", "cuphead_boot_settings_session.c"}
 PRIVATE_INPUTS = {"cup_levels_verified_source"}
 LIBC_INPUTS = {
     "memcpy", "memmove", "memset", "memcmp",
