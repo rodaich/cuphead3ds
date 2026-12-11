@@ -233,3 +233,61 @@ int main(void) {
                     "cuphead_unity_objects.c","cuphead_managed_string.c","cuphead_object_arena.c")],
                 "-o",str(elf)],check=True)
             arm.FixedTimeTests.run_elf(self,elf,instruction_budget=250000)
+
+    @unittest.skipUnless(audit() and os.getenv("ARM11_CC"),"requires original CIL audit and ARM11 compiler")
+    def test_original_light_awake_runs_native_boot_resource_path(self):
+        from tools.cuphead_builder.cuphead_first_awake_arm import emit_light_entry
+        from tools.cuphead_builder.cuphead_player_template_native import run_private_arm11
+
+        methods=aot.read_methods(audit(),p.GAME)
+        key=methods[p.INIT]["instructions"][4]["operand"]["value"]
+        program=emit_light_entry(methods,key)
+        with self.assertRaisesRegex(ValueError,"wrong_resource_key"):
+            emit_light_entry(methods,key+"x")
+        # Reuse the existing typed clone fixture, not a simulated game's
+        # framebuffer or a claim that its real prefab Awake has executed.
+        program+="""
+#define main resource_fixture_main
+#include "cuphead_boot_resource_test.c"
+#undef main
+int main(void) {
+    static const uint16_t units[]={@key@};
+    CHECK(cup_rt_bind_arena(arena,sizeof arena));
+    generation=cup_rt_generation();
+    unsigned char *go=cup_rt_new(CUP_NATIVE_GAMEOBJECT,4);
+    unsigned char *tr=cup_rt_new(CUP_NATIVE_TRANSFORM,4);
+    unsigned char *first=cup_rt_new(0x020003eeu,4);
+    unsigned char *prefab_owner=cup_rt_new(CUP_NATIVE_GAMEOBJECT,4);
+    expected_asset=cup_rt_new(BOOT_TYPE,4);
+    original_key=cup_rt_intern_string(units,@len@u);
+    CHECK(go && tr && first && prefab_owner && expected_asset && original_key);
+    CHECK(cup_u_register(go,go) && cup_u_register(tr,go) && cup_u_register(first,go) &&
+          cup_u_register(prefab_owner,prefab_owner) && cup_u_register(expected_asset,prefab_owner) &&
+          cup_u_publish_transform_parent(tr,0,CUP_NATIVE_TRANSFORM) &&
+          cup_u_publish_gameobject_active_self(go,1) &&
+          cup_u_scene_membership_open(generation,0,0));
+    uint32_t rate=0,light=0,full=0;
+    CHECK(!cup_aot_06000d9b(first) && !cup_u_first_awake_read_frame_rate(&rate));
+    const CupSceneMembershipComponent scene[]={{tr,tr,0},{first,tr,0}};
+    CHECK(cup_u_scene_membership_admit(generation,tr,scene,2) &&
+          cup_u_scene_membership_set_complete(generation,1));
+    CHECK(!cup_aot_06000d9b(first) && !calls &&
+          cup_u_boot_read_flag(0x04001708u,&light) && !light);
+    mode=1;
+    CHECK(cup_u_bind_boot_resource(generation,original_key,expected_asset,clone,&calls) &&
+          cup_aot_06000d9b(first) && calls==1 &&
+          cup_u_first_awake_read_frame_rate(&rate) && rate==60 &&
+          cup_u_boot_read_flag(0x04001708u,&light) && light==1 &&
+          cup_u_boot_read_flag(0x04001709u,&full) && full==0);
+    CHECK(cup_aot_06000d9b(first) && calls==1 &&
+          cup_u_boot_read_flag(0x04001708u,&light) && light==1);
+    CHECK(cup_u_boot_store_flag(0x8c898u,0u) && cup_u_boot_store_flag(0x8c91cu,1u) &&
+          cup_aot_06000d9b(first) && calls==1 &&
+          cup_u_boot_read_flag(0x04001708u,&light) && light==0 &&
+          cup_u_boot_read_flag(0x04001709u,&full) && full==1);
+    return 0;
+}
+""".replace("@key@",",".join(str(ord(c))+"u" for c in key)).replace("@len@",str(len(key)))
+        run_private_arm11(program,os.environ["ARM11_CC"],extra_sources=(
+            "cuphead_first_awake.c","cuphead_boot_resource.c","cuphead_boot_statics.c",
+            "cuphead_scene_membership.c","cuphead_managed_string.c"))
