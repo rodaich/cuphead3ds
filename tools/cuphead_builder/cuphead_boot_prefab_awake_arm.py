@@ -1,4 +1,4 @@
-"""Compile the verified initial part of Cuphead.Awake, not its pending tail."""
+"""Compile the verified original Cuphead.Awake stages."""
 from . import cuphead_persistent_awake_proof as proof
 from .cuphead_collision_layout import blob,table_name,type_name
 from .cuphead_transform_list_proof import at,exact_body
@@ -89,5 +89,35 @@ CupBootPrefabAwake cup_aot_boot_prefab_awake_prefix(unsigned char *cuphead)
     /* Continue at IL_8c9a5. The original noise prefab, parent transform,
      * settings, and conditional toast are required before successful Awake. */
     return CUP_PREFAB_AWAKE_CONTINUE;
+}
+'''
+
+
+def emit_complete(methods):
+    from .cuphead_boot_settings_source import verify_archive
+    verify_archive(methods)
+    offsets={i["offset"]:i for i in methods[proof.OWNER_AWAKE]["instructions"]}
+    proof.need(offsets[0x8c9c7]["opcode"]=="callvirt" and
+               offsets[0x8c9cc]["opcode"]=="call",
+               "boot_prefab_noise_settings_boundary_unverified")
+    return r'''
+#include "cuphead_boot_prefab_awake.h"
+#include "cuphead_boot_statics.h"
+#include "cuphead_object_arena.h"
+
+CupBootPrefabAwake cup_aot_boot_prefab_awake(unsigned char *cuphead,
+    unsigned char *noise_prototype,CupBootNoiseInstantiate instantiate,void *noise_context,
+    CupBootSettingsGetData get_data,void *settings_context)
+{
+    const uint32_t generation=cup_rt_generation();
+    const CupBootPrefabAwake prefix=cup_aot_boot_prefab_awake_prefix(cuphead);
+    if (prefix!=CUP_PREFAB_AWAKE_CONTINUE)
+        return prefix==CUP_PREFAB_AWAKE_DUPLICATE_RETURN ? prefix : CUP_PREFAB_AWAKE_FAULT;
+    unsigned char *current=0;
+    if (!cup_aot_boot_noise_resume(cuphead,noise_prototype,instantiate,noise_context) ||
+        !cup_aot_boot_settings_resume(cuphead,get_data,settings_context) ||
+        generation!=cup_rt_generation() || !cup_u_boot_read_current(&current) || current!=cuphead)
+        return CUP_PREFAB_AWAKE_FAULT;
+    return CUP_PREFAB_AWAKE_COMPLETE;
 }
 '''

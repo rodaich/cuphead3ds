@@ -357,3 +357,54 @@ int main(void) {
             "cuphead_boot_owner_name.c","cuphead_boot_statics.c","cuphead_death_effect_name.c",
             "cuphead_managed_string.c","cuphead_scene_membership.c","cuphead_unity_destroy.c",
             "cuphead_unity_create.c"))
+
+    @unittest.skipUnless(audit() and os.getenv("ARM11_CC"),"requires original audit and ARM11 compiler")
+    def test_prefab_awake_dispatches_verified_stages_in_order(self):
+        from tools.cuphead_builder.cuphead_boot_prefab_awake_arm import emit_complete
+        from tools.cuphead_builder.cuphead_player_template_native import run_private_arm11
+        methods=aot.read_methods(audit(),p.GAME)
+        run_private_arm11(emit_complete(methods)+r"""
+static _Alignas(8) unsigned char arena[256];
+static unsigned char actor, prototype;
+static unsigned char *current=&actor;
+static unsigned calls, fail_stage;
+static CupBootPrefabAwake prefix;
+int cup_u_boot_read_current(unsigned char **out) { *out=current; return 1; }
+CupBootPrefabAwake cup_aot_boot_prefab_awake_prefix(unsigned char *receiver)
+{
+    return receiver==&actor && calls++==0 ? prefix : CUP_PREFAB_AWAKE_FAULT;
+}
+int cup_aot_boot_noise_resume(unsigned char *receiver,unsigned char *source,
+    CupBootNoiseInstantiate provider,void *context)
+{
+    return calls++==1 && receiver==&actor && source==&prototype &&
+        !provider && context==&prototype && fail_stage!=1;
+}
+int cup_aot_boot_settings_resume(unsigned char *receiver,CupBootSettingsGetData provider,void *context)
+{
+    return calls++==2 && receiver==&actor && !provider && context==&actor && fail_stage!=2;
+}
+static CupBootPrefabAwake execute(void)
+{
+    calls=0;
+    return cup_aot_boot_prefab_awake(&actor,&prototype,0,&prototype,0,&actor);
+}
+int main(void)
+{
+    if (!cup_rt_bind_arena(arena,sizeof arena)) return 7;
+    prefix=CUP_PREFAB_AWAKE_DUPLICATE_RETURN;
+    if (execute()!=CUP_PREFAB_AWAKE_DUPLICATE_RETURN || calls!=1) return 1;
+    prefix=CUP_PREFAB_AWAKE_FAULT;
+    if (execute()!=CUP_PREFAB_AWAKE_FAULT || calls!=1) return 2;
+    prefix=CUP_PREFAB_AWAKE_CONTINUE;
+    fail_stage=1;
+    if (execute()!=CUP_PREFAB_AWAKE_FAULT || calls!=2) return 3;
+    fail_stage=2;
+    if (execute()!=CUP_PREFAB_AWAKE_FAULT || calls!=3) return 4;
+    fail_stage=0;
+    if (execute()!=CUP_PREFAB_AWAKE_COMPLETE || calls!=3) return 5;
+    current=0;
+    if (execute()!=CUP_PREFAB_AWAKE_FAULT || calls!=3) return 6;
+    return 0;
+}
+""",os.environ["ARM11_CC"])

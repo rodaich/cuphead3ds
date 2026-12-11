@@ -96,7 +96,7 @@ def probe(assembly,methods_path,boot_scene,prefab,*,first_awake_source=None,pref
                 refs["0x02000afc"]="SceneLoader"
                 prefab_result=lower(0x06000d96)
             if prefab_awake_source is not None:
-                from .cuphead_boot_prefab_awake_arm import prove_prefix,emit_prefix
+                from .cuphead_boot_prefab_awake_arm import prove_prefix,emit_prefix,emit_complete
                 from .cuphead_levels_private_data import exclusive_write
                 try:
                     from .cuphead_boot_settings_source import raw_layout,emit_native
@@ -107,11 +107,14 @@ def probe(assembly,methods_path,boot_scene,prefab,*,first_awake_source=None,pref
                       if settings else "source unverified; execution=false")
                 try:
                     prove_prefix(md,game)
-                    exclusive_write(prefab_awake_source,(emit_prefix(game)+(native_noise or "")+settings).encode("ascii"))
+                    complete=emit_complete(game) if native_noise and settings else ""
+                    exclusive_write(prefab_awake_source,(emit_prefix(game)+(native_noise or "")+settings+complete).encode("ascii"))
                 except (ValueError,KeyError,TypeError,OSError,Unsupported):
                     prefab_result="original prefab Awake prefix source unverified; execution=false"
                 else:
-                    prefab_result=("original prefab Awake prefix and typed noise continuation translated; execution=false"
+                    prefab_result=("original prefab Awake entry composed; runtime providers pending; execution=false"
+                                   if complete else
+                                   "original prefab Awake prefix and typed noise continuation translated; execution=false"
                                    if native_noise else
                                    "original prefab Awake prefix translated; noise continuation pending; execution=false")
         start_phase="managed_coroutine"
