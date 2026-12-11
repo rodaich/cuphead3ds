@@ -34,7 +34,11 @@ class CastOps(unittest.TestCase):
                             str(c), "-o", str(exe)], check=True)
             status = subprocess.run([str(exe)]).returncode
             if trap:
-                self.assertLess(status, 0)
+                if os.name == "nt":
+                    # Windows reports __builtin_trap as STATUS_ILLEGAL_INSTRUCTION.
+                    self.assertEqual(status & 0xffffffff, 0xc000001d)
+                else:
+                    self.assertLess(status, 0)
             else:
                 self.assertEqual(status, 0)
 

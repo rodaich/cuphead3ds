@@ -27,7 +27,11 @@ class ScalarOps(unittest.TestCase):
                             "-fno-fast-math", str(c), "-o", str(exe)], check=True)
             result = subprocess.run([str(exe)])
             if trap:
-                self.assertLess(result.returncode, 0)
+                if os.name == "nt":
+                    # Windows reports __builtin_trap as STATUS_ILLEGAL_INSTRUCTION.
+                    self.assertEqual(result.returncode & 0xffffffff, 0xc000001d)
+                else:
+                    self.assertLess(result.returncode, 0)
             else:
                 self.assertEqual(result.returncode, 0)
 
