@@ -14,7 +14,11 @@ except ImportError:
 UNITY_UI="UnityEngine.UI"
 UI_BEHAVIOUR="UnityEngine.EventSystems.UIBehaviour"
 STRONG_MONO=bytes.fromhex("b77a5c561934e089")
-ENGINE_VALUE_WIDTHS={"UnityEngine.Vector2":8,"UnityEngine.Vector3":12}
+ENGINE_VALUE_FIELDS={
+    "UnityEngine.Vector2":("x","y"),"UnityEngine.Vector3":("x","y","z"),
+    "UnityEngine.Vector4":("x","y","z","w"),"UnityEngine.Quaternion":("x","y","z","w"),
+    "UnityEngine.Color":("r","g","b","a"),
+}
 ENGINE_REF_SCOPES={
     "UnityEngine.MonoBehaviour":"UnityEngine.CoreModule",
     "UnityEngine.GameObject":"UnityEngine.CoreModule",
@@ -117,14 +121,37 @@ class RawStorage:
         kind=table_name(scope)
         need(kind=="AssemblyRef" and scope.row is not None,
              "unexpected_nested_reference_scope" if kind=="TypeRef" else "unsupported_direct_reference_scope_kind")
-        need(str(scope.row.Name)==module,"declared_reference_module_mismatch")
         need(type_name(ref)==expected_name,"declared_reference_name_mismatch")
-        table=self.linked_image(scope.row,module).net.mdtables
+        declared=str(scope.row.Name)
+        declared_ref=scope.row
+        if declared=="UnityEngine" and module in ENGINE_OBJECT_IMAGE_SCOPES:
+            declared_ref=self.engine_forwarder(ref,expected_name)
+            declared=str(declared_ref.Name)
+        need(declared==module,"declared_reference_module_mismatch")
+        table=self.linked_image(declared_ref,module).net.mdtables
         nested={id(n.NestedClass.row) for n in rows(table,"NestedClass")}
         targets=[r for r in rows(table,"TypeDef") if type_name(r)==expected_name and id(r) not in nested]
         need(len(targets)==1,"linked_reference_typedef_not_unique")
         self.external_cache[key]=(table,targets[0])
         return self.external_cache[key]
+
+    def engine_forwarder(self,ref,expected_name):
+        # Older managed plugins can reference the UnityEngine facade. Use the
+        # original ExportedType AssemblyRef edge, not a type-name fallback.
+        scope=ref.ResolutionScope
+        need(table_name(scope)=="AssemblyRef" and scope.row is not None
+             and str(scope.row.Name)=="UnityEngine" and type_name(ref)==expected_name,
+             "unverified_engine_forwarder")
+        table=self.linked_image(scope.row,"UnityEngine").net.mdtables
+        need(not any(type_name(r)==expected_name for r in rows(table,"TypeDef")),
+             "unverified_engine_forwarder")
+        exports=[r for r in rows(table,"ExportedType") if type_name(r)==expected_name]
+        need(len(exports)==1 and exports[0].Flags.tdForwarder,"unverified_engine_forwarder")
+        impl=exports[0].Implementation
+        need(table_name(impl)=="AssemblyRef" and impl.row is not None
+             and any(r is impl.row for r in rows(table,"AssemblyRef"))
+             and str(impl.row.Name) in ENGINE_OBJECT_IMAGE_SCOPES,"unverified_engine_forwarder")
+        return impl.row
 
     def linked_image(self,assembly_ref,module):
         need(type(module) is str and re.fullmatch(r"[A-Za-z_][A-Za-z0-9_.]*",module)
@@ -301,6 +328,8 @@ class RawStorage:
             scope=ref.ResolutionScope
             want=type_name(ref)
             declared=str(scope.row.Name) if table_name(scope)=="AssemblyRef" and scope.row is not None else ""
+            if declared=="UnityEngine":
+                declared=str(self.engine_forwarder(ref,want).Name)
             need(declared in ENGINE_OBJECT_IMAGE_SCOPES and want.startswith("UnityEngine."),
                  "engine_reference_inheritance_unverified")
             table,target=self.scoped(ref,declared,want)
@@ -356,6 +385,8 @@ class RawStorage:
                     raise StageStorageError("unsupported_reference_clr_class")
                 # Both the source AssemblyRef and the linked raw class must
                 # match. Do not infer a type from its namespace or filename.
+                if declared=="UnityEngine" and name.startswith("UnityEngine."):
+                    declared=str(self.engine_forwarder(row,name).Name)
                 need(declared in ENGINE_OBJECT_IMAGE_SCOPES and name.startswith("UnityEngine."),
                      "unsupported_reference_external_image")
                 module=declared
@@ -393,8 +424,9 @@ class RawStorage:
         row,kind,tok=self.row(coded)
         name=type_name(row)
         if kind:
-            width=ENGINE_VALUE_WIDTHS.get(name)
-            need(width is not None,"opaque_value_storage")
+            names=ENGINE_VALUE_FIELDS.get(name)
+            need(names is not None,"opaque_value_storage")
+            width=len(names)*4
             table,target=self.scoped(row,"UnityEngine.CoreModule",name)
             parent=target.Extends
             need(table_name(parent)=="TypeRef" and table_name(parent.row.ResolutionScope)=="AssemblyRef"
@@ -403,7 +435,8 @@ class RawStorage:
             self.scoped(parent.row,"mscorlib","System.ValueType")
             got=self.md.value_layout(table,target)
             need(got[:3]==(width,4,()) and got[3]==tuple((i,4) for i in range(0,width,4))
-                 and [str(f.row.Name) for f in target.FieldList if not f.row.Flags.fdStatic]==list("xyz"[:width//4]),
+                 and tuple((str(f.row.Name),blob(f.row.Signature)) for f in target.FieldList if not f.row.Flags.fdStatic)
+                     ==tuple((n,b"\x06\x0c") for n in names),
                  "opaque_value_storage")
             return width,4
         parent=row.Extends

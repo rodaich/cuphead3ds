@@ -361,7 +361,8 @@ class LinkedUnityUiStorageTests(unittest.TestCase):
         core_identity=assembly("UnityEngine.CoreModule")
         ui_ref=copy.deepcopy(ui_identity)
         core_ref=copy.deepcopy(core_identity)
-        raw.tables.AssemblyRef=Row(rows=[ui_ref])
+        raw.tables.AssemblyRef=Row(rows=[ui_ref,core_ref])
+        raw.refs[0].ResolutionScope=link("AssemblyRef",core_ref)
         core_type=Row(TypeNamespace="UnityEngine",TypeName="MonoBehaviour")
         engine_ref=Row(TypeNamespace="UnityEngine",TypeName="MonoBehaviour",
                        ResolutionScope=link("AssemblyRef",core_ref))
@@ -428,3 +429,120 @@ class LinkedUnityUiStorageTests(unittest.TestCase):
             external_base.FieldList=leaf.FieldList
             with self.assertRaisesRegex(m.StageStorageError,"unverified_ui_zero_prefix"):
                 raw.build(scope,(canon,))
+
+    def test_scoped_ui_storage_slots_allocate_without_game_rid_alias(self):
+        import os
+        from tools.cuphead_builder.cuphead_boot_prefab_abi import (
+            UI_NATIVE_BASE,bind_linked_ui,collect,emit,linked_ui_layouts,
+        )
+        from tools.cuphead_builder.cuphead_player_template_native import run_private_arm11
+        with tempfile.TemporaryDirectory() as directory:
+            raw,canon,_,_,_,_,_=self.linked_fixture(Path(directory))
+            source={"original_assembly_sha256":raw.digest,"owners":[{"components":[
+                {"kind":"Transform"},
+                {"kind":"MonoBehaviour","script":[m.ASSEMBLY,"","AbstractMonoBehaviour"]},
+                {"kind":"MonoBehaviour","script":[m.UNITY_UI,"UnityEngine.UI","SyntheticControl"]}]}]}
+            def managed(key):
+                return raw.build(key,(canon,))["authoritative_component"]
+            ui=linked_ui_layouts(source,raw,(canon,))
+            report=collect(source,raw.digest,{"GameObject":4,"Transform":4},managed)
+            self.assertIsNone(report["components"][2])
+            for bad in ("digest","order","slot","rid"):
+                forged=copy.deepcopy(ui)
+                if bad=="digest":
+                    forged["linked_image_sha256"]="e"*64
+                elif bad=="order":
+                    forged["component_slots"]*=2
+                    forged["verified_rows"]=forged["source_rows"]=2
+                elif bad=="slot":
+                    forged["component_slots"][0][0]=1
+                elif bad=="rid":
+                    forged["layouts"][0]["authoritative_component"]["typedef_token"]=0x02a0035c
+                with self.subTest(bad=bad),self.assertRaisesRegex(ValueError,"boot_ui_"):
+                    bind_linked_ui(source,report,forged)
+                self.assertIsNone(report["components"][2])
+            bind_linked_ui(source,report,ui)
+            base_rid=int(m.BASE,16)&0xffffff
+            tag=UI_NATIVE_BASE|base_rid
+            self.assertEqual(report["components"][2],(0,tag,4))
+            self.assertEqual(report["components"][1][1],int(m.BASE,16))
+            self.assertEqual(report["counts"]["foreign_script"],0)
+            self.assertEqual(report["counts"]["foreign_ui_bound"],1)
+            self.assertEqual(ui["runtime_storage_tags"][0]["native_tag"],tag)
+            if not os.getenv("ARM11_CC"):
+                return
+            run_private_arm11(emit(report)+r'''
+#include "cuphead_object_arena.h"
+#include "cuphead_unity_create.h"
+static _Alignas(8) unsigned char arena[160];
+static const CupPrefabOwnerSpec owner={
+    4,UINT32_MAX,1,CUP_U_TRANSFORM_PLAIN,0,
+    {{0,0,0},{0,0,0,0x3f800000u},{0x3f800000u,0x3f800000u,0x3f800000u}}
+};
+int main(void){
+    unsigned char *owners[1],*out[3];
+    if(!cup_rt_bind_arena(arena,sizeof arena) ||
+       !cup_u_materialize_prefab_structure(cup_rt_generation(),&owner,1,cup_boot_prefab_component_abi,
+                                          cup_boot_prefab_component_abi_count,owners,out)) return 1;
+    if(cup_rt_typeof(out[1])!=0x0200035cu || cup_rt_typeof(out[2])!=0x02a0035cu ||
+       !cup_u_is_registered_component(out[1],0x0200035cu) ||
+       !cup_u_is_registered_component(out[2],0x02a0035cu) ||
+       cup_u_is_registered_component(out[2],0x0200035cu)) return 2;
+    return 0;
+}
+''',os.environ["ARM11_CC"],extra_sources=("cuphead_prefab_materialize.c","cuphead_prefab_reference_boot.c"))
+
+    def test_linked_color_requires_four_original_float_fields(self):
+        raw,_,_,_=fixture()
+        color=Row(TypeNamespace="UnityEngine",TypeName="Color")
+        signed=Row(Name="mscorlib",MajorVersion=4,MinorVersion=0,BuildNumber=0,RevisionNumber=0,
+                   Culture="",PublicKey=m.STRONG_MONO,Flags=Row(afPublicKey=False))
+        value_ref=Row(TypeNamespace="System",TypeName="ValueType",ResolutionScope=link("AssemblyRef",signed))
+        color.Extends=link("TypeRef",value_ref)
+        color.FieldList=[Row(row=Row(Name=n,Signature=b"\x06\x0c",Flags=Row(fdStatic=False))) for n in "rgba"]
+        raw.refs.append(color)
+        raw.scoped=lambda ref,module,name:(raw.tables,ref)
+        raw.md.value_layout=lambda table,target:(16,4,(),tuple((i,4) for i in range(0,16,4)))
+        self.assertEqual(raw.value_shape((2<<2)|1),(16,4))
+        color.FieldList[0].row.Signature=b"\x06\x08"
+        with self.assertRaisesRegex(m.StageStorageError,"opaque_value_storage"):
+            raw.value_shape((2<<2)|1)
+
+    def test_ui_can_follow_exact_unity_facade_export_but_not_a_decoy(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root=Path(directory)
+            raw,canon,_,_,_,_,_=self.linked_fixture(root)
+            original_load=raw.md.load
+            ui=original_load(root/"UnityEngine.UI.dll")
+            ui_core_ref=ui.net.mdtables.TypeRef.rows[0]
+            core_ref=ui_core_ref.ResolutionScope.row
+            unity=copy.deepcopy(core_ref)
+            unity.Name="UnityEngine"
+            ui_core_ref.ResolutionScope=link("AssemblyRef",copy.deepcopy(unity))
+            export=Row(TypeNamespace="UnityEngine",TypeName="MonoBehaviour",Flags=Row(tdForwarder=True),
+                       Implementation=link("AssemblyRef",core_ref))
+            facade=Row(Assembly=Row(rows=[unity]),TypeDef=Row(rows=[]),
+                       AssemblyRef=Row(rows=[core_ref]),ExportedType=Row(rows=[export]))
+            (root/"UnityEngine.dll").write_bytes(b"controlled forwarder")
+            raw.md.load=lambda path:Row(net=Row(mdtables=facade)) if path.name=="UnityEngine.dll" else original_load(path)
+            scope=(m.UNITY_UI+".dll","UnityEngine.UI","SyntheticControl")
+            self.assertEqual(raw.linked_ui().build(scope,(canon,))["authoritative_component"]["instance_payload_bytes"],4)
+            for bad in ("unlisted", "ambiguous", "wrong-module", "not-forwarder"):
+                export.Implementation=link("AssemblyRef",core_ref)
+                facade.ExportedType.rows=[export]
+                export.Flags.tdForwarder=True
+                facade.AssemblyRef.rows=[core_ref]
+                if bad=="unlisted":
+                    export.Implementation.row=copy.deepcopy(core_ref)
+                elif bad=="ambiguous":
+                    facade.ExportedType.rows.append(export)
+                elif bad=="wrong-module":
+                    to=copy.deepcopy(core_ref)
+                    to.Name="UnityEngine.PhysicsModule"
+                    export.Implementation.row=to
+                    facade.AssemblyRef.rows=[to]
+                else:
+                    export.Flags.tdForwarder=False
+                with self.subTest(bad=bad),self.assertRaisesRegex(m.StageStorageError,
+                    "unverified_engine_forwarder|declared_reference_module_mismatch"):
+                    raw.linked_ui().build(scope,(canon,))

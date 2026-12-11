@@ -1,16 +1,25 @@
 """Bind source-order startup component records to independently proved ABIs."""
 from collections import Counter
+import re
 
 from .cuphead_prefab_binding import ENGINE_TAGS,size_ok
 from .cuphead_stage_managed_storage import RawStorage,StageStorageError,UNITY_UI
 from .cuphead_startup_prefab_source import GAME,need
 
 
+# Reserve this one bank for proof-linked UnityEngine.UI TypeDefs.
+# Game TypeDefs, engine component wrappers, and generic CLR objects use
+# disjoint ranges. The image digest remains part of each binding receipt.
+UI_NATIVE_BASE=0x02a00000
+UI_NATIVE_LIMIT=0x02b00000
+
 SAFE_STORAGE_GAPS={
     "unverified_component_inheritance","unverified_component_layout","managed_storage_capacity",
     "unsupported_field_storage","unsupported_generic_storage","unsupported_reference_external_image",
     "unsupported_reference_base_shape","unsupported_reference_clr_class","opaque_value_storage",
     "unverified_script_typedef","linked_reference_image_unavailable","linked_reference_identity_mismatch",
+    "linked_ui_reference_unverified","declared_reference_module_mismatch","unverified_engine_forwarder",
+    "unverified_ui_zero_prefix","unsupported_value_type","unsupported_field_signature",
 }
 
 
@@ -47,7 +56,7 @@ def collect(prefab,digest,engine_sizes,managed):
                                  ("cuphead-arm32-source-component-v1",GAME,digest,True,namespace,type_name),
                                  "boot_prefab_abi_script_identity_mismatch")
                             tag,size=(value.get(k) for k in ("typedef_token","instance_payload_bytes"))
-                            need(type(tag) is int and 0x02000000<tag<0x02f00000 and size_ok(size) and
+                            need(type(tag) is int and 0x02000000<tag<UI_NATIVE_BASE and size_ok(size) and
                                  (tag not in identities or identities[tag]==key),
                                  "boot_prefab_abi_bad_managed_layout")
                             identities[tag]=key
@@ -82,17 +91,21 @@ def linked_ui_layouts(prefab,raw,canonical):
                 and script[0] in (UNITY_UI,UNITY_UI+".dll")):
             ui_rows.setdefault((UNITY_UI+".dll",*script[1:]),[]).append(slot)
     result={"source_rows":sum(map(len,ui_rows.values())),"verified_rows":0,
-            "layouts":[],"component_slots":[],"execution":False}
+            "layouts":[],"component_slots":[],"execution":False,"linked_image_sha256":None,
+            "layout_gaps":Counter()}
     if not ui_rows:
         return result
     try:
         linked=raw.linked_ui()
-    except StageStorageError:
+    except StageStorageError as exc:
+        result["layout_gaps"][str(exc) if str(exc) in SAFE_STORAGE_GAPS else "unlinked_ui_image"]+=result["source_rows"]
         return result
+    result["linked_image_sha256"]=linked.digest
     for scope in sorted(ui_rows):
         try:
             layout=linked.build(scope,canonical)
-        except StageStorageError:
+        except StageStorageError as exc:
+            result["layout_gaps"][str(exc) if str(exc) in SAFE_STORAGE_GAPS else "other"]+=len(ui_rows[scope])
             continue
         layout_index=len(result["layouts"])
         result["layouts"].append(layout)
@@ -100,6 +113,63 @@ def linked_ui_layouts(prefab,raw,canonical):
         result["verified_rows"]+=len(ui_rows[scope])
     result["component_slots"].sort()
     return result
+
+
+def bind_linked_ui(prefab,report,evidence):
+    """Fill only the slots with complete image-scoped allocation evidence.
+
+    A field-size proof does not authorize running Awake or treating zero-fill
+    as authored serialized state. This table is storage, not lifecycle.
+    """
+    if not evidence["component_slots"]:
+        return
+    digest=evidence["linked_image_sha256"]
+    need(type(digest) is str and re.fullmatch(r"[0-9a-f]{64}",digest),"boot_ui_image_digest")
+    source=[(i,c) for i,o in enumerate(prefab["owners"]) for c in o["components"]]
+    prepared,identities,scopes={},{},set()
+    proofs=evidence["layouts"]
+    need(len(source)==len(report["components"]) and
+         len(evidence["component_slots"])==evidence["verified_rows"]<=evidence["source_rows"],
+         "boot_ui_slot_count")
+    for proof in proofs:
+        abi=proof["authoritative_component"]
+        scope=(abi.get("namespace"),abi.get("class"))
+        token,size=abi.get("typedef_token"),abi.get("instance_payload_bytes")
+        need(abi.get("abi")=="cuphead-arm32-source-component-v1" and
+             abi.get("assembly")==proof.get("assembly")==UNITY_UI+".dll" and
+             abi.get("assembly_sha256")==proof.get("assembly_sha256")==digest and
+             abi.get("inherits_verified_engine_monobehaviour") is True and
+             all(type(v) is str for v in scope) and scope[1] and scope not in scopes and
+             type(token) is int and 0x02000000<token<0x02100000 and token not in identities and
+             size_ok(size) and size<=65532 and size%4==0 and
+             proof.get("object_sizes",{}).get(f"0x{token:08x}")==size and
+             proof.get("ref_types",{}).get(f"0x{token:08x}")==(".".join(scope)).lstrip("."),
+             "boot_ui_scoped_layout")
+        tag=UI_NATIVE_BASE|(token&0x000fffff)
+        need(UI_NATIVE_BASE<tag<UI_NATIVE_LIMIT,"boot_ui_tag_bank")
+        identities[token]=(scope,tag,size)
+        scopes.add(scope)
+    previous=-1
+    for slot,layout_index in evidence["component_slots"]:
+        need(type(slot) is int and previous<slot<len(source) and type(layout_index) is int and
+             0<=layout_index<len(proofs) and report["components"][slot] is None,
+             "boot_ui_source_slot")
+        owner,component=source[slot]
+        scope,tag,size=identities[proofs[layout_index]["authoritative_component"]["typedef_token"]]
+        script=tuple(component.get("script") or ())
+        need(component["kind"]=="MonoBehaviour" and len(script)==3 and
+             script[0] in (UNITY_UI,UNITY_UI+".dll") and script[1:]==scope,
+             "boot_ui_source_identity")
+        prepared[slot]=(owner,tag,size)
+        previous=slot
+    for slot,row in prepared.items():
+        report["components"][slot]=row
+    report["counts"]["foreign_ui_bound"]+=len(prepared)
+    report["counts"]["foreign_script"]-=len(prepared)
+    evidence["runtime_storage_tags"]=[
+        {"image_sha256":digest,"typedef_token":token,"native_tag":tag}
+        for token,(_,tag,_) in sorted(identities.items())]
+
 
 
 def prove(prefab,md,digest,canonical):
@@ -115,6 +185,7 @@ def prove(prefab,md,digest,canonical):
     report=collect(prefab,digest,sizes,
                    lambda identity:raw.build(identity,canonical)["authoritative_component"])
     report["linked_ui"]=linked_ui_layouts(prefab,raw,canonical)
+    bind_linked_ui(prefab,report,report["linked_ui"])
     return report
 
 

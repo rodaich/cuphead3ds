@@ -89,7 +89,10 @@ def probe(assembly,methods_path,boot_scene,prefab,*,first_awake_source=None,pref
                     exclusive_write(prefab_ui_layouts,json.dumps(receipt,separators=(",",":")).encode("utf-8"))
                 print("Original startup prefab UI layouts:",
                       f"source_rows={ui['source_rows']} verified_rows={ui['verified_rows']} "
-                      f"verified_types={len(ui['layouts'])} execution=false")
+                      f"verified_types={len(ui['layouts'])} "
+                      f"storage_bound={counts['foreign_ui_bound']} "+
+                      ("gaps="+",".join(f"{k}:{v}" for k,v in sorted(ui["layout_gaps"].items()))+" "
+                       if ui["layout_gaps"] else "")+"execution=false")
                 safe_engine={x.name for x in ClassIDType}
                 gaps=",".join(k+":"+str(n) for k,n in sorted(original_abi["engine_missing"].items())
                               if k in safe_engine)
@@ -98,7 +101,7 @@ def probe(assembly,methods_path,boot_scene,prefab,*,first_awake_source=None,pref
                     prefab_abi=emit_abi(original_abi)
                 print("Original startup prefab component ABI:",
                       " ".join(f"{key}={counts[key]}" for key in (
-                          "engine","managed","engine_unmapped","managed_unverified","foreign_script"))+
+                          "engine","managed","engine_unmapped","managed_unverified","foreign_script","foreign_ui_bound"))+
                       (f" builtin_gaps={gaps}" if gaps else "")+
                       (f" managed_gaps={managed_gaps}" if managed_gaps else "")+
                       f" complete={'true' if prefab_abi else 'false'} execution=false")
