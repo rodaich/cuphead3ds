@@ -3802,6 +3802,29 @@ def lower_method(token, record, get_sig, methods, fields, enum32, ref_types, met
             elif op == "ldfld" and height and types[-1] == "collider-projection":
                 drops = adds = 1
                 required,pushed = ("collider-projection",),("float",)
+            elif persistent_awake and token==0x06000d96 and ins["offset"] in (0x8c96f,0x8c981,0x8c990,0x8c995):
+                kind="ref:0x01000012"
+                string="ref:"+MANAGED_STRING_TAG
+                site=ins["offset"]
+                if site==0x8c96f:
+                    drops,required=1,(kind,)
+                    statement=(f"if (!cup_u_schedule_gameobject_destroy_zero_delay({stack(1,kind)})) "
+                               "{ __builtin_trap(); }")
+                else:
+                    require(ref_types.get(MANAGED_STRING_TAG)=="System.String",
+                            "original Cuphead owner name requires checked managed strings")
+                    if site==0x8c981:
+                        drops,adds,required,pushed=1,1,(kind,),(string,)
+                        statement=(f"if (!cup_u_read_boot_owner_name({stack(1,kind)},&{stack(1,string)})) "
+                                   "{ __builtin_trap(); }")
+                    elif site==0x8c990:
+                        drops,adds,required,pushed=3,1,(string,string,string),(string,)
+                        statement=(f"if (!cup_u_replace_death_effect_clone_suffix({stack(3,string)},"
+                                   f"{stack(2,string)},{stack(1,string)},&{stack(3,string)})) __builtin_trap();")
+                    else:
+                        drops,required=2,(kind,string)
+                        statement=(f"if (!cup_u_set_boot_owner_name({stack(2,kind)},{stack(1,string)})) "
+                                   "{ __builtin_trap(); }")
             elif op=="call" and ins["offset"] in persistent_awake:
                 kind="ref:0x01000012"
                 if persistent_awake[ins["offset"]]==0x0a00015c:
@@ -6424,7 +6447,6 @@ def emit_c(methods, roots, fields=None, enum32=None, ref_types=None, method_owne
                           f"if (!cup_match_{k[2:]}(tag) || !cup_rt_store_ref(slot, obj, tag)) {{ __builtin_trap(); }} }}")
     if any("cup_u_read_death_effect_name(" in body for body in bodies):
         header += ["extern int cup_u_read_death_effect_name(const unsigned char *,unsigned char **);",
-                   "extern int cup_u_replace_death_effect_clone_suffix(const unsigned char *,const unsigned char *,const unsigned char *,unsigned char **);",
                    "extern int cup_u_set_death_effect_name(const unsigned char *,const unsigned char *);"]
     if any("cup_u_set_revive_root_position(" in body for body in bodies):
         header.append("extern int cup_u_set_revive_root_position(const unsigned char *,unsigned char *,const u32 *);")
@@ -6488,6 +6510,9 @@ def emit_c(methods, roots, fields=None, enum32=None, ref_types=None, method_owne
     if any("cup_u_dice_palace_static_finish(" in body for body in bodies):
         header.append("extern u32 cup_rt_generation(void);")
     for symbol,proto in (
+        ("cup_u_replace_death_effect_clone_suffix","int cup_u_replace_death_effect_clone_suffix(const unsigned char *,const unsigned char *,const unsigned char *,unsigned char **);"),
+        ("cup_u_read_boot_owner_name","int cup_u_read_boot_owner_name(const unsigned char *,unsigned char **);"),
+        ("cup_u_set_boot_owner_name","int cup_u_set_boot_owner_name(const unsigned char *,const unsigned char *);"),
         ("cup_u_boot_resource_load","int cup_u_boot_resource_load(unsigned char *,unsigned char **);"),
         ("cup_u_boot_resource_instantiate","int cup_u_boot_resource_instantiate(unsigned char *,unsigned char **);"),
         ("cup_u_first_awake_request_frame_rate","int cup_u_first_awake_request_frame_rate(u32);"),

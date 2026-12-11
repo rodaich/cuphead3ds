@@ -5,6 +5,9 @@ from .cuphead_transform_list_proof import at
 
 _SIGNATURES={
     "get_gameObject":("20001249","20001280f0","UnityEngine.GameObject",3,0x360),
+    "Destroy":("000101128205","00010112830c","UnityEngine.Object",4,0xf8b),
+    "get_name":("20000e","20000e",None,None,0xf8f),
+    "set_name":("2001010e","2001010e",None,None,0xf90),
     "SetActive":("20010102","20010102",None,None,0x489),
     "DontDestroyOnLoad":("000101128205","00010112830c","UnityEngine.Object",4,0xf91),
 }

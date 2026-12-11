@@ -869,6 +869,17 @@ int cup_u_commit_death_effect_object_name(const unsigned char *receiver,const un
     return cup_rt_typeof(receiver)==0x02000a09u && commit_component_object_name(receiver,name);
 }
 
+int cup_u_commit_boot_gameobject_name(const unsigned char *owner,const unsigned char *name)
+{
+    sync();
+    const unsigned i=find(owner);
+    if (cup_rt_typeof(name)!=CUP_MANAGED_STRING_TAG || i==count || !entries[i].alive ||
+        entries[i].owner!=i || entries[i].type!=CUP_NATIVE_GAMEOBJECT)
+        return 0;
+    entries[i].name=name;
+    return 1;
+}
+
 int cup_u_read_named_gameobject(const unsigned char *owner, const unsigned char **name)
 {
     sync();

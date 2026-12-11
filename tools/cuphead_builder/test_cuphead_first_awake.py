@@ -205,3 +205,19 @@ int main(void) {
                 *[str(native/f) for f in ("cuphead_first_start.c","cuphead_unity_objects.c","cuphead_object_arena.c")],
                 "-o",str(elf)],check=True)
             arm.FixedTimeTests.run_elf(self,elf,instruction_budget=250000)
+
+    @unittest.skipUnless(os.getenv("ARM11_CC"),"requires ARM11 compiler")
+    def test_boot_owner_name_updates_only_the_original_current_owner_on_arm11(self):
+        native=Path(__file__).with_name("native")
+        cc=shlex.split(os.environ["ARM11_CC"])
+        with tempfile.TemporaryDirectory() as tmp:
+            path=Path(tmp)
+            ld,elf=(path/x for x in ("entry.ld","test.elf"))
+            ld.write_text("ENTRY(main)\nSECTIONS { . = 0x10000; .text : { *(.text*) } }\n")
+            subprocess.run([*cc,"-march=armv6k","-marm","-mfloat-abi=hard","-mfpu=vfp","-ffreestanding",
+                "-nostdlib","-std=c11","-O2","-Wall","-Wextra","-Werror",f"-Wl,-e,main,-T,{ld}",
+                *[str(native/f) for f in ("cuphead_boot_owner_name_test.c","cuphead_boot_owner_name.c",
+                    "cuphead_boot_statics.c","cuphead_death_effect_name.c","cuphead_unity_create.c",
+                    "cuphead_unity_objects.c","cuphead_managed_string.c","cuphead_object_arena.c")],
+                "-o",str(elf)],check=True)
+            arm.FixedTimeTests.run_elf(self,elf,instruction_budget=250000)
