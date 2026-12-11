@@ -1,0 +1,80 @@
+"""Extract private authored GameObject/Transform state for the startup clone."""
+from pathlib import Path
+
+from .cuphead_original_boot_scene import file_sha
+from .cuphead_player_template import bit,pose
+from .cuphead_stage_world_plan import bits
+
+RECT_FIELDS=("m_AnchorMin","m_AnchorMax","m_AnchoredPosition","m_SizeDelta","m_Pivot")
+
+
+def need(ok,label):
+    if not ok:
+        raise ValueError(label)
+
+
+def spatial_state(resources,owners):
+    rows=[]
+    for index,owner in enumerate(owners):
+        components=owner["components"]
+        transforms=[(i,c) for i,c in enumerate(components) if c["kind"] in ("Transform","RectTransform")]
+        need(len(transforms)==1,"boot_prefab_spatial_bad_transform")
+        slot,transform=transforms[0]
+        game=resources.read(tuple(owner["scope"]))
+        xyz=resources.read(tuple(transform["scope"]))
+        name,layer,tag=(game.get(k) for k in ("m_Name","m_Layer","m_Tag"))
+        need(type(name) is str and len(name.encode("utf-16-le","strict"))<=4096 and
+             type(layer) is int and 0<=layer<=31 and type(tag) is int and 0<=tag<=65535,
+             "boot_prefab_spatial_bad_gameobject")
+        parent=owner["parent"]
+        need((index==0 and parent is None) or (type(parent) is int and 0<=parent<index),
+             "boot_prefab_spatial_bad_parent")
+        rect=transform["kind"]=="RectTransform"
+        local=pose(xyz)
+        rows.append(dict(parent=parent,transform_slot=slot,active=bit(game.get("m_IsActive")),
+                         layer=layer,tag=tag,name=name,rect=rect,
+                         pose=[list(local[f]) for f in ("m_LocalPosition","m_LocalRotation","m_LocalScale")],
+                         rect_words=[list(bits(xyz,field,"xy")) for field in RECT_FIELDS] if rect else []))
+    need(bool(rows),"boot_prefab_spatial_empty")
+    return rows
+
+
+def bind_spatial(resources,data,owners):
+    names={o["scope"][0] for o in owners}
+    names.update(c["scope"][0] for o in owners for c in o["components"])
+    need(all(Path(name).name==name and (data/name).is_file() and not (data/name).is_symlink() for name in names),
+         "boot_prefab_spatial_bad_source")
+    sources={name:file_sha(data/name) for name in sorted(names)}
+    result=spatial_state(resources,owners)
+    need(all(digest==file_sha(data/name) for name,digest in sources.items()),"boot_prefab_spatial_source_changed")
+    return {"rows":result,"sources":sources}
+
+
+def emit_spatial(rows):
+    def word(v):
+        if isinstance(v,(list,tuple)):
+            return "{"+",".join(word(x) for x in v)+"}"
+        need(type(v) is int and 0<=v<=0xffffffff,"boot_prefab_spatial_invalid_word")
+        return f"0x{v:08x}u"
+    need(1<=len(rows)<=1024,"boot_prefab_spatial_size")
+    spans,names=[],[]
+    for r in rows:
+        raw=r["name"].encode("utf-16-le","strict")
+        units=tuple(int.from_bytes(raw[i:i+2],"little") for i in range(0,len(raw),2))
+        spans.append((len(names),len(units)))
+        names.extend(units)
+    lines=['#include "cuphead_boot_prefab_spatial.h"',
+           'const uint16_t cup_boot_prefab_names[]='+word(names or [0])+';',
+           'const CupBootPrefabSpatial cup_boot_prefab_spatial[]={']
+    for i,(r,span) in enumerate(zip(rows,spans)):
+        parent=0xffffffff if r["parent"] is None else r["parent"]
+        need((i==0 and parent==0xffffffff or type(parent) is int and 0<=parent<i)
+             and len(r["pose"])==3 and tuple(map(len,r["pose"]))==(3,4,3)
+             and type(r["rect"]) is bool and
+             (tuple(map(len,r["rect_words"]))==(2,)*5 if r["rect"] else r["rect_words"]==[]),
+             "boot_prefab_spatial_row_shape")
+        head=(parent,r["transform_slot"],r["active"],r["layer"],r["tag"],*span,int(r["rect"]))
+        values=(*head,r["pose"],r["rect_words"] or ((0,0),)*5)
+        lines.append(word(values)+",")
+    lines+=["};",f"const uint32_t cup_boot_prefab_spatial_count={len(rows)}u;",""]
+    return "\n".join(lines).encode("ascii")

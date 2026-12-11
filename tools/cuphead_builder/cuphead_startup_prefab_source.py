@@ -407,6 +407,12 @@ def plan(installation,methods_path=None):
         noise=source_noise_prefab(resources,source_component)
     except (ValueError,KeyError,TypeError):
         pass
+    from .cuphead_boot_prefab_spatial import bind_spatial
+    spatial=None
+    try:
+        spatial=bind_spatial(resources,data,owners)
+    except (ValueError,KeyError,TypeError,OSError):
+        pass
     links=None
     if identities is not None:
         try:
@@ -416,7 +422,7 @@ def plan(installation,methods_path=None):
     return {"schema":"cuphead-startup-prefab-source-v1","original_assembly_sha256":file_sha(assembly),
             "root_source_sha256":file_sha(data/root[0]),"owners":owners,"resource_key":key,
             "resource_component":source_component,"closed_resource_type":OWNER,
-            "activation_links":links,"noise_prefab":noise,"covers_serialized_component_values":False,"covers_awake_execution":False}
+            "activation_links":links,"noise_prefab":noise,"spatial":spatial,"covers_serialized_component_values":False,"covers_awake_execution":False}
 
 
 def main(argv=None):
@@ -424,6 +430,7 @@ def main(argv=None):
     cli.add_argument("installation",type=Path)
     cli.add_argument("methods",type=Path,nargs="?")
     cli.add_argument("--private-output",type=Path)
+    cli.add_argument("--private-spatial-source",type=Path)
     args=cli.parse_args(argv)
     try:
         proof=plan(args.installation,args.methods)
@@ -432,10 +439,15 @@ def main(argv=None):
                            encoding="utf-8") as stream:
                 json.dump(proof,stream,indent=2)
                 stream.write("\n")
+        if args.private_spatial_source and proof["spatial"] is not None:
+            from .cuphead_boot_prefab_spatial import emit_spatial
+            from .cuphead_levels_private_data import exclusive_write
+            exclusive_write(args.private_spatial_source,emit_spatial(proof["spatial"]["rows"]))
         owners=proof["owners"]
         print("Original startup prefab:",f"owners={len(owners)} "
               f"components={sum(len(o['components']) for o in owners)} "
               f"activation_links={len(proof['activation_links'] or ())} "
+              f"spatial_owners={len(proof['spatial']['rows']) if proof['spatial'] else 0} "
               f"noise_source={'verified' if proof['noise_prefab'] else 'unverified'} awake_verified=false")
     except (ValueError,OSError,KeyError,TypeError,Unsupported) as exc:
         label=str(exc) if isinstance(exc,StartupPrefabError) else ""

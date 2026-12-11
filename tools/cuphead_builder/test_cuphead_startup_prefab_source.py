@@ -198,3 +198,43 @@ class StartupPrefabSourceTests(unittest.TestCase):
         rows=p.graph(api,(file.name,1))
         self.assertEqual([row["parent"] for row in rows],[None,0])
         self.assertEqual([row["scope"] for row in rows],[(file.name,1),(file.name,4)])
+
+    def test_authored_spatial_rows_preserve_rect_and_signed_zero(self):
+        import os
+        from pathlib import Path
+        import shlex
+        import shutil
+        import subprocess
+        import tempfile
+        from tools.cuphead_builder.cuphead_boot_prefab_spatial import RECT_FIELDS,emit_spatial,spatial_state
+        owners=[{"scope":("first",1),"parent":None,
+                 "components":[{"kind":"MonoBehaviour","scope":("first",3)},
+                               {"kind":"Transform","scope":("first",2)}]},
+                {"scope":("second",1),"parent":0,
+                 "components":[{"kind":"RectTransform","scope":("second",2)}]}]
+        obj={"m_Name":"Café","m_IsActive":True,"m_Layer":7,"m_Tag":2}
+        pose={"m_LocalPosition":dict(x=-0.0,y=1.0,z=2.0),
+              "m_LocalRotation":dict(x=0.0,y=0.0,z=0.0,w=1.0),
+              "m_LocalScale":dict(x=1.0,y=1.0,z=1.0)}
+        trees={("first",1):obj,("second",1):dict(obj,m_IsActive=False),("first",2):pose,
+               ("second",2):{**pose,**{key:dict(x=-0.0,y=0.5) for key in RECT_FIELDS}}}
+        provider=SimpleNamespace(read=lambda node:trees[node])
+        rows=spatial_state(provider,owners)
+        self.assertEqual(rows[0]["transform_slot"],1)
+        self.assertEqual(rows[1]["parent"],0)
+        self.assertEqual(rows[0]["pose"][0][0],0x80000000)
+        self.assertEqual(rows[1]["rect_words"],[[0x80000000,0x3f000000]]*5)
+        self.assertEqual(rows[1]["active"],0)
+        generated=emit_spatial(rows)
+        self.assertIn(b"0x000000e9u",generated)
+        cc=shlex.split(os.environ.get("ARM11_CC",shutil.which("cc") or ""))
+        if cc:
+            with tempfile.TemporaryDirectory() as temp:
+                unit=Path(temp)/"spatial.c"
+                unit.write_bytes(generated)
+                subprocess.run([*cc,"-std=c11","-Wall","-Wextra","-Werror","-I",
+                                str(Path(__file__).with_name("native")),"-c",str(unit),"-o",
+                                str(unit.with_suffix(".o"))],check=True,capture_output=True)
+        del trees["second",2]["m_Pivot"]
+        with self.assertRaisesRegex(ValueError,"transform_vector_shape"):
+            spatial_state(provider,owners)

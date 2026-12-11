@@ -12,6 +12,8 @@ on:
       - tools/cuphead_builder/cuphead_stage_index.py
       - tools/cuphead_builder/cuphead_original_boot_scene.py
       - tools/cuphead_builder/cuphead_startup_prefab_source.py
+      - tools/cuphead_builder/cuphead_boot_prefab_spatial.py
+      - tools/cuphead_builder/native/cuphead_boot_prefab_spatial.h
       - tools/cuphead_builder/cuphead_boot_engine_member.py
       - tools/cuphead_builder/cuphead_first_awake_proof.py
       - tools/cuphead_builder/cuphead_first_awake_arm.py
@@ -263,7 +265,18 @@ jobs:
           set -euo pipefail
           python -m unittest tools.cuphead_builder.test_cuphead_startup_prefab_source -v
           python -m tools.cuphead_builder.cuphead_startup_prefab_source "$(cat /tmp/cuphead-game-path.txt)" \
-            --private-output /tmp/cuphead-original-startup-prefab.json
+            --private-output /tmp/cuphead-original-startup-prefab.json \
+            --private-spatial-source "$RUNNER_TEMP/cuphead-boot-prefab-spatial.c"
+          if test -s "$RUNNER_TEMP/cuphead-boot-prefab-spatial.c"; then
+            if ! arm-none-eabi-gcc -march=armv6k -marm -mfloat-abi=hard -mfpu=vfp \
+                -std=c11 -Wall -Wextra -Werror -I tools/cuphead_builder/native \
+                -c "$RUNNER_TEMP/cuphead-boot-prefab-spatial.c" \
+                -o "$RUNNER_TEMP/cuphead-boot-prefab-spatial.o" >/dev/null 2>&1; then
+              echo "Original startup prefab spatial: compile failed"
+              exit 1
+            fi
+            echo "Original startup prefab spatial: ARM11 compiled; execution=false"
+          fi
 
       - name: Read original Unity TimeManager fixed step
         continue-on-error: true
