@@ -71,6 +71,49 @@ static int no_progress(void *context,uint32_t value)
 static int no_done(void *context)
 { (void)context; return 0; }
 
+/* Scale-only fixture: no authored Cuphead objects or query order. */
+static int make_fixture_tree(CupSceneMembershipComponent *rows,uint32_t count,
+    unsigned char **root,unsigned char **owner)
+{
+    unsigned char *component;
+    if (count<2u || !make_owner(root,&component,0,1) ||
+        !cup_u_read_component_gameobject(*root,owner))
+        return 0;
+    rows[0]=(CupSceneMembershipComponent){*root,*root,0};
+    rows[1]=(CupSceneMembershipComponent){component,*root,0};
+    for (uint32_t i=2;i<count;++i) {
+        component=cup_rt_new(ACTOR,4);
+        if (!component || !cup_u_register(component,*owner))
+            return 0;
+        rows[i]=(CupSceneMembershipComponent){component,*root,0};
+    }
+    return 1;
+}
+
+static int verify_persistent_boot_size(void)
+{
+    static _Alignas(8) unsigned char storage[16384];
+    static CupSceneMembershipComponent startup[207],stage[153];
+    unsigned char *start_root,*start_owner,*stage_root,*stage_owner;
+    if (!cup_rt_bind_arena(storage,sizeof storage) ||
+        !make_fixture_tree(startup,207,&start_root,&start_owner) ||
+        !make_fixture_tree(stage,153,&stage_root,&stage_owner))
+        return 0;
+    generation=cup_rt_generation();
+    CupSceneWorldRoot first={start_root,startup,207},next_world={stage_root,stage,153};
+    if (!cup_u_scene_membership_publish_world(generation,&first,1,order_scene,&calls) ||
+        !cup_u_scene_membership_mark_persistent(generation,start_owner) ||
+        !cup_u_scene_membership_replace_world(generation,cup_u_scene_membership_world_revision(generation),
+                                               &next_world,1,order_scene,&calls))
+        return 0;
+    unsigned char *output=0;
+    uint32_t count=0;
+    return cup_u_scene_membership_copy_roots(generation,&output,1,&count) && count==1 &&
+           output==stage_owner && cup_u_scene_membership_is_persistent(generation,start_owner) &&
+           cup_u_scene_contains_live(generation,startup[206].component,ACTOR,start_root) &&
+           cup_u_scene_contains_live(generation,stage[152].component,ACTOR,stage_root);
+}
+
 int main(void)
 {
     if (!cup_rt_bind_arena(arena,sizeof arena))
@@ -255,5 +298,36 @@ int main(void)
         !cup_rt_read_mapped_array_count(out,ARRAY,4,0,&n) || n!=2 ||
         !array_element(out,0,actor1) || !array_element(out,1,destination_actor))
         return 27;
+    /* Unity Instantiate adds a root whose order we have not observed.
+       DontDestroyOnLoad removes it from this scene again; the preexisting
+       scene's authoritative root order must become readable unchanged. */
+    unsigned char *clone_root,*clone_component,*clone_owner;
+    if (!make_owner(&clone_root,&clone_component,0,1) ||
+        !cup_u_read_component_gameobject(clone_root,&clone_owner))
+        return 28;
+    CupSceneMembershipComponent clone[]={{clone_root,clone_root,0},{clone_component,clone_root,0}};
+    output_count=99;
+    if (!cup_u_scene_membership_admit(generation,clone_root,clone,2) ||
+        !cup_u_scene_contains_live(generation,clone_component,ACTOR,clone_root) ||
+        cup_u_scene_membership_copy_roots(generation,output_roots,2,&output_count) ||
+        output_count!=99 || output_roots[0]!=destination_go ||
+        !cup_u_scene_membership_mark_persistent(generation,clone_owner) ||
+        !cup_u_scene_membership_copy_roots(generation,output_roots,2,&output_count) ||
+        output_count!=1 || output_roots[0]!=destination_go ||
+        !cup_u_scene_membership_is_persistent(generation,clone_owner))
+        return 29;
+    /* Removing a different unobserved root also restores readability
+       without assigning it an invented position in the receipt. */
+    unsigned char *leaf,*leaf_actor;
+    if (!make_owner(&leaf,&leaf_actor,0,1)) return 30;
+    CupSceneMembershipComponent transient[]={{leaf,leaf,0},{leaf_actor,leaf,0}};
+    if (!cup_u_scene_membership_admit(generation,leaf,transient,2) ||
+        cup_u_scene_membership_copy_roots(generation,output_roots,2,&output_count) ||
+        !cup_u_scene_membership_remove(generation,leaf) ||
+        !cup_u_scene_membership_copy_roots(generation,output_roots,2,&output_count) ||
+        output_count!=1 || output_roots[0]!=destination_go)
+        return 31;
+    if (!verify_persistent_boot_size())
+        return 32;
     return 0;
 }

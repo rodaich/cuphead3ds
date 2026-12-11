@@ -63,8 +63,10 @@ uint32_t cup_u_scene_membership_world_revision(uint32_t generation);
 int cup_u_scene_membership_replace_world(uint32_t generation,uint32_t revision,
     const CupSceneWorldRoot *roots,uint32_t root_count,CupSceneMembershipOrder order,void *context);
 
-/* Copy GameObject handles in the published original root order. No output
- * on stale, incomplete or changed membership, or a short caller buffer. */
+/* Copy GameObject handles in the published original root order. While a
+ * newly admitted root has no observed slot, no list is returned. Moving it
+ * to the persistent scope or removing it preserves the remaining order.
+ * Stale/incomplete state and a short caller buffer leave outputs intact. */
 int cup_u_scene_membership_copy_roots(uint32_t generation, unsigned char **output,
     uint32_t capacity, uint32_t *count);
 

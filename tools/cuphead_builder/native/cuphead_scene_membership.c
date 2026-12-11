@@ -3,7 +3,8 @@
 #include "cuphead_unity_create.h"
 #include "cuphead_unity_objects.h"
 
-enum { CAPACITY=256 };
+/* The persistent startup prefab (207) and Root Pack (153) coexist. */
+enum { CAPACITY=512 };
 typedef struct {
     CupSceneComponentRow row;
     const unsigned char *root, *owner;
@@ -122,6 +123,24 @@ static int persistent_slot(const unsigned char *root)
     return -1;
 }
 
+static int observed_slot(const unsigned char *root)
+{
+    for (uint32_t i=0;i<observed_root_count;++i)
+        if (observed_roots[i]==root)
+            return (int)i;
+    return -1;
+}
+
+static void forget_observed_root(const unsigned char *root)
+{
+    const int slot=observed_slot(root);
+    if (slot<0)
+        return;
+    for (uint32_t i=(uint32_t)slot+1u;i<observed_root_count;++i)
+        observed_roots[i-1u]=observed_roots[i];
+    --observed_root_count;
+}
+
 int cup_u_scene_membership_is_persistent(uint32_t generation,unsigned char *game_object)
 {
     if (enumerating || !current(generation) ||
@@ -153,13 +172,7 @@ int cup_u_scene_membership_mark_persistent(uint32_t generation,const unsigned ch
             if (persistent_count>=CAPACITY)
                 return 0;
             persistent_roots[persistent_count++]=root;
-            for (uint32_t j=0;j<observed_root_count;++j)
-                if (observed_roots[j]==root) {
-                    for (uint32_t k=j+1;k<observed_root_count;++k)
-                        observed_roots[k-1]=observed_roots[k];
-                    --observed_root_count;
-                    break;
-                }
+            forget_observed_root(root);
             if (world_revision)
                 ++world_revision;
             return 1;
@@ -180,7 +193,8 @@ int cup_u_scene_membership_admit(uint32_t generation, const unsigned char *root,
     used+=count;
     if (world_revision)
         ++world_revision;
-    observed_root_count=0;
+    /* The new root has no observed slot. Keep the existing receipt but
+       withhold root enumeration until it leaves the active scene again. */
     return 1;
 }
 
@@ -299,7 +313,12 @@ int cup_u_scene_membership_copy_roots(uint32_t generation,unsigned char **output
     if (enumerating || !current(generation) || !complete || !output || !count
         || !observed_root_count || capacity<observed_root_count)
         return 0;
-    unsigned char *games[CAPACITY];
+    for (uint32_t i=0;i<used;++i) {
+        const Member *m=&members[i];
+        if (m->row.component==m->root && persistent_slot(m->root)<0 && observed_slot(m->root)<0)
+            return 0;
+    }
+    unsigned char *games[observed_root_count];
     for (uint32_t i=0;i<observed_root_count;++i) {
         const unsigned char *root=observed_roots[i];
         unsigned char *parent=0;
@@ -332,7 +351,7 @@ int cup_u_scene_membership_remove(uint32_t generation, const unsigned char *root
         persistent_roots[slot]=persistent_roots[--persistent_count];
     if (world_revision)
         ++world_revision;
-    observed_root_count=0;
+    forget_observed_root(root);
     return 1;
 }
 
@@ -429,13 +448,7 @@ int cup_u_scene_reparent_leaf_to_persistent_identity(uint32_t generation,
     for (uint32_t i=0;i<used;++i)
         if (members[i].root==child)
             members[i].root=parent;
-    for (uint32_t i=0;i<observed_root_count;++i)
-        if (observed_roots[i]==child) {
-            for (uint32_t j=i+1;j<observed_root_count;++j)
-                observed_roots[j-1]=observed_roots[j];
-            --observed_root_count;
-            break;
-        }
+    forget_observed_root(child);
     if (world_revision)
         ++world_revision;
     return 1;

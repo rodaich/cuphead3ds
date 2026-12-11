@@ -39,4 +39,4 @@ class SceneMembershipTests(unittest.TestCase):
             subprocess.run([*shlex.split(os.environ["ARM11_CC"]),"-march=armv6k","-marm","-mfloat-abi=hard",
                             "-mfpu=vfp","-ffreestanding","-nostdlib","-O2",f"-I{NATIVE}",
                             f"-Wl,-e,main,-T,{ld}",*SOURCES,"-o",str(elf)],check=True)
-            arm.FixedTimeTests.run_elf(self,elf,instruction_budget=250000)
+            arm.FixedTimeTests.run_elf(self,elf,instruction_budget=8000000)
