@@ -13,6 +13,8 @@ on:
       - tools/cuphead_builder/cuphead_original_boot_scene.py
       - tools/cuphead_builder/cuphead_startup_prefab_source.py
       - tools/cuphead_builder/cuphead_boot_prefab_spatial.py
+      - tools/cuphead_builder/cuphead_boot_prefab_ui_state.py
+      - tools/cuphead_builder/test_cuphead_boot_prefab_ui_state.py
       - tools/cuphead_builder/native/cuphead_boot_prefab_spatial.h
       - tools/cuphead_builder/cuphead_boot_engine_member.py
       - tools/cuphead_builder/cuphead_first_awake_proof.py
@@ -263,7 +265,7 @@ jobs:
         continue-on-error: true
         run: |
           set -euo pipefail
-          python -m unittest tools.cuphead_builder.test_cuphead_startup_prefab_source -v
+          python -m unittest tools.cuphead_builder.test_cuphead_startup_prefab_source tools.cuphead_builder.test_cuphead_boot_prefab_ui_state -v
           python -m tools.cuphead_builder.cuphead_startup_prefab_source "$(cat /tmp/cuphead-game-path.txt)" \
             --private-output /tmp/cuphead-original-startup-prefab.json \
             --private-spatial-source "$RUNNER_TEMP/cuphead-boot-prefab-spatial.c"

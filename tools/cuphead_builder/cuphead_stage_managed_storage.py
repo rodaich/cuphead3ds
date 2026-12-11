@@ -18,6 +18,7 @@ ENGINE_VALUE_FIELDS={
     "UnityEngine.Vector2":("x","y"),"UnityEngine.Vector3":("x","y","z"),
     "UnityEngine.Vector4":("x","y","z","w"),"UnityEngine.Quaternion":("x","y","z","w"),
     "UnityEngine.Color":("r","g","b","a"),
+    "UnityEngine.Rect":("m_XMin","m_YMin","m_Width","m_Height"),
 }
 ENGINE_REF_SCOPES={
     "UnityEngine.MonoBehaviour":"UnityEngine.CoreModule",
@@ -420,7 +421,7 @@ class RawStorage:
              "unsupported_generic_storage")
         return tok,name
 
-    def value_shape(self,coded):
+    def value_shape(self,coded,trail=()):
         row,kind,tok=self.row(coded)
         name=type_name(row)
         if kind:
@@ -439,6 +440,8 @@ class RawStorage:
                      ==tuple((n,b"\x06\x0c") for n in names),
                  "opaque_value_storage")
             return width,4
+        if self.assembly==UNITY_UI+".dll" and parent_type_name(row)=="System.ValueType":
+            return self.ui_plain_value(row,trail)
         parent=row.Extends
         need(table_name(parent)=="TypeRef" and type_name(parent.row)=="System.Enum" and id(row) not in self.generic,
              "opaque_value_storage")
@@ -448,6 +451,33 @@ class RawStorage:
              and f[0].Flags.fdRTSpecialName and f[0].Flags.fdSpecialName and not f[0].Flags.fdHasFieldRVA
              and not f[0].Flags.fdLiteral,"opaque_value_storage")
         return 4,4
+
+    def ui_plain_value(self,row,trail):
+        """Non-reference, naturally packed, exact sequential UI value only."""
+        parent=row.Extends
+        need(id(row) not in trail and len(trail)<8 and
+             row.Flags.tdSequentialLayout and not row.Flags.tdExplicitLayout and
+             not row.Flags.tdAutoLayout and not row.Flags.tdInterface and
+             id(row) not in self.generic and id(row) not in self.explicit,
+             "unsupported_ui_value_layout")
+        self.scoped(parent.row,"mscorlib","System.ValueType")
+
+        def nested(kind,coded):
+            need(kind==0x11,"unsupported_ui_value_reference")
+            width,alignment=self.value_shape(coded,(*trail,id(row)))
+            return width,alignment,None,None
+
+        cursor,highest,field_count=0,1,0
+        for _,_,signature in self.row_fields(row):
+            width,alignment,_,ref_storage=field_shape(signature,nested)
+            need(ref_storage is None and alignment in (1,2,4) and 0<width<=256,
+                 "unsupported_ui_value_reference")
+            cursor=((cursor+alignment-1)&-alignment)+width
+            highest=max(highest,alignment)
+            field_count+=1
+            need(field_count<=64 and cursor<=256,"unsupported_ui_value_capacity")
+        need(field_count>0,"unsupported_ui_value_layout")
+        return (cursor+highest-1)&-highest,highest
 
     def row_fields(self,row):
         previous=0

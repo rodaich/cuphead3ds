@@ -8,4 +8,9 @@
 extern const CupPrefabComponentSpec cup_boot_prefab_component_abi[];
 extern const uint32_t cup_boot_prefab_component_abi_count;
 extern const uint32_t cup_boot_prefab_gameobject_size;
+/* Optional source-verified subset, never default state or lifecycle proof. */
+extern const CupPrefabScalarSlot cup_boot_prefab_ui_scalar_slots[];
+extern const CupPrefabScalarWrite cup_boot_prefab_ui_scalar_writes[];
+extern const uint32_t cup_boot_prefab_ui_scalar_slot_count;
+extern const uint32_t cup_boot_prefab_ui_scalar_write_count;
 #endif

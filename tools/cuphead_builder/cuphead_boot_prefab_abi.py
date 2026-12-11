@@ -20,6 +20,16 @@ SAFE_STORAGE_GAPS={
     "unverified_script_typedef","linked_reference_image_unavailable","linked_reference_identity_mismatch",
     "linked_ui_reference_unverified","declared_reference_module_mismatch","unverified_engine_forwarder",
     "unverified_ui_zero_prefix","unsupported_value_type","unsupported_field_signature",
+    "unverified_concrete_script","linked_reference_typedef_not_unique","linked_reference_metadata_unavailable",
+    "unsupported_direct_reference_scope_kind","unsupported_module_local_typeref","unsupported_module_ref_typeref",
+    "unresolved_assembly_ref_typeref","misdeclared_reference_storage","unresolved_reference_base",
+    "unexpected_nested_reference_scope","unsigned_clr_scope","engine_reference_inheritance_unverified",
+    "engine_reference_unverified_root","nested_reference_clr_storage_unverified",
+    "nested_reference_external_image_unverified","nested_reference_linked_owner_unverified",
+    "nested_reference_open_generic_unverified","nested_reference_source_chain_unverified",
+    "nested_reference_terminal_scope_kind_unverified","unsupported_ui_value_layout",
+    "unsupported_ui_value_reference","unsupported_ui_value_capacity","noncanonical_field_order",
+    "noncanonical_instance_field",
 }
 
 

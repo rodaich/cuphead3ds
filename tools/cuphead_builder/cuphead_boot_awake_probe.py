@@ -33,6 +33,7 @@ def probe(assembly,methods_path,boot_scene,prefab,*,first_awake_source=None,pref
         native_noise=None
         activation_data=""
         prefab_abi=""
+        ui_scalar_source=""
         if prefab is not None:
             if not (prefab.get("schema")=="cuphead-startup-prefab-source-v1" and
                     prefab.get("original_assembly_sha256")==digest and
@@ -105,6 +106,17 @@ def probe(assembly,methods_path,boot_scene,prefab,*,first_awake_source=None,pref
                       (f" builtin_gaps={gaps}" if gaps else "")+
                       (f" managed_gaps={managed_gaps}" if managed_gaps else "")+
                       f" complete={'true' if prefab_abi else 'false'} execution=false")
+                from .cuphead_boot_prefab_ui_state import bind as bind_ui,emit as emit_ui
+                try:
+                    authored=bind_ui(prefab,original_abi)
+                    if authored.writes:
+                        ui_scalar_source=emit_ui(authored)
+                except (ValueError,KeyError,TypeError):
+                    print("Original startup prefab UI scalars: source unverified; execution=false")
+                else:
+                    print("Original startup prefab UI scalars:",
+                          f"components={authored.captured_component_count} writes={len(authored.writes)} "
+                          f"unbound_words={authored.unbound_word_count} execution=false")
             except (ValueError,KeyError,TypeError,OSError,Unsupported):
                 print("Original startup prefab component ABI: source unverified; execution=false")
         # No synthetic receiver fields or provisional dry-slot ABI.
@@ -177,7 +189,7 @@ def probe(assembly,methods_path,boot_scene,prefab,*,first_awake_source=None,pref
                 try:
                     prove_prefix(md,game)
                     complete=emit_complete(game) if native_noise and settings else ""
-                    exclusive_write(prefab_awake_source,(emit_prefix(game)+(native_noise or "")+settings+getter+settings_io+complete+activation_data+prefab_abi).encode("ascii"))
+                    exclusive_write(prefab_awake_source,(emit_prefix(game)+(native_noise or "")+settings+getter+settings_io+complete+activation_data+prefab_abi+ui_scalar_source).encode("ascii"))
                 except (ValueError,KeyError,TypeError,OSError,Unsupported):
                     prefab_result="original prefab Awake prefix source unverified; execution=false"
                 else:

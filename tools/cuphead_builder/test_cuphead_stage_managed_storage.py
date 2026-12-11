@@ -546,3 +546,33 @@ int main(void){
                 with self.subTest(bad=bad),self.assertRaisesRegex(m.StageStorageError,
                     "unverified_engine_forwarder|declared_reference_module_mismatch"):
                     raw.linked_ui().build(scope,(canon,))
+
+    def test_linked_sequential_ui_value_excludes_reference_or_custom_pack(self):
+        with tempfile.TemporaryDirectory() as directory:
+            raw,_,_,_,_,_,_=self.linked_fixture(Path(directory))
+            ui=raw.linked_ui()
+            struct=copy.copy(ui.types[0])
+            struct.TypeName="FixtureState"
+            struct.Flags=Row(tdAutoLayout=False,tdSequentialLayout=True,tdExplicitLayout=False,tdInterface=False)
+            value_ref=Row(TypeNamespace="System",TypeName="ValueType")
+            struct.Extends=link("TypeRef",value_ref)
+            def field(name,signature):
+                return Row(Name=name,Signature=signature,Flags=Row(fdStatic=False,fdHasFieldRVA=False,fdLiteral=False))
+            own=[field("flag",b"\x06\x02"),field("weight",b"\x06\x0c")]
+            struct.FieldList=[Row(row=f) for f in own]
+            ui.types.append(struct)
+            ui.type_ids[id(struct)]=len(ui.types)
+            for i,f in enumerate(own,2):
+                ui.fields.append(f)
+                ui.field_ids[id(f)]=i
+            old=ui.scoped
+            ui.scoped=lambda ref,module,name:(ui.tables,ref) if ref is value_ref else old(ref,module,name)
+            coded=len(ui.types)<<2
+            self.assertEqual(ui.value_shape(coded),(8,4))
+            own[1].Signature=b"\x06\x0e"
+            with self.assertRaisesRegex(m.StageStorageError,"unsupported_ui_value_reference"):
+                ui.value_shape(coded)
+            own[1].Signature=b"\x06\x0c"
+            ui.explicit.add(id(struct))
+            with self.assertRaisesRegex(m.StageStorageError,"unsupported_ui_value_layout"):
+                ui.value_shape(coded)

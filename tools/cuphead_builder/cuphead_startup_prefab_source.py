@@ -399,8 +399,12 @@ def plan(installation,methods_path=None):
         resources=Resources(data,UnityPy.load)
     with startup_phase("resource_root"):
         source,pointer=lookup_boot_resource(resources.manager_trees(),key)
+    resources.resolver.private_scalars={}
     with startup_phase("prefab_hierarchy"):
         root,owners,source_component=resource_prefab(resources,source,pointer)
+    from .cuphead_boot_prefab_ui_state import capture
+    strict_ui_scalars=capture(owners,resources.resolver.private_scalars)
+    resources.resolver.private_scalars=None
     from .cuphead_boot_noise_source import source_noise_prefab
     noise=None
     try:
@@ -436,7 +440,8 @@ def plan(installation,methods_path=None):
     return {"schema":"cuphead-startup-prefab-source-v1","original_assembly_sha256":file_sha(assembly),
             "root_source_sha256":file_sha(data/root[0]),"owners":owners,"resource_key":key,
             "resource_component":source_component,"closed_resource_type":OWNER,
-            "activation_links":links,"noise_prefab":noise,"spatial":spatial,"canvas":canvas,"canvas_view":canvas_view,"covers_serialized_component_values":False,"covers_awake_execution":False}
+            "activation_links":links,"noise_prefab":noise,"spatial":spatial,"canvas":canvas,"canvas_view":canvas_view,
+            "strict_ui_scalars":strict_ui_scalars if spatial is not None else None,"covers_serialized_component_values":False,"covers_awake_execution":False}
 
 
 def main(argv=None):
