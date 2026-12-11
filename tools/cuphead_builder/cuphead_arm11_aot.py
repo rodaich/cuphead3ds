@@ -3827,7 +3827,7 @@ def lower_method(token, record, get_sig, methods, fields, enum32, ref_types, met
                 statement=(f"if (!cup_u_set_gameobject_active_scoped({stack(2,kind)},{stack(1)})) "
                            "{ __builtin_trap(); }")
             elif boot_resource and op=="call" and ins["offset"] in (0x8c87d,0x8c882):
-                kind="ref:0x01000012"
+                kind="ref:0x020003ed"
                 load=ins["offset"]==0x8c87d
                 source="ref:"+MANAGED_STRING_TAG if load else kind
                 drops,adds,required,pushed=1,1,(source,),(kind,)

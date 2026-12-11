@@ -97,3 +97,29 @@ class StartupPrefabSourceTests(unittest.TestCase):
         owners[1]["components"][0]["script"]=("Foreign.dll","Rewired","InputManager")
         with self.assertRaisesRegex(p.StartupPrefabError,"activation_target_wrong_script"):
             p.activation_links(resources(nodes),owners,expected)
+
+    def test_boot_calls_bind_the_local_component_not_gameobject(self):
+        concrete=SimpleNamespace(TypeNamespace="",TypeName="Cuphead",
+                                 Flags=SimpleNamespace(tdInterface=False,tdAbstract=False))
+        tables=SimpleNamespace(TypeDef=SimpleNamespace(rows=[None]*(0x3ed-1)+[concrete]))
+        self.assertIs(p.closed_resource_type(tables,bytes.fromhex("0a01128fb4")),concrete)
+        for decoy in ("0a011249","0a01128fb8","0a01128fb400"):
+            with self.assertRaisesRegex(p.StartupPrefabError,"startup_prefab_wrong_generic_type"):
+                p.closed_resource_type(tables,bytes.fromhex(decoy))
+
+    def test_resource_pointer_must_identify_the_original_component_or_its_root(self):
+        nodes=graph_nodes()
+        ns=resources(nodes)
+        root=("resources.assets",1)
+        cup=("resources.assets",3)
+        nodes[("resources.assets",67)]={"type":"MonoBehaviour","status":"decoded",
+                                      "references":[ref("/m_GameObject",1,"GameObject")]}
+        def follow(_,pointer,kind):
+            if nodes[pointer]["type"]!=kind:
+                raise ValueError("wrong source type")
+            return pointer
+        ns.follow=follow
+        self.assertEqual(p.resource_prefab(ns,root,root)[2],cup)
+        self.assertEqual(p.resource_prefab(ns,root,cup)[0],root)
+        with self.assertRaisesRegex(p.StartupPrefabError,"startup_prefab_wrong_resource_component"):
+            p.resource_prefab(ns,root,("resources.assets",67))

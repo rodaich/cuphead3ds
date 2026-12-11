@@ -20,6 +20,7 @@ from .cuphead_transform_list_proof import GAME, at, exact_body, exact_method
 INIT=0x06000d92
 OWNER=0x020003ed
 DIGEST="6cee413cd4047fd443967f23b436b8990638cd20fa63b4a370472b56bfbc38cb"
+CLOSED_CUPHEAD_SIG="0a01128fb4"
 COMPONENT=re.compile(r"/m_Component/([0-9]+)/component")
 CHILD=re.compile(r"/m_Children/([0-9]+)")
 GET_OWNER,SET_ACTIVE=0x0a00015c,0x0a00015d
@@ -45,7 +46,7 @@ def need(ok,label):
 
 def resource_receipt():
     return {"method":INIT,"owner":OWNER,"load":0x2b000070,"clone":0x2b000071,
-            "load_site":0x8c87d,"clone_site":0x8c882}
+            "load_site":0x8c87d,"clone_site":0x8c882,"closed_type":OWNER}
 
 
 def verify_init_calls(record):
@@ -60,6 +61,9 @@ def verify_init_calls(record):
         operand=i.get("operand") or {}
         need((i["offset"],i["opcode"],operand.get("kind"),operand.get("table"),operand.get("rid"))==
              (offset,"call","metadata_token","MethodSpec",rid),"startup_prefab_wrong_callsite")
+        if "instantiation_hex" in operand:
+            need(operand["instantiation_hex"]==CLOSED_CUPHEAD_SIG,
+                 "startup_prefab_wrong_generic_type")
     by_offset={i["offset"]:i for i in code}
     for rid,name,_,site in ACTIVATION_FIELDS:
         field=by_offset[site]
@@ -111,6 +115,9 @@ def bound_resource(md,methods=None):
          (methods is None or key.value==methods[INIT]["instructions"][4]["operand"]["value"]) and
          all(0x20<=ord(c)<0x7f for c in key.value) and len(key.value)<=240,
          "startup_prefab_resource_key_unverified")
+    local=at(t,"TypeDef",OWNER&0xffffff)
+    # Resolve the closed generic argument in the game image. Both calls use
+    # Cuphead, a Component; its owning GameObject is not the generic result.
     bound_types=[]
     for rid,cla,name,signature in ((0x70,"UnityEngine.Resources","Load","1001011e000e"),
                                    (0x71,"UnityEngine.Object","Instantiate","1001011e001e00")):
@@ -118,13 +125,8 @@ def bound_resource(md,methods=None):
         inst=blob(spec.Instantiation)
         need(inst[:3]==b"\x0a\x01\x12" and table_name(spec.Method)=="MemberRef",
              "startup_prefab_generic_method_unverified")
-        token,end=class_token_at(inst,3,allow_external=True)
-        need(token.startswith("0x01") and end==len(inst),"startup_prefab_wrong_generic_type")
-        ref=at(t,"TypeRef",int(token,16)&0xffffff)
-        with startup_phase("managed_generic_type_scope"):
-            _,linked,scope=md.resolve_ref(t,ref)
-        need(scope=="UnityEngine.CoreModule" and type_name(linked)=="UnityEngine.GameObject",
-             "startup_prefab_generic_type_not_gameobject")
+        linked=closed_resource_type(t,inst)
+        need(linked is local,"startup_prefab_wrong_generic_type")
         member=spec.Method.row
         need(table_name(member.Class)=="TypeRef" and type_name(member.Class.row)==cla and
              str(member.Name)==name and blob(member.Signature).hex()==signature,
@@ -138,6 +140,17 @@ def bound_resource(md,methods=None):
         bound_types.append(linked)
     need(bound_types[0] is bound_types[1],"startup_prefab_load_clone_types_disagree")
     return key.value
+
+
+def closed_resource_type(t,inst):
+    need(inst[:3]==b"\x0a\x01\x12","startup_prefab_generic_method_unverified")
+    token,end=class_token_at(inst,3,allow_external=True)
+    need(token==f"0x{OWNER:08x}" and end==len(inst) and inst.hex()==CLOSED_CUPHEAD_SIG,
+         "startup_prefab_wrong_generic_type")
+    target=at(t,"TypeDef",OWNER&0xffffff)
+    need(type_name(target)=="Cuphead" and not target.Flags.tdInterface and not target.Flags.tdAbstract,
+         "startup_prefab_wrong_generic_type")
+    return target
 
 
 def numbered(node,pattern):
@@ -228,6 +241,23 @@ def graph(resources,root):
     return owners
 
 
+def resource_prefab(resources,source,pointer):
+    # A Resources entry may point at the prefab root or at the component.
+    # In both cases authenticate the unique original Cuphead on the root.
+    target_component=None
+    try:
+        root=resources.follow(source,pointer,"GameObject")
+    except ValueError:
+        target_component=resources.follow(source,pointer,"MonoBehaviour")
+        node=resources.resolver.load_node(*target_component)
+        root=resolve(target_component,one_ref(node,"/m_GameObject"),{"GameObject"})[0]
+    owners=graph(resources,root)
+    main,=(tuple(c["scope"]) for c in owners[0]["components"]
+           if c.get("script") in ((GAME,"","Cuphead"),("Assembly-CSharp","","Cuphead")))
+    need(target_component is None or target_component==main,"startup_prefab_wrong_resource_component")
+    return root,owners,main
+
+
 def activation_field_identities(md):
     tables=md.game.net.mdtables
     cuphead=at(tables,"TypeDef",OWNER&0xffffff)
@@ -277,7 +307,7 @@ RAW_FAILURES={
     "startup_prefab_resource_key_unverified":"managed_key_encoding",
     "startup_prefab_generic_method_unverified":"managed_methodspec_encoding",
     "startup_prefab_wrong_generic_type":"managed_methodspec_argument",
-    "startup_prefab_generic_type_not_gameobject":"managed_methodspec_type",
+
     "startup_prefab_wrong_core_overload":"managed_methodspec_memberref",
     "startup_prefab_unlinked_core_method":"managed_methodspec_target",
     "startup_prefab_load_clone_types_disagree":"managed_methodspec_identity",
@@ -316,9 +346,8 @@ def plan(installation,methods_path=None):
         resources=Resources(data,UnityPy.load)
     with startup_phase("resource_root"):
         source,pointer=lookup_resource(resources.manager_trees(),key)
-        root=resources.follow(source,pointer,"GameObject")
     with startup_phase("prefab_hierarchy"):
-        owners=graph(resources,root)
+        root,owners,source_component=resource_prefab(resources,source,pointer)
     links=None
     if identities is not None:
         try:
@@ -327,6 +356,7 @@ def plan(installation,methods_path=None):
             pass
     return {"schema":"cuphead-startup-prefab-source-v1","original_assembly_sha256":file_sha(assembly),
             "root_source_sha256":file_sha(data/root[0]),"owners":owners,"resource_key":key,
+            "resource_component":source_component,"closed_resource_type":OWNER,
             "activation_links":links,"covers_serialized_component_values":False,"covers_awake_execution":False}
 
 

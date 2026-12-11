@@ -31,7 +31,7 @@ static int clone(void *context,unsigned char *asset,unsigned char **output)
     /* This fixture provides test state, not the original managed Awake.
      * The integration API must refuse a provider that forgot this step. */
     if (mode && !cup_u_scene_membership_mark_persistent(generation,go)) return 0;
-    *output=go;
+    *output=cup;
     return 1;
 }
 
@@ -40,10 +40,12 @@ static int prepare(unsigned char *storage,uint32_t length)
     static const uint16_t key[]={97,98};
     if (!cup_rt_bind_arena(storage,length)) return 0;
     generation=cup_rt_generation();
-    expected_asset=cup_rt_new(CUP_NATIVE_GAMEOBJECT,4);
+    unsigned char *owner=cup_rt_new(CUP_NATIVE_GAMEOBJECT,4);
+    expected_asset=cup_rt_new(BOOT_TYPE,4);
     original_key=cup_rt_intern_string(key,2);
-    return original_key && expected_asset && cup_u_register(expected_asset,expected_asset) &&
-           cup_u_scene_membership_open(generation,0,0) &&
+    return original_key && owner && expected_asset && cup_u_register(owner,owner) &&
+           cup_u_register(expected_asset,owner) && cup_u_scene_membership_open(generation,0,0) &&
+           !cup_u_bind_boot_resource(generation,original_key,owner,clone,&calls) &&
            cup_u_bind_boot_resource(generation,original_key,expected_asset,clone,&calls);
 }
 
@@ -59,8 +61,11 @@ int main(void)
           !cup_u_boot_resource_load(original_key,&value));
     CHECK(prepare(next,sizeof next));
     mode=1;
+    unsigned char *owner=0,*current=0;
     CHECK(cup_u_boot_resource_load(original_key,&value) && value==expected_asset &&
           cup_u_boot_resource_instantiate(value,&value) && value!=expected_asset && calls==2 &&
-          cup_u_scene_membership_is_persistent(generation,value));
+          cup_rt_typeof(value)==BOOT_TYPE && cup_u_boot_read_current(&current) && value==current &&
+          cup_u_read_component_gameobject(value,&owner) &&
+          cup_u_scene_membership_is_persistent(generation,owner));
     return 0;
 }

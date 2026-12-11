@@ -15,7 +15,7 @@ from .cuphead_persistent_awake_proof import prove_persistent_awake
 from .cuphead_playerinput_layout import playerinput_layout_from_metadata
 from .cuphead_stage_managed_storage import RawStorage,StageStorageError
 from .cuphead_raycast_compile_probe import safe_frontier
-from .cuphead_startup_prefab_source import bound_resource,resource_receipt
+from .cuphead_startup_prefab_source import OWNER,bound_resource,resource_receipt
 
 
 def probe(assembly,methods_path,boot_scene,prefab):
@@ -33,7 +33,8 @@ def probe(assembly,methods_path,boot_scene,prefab):
         if prefab is not None:
             if not (prefab.get("schema")=="cuphead-startup-prefab-source-v1" and
                     prefab.get("original_assembly_sha256")==digest and
-                    prefab.get("owners") and
+                    prefab.get("owners") and prefab.get("resource_component") and
+                    prefab.get("closed_resource_type")==OWNER and
                     prefab.get("resource_key")==bound_resource(md,game)):
                 raise ValueError("first_awake_private_prefab_receipt_unverified")
             proof["boot_resource"]=resource_receipt()

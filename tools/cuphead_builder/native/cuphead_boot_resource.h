@@ -3,7 +3,8 @@
 #include <stdint.h>
 
 /* Trusted original source materializer. Return only after verified authored
- * state, active-scene admission and synchronous original Awake. */
+ * state, active-scene admission and synchronous original Awake. Both
+ * prototype and clone are Cuphead components, not their owning GameObjects. */
 typedef int (*CupBootResourceClone)(void *,unsigned char *prototype,unsigned char **clone);
 
 /* Binds only the raw-key/asset pair proved from Cuphead.Init and its original
