@@ -28,6 +28,7 @@ API_RUNTIME=r"""
 static Scene *api_scene;
 static unsigned char api_component;
 static uint32_t api_owner, api_requested_rate;
+static void (*api_activity_hook)(void);
 void cup_u_set_target_frame_rate(uint32_t rate) {
     // Store the request (not a promise that the display supports that rate).
     if (rate != 0xffffffffu && (rate==0 || rate>1000u)) __builtin_trap();
@@ -49,6 +50,7 @@ void cup_u_set_active(unsigned char *object, uint32_t active) {
         o->effective_active=o->local_active &&
             (o->parent==SCENE_ROOT || api_scene->objects[o->parent].effective_active);
     }
+    if (api_activity_hook) api_activity_hook();
 }
 extern void cup_aot_06000201(unsigned char *);
 extern void cup_aot_06000202(unsigned char *);

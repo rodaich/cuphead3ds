@@ -442,6 +442,28 @@ def unity_public_member(operand, symbol, sig=None):
             and (sig is None or operand.get("signature_hex") == sig))
 
 
+def core_interface_member(operand, symbol, sig):
+    return (isinstance(operand, dict) and operand.get("kind") == "metadata_token"
+            and operand.get("table") == "MemberRef" and operand.get("symbol") == symbol
+            and operand.get("scope_assembly") == "mscorlib"
+            and operand.get("scope_public_key_token") == "b77a5c561934e089"
+            and operand.get("signature_hex") == sig)
+
+
+def unity_coroutine_types(operand, externals):
+    if not unity_public_member(operand, "UnityEngine.MonoBehaviour::StartCoroutine"):
+        return None
+    blob = bytes.fromhex(operand.get("signature_hex") or "")
+    require(blob[:3] == b"\x20\x01\x12", "unexpected StartCoroutine signature")
+    result, at = class_token_at(blob, 3, allow_external=True)
+    require(at < len(blob) and blob[at] == 0x12, "StartCoroutine needs an iterator reference")
+    iterator, end = class_token_at(blob, at + 1, allow_external=True)
+    require(end == len(blob) and externals.get(result) == "UnityEngine.Coroutine"
+            and externals.get(iterator) == "System.Collections.IEnumerator",
+            "unverified coroutine reference ABI")
+    return result, iterator
+
+
 def unity_game_object_type(operand, externals):
     if not unity_public_member(operand, "UnityEngine.Component::get_gameObject"):
         return None
@@ -932,6 +954,27 @@ def lower_method(token, record, get_sig, methods, fields, enum32, ref_types, met
                 required = types[-2:]
                 drops = 2
                 statement = f"cup_u_set_active({stack(2, types[-2])}, {stack(1)});"
+            elif unity_registry and op in {"call", "callvirt"} and (coroutine := unity_coroutine_types(operand, externals)):
+                result_type, iterator_type = coroutine
+                require(height >= 2 and (types[-2] == "self" or is_ref(types[-2]))
+                        and types[-1] == "ref:" + iterator_type,
+                        "StartCoroutine requires a registered receiver and typed IEnumerator")
+                required = types[-2:]
+                result_kind = "ref:" + result_type
+                drops, adds, pushed = 2, 1, (result_kind,)
+                statement = f"{stack(2, result_kind)} = cup_u_start_coroutine({stack(2, types[-2])}, {stack(1, types[-1])});"
+            elif unity_registry and op == "callvirt" and core_interface_member(operand, "System.Collections.IEnumerator::MoveNext", "200002"):
+                require(height and is_ref(types[-1]) and externals.get(types[-1][4:]) == "System.Collections.IEnumerator",
+                        "MoveNext requires a typed IEnumerator receiver")
+                required = (types[-1],)
+                drops = adds = 1
+                statement = f"{stack(1)} = cup_rt_iter_move({stack(1, types[-1])});"
+            elif unity_registry and op == "callvirt" and core_interface_member(operand, "System.IDisposable::Dispose", "200001"):
+                require(height and is_ref(types[-1]) and externals.get(types[-1][4:]) == "System.IDisposable",
+                        "Dispose requires a typed IDisposable receiver")
+                required = (types[-1],)
+                drops = 1
+                statement = f"cup_rt_iter_dispose({stack(1, types[-1])});"
             elif unity_registry and op == "call" and unity_equality(operand):
                 require(height >= 2 and all(is_ref(x) or x in ("self", "null") for x in types[-2:]),
                         "Unity Object equality requires two references")
@@ -1210,11 +1253,11 @@ def emit_c(methods, roots, fields=None, enum32=None, ref_types=None, method_owne
                 and not binding["reference_offset"] % 4, "invalid proven collision-array ABI")
     array_types = array_types | proven_collision_arrays
     require(len({v["tag"] for v in array_types.values()}) == len(array_types), "duplicate native array tags")
-    require(all(token.startswith("0x01") and name in ("UnityEngine.GameObject", "UnityEngine.Vector2", "UnityEngine.Transform", "UnityEngine.Collider2D", "UnityEngine.BoxCollider2D")
+    require(all(token.startswith("0x01") and name in ("UnityEngine.GameObject", "UnityEngine.Vector2", "UnityEngine.Transform", "UnityEngine.Collider2D", "UnityEngine.BoxCollider2D", "UnityEngine.Coroutine", "System.Collections.IEnumerator", "System.IDisposable")
                 for token,name in externals.items()), "unsupported Unity external type")
     require(all(not token.startswith("0x01") or externals.get(token) == "UnityEngine.Vector2"
                 for token in value_types), "unverified external value type")
-    require(all(not token.startswith("0x01") or externals.get(token) in ("UnityEngine.GameObject", "UnityEngine.Transform", "UnityEngine.Collider2D", "UnityEngine.BoxCollider2D")
+    require(all(not token.startswith("0x01") or externals.get(token) in ("UnityEngine.GameObject", "UnityEngine.Transform", "UnityEngine.Collider2D", "UnityEngine.BoxCollider2D", "UnityEngine.Coroutine", "System.Collections.IEnumerator", "System.IDisposable")
                 for token in ref_types), "unverified external reference type")
     for spec, bound in closed_lists.items():
         element = list_element(spec)
@@ -1312,6 +1355,12 @@ def emit_c(methods, roots, fields=None, enum32=None, ref_types=None, method_owne
         header.append("extern unsigned char *cup_u_get_game_object(unsigned char *component);")
     if any("cup_u_set_active(" in x for x in bodies):
         header.append("extern void cup_u_set_active(unsigned char *object, u32 active);")
+    if any("cup_u_start_coroutine(" in x for x in bodies):
+        header.append("extern unsigned char *cup_u_start_coroutine(unsigned char *component, unsigned char *iterator);")
+    if any("cup_rt_iter_move(" in x for x in bodies):
+        header.append("extern u32 cup_rt_iter_move(unsigned char *iterator);")
+    if any("cup_rt_iter_dispose(" in x for x in bodies):
+        header.append("extern void cup_rt_iter_dispose(unsigned char *iterator);")
     if any("cup_u_equal(" in x for x in bodies):
         header.append("extern u32 cup_u_equal(unsigned char *left, unsigned char *right);")
     if any("cup_match_collider2d" in x for x in bodies):
