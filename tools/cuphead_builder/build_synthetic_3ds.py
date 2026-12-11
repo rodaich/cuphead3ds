@@ -10,6 +10,7 @@ import zlib
 import cuphead_arm11_aot as aot
 from test_arm_object import fixture_source
 from test_arm_execution import harness_source
+from synthetic_scene_runtime import SCENE_RUNTIME, SCENE_FIXTURE, FIXTURE_ROWS, scene_bytes
 
 
 def package_bytes(lhs=7, rhs=5, expected=12):
@@ -70,16 +71,17 @@ int main(void) {
     consoleInit(GFX_TOP, NULL);
     int status = run();
     if (status == 0) status = verify_package("sdmc:/synthetic-input.bin");
+    if (status == 0) status = verify_scene_boot("sdmc:/synthetic-scene.bin");
     printf("Synthetic CIL / ARM11 smoke test\n\n");
     if (status == 0) {
-        static const char marker[] = "SYNTHETIC_EXTERNAL_DATA_PASS_38";
+        static const char marker[] = "SYNTHETIC_SCENE_BOOT_PASS_38";
         svcOutputDebugString(marker, sizeof(marker) - 1);
         FILE *proof = fopen("sdmc:/synthetic-arm11-pass.txt", "wb");
         if (proof) {
             fputs(marker, proof);
             fclose(proof);
         }
-        printf("PASS: all 38 functions + external package\n");
+        printf("PASS: all 38 functions + external scene boot\n");
     } else {
         printf("FAIL: fixture %d\n", status);
     }
@@ -118,8 +120,9 @@ def build(output):
     common = [str(compiler), "-mword-relocations", "-mtp=soft"]
     aot.compile_object(source, generated, common)
     aot.compile_object(harness_source(methods), harness, common)
-    main_c.write_text(PACKAGE_READER + MAIN, encoding="utf-8")
+    main_c.write_text(PACKAGE_READER + SCENE_RUNTIME + SCENE_FIXTURE + MAIN, encoding="utf-8")
     (output / "synthetic-input.bin").write_bytes(package_bytes())
+    (output / "synthetic-scene.bin").write_bytes(scene_bytes(FIXTURE_ROWS))
     subprocess.run([*common, "-march=armv6k", "-mtune=mpcore", "-marm",
                     "-mfloat-abi=hard", "-mfpu=vfp", "-O2", "-Wall",
                     "-Wextra", "-Werror", "-D__3DS__", "-specs=3dsx.specs",

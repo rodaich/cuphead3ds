@@ -27,6 +27,7 @@ jobs:
           path: |
             tools/cuphead_builder/synthetic-output/synthetic-smoke.3dsx
             tools/cuphead_builder/synthetic-output/synthetic-input.bin
+            tools/cuphead_builder/synthetic-output/synthetic-scene.bin
           if-no-files-found: error
 
   azahar-smoke:
@@ -57,6 +58,7 @@ jobs:
           export SDL_AUDIODRIVER=dummy
           mkdir -p "$XDG_DATA_HOME/azahar-emu/sdmc"
           cp smoke/synthetic-input.bin "$XDG_DATA_HOME/azahar-emu/sdmc/synthetic-input.bin"
+          cp smoke/synthetic-scene.bin "$XDG_DATA_HOME/azahar-emu/sdmc/synthetic-scene.bin"
           xvfb-run -a --server-args="-screen 0 1280x900x24" bash -e -c '
             ./azahar.AppImage "$PWD/smoke/synthetic-smoke.3dsx" > evidence/emulator.log 2>&1 &
             pid=$!
@@ -66,9 +68,9 @@ jobs:
               import -window root evidence/screen.png || true
               convert evidence/screen.png -filter point -resize 300% evidence/screen-ocr.png || true
               tesseract evidence/screen-ocr.png evidence/screen --psm 11 2>/dev/null || true
-              if grep -Fxq "SYNTHETIC_EXTERNAL_DATA_PASS_38" "$XDG_DATA_HOME/azahar-emu/sdmc/synthetic-arm11-pass.txt" 2>/dev/null; then
+              if grep -Fxq "SYNTHETIC_SCENE_BOOT_PASS_38" "$XDG_DATA_HOME/azahar-emu/sdmc/synthetic-arm11-pass.txt" 2>/dev/null; then
                 cat "$XDG_DATA_HOME/azahar-emu/sdmc/synthetic-arm11-pass.txt"
-                echo "Verified synthetic ARM11 code executed with external SD data in Azahar"
+                echo "Verified synthetic ARM11 code and external scene lifecycle in Azahar"
                 exit 0
               fi
               if ! kill -0 "$pid" 2>/dev/null; then break; fi
