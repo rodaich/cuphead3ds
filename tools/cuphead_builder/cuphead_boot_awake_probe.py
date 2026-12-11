@@ -99,8 +99,15 @@ def probe(assembly,methods_path,boot_scene,prefab,*,first_awake_source=None,pref
                 from .cuphead_boot_prefab_awake_arm import prove_prefix,emit_prefix
                 from .cuphead_levels_private_data import exclusive_write
                 try:
+                    from .cuphead_boot_settings_source import raw_layout,emit_native
+                    settings=emit_native(game,raw_layout(md,game,digest))
+                except (ValueError,KeyError,TypeError,OSError,Unsupported):
+                    settings=""
+                print("Original boot SettingsData:", "constructor and Awake tail translated; execution=false"
+                      if settings else "source unverified; execution=false")
+                try:
                     prove_prefix(md,game)
-                    exclusive_write(prefab_awake_source,(emit_prefix(game)+(native_noise or "")).encode("ascii"))
+                    exclusive_write(prefab_awake_source,(emit_prefix(game)+(native_noise or "")+settings).encode("ascii"))
                 except (ValueError,KeyError,TypeError,OSError,Unsupported):
                     prefab_result="original prefab Awake prefix source unverified; execution=false"
                 else:
