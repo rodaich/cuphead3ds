@@ -299,6 +299,27 @@ class StartupPrefabSourceTests(unittest.TestCase):
         execute_source_structure_arm11(generated[:-len(source)]+scalar+refs+authored,
                                        os.environ["ARM11_CC"],owners=2,components=9,
                                        scalar_rows=1,reference_rows=1)
+        # Reproduce the original scene's aggregate fresh batch size without
+        # reusing its proprietary graph or splitting the transaction.
+        large_rows=spatial.copy()
+        large_abi=report["components"].copy()
+        large_owners=prefab["owners"].copy()
+        for i in range(2,61):
+            count=3 if i<40 else 4
+            large_rows.append({**spatial[0],"parent":0,"name":f"Fixture {i}"})
+            large_owners.append({"components":[{"kind":"Transform"}]+[{"kind":"MonoBehaviour"}]*(count-1)})
+            large_abi += [(i,0x02fffffe,4)]+[(i,0x02000030,24)]*(count-1)
+        self.assertEqual((len(large_owners),len(large_abi)),(61,207))
+        large_prefab={**prefab,"owners":large_owners,"spatial":{"rows":large_rows}}
+        large_report={**report,"owner_count":61,"components":large_abi}
+        large_bound=(61,207,*bound[2:4],[(src+59,slot,dst+59) for src,slot,dst in bound[4]])
+        large_scalar=emit_ui(VerifiedScalarRows(((0x020003ed,16,0,3),),((62,0,0x80000000),),1,0))
+        large_refs=emit_links((((0x02000c59,4,0,0x02fffff9),),((64,0,1),),0))
+        large_source=(emit_spatial(large_rows)+canvas).decode("ascii")+emit_fixups(large_bound)+emit(large_report)
+        large_source+=large_scalar+large_refs+emit_source_structure(large_prefab,large_report,
+                                                                     scalar_rows=1,reference_rows=1)
+        execute_source_structure_arm11(large_source,os.environ["ARM11_CC"],owners=61,components=207,
+                                       scalar_rows=1,reference_rows=1)
         run_private_arm11(generated+r'''
 #include "cuphead_boot_prefab_structure.h"
 #include "cuphead_managed_string.h"

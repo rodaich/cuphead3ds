@@ -3,7 +3,9 @@
 
 #include <stdint.h>
 
-#define CUP_ARENA_FRESH_LIMIT 256u
+/* The boot prefab alone has 61 owners plus 207 components. Keep it
+ * atomic and leave bounded headroom without changing the arena byte cap. */
+#define CUP_ARENA_FRESH_LIMIT 320u
 typedef struct { uint32_t tag, size; } CupArenaFreshSpec;
 typedef int (*CupArenaFreshPublisher)(unsigned char *const *, uint32_t, void *);
 

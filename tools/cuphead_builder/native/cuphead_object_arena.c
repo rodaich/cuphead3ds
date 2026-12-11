@@ -72,7 +72,7 @@ int cup_rt_publish_fresh_batch(uint32_t expected_generation,
         remaining -= total;
     }
 
-    unsigned char *fresh[CUP_ARENA_FRESH_LIMIT];
+    unsigned char *fresh[count];
     uint32_t start = used;
     batch_in_progress = 1;
     for (uint32_t i = 0; i < count; ++i)

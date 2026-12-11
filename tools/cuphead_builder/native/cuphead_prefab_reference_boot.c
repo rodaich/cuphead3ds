@@ -1,9 +1,10 @@
 #include "cuphead_prefab_reference_internal.h"
+#include "cuphead_arena_fresh_internal.h"
 #include "cuphead_object_arena.h"
 #include "cuphead_unity_create.h"
 #include "cuphead_unity_objects.h"
 
-enum { MAX_MEMBERS = 256, MAX_SLOTS = 128, MAX_FIXUPS = 128 };
+enum { MAX_MEMBERS = CUP_ARENA_FRESH_LIMIT, MAX_SLOTS = 128, MAX_FIXUPS = 128 };
 
 typedef struct {
     unsigned char *destination, *target;
