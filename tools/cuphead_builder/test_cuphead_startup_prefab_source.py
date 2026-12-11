@@ -285,15 +285,18 @@ int main(void)
 {
     static CupPrefabComponentSpec components[]={{0,CUP_NATIVE_TRANSFORM,4},{0,0x020003ed,16},
         {1,CUP_NATIVE_TRANSFORM,4},{1,0x02000c59,4},{1,0x02000441,4},{1,0x02000c0d,4}};
-    unsigned char *out_owners[2]={0},*out[6]={0};
+    static unsigned char *out_owners[2],*out[6];
     const CupBootPrefabActivation *a=&cup_boot_prefab_activation;
     if (!cup_rt_bind_arena(arena,sizeof arena) || a->owner_count!=2 || a->component_count!=6 ||
         a->receiver_component_index!=1 || a->activation_count!=3) return 1;
-    const CupBootPrefabStructurePlan p={
+    /* Keep omitted optional fields zero without a freestanding libc call. */
+    static CupBootPrefabStructurePlan p={
         .spatial=cup_boot_prefab_spatial,.name_units=cup_boot_prefab_names,
-        .spatial_count=cup_boot_prefab_spatial_count,.name_count=cup_boot_prefab_name_count,
-        .owner_payload_bytes=4,.activation=a,.components=components,.component_count=6
+        .owner_payload_bytes=4,.activation=&cup_boot_prefab_activation,
+        .components=components,.component_count=6
     };
+    p.spatial_count=cup_boot_prefab_spatial_count;
+    p.name_count=cup_boot_prefab_name_count;
     components[4].exact_native_tag=0x020003ee;
     if (cup_u_boot_prefab_materialize_structure(cup_rt_generation(),&p,out_owners,out) || out[1] || out_owners[0]) return 2;
     components[4].exact_native_tag=0x02000441;
@@ -361,3 +364,40 @@ int main(void)
         data[b]["m_Alpha"]=float("inf")
         with self.assertRaisesRegex(ValueError,"bad_group_alpha"):
             canvas_authored(get,owners)
+
+    def test_canvas_view_preserves_exact_scoped_camera_and_signed_fields(self):
+        from tools.cuphead_builder.cuphead_boot_prefab_spatial import (
+            CANVAS_FLAGS,canvas_view_authored,emit_canvas_view,
+        )
+        scene=("scene",1)
+        tree={"m_GameObject":{},"m_Camera":{"m_FileID":1,"m_PathID":7},
+              "m_RenderMode":1,"m_AdditionalShaderChannelsFlag":-1,"m_SortingLayerID":-2,
+              "m_SortingOrder":-32768,"m_TargetDisplay":-128,"m_PlaneDistance":-0.0,
+              "m_SortingBucketNormalizedSize":0.5,**dict.fromkeys(CANVAS_FLAGS,False)}
+        tree["m_Enabled"]=1
+        owners=[{"components":[{"kind":"Camera","scope":("scene",7)},
+                               {"kind":"Canvas","scope":scene},
+                               {"kind":"Camera","scope":("shared",7)}]}]
+        def follow(source,pointer,kind):
+            self.assertEqual((source,pointer,kind),(scene,{"m_FileID":1,"m_PathID":7},"Camera"))
+            return ("shared",7)
+        get=SimpleNamespace(read=lambda _:tree,follow=follow)
+        rows=canvas_view_authored(get,owners)
+        self.assertEqual(rows,[[1,2,1,0,0,0,0,1,0xffffffff,0xfffffffe,0xffff8000,
+                                0xffffff80,0x80000000,0x3f000000]])
+        self.assertIn(b"0x80000000u",emit_canvas_view(rows))
+        with self.assertRaisesRegex(ValueError,"camera_not_in_clone"):
+            canvas_view_authored(get,[{"components":owners[0]["components"][:2]}])
+        tree["m_Camera"]={"m_FileID":0,"m_PathID":0}
+        self.assertEqual(canvas_view_authored(get,owners)[0][1],0xffffffff)
+        tree["m_Camera"]["m_FileID"]=1
+        with self.assertRaisesRegex(ValueError,"camera_null_scope"):
+            canvas_view_authored(get,owners)
+        tree["m_Camera"]["m_FileID"]=0
+        tree["m_SortingOrder"]=32768
+        with self.assertRaisesRegex(ValueError,"signed_width"):
+            canvas_view_authored(get,owners)
+        tree["m_SortingOrder"]=0
+        tree["m_PlaneDistance"]=float("nan")
+        with self.assertRaisesRegex(ValueError,"canvas_float"):
+            canvas_view_authored(get,owners)
