@@ -27,7 +27,7 @@ def classify(exc):
     msg=str(exc).lower()
     for key, terms in (
         ("object_layout",("object layout","object size","runtime binding","field identity","constructor factory","field is outside","verified constructor","newobj","factory")),
-        ("reference_abi",("unbound class","reference abi","unbound local","reference type","bound typeref","unbound declaring")),
+        ("reference_abi",("runtime write barrier","unbound class","reference abi","unbound local","reference type","bound typeref","unbound declaring")),
         ("external_call",("same-module methoddef","same-module","unity external","external method","memberref")),
         ("method_metadata",("unresolved methoddef","declaring typedef","method owner","method body was not decoded")),
         ("unsupported_opcode",("unsupported opcode","unsupported instruction","opcode not implemented")),
@@ -93,6 +93,30 @@ def constructor_layout_details(exc,records,sizes):
                           abstract=bool(row.Flags.tdAbstract),
                           interface=bool(row.Flags.tdInterface))
     return {"constructor_layout":result}
+
+def blocked_operand_details(exc,records,fields):
+    """Restrict diagnostics to structural metadata and public framework APIs."""
+    match=re.search(r"0x(06[0-9a-fA-F]{6}).*?IL_([0-9a-fA-F]+) (callvirt|call|stfld|ldfld):",str(exc))
+    if not match: return {}
+    record=records.get(int(match.group(1),16),{})
+    offset=int(match.group(2),16)
+    args=[x.get("operand") for x in record.get("instructions",[]) if x["offset"]==offset]
+    if len(args)!=1 or not isinstance(args[0],dict): return {}
+    arg=args[0]
+    result={"table":arg.get("table","unknown")}
+    if arg.get("table")=="MemberRef":
+        symbol=arg.get("symbol","")
+        assembly=arg.get("scope_assembly","")
+        if symbol.startswith(("System.","UnityEngine.")) and (assembly in ("mscorlib","System","System.Core") or assembly.startswith("UnityEngine")):
+            result.update(public_api=symbol,public_assembly=assembly,signature_hex=arg.get("signature_hex",""))
+    if arg.get("table")=="Field":
+        rid=arg.get("rid")
+        if type(rid) is int:
+            token=f"0x{0x04000000|rid:08x}"
+            row=records.row(4,rid)
+            sig=blob_hex(row.Signature) if row is not None else ""
+            result.update(layout_bound=token in fields,field_type_marker="0x"+sig[2:4] if len(sig)>=4 else "unknown")
+    return {"blocked_operand":result}
 
 class Records:
     def __init__(self,pe,read_body):
@@ -223,11 +247,11 @@ def probe_native_translation(path,identity):
         for name,token in roots.items():
             try:
                 source=aot.emit_c(records,[token],ref_types=records.refs,fields=fields,object_sizes=sizes,
-                                  external_types=records.externals,unity_registry=True,static_fields=static_fields)
+                                  external_types=records.externals,unity_registry=True,static_fields=static_fields,arena_ref_writes=True)
                 # Source remains ephemeral; no private method body or native output is published.
                 result[name]={"status":"translated_not_linked","generated_bytes":len(source.encode())}
             except aot.Unsupported as exc:
-                result[name]={"status":"blocked","reason":classify(exc),**public_reference_details(exc,records),**constructor_layout_details(exc,records,sizes)}
+                result[name]={"status":"blocked","reason":classify(exc),**public_reference_details(exc,records),**constructor_layout_details(exc,records,sizes),**blocked_operand_details(exc,records,fields)}
             except Exception as exc:
                 result[name]={"status":"adapter_error","error_type":type(exc).__name__}
         result["layout_summary"]={"planned_classes":len(sizes),"accessible_fields":len(fields),"static_metadata_fields":len(static_fields)}

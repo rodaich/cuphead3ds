@@ -17,7 +17,7 @@ jobs:
         run: python3 -m pip install 'UnityPy>=1.20,<2' dnfile dncil
       - name: Run generic reference and value ABI preflight tests
         working-directory: tools/cuphead_builder
-        run: python3 -m unittest test_unity_reference_index test_unity_scene_bridge test_managed_script_index test_callback_dependency_audit test_managed_call_graph test_managed_native_preflight test_managed_native_layout test_native_string_fixture test_native_static_fixture
+        run: python3 -m unittest test_unity_reference_index test_unity_scene_bridge test_managed_script_index test_callback_dependency_audit test_managed_call_graph test_managed_native_preflight test_managed_native_layout test_native_string_fixture test_native_static_fixture test_native_object_fixture
       - name: Check configured archive and scene metadata only
         env:
           PRIVATE_ARCHIVE_URL: ${{ secrets.CUPHEAD_INSTALLATION_URL }}

@@ -97,14 +97,14 @@ int main(void) {
     }
     printf("Synthetic CIL / ARM11 smoke test\n\n");
     if (status == 0) {
-        static const char marker[] = "SYNTHETIC_STATIC_PASS_63";
+        static const char marker[] = "SYNTHETIC_REFERENCE_STORE_PASS_65";
         svcOutputDebugString(marker, sizeof(marker) - 1);
         FILE *proof = fopen("sdmc:/synthetic-arm11-pass.txt", "wb");
         if (proof) {
             fputs(marker, proof);
             fclose(proof);
         }
-        printf("PASS: 63 functions + static fields\n");
+        printf("PASS: 65 functions + checked reference stores\n");
     } else {
         printf("FAIL: fixture %d\n", status);
     }

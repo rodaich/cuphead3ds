@@ -96,9 +96,9 @@ jobs:
               import -window root evidence/screen.png || true
               convert evidence/screen.png -filter point -resize 300% evidence/screen-ocr.png || true
               tesseract evidence/screen-ocr.png evidence/screen --psm 11 2>/dev/null || true
-              if grep -Fxq "SYNTHETIC_STATIC_PASS_63" "$XDG_DATA_HOME/azahar-emu/sdmc/synthetic-arm11-pass.txt" 2>/dev/null; then
+              if grep -Fxq "SYNTHETIC_REFERENCE_STORE_PASS_65" "$XDG_DATA_HOME/azahar-emu/sdmc/synthetic-arm11-pass.txt" 2>/dev/null; then
                 cat "$XDG_DATA_HOME/azahar-emu/sdmc/synthetic-arm11-pass.txt"
-                echo "Verified synthetic static fields, managed strings, constructors and framebuffer CRC in Azahar"
+                echo "Verified synthetic checked object reference stores and framebuffer CRC in Azahar"
                 exit 0
               fi
               if ! kill -0 "$pid" 2>/dev/null; then break; fi

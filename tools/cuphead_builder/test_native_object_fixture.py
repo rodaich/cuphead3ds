@@ -6,6 +6,6 @@ class ObjectTests(unittest.TestCase):
             p=pathlib.Path(tmp)
             (p/"object.c").write_text(object_source())
             (p/"main.c").write_text(OBJECT_RUNTIME+"\nint main(void){return verify_objects();}\n")
-            subprocess.run(["cc","-std=c11","-Wall","-Wextra","-Werror",
+            subprocess.run(["cc","-no-pie","-std=c11","-Wall","-Wextra","-Werror",
                             str(p/"object.c"),str(p/"main.c"),"-o",str(p/"test")],check=True)
             self.assertEqual(subprocess.run([str(p/"test")]).returncode,0)
