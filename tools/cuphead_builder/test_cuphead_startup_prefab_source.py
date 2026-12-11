@@ -227,7 +227,9 @@ class StartupPrefabSourceTests(unittest.TestCase):
         self.assertEqual(rows[1]["active"],0)
         generated=emit_spatial(rows)
         self.assertIn(b"0x000000e9u",generated)
-        cc=shlex.split(os.environ.get("ARM11_CC",shutil.which("cc") or ""))
+        configured=os.environ.get("ARM11_CC")
+        compiler=shutil.which("cc")
+        cc=shlex.split(configured) if configured else [compiler] if compiler else []
         if cc:
             with tempfile.TemporaryDirectory() as temp:
                 unit=Path(temp)/"spatial.c"
