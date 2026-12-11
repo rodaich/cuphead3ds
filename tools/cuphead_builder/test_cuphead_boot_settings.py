@@ -130,11 +130,14 @@ static int apply(void *c,unsigned char *value)
     unsigned expected=present ? (route==1u ? 5u : 7u) : 6u;
     return c==&sequence && sequence++==expected && value;
 }
+/* Static storage avoids an implicit memset for a partially initialized
+ * automatic aggregate in the freestanding GNU ARM11 fixture. */
+static CupBootSettingsGetter template={.context=&sequence,.audio_value=audio,.has_key=has_key,
+    .load_json=json,.save=save,.apply=apply};
 int main(void)
 {
     if (!cup_rt_bind_arena(arena,sizeof arena)) return 1;
-    const CupBootSettingsGetter template={.context=&sequence,.audio_value=audio,.has_key=has_key,
-        .load_json=json,.save=save,.apply=apply,.generation=cup_rt_generation()};
+    template.generation=cup_rt_generation();
     CupBootSettingsGetter s=template;
     unsigned char *out=0;
     if (!cup_aot_settings_data_get(&s,&out) || !out || out!=s.data || sequence!=7u) return 2;
