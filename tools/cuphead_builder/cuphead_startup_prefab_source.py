@@ -12,7 +12,7 @@ import re
 from .cuphead_arm11_aot import Unsupported, class_token_at, read_methods
 from .cuphead_boot_engine_member import exact_linked_member
 from .cuphead_collision_layout import Metadata, blob, table_name, type_name, CilMethodBody, _DnfileMethodBodyReader
-from .cuphead_dialoguer_resource import Resources, lookup_resource
+from .cuphead_dialoguer_resource import Resources, container_rows
 from .cuphead_original_boot_scene import file_sha
 from .cuphead_stage_index import data_directory
 from .cuphead_transform_list_proof import GAME, at, exact_body, exact_method
@@ -241,6 +241,27 @@ def graph(resources,root):
     return owners
 
 
+def lookup_boot_resource(managers,key):
+    # Resources.Load treats its path as case-insensitive. This one managed
+    # key has verified printable ASCII units; case-fold only ASCII and do
+    # not strip an extension, substitute path separators or guess a basename.
+    # Reject even case-only alias collisions so there is no winner by order.
+    need(isinstance(key,str) and key.isascii() and key and
+         all(0x20<=ord(c)<0x7f for c in key) and len(key)<=240,
+         "startup_prefab_resource_key_unverified")
+    match=None
+    wanted=key.lower()
+    for source,tree in managers:
+        need(isinstance(tree,dict),"startup_prefab_resource_manager_shape")
+        with startup_phase("resource_table_shape"):
+            for name,pointer in container_rows(tree.get("m_Container")):
+                if name.isascii() and name.lower()==wanted:
+                    need(match is None,"startup_prefab_resource_duplicate")
+                    match=(source,pointer)
+    need(match is not None,"startup_prefab_resource_missing")
+    return match
+
+
 def resource_prefab(resources,source,pointer):
     # A Resources entry may point at the prefab root or at the component.
     # In both cases authenticate the unique original Cuphead on the root.
@@ -298,7 +319,7 @@ def activation_links(resources,owners,identities):
 
 
 SAFE_PHASES={"managed_binding","managed_owner_method","managed_activation_method","managed_generic_type_scope",
-             "managed_generic_method_scope","resource_index","resource_root","prefab_hierarchy"}
+             "managed_generic_method_scope","resource_index","resource_root","resource_table_shape","prefab_hierarchy"}
 RAW_FAILURES={
     "startup_prefab_wrong_init_flags":"managed_init_flags",
     "startup_prefab_wrong_raw_initializer":"managed_init_edges",
@@ -311,6 +332,9 @@ RAW_FAILURES={
     "startup_prefab_wrong_core_overload":"managed_methodspec_memberref",
     "startup_prefab_unlinked_core_method":"managed_methodspec_target",
     "startup_prefab_load_clone_types_disagree":"managed_methodspec_identity",
+    "startup_prefab_resource_manager_shape":"resource_manager_shape",
+    "startup_prefab_resource_missing":"resource_key_missing",
+    "startup_prefab_resource_duplicate":"resource_key_ambiguous",
 }
 
 
@@ -345,7 +369,7 @@ def plan(installation,methods_path=None):
     with startup_phase("resource_index"):
         resources=Resources(data,UnityPy.load)
     with startup_phase("resource_root"):
-        source,pointer=lookup_resource(resources.manager_trees(),key)
+        source,pointer=lookup_boot_resource(resources.manager_trees(),key)
     with startup_phase("prefab_hierarchy"):
         root,owners,source_component=resource_prefab(resources,source,pointer)
     links=None

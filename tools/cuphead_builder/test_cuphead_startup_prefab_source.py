@@ -123,3 +123,21 @@ class StartupPrefabSourceTests(unittest.TestCase):
         self.assertEqual(p.resource_prefab(ns,root,cup)[0],root)
         with self.assertRaisesRegex(p.StartupPrefabError,"startup_prefab_wrong_resource_component"):
             p.resource_prefab(ns,root,("resources.assets",67))
+
+    def test_boot_resource_case_is_ordinal_ascii_and_duplicates_are_rejected(self):
+        source=("globalgamemanagers.assets",9)
+        key="GameObjects/Cuphead"
+        ptr={"m_FileID":1,"m_PathID":2}
+        table={"m_Container":[("gameobjects/cuphead",ptr)]}
+        self.assertEqual(p.lookup_boot_resource([(source,table)],key),(source,ptr))
+        same={"m_Container":[("GameObjects/Cuphead",ptr)]}
+        with self.assertRaisesRegex(p.StartupPrefabError,"startup_prefab_resource_duplicate"):
+            p.lookup_boot_resource([(source,table),(source,same)],key)
+        with self.assertRaisesRegex(p.StartupPrefabError,"startup_prefab_resource_missing"):
+            p.lookup_boot_resource([(source,table)],"Cuphead")
+        with self.assertRaisesRegex(p.StartupPrefabError,"startup_prefab_resource_missing"):
+            p.lookup_boot_resource([(source,table)],"GameObjects/Cuphead.prefab")
+        with self.assertRaisesRegex(p.StartupPrefabError,"startup_prefab_resource_missing"):
+            p.lookup_boot_resource([(source,table)],"GameObjects\\Cuphead")
+        decoy={"m_Container":[("gameobjects/cuphead",ptr),("gameobjectſ/cuphead",None)]}
+        self.assertEqual(p.lookup_boot_resource([(source,decoy)],key),(source,ptr))

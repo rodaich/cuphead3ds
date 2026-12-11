@@ -42,14 +42,20 @@ def prove_first_start(md,methods,plan,digest):
     verify_archive(methods)
     tables=md.game.net.mdtables
     for token,(owner,name,signature,_,edges) in BODIES.items():
-        exact_body(md.game,methods,owner&0xffffff,token&0xffffff,name,signature,edges=edges)
+        try:
+            exact_body(md.game,methods,owner&0xffffff,token&0xffffff,name,signature,edges=edges)
+        except (ValueError,OSError,KeyError,TypeError,AttributeError):
+            label={START:"start",FACTORY:"factory",CTOR:"ctor",MOVE:"move"}[token]
+            raise ValueError("first_start_raw_"+label) from None
     member=at(tables,"MemberRef",COROUTINE&0xffffff)
     need(str(member.Name)=="StartCoroutine" and blob(member.Signature)==bytes.fromhex("200112451251")
          and table_name(member.Class)=="TypeRef" and type_name(member.Class.row)=="UnityEngine.MonoBehaviour",
          "first_start_wrong_engine_ref")
-    _,owner,module=md.resolve_ref(tables,member.Class.row)
-    core=md.load(md.directory/"UnityEngine.CoreModule.dll").net.mdtables
-    mono=md.load(md.directory/"mscorlib.dll").net.mdtables
+    try:
+        core,owner,module=md.resolve_ref(tables,member.Class.row)
+        mono=md.load(md.directory/"mscorlib.dll").net.mdtables
+    except (ValueError,OSError,KeyError):
+        raise ValueError("first_start_raw_dependency") from None
     mono_assembly=at(mono,"Assembly",1)
     enum_defs=[r for r in rows(mono,"TypeDef") if type_name(r)=="System.Collections.IEnumerator"]
     need(identity(mono_assembly)[-1].hex()=="b77a5c561934e089" and
@@ -61,8 +67,11 @@ def prove_first_start(md,methods,plan,digest):
             row.ResolutionScope,mono_assembly,"mscorlib")
 
     caller_coroutine=at(tables,"TypeRef",0x11)
-    _,coroutine,coroutine_module=md.resolve_ref(tables,caller_coroutine)
-    need(type_name(coroutine)=="UnityEngine.Coroutine" and coroutine_module==module=="UnityEngine.CoreModule" and
+    try:
+        linked_core,coroutine,coroutine_module=md.resolve_ref(tables,caller_coroutine)
+    except (ValueError,OSError,KeyError):
+        raise ValueError("first_start_wrong_signature_types") from None
+    need(linked_core is core and type_name(coroutine)=="UnityEngine.Coroutine" and coroutine_module==module=="UnityEngine.CoreModule" and
          enumerator_ref(at(tables,"TypeRef",0x14)),"first_start_wrong_signature_types")
 
     def read_class(sig,pos):
