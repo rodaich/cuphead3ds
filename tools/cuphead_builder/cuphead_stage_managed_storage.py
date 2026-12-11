@@ -63,6 +63,13 @@ TWEEN_RUNNER="UnityEngine.UI.CoroutineTween.TweenRunner`1"
 TWEEN_INTERFACE="UnityEngine.UI.CoroutineTween.ITweenValue"
 TWEEN_VALUES={"UnityEngine.UI.CoroutineTween.ColorTween","UnityEngine.UI.CoroutineTween.FloatTween"}
 UI_TRACKER="UnityEngine.DrivenRectTransformTracker"
+# Cuphead's own Mono measured zero unboxed bytes and unit alignment for
+# this exact fieldless CoreModule TypeDef. Windows original CI 48825112743,
+# job 150124108599. This does not assert empty-struct ABI for other images.
+MEASURED_TRACKER_ZERO_SHA="74ea5610dc37d0d5e9cb92a5a7e40e16faa4e5eef5c590e9c1c87c56f14d9b31"
+UI_NAVIGATION="UnityEngine.UI.Navigation"
+UI_SPRITE_STATE="UnityEngine.UI.SpriteState"
+UI_EMBEDDED_REFS={UI_NAVIGATION:(4,8,12,16),UI_SPRITE_STATE:(0,4,8)}
 UI_VERTEX="UnityEngine.UIVertex"
 UI_EVENT_ARGS={
     ("UnityEngine.UI.MaskableGraphic","CullStateChangedEvent"):0x02,
@@ -606,11 +613,15 @@ class RawStorage:
         fields=[e.row for e in target.FieldList if not e.row.Flags.fdStatic]
         declared=[r for r in rows(table,"ClassLayout") if r.Parent.row is target]
         if not fields:
-            # The release build may omit the editor-only list. Its storage
-            # is only proven from the original compiler's .size declaration.
-            need(len(declared)==1 and declared[0].ClassSize==1 and declared[0].PackingSize in (0,1),
+            if len(declared)==1 and declared[0].ClassSize==1 and declared[0].PackingSize in (0,1):
+                return 1,1
+            need(not declared and not target.FieldList,"unverified_driven_rect_tracker_empty_size")
+            core=self.md.load(self.md.directory/"UnityEngine.CoreModule.dll")
+            need(core.net.mdtables is table and
+                 hashlib.sha256(bytes(core.__data__)).hexdigest()==MEASURED_TRACKER_ZERO_SHA,
                  "unverified_driven_rect_tracker_empty_size")
-            return 1,1
+            # No field, native pointer, or pack changes with pointer width.
+            return 0,1
         need(not declared,label)
         need(len(fields)==1 and str(fields[0].Name)=="m_Tracked" and
              any(r is fields[0] for r in rows(table,"Field")) and
@@ -714,6 +725,9 @@ class RawStorage:
                  "opaque_value_storage")
             return width,4
         if self.assembly==UNITY_UI+".dll" and parent_type_name(row)=="System.ValueType":
+            if name in UI_EMBEDDED_REFS:
+                need(not trail,"unsupported_ui_value_reference")
+                return self.ui_embedded_value(row)
             return self.ui_plain_value(row,trail)
         parent=row.Extends
         need(table_name(parent)=="TypeRef" and type_name(parent.row)=="System.Enum" and id(row) not in self.generic,
@@ -724,6 +738,40 @@ class RawStorage:
              and f[0].Flags.fdRTSpecialName and f[0].Flags.fdSpecialName and not f[0].Flags.fdHasFieldRVA
              and not f[0].Flags.fdLiteral,"opaque_value_storage")
         return 4,4
+
+    def ui_embedded_value(self,row):
+        """Validate the typed reference words in two original 2017 UI structs."""
+        label="unverified_ui_embedded_value"
+        name=type_name(row)
+        parent=row.Extends
+        need(name in UI_EMBEDDED_REFS and table_name(parent)=="TypeRef"
+             and parent.row is not None and id(parent.row) in self.ref_ids
+             and row.Flags.tdSequentialLayout and not row.Flags.tdExplicitLayout
+             and not row.Flags.tdAutoLayout and not row.Flags.tdInterface
+             and id(row) not in self.generic and id(row) not in self.explicit,label)
+        self.scoped(parent.row,"mscorlib","System.ValueType")
+        specs=(("m_Mode","Mode"),("m_SelectOnUp","UnityEngine.UI.Selectable"),
+               ("m_SelectOnDown","UnityEngine.UI.Selectable"),("m_SelectOnLeft","UnityEngine.UI.Selectable"),
+               ("m_SelectOnRight","UnityEngine.UI.Selectable")) if name==UI_NAVIGATION else tuple(
+                   ("m_"+state+"Sprite","UnityEngine.Sprite") for state in ("Highlighted","Pressed","Disabled"))
+        slots=list(self.row_fields(row))
+        need(tuple(n for _,n,_ in slots)==tuple(n for n,_ in specs),label)
+        for i,((_,_,sig),(_,expected)) in enumerate(zip(slots,specs)):
+            is_enum=name==UI_NAVIGATION and i==0
+            need(sig[:2]==(b"\x06\x11" if is_enum else b"\x06\x12"),label)
+            try:
+                coded,end=coded_index(sig,2)
+            except ValueError:
+                raise StageStorageError(label) from None
+            target,external,_=self.row(coded)
+            need(end==len(sig) and type_name(target)==expected,label)
+            if is_enum:
+                owners=[r.EnclosingClass.row for r in rows(self.tables,"NestedClass") if r.NestedClass.row is target]
+                need(not external and len(owners)==1 and owners[0] is row and self.value_shape(coded)==(4,4),label)
+            else:
+                need(bool(external)==(name==UI_SPRITE_STATE),label)
+                self.resolve_reference(coded)
+        return len(slots)*4,4
 
     def ui_plain_value(self,row,trail):
         """Non-reference, naturally packed, exact sequential UI value only."""
@@ -832,6 +880,9 @@ class RawStorage:
                     layout["ref_types"][tok]=name
                     layout["external_types"][tok]=name
                     return width,alignment,tok,"embedded_ref_value"
+                if not external and self.assembly==UNITY_UI+".dll" and name in UI_EMBEDDED_REFS:
+                    layout["ref_types"][tok]=name
+                    return width,alignment,tok,"embedded_ref_value"
                 return width,alignment,None,None
             tok,label=self.resolve_reference(coded)
             layout["ref_types"][tok]=label
@@ -906,6 +957,11 @@ class RawStorage:
                                           "signature_hex":sig.hex(),"offset":off,"object_size":offset}
                 if ref_kind is not None:
                     layout["reference_slot_shapes"][member]={"shape":ref_kind,"raw_type_token":raw_ref,"width":width}
+                    if ref_kind=="embedded_ref_value":
+                        value_name=layout["ref_types"][raw_ref]
+                        offsets=UI_EMBEDDED_REFS.get(value_name) if value_name!=UI_TRACKER else (0,)
+                        need(offsets is not None and all(0<=i<=width-4 for i in offsets),"unverified_ui_embedded_value")
+                        layout["reference_slot_shapes"][member]["embedded_offsets"]=list(offsets)
             previous=owner
         compare_canonical(layout,canonical,same_image=self.assembly==ASSEMBLY)
         own_token=chain[0][0]

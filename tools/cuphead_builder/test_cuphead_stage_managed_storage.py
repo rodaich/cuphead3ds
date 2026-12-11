@@ -884,3 +884,125 @@ int main(void){
             foreign_leaf.FieldList[0].row.Signature=b"\x06\x0d"
             with self.assertRaisesRegex(m.StageStorageError,"unsupported_field_storage"):
                 raw.build((m.ASSEMBLY,"","FixtureSprite"),(canon,))
+
+    def test_measured_release_tracker_does_not_advance_next_field(self):
+        from unittest.mock import patch
+        with tempfile.TemporaryDirectory() as directory:
+            root=Path(directory)
+            raw,canon,_,_,_,_,_=self.linked_fixture(root)
+            ui=raw.linked_ui()
+            leaf=next(t for t in ui.types if str(t.TypeName)=="SyntheticControl")
+            parent=Row(TypeNamespace="System",TypeName="ValueType")
+            tracker=Row(TypeNamespace="UnityEngine",TypeName="DrivenRectTransformTracker",
+                        Extends=link("TypeRef",parent),FieldList=[],Flags=Row(
+                            tdAutoLayout=False,tdExplicitLayout=False,tdSequentialLayout=True))
+            prior_table=ui.md.load(root/"UnityEngine.CoreModule.dll").net.mdtables
+            table=Row(TypeRef=Row(rows=[parent]),Assembly=prior_table.Assembly,TypeDef=prior_table.TypeDef)
+            core=Row(net=Row(mdtables=table),__data__=b"measured empty SDK test fixture")
+            ref=Row(TypeNamespace="UnityEngine",TypeName="DrivenRectTransformTracker")
+            ui.refs.append(ref)
+            prev,load=ui.scoped,ui.md.load
+            ui.md.load=lambda path:core if path.name=="UnityEngine.CoreModule.dll" else load(path)
+            def scoped(item,module,name):
+                if item is ref:
+                    self.assertEqual((module,name),("UnityEngine.CoreModule",m.UI_TRACKER))
+                    return table,tracker
+                if item is parent:
+                    self.assertEqual((module,name),("mscorlib","System.ValueType"))
+                    return table,parent
+                return prev(item,module,name)
+            ui.scoped=scoped
+            token=(len(ui.refs)<<2)|1
+            leaf.FieldList[0].row.Signature=bytes([6,0x11,token])
+            follower=Row(Name="follower",Signature=b"\x06\x08",Flags=Row(
+                fdStatic=False,fdLiteral=False,fdHasFieldRVA=False))
+            leaf.FieldList.append(Row(row=follower))
+            ui.field_ids[id(follower)]=2
+            key=(m.UNITY_UI+".dll","UnityEngine.UI","SyntheticControl")
+            with patch.object(m,"MEASURED_TRACKER_ZERO_SHA",hashlib.sha256(core.__data__).hexdigest()):
+                result=ui.build(key,(canon,))
+                self.assertEqual(result["fields"]["0x04000002"]["offset"],0)
+                self.assertEqual(result["authoritative_component"]["instance_payload_bytes"],4)
+                self.assertEqual(result["reference_slot_shapes"],{})
+                core.__data__=b"changed"
+                with self.assertRaisesRegex(m.StageStorageError,"unverified_driven_rect_tracker_empty_size"):
+                    ui.build(key,(canon,))
+
+    def test_sprite_state_records_exact_embedded_reference_words(self):
+        with tempfile.TemporaryDirectory() as directory:
+            raw,canon,_,_,_,_,_=self.linked_fixture(Path(directory))
+            ui=raw.linked_ui()
+            leaf=next(t for t in ui.types if str(t.TypeName)=="SyntheticControl")
+            parent=Row(TypeNamespace="System",TypeName="ValueType")
+            sprite=Row(TypeNamespace="UnityEngine",TypeName="Sprite")
+            ui.refs.extend((parent,sprite))
+            ui.ref_ids.update({id(parent):len(ui.refs)-1,id(sprite):len(ui.refs)})
+            signature=bytes([6,0x12,(len(ui.refs)<<2)|1])
+            fields=[Row(Name="m_"+n+"Sprite",Signature=signature,Flags=Row(
+                fdStatic=False,fdLiteral=False,fdHasFieldRVA=False)) for n in ("Highlighted","Pressed","Disabled")]
+            state=Row(TypeNamespace="UnityEngine.UI",TypeName="SpriteState",Extends=link("TypeRef",parent),
+                      Flags=Row(tdInterface=False,tdSequentialLayout=True,tdExplicitLayout=False,tdAutoLayout=False),
+                      FieldList=[Row(row=f) for f in fields])
+            ui.types.append(state)
+            ui.type_ids[id(state)]=len(ui.types)
+            ui.field_ids.update({id(f):i for i,f in enumerate(fields,2)})
+            prev=ui.scoped
+            ui.scoped=lambda ref,module,name:(ui.tables,ref) if ref is parent else prev(ref,module,name)
+            ui.resolve_reference=lambda coded:(f"0x{0x01000000|(coded>>2):08x}",m.type_name(sprite))
+            token=len(ui.types)<<2
+            leaf.FieldList[0].row.Signature=bytes([6,0x11,0x80|(token>>8),token&255])
+            result=ui.build((m.UNITY_UI+".dll","UnityEngine.UI","SyntheticControl"),(canon,))
+            expected={"shape":"embedded_ref_value","raw_type_token":f"0x{0x02000000|len(ui.types):08x}",
+                      "width":12,"embedded_offsets":[0,4,8]}
+            self.assertEqual(result["reference_slot_shapes"]["0x04000001"],expected)
+            self.assertEqual(result["authoritative_component"]["instance_payload_bytes"],12)
+            fields[1].Name="UnverifiedAlternate"
+            with self.assertRaisesRegex(m.StageStorageError,"unverified_ui_embedded_value"):
+                ui.value_shape(token)
+
+    def test_navigation_accepts_only_own_enum_and_four_exact_selectables(self):
+        with tempfile.TemporaryDirectory() as directory:
+            raw,canon,_,_,_,_,_=self.linked_fixture(Path(directory))
+            ui=raw.linked_ui()
+            leaf=next(t for t in ui.types if str(t.TypeName)=="SyntheticControl")
+            value_type=Row(TypeNamespace="System",TypeName="ValueType")
+            enum_type=Row(TypeNamespace="System",TypeName="Enum")
+            ui.refs.extend((value_type,enum_type))
+            ui.ref_ids.update({id(value_type):len(ui.refs)-1,id(enum_type):len(ui.refs)})
+            def declare(namespace,name,parent):
+                row=Row(TypeNamespace=namespace,TypeName=name,Extends=parent,
+                        Flags=Row(tdInterface=False,tdSequentialLayout=True,tdExplicitLayout=False,tdAutoLayout=False),
+                        FieldList=[])
+                ui.types.append(row)
+                ui.type_ids[id(row)]=len(ui.types)
+                return row
+            nav=declare("UnityEngine.UI","Navigation",link("TypeRef",value_type))
+            mode=declare("","Mode",link("TypeRef",enum_type))
+            selectable=declare("UnityEngine.UI","Selectable",None)
+            ui.tables.NestedClass=Row(rows=[Row(NestedClass=link("TypeDef",mode),EnclosingClass=link("TypeDef",nav))])
+            def field(name,signature,enum=False):
+                row=Row(Name=name,Signature=signature,Flags=Row(fdStatic=False,fdLiteral=False,fdHasFieldRVA=False,
+                        fdRTSpecialName=enum,fdSpecialName=enum))
+                ui.field_ids[id(row)]=len(ui.field_ids)+1
+                return Row(row=row)
+            def sig(kind,cls):
+                code=ui.type_ids[id(cls)]<<2
+                return bytes([6,kind,0x80|(code>>8),code&255])
+            mode.FieldList=[field("value__",b"\x06\x08",True)]
+            nav.FieldList=[field("m_Mode",sig(0x11,mode))]+[
+                field("m_SelectOn"+dir,sig(0x12,selectable)) for dir in ("Up","Down","Left","Right")]
+            before=ui.scoped
+            def scoped(ref,module,name):
+                if ref is value_type or ref is enum_type:
+                    self.assertEqual((module,name),("mscorlib",m.type_name(ref)))
+                    return ui.tables,ref
+                return before(ref,module,name)
+            ui.scoped=scoped
+            leaf.FieldList[0].row.Signature=sig(0x11,nav)
+            key=(m.UNITY_UI+".dll","UnityEngine.UI","SyntheticControl")
+            result=ui.build(key,(canon,))
+            self.assertEqual(result["reference_slot_shapes"]["0x04000001"]["embedded_offsets"],[4,8,12,16])
+            self.assertEqual(result["authoritative_component"]["instance_payload_bytes"],20)
+            ui.tables.NestedClass.rows[0].EnclosingClass.row=selectable
+            with self.assertRaisesRegex(m.StageStorageError,"unverified_ui_embedded_value"):
+                ui.build(key,(canon,))

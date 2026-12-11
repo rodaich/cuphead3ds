@@ -39,7 +39,7 @@ SAFE_STORAGE_GAPS={
     "linked_ui_reference_unverified","declared_reference_module_mismatch","unverified_engine_forwarder",
     "unverified_plain_engine_reference","unverified_ui_tween_storage",
     "unverified_driven_rect_tracker","unverified_driven_rect_tracker_empty_size",
-    "unverified_ui_vertex_array","unverified_engine_i32_enum",
+    "unverified_ui_embedded_value","unverified_ui_vertex_array","unverified_engine_i32_enum",
     "unverified_ui_closed_event_receiver","unverified_ui_closed_event_spec","unverified_ui_closed_event_signature",
     "unverified_ui_closed_event_format","unverified_ui_closed_event_argument","unverified_ui_closed_event_generic",
     "unverified_ui_closed_event_parent",
