@@ -796,3 +796,67 @@ int main(void){
             value.Signature=b"\x06\x09"
             with self.assertRaisesRegex(m.StageStorageError,"unverified_engine_i32_enum"):
                 ui.build(key,(canon,))
+
+    def test_fieldless_tracker_requires_exact_one_byte_size_and_is_not_a_gc_ref(self):
+        with tempfile.TemporaryDirectory() as directory:
+            raw,canon,_,_,_,_,_=self.linked_fixture(Path(directory))
+            ui=raw.linked_ui()
+            leaf=next(t for t in ui.types if str(t.TypeName)=="SyntheticControl")
+            parent=Row(TypeNamespace="System",TypeName="ValueType")
+            tracker=Row(TypeNamespace="UnityEngine",TypeName="DrivenRectTransformTracker",
+                        Extends=link("TypeRef",parent),FieldList=[],Flags=Row(
+                            tdAutoLayout=False,tdExplicitLayout=False,tdSequentialLayout=True))
+            size=Row(Parent=link("TypeDef",tracker),ClassSize=1,PackingSize=0)
+            table=Row(TypeRef=Row(rows=[parent]),ClassLayout=Row(rows=[size]))
+            ref=Row(TypeNamespace="UnityEngine",TypeName="DrivenRectTransformTracker")
+            ui.refs.append(ref)
+            prior=ui.scoped
+            def scoped(ref_arg,module,label):
+                if ref_arg is ref:
+                    self.assertEqual((module,label),("UnityEngine.CoreModule",m.UI_TRACKER))
+                    return table,tracker
+                if ref_arg is parent:
+                    self.assertEqual((module,label),("mscorlib","System.ValueType"))
+                    return table,parent
+                return prior(ref_arg,module,label)
+            ui.scoped=scoped
+            token=(len(ui.refs)<<2)|1
+            leaf.FieldList[0].row.Signature=bytes([6,0x11,token])
+            scope=(m.UNITY_UI+".dll","UnityEngine.UI","SyntheticControl")
+            self.assertEqual(ui.value_shape(token),(1,1))
+            self.assertEqual(ui.build(scope,(canon,))["reference_slot_shapes"],{})
+            for wrong in (0,4):
+                size.ClassSize=wrong
+                with self.assertRaisesRegex(m.StageStorageError,"unverified_driven_rect_tracker_empty_size"):
+                    ui.value_shape(token)
+
+    def test_signed_ui_vertex_array_proves_one_reference_not_inline_stride(self):
+        with tempfile.TemporaryDirectory() as directory:
+            raw,canon,_,_,_,_,_=self.linked_fixture(Path(directory))
+            ui=raw.linked_ui()
+            leaf=next(t for t in ui.types if str(t.TypeName)=="SyntheticControl")
+            parent=Row(TypeNamespace="System",TypeName="ValueType")
+            vertex=Row(TypeNamespace="UnityEngine",TypeName="UIVertex",Extends=link("TypeRef",parent),
+                       Flags=Row(tdAutoLayout=False,tdExplicitLayout=False,tdSequentialLayout=True))
+            table=Row(TypeRef=Row(rows=[parent]))
+            ref=Row(TypeNamespace="UnityEngine",TypeName="UIVertex")
+            ui.refs.append(ref)
+            before=ui.scoped
+            def scoped(selected,module,name):
+                if selected is ref:
+                    self.assertEqual((module,name),("UnityEngine.TextRenderingModule",m.UI_VERTEX))
+                    return table,vertex
+                if selected is parent:
+                    self.assertEqual((module,name),("mscorlib","System.ValueType"))
+                    return table,parent
+                return before(selected,module,name)
+            ui.scoped=scoped
+            token=(len(ui.refs)<<2)|1
+            leaf.FieldList[0].row.Signature=bytes([6,0x1d,0x11,token])
+            scope=(m.UNITY_UI+".dll","UnityEngine.UI","SyntheticControl")
+            result=ui.build(scope,(canon,))
+            self.assertEqual(result["reference_slot_shapes"]["0x04000001"],
+                             {"shape":"szarray","raw_type_token":f"0x{0x01000000|(token>>2):08x}","width":4})
+            vertex.Flags.tdExplicitLayout=True
+            with self.assertRaisesRegex(m.StageStorageError,"unverified_ui_vertex_array"):
+                ui.build(scope,(canon,))

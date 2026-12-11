@@ -63,6 +63,7 @@ TWEEN_RUNNER="UnityEngine.UI.CoroutineTween.TweenRunner`1"
 TWEEN_INTERFACE="UnityEngine.UI.CoroutineTween.ITweenValue"
 TWEEN_VALUES={"UnityEngine.UI.CoroutineTween.ColorTween","UnityEngine.UI.CoroutineTween.FloatTween"}
 UI_TRACKER="UnityEngine.DrivenRectTransformTracker"
+UI_VERTEX="UnityEngine.UIVertex"
 UI_EVENT_ARGS={
     ("UnityEngine.UI.MaskableGraphic","CullStateChangedEvent"):0x02,
     ("UnityEngine.UI.Toggle","ToggleEvent"):0x02,
@@ -583,11 +584,18 @@ class RawStorage:
         parent=target.Extends
         need(target.Flags.tdSequentialLayout and not target.Flags.tdExplicitLayout and
              not target.Flags.tdAutoLayout and not any(g.Owner.row is target for g in rows(table,"GenericParam")) and
-             not any(r.Parent.row is target for r in rows(table,"ClassLayout")) and
              table_name(parent)=="TypeRef" and parent.row is not None and
              any(r is parent.row for r in rows(table,"TypeRef")),label)
         self.scoped(parent.row,"mscorlib","System.ValueType")
         fields=[e.row for e in target.FieldList if not e.row.Flags.fdStatic]
+        declared=[r for r in rows(table,"ClassLayout") if r.Parent.row is target]
+        if not fields:
+            # The release build may omit the editor-only list. Its storage
+            # is only proven from the original compiler's .size declaration.
+            need(len(declared)==1 and declared[0].ClassSize==1 and declared[0].PackingSize in (0,1),
+                 "unverified_driven_rect_tracker_empty_size")
+            return 1,1
+        need(not declared,label)
         need(len(fields)==1 and str(fields[0].Name)=="m_Tracked" and
              any(r is fields[0] for r in rows(table,"Field")) and
              not fields[0].Flags.fdHasFieldRVA and not fields[0].Flags.fdLiteral and
@@ -642,6 +650,28 @@ class RawStorage:
              and not fields[0].Flags.fdHasFieldRVA and not fields[0].Flags.fdLiteral
              and not any(r.Field.row is fields[0] for r in rows(table,"FieldLayout")),label)
         return 4,4
+
+    def linked_ui_vertex_array(self,sig,at):
+        """Authenticate UIVertex[] reference identity without claiming stride."""
+        if self.assembly!=UNITY_UI+".dll" or sig[at:at+1]!=b"\x11":
+            return None
+        try:
+            coded,end=coded_index(sig,at+1)
+        except ValueError:
+            return None
+        if coded&3!=1 or not 0<coded>>2<=len(self.refs):
+            return None
+        ref,_,tok=self.row(coded)
+        if type_name(ref)!=UI_VERTEX:
+            return None
+        table,vertex=self.scoped(ref,"UnityEngine.TextRenderingModule",UI_VERTEX)
+        parent=vertex.Extends
+        need(vertex.Flags.tdSequentialLayout and not vertex.Flags.tdExplicitLayout and
+             not vertex.Flags.tdAutoLayout and not any(g.Owner.row is vertex for g in rows(table,"GenericParam"))
+             and table_name(parent)=="TypeRef" and parent.row is not None
+             and any(r is parent.row for r in rows(table,"TypeRef")),"unverified_ui_vertex_array")
+        self.scoped(parent.row,"mscorlib","System.ValueType")
+        return tok,end
 
     def value_shape(self,coded,trail=()):
         row,kind,tok=self.row(coded)
@@ -774,7 +804,7 @@ class RawStorage:
                     exc.private.setdefault("type_name",name)
                     exc.private.setdefault("type_token",tok)
                     raise
-                if external and name==UI_TRACKER:
+                if external and name==UI_TRACKER and width==4:
                     layout["ref_types"][tok]=name
                     layout["external_types"][tok]=name
                     return width,alignment,tok,"embedded_ref_value"
@@ -813,6 +843,15 @@ class RawStorage:
             layout["ref_types"][tok]=label
             return (4,4,tok,"closed_generic_class"),end
 
+        def resolve_array(sig,at):
+            proof=self.linked_ui_vertex_array(sig,at)
+            if proof is None:
+                return None
+            tok,end=proof
+            layout["ref_types"][tok]=UI_VERTEX
+            layout["external_types"][tok]=UI_VERTEX
+            return (4,4,tok,"szarray"),end
+
         for owner,fullname,decl in reversed(chain):
             need(owner not in layout["object_sizes"],"unverified_component_inheritance")
             if previous is not None:
@@ -823,7 +862,7 @@ class RawStorage:
                 need(member not in layout["fields"] and member not in [r[0] for r in own],
                      "noncanonical_field_order")
                 try:
-                    width,alignment,raw_ref,ref_kind=field_shape(sig,resolve,resolve_container,resolve_tween)
+                    width,alignment,raw_ref,ref_kind=field_shape(sig,resolve,resolve_container,resolve_tween,resolve_array)
                     if self.assembly==UNITY_UI+".dll" and sig[:2]==b"\x06\x11" and (width,alignment)==(4,4):
                         target,external,_=self.row(coded_index(sig,2)[0])
                         if ((external and type_name(target) in ENGINE_I32_ENUMS) or
@@ -856,7 +895,7 @@ class RawStorage:
         return layout
 
 
-def field_shape(sig,resolve,resolve_container=None,resolve_special=None):
+def field_shape(sig,resolve,resolve_container=None,resolve_special=None,resolve_array=None):
     need(type(sig) is bytes and 2<=len(sig)<=32 and sig[0]==6,"unsupported_field_storage")
     def element(pos,depth):
         need(pos<len(sig) and depth<=4,"unsupported_field_storage")
@@ -873,6 +912,10 @@ def field_shape(sig,resolve,resolve_container=None,resolve_special=None):
                 raise StageStorageError("unsupported_field_storage") from None
             return resolve(k,coded),next_
         if k==0x1d:
+            if resolve_array is not None:
+                special=resolve_array(sig,pos+1)
+                if special is not None:
+                    return special
             _,next_=element(pos+1,depth+1)
             return (4,4,None,"szarray"),next_
         if k==0x15:
