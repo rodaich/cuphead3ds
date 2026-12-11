@@ -32,6 +32,7 @@ def probe(assembly,methods_path,boot_scene,prefab,*,first_awake_source=None,pref
         layout_status="not requested"
         native_noise=None
         activation_data=""
+        prefab_abi=""
         if prefab is not None:
             if not (prefab.get("schema")=="cuphead-startup-prefab-source-v1" and
                     prefab.get("original_assembly_sha256")==digest and
@@ -74,6 +75,25 @@ def probe(assembly,methods_path,boot_scene,prefab,*,first_awake_source=None,pref
                 layout_status="canonical payload unverified: "+str(exc)
             except (ValueError,KeyError,OSError):
                 layout_status="canonical base payload unverified"
+            from .cuphead_boot_prefab_abi import prove as prove_abi,emit as emit_abi
+            try:
+                from UnityPy.enums import ClassIDType
+                original_abi=prove_abi(prefab,md,digest,(playerinput_layout_from_metadata(md,digest),))
+                counts=original_abi["counts"]
+                safe_engine={x.name for x in ClassIDType}
+                gaps=",".join(k+":"+str(n) for k,n in sorted(original_abi["engine_missing"].items())
+                              if k in safe_engine)
+                managed_gaps=",".join(k+":"+str(n) for k,n in sorted(original_abi["managed_missing"].items()))
+                if all(r is not None for r in original_abi["components"]):
+                    prefab_abi=emit_abi(original_abi)
+                print("Original startup prefab component ABI:",
+                      " ".join(f"{key}={counts[key]}" for key in (
+                          "engine","managed","engine_unmapped","managed_unverified","foreign_script"))+
+                      (f" builtin_gaps={gaps}" if gaps else "")+
+                      (f" managed_gaps={managed_gaps}" if managed_gaps else "")+
+                      f" complete={'true' if prefab_abi else 'false'} execution=false")
+            except (ValueError,KeyError,TypeError,OSError,Unsupported):
+                print("Original startup prefab component ABI: source unverified; execution=false")
         # No synthetic receiver fields or provisional dry-slot ABI.
         refs={**layout_refs,"0x020003ed":"Cuphead","0x020003ee":"CupheadStartScene",
               "0x020009d2":"AbstractPlayerController",**external}
@@ -144,7 +164,7 @@ def probe(assembly,methods_path,boot_scene,prefab,*,first_awake_source=None,pref
                 try:
                     prove_prefix(md,game)
                     complete=emit_complete(game) if native_noise and settings else ""
-                    exclusive_write(prefab_awake_source,(emit_prefix(game)+(native_noise or "")+settings+getter+settings_io+complete+activation_data).encode("ascii"))
+                    exclusive_write(prefab_awake_source,(emit_prefix(game)+(native_noise or "")+settings+getter+settings_io+complete+activation_data+prefab_abi).encode("ascii"))
                 except (ValueError,KeyError,TypeError,OSError,Unsupported):
                     prefab_result="original prefab Awake prefix source unverified; execution=false"
                 else:

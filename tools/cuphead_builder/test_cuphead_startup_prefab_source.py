@@ -308,3 +308,38 @@ int main(void)
 }
 ''',os.environ["ARM11_CC"],extra_sources=("cuphead_prefab_materialize.c","cuphead_prefab_reference_boot.c",
                                         "cuphead_boot_prefab_structure.c","cuphead_managed_string.c"))
+
+    def test_component_abi_never_emits_a_partial_or_cross_image_plan(self):
+        from tools.cuphead_builder.cuphead_boot_prefab_abi import collect,emit
+        from tools.cuphead_builder.cuphead_stage_managed_storage import StageStorageError
+        digest="b"*64
+        script={"kind":"MonoBehaviour","script":("Assembly-CSharp","A","Root")}
+        replica={"kind":"MonoBehaviour","script":("Assembly-CSharp.dll","A","Root")}
+        inputs={"original_assembly_sha256":digest,"owners":[{"components":[{"kind":"Transform"},script]},
+            {"components":[{"kind":"RectTransform"},replica,{"kind":"Canvas"},
+                           {"kind":"MonoBehaviour","script":("Other.dll","A","Root")}]}]}
+        proof={"abi":"cuphead-arm32-source-component-v1","assembly":"Assembly-CSharp.dll","assembly_sha256":digest,
+            "inherits_verified_engine_monobehaviour":True,"namespace":"A","class":"Root",
+            "typedef_token":0x02000063,"instance_payload_bytes":24}
+        called=[]
+        def resolve(key):
+            called.append(key)
+            return proof
+        sizes={"GameObject":4,"Transform":4,"RectTransform":4}
+        result=collect(inputs,digest,sizes,resolve)
+        self.assertEqual(called,[("Assembly-CSharp.dll","A","Root")])
+        self.assertEqual(result["counts"],dict(engine=2,managed=2,engine_unmapped=1,foreign_script=1))
+        self.assertEqual(result["components"][3],(1,0x02000063,24))
+        self.assertEqual(result["components"][-2:],[None,None])
+        with self.assertRaisesRegex(ValueError,"component_plan_incomplete"):
+            emit(result)
+        inputs["owners"][1]["components"]=inputs["owners"][1]["components"][:2]
+        result=collect(inputs,digest,sizes,resolve)
+        self.assertIn("cup_boot_prefab_component_abi_count=4u",emit(result))
+        bad={**proof,"assembly_sha256":"a"*64}
+        with self.assertRaisesRegex(ValueError,"script_identity_mismatch"):
+            collect(inputs,digest,sizes,lambda _:bad)
+        def unproven(_):
+            raise StageStorageError("unsupported_field_signature")
+        result=collect(inputs,digest,sizes,unproven)
+        self.assertEqual(result["counts"]["managed_unverified"],2)
