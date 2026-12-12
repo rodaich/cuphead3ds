@@ -447,6 +447,18 @@ def plan(installation,methods_path=None):
             except (ValueError,KeyError,TypeError,OSError):
                 pass
             noise["leaf"]=authored_leaf(resources,data,noise,topology,noise.get("audio_proof"))
+            if noise["leaf"].get("manager") is not None:
+                from .cuphead_boot_noise_manager import capture_manager
+                try:
+                    noise["manager_authored"]=capture_manager(resources,data,topology,noise["leaf"])
+                except (ValueError,KeyError,TypeError,OSError) as exc:
+                    allowed_manager={"boot_noise_manager_wrong_list","boot_noise_manager_wrong_enum",
+                        "boot_noise_manager_wrong_source_shape","boot_noise_manager_wrong_group_shape",
+                        "boot_noise_manager_wrong_key","boot_noise_manager_wrong_payload",
+                        "boot_noise_manager_wrong_component","boot_noise_manager_wrong_source_reference",
+                        "dialoguer_script_schema_byte_extent_unverified"}
+                    noise["manager_status"]=str(exc) if str(exc) in allowed_manager else "unverified"
+
         except (ValueError,KeyError,TypeError,OSError) as exc:
             allowed={"noise_leaf_unverified_component_inventory","noise_leaf_unverified_source","noise_leaf_unverified_component_owner",
                      "noise_leaf_unverified_root_transform","noise_leaf_unverified_behaviour","noise_leaf_unverified_audio",

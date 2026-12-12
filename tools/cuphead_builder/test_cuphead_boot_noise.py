@@ -124,6 +124,32 @@ class BootNoiseTests(unittest.TestCase):
                 with self.assertRaisesRegex(ValueError,"noise_leaf_unverified_component_owner"):
                     authored_leaf(api,data,receipt)
 
+    def test_manager_authored_lists_preserve_order_nulls_and_raw_values(self):
+        from tools.cuphead_builder.cuphead_boot_noise_manager import authored_lists
+        null={"m_FileID":0,"m_PathID":0}
+        sound={"m_FileID":0,"m_PathID":9}
+        def bind(pointer,kind):
+            if pointer==null: return None
+            if pointer==sound and kind=="AudioSource": return 12
+            raise ValueError("wrong controlled source")
+        row={"audio":sound,"noLoop":False,"originalVolume":-0.0}
+        blank={"audio":null,"noLoop":True}
+        group={"sources":[row,blank,row],"trigger":0,"key":"MiXeD","activatedManually":False,
+               "emissionTransform":null,"volume":-0.0}
+        tree={"channel":1,"autoplayBGM":True,"autoplayBGMPlaylist":False,
+              "bgmSources":[blank,row],"bgmAlternates":[],"sounds":[group],"bgmPlaylist":[]}
+        got=authored_lists(tree,bind)
+        self.assertEqual(got["bgmAlternates"],[])
+        self.assertEqual([v["audio_slot"] for v in got["bgmSources"]],[None,12])
+        self.assertEqual([v["audio_slot"] for v in got["sounds"][0]["sources"]],[12,None,12])
+        self.assertEqual(got["sounds"][0]["key"],"MiXeD")
+        self.assertEqual(got["sounds"][0]["volume"],0x80000000)
+        self.assertIsNone(got["sounds"][0]["emission_slot"])
+        with self.assertRaisesRegex(ValueError,"wrong controlled source"):
+            authored_lists({**tree,"bgmSources":[{**row,"audio":{"m_FileID":1,"m_PathID":9}}]},bind)
+        with self.assertRaisesRegex(ValueError,"boot_noise_manager_wrong_list"):
+            authored_lists({**tree,"bgmAlternates":None},bind)
+
     @unittest.skipUnless(os.getenv("ARM11_CC"),"requires ARM11 compiler")
     def test_leaf_materializes_authored_order_pose_flags_and_all_curves(self):
         from tools.cuphead_builder.cuphead_boot_noise_structure import native_plan,verify_arm11

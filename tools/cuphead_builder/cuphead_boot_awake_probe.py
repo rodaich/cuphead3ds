@@ -168,6 +168,26 @@ def probe(assembly,methods_path,boot_scene,prefab,*,first_awake_source=None,pref
             if isinstance(script_kinds,list) and 1<=len(script_kinds)<=48 and all(
                   isinstance(k,str) and k in safe_kinds for k in script_kinds):
                 print("Original boot AudioNoiseHandler child script categories:",",".join(script_kinds))
+            manager_rows=noise_receipt.get("manager_authored")
+            manager_status=noise_receipt.get("manager_status")
+            if isinstance(manager_rows,dict):
+                from .cuphead_boot_noise_manager import LISTS,verify_managed_schema
+                try:
+                    verify_managed_schema(md,game)
+                except (ValueError,KeyError,TypeError,Unsupported):
+                    print("Original boot AudioNoiseHandler group manager: managed_schema_unverified execution=false")
+                else:
+                    print("Original boot AudioNoiseHandler group manager:",
+                          " ".join(f"{key}={len(manager_rows[key])}" for key in LISTS)+
+                          " authored_verified=true execution=false")
+            elif isinstance(manager_status,str):
+                labels={"boot_noise_manager_wrong_list","boot_noise_manager_wrong_enum",
+                        "boot_noise_manager_wrong_source_shape","boot_noise_manager_wrong_group_shape",
+                        "boot_noise_manager_wrong_key","boot_noise_manager_wrong_payload",
+                        "boot_noise_manager_wrong_component","boot_noise_manager_wrong_source_reference",
+                        "dialoguer_script_schema_byte_extent_unverified"}
+                print("Original boot AudioNoiseHandler group manager:",
+                      f"phase={manager_status if manager_status in labels else 'unverified'} execution=false")
             audio_rows=noise_receipt.get("audio_proof") or ()
             status=noise_receipt.get("audio_status")
             audio_status=status if status in allowed_noise_structure else "unverified"
