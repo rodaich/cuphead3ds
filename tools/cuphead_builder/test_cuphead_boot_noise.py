@@ -247,6 +247,20 @@ class BootNoiseTests(unittest.TestCase):
             prepared=emit(methods)+native+emit_group_plan(group_record,no_emission)+layout+meta
             snapshot=emit_manager_snapshot(manager_tests,group_record,no_emission)
             verify_native_selection(prepared,group_record,3,os.environ["ARM11_CC"],list_proof=snapshot)
+            from tools.cuphead_builder.cuphead_boot_audio_set_channels import emit as emit_channels,routes
+            group_refs=[("resources.assets",i+10,"AudioMixerGroupController") for i in range(17)]
+            mixer_ref={"status":"resolved_local","identity":group_refs[9]}
+            mix_rows=[{"slot":1,"mixer":mixer_ref},{"slot":3,"mixer":{"status":"explicit_null","identity":None}},
+                      {"slot":5,"mixer":mixer_ref}]
+            for channel,expected in ((-2,8),(1,9)):
+                manager={**no_emission,"channel":channel}
+                _,_,_,writes=routes(group_refs,mix_rows,group_record,manager)
+                self.assertEqual(writes,((3,expected),))
+                channel_snapshot=emit_manager_snapshot(manager_tests,group_record,manager)
+                channel_code=emit_channels(group_refs,mix_rows,group_record,manager)
+                channel_base=emit(methods)+native+emit_group_plan(group_record,manager)+layout+meta
+                verify_native_selection(channel_base,group_record,3,os.environ["ARM11_CC"],
+                                        list_proof=channel_snapshot+channel_code)
             from tools.cuphead_builder.cuphead_boot_noise_source_init import emit_observed_true_profile
             from tools.cuphead_builder.cuphead_boot_noise_source_init import emit as emit_init
             for has_clip in (0,1):

@@ -115,6 +115,22 @@ def prepare_native_code(player, authored, *, snapshot_out=None):
             else:
                 print("Original boot audio mixer resource: phase=verified assigned_groups="+
                       str(sum(x is not None for x in groups))+" set_channels=false playback=false")
+                from .cuphead_boot_audio_set_channels import prove as prove_channels,emit as emit_channels
+                try:
+                    prove_channels(md,game)
+                except (ValueError,KeyError,TypeError,AttributeError):
+                    print("Original boot audio channel metadata: phase=unverified")
+                else:
+                    print("Original boot audio channel metadata: phase=verified")
+                    try:
+                        code=emit_channels(groups,authored["noise"]["audio_assets"],leaf,
+                                           authored["noise"]["manager_authored"])
+                    except (ValueError,KeyError,TypeError,AttributeError):
+                        print("Original boot audio channel plan: phase=unverified")
+                    else:
+                        with snapshot_out.with_name("startup-audio-channels.private.c").open("x",encoding="ascii") as out:
+                            out.write(code)
+                        print("Original boot audio channel plan: phase=verified")
         return emit(game)+structure+managed+fields
     finally:
         md.close()
@@ -388,6 +404,9 @@ int main(void)
 #endif
 #ifdef VERIFY_NATIVE_NOISE_MANAGER
     if (!publish_original_manager(g) || publish_original_manager(g)) return 12;
+#endif
+#ifdef VERIFY_NATIVE_NOISE_SET_CHANNELS
+    if (!verify_observed_set_channels(g,parts)) return 16;
 #endif
 #ifdef VERIFY_NATIVE_NOISE_GROUP_INIT
     if (!verify_observed_group_init(g,parts)) return 15;

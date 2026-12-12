@@ -551,6 +551,14 @@ def main():
                     verify_native_selection(full_source,noise["leaf"],joined["slot"],list_proof=snapshot)
                     print("Original boot audio native manager: preawake_arm11=true fields_published=true "
                           "manager_awake=false playback=false")
+                    channels=root/"startup-audio-channels.private.c"
+                    route_source=""
+                    if channels.is_file():
+                        route_source=_read_bounded(channels,65536).decode("ascii")
+                        verify_native_selection(full_source,noise["leaf"],joined["slot"],
+                                                list_proof=snapshot+route_source)
+                        print("Original boot audio native set channels: scoped_route_arm11=true "
+                              "manager_awake=false playback=false")
                     init=root/"startup-audio-source-init.private.c"
                     if absence and init.is_file():
                         from .cuphead_boot_noise_source_init import emit_observed_true_profile
@@ -568,7 +576,7 @@ def main():
                         if scoped and group.is_file():
                             group_source=_read_bounded(group,16384).decode("ascii")
                             verify_native_selection(full_source+init_source,noise["leaf"],joined["slot"],
-                                list_proof=snapshot+emit_observed_true_profile(profile)+group_source)
+                                list_proof=snapshot+route_source+emit_observed_true_profile(profile)+group_source)
                             print("Original boot audio native group init: scoped_arm11=true "
                                   "manager_awake=false playback=false")
         return 0 if joined["scope_matches"] else 1
