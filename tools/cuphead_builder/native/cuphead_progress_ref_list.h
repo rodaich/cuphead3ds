@@ -49,4 +49,8 @@ typedef struct {
 unsigned char *cup_boot_noise_import_list(enum CupProgressRefKind kind,uint32_t generation,
     const CupBootObservedListState *,unsigned char *const *values);
 
+// Only an authenticated, privately restored List<Source>. Invalid index is
+// a refusal; the calling original IL lowering supplies its CLR exception.
+int cup_boot_noise_source_remove_at(unsigned char *list,uint32_t index);
+
 #endif

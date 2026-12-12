@@ -299,3 +299,24 @@ int cup_progress_ref_list_state(enum CupProgressRefKind kind, const unsigned cha
 {
     return state && state_of(closed_type(kind),list,state);
 }
+
+int cup_boot_noise_source_remove_at(unsigned char *list,uint32_t index)
+{
+    const ClosedType *type=closed_type(CUP_BOOT_NOISE_SOURCE_LIST);
+    CupProgressRefListState s;
+    if (!is_observed(list) || !state_of(type,list,&s) || index>=s.size) return 0;
+    /* Inspect the complete affected slice before the first store. The
+       original closed List<Source> forwards an overlapping downward copy,
+       clears the vacated reference, then increments the version once. */
+    if (s.size>256u) return 0;
+    unsigned char *slots[256];
+    for (uint32_t j=index;j<s.size;++j) {
+        slots[j]=cup_rt_array_reference_slot(s.items,type->array_tag,j);
+        if (!slots[j] || !type_accepts(type,ref(slots[j]))) return 0;
+    }
+    for (uint32_t j=index;j+1u<s.size;++j) put(slots[j],word(slots[j+1u]));
+    put(list+SIZE,s.size-1u);
+    put(slots[s.size-1u],0);
+    put(list+VERSION,s.version+1u);
+    return 1;
+}

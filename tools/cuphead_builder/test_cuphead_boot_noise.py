@@ -293,3 +293,19 @@ class OriginalSourceInitializationTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError,"boot_audio_source_init_body_unverified"):
             verify_body({**game,INIT:{**game[INIT],"signature_hex":"200001"}})
         verify_nondeferred(game,(12,0,4,8,9,10),os.environ["ARM11_CC"])
+
+
+
+class OriginalSourceListRemoveTests(unittest.TestCase):
+    @unittest.skipUnless(os.getenv("ARM11_CC") and os.getenv("CUPHEAD_PRIVATE_AUDIT"),
+                         "requires archived original Mono and ARM11 compiler")
+    def test_original_remove_at_shifts_exclusively_owned_source_backing(self):
+        from tools.cuphead_builder.cuphead_arm11_aot import read_methods
+        from tools.cuphead_builder.cuphead_boot_noise_source_remove import verify_native,verify_archived_mono
+        root=Path(os.environ["CUPHEAD_PRIVATE_AUDIT"])
+        src=next(p for p in (root/"methods.jsonl",root/"CUPHEAD-MANAGED-METHODS.jsonl") if p.is_file())
+        original=read_methods(src,"mscorlib.dll")
+        method=0x06000d4e
+        with self.assertRaisesRegex(ValueError,"boot_audio_source_remove_mono_unverified"):
+            verify_archived_mono({**original,method:{**original[method],"signature_hex":"200001"}})
+        verify_native(original,os.environ["ARM11_CC"])

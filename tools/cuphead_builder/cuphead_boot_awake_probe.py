@@ -241,6 +241,24 @@ def probe(assembly,methods_path,boot_scene,prefab,*,first_awake_source=None,pref
                                       f"phase={init_status} live_clip_provider=false deferred=false playback=false")
                                 try:
                                     mono_methods=read_methods(methods_path,"mscorlib.dll")
+                                    from .cuphead_boot_noise_source_remove import (prove as prove_source_remove,
+                                        verify_native as verify_source_remove)
+                                    try:
+                                        prove_source_remove(md,mono_methods)
+                                        remove_status="original_metadata_verified"
+                                        if structure_compiler:
+                                            verify_source_remove(mono_methods,structure_compiler)
+                                            remove_status="arm11_controlled_passed"
+                                    except (ValueError,KeyError,TypeError,AttributeError,Unsupported) as error:
+                                        reason=str(error)
+                                        remove_status=reason if reason in {
+                                            "boot_audio_source_remove_mono_unverified",
+                                            "transform_list_original_body_disagrees_with_audit",
+                                            "transform_list_wrong_original_operand",
+                                            "private_player_arm11_compile_failed","private_player_arm11_execution_failed"
+                                        } else "original_link_unverified"
+                                    print("Original boot AudioNoiseHandler Source.RemoveAt:",
+                                          f"phase={remove_status} group_awake=false")
                                     group_bytes=prove_sound_group_constructor(md,game,mono_methods,digest)
                                     ctor=emit_sound_group_constructor(group_bytes,manager_source_layout)
                                     ctor_status="original_translation_emitted"
