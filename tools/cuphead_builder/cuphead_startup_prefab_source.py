@@ -417,6 +417,19 @@ def plan(installation,methods_path=None):
         noise=source_noise_prefab(resources,source_component)
     except (ValueError,KeyError,TypeError):
         pass
+    noise_structure_status="source_unverified"
+    if noise is not None:
+        from .cuphead_boot_noise_structure import authored_leaf
+        try:
+            noise["leaf"]=authored_leaf(resources,data,noise)
+        except (ValueError,KeyError,TypeError,OSError) as exc:
+            allowed={"noise_leaf_unverified_component_inventory","noise_leaf_unverified_source","noise_leaf_unverified_component_owner",
+                     "noise_leaf_unverified_root_transform","noise_leaf_unverified_behaviour","noise_leaf_unverified_audio",
+                     "noise_leaf_source_changed","audio_curve_wrong_layout","audio_curve_wrong_key_layout",
+                     "audio_source_bad_i32","startup_prefab_required_edge_unverified"}
+            noise_structure_status=str(exc) if str(exc) in allowed else "authored_fields_unverified"
+        else:
+            noise_structure_status="captured"
     from .cuphead_boot_prefab_spatial import bind_spatial,canvas_authored,canvas_view_authored
     spatial=None
     try:
@@ -462,7 +475,7 @@ def plan(installation,methods_path=None):
     return {"schema":"cuphead-startup-prefab-source-v1","original_assembly_sha256":file_sha(assembly),
             "root_source_sha256":file_sha(data/root[0]),"owners":owners,"resource_key":key,
             "resource_component":source_component,"closed_resource_type":OWNER,
-            "activation_links":links,"noise_prefab":noise,"spatial":spatial,"canvas":canvas,"canvas_view":canvas_view,
+            "activation_links":links,"noise_prefab":noise,"noise_structure_status":noise_structure_status,"spatial":spatial,"canvas":canvas,"canvas_view":canvas_view,
             "authored_behaviour_enabled":enabled,"authored_behaviour_status":enabled_status,
             "strict_ui_scalars":strict_ui_scalars if spatial is not None else None,"covers_serialized_component_values":False,"covers_awake_execution":False}
 

@@ -33,6 +33,61 @@ class BootNoiseTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError,"wrong_native_slot"):
             noise_slot(layout)
 
+    def test_original_leaf_intake_requires_exact_owners_and_root(self):
+        from tempfile import TemporaryDirectory
+        from unittest.mock import patch
+        from tools.cuphead_builder.cuphead_boot_noise_structure import authored_leaf,CURVES
+        from tools.cuphead_builder.cuphead_stage_audio_source_state import FLAGS,FLOATS,SINT
+        from tools.cuphead_builder.test_cuphead_startup_prefab_source import ref
+        with TemporaryDirectory() as tmp:
+            data=Path(tmp)
+            source=data/"resources.assets"
+            source.write_bytes(b"controlled")
+            scope=lambda pid:(source.name,pid)
+            build=lambda kind,edges:dict(type=kind,status="decoded",references=edges)
+            slots=[ref(f"/m_Component/{i}/component",i+2,k)
+                   for i,k in enumerate(("Transform","AudioSource","MonoBehaviour"))]
+            owner=ref("/m_GameObject",1,"GameObject")
+            null=lambda key:dict(field=key,file_id=0,path_id=0,status="null")
+            nodes={scope(1):build("GameObject",slots),scope(2):build("Transform",[owner]),
+                   scope(3):build("AudioSource",[owner,null("/m_audioClip"),null("/OutputAudioMixerGroup")]),
+                   scope(4):build("MonoBehaviour",[owner])}
+            transform={"m_Father":{"m_FileID":0,"m_PathID":0},"m_Children":[],
+                       "m_LocalPosition":{"x":-0.0,"y":0.0,"z":0.0},
+                       "m_LocalRotation":{"x":0.0,"y":0.0,"z":0.0,"w":1.0},
+                       "m_LocalScale":{"x":1.0,"y":1.0,"z":1.0}}
+            curve={"m_Curve":[],"m_PreInfinity":0,"m_PostInfinity":0,"m_RotationOrder":0}
+            audio={**dict.fromkeys(FLAGS,False),**dict.fromkeys(SINT,0),**dict.fromkeys(FLOATS,0.0),
+                   **dict.fromkeys(CURVES,curve)}
+            trees={scope(1):{"m_Name":"Fixture","m_Layer":1,"m_Tag":0,"m_IsActive":True},scope(2):transform,scope(3):audio}
+            api=SimpleNamespace(resolver=SimpleNamespace(load_node=lambda *loc:nodes[loc]),
+                                read=lambda key:trees[key],reader=lambda key:(source,object()))
+            receipt={"owner":scope(1),"component":scope(4)}
+            with patch("tools.cuphead_builder.cuphead_boot_noise_structure.script_header",
+                       return_value={"m_Enabled":True}):
+                result=authored_leaf(api,data,receipt)
+                self.assertEqual(result["spatial"]["pose"][0][0],0x80000000)
+                self.assertEqual(result["links"]["clip"]["status"],"authored_null")
+                transform["m_Children"]=[{}]
+                with self.assertRaisesRegex(ValueError,"noise_leaf_unverified_root_transform"):
+                    authored_leaf(api,data,receipt)
+                transform["m_Children"]=[]
+                nodes[scope(3)]["references"][0]=ref("/m_GameObject",9,"GameObject")
+                with self.assertRaisesRegex(ValueError,"noise_leaf_unverified_component_owner"):
+                    authored_leaf(api,data,receipt)
+
+    @unittest.skipUnless(os.getenv("ARM11_CC"),"requires ARM11 compiler")
+    def test_leaf_materializes_authored_order_pose_flags_and_all_curves(self):
+        from tools.cuphead_builder.cuphead_boot_noise_structure import native_plan,verify_arm11
+        record={"schema":"cuphead-boot-noise-leaf-v1","kinds":["MonoBehaviour","AudioSource","Transform"],
+                "enabled":0,"scalars":(2,32,0,0x80000000,0x3f800000,0,0,0,0),
+                "curves":[[1,0,0,0,0,0x80000000,0x7f800000,0xff800000],*([[0,0,0,0]]*3)],
+                "spatial":{"parent":None,"rect":False,"transform_slot":2,"active":1,"layer":1,"name":"Fixture",
+                    "pose":[[0x80000000,0,0],[0,0,0,0x3f800000],[0x3f800000]*3]}}
+        with self.assertRaisesRegex(ValueError,"noise_leaf_wrong_structure"):
+            native_plan({**record,"kinds":["MonoBehaviour","Transform","Transform"]},4,4,12)
+        verify_arm11(native_plan(record,4,4,12),os.environ["ARM11_CC"])
+
     @unittest.skipUnless(os.getenv("ARM11_CC"),"requires ARM11 compiler")
     def test_noise_clone_updates_field_and_retains_world_pose_and_membership(self):
         self.verify_noise_clone("")

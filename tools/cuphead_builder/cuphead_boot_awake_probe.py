@@ -31,7 +31,7 @@ def probe(assembly,methods_path,boot_scene,prefab,*,first_awake_source=None,pref
         fields,object_sizes,bases,layout_refs={},{},{},{}
         layout_status="not requested"
         native_noise=None
-        noise_awake=""
+        noise_awake=noise_structure=""
         activation_data=""
         prefab_abi=""
         ui_scalar_source=ui_ref_source=boot_structure_source=behaviour_source=""
@@ -93,6 +93,48 @@ def probe(assembly,methods_path,boot_scene,prefab,*,first_awake_source=None,pref
                 layout_status="canonical payload unverified: "+str(exc)
             except (ValueError,KeyError,OSError):
                 layout_status="canonical base payload unverified"
+            noise_structure_status=prefab.get("noise_structure_status")
+            allowed_noise_structure={"source_unverified","authored_fields_unverified","captured",
+                "noise_leaf_unverified_component_inventory","noise_leaf_unverified_source","noise_leaf_unverified_component_owner",
+                "noise_leaf_unverified_root_transform","noise_leaf_unverified_behaviour","noise_leaf_unverified_audio",
+                "noise_leaf_source_changed","audio_curve_wrong_layout","audio_curve_wrong_key_layout",
+                "audio_source_bad_i32","startup_prefab_required_edge_unverified"}
+            noise_source=(prefab.get("noise_prefab") or {}).get("leaf")
+            if native_noise and noise_source and noise_structure_status=="captured":
+                from .cuphead_boot_noise_structure import native_plan,verify_arm11
+                from .cuphead_prefab_engine_abi import probe_native_prefab_engine_sizes
+                from .cuphead_player_template_native import PlayerTemplateNativeError
+                try:
+                    sizes=probe_native_prefab_engine_sizes()
+                    canonical=playerinput_layout_from_metadata(md,digest)
+                    layout=RawStorage(md,digest).build(("Assembly-CSharp.dll","","AudioNoiseHandler"),(canonical,))
+                    proof_noise=layout["authoritative_component"]
+                    if proof_noise["typedef_token"]!=0x020003ce or not proof_noise["inherits_verified_engine_monobehaviour"]:
+                        raise ValueError("noise_leaf_unverified_managed_type")
+                    candidate=native_plan(noise_source,sizes["GameObject"],sizes["Transform"],proof_noise["instance_payload_bytes"])
+                except (ValueError,KeyError,TypeError,OSError,Unsupported):
+                    noise_structure_status="layout_unverified"
+                else:
+                    noise_structure=candidate
+                    noise_structure_status="source_emitted"
+                    if structure_compiler:
+                        try:
+                            verify_arm11(noise_structure,structure_compiler)
+                        except (ValueError,KeyError,TypeError,OSError,PlayerTemplateNativeError) as exc:
+                            known={"private_player_arm11_compile_unavailable","private_player_arm11_compile_failed",
+                                   "private_player_arm11_invalid_elf","private_player_arm11_execution_failed"}
+                            noise_structure_status=str(exc) if str(exc) in known else "arm11_check_failed"
+                        else:
+                            noise_structure_status="structure_arm11_passed"
+                allowed_noise_structure.add(noise_structure_status)
+            safe_noise_status=(noise_structure_status if isinstance(noise_structure_status,str) and
+                               noise_structure_status in allowed_noise_structure else "source_unverified")
+            scoped_audio=(noise_source or {}).get("links",{})
+            safe_links={"authored_null","resolved_source_only","unknown"}
+            link_status=[v if isinstance(v,str) and v in safe_links else "unknown"
+                         for v in (scoped_audio.get(key,{}).get("status") for key in ("clip","mixer"))]
+            print("Original boot AudioNoiseHandler leaf:",
+                  f"phase={safe_noise_status} clip={link_status[0]} mixer={link_status[1]} playback=false lifecycle=false")
             from .cuphead_boot_prefab_abi import prove as prove_abi,emit as emit_abi
             try:
                 from UnityPy.enums import ClassIDType
@@ -266,7 +308,7 @@ def probe(assembly,methods_path,boot_scene,prefab,*,first_awake_source=None,pref
                     admission=emit_source_clone_admission() if boot_structure_source else ""
                     clone_awake=emit_source_clone_awake() if admission and complete else ""
                     resource=emit_source_resource_provider(prefab["resource_key"]) if clone_awake and behaviour_source else ""
-                    exclusive_write(prefab_awake_source,(emit_prefix(game)+(native_noise or "")+noise_awake+settings+getter+
+                    exclusive_write(prefab_awake_source,(emit_prefix(game)+(native_noise or "")+noise_awake+noise_structure+settings+getter+
                         settings_io+complete+activation_data+prefab_abi+ui_scalar_source+ui_ref_source+
                         boot_structure_source+behaviour_source+admission+clone_awake+resource).encode("ascii"))
                     if resource:

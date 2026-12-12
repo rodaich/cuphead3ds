@@ -21,6 +21,7 @@ on:
       - tools/cuphead_builder/cuphead_first_awake_arm.py
       - tools/cuphead_builder/cuphead_boot_prefab_awake_arm.py
       - tools/cuphead_builder/cuphead_boot_noise_source.py
+      - tools/cuphead_builder/cuphead_boot_noise_structure.py
       - tools/cuphead_builder/cuphead_boot_noise_awake.py
       - tools/cuphead_builder/native/cuphead_unity_audio_source_state.c
       - tools/cuphead_builder/native/cuphead_unity_audio_source_state.h
