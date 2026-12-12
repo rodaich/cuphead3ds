@@ -419,7 +419,11 @@ def plan(installation,methods_path=None):
         pass
     noise_structure_status="source_unverified"
     if noise is not None:
-        from .cuphead_boot_noise_structure import authored_leaf
+        from .cuphead_boot_noise_structure import authored_leaf,inventory_summary
+        try:
+            noise["inventory"]=inventory_summary(resources,noise,owners)
+        except (ValueError,KeyError,TypeError,OSError):
+            pass
         try:
             noise["leaf"]=authored_leaf(resources,data,noise)
         except (ValueError,KeyError,TypeError,OSError) as exc:

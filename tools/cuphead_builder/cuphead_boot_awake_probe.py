@@ -93,6 +93,22 @@ def probe(assembly,methods_path,boot_scene,prefab,*,first_awake_source=None,pref
                 layout_status="canonical payload unverified: "+str(exc)
             except (ValueError,KeyError,OSError):
                 layout_status="canonical base payload unverified"
+            if noise_awake and structure_compiler:
+                from .cuphead_boot_noise_probe_fixture import verify_noise_clone
+                from .cuphead_player_template_native import PlayerTemplateNativeError
+                try:
+                    verify_noise_clone("#define ORIGINAL_NOISE_AWAKE 1\n"+noise_awake,structure_compiler)
+                except (ValueError,KeyError,TypeError,OSError,PlayerTemplateNativeError):
+                    print("Original boot AudioNoiseHandler callback harness: failed; scene=false")
+                else:
+                    print("Original boot AudioNoiseHandler callback harness: ARM11 passed; scene=false")
+            inventory=(prefab.get("noise_prefab") or {}).get("inventory")
+            if (isinstance(inventory,(list,tuple)) and len(inventory)==11 and
+                all(type(n) is int and -1<=n<=64 for n in inventory)):
+                keys=("components","in_startup","transform","rect","audio","script","listener",
+                      "animator","other","parent","children")
+                print("Original boot AudioNoiseHandler inventory:",
+                      " ".join(f"{k}={n}" for k,n in zip(keys,inventory)))
             noise_structure_status=prefab.get("noise_structure_status")
             allowed_noise_structure={"source_unverified","authored_fields_unverified","captured",
                 "noise_leaf_unverified_component_inventory","noise_leaf_unverified_source","noise_leaf_unverified_component_owner",

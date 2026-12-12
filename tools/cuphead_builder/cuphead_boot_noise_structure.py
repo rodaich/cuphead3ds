@@ -12,6 +12,33 @@ from .cuphead_startup_prefab_source import COMPONENT,need,numbered,one_ref,prefa
 KINDS=("Transform","AudioSource","MonoBehaviour")
 
 
+# Only aggregate engine class counts leave the private work area. Keep
+# pointers, component names, script identities and serialized values private.
+def inventory_summary(resources,receipt,startup_owners):
+    owner,target=tuple(receipt["owner"]),tuple(receipt["component"])
+    node=prefab_node(resources.resolver,owner)
+    edges=numbered(node,COMPONENT)
+    need(node["type"]=="GameObject" and node["status"]=="decoded" and 0<len(edges)<=64,
+         "noise_leaf_unverified_component_inventory")
+    components=[resolve(owner,edge) for edge in edges]
+    in_startup=sum(tuple(o["scope"])==owner for o in startup_owners)
+    need(in_startup in (0,1) and len({scope for scope,_ in components})==len(edges) and
+         (target,"MonoBehaviour") in components,"noise_leaf_unverified_component_inventory")
+    approved=("Transform","RectTransform","AudioSource","MonoBehaviour","AudioListener","Animator")
+    tallies=tuple(sum(k==kind for _,k in components) for kind in approved)
+    transforms=[scope for scope,kind in components if kind in approved[:2]]
+    parent=children=-1
+    if len(transforms)==1:
+        tree=resources.read(transforms[0])
+        father=tree.get("m_Father")
+        authored=tree.get("m_Children")
+        if isinstance(father,dict) and all(type(father.get(k)) is int for k in ("m_FileID","m_PathID")):
+            parent=int(father["m_FileID"]!=0 or father["m_PathID"]!=0)
+        if isinstance(authored,list) and len(authored)<=64:
+            children=len(authored)
+    return (len(edges),in_startup,*tallies,len(edges)-sum(tallies),parent,children)
+
+
 def authored_leaf(resources,data,receipt):
     r=resources.resolver
     owner,target=tuple(receipt["owner"]),tuple(receipt["component"])
