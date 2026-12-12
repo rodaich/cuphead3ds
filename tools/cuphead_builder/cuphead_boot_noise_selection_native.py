@@ -195,6 +195,15 @@ def prepare_native_code(player, authored, *, snapshot_out=None):
                     with snapshot_out.with_name("startup-audio-loader-event.private.ok").open("xb") as out:
                         out.write(b"verified\n")
                     print("Original boot audio loader event metadata: phase=verified")
+                    from .cuphead_boot_audio_bgm import prove as prove_bgm,emit as emit_bgm
+                    try:
+                        prove_bgm(md,game)
+                    except (ValueError,KeyError,TypeError,AttributeError):
+                        print("Original boot audio BGM metadata: phase=unverified")
+                    else:
+                        with snapshot_out.with_name("startup-audio-bgm.private.c").open("x",encoding="ascii") as out:
+                            out.write(emit_bgm(game))
+                        print("Original boot audio BGM metadata: phase=verified")
         return emit(game)+structure+managed+fields
     finally:
         md.close()
@@ -487,6 +496,9 @@ int main(void)
 #endif
 #ifdef VERIFY_NATIVE_NOISE_EVENT_REGISTRATION
     if (!verify_observed_event_registration(g)) return 18;
+#endif
+#ifdef VERIFY_NATIVE_BGM_NO_TRACK
+    if (!verify_no_track_bgm_callbacks(g)) return 22;
 #endif
 #ifdef VERIFY_NATIVE_LOADER_EVENT_CONTRACT
     if (!verify_loader_event_contract(g)) return 21;

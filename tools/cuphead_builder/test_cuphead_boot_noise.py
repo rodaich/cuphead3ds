@@ -331,6 +331,17 @@ class BootNoiseTests(unittest.TestCase):
             verify_native_selection(both_source,group_record,3,os.environ["ARM11_CC"],
                 list_proof=both_snapshot+emit_channels(group_refs,mix_rows,group_record,both)+
                            emit_observed_true_profile({3:(0,1)})+hooked+both_reg+test_completion)
+            from tools.cuphead_builder.cuphead_boot_audio_bgm import emit as emit_bgm,emit_test as test_bgm
+            bgm=emit_bgm(methods)
+            verify_native_selection(both_source,group_record,3,os.environ["ARM11_CC"],
+                list_proof=both_snapshot+emit_channels(group_refs,mix_rows,group_record,both)+
+                           emit_observed_true_profile({3:(0,1)})+hooked+both_reg+bgm+test_bgm(both))
+            manual={**both,"bgmPlaylist":[{**both["bgmPlaylist"][0],"activatedManually":1}]}
+            manual_source=emit(methods)+native+emit_group_plan(group_record,manual)+layout+meta+emit_init(methods)
+            verify_native_selection(manual_source,group_record,3,os.environ["ARM11_CC"],
+                list_proof=emit_manager_snapshot(manager_tests,group_record,manual)+
+                           emit_channels(group_refs,mix_rows,group_record,manual)+
+                           emit_observed_true_profile({3:(0,1)})+hooked+both_reg+bgm+test_bgm(manual))
         from tools.cuphead_builder.cuphead_boot_noise_structure import verify_authored_audio
         import json
         # Startup passes through a private JSON receipt on the real CI path.

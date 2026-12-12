@@ -12,6 +12,7 @@ on:
       - 'tools/cuphead_builder/cuphead_boot_audio_awake_prefix.py'
       - 'tools/cuphead_builder/cuphead_boot_audio_predicate_list.py'
       - 'tools/cuphead_builder/cuphead_boot_audio_event_sites.py'
+      - 'tools/cuphead_builder/cuphead_boot_audio_bgm.py'
       - 'tools/cuphead_builder/native/cuphead_boot_audio_predicate_list.*'
       - 'tools/cuphead_builder/native/cuphead_boot_audio_events.*'
       - 'tools/cuphead_builder/test_cuphead_boot_audio_windows_inputs.py'

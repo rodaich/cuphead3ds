@@ -670,6 +670,20 @@ def main():
                                                            hooked+registration+emit_completion_contract_test())
                                             print("Original boot audio loader event: callback_contract_arm11=true "
                                                   "original_playback=false scene_boot=false")
+                                            from .cuphead_boot_audio_bgm import profile as bgm_profile,emit_test
+                                            sources,alternates,groups,eligible=bgm_profile(manager)
+                                            print(f"Original boot audio BGM profile: sources={sources} "
+                                                  f"alternates={alternates} playlist={groups} eligible={eligible}")
+                                            bgm=root/"startup-audio-bgm.private.c"
+                                            if bgm.is_file():
+                                                verify_native_selection(full_source+init_source,noise["leaf"],joined["slot"],
+                                                    list_proof=snapshot+route_source+emit_observed_true_profile(profile)+
+                                                               hooked+registration+_read_bounded(bgm,8192).decode("ascii")+
+                                                               emit_test(manager))
+                                                admitted=((not manager["autoplayBGM"] or not (sources or alternates)) and
+                                                          (not manager["autoplayBGMPlaylist"] or not eligible))
+                                                print("Original boot audio BGM callbacks: live_branch_arm11=true "
+                                                      f"completion_return={str(admitted).lower()} playback=false scene_boot=false")
         return 0 if joined["scope_matches"] else 1
     except (BootNoiseObservationError, KeyError, OSError, ValueError, TypeError) as exc:
         print(f"Original boot audio scope: phase={safe_reason(exc,args.mode+'_unverified')} native_execution=false")
