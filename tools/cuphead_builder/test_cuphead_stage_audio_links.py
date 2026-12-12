@@ -63,7 +63,7 @@ class StageAudioLinksTests(unittest.TestCase):
                 self.assertTrue(check_read)
                 return tree
             return read
-        self.tables[name]=Row(file=source,objects=[Row(assets_file=source,path_id=pid,type=Row(name=kind,value=(audio.GROUP_CLASSES|audio.MIXER_CLASSES).get(kind)),
+        self.tables[name]=Row(file=source,objects=[Row(assets_file=source,path_id=pid,type=Row(name=kind,value=(audio.GROUP_CLASSES|audio.MIXER_CLASSES|{"AudioClip":83}).get(kind)),
              parse_as_dict=reader(tree)) for pid,kind,tree in rows])
 
     def rows(self):
@@ -79,6 +79,29 @@ class StageAudioLinksTests(unittest.TestCase):
         self.assertEqual((pcm.rate,pcm.frames,pcm.data),(22050,2,b"\x11\x22\x33\x44"))
         self.assertNotIn("sharedassets",repr(rows))
         self.assertNotIn("sharedassets",repr(audio.summary(rows,resolver)))
+
+    def test_boot_clip_and_mixer_rebind_without_accepting_fixture_as_a_scene(self):
+        from tools.cuphead_builder.cuphead_boot_noise_structure import authored_audio_assets,audio_asset_manifest
+        from tools.cuphead_builder.cuphead_original_boot_scene import file_sha
+        _,resolver=self.rows()
+        topology=([{"components":[{"kind":"AudioSource","slot":1,"scope":("level12",3)},
+                                  {"kind":"AudioSource","slot":2,"scope":("level12",4)}]}],
+                  {"level12":file_sha(self.data/"level12")})
+        assets=authored_audio_assets(Row(resolver=resolver),self.data,topology)
+        result=audio_asset_manifest(topology,assets)
+        self.assertEqual(result["sources"],[(0,1,1,2),(0,2,0,2)])
+        self.assertEqual(result["assets"],(("sharedassets12.assets",67,"AudioClip"),
+                                           ("sharedassets12.assets",68,"AudioMixerGroupController")))
+        with self.assertRaisesRegex(ValueError,"noise_asset_unverified_source_slots"):
+            audio_asset_manifest(topology,list(reversed(assets)))
+        self.mixer["m_MasterGroup"]=ptr(67)
+        assets=authored_audio_assets(Row(resolver=resolver),self.data,topology)
+        self.assertEqual(assets[0]["mixer"]["status"],"unverified_mixer_group_graph")
+        with self.assertRaisesRegex(ValueError,"noise_asset_unresolved_source"):
+            audio_asset_manifest(topology,assets)
+        (self.data/"level12").write_bytes(b"changed")
+        with self.assertRaisesRegex(ValueError,"noise_leaf_source_changed"):
+            authored_audio_assets(Row(resolver=resolver),self.data,topology)
 
     def test_wrong_kind_unresolved_or_undeclared_slot_cannot_become_null(self):
         self.state["OutputAudioMixerGroup"]=ptr(68)  # same ID, wrong serialized file and class

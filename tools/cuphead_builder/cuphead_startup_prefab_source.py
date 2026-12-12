@@ -419,7 +419,8 @@ def plan(installation,methods_path=None):
         pass
     noise_structure_status="source_unverified"
     if noise is not None:
-        from .cuphead_boot_noise_structure import (authored_audio,authored_leaf,inventory_summary,
+        from .cuphead_boot_noise_structure import (audio_asset_manifest,authored_audio,authored_audio_assets,
+                                                   authored_leaf,inventory_summary,
                                                    source_topology,topology_summary)
         try:
             noise["inventory"]=inventory_summary(resources,noise,owners)
@@ -435,6 +436,11 @@ def plan(installation,methods_path=None):
                                "audio_curve_wrong_key_layout","audio_source_bad_i32",
                                "startup_prefab_required_edge_unverified"}
                 noise["audio_status"]=str(exc) if str(exc) in allowed_audio else "unverified"
+            try:
+                noise["audio_assets"]=authored_audio_assets(resources,data,topology)
+                noise["audio_manifest"]=audio_asset_manifest(topology,noise["audio_assets"])
+            except (ValueError,KeyError,TypeError,OSError):
+                pass
             noise["leaf"]=authored_leaf(resources,data,noise,topology,noise.get("audio_proof"))
         except (ValueError,KeyError,TypeError,OSError) as exc:
             allowed={"noise_leaf_unverified_component_inventory","noise_leaf_unverified_source","noise_leaf_unverified_component_owner",

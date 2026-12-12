@@ -37,24 +37,24 @@ def follow_serialized_mixer_class(path,pointer,classes,resolver):
     return Link("wrong_target_class")
 
 
-def verified_mixer_group(link,resolver):
+def verified_mixer_group(link,resolver,read_node=read):
     """Authenticate the serialized group class and its mixer-master graph."""
     if link.target is None:
         return link
     try:
         def mixer_ref(path,pointer):
             return follow_serialized_mixer_class(path,pointer,MIXER_CLASSES,resolver).target
-        source,group=read(link.target,resolver)
+        source,group=read_node(link.target,resolver)
         mixer=mixer_ref(source,group.get("m_AudioMixer"))
         need(mixer is not None,"stage_audio_mixer_malformed_group")
-        source,tree=read(mixer,resolver)
+        source,tree=read_node(mixer,resolver)
         master=follow_serialized_mixer_class(source,tree.get("m_MasterGroup"),GROUP_CLASSES,resolver).target
         pending,seen=[master],set()
         while pending:
             key=pending.pop()
             need(key is not None and key not in seen and len(seen)<128,"stage_audio_mixer_malformed_tree")
             seen.add(key)
-            group_source,data=read(key,resolver)
+            group_source,data=read_node(key,resolver)
             need(mixer_ref(group_source,data.get("m_AudioMixer"))==mixer,"stage_audio_mixer_wrong_group_owner")
             children=data.get("m_Children")
             need(type(children) is list and len(children)<=128-len(seen)-len(pending),

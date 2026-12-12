@@ -138,6 +138,72 @@ def authored_audio(resources,data,topology):
     return audio
 
 
+def authored_audio_assets(resources,data,topology):
+    """Resolve exact source clip and mixer identities, including the mixer graph.
+
+    Each compiled reference is scoped to a single original file/object/class.
+    This is not a runtime object and does not imply a decoded sound or mixer.
+    """
+    from .cuphead_prefab_sprite_links import follow,namespace,read
+    from .cuphead_stage_audio_links import GROUP_CLASSES,follow_serialized_mixer_class,verified_mixer_group
+    rows,source_digests=topology
+    resolver=resources.resolver
+    digests=dict(source_digests)
+    source_assets=[]
+    mixer_cache={}
+
+    def checked_read(key,r):
+        path=namespace(r,key[0])
+        if path.name not in digests:
+            digests[path.name]=file_sha(path)
+        return read(key,r)
+
+    for owner in rows:
+        for item in owner["components"]:
+            if item["kind"]!="AudioSource":
+                continue
+            key=(*item["scope"],"AudioSource")
+            path,state=checked_read(key,resolver)
+            clip=follow(path,state.get("m_audioClip"),"AudioClip",resolver)
+            mixer=follow_serialized_mixer_class(path,state.get("OutputAudioMixerGroup"),GROUP_CLASSES,resolver)
+            if clip.target is not None:
+                checked_read(clip.target,resolver)
+                container=namespace(resolver,clip.target[0])
+                reader=resolver.readers[container][clip.target[1]]
+                need(getattr(reader.type,"value",None)==83,"noise_asset_wrong_clip_class")
+            if mixer not in mixer_cache:
+                mixer_cache[mixer]=verified_mixer_group(mixer,resolver,checked_read)
+            mixer=mixer_cache[mixer]
+            source_assets.append({"slot":item["slot"],"clip":{"status":clip.status,"identity":clip.target},
+                                  "mixer":{"status":mixer.status,"identity":mixer.target}})
+    need(bool(source_assets),"noise_leaf_unverified_audio")
+    verify_sources(data,digests)
+    return source_assets
+
+
+def audio_asset_manifest(topology,assets):
+    """Convert the verified original references to private, stable slot IDs."""
+    from .cuphead_prefab_sprite_links import identity
+    from .cuphead_stage_audio_links import GROUP_CLASSES
+    rows,_=topology
+    slots=[(o,c["slot"]) for o,row in enumerate(rows) for c in row["components"] if c["kind"]=="AudioSource"]
+    need(bool(slots) and [slot for _,slot in slots]==[row["slot"] for row in assets],
+         "noise_asset_unverified_source_slots")
+    keys={}
+    def entry(link,kinds):
+        status,key=link.get("status"),link.get("identity")
+        if status=="explicit_null" and key is None:
+            return 0
+        need(status in ("resolved_local","resolved_external") and
+             isinstance(key,(tuple,list)) and len(key)==3 and key[2] in kinds,
+             "noise_asset_unresolved_source")
+        key=identity(key,key[2])
+        return keys.setdefault(key,len(keys)+1)
+    bound=[(owner,slot,entry(row["clip"],("AudioClip",)),entry(row["mixer"],GROUP_CLASSES))
+           for (owner,slot),row in zip(slots,assets)]
+    return {"sources":bound,"assets":tuple(keys)}
+
+
 def authored_leaf(resources,data,receipt,topology=None,audio=None):
     topology=source_topology(resources,data,receipt) if topology is None else topology
     rows,digests=topology

@@ -170,6 +170,18 @@ def probe(assembly,methods_path,boot_scene,prefab,*,first_awake_source=None,pref
                         audio_status="scalar_curves_arm11_passed"
             print("Original boot AudioNoiseHandler audio proof:",
                   f"phase={audio_status} rows={len(audio_rows)} playback=false")
+            asset_rows=noise_receipt.get("audio_assets") or ()
+            if asset_rows:
+                def asset_counts(kind):
+                    links=[row.get(kind,{}) for row in asset_rows]
+                    resolved=sum(link.get("status") in ("resolved_local","resolved_external") and
+                                 link.get("identity") is not None for link in links)
+                    null=sum(link.get("status")=="explicit_null" and link.get("identity") is None for link in links)
+                    return f"{null}/{resolved}/{len(links)-null-resolved}"
+                print("Original boot AudioNoiseHandler assets:",
+                      f"rows={len(asset_rows)} clip_null_resolved_unknown={asset_counts('clip')} "
+                      f"mixer_null_graph_unknown={asset_counts('mixer')} "
+                      f"manifest={bool(noise_receipt.get('audio_manifest'))} playback=false")
             safe_links=("authored_null","resolved_source_only","unknown")
             status_counts=[]
             for key in ("clip","mixer"):
