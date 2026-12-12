@@ -10,7 +10,7 @@ def verify_noise_clone(callback,compiler):
 #include "cuphead_unity_create.h"
 #include "cuphead_unity_objects.h"
 #include "cuphead_unity_audio_source_state.h"
-static _Alignas(8) unsigned char arena[4096];
+static _Alignas(8) unsigned char arena[8192];
 static unsigned char *created,*created_tr,*created_go;
 static unsigned calls,fail_pose;
 #ifdef ORIGINAL_NOISE_AWAKE
@@ -86,6 +86,43 @@ static uint32_t word(const unsigned char *p)
 #ifdef ORIGINAL_NOISE_AWAKE
 static int is_fixture_audio(uint32_t tag) { return tag==CUP_NATIVE_AUDIO_SOURCE; }
 #endif
+static int verify_subtree(uint32_t g,unsigned char *parent)
+{
+    unsigned char *root_owner=cup_rt_new(CUP_NATIVE_GAMEOBJECT,4);
+    unsigned char *child_owner=cup_rt_new(CUP_NATIVE_GAMEOBJECT,4);
+    unsigned char *root=cup_rt_new(CUP_NATIVE_TRANSFORM,4);
+    unsigned char *child=cup_rt_new(CUP_NATIVE_TRANSFORM,4);
+    unsigned char *actor=cup_rt_new(0x020003ceu,4);
+    const CupPrefabOwnerBoot local[]={
+        {root_owner,root,UINT32_MAX,1u,CUP_U_TRANSFORM_PLAIN,0u,&position},
+        {child_owner,child,0u,0u,CUP_U_TRANSFORM_PLAIN,0u,&position}
+    };
+    const CupPrefabComponentBoot components[]={{root,0},{actor,0},{child,1}};
+    const CupSceneMembershipComponent membership[]={{root,root,0},{actor,root,0},{child,child,1}};
+    const unsigned char *partial[]={root,actor};
+    const unsigned char *duplicates[]={root,child,child};
+    unsigned char *current_parent=0;
+    CupTransformPoseWords child_pose;
+    uint32_t child_active=2;
+    if (!root || !child || !cup_u_register_prefab_structure(local,2,components,3) ||
+        !cup_u_publish_complete_world_pose(root,&position) ||
+        cup_u_reparent_subtree_into_identity(root,parent,partial,2) ||
+        cup_u_reparent_subtree_into_identity(root,parent,duplicates,3) ||
+        !cup_u_read_transform_parent(root,CUP_NATIVE_TRANSFORM,&current_parent) || current_parent ||
+        !cup_u_scene_membership_admit(g,root,membership,3) ||
+        !cup_u_scene_membership_mark_persistent(g,root_owner) ||
+        cup_u_scene_reparent_leaf_to_persistent_identity(g,root,parent) ||
+        !cup_u_scene_reparent_subtree_to_persistent_identity(g,root,parent) ||
+        !cup_u_read_transform_parent(root,CUP_NATIVE_TRANSFORM,&current_parent) || current_parent!=parent ||
+        !cup_u_read_transform_parent(child,CUP_NATIVE_TRANSFORM,&current_parent) || current_parent!=root ||
+        !cup_u_read_verified_local_pose(child,&child_pose) || child_pose.position[2]!=position.position[2] ||
+        cup_u_read_complete_world_pose(child,&child_pose) ||
+        !cup_u_read_transform_owner_active_in_hierarchy(child,CUP_NATIVE_TRANSFORM,&child_active) || child_active ||
+        !cup_u_scene_contains_live(g,child,CUP_NATIVE_TRANSFORM,child) ||
+        cup_u_scene_membership_is_persistent(g,root_owner) || cup_u_scene_membership_remove(g,root))
+        return 0;
+    return 1;
+}
 int main(void)
 {
     if (!cup_rt_bind_arena(arena,sizeof arena) ||
@@ -136,6 +173,7 @@ int main(void)
         cup_u_audio_source_read_ignore_listener_pause(second_audio,&setting) ||
         cup_u_scene_membership_is_persistent(g,dual_go)) return 7;
 #endif
+    if (!verify_subtree(g,cup_tr)) return 8;
     return 0;
 }
 ''',compiler,extra_sources=("cuphead_boot_noise.c","cuphead_boot_statics.c",

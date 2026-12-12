@@ -77,6 +77,11 @@ int cup_u_scene_membership_copy_roots(uint32_t generation, unsigned char **outpu
 int cup_u_scene_reparent_leaf_to_persistent_identity(uint32_t generation,
     const unsigned char *child,const unsigned char *parent);
 
+/* Identity-parent subset with the complete bounded native+scene subtree.
+ * Retains descendants' exact local values and existing world cache state. */
+int cup_u_scene_reparent_subtree_to_persistent_identity(uint32_t generation,
+    const unsigned char *child,const unsigned char *parent);
+
 int cup_u_scene_membership_remove(uint32_t generation, const unsigned char *root);
 
 /* Can bind this adapter directly with cup_u_bind_scene_enumerator(...,0).

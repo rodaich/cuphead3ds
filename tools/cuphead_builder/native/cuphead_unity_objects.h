@@ -104,6 +104,9 @@ int cup_u_apply_known_transform_local_scale(const unsigned char *transform, cons
  * Unity callbacks, activation effects, or physics registration are dispatched.
  * Do not bind directly as the full Unity Transform.parent property implementation. */
 int cup_u_reparent_leaf_into_identity(const unsigned char *child, const unsigned char *parent);
+#define CUP_U_IDENTITY_SUBTREE_MAX_COMPONENTS 48u
+int cup_u_reparent_subtree_into_identity(const unsigned char *child,const unsigned char *parent,
+    const unsigned char *const *components,uint32_t component_count);
 
 typedef struct {
     unsigned char *owner, *transform;

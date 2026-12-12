@@ -56,5 +56,5 @@ int cup_boot_noise_install(uint32_t generation,unsigned char *cuphead,const CupB
     if (!cup_u_scene_contains_live(generation,cuphead,CUPHEAD,parent) ||
         !cup_u_scene_contains_live(generation,created,NOISE,child))
         return 0;
-    return cup_u_scene_reparent_leaf_to_persistent_identity(generation,child,parent);
+    return cup_u_scene_reparent_subtree_to_persistent_identity(generation,child,parent);
 }

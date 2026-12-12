@@ -726,36 +726,95 @@ static int exact_identity(const CupTransformPoseWords *pose)
     return pose->rotation[3] == 0x3f800000u;
 }
 
-int cup_u_reparent_leaf_into_identity(const unsigned char *child, const unsigned char *parent)
+static int prepare_identity_reparent(const unsigned char *child,const unsigned char *parent,
+    unsigned *child_index,unsigned *parent_index)
 {
-    sync();
-    const uint32_t type = CUP_NATIVE_TRANSFORM;
-    unsigned c = live_component(child,type), p = live_component(parent,type);
-    if (c == count || p == count || !parent_path_valid(p,c,type) ||
-        !entries[c].has_parent || entries[c].parent != MAX_OBJECTS || !entries[c].has_complete_world_pose ||
-        entries[c].transform_kind != CUP_U_TRANSFORM_PLAIN ||
-        entries[p].transform_kind != CUP_U_TRANSFORM_PLAIN)
+    const uint32_t type=CUP_NATIVE_TRANSFORM;
+    const unsigned c=live_component(child,type),p=live_component(parent,type);
+    if (c==count || p==count || !parent_path_valid(p,c,type) ||
+        !entries[c].has_parent || entries[c].parent!=MAX_OBJECTS || !entries[c].has_complete_world_pose ||
+        entries[c].transform_kind!=CUP_U_TRANSFORM_PLAIN ||
+        entries[p].transform_kind!=CUP_U_TRANSFORM_PLAIN)
         return 0;
-    for (unsigned i = 0; i < count; ++i) {
-        if (!entries[i].alive || entries[i].owner == i || entries[i].type != type)
-            continue;
-        if (!entries[i].has_parent || entries[i].parent == c)
-            return 0;
-    }
-    for (unsigned ancestor = p; ancestor != MAX_OBJECTS; ancestor = entries[ancestor].parent) {
-        const Entry *e = &entries[ancestor];
+    for (unsigned ancestor=p;ancestor!=MAX_OBJECTS;ancestor=entries[ancestor].parent) {
+        const Entry *e=&entries[ancestor];
         CupTransformPoseWords current;
-        if (e->transform_kind != CUP_U_TRANSFORM_PLAIN || !e->has_complete_world_pose ||
+        if (e->transform_kind!=CUP_U_TRANSFORM_PLAIN || !e->has_complete_world_pose ||
             !e->has_verified_local_pose || !exact_identity(&e->local_pose))
             return 0;
-        read_world_pose(e, &current);
+        read_world_pose(e,&current);
         if (!exact_identity(&current))
             return 0;
     }
-    Entry *e = &entries[c];
-    read_world_pose(e, &e->local_pose);
-    e->has_verified_local_pose = 1;
-    e->parent = p;
+    *child_index=c;
+    *parent_index=p;
+    return 1;
+}
+
+int cup_u_reparent_leaf_into_identity(const unsigned char *child,const unsigned char *parent)
+{
+    sync();
+    unsigned c,p;
+    if (!prepare_identity_reparent(child,parent,&c,&p)) return 0;
+    for (unsigned i=0;i<count;++i) {
+        if (!entries[i].alive || entries[i].owner==i || entries[i].type!=CUP_NATIVE_TRANSFORM)
+            continue;
+        if (!entries[i].has_parent || entries[i].parent==c)
+            return 0;
+    }
+    Entry *e=&entries[c];
+    read_world_pose(e,&e->local_pose);
+    e->has_verified_local_pose=1;
+    e->parent=p;
+    return 1;
+}
+
+/* Prove the live registry and exact component vector form the same closure.
+ * Root local already equals world; identity insertion therefore needs no pose
+ * rewrite or derivation, including for descendants without world snapshots. */
+int cup_u_reparent_subtree_into_identity(const unsigned char *child,const unsigned char *parent,
+    const unsigned char *const *components,uint32_t component_count)
+{
+    sync();
+    unsigned c,p,verified=0;
+    if (!components || !component_count || component_count>CUP_U_IDENTITY_SUBTREE_MAX_COMPONENTS ||
+        !prepare_identity_reparent(child,parent,&c,&p))
+        return 0;
+    const Entry *root=&entries[c];
+    if (!root->has_verified_local_pose) return 0;
+    CupTransformPoseWords world;
+    read_world_pose(root,&world);
+    for (unsigned k=0;k<3;++k)
+        if (world.position[k]!=root->local_pose.position[k] || world.scale[k]!=root->local_pose.scale[k])
+            return 0;
+    for (unsigned k=0;k<4;++k)
+        if (world.rotation[k]!=root->local_pose.rotation[k]) return 0;
+
+    for (unsigned i=0;i<count;++i) {
+        const Entry *e=&entries[i];
+        if (!e->alive || e->owner==i || e->type!=CUP_NATIVE_TRANSFORM) continue;
+        unsigned ancestor=i;
+        for (unsigned depth=0;ancestor!=c && ancestor!=MAX_OBJECTS;++depth) {
+            if (depth>=count || ancestor>=count || !entries[ancestor].has_parent ||
+                !entries[ancestor].alive || entries[ancestor].type!=CUP_NATIVE_TRANSFORM)
+                return 0;
+            ancestor=entries[ancestor].parent;
+        }
+        if (ancestor!=c) continue;
+        if (e->transform_kind!=CUP_U_TRANSFORM_PLAIN || !e->has_verified_local_pose ||
+            e->owner>=count || !entries[e->owner].alive || !entries[e->owner].has_active_self)
+            return 0;
+        for (unsigned j=0;j<count;++j) {
+            const Entry *member=&entries[j];
+            if (!member->alive || member->owner!=e->owner || j==e->owner) continue;
+            unsigned matches=0;
+            for (unsigned k=0;k<component_count;++k)
+                matches+=components[k]==member->object;
+            if (matches!=1 || ++verified>component_count) return 0;
+        }
+    }
+    if (verified!=component_count) return 0;
+    entries[c].parent=p;
     return 1;
 }
 

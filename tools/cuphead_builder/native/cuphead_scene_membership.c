@@ -417,8 +417,8 @@ static const Member *scene_member(const unsigned char *component)
     return 0;
 }
 
-int cup_u_scene_reparent_leaf_to_persistent_identity(uint32_t generation,
-    const unsigned char *child,const unsigned char *parent)
+static int reparent_into_persistent_identity(uint32_t generation,
+    const unsigned char *child,const unsigned char *parent,int subtree)
 {
     if (enumerating || !complete || !current(generation) || world_revision==UINT32_MAX ||
         !child || !parent || child==parent || persistent_slot(parent)<0)
@@ -434,17 +434,22 @@ int cup_u_scene_reparent_leaf_to_persistent_identity(uint32_t generation,
         !cup_u_read_transform_owner_active_in_hierarchy(parent,CUP_NATIVE_TRANSFORM,&active_parent) ||
         active_child!=1u || active_parent!=1u)
         return 0;
+    const unsigned char *closure[CUP_U_IDENTITY_SUBTREE_MAX_COMPONENTS];
+    uint32_t n=0;
     for (uint32_t i=0;i<used;++i)
         if (members[i].root==child) {
             const CupSceneComponentRow *r=&members[i].row;
             const CupSceneMembershipComponent part={r->component,r->transform,r->excluded_by_dontsave};
-            if (r->transform!=child || !component_matches(&part))
+            if (!component_matches(&part) || (!subtree && r->transform!=child))
                 return 0;
+            if (subtree) {
+                if (n==CUP_U_IDENTITY_SUBTREE_MAX_COMPONENTS) return 0;
+                closure[n++]=r->component;
+            }
         }
-    /* This single-threaded registry operation validates and commits only
-     * after proving that the child is a leaf and the parent world is exact
-     * identity. No callbacks/intermediate membership state are exposed. */
-    if (!cup_u_reparent_leaf_into_identity(child,parent))
+    /* No callback or intermediate membership state is exposed. */
+    if (subtree ? !cup_u_reparent_subtree_into_identity(child,parent,closure,n) :
+                  !cup_u_reparent_leaf_into_identity(child,parent))
         return 0;
     for (uint32_t i=0;i<used;++i)
         if (members[i].root==child)
@@ -458,6 +463,18 @@ int cup_u_scene_reparent_leaf_to_persistent_identity(uint32_t generation,
     if (world_revision)
         ++world_revision;
     return 1;
+}
+
+int cup_u_scene_reparent_leaf_to_persistent_identity(uint32_t generation,
+    const unsigned char *child,const unsigned char *parent)
+{
+    return reparent_into_persistent_identity(generation,child,parent,0);
+}
+
+int cup_u_scene_reparent_subtree_to_persistent_identity(uint32_t generation,
+    const unsigned char *child,const unsigned char *parent)
+{
+    return reparent_into_persistent_identity(generation,child,parent,1);
 }
 
 int cup_u_scene_contains_live(uint32_t generation,const unsigned char *component,uint32_t type,
