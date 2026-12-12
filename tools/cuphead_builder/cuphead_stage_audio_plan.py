@@ -63,7 +63,9 @@ def compile_plan(world, source_rows, curves, pcm_keys):
     return forest,tuple(rendered),assets,route
 
 
-def c_source(compiled,pcm_count):
+def c_source(compiled,pcm_count,symbol="cup_root_pack_audio_restore_plan"):
+    need(symbol in ("cup_root_pack_audio_restore_plan","cup_boot_noise_audio_restore_plan"),
+         "stage_audio_plan_invalid_symbol")
     forest,rendered,_,route=compiled
     rows=['/* PRIVATE: generated scene audio from the verified original installation. */',
           '#include "cuphead_stage_audio_plan.h"']
@@ -76,7 +78,7 @@ def c_source(compiled,pcm_count):
     for i,((owner,component,clip,mixer,scalars),values) in enumerate(rendered):
         rows.append("    {"+words((owner,component,clip,mixer))+",{"+words(scalars)+"},"+
                     f"curve_{i},{len(values)}u"+"},")
-    rows.extend(("};","const CupStageAudioRestorePlan cup_root_pack_audio_restore_plan={",
+    rows.extend(("};",f"const CupStageAudioRestorePlan {symbol}={{",
                  "    "+words((len(forest.owners),len(forest.components),len(rendered),len(route),pcm_count))+
                  ",authored_audio,asset_to_pcm","};",""))
     return "\n".join(rows).encode("ascii")

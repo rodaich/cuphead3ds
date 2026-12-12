@@ -327,6 +327,39 @@ def verify_authored_audio(rows,compiler):
         raise ValueError("curves_arm11_check_failed") from exc
 
 
+def native_audio_asset_plan(structure,manifest):
+    from .cuphead_stage_audio_plan import ForestIndex,c_source,MAX_KEYS
+    from .cuphead_stage_audio_links import GROUP_CLASSES
+    from .cuphead_prefab_sprite_links import identity
+    kinds=structure["kinds"]
+    owners=tuple(range(len(kinds)))
+    components=tuple((i,k) for i,group in enumerate(kinds) for k in group)
+    expected=[(o,idx) for idx,(o,k) in enumerate(components) if k=="AudioSource"]
+    audio=structure["audio"]
+    source_rows=manifest["sources"]
+    need(1<=len(owners)<=16 and 0<len(components)<=48 and
+         [(r[0],r[1]) for r in source_rows]==expected and
+         [a["slot"] for a in audio]==[idx for _,idx in expected],"noise_asset_unverified_source_slots")
+    assets=tuple(identity(key,key[2]) for key in manifest["assets"])
+    need(0<len(assets)<=96 and len(set(assets))==len(assets) and
+         all(key[2]=="AudioClip" or key[2] in GROUP_CLASSES for key in assets),"noise_asset_unresolved_source")
+    clips=tuple(key for key in assets if key[2]=="AudioClip")
+    route=tuple(clips.index(key)+1 if key in clips else 0 for key in assets)
+    rendered=[]
+    for row,a in zip(source_rows,audio):
+        owner,slot,clip,mixer=row
+        need(type(clip) is int and type(mixer) is int and 0<=clip<=len(assets) and 0<=mixer<=len(assets) and
+             (not clip or route[clip-1]) and (not mixer or not route[mixer-1]),"noise_asset_unresolved_source")
+        scalars,curves=a["scalars"],a["curves"]
+        need(len(scalars)==9 and len(curves)==4 and all(
+            len(c)>=4 and type(c[0]) is int and 0<=c[0]<=MAX_KEYS and len(c)==4+4*c[0] for c in curves)
+            and all(type(w) is int and 0<=w<=0xffffffff for w in (*scalars,*(w for c in curves for w in c))),
+            "noise_leaf_wrong_curve_packet")
+        rendered.append(((owner,slot,clip,mixer,scalars),tuple(w for c in curves for w in c)))
+    return c_source((ForestIndex(owners,components,()),tuple(rendered),assets,route),
+                    len(clips),"cup_boot_noise_audio_restore_plan").decode("ascii")
+
+
 def native_plan(record,owner_size,transform_size,noise_size,manager_size=None):
     kinds,spatial,audio=(record[k] for k in ("kinds","spatial","audio"))
     need(record["schema"]=="cuphead-boot-noise-tree-v2" and 1<=len(kinds)==len(spatial)<=16,

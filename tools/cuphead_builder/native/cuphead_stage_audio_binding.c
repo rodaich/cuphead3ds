@@ -29,6 +29,24 @@ static int bind_asset(uint32_t generation,uint32_t kind,uint32_t entry,
     return 1;
 }
 
+int cup_u_stage_lookup_audio_assets(uint32_t generation,uint32_t clip_entry,uint32_t mixer_entry,
+    CupResolveStageAudioAsset resolve,void *context,uint32_t *clip_out,uint32_t *mixer_out)
+{
+    if (busy || !generation || generation!=cup_rt_generation() || !clip_out || !mixer_out || clip_out==mixer_out)
+        return 0;
+    const uint32_t checkpoint=cup_rt_allocation_checkpoint();
+    uint32_t clip,mixer;
+    busy=1;
+    const int ok=bind_asset(generation,CUP_STAGE_AUDIO_CLIP,clip_entry,resolve,context,&clip) &&
+        generation==cup_rt_generation() && checkpoint==cup_rt_allocation_checkpoint() &&
+        bind_asset(generation,CUP_STAGE_AUDIO_MIXER_GROUP,mixer_entry,resolve,context,&mixer);
+    busy=0;
+    if (!ok || generation!=cup_rt_generation() || checkpoint!=cup_rt_allocation_checkpoint())
+        return 0;
+    *clip_out=clip; *mixer_out=mixer;
+    return 1;
+}
+
 int cup_u_stage_publish_audio(uint32_t generation,
     const unsigned char *owner,unsigned char *source,
     uint32_t actual_component_index,uint32_t authored_component_index,
@@ -41,14 +59,8 @@ int cup_u_stage_publish_audio(uint32_t generation,
         out->generation==generation || actual_component_index!=authored_component_index ||
         !matches(owner,source,curve_packet) || cup_u_read_audio_source_scalars(source,&existing))
         return 0;
-    const uint32_t checkpoint=cup_rt_allocation_checkpoint();
     uint32_t clip,mixer;
-    busy=1;
-    const int ok=bind_asset(generation,CUP_STAGE_AUDIO_CLIP,clip_entry,resolve,context,&clip) &&
-        generation==cup_rt_generation() && checkpoint==cup_rt_allocation_checkpoint() &&
-        bind_asset(generation,CUP_STAGE_AUDIO_MIXER_GROUP,mixer_entry,resolve,context,&mixer);
-    busy=0;
-    if (!ok || generation!=cup_rt_generation() || checkpoint!=cup_rt_allocation_checkpoint() ||
+    if (!cup_u_stage_lookup_audio_assets(generation,clip_entry,mixer_entry,resolve,context,&clip,&mixer) ||
         out->generation==generation || !matches(owner,source,curve_packet) ||
         cup_u_read_audio_source_scalars(source,&existing) ||
         !cup_u_publish_audio_source_scalars(source,authored))

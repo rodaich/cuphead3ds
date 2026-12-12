@@ -31,7 +31,7 @@ def probe(assembly,methods_path,boot_scene,prefab,*,first_awake_source=None,pref
         fields,object_sizes,bases,layout_refs={},{},{},{}
         layout_status="not requested"
         native_noise=None
-        noise_awake=noise_structure=""
+        noise_awake=noise_structure=noise_asset_plan=""
         activation_data=""
         prefab_abi=""
         ui_scalar_source=ui_ref_source=boot_structure_source=behaviour_source=""
@@ -222,6 +222,15 @@ def probe(assembly,methods_path,boot_scene,prefab,*,first_awake_source=None,pref
             if all(type(n) is int and 0<=n<=48 for n in counts) and counts[0]==counts[1]+counts[2]:
                 print("Original boot AudioNoiseHandler PCM16:",
                       f"distinct={counts[0]} decoded={counts[1]} unverified={counts[2]} playback=false")
+            noise_asset_plan=""
+            if noise_source and noise_structure and noise_receipt.get("audio_manifest"):
+                from .cuphead_boot_noise_structure import native_audio_asset_plan
+                try:
+                    noise_asset_plan=native_audio_asset_plan(noise_source,noise_receipt["audio_manifest"])
+                except (ValueError,KeyError,TypeError,IndexError):
+                    print("Original boot AudioNoiseHandler native asset plan: unverified")
+                else:
+                    print("Original boot AudioNoiseHandler native asset plan: emitted; audio_service=false")
             safe_links=("authored_null","resolved_source_only","unknown")
             status_counts=[]
             for key in ("clip","mixer"):
@@ -405,7 +414,7 @@ def probe(assembly,methods_path,boot_scene,prefab,*,first_awake_source=None,pref
                     admission=emit_source_clone_admission() if boot_structure_source else ""
                     clone_awake=emit_source_clone_awake() if admission and complete else ""
                     resource=emit_source_resource_provider(prefab["resource_key"]) if clone_awake and behaviour_source else ""
-                    exclusive_write(prefab_awake_source,(emit_prefix(game)+(native_noise or "")+noise_awake+noise_structure+settings+getter+
+                    exclusive_write(prefab_awake_source,(emit_prefix(game)+(native_noise or "")+noise_awake+noise_structure+noise_asset_plan+settings+getter+
                         settings_io+complete+activation_data+prefab_abi+ui_scalar_source+ui_ref_source+
                         boot_structure_source+behaviour_source+admission+clone_awake+resource).encode("ascii"))
                     if resource:

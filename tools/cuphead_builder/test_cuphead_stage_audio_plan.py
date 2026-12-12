@@ -48,7 +48,7 @@ class StageAudioPlanTests(unittest.TestCase):
 #include "cuphead_object_arena.h"
 #include "cuphead_unity_audio_curves.h"
 static _Alignas(8) unsigned char arena[8192];
-static CupStageAudioBinding out[2];
+static CupStageAudioBinding out[2],rel[2];
 static uint32_t callbacks;
 static int assets(void *ctx,uint32_t gen,uint32_t kind,uint32_t entry,CupStageAudioAssetReceipt *receipt) {
     if (ctx || !gen || (entry==1?kind!=CUP_STAGE_AUDIO_CLIP:kind!=CUP_STAGE_AUDIO_MIXER_GROUP)) return 0;
@@ -79,6 +79,16 @@ int main(void) {
     uint32_t value=1;
     if (!cup_u_read_audio_curve_packet_word(two,out[1].curve_packet,15,&value) || value ||
         cup_stage_audio_restore(&cup_root_pack_audio_restore_plan,gen,owners,1,parts,3,assets,0,out,2)) return 5;
+    unsigned char *packets[]={ (unsigned char *)out[1].curve_packet, (unsigned char *)out[0].curve_packet };
+    if (cup_stage_audio_link_restored(&cup_root_pack_audio_restore_plan,gen,owners,1,parts,3,
+            packets,2,assets,0,rel,2) || rel[0].generation || callbacks!=3) return 6;
+    packets[0]=(unsigned char *)out[0].curve_packet;
+    packets[1]=(unsigned char *)out[1].curve_packet;
+    if (!cup_stage_audio_link_restored(&cup_root_pack_audio_restore_plan,gen,owners,1,parts,3,
+            packets,2,assets,0,rel,2) || rel[0].generation!=gen || rel[1].generation!=gen ||
+        rel[0].source!=one || rel[1].source!=two || !rel[0].clip_handle || rel[1].clip_handle || callbacks!=6 ||
+        cup_stage_audio_link_restored(&cup_root_pack_audio_restore_plan,gen,owners,1,parts,3,
+            packets,2,assets,0,rel,2)) return 7;
     return 0;
 }
 """, os.environ["ARM11_CC"],extra_sources=("cuphead_stage_audio_plan.c","cuphead_stage_audio_binding.c",

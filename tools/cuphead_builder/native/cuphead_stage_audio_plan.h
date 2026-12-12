@@ -18,6 +18,7 @@ typedef struct {
 } CupStageAudioRestorePlan;
 
 extern const CupStageAudioRestorePlan cup_root_pack_audio_restore_plan;
+extern const CupStageAudioRestorePlan cup_boot_noise_audio_restore_plan;
 
 /* Map an exact clip entry to the private PCM bank. This is only a key
  * translation: it does not prove the file was opened or generate playback. */
@@ -31,4 +32,10 @@ int cup_stage_audio_pcm_index(const CupStageAudioRestorePlan *,uint32_t asset_en
 int cup_stage_audio_restore(const CupStageAudioRestorePlan *,uint32_t generation,
     unsigned char *const *owners,uint32_t owner_count,unsigned char *const *components,uint32_t component_count,
     CupResolveStageAudioAsset,void *context,CupStageAudioBinding *out,uint32_t out_count);
+/* Connect exact already-authored source/curve handles to resolved assets.
+ * All output rows publish together; no scalar, curve, or playback mutation. */
+int cup_stage_audio_link_restored(const CupStageAudioRestorePlan *,uint32_t generation,
+    unsigned char *const *owners,uint32_t owner_count,unsigned char *const *components,uint32_t component_count,
+    unsigned char *const *packets,uint32_t packet_count,CupResolveStageAudioAsset,void *context,
+    CupStageAudioBinding *out,uint32_t out_count);
 #endif

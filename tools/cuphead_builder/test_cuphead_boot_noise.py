@@ -124,6 +124,20 @@ class BootNoiseTests(unittest.TestCase):
                 with self.assertRaisesRegex(ValueError,"noise_leaf_unverified_component_owner"):
                     authored_leaf(api,data,receipt)
 
+    def test_private_boot_audio_plan_refuses_wrong_asset_kind_or_slot(self):
+        from tools.cuphead_builder.cuphead_boot_noise_structure import native_audio_asset_plan
+        structure={"kinds":[["Transform","AudioSource","MonoBehaviour"]],
+                   "audio":[{"slot":1,"scalars":[0]*9,"curves":[[0]*4]*4}]}
+        manifest={"sources":[[0,1,1,2]],"assets":[["private.assets",3,"AudioClip"],
+                                                ["private.assets",4,"AudioMixerGroupController"]]}
+        generated=native_audio_asset_plan(structure,manifest)
+        self.assertIn("cup_boot_noise_audio_restore_plan",generated)
+        self.assertNotIn("private.assets",generated)
+        with self.assertRaisesRegex(ValueError,"noise_asset_unresolved_source"):
+            native_audio_asset_plan(structure,{**manifest,"sources":[[0,1,2,1]]})
+        with self.assertRaisesRegex(ValueError,"noise_asset_unverified_source_slots"):
+            native_audio_asset_plan(structure,{**manifest,"sources":[[0,2,1,2]]})
+
     def test_manager_authored_lists_preserve_order_nulls_and_raw_values(self):
         from tools.cuphead_builder.cuphead_boot_noise_manager import authored_lists
         null={"m_FileID":0,"m_PathID":0}
