@@ -10,7 +10,7 @@ import sys
 from tempfile import TemporaryDirectory
 
 
-def prepare_native_code(player, authored, *, host_cc="python -m ziglang cc",snapshot_out=None):
+def prepare_native_code(player, authored, *, snapshot_out=None):
     """Prove the original callback and actual layouts before weaving the DLL."""
     from .cuphead_arm11_aot import read_methods
     from .cuphead_boot_noise_awake import emit,prove
@@ -19,13 +19,17 @@ def prepare_native_code(player, authored, *, host_cc="python -m ziglang cc",snap
     from .cuphead_deep_scan import scan_managed_assemblies
     from .cuphead_original_boot_scene import file_sha
     from .cuphead_playerinput_layout import playerinput_layout_from_metadata
-    from .cuphead_prefab_engine_abi import probe_native_prefab_engine_sizes
     from .cuphead_stage_managed_storage import RawStorage
     from .cuphead_startup_prefab_source import GAME,data_directory,need
 
+    def checkpoint(phase):
+        print(f"Original boot audio native prepare: phase={phase}",flush=True)
+
+    checkpoint("original_identity")
     assembly=data_directory(player)/"Managed"/GAME
     digest=authored["source_sha"]
     need(file_sha(assembly)==digest,"boot_audio_original_metadata_mismatch")
+    checkpoint("private_cil_scan")
     with TemporaryDirectory(prefix="cuphead-audio-private-il-") as t:
         tmp=Path(t)
         origin=tmp/"original"
@@ -33,6 +37,7 @@ def prepare_native_code(player, authored, *, host_cc="python -m ziglang cc",snap
         shutil.copyfile(assembly,origin/GAME)
         scan=scan_managed_assemblies(origin,tmp)
         game=read_methods(tmp/scan["il_dump"],GAME)
+    checkpoint("raw_metadata")
     md=Metadata(assembly)
     try:
         canon=playerinput_layout_from_metadata(md,digest)
@@ -41,17 +46,23 @@ def prepare_native_code(player, authored, *, host_cc="python -m ziglang cc",snap
             need(row["typedef_token"]==tag and row["inherits_verified_engine_monobehaviour"],
                  "boot_audio_original_metadata_mismatch")
             return row["instance_payload_bytes"]
+        checkpoint("exact_original_callback")
         prove(md,game)
-        sizes=probe_native_prefab_engine_sizes(host_cc)
+        checkpoint("arm32_prefab_layout")
         leaf=authored["noise"]["leaf"]
-        structure=native_plan(leaf,sizes["GameObject"],sizes["Transform"],
+        # The ARM11 harness cross-checks each wrapper against the actual
+        # native constructor before using them, without a host C toolchain.
+        structure=native_plan(leaf,4,4,
                               size("AudioNoiseHandler",0x020003ce),size("AudioManagerComponent",0x020003c9))
         need(file_sha(assembly)==digest,"boot_audio_original_metadata_mismatch")
         from .cuphead_boot_noise_manager import (emit_group_plan,emit_source_storage,prove_source_storage,
                                                   emit_manager_snapshot_layout,prove_manager_snapshot_layout)
+        checkpoint("authored_group_references")
         managed=emit_group_plan(leaf,authored["noise"]["manager_authored"])
+        checkpoint("raw_managed_source")
         fields=emit_source_storage(prove_source_storage(md,game,digest))
         if snapshot_out is not None:
+            checkpoint("raw_manager_snapshot")
             reasons={"boot_noise_snapshot_type_unverified","boot_noise_snapshot_object_unverified",
                      "boot_noise_snapshot_fields_unverified","boot_noise_snapshot_manager_unverified",
                      "boot_noise_snapshot_offsets_unverified","boot_noise_snapshot_layout_unverified",
@@ -291,6 +302,19 @@ static CupSceneMembershipComponent membership[NOISE_COMPONENTS];
 int main(void)
 {
     if (!cup_rt_bind_arena(arena,sizeof arena)) return 1;
+    static const uint16_t witness_name[]={0x0057u};
+    unsigned char *name=cup_rt_intern_string(witness_name,1u);
+    unsigned char *probe=cup_u_create_named_gameobject(name);
+    unsigned char *probe_transform=cup_u_get_transform(probe,CUP_NATIVE_TRANSFORM);
+    uint32_t owner_bytes=0,transform_bytes=0;
+    if (!cup_rt_read_payload_size(probe,CUP_NATIVE_GAMEOBJECT,&owner_bytes) ||
+        !cup_rt_read_payload_size(probe_transform,CUP_NATIVE_TRANSFORM,&transform_bytes)) return 13;
+    for (uint32_t i=0;i<NOISE_OWNERS;++i)
+        if (noise_owners[i].payload_bytes!=owner_bytes) return 13;
+    for (uint32_t i=0;i<NOISE_COMPONENTS;++i)
+        if (noise_components[i].exact_native_tag==CUP_NATIVE_TRANSFORM &&
+            noise_components[i].payload_bytes!=transform_bytes) return 13;
+    if (!cup_rt_bind_arena(arena,sizeof arena)) return 13;
     const uint32_t g=cup_rt_generation();
     if (!cup_u_scene_membership_open(g,0,0) ||
         !cup_boot_noise_materialize_structure(g,owners,NOISE_OWNERS,parts,NOISE_COMPONENTS,packets,NOISE_AUDIO_COUNT))
@@ -342,5 +366,5 @@ int main(void)
         run_private_arm11(code,compiler,architecture=arch,compile_env=env,extra_sources=(
             "cuphead_prefab_materialize.c","cuphead_prefab_reference_boot.c",
             "cuphead_managed_string.c","cuphead_unity_audio_source_state.c","cuphead_unity_audio_curves.c",
-            "cuphead_scene_membership.c","cuphead_boot_noise_group_source.c",
+            "cuphead_scene_membership.c","cuphead_boot_noise_group_source.c","cuphead_unity_create.c",
             "cuphead_progress_ref_list.c"))
