@@ -515,6 +515,21 @@ def unity_component_type(operand, ref_types, externals=None):
             "unsupported external GetComponent type")
     return token
 
+def unity_resource_type(operand, ref_types, resource_types):
+    """Lower only the audited generic Resources.Load(string) signature."""
+    if not (isinstance(operand,dict) and operand.get("kind")=="metadata_token"
+            and operand.get("table")=="MethodSpec"
+            and operand.get("declaring_symbol")=="UnityEngine.Resources::Load"
+            and operand.get("scope_assembly")=="UnityEngine.CoreModule"
+            and operand.get("signature_hex")=="1001011e000e"):
+        return None
+    blob=bytes.fromhex(operand.get("instantiation_hex") or "")
+    require(blob[:3]==b"\x0a\x01\x12","Resources.Load requires one class type argument")
+    token,end=class_token_at(blob,3,allow_external=True)
+    require(end==len(blob) and token in ref_types and token in resource_types,
+            "Resources.Load requires an audited resource reference type")
+    return token
+
 def list_element(type_spec):
     blob = bytes.fromhex(type_spec)
     require(blob[:2] == b"\x15\x12", "expected a closed generic class")
@@ -554,8 +569,9 @@ def unity_vector2_zero(operand, externals, value_types):
 
 def lower_method(token, record, get_sig, methods, fields, enum32, ref_types, method_owners,
                  local_signatures, factories, object_sizes, arena_ref_writes, base_prefixes, test_types,
-                 unity_registry, lookup_types, store_types, value_types, closed_lists, externals, array_types, virtual_dispatch=None, static_fields=None):
+                 unity_registry, lookup_types, store_types, value_types, closed_lists, externals, array_types, virtual_dispatch=None, static_fields=None, resource_types=None):
     static_fields = static_fields or {}
+    resource_types = resource_types or set()
     virtual_dispatch = virtual_dispatch or {}
     require(record.get("body_status") == "decoded", "method body was not decoded")
     require(record.get("exception_handlers") == [], "exception handlers or unknown exception metadata")
@@ -985,6 +1001,14 @@ def lower_method(token, record, get_sig, methods, fields, enum32, ref_types, met
                 require(height >= 1 and types[-1] == "value", "targetFrameRate requires Int32")
                 drops, required = 1, ("value",)
                 statement = f"cup_u_set_target_frame_rate({stack(1)});"
+            elif unity_registry and op == "call" and (resource_type := unity_resource_type(operand, ref_types, resource_types)):
+                require(height and types[-1]=="ref:"+string_ref_token(ref_types),
+                        "Resources.Load requires a typed string argument")
+                required=(types[-1],)
+                result_kind="ref:"+resource_type
+                drops=adds=1
+                pushed=(result_kind,)
+                statement=f"{stack(1,result_kind)} = cup_rt_resource_load({resource_type}u, {stack(1,types[-1])});"
             elif unity_registry and op in {"call", "callvirt"} and (game_type := unity_game_object_type(operand, externals)):
                 require(height and (types[-1] == "self" or is_ref(types[-1])), "gameObject requires a registered component")
                 required = (types[-1],)
@@ -1288,7 +1312,7 @@ def static_field_type(operand, bindings, enum32, ref_types):
     require(end==len(blob) and marker!=1,"invalid static field type")
     return token,owner,marker
 
-def emit_c(methods, roots, fields=None, enum32=None, ref_types=None, method_owners=None, local_signatures=None, factories=(), object_sizes=None, arena_ref_writes=False, base_prefixes=None, unity_registry=False, value_types=None, closed_lists=None, external_types=None, array_types=None, proven_collision_arrays=None, virtual_dispatch=None, static_fields=None):
+def emit_c(methods, roots, fields=None, enum32=None, ref_types=None, method_owners=None, local_signatures=None, factories=(), object_sizes=None, arena_ref_writes=False, base_prefixes=None, unity_registry=False, value_types=None, closed_lists=None, external_types=None, array_types=None, proven_collision_arrays=None, virtual_dispatch=None, static_fields=None, resource_types=None):
     """Lower selected methods and their same-module call closure."""
     signatures = {}
     definitions = {}
@@ -1359,7 +1383,7 @@ def emit_c(methods, roots, fields=None, enum32=None, ref_types=None, method_owne
             get_sig(token)
             definitions[token], deps = lower_method(token, methods[token], get_sig, methods, fields or {}, enum32,
                                                       ref_types, method_owners, local_signatures, all_factories,
-                                                      object_sizes or {}, arena_ref_writes, base_prefixes, test_types, unity_registry, lookup_types, store_types, value_types, closed_lists, externals, array_types, virtual_dispatch, static_fields)
+                                                      object_sizes or {}, arena_ref_writes, base_prefixes, test_types, unity_registry, lookup_types, store_types, value_types, closed_lists, externals, array_types, virtual_dispatch, static_fields, resource_types)
         except Unsupported as exc:
             record = methods.get(token, {})
             raise Unsupported(f"{token:#010x} {record.get('type', '')}::{record.get('name', '')}: {exc}") from exc
@@ -1439,6 +1463,8 @@ def emit_c(methods, roots, fields=None, enum32=None, ref_types=None, method_owne
         ("cup_rt_store_static_ref","extern void cup_rt_store_static_ref(u32 owner, u32 field, u32 type, unsigned char *value);"),
     ):
         if any(symbol+"(" in x for x in bodies): header.append(prototype)
+    if any("cup_rt_resource_load(" in x for x in bodies):
+        header.append("extern unsigned char *cup_rt_resource_load(u32 type_token, unsigned char *path);")
     if any("cup_rt_get_string(" in x for x in bodies):
         header.append("extern unsigned char *cup_rt_get_string(u32 token);")
     if any("cup_u_equal(" in x for x in bodies):
