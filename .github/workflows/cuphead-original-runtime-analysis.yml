@@ -23,6 +23,8 @@ on:
       - tools/cuphead_builder/cuphead_boot_noise_source.py
       - tools/cuphead_builder/cuphead_boot_noise_structure.py
       - tools/cuphead_builder/cuphead_boot_noise_manager.py
+      - tools/cuphead_builder/native/cuphead_boot_noise_groups.h
+      - tools/cuphead_builder/native/cuphead_boot_noise_group_source.c
       - tools/cuphead_builder/cuphead_boot_noise_awake.py
       - tools/cuphead_builder/cuphead_boot_noise_probe_fixture.py
       - tools/cuphead_builder/native/cuphead_unity_audio_source_state.c

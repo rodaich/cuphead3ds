@@ -226,3 +226,68 @@ int cup_boot_noise_bind_group_plan(uint32_t generation,unsigned char *const *own
     return 1;
 }}
 '''
+
+
+def prove_source_storage(md,game,digest):
+    """Resolve the exact nested serializable Source and its no-state CLR ctor."""
+    from .cuphead_collision_layout import table_name
+    from .cuphead_playerdata_layout import signed_mscorlib
+    from .cuphead_stage_managed_storage import RawStorage
+    from .cuphead_transform_list_proof import exact_body
+
+    r=RawStorage(md,digest)
+    t=r.tables
+    source=at(t,"TypeDef",0x3cb)
+    manager=at(t,"TypeDef",0x3c9)
+    group=at(t,"TypeDef",0x3ca)
+    nested={id(x.NestedClass.row):x.EnclosingClass.row for x in t.NestedClass.rows}
+    label="boot_noise_manager_bad_source_storage"
+    flags=source.Flags
+    owner=nested.get(id(source))
+    need(type_name(source)=="Source" and type_name(group)=="SoundGroup" and type_name(manager)==MANAGER_KIND and
+         nested.get(id(group)) is manager and (owner is manager or owner is group) and
+         flags.tdSerializable and flags.tdAutoLayout and
+         not flags.tdInterface and not flags.tdAbstract and not flags.tdExplicitLayout and
+         not flags.tdSequentialLayout and id(source) not in r.generic and id(source) not in r.explicit and
+         table_name(source.Extends)=="TypeRef","boot_noise_source_decl_unverified")
+    r.scoped(at(t,"TypeRef",0x23),"UnityEngine.AudioModule","UnityEngine.AudioSource")
+    clr_object,tables=signed_mscorlib(md,source.Extends.row,"System.Object")
+    mono=md.load(md.directory/"mscorlib.dll")
+    need(mono.net.mdtables is tables and clr_object is at(tables,"TypeDef",2),label)
+    exact_body(md.game,game,0x3cb,0xc85,".ctor","200001","ldarg.0 call ret",{1:0x0a00018c})
+    member=at(t,"MemberRef",0x18c)
+    need(str(member.Name)==".ctor" and blob(member.Signature)==b"\x20\x00\x01" and
+         table_name(member.Class)=="TypeRef" and member.Class.row is source.Extends.row,
+         "boot_noise_source_ctor_scope_unverified")
+    # Check the linked root constructor directly. Source has no initializer
+    # other than this call; absent serialized members get CLR zero, not guesses.
+    ctor=exact_method(tables,2,1,".ctor","200001")
+    raw=CilMethodBody(_DnfileMethodBodyReader(mono,ctor))
+    need(not ctor.Flags.mdStatic and ctor.Flags.mdSpecialName and ctor.Flags.mdRTSpecialName and
+         not raw.exception_handlers and raw.local_var_sig_tok is None and
+         [i.opcode.name for i in raw.instructions]==["ret"],"boot_noise_source_object_ctor_unverified")
+    expected=tuple((f"0x{0x04000000|rid:08x}",name,bytes.fromhex(sig)) for rid,name,sig in SOURCE_FIELDS)
+    need(tuple(r.row_fields(source))==expected,label)
+    offsets=[]
+    end=0
+    for (_,_,sig),width in zip(expected,(4,4,1,1,1)):
+        need((width==1 and sig==b"\x06\x02") or
+             (width==4 and sig in (b"\x06\x0c",b"\x06\x12\x80\x8d")),label)
+        end=(end+width-1)&-width
+        offsets.append(end)
+        end+=width
+    return ((end+3)&-4,*offsets)
+
+
+def emit_source_storage(layout):
+    need(type(layout) is tuple and len(layout)==6 and
+         all(type(n) is int and 0<=n<=64 for n in layout),"boot_noise_manager_bad_source_storage")
+    return """
+static const CupBootNoiseSourceLayout noise_source_layout={%s};
+int cup_boot_noise_restore_source_rows(const CupBootNoiseGroupBindings *bindings,
+                                      CupBootNoiseSourceObjects *out)
+{
+    if (!bindings || bindings->plan!=&noise_group_plan) return 0;
+    return cup_boot_noise_materialize_source_rows(bindings,&noise_source_layout,out);
+}
+""" % ",".join(f"{n}u" for n in layout)

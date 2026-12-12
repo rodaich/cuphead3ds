@@ -189,7 +189,7 @@ class BootNoiseTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError,"noise_leaf_wrong_manager_slot"):
             native_plan({**group_record,"manager":{"slot":4,"enabled":1}},4,4,12,80)
         verify_arm11(native_plan(group_record,4,4,12,80),os.environ["ARM11_CC"])
-        from tools.cuphead_builder.cuphead_boot_noise_manager import compile_group_plan,emit_group_plan
+        from tools.cuphead_builder.cuphead_boot_noise_manager import compile_group_plan,emit_group_plan,emit_source_storage
         authored={"channel":-2,"autoplayBGM":0,"autoplayBGMPlaylist":1,"bgmSources":[],"bgmAlternates":[],
                   "bgmPlaylist":[{"sources":[],"key":"","trigger":0,"emission_slot":None}],
                   "sounds":[{"sources":[{"audio_slot":3,"noLoop":1,"originalVolume":0x80000000},
@@ -205,9 +205,12 @@ class BootNoiseTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError,"boot_noise_manager_bad_native_plan"):
             compile_group_plan(group_record,bad)
         native=native_plan(group_record,4,4,12,80)
-        verify_arm11(native+emit_group_plan(group_record,authored),os.environ["ARM11_CC"],group_plan=True)
+        layout=emit_source_storage((12,0,4,8,9,10))
+        verify_arm11(native+emit_group_plan(group_record,authored)+layout,
+                     os.environ["ARM11_CC"],group_plan=True,source_storage=True)
         empty={**authored,"sounds":[],"bgmPlaylist":[]}
-        verify_arm11(native+emit_group_plan(group_record,empty),os.environ["ARM11_CC"],group_plan=True)
+        verify_arm11(native+emit_group_plan(group_record,empty)+layout,
+                     os.environ["ARM11_CC"],group_plan=True,source_storage=True)
         from tools.cuphead_builder.cuphead_boot_noise_structure import verify_authored_audio
         import json
         # Startup passes through a private JSON receipt on the real CI path.

@@ -41,4 +41,19 @@ typedef struct {
 int cup_boot_noise_bind_group_plan(uint32_t, unsigned char *const *, uint32_t,
     unsigned char *const *, uint32_t, CupBootNoiseGroupBindings *);
 
+typedef struct {
+    uint32_t bytes,audio,original_volume,was_just_played,is_faded_out,no_loop;
+} CupBootNoiseSourceLayout;
+typedef struct {
+    uint32_t generation,count;
+    unsigned char *rows[CUP_BOOT_NOISE_GROUP_MAX_SOURCES];
+} CupBootNoiseSourceObjects;
+
+/* Private input must be a verified group binding and Source ABI. Authored
+ * occurrences are separate CLR instances even if their audio refs alias.
+ * Does not mutate the manager, allocate lists or run SoundGroup.Init. */
+int cup_boot_noise_materialize_source_rows(const CupBootNoiseGroupBindings *,
+    const CupBootNoiseSourceLayout *,CupBootNoiseSourceObjects *);
+int cup_boot_noise_restore_source_rows(const CupBootNoiseGroupBindings *,CupBootNoiseSourceObjects *);
+
 #endif

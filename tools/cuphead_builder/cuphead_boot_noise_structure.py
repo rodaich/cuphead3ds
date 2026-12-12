@@ -477,14 +477,24 @@ int cup_boot_noise_materialize_structure(uint32_t generation,unsigned char **own
 '''
 
 
-def verify_arm11(source,compiler,*,group_plan=False):
+def verify_arm11(source,compiler,*,group_plan=False,source_storage=False):
     from .cuphead_player_template_native import run_private_arm11
     if group_plan:
         source+="\n#define VERIFY_NOISE_GROUP_PLAN 1\n"
+    if source_storage:
+        need(group_plan,"noise_leaf_wrong_structure")
+        source+="\n#define VERIFY_NOISE_SOURCE_OBJECTS 1\n"
     run_private_arm11(source+r'''
 #include "cuphead_unity_create.h"
 #ifdef VERIFY_NOISE_GROUP_PLAN
 static CupBootNoiseGroupBindings group_bindings,group_refused;
+#endif
+#ifdef VERIFY_NOISE_SOURCE_OBJECTS
+static CupBootNoiseSourceObjects source_objects,source_refused;
+static uint32_t noise_word(const unsigned char *p)
+{
+    return p[0]|(uint32_t)p[1]<<8|(uint32_t)p[2]<<16|(uint32_t)p[3]<<24;
+}
 #endif
 static _Alignas(8) unsigned char arena[262144];
 static unsigned char *owners[NOISE_OWNERS],*components[NOISE_COMPONENTS],*packets[NOISE_AUDIO_COUNT];
@@ -566,9 +576,34 @@ int main(void)
         uint32_t slot=noise_group_rows[i].emission_slot;
         if (group_bindings.emission[i]!=(slot==UINT32_MAX ? 0 : components[slot])) return 10;
     }
+#ifdef VERIFY_NOISE_SOURCE_OBJECTS
+    const CupBootNoiseSourceLayout *l=&noise_source_layout;
+    CupBootNoiseSourceLayout invalid={l->bytes,l->audio,l->audio,l->was_just_played,l->is_faded_out,l->no_loop};
+    if (cup_boot_noise_materialize_source_rows(&group_bindings,&invalid,&source_refused) ||
+        source_refused.generation || checkpoint!=cup_rt_allocation_checkpoint() ||
+        !cup_boot_noise_restore_source_rows(&group_bindings,&source_objects) ||
+        source_objects.generation!=gen || source_objects.count!=group_bindings.plan->source_count ||
+        cup_boot_noise_restore_source_rows(&group_bindings,&source_objects)) return 13;
+    for (uint32_t i=0;i<source_objects.count;++i) {
+        const unsigned char *obj=source_objects.rows[i];
+        const CupBootNoiseSourceRow *r=&noise_group_sources[i];
+        if (!cup_rt_matches_payload(obj,0x020003cbu,l->bytes) ||
+            noise_word(obj+l->audio)!=(uint32_t)(uintptr_t)group_bindings.audio[i] ||
+            noise_word(obj+l->original_volume)!=((r->authored_mask&1u)?r->original_volume:0) ||
+            obj[l->was_just_played]!=((r->authored_mask&2u)?r->was_just_played:0) ||
+            obj[l->is_faded_out]!=((r->authored_mask&4u)?r->is_faded_out:0) ||
+            obj[l->no_loop]!=r->no_loop) return 14;
+        for (uint32_t j=0;j<i;++j)
+            if (source_objects.rows[j]==obj) return 15;
+    }
+#endif
     if (!cup_u_finalize_destroy(group_bindings.manager) ||
         cup_boot_noise_bind_group_plan(gen,owners,NOISE_OWNERS,components,NOISE_COMPONENTS,&group_refused) ||
         group_refused.plan || group_refused.manager || group_refused.generation) return 11;
+#ifdef VERIFY_NOISE_SOURCE_OBJECTS
+    if (cup_boot_noise_restore_source_rows(&group_bindings,&source_refused) || source_refused.generation)
+        return 16;
+#endif
     if (!cup_rt_bind_arena(arena,sizeof arena) ||
         cup_boot_noise_bind_group_plan(gen,owners,NOISE_OWNERS,components,NOISE_COMPONENTS,&group_refused) ||
         group_refused.plan || group_refused.manager || group_refused.generation) return 12;
@@ -576,4 +611,5 @@ int main(void)
     return 0;
 }
 ''',compiler,extra_sources=("cuphead_prefab_materialize.c","cuphead_prefab_reference_boot.c",
-            "cuphead_managed_string.c","cuphead_unity_audio_source_state.c","cuphead_unity_audio_curves.c"))
+            "cuphead_managed_string.c","cuphead_unity_audio_source_state.c","cuphead_unity_audio_curves.c")+
+            (("cuphead_boot_noise_group_source.c",) if source_storage else ()))

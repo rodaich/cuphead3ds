@@ -171,7 +171,8 @@ def probe(assembly,methods_path,boot_scene,prefab,*,first_awake_source=None,pref
             manager_rows=noise_receipt.get("manager_authored")
             manager_status=noise_receipt.get("manager_status")
             if isinstance(manager_rows,dict):
-                from .cuphead_boot_noise_manager import LISTS,emit_group_plan,verify_managed_schema
+                from .cuphead_boot_noise_manager import (LISTS,emit_group_plan,emit_source_storage,
+                                                          prove_source_storage,verify_managed_schema)
                 try:
                     verify_managed_schema(md,game)
                 except (ValueError,KeyError,TypeError,Unsupported):
@@ -192,6 +193,28 @@ def probe(assembly,methods_path,boot_scene,prefab,*,first_awake_source=None,pref
                             group_status="native_plan_unverified"
                         print("Original boot AudioNoiseHandler group bindings:",
                               f"phase={group_status} managed_lists=false lifecycle=false")
+                        if noise_group_source:
+                            try:
+                                manager_source_layout=prove_source_storage(md,game,digest)
+                                manager_source=emit_source_storage(manager_source_layout)
+                                phase="layout_verified"
+                                if structure_compiler:
+                                    verify_arm11(noise_structure+noise_group_source+manager_source,
+                                                 structure_compiler,group_plan=True,source_storage=True)
+                                    phase="source_rows_arm11_passed"
+                            except (ValueError,KeyError,TypeError,OSError,AttributeError,Unsupported,
+                                    PlayerTemplateNativeError) as exc:
+                                label=str(exc)
+                                safe={"boot_noise_source_decl_unverified","boot_noise_source_ctor_scope_unverified",
+                                      "boot_noise_source_object_ctor_unverified","boot_noise_manager_bad_source_storage",
+                                      "transform_list_original_body_disagrees_with_audit",
+                                      "declared_reference_module_mismatch","linked_reference_identity_mismatch",
+                                      "private_player_arm11_compile_failed","private_player_arm11_execution_failed"}
+                                phase=label if label in safe else "source_rows_unverified"
+                            else:
+                                noise_group_source+=manager_source
+                            print("Original boot AudioNoiseHandler managed Source:",
+                                  f"phase={phase} managed_lists=false lifecycle=false")
             elif isinstance(manager_status,str):
                 labels={"boot_noise_manager_wrong_list","boot_noise_manager_wrong_enum",
                         "boot_noise_manager_wrong_source_shape","boot_noise_manager_wrong_group_shape",
