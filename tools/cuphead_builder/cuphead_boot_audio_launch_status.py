@@ -62,7 +62,20 @@ def summarize(root):
                       "refused_empty_backing", "refused_engine_selection", "refused_shape",
                       "refused_exception"):
             bits[f"{role}_{state}"] = read_marker(receipt, f"{role}.private.txt.{state}")
-    return "log=" + log + " " + " ".join(f"{name}={int(value)}" for name, value in bits.items())
+    stage = "none"
+    error = "none"
+    # Do not enumerate names from disk into output: only query fixed markers.
+    phases = ("manager_scope", "manager_channel", "manager_flags", "manager_bgm_sources",
+              "manager_bgm_alternates", "manager_sounds", "manager_playlist", "write_receipt")
+    errors = ("invalid_cast", "reflection", "argument", "unsupported", "type_runtime", "io", "other")
+    matches = [(p, e) for p in phases for e in errors
+               if read_marker(receipt, f"manager.private.txt.refused_{p}_{e}")]
+    if len(matches) == 1:
+        stage, error = matches[0]
+    elif matches:
+        stage = "ambiguous"
+    return ("log=" + log + " " + " ".join(f"{name}={int(value)}" for name, value in bits.items())
+            + f" manager_failure_stage={stage} manager_failure_class={error}")
 
 
 def main():

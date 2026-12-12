@@ -9,6 +9,17 @@ $receipt = Join-Path $Root 'receipts'
 $phase = 'configuration_refused'
 $proc = $null
 $rules = @()
+function Test-CompleteReceipt([string]$Path, [int]$MaxBytes, [string]$Prefix) {
+    try {
+        $file = Get-Item -LiteralPath $Path -ErrorAction Stop
+        if ($file.PSIsContainer -or $file.Length -gt $MaxBytes -or
+            ($file.Attributes -band [System.IO.FileAttributes]::ReparsePoint)) { return $false }
+        $content = Get-Content -LiteralPath $Path -Raw -ErrorAction Stop
+        return ($content -and $content.StartsWith($Prefix,[System.StringComparison]::Ordinal) -and
+                $content -cmatch '(\r?\n)end\r?\n$')
+    } catch { return $false }
+}
+
 try {
     if (!(Test-Path -LiteralPath $exe -PathType Leaf) -or (Test-Path -LiteralPath $helper)) { throw 'unexpected player' }
     New-Item -ItemType Directory -Path $receipt | Out-Null
@@ -84,44 +95,39 @@ try {
     $manager = Join-Path $receipt 'manager.private.txt'
     $selection = Join-Path $receipt 'selection.private.txt'
     $deadline = [DateTime]::UtcNow.AddSeconds(60)
-    $captured = $false
+    $managerValid = $false
+    $selectionValid = $false
     while (!$proc.HasExited -and [DateTime]::UtcNow -lt $deadline) {
         Start-Sleep -Milliseconds 150
-        if (!(Test-Path -LiteralPath $manager -PathType Leaf) -or
-            !(Test-Path -LiteralPath $selection -PathType Leaf)) { continue }
-        try {
-            if ((Get-Item -LiteralPath $manager).Length -gt 262144 -or
-                (Get-Item -LiteralPath $selection).Length -gt 4096) { throw 'invalid receipt size' }
-            $capture = Get-Content -LiteralPath $manager -Raw
-            $selected = Get-Content -LiteralPath $selection -Raw
-        } catch { continue }
-        if ($capture -notmatch '^cuphead-boot-audio-preawake-v1 ' -or $capture -notmatch '(\r?\n)end\r?\n$' -or
-            $selected -notmatch '^cuphead-noise-selection-v2 ' -or $selected -notmatch '(\r?\n)end\r?\n$') { continue }
-        $captured = $true
-        break
+        $managerValid = Test-CompleteReceipt $manager 262144 'cuphead-boot-audio-preawake-v1 '
+        $selectionValid = Test-CompleteReceipt $selection 4096 'cuphead-noise-selection-v2 '
+        if ($selectionValid -and ($managerValid -or (Test-Path -LiteralPath "$manager.refused" -PathType Leaf))) {
+            break
+        }
     }
-    if (!$captured) {
+    if (!$selectionValid -or $proc.HasExited) {
         if ($proc.HasExited) { $phase = 'player_exited_before_capture' }
-        elseif (Test-Path -LiteralPath $manager -PathType Leaf) { $phase = 'selection_callback_not_observed' }
-        elseif (Test-Path -LiteralPath $selection -PathType Leaf) { $phase = 'manager_callback_not_observed' }
+        elseif ($managerValid) { $phase = 'selection_callback_not_observed' }
         else { $phase = 'startup_callbacks_timed_out' }
-        throw 'startup callbacks missing'
+        throw 'startup observations missing'
     }
     $phase = 'loaded_engine_identity_unverified'
     $loaded = @($proc.Modules | Where-Object { $_.FileName -eq $engine })
     if ($loaded.Count -ne 1 -or (Get-FileHash -LiteralPath $loaded[0].FileName).Hash -ne $engineHash) {
         throw 'unexpected engine identity'
     }
-    if (@(Get-ChildItem -LiteralPath $receipt -Filter '*.duplicate').Count) {
-        $phase = 'ambiguous_startup_instances'
-        throw 'duplicate observation'
-    }
-    if (@(Get-ChildItem -LiteralPath $receipt -Filter '*.refused').Count) {
-        $phase = 'observer_refusal_marker'
-        throw 'observer capture refused'
-    }
-    Write-Output "prepatch_managed_sha256=$original" "loaded_engine_sha256=$engineHash" |
+    $phase = 'ambiguous_startup_instances'
+    if (@(Get-ChildItem -LiteralPath $receipt -Filter '*.duplicate').Count -or
+        (Test-Path -LiteralPath "$selection.refused")) { throw 'ambiguous selection observation' }
+    if (Test-Path -LiteralPath "$manager.refused") { $managerValid = $false }
+    $managerBit = if ($managerValid) { 'true' } else { 'false' }
+    $phase = 'identity_receipt_not_published'
+    Write-Output "prepatch_managed_sha256=$original" "loaded_engine_sha256=$engineHash" "manager_complete=$managerBit" |
         Set-Content -LiteralPath (Join-Path $receipt 'identity.private.txt') -Encoding ascii
+    if (!$managerValid) {
+        $phase = 'manager_observation_incomplete'
+        throw 'manager observation missing'
+    }
     Write-Host 'Original boot audio player: callbacks_observed=true playability=false scope_admission=false'
     exit 0
 } catch {

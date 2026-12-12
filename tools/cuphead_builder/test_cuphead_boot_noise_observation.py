@@ -1,3 +1,5 @@
+from pathlib import Path
+from tempfile import TemporaryDirectory
 import unittest
 
 from tools.cuphead_builder.cuphead_boot_noise_observation import BootNoiseObservationError, read_preawake_storage
@@ -68,3 +70,38 @@ end
         leaf["audio"][1]=row(3,"authored_null")
         with self.assertRaisesRegex(BootNoiseObservationError,"authored_collision"):
             bind_selected_audio(data,leaf)
+
+
+class PartialSourceJoinTests(unittest.TestCase):
+    def test_does_not_require_or_admit_manager_data_for_selection_only(self):
+        from tools.cuphead_builder.cuphead_boot_noise_observation import verify_join
+        scalars=[5,121,1,0x80000000,1065353216,0,1065353216,1090519040,0]
+        leaf={"kinds":[["Transform","AudioSource","AudioSource"]],
+              "audio":[{"slot":i,"scalars":scalars,"links":{"clip":{"status":clip}}}
+                       for i,clip in enumerate(("authored_null","resolved_source_only"),1)]}
+        observations=(b"cuphead-noise-selection-v2 0 2\n"
+                      b"A 1 0 1 0 121 -2147483648 1065353216 1065353216 1090519040 1\n"
+                      b"A 1 0 1 0 121 -2147483648 1065353216 1065353216 1090519040 0\nend\n")
+        authored={"source_sha":"a"*64,"noise":{"leaf":leaf,"manager_authored":PAYLOAD}}
+        with TemporaryDirectory() as folder:
+            root=Path(folder)
+            receipt=root/"receipts"
+            receipt.mkdir()
+            id_text=f"prepatch_managed_sha256={'A'*64}\nloaded_engine_sha256={'B'*64}\n"
+            (receipt/"selection.private.txt").write_bytes(observations)
+            (receipt/"manager.private.txt.refused").touch()
+            identity=receipt/"identity.private.txt"
+            identity.write_text(id_text+"manager_complete=false\n",encoding="ascii")
+            self.assertEqual(verify_join(root,authored),
+                             {"scope_matches":False,"selection_matches":True,"slot":2,"lists":None})
+            identity.write_text(id_text+"manager_complete=true\n",encoding="ascii")
+            with self.assertRaisesRegex(BootNoiseObservationError,"manager_refused"):
+                verify_join(root,authored)
+            (receipt/"manager.private.txt.refused").unlink()
+            (receipt/"manager.private.txt").write_bytes(CAPTURE)
+            result=verify_join(root,authored)
+            self.assertTrue(result["scope_matches"])
+            self.assertEqual(len(result["lists"]),5)
+            (receipt/"selection.private.txt.duplicate").touch()
+            with self.assertRaisesRegex(BootNoiseObservationError,"ambiguous_observer"):
+                verify_join(root,authored)

@@ -143,6 +143,44 @@ def bind_selected_audio(data,leaf):
     return assigned[selected]
 
 
+def _read_bounded(path, limit):
+    with path.open("rb") as file:
+        content = file.read(limit + 1)
+    _need(0 < len(content) <= limit, "boot_audio_observation_bad_size")
+    return content
+
+
+def verify_join(root, authored):
+    """Verify each complete scope without treating partial evidence as a port."""
+    receipt=root/"receipts"
+    pairs=[line.split("=",1) for line in _read_bounded(receipt/"identity.private.txt",512)
+           .decode("ascii").splitlines()]
+    _need(len(pairs)==3 and all(len(row)==2 for row in pairs),"boot_audio_unverified_identity")
+    evidence=dict(pairs)
+    _need(set(evidence)=={"prepatch_managed_sha256","loaded_engine_sha256","manager_complete"} and
+          re.fullmatch(r"[0-9A-F]{64}",evidence["prepatch_managed_sha256"]) and
+          evidence["prepatch_managed_sha256"].lower()==authored["source_sha"] and
+          re.fullmatch(r"[0-9A-F]{64}",evidence["loaded_engine_sha256"]) and
+          evidence["manager_complete"] in ("true","false"),"boot_audio_unverified_identity")
+    _need(not list(receipt.glob("*.duplicate")) and not (receipt/"selection.private.txt.refused").exists(),
+          "boot_audio_selection_ambiguous_observer")
+    noise=authored["noise"]
+    try:
+        slot=bind_selected_audio(_read_bounded(receipt/"selection.private.txt",4096),noise["leaf"])
+    except BootNoiseObservationError as exc:
+        # Only fixed parser reasons, never a word from the receipt.
+        safe={"boot_audio_selection_clip_unverified","boot_audio_selection_authored_collision",
+              "boot_audio_selection_scope_unverified","boot_audio_selection_unmatched_candidate"}
+        if str(exc) in safe:
+            raise
+        raise BootNoiseObservationError("boot_audio_selection_record_unverified") from None
+    if evidence["manager_complete"]=="false":
+        return {"scope_matches":False,"selection_matches":True,"slot":slot,"lists":None}
+    _need(not (receipt/"manager.private.txt.refused").exists(),"boot_audio_manager_refused")
+    state=read_preawake_storage(_read_bounded(receipt/"manager.private.txt",256*1024),noise["manager_authored"])
+    return {"scope_matches":True,"selection_matches":True,"slot":slot,"lists":[vars(row) for row in state]}
+
+
 def main():
     import argparse
     import json
@@ -166,22 +204,20 @@ def main():
                 json.dump(receipt,out,separators=(",",":"))
             print("Original boot audio scope: authored source prepared")
             return 0
-        receipt=root/"receipts"
-        evidence=dict(line.split("=",1) for line in (receipt/"identity.private.txt").read_text("ascii").splitlines())
         authored=json.loads(source.read_text("utf-8"))
-        _need(evidence["prepatch_managed_sha256"].lower()==authored["source_sha"] and
-              re.fullmatch(r"[0-9A-F]{64}",evidence["loaded_engine_sha256"]),
-              "boot_audio_unverified_identity")
-        noise=authored["noise"]
-        state=read_preawake_storage((receipt/"manager.private.txt").read_bytes(),noise["manager_authored"])
-        slot=bind_selected_audio((receipt/"selection.private.txt").read_bytes(),noise["leaf"])
-        # Retain only in this disposable job, never attach or echo.
-        with (receipt/"source-join.private.json").open("x",encoding="utf-8") as out:
-            json.dump({"scope_matches":True,"slot":slot,"lists":[vars(row) for row in state]},out)
-        print("Original boot audio scope: list_rows_joined=true selection_joined=true native_execution=false")
-        return 0
-    except (BootNoiseObservationError, KeyError, OSError, ValueError, TypeError):
-        print(f"Original boot audio scope: phase={args.mode}_unverified native_execution=false")
+        joined=verify_join(root,authored)
+        # Keep partial manifests distinguishable even inside this disposable job.
+        filename="source-join.private.json" if joined["scope_matches"] else "selection-join.private.json"
+        with (root/"receipts"/filename).open("x",encoding="utf-8") as out:
+            json.dump(joined,out)
+        complete=str(joined["scope_matches"]).lower()
+        print(f"Original boot audio scope: list_rows_joined={complete} selection_joined=true native_execution=false")
+        return 0 if joined["scope_matches"] else 1
+    except (BootNoiseObservationError, KeyError, OSError, ValueError, TypeError) as exc:
+        safe={"boot_audio_selection_clip_unverified","boot_audio_selection_authored_collision",
+              "boot_audio_selection_scope_unverified","boot_audio_selection_unmatched_candidate"}
+        phase=str(exc) if isinstance(exc,BootNoiseObservationError) and str(exc) in safe else args.mode+"_unverified"
+        print(f"Original boot audio scope: phase={phase} native_execution=false")
         return 1
     except Exception:
         print(f"Original boot audio scope: phase={args.mode}_unavailable native_execution=false")

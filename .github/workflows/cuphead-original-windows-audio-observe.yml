@@ -49,9 +49,15 @@ jobs:
       - name: Observe original pre-Awake callbacks without uploading output
         shell: pwsh
         run: ./tools/cuphead_builder/oracles/run_boot_audio_observation.ps1 -Root "$env:RUNNER_TEMP/cuphead-audio-private"
-      - name: Match both original callback observations to the private source
+      - name: Match complete original observations to the private source
+        if: ${{ !cancelled() }}
         shell: pwsh
-        run: python -m tools.cuphead_builder.cuphead_boot_noise_observation verify "$env:RUNNER_TEMP/cuphead-audio-private"
+        run: |
+          $root = "$env:RUNNER_TEMP/cuphead-audio-private"
+          if (Test-Path -LiteralPath "$root/receipts/identity.private.txt" -PathType Leaf) {
+            python -m tools.cuphead_builder.cuphead_boot_noise_observation verify "$root"
+            exit $LASTEXITCODE
+          }
       - name: Remove all private inputs and observations
         if: always()
         shell: pwsh

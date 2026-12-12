@@ -123,34 +123,59 @@ public static class CupheadUnityBootAudioObservation
         }
     }
 
+    private static string ExceptionClass(Exception error)
+    {
+        if (error is InvalidCastException) return "invalid_cast";
+        if (error is TargetException || error is TargetInvocationException || error is MemberAccessException)
+            return "reflection";
+        if (error is ArgumentException) return "argument";
+        if (error is NotSupportedException) return "unsupported";
+        if (error is TypeLoadException || error is TypeInitializationException) return "type_runtime";
+        if (error is IOException || error is UnauthorizedAccessException) return "io";
+        return "other";
+    }
+
+    private static void ObservePhase(string phase, Action read)
+    {
+        try { read(); }
+        catch (Refusal) { throw; }
+        catch (Exception error) { throw new Refusal(phase+"_"+ExceptionClass(error)); }
+    }
+
     // Call synchronously at the first instruction of the exact original
     // AudioManagerComponent.Awake. Output stays in the caller's private workspace.
     public static void WriteManager(object manager, TextWriter output)
     {
-        Check(!ObjectReference(manager,null) && output!=null);
-        Type t=manager.GetType();
-        Module m=t.Module;
-        Check(t.FullName=="AudioManagerComponent" && m.Assembly.GetName().Name=="Assembly-CSharp","scope");
-        const BindingFlags Nested=BindingFlags.Public|BindingFlags.NonPublic;
-        Type group=t.GetNestedType("SoundGroup",Nested);
-        Check(group!=null && group.DeclaringType==t && group.Module==m,"scope");
-        Type beside=t.GetNestedType("Source",Nested), under=group.GetNestedType("Source",Nested);
-        Check((beside==null)!=(under==null),"scope");
-        Type source=beside??under;
-        Check(source.Module==m && source.DeclaringType==(beside==null?group:t),"scope");
+        Type t=null,group=null,source=null;
+        ObservePhase("manager_scope",() => {
+            Check(!ObjectReference(manager,null) && output!=null,"scope");
+            t=manager.GetType();
+            Module m=t.Module;
+            Check(t.FullName=="AudioManagerComponent" && m.Assembly.GetName().Name=="Assembly-CSharp","scope");
+            const BindingFlags Nested=BindingFlags.Public|BindingFlags.NonPublic;
+            group=t.GetNestedType("SoundGroup",Nested);
+            Check(group!=null && group.DeclaringType==t && group.Module==m,"scope");
+            Type beside=t.GetNestedType("Source",Nested), under=group.GetNestedType("Source",Nested);
+            Check((beside==null)!=(under==null),"scope");
+            source=beside??under;
+            Check(source.Module==m && source.DeclaringType==(beside==null?group:t),"scope");
+        });
         var lists=new List<object>();
         var backings=new List<object>();
         var nodes=new List<object>();
-        output.Write("cuphead-boot-audio-preawake-v1");
-        Word(output,Convert.ToInt32(Field(t,"channel").GetValue(manager),
-                                    CultureInfo.InvariantCulture));
-        Word(output,(bool)Field(t,"autoplayBGM").GetValue(manager)?1:0);
-        Word(output,(bool)Field(t,"autoplayBGMPlaylist").GetValue(manager)?1:0);
-        output.WriteLine();
-        WriteSourceList(output,Field(t,"bgmSources").GetValue(manager),source,lists,backings,nodes);
-        WriteSourceList(output,Field(t,"bgmAlternates").GetValue(manager),source,lists,backings,nodes);
-        WriteSoundList(output,Field(t,"sounds").GetValue(manager),group,source,lists,backings,nodes);
-        WriteSoundList(output,Field(t,"bgmPlaylist").GetValue(manager),group,source,lists,backings,nodes);
+        ObservePhase("manager_channel",() => {
+            output.Write("cuphead-boot-audio-preawake-v1");
+            Word(output,Convert.ToInt32(Field(t,"channel").GetValue(manager),CultureInfo.InvariantCulture));
+        });
+        ObservePhase("manager_flags",() => {
+            Word(output,(bool)Field(t,"autoplayBGM").GetValue(manager)?1:0);
+            Word(output,(bool)Field(t,"autoplayBGMPlaylist").GetValue(manager)?1:0);
+            output.WriteLine();
+        });
+        ObservePhase("manager_bgm_sources",() => WriteSourceList(output,Field(t,"bgmSources").GetValue(manager),source,lists,backings,nodes));
+        ObservePhase("manager_bgm_alternates",() => WriteSourceList(output,Field(t,"bgmAlternates").GetValue(manager),source,lists,backings,nodes));
+        ObservePhase("manager_sounds",() => WriteSoundList(output,Field(t,"sounds").GetValue(manager),group,source,lists,backings,nodes));
+        ObservePhase("manager_playlist",() => WriteSoundList(output,Field(t,"bgmPlaylist").GetValue(manager),group,source,lists,backings,nodes));
         output.WriteLine("end");
     }
 
@@ -177,8 +202,10 @@ public static class CupheadUnityBootAudioObservation
             }
             using(var content=new StringWriter(CultureInfo.InvariantCulture)) {
                 observe(content);
-                using(var file=new FileStream(path,FileMode.CreateNew,FileAccess.Write,FileShare.None))
-                using(var writer=new StreamWriter(file)) writer.Write(content.ToString());
+                ObservePhase("write_receipt",() => {
+                    using(var file=new FileStream(path,FileMode.CreateNew,FileAccess.Write,FileShare.None))
+                    using(var writer=new StreamWriter(file)) writer.Write(content.ToString());
+                });
             }
         } catch(Exception error) {
             // Never retain or surface exception text or fields.
