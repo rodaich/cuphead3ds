@@ -230,11 +230,41 @@ def topology_summary(topology):
     return [[c["class_id"] for c in row["components"]] for row in rows]
 
 
+# Public diagnostic categories are fixed by checked-in source, not a dump
+# of arbitrary script names from the installation's MonoScript table.
+NOISE_CHILD_SCRIPT_KINDS={"AudioManagerComponent":"group_manager","AudioWarble":"warble",
+    "AudioIgnorePauseBehaviour":"ignore_pause","DeferredAudioSource":"deferred_source",
+    "StartScreenAudio":"start_screen_audio","AudioNoiseHandler":"noise_handler",
+    "AudioManager":"audio_manager","AudioManagerMixer":"audio_mixer"}
+
+
+def child_script_categories(resources,topology):
+    result=[]
+    for owner in topology[0][1:]:
+        for row in owner["components"]:
+            if row["kind"]!="MonoBehaviour":
+                continue
+            scope=resolve(row["scope"],one_ref(row["node"],"/m_Script"),{"MonoScript"})[0]
+            tree=resources.read(scope)
+            kind="other"
+            if tree.get("m_AssemblyName") in ("Assembly-CSharp","Assembly-CSharp.dll") and tree.get("m_Namespace")=="":
+                kind=NOISE_CHILD_SCRIPT_KINDS.get(tree.get("m_ClassName"),"other_game_script")
+            result.append(kind)
+    return result
+
+
 def verify_authored_audio(rows,compiler):
     from .cuphead_stage_audio_source_state import verify_arm11 as verify_scalars
     from .cuphead_stage_audio_curve_source import verify_arm11 as verify_curves
-    verify_scalars(tuple(row["scalars"] for row in rows),compiler)
-    verify_curves({"rows":tuple((i,row["slot"],row["curves"]) for i,row in enumerate(rows))},compiler)
+    from .cuphead_player_template_native import PlayerTemplateNativeError
+    try:
+        verify_scalars(tuple(row["scalars"] for row in rows),compiler)
+    except (ValueError,KeyError,TypeError,OSError,PlayerTemplateNativeError) as exc:
+        raise ValueError("scalar_arm11_check_failed") from exc
+    try:
+        verify_curves({"rows":tuple((i,row["slot"],row["curves"]) for i,row in enumerate(rows))},compiler)
+    except (ValueError,KeyError,TypeError,OSError,PlayerTemplateNativeError) as exc:
+        raise ValueError("curves_arm11_check_failed") from exc
 
 
 def native_plan(record,owner_size,transform_size,noise_size):

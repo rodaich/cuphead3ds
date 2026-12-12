@@ -420,7 +420,7 @@ def plan(installation,methods_path=None):
     noise_structure_status="source_unverified"
     if noise is not None:
         from .cuphead_boot_noise_structure import (audio_asset_manifest,authored_audio,authored_audio_assets,
-                                                   authored_leaf,inventory_summary,
+                                                   authored_leaf,child_script_categories,inventory_summary,
                                                    source_topology,topology_summary)
         try:
             noise["inventory"]=inventory_summary(resources,noise,owners)
@@ -429,6 +429,10 @@ def plan(installation,methods_path=None):
         try:
             topology=source_topology(resources,data,noise)
             noise["topology_summary"]=topology_summary(topology)
+            try:
+                noise["child_script_categories"]=child_script_categories(resources,topology)
+            except (ValueError,KeyError,TypeError,OSError):
+                pass
             try:
                 noise["audio_proof"]=authored_audio(resources,data,topology)
             except (ValueError,KeyError,TypeError,OSError) as exc:

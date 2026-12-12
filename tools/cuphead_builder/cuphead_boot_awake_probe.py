@@ -154,6 +154,12 @@ def probe(assembly,methods_path,boot_scene,prefab,*,first_awake_source=None,pref
                 print("Original boot AudioNoiseHandler descendants:",
                       f"owners={len(topology)} component_classes="+
                       ";".join(",".join(map(str,owner)) for owner in topology[1:]))
+            from .cuphead_boot_noise_structure import NOISE_CHILD_SCRIPT_KINDS
+            script_kinds=noise_receipt.get("child_script_categories")
+            safe_kinds=set(NOISE_CHILD_SCRIPT_KINDS.values())|{"other","other_game_script"}
+            if isinstance(script_kinds,list) and 1<=len(script_kinds)<=48 and all(
+                  isinstance(k,str) and k in safe_kinds for k in script_kinds):
+                print("Original boot AudioNoiseHandler child script categories:",",".join(script_kinds))
             audio_rows=noise_receipt.get("audio_proof") or ()
             status=noise_receipt.get("audio_status")
             audio_status=status if status in allowed_noise_structure else "unverified"
@@ -164,8 +170,9 @@ def probe(assembly,methods_path,boot_scene,prefab,*,first_awake_source=None,pref
                     from .cuphead_player_template_native import PlayerTemplateNativeError
                     try:
                         verify_authored_audio(audio_rows,structure_compiler)
-                    except (ValueError,KeyError,TypeError,OSError,PlayerTemplateNativeError):
-                        audio_status="arm11_check_failed"
+                    except (ValueError,KeyError,TypeError,OSError,PlayerTemplateNativeError) as exc:
+                        allowed={"scalar_arm11_check_failed","curves_arm11_check_failed"}
+                        audio_status=str(exc) if str(exc) in allowed else "arm11_check_failed"
                     else:
                         audio_status="scalar_curves_arm11_passed"
             print("Original boot AudioNoiseHandler audio proof:",
