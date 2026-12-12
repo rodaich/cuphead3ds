@@ -47,7 +47,10 @@ def prepare_native_code(player, authored, *, host_cc="python -m ziglang cc"):
         structure=native_plan(leaf,sizes["GameObject"],sizes["Transform"],
                               size("AudioNoiseHandler",0x020003ce),size("AudioManagerComponent",0x020003c9))
         need(file_sha(assembly)==digest,"boot_audio_original_metadata_mismatch")
-        return emit(game)+structure
+        from .cuphead_boot_noise_manager import emit_group_plan,emit_source_storage,prove_source_storage
+        managed=emit_group_plan(leaf,authored["noise"]["manager_authored"])
+        fields=emit_source_storage(prove_source_storage(md,game,digest))
+        return emit(game)+structure+managed+fields
     finally:
         md.close()
 
@@ -80,11 +83,82 @@ int cup_aot_boot_noise_awake_observed(uint32_t g,unsigned char *actor,
 '''.replace("@SLOT@",str(slot))
 
 
-def verify_native_selection(source,leaf,slot,compiler=None):
+
+def emit_source_lists(rows,leaf,authored):
+    """Bind observed list storage to actual typed Source rows and child refs."""
+    from .cuphead_boot_noise_manager import compile_group_plan
+    from .cuphead_startup_prefab_source import need
+    spans,_,_,_,sources,groups,_=compile_group_plan(leaf,authored)
+    expected={("bgmSources",):spans[0],("bgmAlternates",):spans[1]}
+    for name,span in zip(("sounds","bgmPlaylist"),spans[2:]):
+        for i in range(span[1]):
+            expected[(name,i,"sources")]=groups[span[0]+i][0]
+    seen=set()
+    rendered=[]
+    for row in rows:
+        path=tuple(row["path"])
+        if path in (("sounds",),("bgmPlaylist",)):
+            continue
+        label="boot_audio_source_list_plan_unverified"
+        need(path in expected and path not in seen,label)
+        seen.add(path)
+        first,count=expected[path]
+        cap,version,storage,empty=(row[k] for k in ("capacity","version_bits","backing_identity","shared_empty"))
+        need(row["size"]==count and type(cap) is int and count<=cap<=256 and
+             type(version) is int and 0<=version<=0xffffffff and type(storage) is int and
+             0<=storage<256 and type(empty) is bool and (not empty or cap==0),label)
+        rendered.append(f"{{ {first}u,{{{count}u,{cap}u,{version}u,{int(empty)}u}}, {storage}u }}")
+    need(seen==set(expected) and sum(n for _,n in expected.values())==len(sources),
+         "boot_audio_source_list_plan_unverified")
+    return r"""
+#define VERIFY_NATIVE_NOISE_SOURCE_ROWS 1
+#include "cuphead_progress_ref_list.h"
+typedef struct { uint32_t first; CupBootObservedListState state; uint32_t backing; } OriginalSourceList;
+static const OriginalSourceList original_source_lists[]={@ROWS@};
+static CupBootNoiseGroupBindings original_group_bindings;
+static CupBootNoiseSourceObjects original_sources;
+static unsigned char *original_backings[256];
+
+static uint32_t original_word(const unsigned char *p)
+{
+    return p[0]|((uint32_t)p[1]<<8)|((uint32_t)p[2]<<16)|((uint32_t)p[3]<<24);
+}
+static int check_original_noise_source_lists(uint32_t g,unsigned char **owners,unsigned char **parts)
+{
+    if (!cup_boot_noise_bind_group_plan(g,owners,NOISE_OWNERS,parts,NOISE_COMPONENTS,&original_group_bindings) ||
+        !cup_boot_noise_restore_source_rows(&original_group_bindings,&original_sources) ||
+        original_sources.count!=noise_group_plan.source_count) return 0;
+    for (uint32_t i=0;i<sizeof original_source_lists/sizeof original_source_lists[0];++i) {
+        const OriginalSourceList *p=&original_source_lists[i];
+        const enum CupProgressRefKind kind=CUP_BOOT_NOISE_SOURCE_LIST;
+        unsigned char *rows=cup_boot_noise_import_list(kind,g,&p->state,original_sources.rows+p->first);
+        CupProgressRefListState got;
+        if (!rows || !cup_progress_ref_list_state(kind,rows,&got) ||
+            got.size!=p->state.size || got.capacity!=p->state.capacity || got.version!=p->state.version)
+            return 0;
+        for (uint32_t j=0;j<256u;++j)
+            if (original_backings[j]==got.items && j!=p->backing) return 0;
+        if (original_backings[p->backing] && original_backings[p->backing]!=got.items) return 0;
+        original_backings[p->backing]=got.items;
+        for (uint32_t j=0;j<got.size;++j) {
+            const uint32_t k=p->first+j;
+            unsigned char *item=0;
+            if (!cup_progress_ref_list_get(kind,rows,j,&item) || item!=original_sources.rows[k] ||
+                !cup_rt_matches_payload(item,0x020003cbu,noise_source_layout.bytes) ||
+                original_word(item+noise_source_layout.audio)!=(uint32_t)(uintptr_t)original_group_bindings.audio[k] ||
+                item[noise_source_layout.no_loop]!=noise_group_sources[k].no_loop) return 0;
+        }
+    }
+    return 1;
+}
+""".replace("@ROWS@",",\n".join(rendered))
+
+
+def verify_native_selection(source,leaf,slot,compiler=None,*,list_proof=""):
     from .cuphead_player_template_native import run_private_arm11
     arch="-mcpu=mpcore" if compiler is None else "-march=armv6k"
     compiler=compiler or (sys.executable,"-m","ziglang","cc","-target","arm-freestanding-eabihf")
-    code=source+emit_selection(leaf,slot)+r'''
+    code=source+emit_selection(leaf,slot)+list_proof+r'''
 static _Alignas(8) unsigned char arena[262144];
 static unsigned char *owners[NOISE_OWNERS],*parts[NOISE_COMPONENTS],*packets[NOISE_AUDIO_COUNT];
 static CupSceneMembershipComponent membership[NOISE_COMPONENTS];
@@ -126,6 +200,9 @@ int main(void)
         const int set=cup_u_audio_source_read_ignore_listener_pause(parts[j],&value);
         if (j==NOISE_OBSERVED_AUDIO ? (!set || value!=1u) : set) return 9;
     }
+#ifdef VERIFY_NATIVE_NOISE_SOURCE_ROWS
+    if (!check_original_noise_source_lists(g,owners,parts)) return 11;
+#endif
     if (!cup_rt_bind_arena(arena,sizeof arena) ||
         cup_aot_boot_noise_awake_observed(g,actor,owners,NOISE_OWNERS,parts,NOISE_COMPONENTS)) return 10;
     return 0;
@@ -137,4 +214,5 @@ int main(void)
         run_private_arm11(code,compiler,architecture=arch,compile_env=env,extra_sources=(
             "cuphead_prefab_materialize.c","cuphead_prefab_reference_boot.c",
             "cuphead_managed_string.c","cuphead_unity_audio_source_state.c","cuphead_unity_audio_curves.c",
-            "cuphead_scene_membership.c"))
+            "cuphead_scene_membership.c","cuphead_boot_noise_group_source.c",
+            "cuphead_progress_ref_list.c"))

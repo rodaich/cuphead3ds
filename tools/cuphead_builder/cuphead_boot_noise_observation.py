@@ -98,16 +98,17 @@ def read_preawake_storage(data,authored):
     return tuple(results)
 
 
-def bind_source_roles(data,authored,root_slots,all_slots,candidate_ids):
+def bind_source_roles(data,authored,root_slots,all_slots,candidate_ids,qualified=None):
     """Map private live identities by independently authored Source.audio edges."""
     _need(type(data) is bytes and 0<len(data)<=256*1024,"boot_audio_roles_bad_record")
     entries=iter(data.decode("ascii").splitlines())
-    _need(next(entries,"")=="cuphead-noise-source-roles-v1","boot_audio_roles_bad_record")
+    edition=2 if qualified is not None else 1
+    _need(next(entries,"")==f"cuphead-noise-source-roles-v{edition}","boot_audio_roles_bad_record")
     slot_to_id={}
     id_to_slot={}
 
-    def words(kind):
-        row=next(entries,"").split(" ")
+    def words(kind,row=None):
+        row=next(entries,"").split(" ") if row is None else row
         _need(len(row)<=2051 and row[0]==kind and
               all(re.fullmatch(r"-?(?:0|[1-9][0-9]{0,9})",v) for v in row[1:]),
               "boot_audio_roles_bad_record")
@@ -115,20 +116,38 @@ def bind_source_roles(data,authored,root_slots,all_slots,candidate_ids):
         _need(all(-(1<<31)<=v<1<<31 for v in values),"boot_audio_roles_bad_record")
         return values
 
+    def path(words,expected):
+        _need(bool(words) and 0<=words[0]<=15 and len(words)==1+words[0] and
+              words[1:]==expected,"boot_audio_roles_wrong_owner")
+
+    if qualified is not None:
+        manager_path,signatures=qualified
+        path(words("M"),manager_path)
+
     def vector(source_rows):
         _need(source_rows is None or type(source_rows) is list,"boot_audio_roles_bad_graph")
         rows=source_rows if source_rows is not None else ()
         _need(len(rows)<=64 and words("V")== (len(rows),),"boot_audio_roles_bad_graph")
         for row in rows:
             # Storage state (null list versus an empty list) is a separate proof.
-            link=words("S")
-            _need(len(link)==2 and link[1]==row["noLoop"],"boot_audio_roles_bad_graph")
+            fields=next(entries,"").split(" ")
+            slot=row["audio_slot"]
+            named=qualified is not None and slot is not None
+            link=words("S",fields[:-2] if named else fields)
+            _need(len(link)>=2 and link[1]==row["noLoop"] and (named or len(link)==2),
+                  "boot_audio_roles_bad_graph")
+            if named:
+                owner_route,names=signatures[slot]
+                path(link[2:],owner_route)
+                _need(tuple(fields[-2:])==names and
+                      sum(w==(owner_route,names) for w in signatures.values())==1,
+                      "boot_audio_roles_wrong_asset")
             actual,slot=link[0],row["audio_slot"]
             if slot is None:
                 _need(actual==0,"boot_audio_roles_wrong_reference")
                 continue
             _need(type(slot) is int and slot in all_slots and actual!=0 and
-                  ((slot in root_slots)==(actual in candidate_ids)),
+                  (qualified is not None or (slot in root_slots)==(actual in candidate_ids)),
                   "boot_audio_roles_wrong_reference")
             _need(slot_to_id.setdefault(slot,actual)==actual and id_to_slot.setdefault(actual,slot)==slot,
                   "boot_audio_roles_wrong_reference")
@@ -161,6 +180,50 @@ def _authored_asset_name(link):
     _need(len(units)<=512,"boot_audio_selection_asset_name_unverified")
     return "U"+units.hex()
 
+
+
+def qualified_role_signatures(noise):
+    """Combine the authenticated serialized child routes and exact asset names."""
+    leaf=noise["leaf"]
+    spatial=leaf["spatial"]
+    _need(1<=len(spatial)==len(leaf["kinds"])<=16,"boot_audio_roles_bad_graph")
+    routes=[]
+    child_count={}
+    manager=None
+    audio_owners={}
+    slot=0
+    for i,(owner,kinds) in enumerate(zip(spatial,leaf["kinds"])):
+        parent=owner["parent"]
+        _need(parent is None if i==0 else type(parent) is int and 0<=parent<i,
+              "boot_audio_roles_bad_graph")
+        if parent is None:
+            route=()
+        else:
+            count=child_count.get(parent,0)
+            route=(*routes[parent],count)
+            child_count[parent]=count+1
+        routes.append(route)
+        for kind in kinds:
+            if kind=="AudioManagerComponent":
+                _need(manager is None and slot==leaf["manager"]["slot"],"boot_audio_roles_bad_graph")
+                manager=route
+            if kind=="AudioSource":
+                audio_owners[slot]=route
+            slot+=1
+    signatures={}
+    for row in noise["audio_assets"]:
+        k=row["slot"]
+        _need(k in audio_owners and k not in signatures,"boot_audio_roles_bad_graph")
+        signatures[k]=(audio_owners[k],tuple(_authored_asset_name(row[t]) for t in ("clip","mixer")))
+    _need(manager is not None and set(signatures)==set(audio_owners),"boot_audio_roles_bad_graph")
+    return manager,signatures
+
+
+def verify_qualified_roles(data,noise):
+    expected=qualified_role_signatures(noise)
+    # This proves roles only; selection remains a separate original observation.
+    roots={i for i,k in enumerate(noise["leaf"]["kinds"][0]) if k=="AudioSource"}
+    bind_source_roles(data,noise["manager_authored"],roots,set(expected[1]),(),qualified=expected)
 
 def bind_selected_audio(data,leaf,roles=None,authored=None,assets=()):
     """Require a unique complete match, never infer an authored slot from order.
@@ -265,6 +328,7 @@ SAFE_REASONS=frozenset({
     "boot_audio_selection_scope_unverified","boot_audio_selection_unmatched_candidate",
     "boot_audio_selection_mixer_unverified","boot_audio_selection_asset_name_unverified","boot_audio_roles_bad_graph","boot_audio_roles_no_root_witness",
     "boot_audio_roles_wrong_reference","boot_audio_roles_bad_record","boot_audio_roles_not_observed",
+    "boot_audio_roles_wrong_owner","boot_audio_roles_wrong_asset",
     "boot_audio_observation_null_mismatch","boot_audio_observation_manager_mismatch",
     "boot_audio_observation_bad_list","boot_audio_observation_inline_alias","boot_audio_observation_backing_alias",
     "boot_audio_observation_bad_backing","boot_audio_observation_group_mismatch",
@@ -379,6 +443,18 @@ def main():
             return 0
         joined=verify_join(root,authored,partial=True)
         records=root/"receipts"
+        role_witness=records/"qualified-roles.private.txt"
+        role_phase="not_observed"
+        if joined["lists"] is not None and role_witness.is_file():
+            try:
+                _need(not (records/"qualified-roles.private.txt.refused").exists(),
+                      "boot_audio_roles_not_observed")
+                verify_qualified_roles(_read_bounded(role_witness,256*1024),authored["noise"])
+                role_phase="joined"
+            except (ValueError,KeyError,TypeError,OSError) as exc:
+                role_phase=safe_reason(exc,"qualified_roles_unverified")
+        joined["qualified_roles"]=role_phase=="joined"
+        print(f"Original boot audio roles: phase={role_phase} materialized=false")
         if joined["scope_matches"]:
             filename="source-join.private.json"
         elif joined["selection_matches"]:
@@ -400,11 +476,17 @@ def main():
             from .cuphead_boot_noise_storage_replay import verify_storage_replay
             verify_storage_replay(joined["lists"])
         if args.prove_native and joined["scope_matches"]:
-            from .cuphead_boot_noise_selection_native import verify_native_selection
-            verify_native_selection(_read_bounded(native,256*1024).decode("ascii"),authored["noise"]["leaf"],
-                                    joined["slot"])
+            from .cuphead_boot_noise_selection_native import verify_native_selection,emit_source_lists
+            noise=authored["noise"]
+            source=_read_bounded(native,256*1024).decode("ascii")
+            verify_native_selection(source,noise["leaf"],joined["slot"])
             print("Original boot audio native callback: observed_selection_arm11=true persistence=true "
                   "manager_awake=false playback=false playability=false")
+            if joined["qualified_roles"]:
+                original_lists=emit_source_lists(joined["lists"],noise["leaf"],noise["manager_authored"])
+                verify_native_selection(source,noise["leaf"],joined["slot"],list_proof=original_lists)
+                print("Original boot audio native source lists: arm11_materialized=true "
+                      "manager_fields=false manager_awake=false playback=false")
         return 0 if joined["scope_matches"] else 1
     except (BootNoiseObservationError, KeyError, OSError, ValueError, TypeError) as exc:
         print(f"Original boot audio scope: phase={safe_reason(exc,args.mode+'_unverified')} native_execution=false")

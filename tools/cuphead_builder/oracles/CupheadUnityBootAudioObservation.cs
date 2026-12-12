@@ -241,7 +241,21 @@ public static class CupheadUnityBootAudioObservation
         return view;
     }
 
-    private static void WriteRoleSources(TextWriter output,object value,Type source)
+    private static void WriteOwnerRoute(TextWriter output,Transform target,Transform expectedRoot)
+    {
+        var path=new List<int>();
+        while (target!=expectedRoot) {
+            Check(target!=null && path.Count<15,"owner_route");
+            int sibling=target.GetSiblingIndex();
+            Check(sibling>=0 && sibling<16,"owner_route");
+            path.Add(sibling);
+            target=target.parent;
+        }
+        Word(output,path.Count);
+        for (int i=path.Count-1;i>=0;--i) Word(output,path[i]);
+    }
+
+    private static void WriteRoleSources(TextWriter output,object value,Type source,Transform root)
     {
         var rows=RoleList(value,source);
         int count=rows==null?0:rows.Count;
@@ -263,11 +277,16 @@ public static class CupheadUnityBootAudioObservation
             output.Write("S");
             Word(output,id);
             Word(output,(bool)Field(source,"noLoop").GetValue(row)?1:0);
+            if (!ObjectReference(root,null) && id!=0) {
+                WriteOwnerRoute(output,audio.transform,root);
+                AssetName(output,audio.clip);
+                AssetName(output,audio.outputAudioMixerGroup);
+            }
             output.WriteLine();
         }
     }
 
-    private static void WriteRoleGroups(TextWriter output,object value,Type group,Type source)
+    private static void WriteRoleGroups(TextWriter output,object value,Type group,Type source,Transform root)
     {
         var rows=RoleList(value,group);
         int count=rows==null?0:rows.Count;
@@ -284,11 +303,11 @@ public static class CupheadUnityBootAudioObservation
             Word(output,key.Length);
             for (int j=0;j<key.Length;++j) Word(output,key[j]);
             output.WriteLine();
-            WriteRoleSources(output,Field(group,"sources").GetValue(row),source);
+            WriteRoleSources(output,Field(group,"sources").GetValue(row),source,root);
         }
     }
 
-    private static void WriteRoles(Component manager,TextWriter output)
+    private static void WriteRoles(Component manager,TextWriter output,bool qualified)
     {
         Check(!ObjectReference(manager,null),"scope");
         Type t=manager.GetType();
@@ -300,17 +319,28 @@ public static class CupheadUnityBootAudioObservation
         Check((beside==null)!=(under==null),"scope");
         Type source=beside??under;
         Check(source.Assembly==t.Assembly && source.DeclaringType==(beside==null?group:t),"scope");
-        output.WriteLine("cuphead-noise-source-roles-v1");
-        WriteRoleSources(output,Field(t,"bgmSources").GetValue(manager),source);
-        WriteRoleSources(output,Field(t,"bgmAlternates").GetValue(manager),source);
-        WriteRoleGroups(output,Field(t,"sounds").GetValue(manager),group,source);
-        WriteRoleGroups(output,Field(t,"bgmPlaylist").GetValue(manager),group,source);
+        Transform root=null;
+        if (qualified) {
+            root=manager.transform.root;
+            Check(root!=null,"owner_route");
+            output.WriteLine("cuphead-noise-source-roles-v2");
+            output.Write("M");
+            WriteOwnerRoute(output,manager.transform,root);
+            output.WriteLine();
+        } else {
+            output.WriteLine("cuphead-noise-source-roles-v1");
+        }
+        WriteRoleSources(output,Field(t,"bgmSources").GetValue(manager),source,root);
+        WriteRoleSources(output,Field(t,"bgmAlternates").GetValue(manager),source,root);
+        WriteRoleGroups(output,Field(t,"sounds").GetValue(manager),group,source,root);
+        WriteRoleGroups(output,Field(t,"bgmPlaylist").GetValue(manager),group,source,root);
         output.WriteLine("end");
     }
 
     public static void CaptureManager(Component manager)
     {
-        Capture("roles.private.txt",writer=>WriteRoles(manager,writer));
+        Capture("roles.private.txt",writer=>WriteRoles(manager,writer,false));
+        Capture("qualified-roles.private.txt",writer=>WriteRoles(manager,writer,true));
         Capture("manager.private.txt",writer=>WriteManager(manager,writer));
     }
 

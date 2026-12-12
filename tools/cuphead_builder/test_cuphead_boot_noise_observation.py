@@ -208,3 +208,35 @@ class NamedAssetSelectionTests(unittest.TestCase):
             bind_selected_audio(data.replace(b"U0042",b"U0041"),leaf,assets=assets)
         with self.assertRaisesRegex(BootNoiseObservationError,"asset_name_unverified"):
             bind_selected_audio(data,leaf,assets=assets[:1])
+
+
+class QualifiedRoleTests(unittest.TestCase):
+    def test_distinguishes_child_routes_with_exact_asset_names(self):
+        from tools.cuphead_builder.cuphead_boot_noise_observation import verify_qualified_roles
+        null={"status":"explicit_null","identity":None}
+        noise={"leaf":{"spatial":[{"parent":None},{"parent":0},{"parent":1},{"parent":0}],
+                       "kinds":[["Transform","AudioSource"],
+                                ["Transform","AudioManagerComponent"],
+                                ["Transform","AudioSource"],["Transform","AudioSource"]],
+                       "manager":{"slot":3}},
+               "audio_assets":[{"slot":i,"clip":{"status":"resolved_local",
+                                                "identity":("fixture",i,"AudioClip"),"name":name},
+                                "mixer":null} for i,name in ((1,"R"),(5,"X"),(7,"X"))],
+               "manager_authored":{"bgmSources":[],"bgmAlternates":[],"bgmPlaylist":[],
+                                    "sounds":[{"key":"M","trigger":-1,"sources":[
+                                        {"audio_slot":7,"noLoop":1},{"audio_slot":5,"noLoop":0},
+                                        {"audio_slot":None,"noLoop":0}]}]}}
+        observed=(b"cuphead-noise-source-roles-v2\nM 1 0\nV 0\nV 0\nG 1\nK -1 1 77\nV 3\n"
+                  b"S -201 1 1 1 U0058 N\nS -200 0 2 0 0 U0058 N\nS 0 0\nG 0\nend\n")
+        verify_qualified_roles(observed,noise)
+        for before,after,reason in ((b"M 1 0",b"M 1 1","wrong_owner"),
+                                   (b"1 1 U0058 N",b"1 0 U0058 N","wrong_owner"),
+                                   (b"0 0 U0058 N",b"0 0 U0059 N","wrong_asset"),
+                                   (b"S -200",b"S -201","wrong_reference"),
+                                   (b"S 0 0",b"S -202 0","wrong_reference")):
+            with self.subTest(reason=reason),self.assertRaisesRegex(BootNoiseObservationError,reason):
+                verify_qualified_roles(observed.replace(before,after),noise)
+        noise["leaf"]["kinds"][3].append("AudioSource")
+        noise["audio_assets"].append({**noise["audio_assets"][-1],"slot":8})
+        with self.assertRaisesRegex(BootNoiseObservationError,"wrong_asset"):
+            verify_qualified_roles(observed,noise)

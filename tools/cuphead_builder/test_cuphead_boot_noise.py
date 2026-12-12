@@ -222,6 +222,19 @@ class BootNoiseTests(unittest.TestCase):
         empty={**authored,"sounds":[],"bgmPlaylist":[]}
         verify_arm11(native+emit_group_plan(group_record,empty)+layout,
                      os.environ["ARM11_CC"],group_plan=True,source_storage=True)
+        if os.getenv("CUPHEAD_PRIVATE_AUDIT"):
+            from tools.cuphead_builder.cuphead_boot_noise_selection_native import emit_source_lists
+            tests=[
+                {"path":("bgmSources",),"size":0,"capacity":0,"version_bits":3,"backing_identity":1,"shared_empty":True},
+                {"path":("bgmAlternates",),"size":0,"capacity":0,"version_bits":8,"backing_identity":1,"shared_empty":True},
+                {"path":("sounds",0,"sources"),"size":3,"capacity":4,"version_bits":9,"backing_identity":2,"shared_empty":False},
+                {"path":("bgmPlaylist",0,"sources"),"size":0,"capacity":0,"version_bits":0,"backing_identity":3,"shared_empty":False},
+            ]
+            list_proof=emit_source_lists(tests,group_record,authored)
+            verify_native_selection(emit(methods)+native+emit_group_plan(group_record,authored)+layout,
+                                    group_record,3,os.environ["ARM11_CC"],list_proof=list_proof)
+            with self.assertRaisesRegex(ValueError,"boot_audio_source_list_plan_unverified"):
+                emit_source_lists(tests[:-1],group_record,authored)
         from tools.cuphead_builder.cuphead_boot_noise_structure import verify_authored_audio
         import json
         # Startup passes through a private JSON receipt on the real CI path.
