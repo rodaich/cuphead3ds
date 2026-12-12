@@ -228,7 +228,12 @@ class QualifiedRoleTests(unittest.TestCase):
                                         {"audio_slot":None,"noLoop":0}]}]}}
         observed=(b"cuphead-noise-source-roles-v2\nM 1 0\nV 0\nV 0\nG 1\nK -1 1 77\nV 3\n"
                   b"S -201 1 1 1 U0058 N\nS -200 0 2 0 0 U0058 N\nS 0 0\nG 0\nend\n")
-        verify_qualified_roles(observed,noise)
+        self.assertEqual(verify_qualified_roles(observed,noise),{})
+        v3=(observed.replace(b"roles-v2",b"roles-v3").replace(b"1 1 U0058",b"1 1 0 U0058")
+            .replace(b"0 0 U0058",b"0 0 1 U0058"))
+        self.assertEqual(verify_qualified_roles(v3,noise),{7:(0,1),5:(1,1)})
+        with self.assertRaisesRegex(BootNoiseObservationError,"wrong_deferred_count"):
+            verify_qualified_roles(v3.replace(b"0 0 1 U0058",b"0 0 49 U0058"),noise)
         for before,after,reason in ((b"M 1 0",b"M 1 1","wrong_owner"),
                                    (b"1 1 U0058 N",b"1 0 U0058 N","wrong_owner"),
                                    (b"0 0 U0058 N",b"0 0 U0059 N","wrong_asset"),

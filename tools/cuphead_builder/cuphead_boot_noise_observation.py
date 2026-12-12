@@ -122,12 +122,15 @@ def read_preawake_storage(data,authored,*,require_state=False):
     return tuple(results)
 
 
-def bind_source_roles(data,authored,root_slots,all_slots,candidate_ids,qualified=None):
+def bind_source_roles(data,authored,root_slots,all_slots,candidate_ids,qualified=None,source_profile=None):
     """Map private live identities by independently authored Source.audio edges."""
     _need(type(data) is bytes and 0<len(data)<=256*1024,"boot_audio_roles_bad_record")
     entries=iter(data.decode("ascii").splitlines())
-    edition=2 if qualified is not None else 1
-    _need(next(entries,"")==f"cuphead-noise-source-roles-v{edition}","boot_audio_roles_bad_record")
+    header=next(entries,"")
+    _need(header in (("cuphead-noise-source-roles-v2","cuphead-noise-source-roles-v3") if
+                     qualified is not None else ("cuphead-noise-source-roles-v1",)),
+          "boot_audio_roles_bad_record")
+    has_deferred=header=="cuphead-noise-source-roles-v3"
     slot_to_id={}
     id_to_slot={}
 
@@ -162,10 +165,17 @@ def bind_source_roles(data,authored,root_slots,all_slots,candidate_ids,qualified
                   "boot_audio_roles_bad_graph")
             if named:
                 owner_route,names=signatures[slot]
-                path(link[2:],owner_route)
+                route=link[2:-1] if has_deferred else link[2:]
+                path(route,owner_route)
                 _need(tuple(fields[-2:])==names and
                       sum(w==(owner_route,names) for w in signatures.values())==1,
                       "boot_audio_roles_wrong_asset")
+                if has_deferred:
+                    count=link[-1]
+                    _need(0<=count<=48,"boot_audio_roles_wrong_deferred_count")
+                    if source_profile is not None:
+                        pair=(count,int(names[0]!="N"))
+                        _need(source_profile.setdefault(slot,pair)==pair,"boot_audio_roles_wrong_deferred_count")
             actual,slot=link[0],row["audio_slot"]
             if slot is None:
                 _need(actual==0,"boot_audio_roles_wrong_reference")
@@ -247,7 +257,10 @@ def verify_qualified_roles(data,noise):
     expected=qualified_role_signatures(noise)
     # This proves roles only; selection remains a separate original observation.
     roots={i for i,k in enumerate(noise["leaf"]["kinds"][0]) if k=="AudioSource"}
-    bind_source_roles(data,noise["manager_authored"],roots,set(expected[1]),(),qualified=expected)
+    profile={}
+    bind_source_roles(data,noise["manager_authored"],roots,set(expected[1]),(),qualified=expected,
+                      source_profile=profile)
+    return profile
 
 def bind_selected_audio(data,leaf,roles=None,authored=None,assets=()):
     """Require a unique complete match, never infer an authored slot from order.
@@ -352,7 +365,7 @@ SAFE_REASONS=frozenset({
     "boot_audio_selection_scope_unverified","boot_audio_selection_unmatched_candidate",
     "boot_audio_selection_mixer_unverified","boot_audio_selection_asset_name_unverified","boot_audio_roles_bad_graph","boot_audio_roles_no_root_witness",
     "boot_audio_roles_wrong_reference","boot_audio_roles_bad_record","boot_audio_roles_not_observed",
-    "boot_audio_roles_wrong_owner","boot_audio_roles_wrong_asset",
+    "boot_audio_roles_wrong_owner","boot_audio_roles_wrong_asset","boot_audio_roles_wrong_deferred_count",
     "boot_audio_observation_null_mismatch","boot_audio_observation_manager_mismatch",
     "boot_audio_observation_bad_list","boot_audio_observation_inline_alias","boot_audio_observation_backing_alias",
     "boot_audio_observation_bad_backing","boot_audio_observation_group_mismatch",
@@ -483,16 +496,20 @@ def main():
         print(f"Original boot audio manager state: phase={state_phase} manager_awake=false")
         role_witness=records/"qualified-roles.private.txt"
         role_phase="not_observed"
+        profile={}
         if joined["lists"] is not None and role_witness.is_file():
             try:
                 _need(not (records/"qualified-roles.private.txt.refused").exists(),
                       "boot_audio_roles_not_observed")
-                verify_qualified_roles(_read_bounded(role_witness,256*1024),authored["noise"])
+                profile=verify_qualified_roles(_read_bounded(role_witness,256*1024),authored["noise"])
                 role_phase="joined"
             except (ValueError,KeyError,TypeError,OSError) as exc:
                 role_phase=safe_reason(exc,"qualified_roles_unverified")
         joined["qualified_roles"]=role_phase=="joined"
         print(f"Original boot audio roles: phase={role_phase} materialized=false")
+        absence=bool(profile) and all(count==0 for count,_ in profile.values())
+        print(f"Original boot audio deferred components: scoped_absence={str(absence).lower()} "
+              "lifecycle=false")
         if joined["scope_matches"]:
             filename="source-join.private.json"
         elif joined["selection_matches"]:
@@ -534,6 +551,14 @@ def main():
                     verify_native_selection(full_source,noise["leaf"],joined["slot"],list_proof=snapshot)
                     print("Original boot audio native manager: preawake_arm11=true fields_published=true "
                           "manager_awake=false playback=false")
+                    init=root/"startup-audio-source-init.private.c"
+                    if absence and init.is_file():
+                        from .cuphead_boot_noise_source_init import emit_observed_true_profile
+                        init_source=_read_bounded(init,8192).decode("ascii")
+                        verify_native_selection(full_source+init_source,noise["leaf"],joined["slot"],
+                                                list_proof=snapshot+emit_observed_true_profile(profile))
+                        print("Original boot audio native source init: observed_true_branch_arm11=true "
+                              "group_awake=false playback=false")
         return 0 if joined["scope_matches"] else 1
     except (BootNoiseObservationError, KeyError, OSError, ValueError, TypeError) as exc:
         print(f"Original boot audio scope: phase={safe_reason(exc,args.mode+'_unverified')} native_execution=false")

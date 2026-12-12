@@ -267,7 +267,7 @@ public static class CupheadUnityBootAudioObservation
         for (int i=path.Count-1;i>=0;--i) Word(output,path[i]);
     }
 
-    private static void WriteRoleSources(TextWriter output,object value,Type source,Transform root)
+    private static void WriteRoleSources(TextWriter output,object value,Type source,Transform root,Type deferred)
     {
         var rows=RoleList(value,source);
         int count=rows==null?0:rows.Count;
@@ -291,6 +291,9 @@ public static class CupheadUnityBootAudioObservation
             Word(output,(bool)Field(source,"noLoop").GetValue(row)?1:0);
             if (!ObjectReference(root,null) && id!=0) {
                 WriteOwnerRoute(output,audio.transform,root);
+                var candidates=audio.GetComponents(deferred);
+                Check(candidates!=null && candidates.Length<=48,"deferred_inventory");
+                Word(output,candidates.Length);
                 AssetName(output,audio.clip);
                 AssetName(output,audio.outputAudioMixerGroup);
             }
@@ -298,7 +301,7 @@ public static class CupheadUnityBootAudioObservation
         }
     }
 
-    private static void WriteRoleGroups(TextWriter output,object value,Type group,Type source,Transform root)
+    private static void WriteRoleGroups(TextWriter output,object value,Type group,Type source,Transform root,Type deferred)
     {
         var rows=RoleList(value,group);
         int count=rows==null?0:rows.Count;
@@ -315,7 +318,7 @@ public static class CupheadUnityBootAudioObservation
             Word(output,key.Length);
             for (int j=0;j<key.Length;++j) Word(output,key[j]);
             output.WriteLine();
-            WriteRoleSources(output,Field(group,"sources").GetValue(row),source,root);
+            WriteRoleSources(output,Field(group,"sources").GetValue(row),source,root,deferred);
         }
     }
 
@@ -332,20 +335,23 @@ public static class CupheadUnityBootAudioObservation
         Type source=beside??under;
         Check(source.Assembly==t.Assembly && source.DeclaringType==(beside==null?group:t),"scope");
         Transform root=null;
+        Type deferred=null;
         if (qualified) {
+            deferred=t.Assembly.GetType("DeferredAudioSource",true);
+            Check(deferred.Assembly==t.Assembly && typeof(Component).IsAssignableFrom(deferred),"scope");
             root=manager.transform.root;
             Check(root!=null,"owner_route");
-            output.WriteLine("cuphead-noise-source-roles-v2");
+            output.WriteLine("cuphead-noise-source-roles-v3");
             output.Write("M");
             WriteOwnerRoute(output,manager.transform,root);
             output.WriteLine();
         } else {
             output.WriteLine("cuphead-noise-source-roles-v1");
         }
-        WriteRoleSources(output,Field(t,"bgmSources").GetValue(manager),source,root);
-        WriteRoleSources(output,Field(t,"bgmAlternates").GetValue(manager),source,root);
-        WriteRoleGroups(output,Field(t,"sounds").GetValue(manager),group,source,root);
-        WriteRoleGroups(output,Field(t,"bgmPlaylist").GetValue(manager),group,source,root);
+        WriteRoleSources(output,Field(t,"bgmSources").GetValue(manager),source,root,deferred);
+        WriteRoleSources(output,Field(t,"bgmAlternates").GetValue(manager),source,root,deferred);
+        WriteRoleGroups(output,Field(t,"sounds").GetValue(manager),group,source,root,deferred);
+        WriteRoleGroups(output,Field(t,"bgmPlaylist").GetValue(manager),group,source,root,deferred);
         output.WriteLine("end");
     }
 

@@ -242,9 +242,16 @@ class BootNoiseTests(unittest.TestCase):
                 for k,i in (("sounds",4),("bgmPlaylist",5))]+tests[2:]
             no_emission={**authored,"sounds":[{**authored["sounds"][0],"emission_slot":None}]}
             meta=emit_manager_snapshot_layout(((80,28,32,36,40,44,48,49),(28,0,4,8,12,16,20,21,24)))
-            verify_native_selection(emit(methods)+native+emit_group_plan(group_record,no_emission)+layout+meta,
-                                    group_record,3,os.environ["ARM11_CC"],
-                                    list_proof=emit_manager_snapshot(manager_tests,group_record,no_emission))
+            prepared=emit(methods)+native+emit_group_plan(group_record,no_emission)+layout+meta
+            snapshot=emit_manager_snapshot(manager_tests,group_record,no_emission)
+            verify_native_selection(prepared,group_record,3,os.environ["ARM11_CC"],list_proof=snapshot)
+            from tools.cuphead_builder.cuphead_boot_noise_source_init import emit_observed_true_profile
+            from tools.cuphead_builder.cuphead_boot_noise_source_init import emit as emit_init
+            for has_clip in (0,1):
+                verify_native_selection(prepared+emit_init(methods),group_record,3,os.environ["ARM11_CC"],
+                                        list_proof=snapshot+emit_observed_true_profile({3:(0,has_clip)}))
+            with self.assertRaisesRegex(ValueError,"boot_audio_source_init_live_profile_unverified"):
+                emit_observed_true_profile({3:(1,1)})
         from tools.cuphead_builder.cuphead_boot_noise_structure import verify_authored_audio
         import json
         # Startup passes through a private JSON receipt on the real CI path.

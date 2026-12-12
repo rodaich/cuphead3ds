@@ -81,6 +81,16 @@ def prepare_native_code(player, authored, *, snapshot_out=None):
                 with snapshot_out.open("x",encoding="ascii") as out:
                     out.write(snapshot)
                 print("Original boot audio native manager layout: phase=verified")
+        if snapshot_out is not None:
+            from .cuphead_boot_noise_source_init import prove_deferred_query,emit as emit_source_init
+            try:
+                prove_deferred_query(md,game)
+            except (ValueError,KeyError,TypeError,AttributeError):
+                print("Original boot audio deferred metadata: phase=unverified")
+            else:
+                with snapshot_out.with_name("startup-audio-source-init.private.c").open("x",encoding="ascii") as out:
+                    out.write(emit_source_init(game))
+                print("Original boot audio deferred metadata: phase=verified")
         return emit(game)+structure+managed+fields
     finally:
         md.close()
@@ -354,6 +364,9 @@ int main(void)
 #endif
 #ifdef VERIFY_NATIVE_NOISE_MANAGER
     if (!publish_original_manager(g) || publish_original_manager(g)) return 12;
+#endif
+#ifdef VERIFY_NATIVE_NOISE_SOURCE_INIT_TRUE
+    if (!verify_observed_source_init_true(g,owners,parts)) return 14;
 #endif
     if (!cup_rt_bind_arena(arena,sizeof arena) ||
         cup_aot_boot_noise_awake_observed(g,actor,owners,NOISE_OWNERS,parts,NOISE_COMPONENTS)) return 10;
