@@ -65,6 +65,19 @@ static int valid_empty(const ClosedType *type)
            capacity_of(type, type->empty, &capacity) && !capacity && !word(type->empty + ARRAY_OWNER);
 }
 
+/* Only source-authenticated boot loads may start with a Mono version
+ * that differs from their length. Preserve older progression invariants. */
+static unsigned char *observed[128];
+static uint32_t observed_count,observed_generation;
+
+static int is_observed(const unsigned char *list)
+{
+    if (cup_rt_generation()!=observed_generation) return 0;
+    for (uint32_t i=0;i<observed_count;++i)
+        if (observed[i]==list) return 1;
+    return 0;
+}
+
 static int state_of(const ClosedType *type, const unsigned char *list,
                     CupProgressRefListState *state)
 {
@@ -75,9 +88,13 @@ static int state_of(const ClosedType *type, const unsigned char *list,
     if (!capacity_of(type, items, &capacity))
         return 0;
     uint32_t size = word(list + SIZE), version = word(list + VERSION);
-    if (size > capacity || version != size ||
-        (capacity ? !size || ref(items + ARRAY_OWNER) != list : items != type->empty))
+    if (size>capacity) return 0;
+    if (is_observed(list)) {
+        if (items==type->empty ? capacity!=0 : ref(items+ARRAY_OWNER)!=list) return 0;
+    } else if (version!=size ||
+               (capacity ? !size || ref(items+ARRAY_OWNER)!=list : items!=type->empty)) {
         return 0;
+    }
     state->items=items;
     state->size=size;
     state->capacity=capacity;
@@ -124,6 +141,79 @@ unsigned char *cup_progress_ref_list_create(enum CupProgressRefKind kind)
     Create c={type,0,generation,new_empty};
     return cup_rt_publish_fresh_batch(generation, specs + !new_empty, 1u + (unsigned)new_empty,
                                       publish_create, &c) ? c.list : 0;
+}
+
+typedef struct {
+    ClosedType *type;
+    const CupBootObservedListState *snapshot;
+    unsigned char *const *values;
+    unsigned char *result;
+    uint32_t generation;
+    int new_empty;
+} ObservedCreate;
+
+static int publish_observed(unsigned char *const *fresh,uint32_t count,void *context)
+{
+    ObservedCreate *c=context;
+    const CupBootObservedListState *s=c->snapshot;
+    if (count!=1u+(unsigned)c->new_empty+!s->use_mono_empty) return 0;
+    unsigned char *empty=c->new_empty ? fresh[0] : c->type->empty;
+    unsigned char *list=fresh[count-1u];
+    unsigned char *items=s->use_mono_empty ? empty : fresh[count-2u];
+    if ((uintptr_t)list>UINT32_MAX || !items) return 0;
+    if (c->new_empty) put(empty+4,4);
+    if (!s->use_mono_empty) {
+        put(items,s->capacity);
+        put(items+4,4);
+        put(items+ARRAY_OWNER,(uint32_t)(uintptr_t)list);
+        for (uint32_t i=0;i<s->size;++i) {
+            unsigned char *slot=cup_rt_array_reference_slot(items,c->type->array_tag,i);
+            if (!cup_rt_store_ref(slot,c->values[i],c->type->element_tag)) return 0;
+        }
+    }
+    if (!cup_rt_store_ref(list,items,c->type->array_tag)) return 0;
+    put(list+SIZE,s->size);
+    put(list+VERSION,s->version);
+    if (c->new_empty) {
+        c->type->empty=empty;
+        c->type->generation=c->generation;
+    }
+    if (observed_generation!=c->generation) {
+        observed_count=0;
+        observed_generation=c->generation;
+    }
+    observed[observed_count++]=list;
+    c->result=list;
+    return 1;
+}
+
+unsigned char *cup_boot_noise_import_list(enum CupProgressRefKind kind,uint32_t generation,
+    const CupBootObservedListState *s,unsigned char *const *values)
+{
+    if (kind!=CUP_BOOT_NOISE_SOURCE_LIST && kind!=CUP_BOOT_NOISE_SOUND_GROUP_LIST) return 0;
+    ClosedType *type=closed_type(kind);
+    if (!generation || generation!=cup_rt_generation() || !s || s->size>s->capacity ||
+        s->size>64u || s->capacity>256u || (s->size && !values) || s->use_mono_empty>1u ||
+        (s->use_mono_empty && s->capacity) ||
+        (observed_generation==generation && observed_count>=sizeof observed/sizeof observed[0]) ||
+        (type->generation==generation && !valid_empty(type))) return 0;
+    for (uint32_t i=0;i<s->size;++i)
+        if (!type_accepts(type,values[i])) return 0;
+    CupArenaFreshSpec specs[3];
+    uint32_t n=0;
+    const int new_empty=type->generation!=generation;
+    if (new_empty) {
+        specs[n].tag=type->array_tag;
+        specs[n++].size=ARRAY_HEADER;
+    }
+    if (!s->use_mono_empty) {
+        specs[n].tag=type->array_tag;
+        specs[n++].size=ARRAY_HEADER+4u*s->capacity;
+    }
+    specs[n].tag=type->list_tag;
+    specs[n++].size=CUP_PROGRESS_LIST_BYTES;
+    ObservedCreate c={type,s,values,0,generation,new_empty};
+    return cup_rt_publish_fresh_batch(generation,specs,n,publish_observed,&c) ? c.result : 0;
 }
 
 static uint32_t next_capacity(uint32_t old, uint32_t required)

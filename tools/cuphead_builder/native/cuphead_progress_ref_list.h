@@ -38,4 +38,15 @@ int cup_progress_ref_list_get(enum CupProgressRefKind kind, const unsigned char 
 int cup_progress_ref_list_state(enum CupProgressRefKind kind, const unsigned char *list,
                                CupProgressRefListState *state);
 
+typedef struct {
+    uint32_t size,capacity,version,use_mono_empty;
+} CupBootObservedListState;
+
+/* Only the two closed boot audio list types. The private caller supplies
+ * authenticated counts/identities from the original engine observation.
+ * EmptyArray sharing is explicit, arbitrary live list/array aliasing is not.
+ * Allocate and publish transactionally; never infer capacity or version. */
+unsigned char *cup_boot_noise_import_list(enum CupProgressRefKind kind,uint32_t generation,
+    const CupBootObservedListState *,unsigned char *const *values);
+
 #endif

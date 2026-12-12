@@ -34,6 +34,12 @@ on:
       - tools/cuphead_builder/test_cuphead_boot_settings.py
       - tools/cuphead_builder/native/cuphead_boot_noise.c
       - tools/cuphead_builder/test_cuphead_boot_noise.py
+      - tools/cuphead_builder/cuphead_boot_noise_observation.py
+      - tools/cuphead_builder/test_cuphead_boot_noise_observation.py
+      - tools/cuphead_builder/native/cuphead_progress_ref_list.c
+      - tools/cuphead_builder/native/cuphead_progress_ref_list.h
+      - tools/cuphead_builder/native/cuphead_progress_ref_list_test.c
+      - tools/cuphead_builder/test_cuphead_progress_ref_list.py
       - tools/cuphead_builder/cuphead_start_fx_source.py
       - tools/cuphead_builder/test_cuphead_start_fx_source.py
       - tools/cuphead_builder/cuphead_first_start_proof.py
@@ -532,6 +538,8 @@ jobs:
             tools.cuphead_builder.test_cuphead_first_awake.FirstAwakeTests.test_original_light_awake_runs_native_boot_resource_path \
             tools.cuphead_builder.test_cuphead_first_awake.FirstAwakeTests.test_original_boot_prefab_awake_prefix_on_arm11 \
             tools.cuphead_builder.test_cuphead_boot_noise \
+            tools.cuphead_builder.test_cuphead_boot_noise_observation \
+            tools.cuphead_builder.test_cuphead_progress_ref_list \
             tools.cuphead_builder.test_cuphead_boot_settings
 
       - name: Read private boot screen FX textures without guessing Unity order

@@ -74,3 +74,21 @@ membership from serialized IDs. Only the verified matching current active
 set may use the resulting order; a different set or conflicting capture
 must not be substituted. The output is private and the observer has not
 been run in the original game.
+
+### Original boot audio pre-Awake lists
+
+`CupheadUnityBootAudioObservation.cs` reads the actual Mono list capacities,
+versions, and aliases at the entry of the original audio manager's Awake.
+It must run synchronously in an isolated authorized copy of the original
+Windows player, before the first instruction of that exact Awake body;
+ordinary bundled Mono, a later frame, or a synthetic prefab is not evidence.
+The Windows Mono workflow only compiles this helper against the original APIs.
+The observer does not install itself. Keep capture rows private.
+
+The verifier joins list order and observed key code units/flags against the
+authored prefab; it does not authenticate the collector, prove managed
+reference scope, or install a runtime provider. The separate
+`SelectedNoiseSource` check returns a position within the engine-returned
+AudioSource array. Resolve each exact live object to its authored scoped
+component independently before using that result; array order alone is not
+a serialized-slot proof.

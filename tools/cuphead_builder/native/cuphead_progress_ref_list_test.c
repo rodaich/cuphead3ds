@@ -80,6 +80,41 @@ int main(void)
         CHECK(cup_progress_ref_list_state(kind,x,&b) && b.items==a.items &&
               b.size==128 && b.version==128 && b.capacity==128);
     }
+    CHECK(cup_rt_bind_arena(one,sizeof(one)));
+    uint32_t generation=cup_rt_generation();
+    const enum CupProgressRefKind kind=CUP_BOOT_NOISE_SOURCE_LIST;
+    unsigned char *source=cup_rt_new(0x020003cbu,12),*group=cup_rt_new(0x020003cau,28),*got=0;
+    CHECK(source && group);
+    unsigned char *values[]={source,0,source};
+    CupBootObservedListState state={3,5,UINT32_MAX,0};
+    spent=cup_rt_allocation_checkpoint();
+    CHECK(!cup_boot_noise_import_list(CUP_PROGRESS_LEVEL_COINS,generation,&state,values));
+    CHECK(!cup_boot_noise_import_list(CUP_BOOT_NOISE_SOUND_GROUP_LIST,generation,&state,values));
+    CHECK(cup_rt_allocation_checkpoint()==spent);
+    unsigned char *loaded=cup_boot_noise_import_list(kind,generation,&state,values);
+    CHECK(loaded && cup_progress_ref_list_state(kind,loaded,&a));
+    CHECK(a.size==3 && a.capacity==5 && a.version==UINT32_MAX);
+    CHECK(cup_progress_ref_list_get(kind,loaded,2,&got) && got==source);
+    CHECK(cup_progress_ref_list_get(kind,loaded,1,&got) && !got);
+    CHECK(!cup_progress_ref_list_add(kind,loaded,group));
+    CHECK(cup_progress_ref_list_add(kind,loaded,source));
+    CHECK(cup_progress_ref_list_state(kind,loaded,&b));
+    CHECK(b.size==4 && b.capacity==5 && b.version==0 && a.items==b.items);
+    state.size=state.capacity=0;
+    state.version=15;
+    unsigned char *unique=cup_boot_noise_import_list(kind,generation,&state,0);
+    state.use_mono_empty=1;
+    unsigned char *shared=cup_boot_noise_import_list(kind,generation,&state,0);
+    unsigned char *ctor=cup_progress_ref_list_create(kind);
+    CHECK(unique && shared && ctor && cup_progress_ref_list_state(kind,unique,&a));
+    CHECK(cup_progress_ref_list_state(kind,ctor,&b) && a.items!=b.items && !b.version);
+    CHECK(cup_progress_ref_list_state(kind,shared,&a) && a.items==b.items && a.version==15);
+    CHECK(cup_progress_ref_list_add(kind,unique,source));
+    CHECK(cup_progress_ref_list_state(kind,unique,&b) && b.capacity==4 && b.version==16);
+    CHECK(cup_rt_bind_arena(two,24));
+    CHECK(!cup_boot_noise_import_list(kind,generation,&state,0));
+    CHECK(!cup_boot_noise_import_list(kind,cup_rt_generation(),&state,0));
+    CHECK(cup_rt_allocation_checkpoint()==0);
     CHECK(!cup_progress_ref_list_create((enum CupProgressRefKind)99));
     return 0;
 }

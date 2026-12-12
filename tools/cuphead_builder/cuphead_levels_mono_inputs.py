@@ -25,7 +25,7 @@ STARTUP_REQUIRED = tuple(GAME.with_name(name) for name in
 CAMERA_LAYOUT_DEPENDENCIES = tuple(GAME.with_name(name) for name in
                                    ("UnityEngine.AnimationModule.dll", "UnityEngine.PhysicsModule.dll"))
 STARTUP_OPTIONAL = (*tuple(GAME.with_name(name) for name in
-                           ("System.Core.dll", "Assembly-CSharp-firstpass.dll")),
+                           ("System.Core.dll", "Assembly-CSharp-firstpass.dll", "UnityEngine.AudioModule.dll")),
                     *CAMERA_LAYOUT_DEPENDENCIES)
 
 
