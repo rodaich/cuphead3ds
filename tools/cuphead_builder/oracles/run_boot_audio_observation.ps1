@@ -25,8 +25,18 @@ try {
     if ($LASTEXITCODE -ne 0) { throw 'weaver build' }
     $phase = 'edition_or_weave_refused'
     $original = (Get-FileHash -LiteralPath (Join-Path $managed 'Assembly-CSharp.dll')).Hash
-    & dotnet (Join-Path $build 'BootAudioWeaver.dll') "$managed" "$helper" *> $null
-    if ($LASTEXITCODE -ne 0) { throw 'weave refused' }
+    $weave = @(& dotnet (Join-Path $build 'BootAudioWeaver.dll') "$managed" "$helper" 2>$null)
+    if ($LASTEXITCODE -ne 0 -or $weave.Count -ne 1 -or $weave[0] -cne 'weave_complete') {
+        $weavePhases = @(
+            'weave_configuration_refused','weave_game_digest_refused','weave_module_read_refused',
+            'weave_assembly_scope_refused','weave_observer_scope_refused','weave_manager_prefix_refused',
+            'weave_selection_prefix_refused','weave_write_refused','weave_write_resolution_refused',
+            'weave_readback_refused','weave_replace_refused'
+        )
+        if ($weave.Count -eq 1 -and $weavePhases -ccontains $weave[0]) { $phase = $weave[0] }
+        throw 'weave refused'
+    }
+    Write-Host 'Original boot audio player: weave_complete=true playability=false'
 
     $phase = 'network_isolation_unavailable'
     $connections = @(Get-NetConnectionProfile)
