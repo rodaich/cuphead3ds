@@ -510,14 +510,25 @@ def main():
             return 0
         joined=verify_join(root,authored,partial=True)
         records=root/"receipts"
+        predicates=root/"startup-audio-predicate-list.private.ok"
+        if args.prove_native and joined["scope_matches"] and predicates.is_file():
+            _need(_read_bounded(predicates,128)==b"verified\n","boot_audio_predicate_list_metadata_unverified")
+            from .cuphead_boot_audio_predicate_list import verify_native as verify_predicates
+            verify_predicates()
+            print("Original boot audio predicate list: arm11_ctor_add=true event_registration=false")
         event_path=records/"events.private.txt"
         try:
             _need(joined["scope_matches"],"boot_audio_events_observation_unverified")
             event_rows=read_events(event_path,authored["noise"]["manager_authored"])
         except (OSError,ValueError,KeyError,TypeError):
+            classifications=("events_field","events_slot_type","events_list_type","events_list_bounds",
+                             "events_list_entry","events_list_tail","events_delegate","events_delegate_bounds",
+                             "events_duplicate_manager","events_tail","events_manager","events_owner","events_scene_owner")
+            reason=next((r for r in classifications
+                         if event_path.with_name(event_path.name+".refused_"+r).is_file()),"none")
             phase="refused" if any(event_path.with_name(event_path.name+suffix).exists()
                                    for suffix in (".entered",".refused",".duplicate")) else "not_observed"
-            print(f"Original boot audio events: phase={phase} arm11=false playback=false")
+            print(f"Original boot audio events: phase={phase} reason={reason} arm11=false playback=false")
         else:
             existing=sum(prior!=0 for prior,_ in event_rows)
             installed=sum(own for _,own in event_rows)

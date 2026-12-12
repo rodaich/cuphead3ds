@@ -48,7 +48,9 @@ try {
             'weave_assembly_scope_refused','weave_observer_scope_refused','weave_manager_prefix_refused',
             'weave_selection_prefix_refused','weave_write_refused','weave_write_resolution_refused',
             'weave_event_scope_refused','weave_event_epilogue_refused','weave_event_readback_refused',
-            'weave_readback_refused','weave_replace_refused'
+            'weave_events_body_refused','weave_events_target_refused','weave_events_ctor_refused',
+            'weave_events_predicate_list_refused','weave_events_accessor_refused','weave_events_slot_refused',
+            'weave_events_order_refused','weave_readback_refused','weave_replace_refused'
         )
         if ($weave.Count -eq 1 -and $weavePhases -ccontains $weave[0]) { $phase = $weave[0] }
         throw 'weave refused'

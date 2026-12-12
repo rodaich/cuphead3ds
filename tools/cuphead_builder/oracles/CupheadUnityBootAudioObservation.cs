@@ -397,15 +397,30 @@ public static class CupheadUnityBootAudioObservation
         var records=new List<Delegate>();
         if (list) {
             Type type=field.FieldType;
-            Check(type.IsGenericType && type.GetGenericTypeDefinition()==typeof(List<>),"events_list_type");
-            var measured=value as System.Collections.IList;
-            Check(measured!=null && measured.Count<=128,"events_list_bounds");
-            for (int i=0;i<measured.Count;++i) {
-                var entry=measured[i] as Delegate;
-                Check(entry!=null && entry.GetType()==type.GetGenericArguments()[0] &&
-                      entry.GetInvocationList().Length==1,"events_list_entry");
+            var generic=type.IsGenericType?type.GetGenericTypeDefinition():null;
+            Check(generic!=null && generic.FullName=="GCFreeUtils.GCFreePredicateList`1" &&
+                  generic.Assembly==owner.Assembly && type.GetGenericArguments()[0]==typeof(string),
+                  "events_list_type");
+            var expected=typeof(Predicate<string>[]);
+            FieldInfo backing=Field(type,"actionList");
+            FieldInfo count=Field(type,"<Count>k__BackingField");
+            FieldInfo resize=Field(type,"autoResizeable");
+            Check(backing.FieldType==expected && count.FieldType==typeof(int) &&
+                  resize.FieldType==typeof(bool) && (bool)resize.GetValue(value),"events_list_type");
+            var measured=backing.GetValue(value) as Predicate<string>[];
+            int size=(int)count.GetValue(value);
+            Check(measured!=null && measured.GetType()==expected && size>=0 && size<=128 &&
+                  size<=measured.Length && measured.Length>=10 && measured.Length<=160,"events_list_bounds");
+            int capacity=measured.Length;
+            while (capacity>10 && capacity%2==0) capacity/=2;
+            Check(capacity==10,"events_list_bounds");
+            for (int i=0;i<size;++i) {
+                var entry=measured[i];
+                Check(entry!=null && entry.GetInvocationList().Length==1,"events_list_entry");
                 records.Add(entry);
             }
+            for (int i=size;i<measured.Length;++i)
+                Check(measured[i]==null,"events_list_tail");
         } else {
             var combined=value as Delegate;
             Check(combined!=null,"events_delegate");

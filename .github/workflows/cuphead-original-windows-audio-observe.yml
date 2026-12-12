@@ -10,6 +10,8 @@ on:
       - 'tools/cuphead_builder/cuphead_boot_audio_mixer_resource.py'
       - 'tools/cuphead_builder/cuphead_boot_audio_set_channels.py'
       - 'tools/cuphead_builder/cuphead_boot_audio_awake_prefix.py'
+      - 'tools/cuphead_builder/cuphead_boot_audio_predicate_list.py'
+      - 'tools/cuphead_builder/native/cuphead_boot_audio_predicate_list.*'
       - 'tools/cuphead_builder/test_cuphead_boot_audio_windows_inputs.py'
       - 'tools/cuphead_builder/*boot_audio_launch_status.py'
       - 'tools/cuphead_builder/*boot_noise_storage_replay.py'

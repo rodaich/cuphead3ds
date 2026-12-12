@@ -398,3 +398,15 @@ class OriginalMixerGroupLinksTests(unittest.TestCase):
             groups.pop("_noiseShortterm")
             with self.assertRaisesRegex(ValueError,"boot_mixer_authored_group_shape_unverified"):
                 audio.group_links(resources,root,tree)
+
+
+class OriginalAudioPredicateListTests(unittest.TestCase):
+    @unittest.skipUnless(os.getenv("ARM11_CC") and os.getenv("CUPHEAD_PRIVATE_AUDIT"),
+                         "requires archived original and ARM11 compiler")
+    def test_original_predicate_buffer_doubles_and_preserves_entries(self):
+        from tools.cuphead_builder.cuphead_arm11_aot import read_methods
+        from tools.cuphead_builder.cuphead_boot_audio_predicate_list import verify_archive,verify_native
+        root=Path(os.environ["CUPHEAD_PRIVATE_AUDIT"])
+        audit=next(p for p in (root/"CUPHEAD-MANAGED-METHODS.jsonl",root/"methods.jsonl") if p.is_file())
+        verify_archive(read_methods(audit,"Assembly-CSharp.dll"))
+        verify_native(os.environ["ARM11_CC"])

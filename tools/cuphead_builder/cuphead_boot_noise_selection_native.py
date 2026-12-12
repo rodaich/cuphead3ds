@@ -154,6 +154,20 @@ def prepare_native_code(player, authored, *, snapshot_out=None):
                         with root_awake.open("x",encoding="ascii") as out:
                             out.write(prefix)
                         print("Original boot audio awake prefix plan: phase=verified")
+            from .cuphead_boot_audio_predicate_list import prove as prove_predicates
+            try:
+                prove_predicates(md,game)
+            except (ValueError,KeyError,TypeError,AttributeError) as exc:
+                phase=str(exc)
+                print("Original boot audio predicate list: phase="+
+                      (phase if phase in ("boot_audio_predicate_list_archive_unverified",
+                                          "boot_audio_predicate_list_metadata_unverified",
+                                          "playerdata_list_wrong_closed_member")
+                       else "unverified"))
+            else:
+                with snapshot_out.with_name("startup-audio-predicate-list.private.ok").open("x",encoding="ascii") as out:
+                    out.write("verified\n")
+                print("Original boot audio predicate list: phase=verified")
         return emit(game)+structure+managed+fields
     finally:
         md.close()

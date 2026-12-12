@@ -85,53 +85,74 @@ static class Program
                 call.ReturnType.FullName=="System.Void");
     }
 
+    sealed class EventScopeError : Exception
+    {
+        public readonly string Phase;
+        public EventScopeError(string phase) { Phase=phase; }
+    }
+
+    static void EventRequire(bool condition,string phase)
+    {
+        if (!condition) throw new EventScopeError(phase);
+    }
+
     static string[] EventScope(ModuleDefinition game, bool original)
     {
         var manager=game.Types.Single(t=>t.FullName=="AudioManagerComponent");
         var setup=manager.Methods.Single(m=>m.Name=="AddEvents" && m.HasBody && !m.IsStatic &&
                                            m.ReturnType.FullName=="System.Void" && m.Parameters.Count==0);
-        Require(!setup.Body.HasExceptionHandlers &&
-                (!original || (setup.MetadataToken.ToUInt32()==0x06000c51 && setup.Body.Instructions.Count==116)));
+        EventRequire(!setup.Body.HasExceptionHandlers &&
+                (!original || (setup.MetadataToken.ToUInt32()==0x06000c51 && setup.Body.Instructions.Count==116)),
+                "weave_events_body_refused");
         var code=setup.Body.Instructions;
         var keys=new System.Collections.Generic.List<string>();
         var targets=code.Where(i=>i.OpCode==OpCodes.Ldftn).ToArray();
-        Require(targets.Length==27);
+        EventRequire(targets.Length==27,"weave_events_body_refused");
         foreach (var target in targets) {
             var method=target.Operand as MethodDefinition;
-            Require(method!=null && method.DeclaringType==manager && !method.IsStatic);
+            EventRequire(method!=null && method.DeclaringType==manager && !method.IsStatic,"weave_events_target_refused");
             var ctor=target.Next.Operand as MethodReference;
-            Require(target.Next.OpCode==OpCodes.Newobj && ctor!=null && ctor.Name==".ctor" &&
+            EventRequire(target.Next.OpCode==OpCodes.Newobj && ctor!=null && ctor.Name==".ctor" &&
                     ctor.Parameters.Count==2 && ctor.Parameters[0].ParameterType.FullName=="System.Object" &&
-                    ctor.Parameters[1].ParameterType.FullName=="System.IntPtr");
+                    ctor.Parameters[1].ParameterType.FullName=="System.IntPtr","weave_events_ctor_refused");
             var addition=target.Next.Next;
             FieldReference slot;
             if (addition.OpCode==OpCodes.Callvirt && addition.Operand is MethodReference append && append.Name=="Add") {
                 var check=code.Single(i=>i.OpCode==OpCodes.Ldsfld && i.Operand is FieldReference f && f.Name=="OnCheckEvent");
                 slot=(FieldReference)check.Operand;
-                var list=append.DeclaringType as GenericInstanceType;
-                Require(slot.DeclaringType.FullName=="AudioManager" && list!=null &&
-                        list.ElementType.FullName=="System.Collections.Generic.List`1" &&
-                        list.GenericArguments.Count==1 && list.GenericArguments[0].FullName==ctor.DeclaringType.FullName &&
-                        slot.FieldType.FullName==list.FullName && target.Previous.Previous==check &&
-                        (!original || slot.MetadataToken.ToUInt32()==0x04001574));
+                var queue=append.DeclaringType as GenericInstanceType;
+                var pred=ctor.DeclaringType as GenericInstanceType;
+                EventRequire(slot.DeclaringType.FullName=="AudioManager" && queue!=null && pred!=null &&
+                        queue.ElementType.FullName=="GCFreeUtils.GCFreePredicateList`1" &&
+                        queue.GenericArguments.Count==1 && queue.GenericArguments[0].FullName=="System.String" &&
+                        pred.ElementType.FullName=="System.Predicate`1" &&
+                        pred.GenericArguments.Count==1 && pred.GenericArguments[0].FullName=="System.String" &&
+                        slot.FieldType.FullName==queue.FullName && target.Previous.Previous==check &&
+                        append.Parameters.Count==1 && append.Parameters[0].ParameterType is GenericInstanceType open &&
+                        open.ElementType.FullName==pred.ElementType.FullName &&
+                        open.GenericArguments.Count==1 && open.GenericArguments[0].MetadataType==MetadataType.Var &&
+                        (!original || slot.MetadataToken.ToUInt32()==0x04001574),
+                        "weave_events_predicate_list_refused");
             } else {
                 var add=addition.Operand as MethodDefinition;
-                Require(addition.OpCode==OpCodes.Call && add!=null && add.IsStatic && add.HasBody &&
+                EventRequire(addition.OpCode==OpCodes.Call && add!=null && add.IsStatic && add.HasBody &&
                         add.Name.StartsWith("add_",StringComparison.Ordinal) && add.Parameters.Count==1 &&
                         add.Parameters[0].ParameterType.FullName==ctor.DeclaringType.FullName &&
-                        (add.DeclaringType.FullName=="AudioManager" || add.DeclaringType.FullName=="SceneLoader"));
+                        (add.DeclaringType.FullName=="AudioManager" || add.DeclaringType.FullName=="SceneLoader"),
+                        "weave_events_accessor_refused");
                 var body=add.Body.Instructions;
                 slot=(FieldReference)body.Single(i=>i.OpCode==OpCodes.Ldsfld).Operand;
                 var pointer=(FieldReference)body.Single(i=>i.OpCode==OpCodes.Ldsflda).Operand;
-                Require(pointer.FullName==slot.FullName && slot.DeclaringType==add.DeclaringType &&
+                EventRequire(pointer.FullName==slot.FullName && slot.DeclaringType==add.DeclaringType &&
                         slot.FieldType.FullName==ctor.DeclaringType.FullName &&
-                        slot.Name==add.Name.Substring(4));
+                        slot.Name==add.Name.Substring(4),"weave_events_slot_refused");
             }
             keys.Add(slot.FullName+" => "+method.FullName+":"+ctor.DeclaringType.FullName);
         }
-        Require(keys.Distinct(StringComparer.Ordinal).Count()==27 && targets.Take(25).All(i=>
+        EventRequire(keys.Distinct(StringComparer.Ordinal).Count()==27 && targets.Take(25).All(i=>
                     ((MethodReference)i.Next.Next.Operand).DeclaringType.FullName!="SceneLoader") &&
-                targets.Skip(25).All(i=>((MethodReference)i.Next.Next.Operand).DeclaringType.FullName=="SceneLoader"));
+                targets.Skip(25).All(i=>((MethodReference)i.Next.Next.Operand).DeclaringType.FullName=="SceneLoader"),
+                "weave_events_order_refused");
         return keys.ToArray();
     }
 
@@ -233,6 +254,9 @@ static class Program
             created=false;
             Console.WriteLine("weave_complete");
             return 0;
+        } catch(EventScopeError error) {
+            Console.WriteLine(error.Phase);
+            return 1;
         } catch(AssemblyResolutionException) {
             Console.WriteLine(phase=="weave_write_refused" ? "weave_write_resolution_refused" : phase);
             return 1;
