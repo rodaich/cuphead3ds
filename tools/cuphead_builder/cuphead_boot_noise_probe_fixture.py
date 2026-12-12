@@ -13,6 +13,10 @@ def verify_noise_clone(callback,compiler):
 static _Alignas(8) unsigned char arena[4096];
 static unsigned char *created,*created_tr,*created_go;
 static unsigned calls,fail_pose;
+#ifdef ORIGINAL_NOISE_AWAKE
+static unsigned two_audio;
+static unsigned char *first_audio,*second_audio;
+#endif
 static const CupTransformPoseWords identity={
     {0,0,0},{0,0,0,0x3f800000u},{0x3f800000u,0x3f800000u,0x3f800000u}
 };
@@ -27,14 +31,19 @@ static unsigned char *boot(uint32_t tag,uint32_t size,const CupTransformPoseWord
     *go=cup_rt_new(CUP_NATIVE_GAMEOBJECT,4); *tr=cup_rt_new(CUP_NATIVE_TRANSFORM,4);
     unsigned char *actor=cup_rt_new(tag,size);
     const CupPrefabOwnerBoot owner={*go,*tr,UINT32_MAX,1u,CUP_U_TRANSFORM_PLAIN,0u,pose};
-    unsigned char *audio=0;
+    unsigned char *audio=0,*another=0;
 #ifdef ORIGINAL_NOISE_AWAKE
-    if (tag==0x020003ceu)
+    if (tag==0x020003ceu) {
         audio=cup_rt_new(CUP_NATIVE_AUDIO_SOURCE,cup_u_audio_source_scalar_payload_bytes());
+        if (two_audio)
+            another=cup_rt_new(CUP_NATIVE_AUDIO_SOURCE,cup_u_audio_source_scalar_payload_bytes());
+        first_audio=audio;
+        second_audio=another;
+    }
 #endif
-    const CupPrefabComponentBoot components[]={{*tr,0},{actor,0},{audio,0}};
-    const CupSceneMembershipComponent rows[]={{*tr,*tr,0},{actor,*tr,0},{audio,*tr,0}};
-    const uint32_t count=audio ? 3u : 2u;
+    const CupPrefabComponentBoot components[]={{*tr,0},{actor,0},{audio,0},{another,0}};
+    const CupSceneMembershipComponent rows[]={{*tr,*tr,0},{actor,*tr,0},{audio,*tr,0},{another,*tr,0}};
+    const uint32_t count=another ? 4u : (audio ? 3u : 2u);
     if (!actor || !cup_u_register_prefab_structure(&owner,1,components,count) ||
         !cup_u_publish_complete_world_pose(*tr,pose) ||
         (admit && !cup_u_scene_membership_admit(cup_rt_generation(),*tr,rows,count))) return 0;
@@ -42,6 +51,7 @@ static unsigned char *boot(uint32_t tag,uint32_t size,const CupTransformPoseWord
     if (tag==0x020003ceu) {
         static const CupAudioSourceAuthoredScalars fixture={0,128,0,0x3f800000,0x3f800000,0,0,0,0};
         if (!audio || !cup_u_publish_audio_source_scalars(audio,&fixture) ||
+            (two_audio && (!another || !cup_u_publish_audio_source_scalars(another,&fixture))) ||
             !cup_u_publish_monobehaviour_provenance(actor)) return 0;
     }
 #endif
@@ -116,6 +126,16 @@ int main(void)
         cup_aot_boot_noise_resume(cup,source,instantiate,source) || calls!=2 ||
         word(cup+4)!=(uint32_t)(uintptr_t)created ||
         !cup_u_read_transform_parent(created_tr,CUP_NATIVE_TRANSFORM,&parent) || parent) return 5;
+#ifdef ORIGINAL_NOISE_AWAKE
+    two_audio=1;
+    unsigned char *dual_go=0,*dual_tr=0;
+    unsigned char *dual=boot(0x020003ceu,4,&position,&dual_go,&dual_tr,1);
+    if (!dual || !first_audio || !second_audio || cup_aot_boot_noise_awake(dual) ||
+        !cup_aot_boot_noise_read_current(&current) || current!=dual ||
+        cup_u_audio_source_read_ignore_listener_pause(first_audio,&setting) ||
+        cup_u_audio_source_read_ignore_listener_pause(second_audio,&setting) ||
+        cup_u_scene_membership_is_persistent(g,dual_go)) return 7;
+#endif
     return 0;
 }
 ''',compiler,extra_sources=("cuphead_boot_noise.c","cuphead_boot_statics.c",

@@ -145,12 +145,17 @@ def probe(assembly,methods_path,boot_scene,prefab,*,first_awake_source=None,pref
                 allowed_noise_structure.add(noise_structure_status)
             safe_noise_status=(noise_structure_status if isinstance(noise_structure_status,str) and
                                noise_structure_status in allowed_noise_structure else "source_unverified")
-            scoped_audio=(noise_source or {}).get("links",{})
-            safe_links={"authored_null","resolved_source_only","unknown"}
-            link_status=[v if isinstance(v,str) and v in safe_links else "unknown"
-                         for v in (scoped_audio.get(key,{}).get("status") for key in ("clip","mixer"))]
-            print("Original boot AudioNoiseHandler leaf:",
-                  f"phase={safe_noise_status} clip={link_status[0]} mixer={link_status[1]} playback=false lifecycle=false")
+            audio_rows=(noise_source or {}).get("audio",())
+            safe_links=("authored_null","resolved_source_only","unknown")
+            status_counts=[]
+            for key in ("clip","mixer"):
+                statuses=[row.get("links",{}).get(key,{}).get("status") for row in audio_rows]
+                status_counts.append("/".join(str(sum(s==label if label!="unknown" else s not in safe_links[:2]
+                                                      for s in statuses)) for label in safe_links))
+            print("Original boot AudioNoiseHandler structure:",
+                  f"phase={safe_noise_status} owners={len((noise_source or {}).get('spatial',()))} "
+                  f"audio={len(audio_rows)} clip_null_resolved_unknown={status_counts[0]} "
+                  f"mixer_null_resolved_unknown={status_counts[1]} playback=false lifecycle=false")
             from .cuphead_boot_prefab_abi import prove as prove_abi,emit as emit_abi
             try:
                 from UnityPy.enums import ClassIDType

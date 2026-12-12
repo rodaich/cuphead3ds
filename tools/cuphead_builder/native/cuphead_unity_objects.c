@@ -179,6 +179,22 @@ unsigned char *cup_u_get_component(unsigned char *self, int (*accept)(uint32_t t
     return 0;
 }
 
+unsigned char *cup_u_get_unique_exact_component(const unsigned char *self,uint32_t type)
+{
+    sync();
+    unsigned idx=find(self);
+    if (idx==count || !entries[idx].alive || !type || type==CUP_NATIVE_GAMEOBJECT)
+        return 0;
+    unsigned owner=entries[idx].owner;
+    unsigned char *result=0;
+    for (unsigned i=0;i<count;++i)
+        if (i!=owner && entries[i].owner==owner && entries[i].alive && entries[i].type==type) {
+            if (result) return 0;
+            result=entries[i].object;
+        }
+    return result;
+}
+
 int cup_u_read_component_gameobject(const unsigned char *component, unsigned char **out)
 {
     sync();

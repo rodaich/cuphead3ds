@@ -1,4 +1,4 @@
-"""Materialize the exact original AudioNoiseHandler leaf and authored audio state."""
+"""Materialize the original AudioNoiseHandler hierarchy and authored audio state."""
 from pathlib import Path
 
 from .cuphead_boot_noise_source import NOISE
@@ -7,7 +7,7 @@ from .cuphead_original_boot_scene import file_sha
 from .cuphead_stage_audio_curve_source import CURVES,curve_words
 from .cuphead_stage_audio_source_state import LINKS,reference_status,scalar_words
 from .cuphead_stage_graph import script_header
-from .cuphead_startup_prefab_source import COMPONENT,need,numbered,one_ref,prefab_node,resolve
+from .cuphead_startup_prefab_source import CHILD,COMPONENT,need,numbered,one_ref,prefab_node,resolve
 
 KINDS=("Transform","AudioSource","MonoBehaviour")
 
@@ -39,77 +39,144 @@ def inventory_summary(resources,receipt,startup_owners):
     return (len(edges),in_startup,*tallies,len(edges)-sum(tallies),parent,children)
 
 
+
 def authored_leaf(resources,data,receipt):
     r=resources.resolver
-    owner,target=tuple(receipt["owner"]),tuple(receipt["component"])
-    node=prefab_node(r,owner)
-    comps=[resolve(owner,edge) for edge in numbered(node,COMPONENT)]
-    need(node["status"]=="decoded" and len(comps)==len(KINDS) and
-         {kind for _,kind in comps}==set(KINDS) and (target,"MonoBehaviour") in comps,
-         "noise_leaf_unverified_component_inventory")
-    by_kind={kind:scope for scope,kind in comps}
-    scopes={key[0] for key in (owner,*(loc for loc,_ in comps))}
-    need(all(scope==Path(scope).name and (data/scope).is_file() and
-             not (data/scope).is_symlink() for scope in scopes),"noise_leaf_unverified_source")
-    digests={scope:file_sha(data/scope) for scope in scopes}
-    for scope,kind in comps:
-        component=prefab_node(r,scope)
-        need(component["type"]==kind and
-             resolve(scope,one_ref(component,"/m_GameObject"),{"GameObject"})[0]==owner,
-             "noise_leaf_unverified_component_owner")
-    transform=resources.read(by_kind["Transform"])
-    father=transform.get("m_Father")
-    need(transform.get("m_Children")==[] and isinstance(father,dict) and
-         all(type(father.get(k)) is int and father[k]==0 for k in ("m_FileID","m_PathID")),
-         "noise_leaf_unverified_root_transform")
-    spatial=bind_spatial(resources,data,[{"scope":owner,"parent":None,"components":
-                       [{"scope":scope,"kind":kind} for scope,kind in comps]}])["rows"][0]
-    _,script=resources.reader(target)
-    enabled=script_header(script).get("m_Enabled")
-    need(type(enabled) in (int,bool) and enabled in (0,1),"noise_leaf_unverified_behaviour")
-    audio_scope=by_kind["AudioSource"]
-    audio=resources.read(audio_scope)
-    audio_node=prefab_node(r,audio_scope)
-    need(audio_node["status"]=="decoded","noise_leaf_unverified_audio")
-    scalars=scalar_words(audio)
-    curves=tuple(curve_words(audio.get(kind)) for kind in CURVES)
-    # The external resources still require their own verified runtime bindings.
-    # Retain exact source identity, never attach a guessed clip or mixer.
-    links={}
-    for key,field,kind in LINKS:
-        pointer=one_ref(audio_node,field)
-        links[key]={"status":reference_status(pointer,kind),"pointer":pointer}
+    root,target=tuple(receipt["owner"]),tuple(receipt["component"])
+    seen=set()
+    digests={}
+    rows=[]
+    audio=[]
+    enabled=None
+    actor_slot=None
+    component_count=0
+
+    def read_node(scope):
+        name=scope[0]
+        p=data/name
+        need(name==Path(name).name and p.is_file() and not p.is_symlink(),
+             "noise_leaf_unverified_source")
+        if name not in digests:
+            digests[name]=file_sha(p)
+        return prefab_node(r,scope)
+
+    def visit(owner,parent,parent_transform,expected_transform):
+        nonlocal enabled,actor_slot,component_count
+        need(owner not in seen and len(rows)<16,"noise_leaf_unverified_component_inventory")
+        seen.add(owner)
+        node=read_node(owner)
+        comps=[resolve(owner,edge) for edge in numbered(node,COMPONENT)]
+        kinds=[kind for _,kind in comps]
+        need(node["type"]=="GameObject" and node["status"]=="decoded" and
+             kinds.count("Transform")==1 and all(kind in KINDS for kind in kinds) and
+             component_count+len(comps)<=48 and
+             (kinds.count("MonoBehaviour")==1 and (target,"MonoBehaviour") in comps and "AudioSource" in kinds
+              if parent is None else "MonoBehaviour" not in kinds),
+             "noise_leaf_unverified_component_inventory")
+        index=len(rows)
+        rows.append({"scope":owner,"parent":parent,"components":
+                     [{"scope":scope,"kind":kind} for scope,kind in comps]})
+        transform=next(scope for scope,kind in comps if kind=="Transform")
+        need(expected_transform is None or transform==expected_transform,"noise_leaf_unverified_root_transform")
+        for scope,kind in comps:
+            need(scope not in seen,"noise_leaf_unverified_component_inventory")
+            seen.add(scope)
+            comp=read_node(scope)
+            need(comp["type"]==kind and
+                 resolve(scope,one_ref(comp,"/m_GameObject"),{"GameObject"})[0]==owner,
+                 "noise_leaf_unverified_component_owner")
+            if kind=="Transform":
+                father=one_ref(comp,"/m_Father")
+                if parent is None:
+                    need(father["status"]=="null" and father["file_id"]==0 and father["path_id"]==0,
+                         "noise_leaf_unverified_root_transform")
+                else:
+                    need(resolve(scope,father,{"Transform"})[0]==parent_transform,
+                         "noise_leaf_unverified_root_transform")
+                children=[resolve(scope,p,{"Transform"})[0] for p in numbered(comp,CHILD)]
+                raw=resources.read(scope).get("m_Children")
+                need(isinstance(raw,list) and len(raw)==len(children) and len(children)<=15 and
+                     len(set(children))==len(children),"noise_leaf_unverified_root_transform")
+            elif kind=="MonoBehaviour":
+                _,script=resources.reader(scope)
+                flag=script_header(script).get("m_Enabled")
+                need(type(flag) in (int,bool) and flag in (0,1),"noise_leaf_unverified_behaviour")
+                enabled,actor_slot=int(flag),component_count
+            else:
+                need(comp["status"]=="decoded","noise_leaf_unverified_audio")
+                state=resources.read(scope)
+                links={}
+                for key,field,kind in LINKS:
+                    pointer=one_ref(comp,field)
+                    status=reference_status(pointer,kind)
+                    if key=="mixer" and status=="unknown":
+                        status=reference_status(pointer,"AudioMixerGroupController")
+                    links[key]={"status":status,"pointer":pointer}
+                audio.append({"slot":component_count,"scalars":scalar_words(state),
+                              "curves":tuple(curve_words(state.get(k)) for k in CURVES),"links":links})
+            component_count+=1
+        for child in children:
+            child_node=read_node(child)
+            need(child_node["type"]=="Transform","noise_leaf_unverified_root_transform")
+            child_owner=resolve(child,one_ref(child_node,"/m_GameObject"),{"GameObject"})[0]
+            visit(child_owner,index,transform,child)
+
+    visit(root,None,None,None)
+    spatial=bind_spatial(resources,data,rows)["rows"]
     need(all(file_sha(data/scope)==digest for scope,digest in digests.items()),"noise_leaf_source_changed")
-    return {"schema":"cuphead-boot-noise-leaf-v1","spatial":spatial,"kinds":[kind for _,kind in comps],
-            "enabled":int(enabled),"scalars":scalars,"curves":curves,"links":links}
+    return {"schema":"cuphead-boot-noise-tree-v2","spatial":spatial,"kinds":
+            [[c["kind"] for c in o["components"]] for o in rows],
+            "enabled":enabled,"actor_slot":actor_slot,"audio":audio}
 
 
 def native_plan(record,owner_size,transform_size,noise_size):
-    kinds=record["kinds"]
-    spatial=record["spatial"]
-    need(record["schema"]=="cuphead-boot-noise-leaf-v1" and len(kinds)==3 and set(kinds)==set(KINDS) and
-         spatial["parent"] is None and spatial["rect"] is False and spatial["transform_slot"]==kinds.index("Transform")
-         and len(spatial["pose"])==3 and tuple(map(len,spatial["pose"]))==(3,4,3) and
-         spatial["active"] in (0,1) and type(spatial["layer"]) is int and 0<=spatial["layer"]<=31,
+    kinds,spatial,audio=(record[k] for k in ("kinds","spatial","audio"))
+    need(record["schema"]=="cuphead-boot-noise-tree-v2" and 1<=len(kinds)==len(spatial)<=16,
          "noise_leaf_wrong_structure")
-    need(all(type(n) is int and n>0 and n<=65536 and n%4==0 for n in (owner_size,transform_size,noise_size)),
-         "noise_leaf_wrong_abi")
-    need(type(record["enabled"]) is int and record["enabled"] in (0,1) and
-         isinstance(record["scalars"],(list,tuple)) and len(record["scalars"])==9 and
-         0<=record["scalars"][0]<=511,"noise_leaf_wrong_state")
-    curves=record["curves"]
-    need(isinstance(curves,(list,tuple)) and len(curves)==len(CURVES) and all(
-        len(c)>=4 and type(c[0]) is int and 0<=c[0]<=128 and len(c)==4+4*c[0] for c in curves),
-        "noise_leaf_wrong_curve_packet")
     def words(value):
         if isinstance(value,(list,tuple)):
             return "{"+",".join(words(v) for v in value)+"}"
         need(type(value) is int and 0<=value<=0xffffffff,"noise_leaf_bad_word")
         return f"0x{value:08x}u"
-    name=spatial["name"].encode("utf-16-le","strict")
-    need(len(name)<=4096,"noise_leaf_bad_name")
-    units=[int.from_bytes(name[i:i+2],"little") for i in range(0,len(name),2)]
+    need(all(type(n) is int and n>0 and n<=65536 and n%4==0 for n in (owner_size,transform_size,noise_size)),
+         "noise_leaf_wrong_abi")
     sizes={"Transform":(0x02fffffe,transform_size),"AudioSource":(0x02ffffef,36),"MonoBehaviour":(NOISE,noise_size)}
+    owners,components,names,spans,transforms,audio_slots,actors=[],[],[],[],[],[],[]
+    for i,(row,inventory) in enumerate(zip(spatial,kinds)):
+        parent=row["parent"]
+        need((parent is None if i==0 else type(parent) is int and 0<=parent<i) and
+             row["rect"] is False and inventory.count("Transform")==1 and
+             row["transform_slot"]==inventory.index("Transform") and
+             len(row["pose"])==3 and tuple(map(len,row["pose"]))==(3,4,3) and
+             row["active"] in (0,1) and type(row["layer"]) is int and 0<=row["layer"]<=31 and
+             all(kind in KINDS for kind in inventory) and (i!=0 or "AudioSource" in inventory) and
+             (inventory.count("MonoBehaviour")==1 if i==0 else "MonoBehaviour" not in inventory),
+             "noise_leaf_wrong_structure")
+        owners.append((owner_size,0xffffffff if parent is None else parent,row["active"],1,row["layer"],row["pose"]))
+        transforms.append(len(components)+row["transform_slot"])
+        for kind in inventory:
+            if kind=="AudioSource":
+                audio_slots.append(len(components))
+            if kind=="MonoBehaviour":
+                actors.append(len(components))
+            components.append((i,*sizes[kind]))
+        name=row["name"].encode("utf-16-le","strict")
+        need(len(name)<=4096,"noise_leaf_bad_name")
+        spans.append((len(names),len(name)//2))
+        names.extend(int.from_bytes(name[j:j+2],"little") for j in range(0,len(name),2))
+    need(len(components)<=48 and actors==[record["actor_slot"]] and
+         type(record["enabled"]) is int and record["enabled"] in (0,1) and
+         [a["slot"] for a in audio]==audio_slots,"noise_leaf_wrong_state")
+    packed=[]
+    for a in audio:
+        scalars,curves=a["scalars"],a["curves"]
+        need(len(scalars)==9 and 0<=scalars[0]<=511 and len(curves)==len(CURVES) and all(
+            len(c)>=4 and type(c[0]) is int and 0<=c[0]<=128 and len(c)==4+4*c[0] for c in curves),
+            "noise_leaf_wrong_curve_packet")
+        packed.append([word for curve in curves for word in curve])
+    offsets=[0]
+    for p in packed:
+        offsets.append(offsets[-1]+len(p))
     return f'''
 #include "cuphead_boot_noise.h"
 #include "cuphead_managed_string.h"
@@ -117,35 +184,44 @@ def native_plan(record,owner_size,transform_size,noise_size):
 #include "cuphead_prefab_materialize.h"
 #include "cuphead_unity_audio_curves.h"
 #include "cuphead_unity_audio_source_state.h"
+static const uint16_t noise_names[]={words(names or [0])};
+static const uint32_t noise_spans[][2]={words(spans)};
+static const CupPrefabOwnerSpec noise_owners[]={words(owners)};
+static const CupPrefabComponentSpec noise_components[]={words(components)};
+static const CupAudioSourceAuthoredScalars noise_audio[]={words([a["scalars"] for a in audio])};
+static const uint32_t noise_audio_slots[]={words(audio_slots)};
+static const uint32_t noise_curves[]={words([w for p in packed for w in p])};
+static const uint32_t noise_offsets[]={words(offsets)};
+enum {{NOISE_OWNERS={len(owners)},NOISE_COMPONENTS={len(components)},NOISE_AUDIO_COUNT={len(audio)},
+       NOISE_TR={transforms[0]},NOISE_ACTOR={actors[0]},NOISE_ENABLED={record["enabled"]}}};
 
-static const uint16_t noise_name[]={words(units or [0])};
-static const CupPrefabOwnerSpec noise_owner={words((owner_size,0xffffffff,spatial["active"],1,spatial["layer"],spatial["pose"]))};
-static const CupPrefabComponentSpec noise_components[]={words([(0,*sizes[k]) for k in kinds])};
-static const CupAudioSourceAuthoredScalars noise_audio={words(record["scalars"])};
-static const uint32_t noise_curves[]={words([word for curve in curves for word in curve])};
-enum {{NOISE_TR={kinds.index("Transform")},NOISE_AUDIO={kinds.index("AudioSource")},
-       NOISE_ACTOR={kinds.index("MonoBehaviour")},NOISE_ENABLED={record["enabled"]}}};
-
-int cup_boot_noise_materialize_structure(uint32_t generation,
-    unsigned char **handles,unsigned char **audio_curve_packet)
+int cup_boot_noise_materialize_structure(uint32_t generation,unsigned char **owner_out,uint32_t owner_count,
+    unsigned char **component_out,uint32_t component_count,unsigned char **packet_out,uint32_t packet_count)
 {{
-    if (!handles || !audio_curve_packet || !generation || generation!=cup_rt_generation() ||
-        noise_components[NOISE_AUDIO].payload_bytes!=cup_u_audio_source_scalar_payload_bytes())
+    if (!owner_out || !component_out || !packet_out || owner_count!=NOISE_OWNERS ||
+        component_count!=NOISE_COMPONENTS || packet_count!=NOISE_AUDIO_COUNT ||
+        !generation || generation!=cup_rt_generation() || cup_u_audio_source_scalar_payload_bytes()!=36u)
         return 0;
-    const unsigned char *name=cup_rt_intern_string(noise_name,{len(units)}u);
-    unsigned char *owner[1],*components[3],*packet=0;
-    if (!name || !cup_u_materialize_scene_forest_with_names(generation,&noise_owner,1u,noise_components,
-            3u,1u,0,0,0,0,0,0,0,0,&name,owner,components))
-        return 0;
+    const unsigned char *names[NOISE_OWNERS];
+    unsigned char *owners[NOISE_OWNERS],*components[NOISE_COMPONENTS],*packets[NOISE_AUDIO_COUNT];
+    for (uint32_t i=0;i<NOISE_OWNERS;++i) {{
+        names[i]=cup_rt_intern_string(noise_names+noise_spans[i][0],noise_spans[i][1]);
+        if (!names[i]) return 0;
+    }}
+    if (!cup_u_materialize_scene_forest_with_names(generation,noise_owners,NOISE_OWNERS,noise_components,
+            NOISE_COMPONENTS,1u,0,0,0,0,0,0,0,0,names,owners,components)) return 0;
     const CupAuthoredBehaviour enabled={{components[NOISE_ACTOR],0x020003ceu,NOISE_ENABLED}};
-    if (!cup_u_publish_complete_world_pose(components[NOISE_TR],&noise_owner.local_pose) ||
-        !cup_u_publish_audio_source_scalars(components[NOISE_AUDIO],&noise_audio) ||
-        !cup_u_restore_authored_behaviour_batch(generation,&enabled,1u) ||
-        !cup_u_materialize_audio_curve_packet(components[NOISE_AUDIO],noise_curves,
-             sizeof noise_curves/sizeof noise_curves[0],&packet))
-        return 0;
-    for (uint32_t i=0;i<3u;++i) handles[i]=components[i];
-    *audio_curve_packet=packet;
+    if (!cup_u_publish_complete_world_pose(components[NOISE_TR],&noise_owners[0].local_pose) ||
+        !cup_u_restore_authored_behaviour_batch(generation,&enabled,1u)) return 0;
+    for (uint32_t i=0;i<NOISE_AUDIO_COUNT;++i) {{
+        unsigned char *audio=components[noise_audio_slots[i]];
+        if (!cup_u_publish_audio_source_scalars(audio,&noise_audio[i]) ||
+            !cup_u_materialize_audio_curve_packet(audio,noise_curves+noise_offsets[i],
+                 noise_offsets[i+1u]-noise_offsets[i],&packets[i])) return 0;
+    }}
+    for (uint32_t i=0;i<NOISE_OWNERS;++i) owner_out[i]=owners[i];
+    for (uint32_t i=0;i<NOISE_COMPONENTS;++i) component_out[i]=components[i];
+    for (uint32_t i=0;i<NOISE_AUDIO_COUNT;++i) packet_out[i]=packets[i];
     return 1;
 }}
 '''
@@ -155,38 +231,51 @@ def verify_arm11(source,compiler):
     from .cuphead_player_template_native import run_private_arm11
     run_private_arm11(source+r'''
 #include "cuphead_unity_create.h"
-static _Alignas(8) unsigned char arena[65536];
-static unsigned char *components[3];
+static _Alignas(8) unsigned char arena[262144];
+static unsigned char *owners[NOISE_OWNERS],*components[NOISE_COMPONENTS],*packets[NOISE_AUDIO_COUNT];
 
 int main(void)
 {
-    unsigned char *packet=0,*owner=0,*parent=0;
-    const unsigned char *name=0;
-    CupAudioSourceAuthoredScalars audio;
-    CupTransformPoseWords pose;
     uint32_t enabled=2;
     if (!cup_rt_bind_arena(arena,sizeof arena) ||
-        !cup_boot_noise_materialize_structure(cup_rt_generation(),components,&packet) ||
-        !cup_u_read_component_gameobject(components[NOISE_ACTOR],&owner) ||
-        !cup_u_read_named_gameobject(owner,&name) || !name ||
-        !cup_u_read_transform_parent(components[NOISE_TR],CUP_NATIVE_TRANSFORM,&parent) || parent ||
-        !cup_u_read_complete_world_pose(components[NOISE_TR],&pose) ||
-        !cup_u_read_audio_source_scalars(components[NOISE_AUDIO],&audio) ||
+        !cup_boot_noise_materialize_structure(cup_rt_generation(),owners,NOISE_OWNERS,
+             components,NOISE_COMPONENTS,packets,NOISE_AUDIO_COUNT) ||
         !cup_u_read_authored_behaviour_enabled(components[NOISE_ACTOR],&enabled) || enabled!=NOISE_ENABLED)
         return 1;
-    for (uint32_t i=0;i<3u;++i)
-        if (pose.position[i]!=noise_owner.local_pose.position[i] || pose.scale[i]!=noise_owner.local_pose.scale[i])
-            return 2;
-    for (uint32_t i=0;i<4u;++i)
-        if (pose.rotation[i]!=noise_owner.local_pose.rotation[i]) return 3;
-    if (audio.flags!=noise_audio.flags || audio.priority!=noise_audio.priority || audio.rolloff!=noise_audio.rolloff ||
-        audio.volume!=noise_audio.volume || audio.pitch!=noise_audio.pitch || audio.doppler!=noise_audio.doppler ||
-        audio.min_distance!=noise_audio.min_distance || audio.max_distance!=noise_audio.max_distance ||
-        audio.pan_2d!=noise_audio.pan_2d) return 4;
-    for (uint32_t i=0;i<sizeof noise_curves/sizeof noise_curves[0];++i) {
-        uint32_t word;
-        if (!cup_u_read_audio_curve_packet_word(components[NOISE_AUDIO],packet,i,&word) || word!=noise_curves[i])
-            return 5;
+    for (uint32_t i=0;i<NOISE_COMPONENTS;++i) {
+        unsigned char *owner=0;
+        const CupPrefabOwnerSpec *spec=&noise_owners[noise_components[i].owner_index];
+        if (!cup_u_read_component_gameobject(components[i],&owner) ||
+            owner!=owners[noise_components[i].owner_index]) return 2;
+        if (noise_components[i].exact_native_tag==CUP_NATIVE_TRANSFORM) {
+            unsigned char *parent=0;
+            unsigned char *expected=spec->parent_owner_index==UINT32_MAX ? 0 :
+                cup_u_get_transform(owners[spec->parent_owner_index],CUP_NATIVE_TRANSFORM);
+            CupTransformPoseWords pose;
+            if (!cup_u_read_transform_parent(components[i],CUP_NATIVE_TRANSFORM,&parent) ||
+                parent!=expected || !cup_u_read_verified_local_pose(components[i],&pose)) return 3;
+            for (uint32_t k=0;k<3u;++k)
+                if (pose.position[k]!=spec->local_pose.position[k] || pose.scale[k]!=spec->local_pose.scale[k])
+                    return 4;
+            for (uint32_t k=0;k<4u;++k)
+                if (pose.rotation[k]!=spec->local_pose.rotation[k]) return 4;
+        }
+    }
+    for (uint32_t i=0;i<NOISE_AUDIO_COUNT;++i) {
+        CupAudioSourceAuthoredScalars audio;
+        const CupAudioSourceAuthoredScalars *expected=&noise_audio[i];
+        const unsigned char *source=components[noise_audio_slots[i]];
+        if (!cup_u_read_audio_source_scalars(source,&audio) ||
+            audio.flags!=expected->flags || audio.priority!=expected->priority ||
+            audio.rolloff!=expected->rolloff || audio.volume!=expected->volume ||
+            audio.pitch!=expected->pitch || audio.doppler!=expected->doppler ||
+            audio.min_distance!=expected->min_distance || audio.max_distance!=expected->max_distance ||
+            audio.pan_2d!=expected->pan_2d) return 5;
+        for (uint32_t j=noise_offsets[i];j<noise_offsets[i+1u];++j) {
+            uint32_t word;
+            if (!cup_u_read_audio_curve_packet_word(source,packets[i],j-noise_offsets[i],&word) ||
+                word!=noise_curves[j]) return 6;
+        }
     }
     return 0;
 }

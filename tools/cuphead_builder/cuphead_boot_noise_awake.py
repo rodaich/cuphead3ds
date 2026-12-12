@@ -92,7 +92,6 @@ def emit(methods):
 
 static uint32_t noise_generation;
 static unsigned char *noise_current;
-static int is_audio_source(uint32_t tag) { return tag==CUP_NATIVE_AUDIO_SOURCE; }
 
 int cup_aot_boot_noise_read_current(unsigned char **out)
 {
@@ -114,7 +113,9 @@ int cup_aot_boot_noise_awake(unsigned char *self)
         return 0;
     noise_generation=generation;
     noise_current=self;
-    unsigned char *audio=cup_u_get_component(self,is_audio_source);
+    /* Serialized slot order alone does not prove which duplicate the
+       original engine returns. Do not modify either source without proof. */
+    unsigned char *audio=cup_u_get_unique_exact_component(self,CUP_NATIVE_AUDIO_SOURCE);
     return audio && cup_u_audio_source_set_ignore_listener_pause(audio,1u) &&
            cup_u_scene_membership_mark_persistent(generation,owner);
 }

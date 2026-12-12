@@ -9,6 +9,10 @@ int cup_u_register(unsigned char *object, unsigned char *game_object);
 int cup_u_finalize_destroy(unsigned char *object);
 unsigned cup_u_equal(unsigned char *left, unsigned char *right);
 unsigned char *cup_u_get_component(unsigned char *self, int (*accept)(uint32_t type));
+/* Refuse an absent or ambiguous exact same-owner wrapper. Unlike GetComponent,
+ * this does not claim the registry's encounter order is Unity's. */
+unsigned char *cup_u_get_unique_exact_component(const unsigned char *self,uint32_t type);
+
 
 /* Exact owner of a live registered Component, never an inferred scene object.
  * On refusal (including destroyed owner), *owner is unchanged. */
