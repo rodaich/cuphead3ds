@@ -1,0 +1,113 @@
+param([Parameter(Mandatory=$true)][string]$Root)
+$ErrorActionPreference = 'Stop'
+$player = Join-Path $Root 'player'
+$exe = Join-Path $player 'Cuphead.exe'
+$managed = Join-Path $player 'Cuphead_Data/Managed'
+$observer = Join-Path $PSScriptRoot 'CupheadUnityBootAudioObservation.cs'
+$helper = Join-Path $managed 'CupheadBootAudioObserver.dll'
+$receipt = Join-Path $Root 'receipts'
+$phase = 'configuration_refused'
+$proc = $null
+$rules = @()
+try {
+    if (!(Test-Path -LiteralPath $exe -PathType Leaf) -or (Test-Path -LiteralPath $helper)) { throw 'unexpected player' }
+    New-Item -ItemType Directory -Path $receipt | Out-Null
+    $phase = 'observer_compile_refused'
+    $csc = Join-Path $env:WINDIR 'Microsoft.NET/Framework64/v4.0.30319/csc.exe'
+    $core = Join-Path $managed 'UnityEngine.CoreModule.dll'
+    $audio = Join-Path $managed 'UnityEngine.AudioModule.dll'
+    & $csc /nologo /target:library "/reference:$core" "/reference:$audio" "/out:$helper" "$observer" *> $null
+    if ($LASTEXITCODE -ne 0) { throw 'observer compiler' }
+    $phase = 'weaver_build_refused'
+    $project = Join-Path $PSScriptRoot 'BootAudioWeaver/BootAudioWeaver.csproj'
+    $build = Join-Path $Root 'weaver'
+    & dotnet build "$project" -c Release -o "$build" --nologo *> $null
+    if ($LASTEXITCODE -ne 0) { throw 'weaver build' }
+    $phase = 'edition_or_weave_refused'
+    $original = (Get-FileHash -LiteralPath (Join-Path $managed 'Assembly-CSharp.dll')).Hash
+    & dotnet (Join-Path $build 'BootAudioWeaver.dll') "$managed" "$helper" *> $null
+    if ($LASTEXITCODE -ne 0) { throw 'weave refused' }
+
+    $phase = 'network_isolation_unavailable'
+    $connections = @(Get-NetConnectionProfile)
+    if (!$connections.Count) { throw 'profile unavailable' }
+    foreach ($connection in $connections) {
+        $category = [string]$connection.NetworkCategory
+        if ($category -eq 'DomainAuthenticated') { $category = 'Domain' }
+        if (!(Get-NetFirewallProfile -Name $category).Enabled) { throw 'inactive firewall profile' }
+    }
+    foreach ($direction in @('Inbound','Outbound')) {
+        $name = 'CupheadBootAudioObservation-' + [guid]::NewGuid().ToString()
+        New-NetFirewallRule -Name $name -DisplayName $name -Direction $direction -Action Block -Enabled True -Profile Any -Program $exe | Out-Null
+        $rules += $name
+        if ((Get-NetFirewallRule -Name $name -PolicyStore ActiveStore).Enabled -ne 'True') {
+            throw 'inactive isolation rule'
+        }
+    }
+
+    $engine = Join-Path $player 'UnityPlayer.dll'
+    if (!(Test-Path -LiteralPath $engine -PathType Leaf)) { $engine = $exe }
+    $engineHash = (Get-FileHash -LiteralPath $engine).Hash
+    $prefs = Join-Path $Root 'profile'
+    New-Item -ItemType Directory -Path $prefs | Out-Null
+    $launch = New-Object System.Diagnostics.ProcessStartInfo
+    $launch.FileName = $exe
+    $launch.WorkingDirectory = $player
+    $launch.UseShellExecute = $false
+    $launch.CreateNoWindow = $true
+    $launch.RedirectStandardOutput = $true
+    $launch.RedirectStandardError = $true
+    $launch.Environment.Clear()
+    foreach ($key in @('SystemRoot','windir','SystemDrive','ComSpec','PATH')) {
+        $value = [Environment]::GetEnvironmentVariable($key)
+        if ($value) { $launch.Environment[$key] = $value }
+    }
+    foreach ($key in @('TEMP','TMP','APPDATA','LOCALAPPDATA','USERPROFILE')) { $launch.Environment[$key] = $prefs }
+    $launch.Environment['CUPHEAD_AUDIO_PROBE_PRIVATE'] = $receipt
+    foreach ($arg in @('-batchmode','-nographics','-logFile',(Join-Path $Root 'unity.private.log'))) {
+        $launch.ArgumentList.Add($arg)
+    }
+    $phase = 'startup_callbacks_not_observed'
+    $proc = [System.Diagnostics.Process]::Start($launch)
+    $proc.BeginOutputReadLine()
+    $proc.BeginErrorReadLine()
+    $manager = Join-Path $receipt 'manager.private.txt'
+    $selection = Join-Path $receipt 'selection.private.txt'
+    $deadline = [DateTime]::UtcNow.AddSeconds(60)
+    $captured = $false
+    while (!$proc.HasExited -and [DateTime]::UtcNow -lt $deadline) {
+        Start-Sleep -Milliseconds 150
+        if (!(Test-Path -LiteralPath $manager -PathType Leaf) -or
+            !(Test-Path -LiteralPath $selection -PathType Leaf)) { continue }
+        try {
+            if ((Get-Item -LiteralPath $manager).Length -gt 262144 -or
+                (Get-Item -LiteralPath $selection).Length -gt 100) { throw 'invalid receipt size' }
+            $capture = Get-Content -LiteralPath $manager -Raw
+            $selected = Get-Content -LiteralPath $selection -Raw
+        } catch { continue }
+        if ($capture -notmatch '^cuphead-boot-audio-preawake-v1 ' -or $capture -notmatch '(\r?\n)end\r?\n$' -or
+            $selected -notmatch '^cuphead-noise-selection-v1\r?\n(?:[0-9]|1[0-5])\r?\n$') { continue }
+        $captured = $true
+        break
+    }
+    if (!$captured) { throw 'startup callbacks missing' }
+    $phase = 'loaded_engine_identity_unverified'
+    $loaded = @($proc.Modules | Where-Object { $_.FileName -eq $engine })
+    if ($loaded.Count -ne 1 -or (Get-FileHash -LiteralPath $loaded[0].FileName).Hash -ne $engineHash) {
+        throw 'unexpected engine identity'
+    }
+    if (@(Get-ChildItem -LiteralPath $receipt -Filter '*.duplicate').Count) {
+        $phase = 'ambiguous_startup_instances'
+        throw 'duplicate observation'
+    }
+    Write-Output "prepatch_managed_sha256=$original" "loaded_engine_sha256=$engineHash" |
+        Set-Content -LiteralPath (Join-Path $receipt 'identity.private.txt') -Encoding ascii
+    Write-Host 'Original boot audio player: callbacks_observed=true playability=false scope_admission=false'
+    exit 0
+} catch {
+    Write-Host "Original boot audio player: phase=$phase; playability=false"
+    exit 1
+} finally {
+    if ($proc -and !$proc.HasExited) { try { $proc.Kill($true); $proc.WaitForExit(5000) | Out-Null } catch {} }
+    foreach ($rule in $rules) { Remove-NetFirewallRule -Name $rule -ErrorAction SilentlyContinue }
+}

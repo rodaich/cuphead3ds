@@ -143,6 +143,40 @@ public static class CupheadUnityBootAudioObservation
         output.WriteLine("end");
     }
 
+    private static void Capture(string leaf, Action<TextWriter> observe)
+    {
+        string dir=Environment.GetEnvironmentVariable("CUPHEAD_AUDIO_PROBE_PRIVATE");
+        if (String.IsNullOrEmpty(dir) || !Path.IsPathRooted(dir) || !Directory.Exists(dir)) return;
+        try {
+            using(var content=new StringWriter(CultureInfo.InvariantCulture)) {
+                observe(content);
+                string path=Path.Combine(dir,leaf);
+                if (File.Exists(path)) {
+                    // The startup scope is ambiguous if another instance fires.
+                    using (new FileStream(path+".duplicate",FileMode.Create,FileAccess.Write)) {}
+                    return;
+                }
+                using(var file=new FileStream(path,FileMode.CreateNew,FileAccess.Write,FileShare.None))
+                using(var writer=new StreamWriter(file)) writer.Write(content.ToString());
+            }
+        } catch(Exception) {
+            // Observe without replacing behavior, exceptions, or player logs.
+        }
+    }
+
+    public static void CaptureManager(Component manager)
+    {
+        Capture("manager.private.txt",writer=>WriteManager(manager,writer));
+    }
+
+    public static void CaptureSelection(Component actor)
+    {
+        Capture("selection.private.txt",writer=> {
+            writer.WriteLine("cuphead-noise-selection-v1");
+            writer.WriteLine(SelectedNoiseSource(actor).ToString(CultureInfo.InvariantCulture));
+        });
+    }
+
     // Separate callback boundary. The returned value indexes exact live
     // AudioSource wrappers, not serialized component slots.
     public static int SelectedNoiseSource(Component actor)

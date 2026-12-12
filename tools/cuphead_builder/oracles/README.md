@@ -85,6 +85,20 @@ ordinary bundled Mono, a later frame, or a synthetic prefab is not evidence.
 The Windows Mono workflow only compiles this helper against the original APIs.
 The observer does not install itself. Keep capture rows private.
 
+The branch-only Windows startup observation workflow stages a disposable
+copy from the configured private installation. It verifies the original
+managed edition before inserting the two read-only calls, requires active
+inbound and outbound block rules, and starts the original player without
+passing repository or installation credentials. Neither the modified copy
+nor the capture is uploaded. This first runner does not merge the separate
+AssetBundles archive or work around storefront authorization; an incomplete
+or unlaunchable installation fails without a runtime claim. A successful
+capture still requires independently verified prefab/slot identity before
+use by the builder.
+
+Implementation references: [Mono.Cecil ILProcessor](https://github.com/jbevain/cecil/blob/master/Mono.Cecil.Cil/ILProcessor.cs)
+and [Unity 2017.4 player arguments](https://docs.unity3d.com/2017.4/Documentation/Manual/CommandLineArguments.html).
+
 The verifier joins list order and observed key code units/flags against the
 authored prefab; it does not authenticate the collector, prove managed
 reference scope, or install a runtime provider. The separate

@@ -1,0 +1,45 @@
+name: Cuphead original Windows startup audio observation
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [feat/cuphead-diagnostic-driven-builder]
+    paths:
+      - '.github/workflows/cuphead-original-windows-audio-observe.yml'
+      - 'tools/cuphead_builder/cuphead_boot_audio_windows_inputs.py'
+      - 'tools/cuphead_builder/test_cuphead_boot_audio_windows_inputs.py'
+      - 'tools/cuphead_builder/oracles/BootAudioWeaver/**'
+      - 'tools/cuphead_builder/oracles/run_boot_audio_observation.ps1'
+      - 'tools/cuphead_builder/oracles/CupheadUnityBootAudioObservation.cs'
+permissions:
+  contents: read
+
+jobs:
+  startup-audio:
+    if: github.ref == 'refs/heads/feat/cuphead-diagnostic-driven-builder'
+    runs-on: windows-latest
+    timeout-minutes: 18
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '8.0.x'
+      - name: Test archive scope
+        run: python -m unittest tools.cuphead_builder.test_cuphead_boot_audio_windows_inputs
+      - name: Stage the authorized original privately
+        env:
+          CUPHEAD_INSTALLATION_URL: ${{ secrets.CUPHEAD_INSTALLATION_URL }}
+        shell: pwsh
+        run: python -m tools.cuphead_builder.cuphead_boot_audio_windows_inputs "$env:RUNNER_TEMP/cuphead-audio-private"
+      - name: Observe original pre-Awake callbacks without uploading output
+        shell: pwsh
+        run: ./tools/cuphead_builder/oracles/run_boot_audio_observation.ps1 -Root "$env:RUNNER_TEMP/cuphead-audio-private"
+      - name: Remove all private inputs and observations
+        if: always()
+        shell: pwsh
+        run: Remove-Item -LiteralPath "$env:RUNNER_TEMP/cuphead-audio-private" -Recurse -Force -ErrorAction SilentlyContinue
