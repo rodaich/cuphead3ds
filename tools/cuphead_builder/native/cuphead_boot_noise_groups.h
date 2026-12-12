@@ -55,5 +55,6 @@ typedef struct {
 int cup_boot_noise_materialize_source_rows(const CupBootNoiseGroupBindings *,
     const CupBootNoiseSourceLayout *,CupBootNoiseSourceObjects *);
 int cup_boot_noise_restore_source_rows(const CupBootNoiseGroupBindings *,CupBootNoiseSourceObjects *);
+int cup_aot_boot_noise_sound_group_ctor(unsigned char *);
 
 #endif

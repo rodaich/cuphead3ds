@@ -291,3 +291,124 @@ int cup_boot_noise_restore_source_rows(const CupBootNoiseGroupBindings *bindings
     return cup_boot_noise_materialize_source_rows(bindings,&noise_source_layout,out);
 }
 """ % ",".join(f"{n}u" for n in layout)
+
+
+def prove_sound_group_constructor(md,game,mono_methods,digest):
+    from .cuphead_collision_layout import rows,table_name
+    from .cuphead_playerdata_layout import signed_mscorlib
+    from .cuphead_playerdata_list_proof import check_member,prove_mono_storage
+    from .cuphead_playerinventory_layout import verify_resize_inner
+    from .cuphead_stage_managed_storage import RawStorage
+    from .cuphead_transform_list_growth_probe import exact_growth_bodies
+    from .cuphead_transform_list_proof import exact_body
+
+    storage=RawStorage(md,digest)
+    t=storage.tables
+    group=at(t,"TypeDef",0x3ca)
+    managed=at(t,"TypeDef",0x3c9)
+    source=at(t,"TypeDef",0x3cb)
+    label="boot_noise_sound_group_layout_unverified"
+    need(type_name(group)=="SoundGroup" and group.Flags.tdSerializable and group.Flags.tdAutoLayout and
+         not group.Flags.tdInterface and not group.Flags.tdAbstract and not group.Flags.tdExplicitLayout and
+         not group.Flags.tdSequentialLayout and id(group) not in storage.explicit and id(group) not in storage.generic and
+         [n.EnclosingClass.row for n in rows(t,"NestedClass") if n.NestedClass.row is group]==[managed] and
+         table_name(group.Extends)=="TypeRef" and group.Extends.row is source.Extends.row,label)
+    expected=tuple((f"0x{0x04000000|rid:08x}",name,bytes.fromhex(sig)) for rid,name,sig in GROUP_FIELDS)
+    need(tuple(storage.row_fields(group))==expected,label)
+    storage.scoped(at(t,"TypeRef",3),"UnityEngine.CoreModule","UnityEngine.Transform")
+    enum=at(t,"TypeDef",0x3c8)
+    need(type_name(enum)=="Sfx" and table_name(enum.Extends)=="TypeRef",label)
+    signed_mscorlib(md,enum.Extends.row,"System.Enum")
+    need([(name,sig) for _,name,sig in storage.row_fields(enum)]==[("value__",b"\x06\x08")],label)
+    offset=0
+    for _,_,sig in expected:
+        width=1 if sig==b"\x06\x02" else 4
+        offset=(offset+width-1)&-width
+        offset+=width
+    group_bytes=(offset+3)&-4
+
+    exact_body(md.game,game,0x3ca,0xc72,".ctor","200001",
+               "ldarg.0 newobj stloc.0 ldloc.0 newobj callvirt ldloc.0 stfld ldarg.0 call ret",
+               {1:0x0a00060f,4:0x06000c85,5:0x0a000610,7:0x04001619,9:0x0a00018c})
+    game_ctor=game[0x06000c72]
+    need(game_ctor["local_signature_hex"]=="070115120501128f2c","boot_noise_sound_group_local_unverified")
+    for rid,name,sig in ((0x60f,".ctor","200001"),(0x610,"Add","2001011300")):
+        check_member(t,rid,name,sig,"15120501128f2c")
+    base=at(t,"MemberRef",0x18c)
+    need(table_name(base.Class)=="TypeRef" and base.Class.row is group.Extends.row,
+         "boot_noise_sound_group_base_unverified")
+
+    list_type,mt=signed_mscorlib(md,at(t,"TypeRef",1),"System.Collections.Generic.List`1")
+    mono=md.load(md.directory/"mscorlib.dll")
+    mono_label="boot_noise_sound_group_list_layout_unverified"
+    need(mono.net.mdtables is mt and list_type is at(mt,"TypeDef",0x10e) and list_type.Flags.tdAutoLayout and
+         [g.Number for g in rows(mt,"GenericParam") if g.Owner.row is list_type]==[0] and
+         [str(f.row.Name) for f in list_type.FieldList if not f.row.Flags.fdStatic]==["_items","_size","_version"],mono_label)
+    prove_mono_storage(mono,mono_methods)
+    exact_growth_bodies(mono,mono_methods)
+    verify_resize_inner(mono,mono_methods)
+    return group_bytes
+
+
+def emit_sound_group_constructor(group_bytes,source_layout):
+    need(type(group_bytes) is int and 4<=group_bytes<=64 and group_bytes%4==0,
+         "boot_noise_sound_group_layout_unverified")
+    source_bytes=source_layout[0]
+    # Only the verified normal constructor. Serialized list capacity/version
+    # and authored key strings do not follow from this constructor.
+    return f'''
+#include "cuphead_progress_ref_list.h"
+int cup_aot_boot_noise_sound_group_ctor(unsigned char *group)
+{{
+    if (!cup_rt_matches_payload(group,0x020003cau,{group_bytes}u) ||
+        group[0] || group[1] || group[2] || group[3])
+        return 0;
+    unsigned char *sources=cup_progress_ref_list_create(CUP_BOOT_NOISE_SOURCE_LIST);
+    if (!sources) return 0;
+    unsigned char *source=cup_rt_new(0x020003cbu,{source_bytes}u);
+    if (!source || !cup_progress_ref_list_add(CUP_BOOT_NOISE_SOURCE_LIST,sources,source))
+        return 0;
+    return cup_rt_store_ref(group,sources,CUP_BOOT_NOISE_SOURCE_LIST_TAG);
+}}
+'''
+
+
+def verify_sound_group_constructor(constructor,group_bytes,source_bytes,compiler):
+    from .cuphead_player_template_native import run_private_arm11
+    run_private_arm11(f"""
+#include "cuphead_object_arena.h"
+enum {{ GROUP_BYTES={group_bytes}, SOURCE_BYTES={source_bytes} }};
+"""+constructor+r"""
+static _Alignas(8) unsigned char arena[8192];
+static uint32_t read_word(const unsigned char *p)
+{
+    return p[0]|(uint32_t)p[1]<<8|(uint32_t)p[2]<<16|(uint32_t)p[3]<<24;
+}
+int main(void)
+{
+    if (!cup_rt_bind_arena(arena,sizeof arena)) return 1;
+    unsigned char *one=cup_rt_new(0x020003cau,GROUP_BYTES),*two=cup_rt_new(0x020003cau,GROUP_BYTES);
+    unsigned char *bad=cup_rt_new(0x020003cbu,SOURCE_BYTES);
+    uint32_t watermark=cup_rt_allocation_checkpoint();
+    if (!one || !two || !bad || cup_aot_boot_noise_sound_group_ctor(bad) ||
+        watermark!=cup_rt_allocation_checkpoint() || !cup_aot_boot_noise_sound_group_ctor(one) ||
+        !cup_aot_boot_noise_sound_group_ctor(two) || cup_aot_boot_noise_sound_group_ctor(one)) return 2;
+    unsigned char *a=(unsigned char *)(uintptr_t)read_word(one),*b=(unsigned char *)(uintptr_t)read_word(two);
+    CupProgressRefListState ls,rs;
+    unsigned char *x=0,*y=0;
+    if (a==b || !cup_progress_ref_list_state(CUP_BOOT_NOISE_SOURCE_LIST,a,&ls) ||
+        !cup_progress_ref_list_state(CUP_BOOT_NOISE_SOURCE_LIST,b,&rs) ||
+        ls.items==rs.items || ls.size!=1u || rs.size!=1u || ls.version!=1u || rs.version!=1u ||
+        ls.capacity!=4u || rs.capacity!=4u ||
+        !cup_progress_ref_list_get(CUP_BOOT_NOISE_SOURCE_LIST,a,0u,&x) ||
+        !cup_progress_ref_list_get(CUP_BOOT_NOISE_SOURCE_LIST,b,0u,&y) || x==y ||
+        !cup_rt_matches_payload(x,0x020003cbu,SOURCE_BYTES) ||
+        !cup_rt_matches_payload(y,0x020003cbu,SOURCE_BYTES)) return 3;
+    for (uint32_t i=0;i<SOURCE_BYTES;++i) if (x[i] || y[i]) return 4;
+    for (uint32_t i=4;i<GROUP_BYTES;++i) if (one[i] || two[i]) return 5;
+    watermark=cup_rt_allocation_checkpoint();
+    if (cup_progress_ref_list_add(CUP_BOOT_NOISE_SOURCE_LIST,a,one) ||
+        watermark!=cup_rt_allocation_checkpoint()) return 6;
+    return 0;
+}
+""",compiler,extra_sources=("cuphead_progress_ref_list.c",))

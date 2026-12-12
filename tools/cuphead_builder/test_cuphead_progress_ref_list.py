@@ -36,4 +36,5 @@ class ProgressRefListTests(unittest.TestCase):
             subprocess.run([*shlex.split(os.environ["ARM11_CC"]),"-march=armv6k","-marm","-mfloat-abi=hard",
                             "-mfpu=vfp","-ffreestanding","-nostdlib","-O2",f"-I{NATIVE}",
                             f"-Wl,-e,main,-T,{ld}",*SOURCES,"-o",str(elf)],check=True)
-            arm.FixedTimeTests.run_elf(self,elf, instruction_budget=5000000)
+            # GCC emits a longer checked-growth path than the Zig fixture compiler.
+            arm.FixedTimeTests.run_elf(self,elf, instruction_budget=12000000)

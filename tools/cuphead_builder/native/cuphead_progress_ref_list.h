@@ -3,19 +3,25 @@
 
 #include <stdint.h>
 
-/* Closed, same-assembly class arguments from prove_managers(). The caller
- * must additionally prove each actual signed Mono ctor/Add call before binding.
+/* Closed same-assembly class arguments. The caller must prove each
+ * actual signed Mono ctor/Add call before binding.
  * Only exact element types (or null); no CLR subtype or covariance service. */
 enum CupProgressRefKind {
     CUP_PROGRESS_LEVEL_COINS = 0,
     CUP_PROGRESS_COIN_PROPERTIES,
     CUP_PROGRESS_MAP_DATA,
-    CUP_PROGRESS_LEVEL_DATA
+    CUP_PROGRESS_LEVEL_DATA,
+    CUP_BOOT_NOISE_SOURCE_LIST,
+    CUP_BOOT_NOISE_SOUND_GROUP_LIST
 };
 
 #define CUP_PROGRESS_LIST_FIRST_TAG UINT32_C(0x02b00008)
 #define CUP_PROGRESS_ARRAY_FIRST_TAG UINT32_C(0x02d00008)
 #define CUP_PROGRESS_LIST_BYTES 12u
+#define CUP_BOOT_NOISE_SOURCE_LIST_TAG UINT32_C(0x02b00020)
+#define CUP_BOOT_NOISE_SOUND_GROUP_LIST_TAG UINT32_C(0x02b00021)
+#define CUP_BOOT_NOISE_SOURCE_ARRAY_TAG UINT32_C(0x02d00020)
+#define CUP_BOOT_NOISE_SOUND_GROUP_ARRAY_TAG UINT32_C(0x02d00021)
 
 typedef struct {
     unsigned char *items;

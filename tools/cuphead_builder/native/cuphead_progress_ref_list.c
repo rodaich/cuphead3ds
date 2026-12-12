@@ -11,7 +11,9 @@ typedef struct {
 #define CLOSED(element, ordinal) {element, CUP_PROGRESS_LIST_FIRST_TAG + ordinal,                                   CUP_PROGRESS_ARRAY_FIRST_TAG + ordinal, 0, 0}
 static ClosedType types[] = {
     CLOSED(0x02000413u, 0), CLOSED(0x02000414u, 1),
-    CLOSED(0x02000415u, 2), CLOSED(0x02000419u, 3)
+    CLOSED(0x02000415u, 2), CLOSED(0x02000419u, 3),
+    {0x020003cbu,CUP_BOOT_NOISE_SOURCE_LIST_TAG,CUP_BOOT_NOISE_SOURCE_ARRAY_TAG,0,0},
+    {0x020003cau,CUP_BOOT_NOISE_SOUND_GROUP_LIST_TAG,CUP_BOOT_NOISE_SOUND_GROUP_ARRAY_TAG,0,0}
 };
 #undef CLOSED
 

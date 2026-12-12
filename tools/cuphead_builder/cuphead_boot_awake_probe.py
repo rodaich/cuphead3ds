@@ -172,7 +172,8 @@ def probe(assembly,methods_path,boot_scene,prefab,*,first_awake_source=None,pref
             manager_status=noise_receipt.get("manager_status")
             if isinstance(manager_rows,dict):
                 from .cuphead_boot_noise_manager import (LISTS,emit_group_plan,emit_source_storage,
-                                                          prove_source_storage,verify_managed_schema)
+                    emit_sound_group_constructor,prove_source_storage,prove_sound_group_constructor,
+                    verify_managed_schema,verify_sound_group_constructor)
                 try:
                     verify_managed_schema(md,game)
                 except (ValueError,KeyError,TypeError,Unsupported):
@@ -215,6 +216,29 @@ def probe(assembly,methods_path,boot_scene,prefab,*,first_awake_source=None,pref
                                 noise_group_source+=manager_source
                             print("Original boot AudioNoiseHandler managed Source:",
                                   f"phase={phase} managed_lists=false lifecycle=false")
+                            if phase in ("layout_verified","source_rows_arm11_passed"):
+                                try:
+                                    mono_methods=read_methods(methods_path,"mscorlib.dll")
+                                    group_bytes=prove_sound_group_constructor(md,game,mono_methods,digest)
+                                    ctor=emit_sound_group_constructor(group_bytes,manager_source_layout)
+                                    ctor_status="original_translation_emitted"
+                                    if structure_compiler:
+                                        verify_sound_group_constructor(ctor,group_bytes,manager_source_layout[0],
+                                                                       structure_compiler)
+                                        ctor_status="original_ctor_arm11_passed"
+                                except (ValueError,KeyError,TypeError,OSError,AttributeError,Unsupported,
+                                        PlayerTemplateNativeError) as exc:
+                                    reasons={"boot_noise_sound_group_layout_unverified",
+                                             "boot_noise_sound_group_local_unverified",
+                                             "boot_noise_sound_group_base_unverified",
+                                             "boot_noise_sound_group_list_layout_unverified",
+                                             "private_player_arm11_compile_failed",
+                                             "private_player_arm11_execution_failed"}
+                                    ctor_status=str(exc) if str(exc) in reasons else "sound_group_ctor_unverified"
+                                else:
+                                    noise_group_source+=ctor
+                                print("Original boot AudioNoiseHandler SoundGroup ctor:",
+                                      f"phase={ctor_status} authored_lists=false lifecycle=false")
             elif isinstance(manager_status,str):
                 labels={"boot_noise_manager_wrong_list","boot_noise_manager_wrong_enum",
                         "boot_noise_manager_wrong_source_shape","boot_noise_manager_wrong_group_shape",

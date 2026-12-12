@@ -28,7 +28,7 @@ static int valid(const CupBootNoiseSourceLayout *l)
     const uint32_t widths[]={4u,4u,1u,1u,1u};
     uint32_t end=0;
     for (unsigned i=0;i<5u;++i) {
-        if (o[i]<end || o[i]%widths[i] || o[i]>l->bytes || widths[i]>l->bytes-o[i])
+        if (o[i]<end || (o[i]&(widths[i]-1u)) || o[i]>l->bytes || widths[i]>l->bytes-o[i])
             return 0;
         end=o[i]+widths[i];
     }

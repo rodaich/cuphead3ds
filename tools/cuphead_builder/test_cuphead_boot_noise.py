@@ -217,6 +217,13 @@ class BootNoiseTests(unittest.TestCase):
         verify_authored_audio(json.loads(json.dumps(record["audio"])),os.environ["ARM11_CC"])
 
     @unittest.skipUnless(os.getenv("ARM11_CC"),"requires ARM11 compiler")
+    def test_sound_group_constructor_uses_two_independent_mono_source_lists(self):
+        from tools.cuphead_builder.cuphead_boot_noise_manager import (
+            emit_sound_group_constructor,verify_sound_group_constructor)
+        ctor=emit_sound_group_constructor(28,(12,0,4,8,9,10))
+        verify_sound_group_constructor(ctor,28,12,os.environ["ARM11_CC"])
+
+    @unittest.skipUnless(os.getenv("ARM11_CC"),"requires ARM11 compiler")
     def test_noise_clone_updates_field_and_retains_world_pose_and_membership(self):
         verify_noise_clone("",os.environ["ARM11_CC"])
 

@@ -49,16 +49,16 @@ int main(void)
         put(k+4,4);
         CHECK(!cup_progress_ref_list_add(kind,x,k+8));
 
-        for (unsigned j=0;j<70;++j)
-            CHECK(cup_progress_ref_list_add(kind,x,j%3==0 ? k : j%3==1 ? k2 : 0));
+        for (unsigned j=0,phase=0;j<70;++j,phase=(phase==2 ? 0 : phase+1))
+            CHECK(cup_progress_ref_list_add(kind,x,phase==0 ? k : phase==1 ? k2 : 0));
         CHECK(cup_progress_ref_list_state(kind,x,&a));
         CHECK(a.size==70 && a.version==70 && a.capacity==128);
         CHECK(cup_progress_ref_list_state(kind,y,&b));
         CHECK(!b.size && b.items==previous_empty && a.items!=b.items);
-        for (unsigned j=0;j<70;++j) {
+        for (unsigned j=0,phase=0;j<70;++j,phase=(phase==2 ? 0 : phase+1)) {
             unsigned char *got=wrong;
             CHECK(cup_progress_ref_list_get(kind,x,j,&got));
-            CHECK(got==(j%3==0 ? k : j%3==1 ? k2 : 0));
+            CHECK(got==(phase==0 ? k : phase==1 ? k2 : 0));
         }
         unsigned char *untouched=wrong;
         CHECK(!cup_progress_ref_list_get(kind,x,70,&untouched) && untouched==wrong);
