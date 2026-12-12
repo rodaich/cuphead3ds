@@ -3,7 +3,7 @@ from tools.cuphead_builder.cuphead_boot_audio_windows_inputs import parse_listin
 
 
 def listed(paths):
-    return "Type = Rar5\n----------\n"+ "\n\n".join(f"Path = {p}\nSize = 8\nAttributes = A" for p in paths)
+    return "Type = Rar5\n----------\n"+ "\n\n".join(f"Path = {p}\nSize = 8\nAttributes = A\nFolder = -\nAlternate Stream = -\nEncrypted = -\nSymbolic Link = \nHard Link = \nCopy Link = " for p in paths)
 
 
 ITEMS=("Game/Cuphead.exe","Game/Cuphead_Data/Managed/Assembly-CSharp.dll",
@@ -22,5 +22,21 @@ class BootWindowsInputsTest(unittest.TestCase):
                       "Game/Cuphead_Data/-switch","Game//bad","Game/cuphead.exe","Other/Cuphead.exe"):
             with self.subTest(extra=extra), self.assertRaises(ValueError):
                 parse_listing(listed((*ITEMS,extra)))
-        with self.assertRaises(ValueError):
-            parse_listing(listed(ITEMS)+"\nSymbolic Link = elsewhere")
+    def test_rejects_populated_link_metadata_and_nonfalse_stream(self):
+        mutations=(
+            ("Symbolic Link = ", "Symbolic Link = elsewhere", "linked_archive_entry"),
+            ("Hard Link = ", "Hard Link = elsewhere", "linked_archive_entry"),
+            ("Copy Link = ", "Copy Link = elsewhere", "linked_archive_entry"),
+            ("Alternate Stream = -", "Alternate Stream = +", "alternate_stream_entry"),
+            ("Alternate Stream = -", "Alternate Stream = ", "alternate_stream_entry"),
+            ("Attributes = A", "Attributes = AL", "linked_archive_attributes"),
+            ("Attributes = A", "Attributes = A lrwxrwxrwx", "linked_archive_attributes"),
+            ("Encrypted = -", "Encrypted = +", "encrypted_archive_entry"),
+        )
+        for before,after,label in mutations:
+            with self.subTest(after=after),self.assertRaisesRegex(ValueError,f"^{label}$"):
+                parse_listing(listed(ITEMS).replace(before,after,1))
+
+    def test_directory_with_additional_flags_is_not_a_file(self):
+        raw=listed(ITEMS)+"\n\nPath = Other/Cuphead.exe\nSize = 0\nAttributes = HD"
+        self.assertEqual(len(parse_listing(raw)),len(ITEMS))

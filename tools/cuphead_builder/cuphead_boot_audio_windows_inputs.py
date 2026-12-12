@@ -21,6 +21,13 @@ TOP={"cuphead.exe","unityplayer.dll","unitycrashhandler32.exe","unitycrashhandle
      "steam_api.dll","steam_api64.dll","gameassembly.dll","baselib.dll"}
 
 
+# 7-Zip -slt emits undefined path-valued properties as an empty
+# value, but Rar5 reports Alternate Stream as a Boolean for every row.
+# See ip7z/7zip: Rar5Handler.cpp (kProps/GetProperty), List.cpp
+# (PrintItemInfo). Only the exact false marker is accepted for streams.
+LINK_FIELDS=("Symbolic Link","Hard Link","Copy Link","Reparse Point","Link")
+
+
 class StageError(ValueError):
     pass
 
@@ -46,7 +53,7 @@ def parse_listing(raw):
         if not name:
             continue
         parts=tuple(name.replace("\\","/").split("/"))
-        if fields.get("Folder")=="+" or fields.get("Attributes","").startswith("D"):
+        if fields.get("Folder")=="+" or "D" in fields.get("Attributes","").partition(" ")[0]:
             continue
         file_rows.append((tuple(p.casefold() for p in parts),parts,name,fields))
     roots=[p[:-1] for p,_,_,_ in file_rows if p[-1]=="cuphead.exe"]
@@ -65,8 +72,12 @@ def parse_listing(raw):
             continue
         relative=lower[len(root):]
         if len(relative)==1 and relative[0] in TOP or len(relative)>1 and relative[0]=="cuphead_data":
-            need(not any(k in fields for k in ("Symbolic Link","Hard Link","Alternate Stream","Reparse Point")),
-                 "unsafe_archive_entry")
+            need(fields.get("Alternate Stream","-")=="-","alternate_stream_entry")
+            need(not any(fields.get(k,"") for k in LINK_FIELDS),"linked_archive_entry")
+            win_attrs,_,posix_attrs=fields.get("Attributes","").partition(" ")
+            need("L" not in win_attrs and not posix_attrs.lstrip().startswith("l"),
+                 "linked_archive_attributes")
+            need(fields.get("Encrypted","-")=="-","encrypted_archive_entry")
             n=fields.get("Size","")
             need(re.fullmatch(r"[0-9]{1,10}",n) and 0<=int(n)<=EXPANDED_MAX,"entry_size_unverified")
             need(relative not in chosen,"duplicate_installation_member")
