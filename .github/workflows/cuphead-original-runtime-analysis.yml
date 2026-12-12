@@ -32,6 +32,9 @@ on:
       - tools/cuphead_builder/cuphead_first_start_arm.py
       - tools/cuphead_builder/cuphead_persistent_awake_proof.py
       - tools/cuphead_builder/cuphead_boot_awake_probe.py
+      - tools/cuphead_builder/cuphead_boot_prefab_abi.py
+      - tools/cuphead_builder/native/cuphead_boot_prefab_admission.c
+      - tools/cuphead_builder/native/cuphead_boot_prefab_admission.h
       - tools/cuphead_builder/test_cuphead_first_awake.py
       - tools/cuphead_builder/test_cuphead_startup_prefab_source.py
       - tools/cuphead_builder/test_cuphead_original_boot_scene.py
@@ -263,6 +266,8 @@ jobs:
 
       - name: Resolve original Cuphead.Init resource prefab without exporting source data
         continue-on-error: true
+        env:
+          ARM11_CC: arm-none-eabi-gcc
         run: |
           set -euo pipefail
           python -m unittest tools.cuphead_builder.test_cuphead_startup_prefab_source tools.cuphead_builder.test_cuphead_boot_prefab_ui_state -v

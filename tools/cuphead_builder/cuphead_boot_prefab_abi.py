@@ -392,6 +392,50 @@ int cup_boot_prefab_materialize_source_structure(uint32_t generation,
 '''
 
 
+def emit_source_clone_admission():
+    """Wire the production admission step to the same private structural ABI."""
+    return r'''
+#include "cuphead_boot_prefab_abi.h"
+#include "cuphead_boot_prefab_admission.h"
+
+int cup_boot_prefab_admit_source_clone(uint32_t generation,uint32_t checkpoint,
+    unsigned char *const *owners,uint32_t owner_count,unsigned char *const *components,
+    uint32_t component_count,const uint8_t *excluded,uint32_t exclusion_count,unsigned char **out)
+{
+    if (component_count!=cup_boot_prefab_component_abi_count)
+        return 0;
+    return cup_u_boot_prefab_admit_clone(generation,checkpoint,&cup_boot_prefab_activation,
+        cup_boot_prefab_gameobject_size,cup_boot_prefab_component_abi,owners,owner_count,
+        components,component_count,excluded,exclusion_count,out);
+}
+'''
+
+
+def emit_source_clone_awake():
+    """No synthetic Awake completion: propagate only the original full return."""
+    return r'''
+#include "cuphead_boot_prefab_admission.h"
+
+int cup_boot_prefab_awake_source_clone(uint32_t generation,uint32_t checkpoint,
+    unsigned char *const *owners,uint32_t owner_count,unsigned char *const *components,
+    uint32_t component_count,const uint8_t *excluded,uint32_t exclusion_count,
+    const CupBootCloneAwakeServices *services,unsigned char **out)
+{
+    unsigned char *receiver=0;
+    if (!out || !services || !services->noise_prototype || !services->instantiate_noise ||
+        !services->get_settings ||
+        !cup_boot_prefab_admit_source_clone(generation,checkpoint,owners,owner_count,components,
+                                            component_count,excluded,exclusion_count,&receiver))
+        return 0;
+    if (cup_aot_boot_prefab_awake(receiver,services->noise_prototype,services->instantiate_noise,
+           services->noise_context,services->get_settings,services->settings_context)!=CUP_PREFAB_AWAKE_COMPLETE)
+        return 0;
+    *out=receiver;
+    return 1;
+}
+'''
+
+
 def execute_source_structure_arm11(source,compiler,*,owners,components,scalar_rows,reference_rows):
     """Execute the private source structure and verify outputs, never Awake."""
     from .cuphead_player_template_native import run_private_arm11

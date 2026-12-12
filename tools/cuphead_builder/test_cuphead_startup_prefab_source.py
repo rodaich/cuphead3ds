@@ -320,6 +320,90 @@ class StartupPrefabSourceTests(unittest.TestCase):
                                                                      scalar_rows=1,reference_rows=1)
         execute_source_structure_arm11(large_source,os.environ["ARM11_CC"],owners=61,components=207,
                                        scalar_rows=1,reference_rows=1)
+        from tools.cuphead_builder.cuphead_boot_prefab_abi import emit_source_clone_admission,emit_source_clone_awake
+        run_private_arm11(generated+emit_source_clone_admission()+emit_source_clone_awake()+r'''
+#include "cuphead_boot_prefab_admission.h"
+#include "cuphead_object_arena.h"
+#include "cuphead_scene_membership.h"
+#include "cuphead_unity_create.h"
+static _Alignas(8) unsigned char arena[2048];
+static uint8_t exclusion[9]; /* Controlled fixture input, not original flags. */
+
+/* Deliberate test double for this boundary, NOT original Awake. */
+static CupBootPrefabAwake status;
+static unsigned calls;
+static unsigned char *expected_actor,*expected_transform;
+static int noise_test(void *context,unsigned char *asset,unsigned char **out)
+{ (void)context; (void)asset; (void)out; return 0; }
+static int settings_test(void *context,unsigned char **out)
+{ (void)context; (void)out; return 0; }
+CupBootPrefabAwake cup_aot_boot_prefab_awake(unsigned char *actor,unsigned char *noise,
+    CupBootNoiseInstantiate instantiate,void *noise_context,CupBootSettingsGetData get,void *settings_context)
+{
+    ++calls;
+    if (actor!=expected_actor || noise!=expected_transform || instantiate!=noise_test ||
+        get!=settings_test || noise_context!=&calls || settings_context!=&status ||
+        !cup_u_scene_contains_live(cup_rt_generation(),actor,0x020003ed,expected_transform))
+        return CUP_PREFAB_AWAKE_FAULT;
+    return status;
+}
+
+int main(void)
+{
+    static unsigned char *owners[2],*components[9];
+    if (!cup_rt_bind_arena(arena,sizeof arena)) return 1;
+    const uint32_t gen=cup_rt_generation(), before=cup_rt_allocation_checkpoint();
+    if (!cup_u_scene_membership_open(gen,0,0) || !cup_u_scene_membership_set_complete(gen,1) ||
+        !cup_boot_prefab_materialize_source_structure(gen,owners,2,components,9)) return 2;
+    unsigned char *value=components[3];
+    const uint32_t after=cup_rt_allocation_checkpoint();
+    if (cup_boot_prefab_admit_source_clone(gen,after,owners,2,components,9,exclusion,9,&value) ||
+        cup_boot_prefab_admit_source_clone(gen,before,owners,2,components,9,0,9,&value) ||
+        cup_boot_prefab_admit_source_clone(gen,before,owners,2,components,9,exclusion,8,&value) ||
+        cup_boot_prefab_admit_source_clone(gen+1,before,owners,2,components,9,exclusion,9,&value) ||
+        value!=components[3]) return 3;
+    exclusion[8]=2;
+    if (cup_boot_prefab_admit_source_clone(gen,before,owners,2,components,9,exclusion,9,&value) ||
+        value!=components[3] || cup_u_scene_contains_live(gen,components[1],0x020003ed,components[0]))
+        return 4;
+    exclusion[8]=1;
+    unsigned char *const saved=components[5];
+    components[5]=components[4];
+    if (cup_boot_prefab_admit_source_clone(gen,before,owners,2,components,9,exclusion,9,&value) ||
+        value!=components[3] || cup_u_scene_contains_live(gen,components[1],0x020003ed,components[0]))
+        return 5;
+    components[5]=saved;
+    if (!cup_boot_prefab_admit_source_clone(gen,before,owners,2,components,9,exclusion,9,&value) ||
+        value!=components[1] || !cup_u_scene_contains_live(gen,value,0x020003ed,components[0]) ||
+        !cup_u_scene_contains_live(gen,components[8],CUP_NATIVE_CANVAS_RENDERER,components[2]) ||
+        cup_u_scene_membership_is_persistent(gen,owners[0]))
+        return 6; /* Admission alone must not pretend to run original Awake. */
+    value=0;
+    if (cup_boot_prefab_admit_source_clone(gen,before,owners,2,components,9,exclusion,9,&value) || value)
+        return 7;
+    for (unsigned i=0;i<=CUP_PREFAB_AWAKE_COMPLETE;++i) {
+        if (!cup_rt_bind_arena(arena,sizeof arena)) return 8;
+        const uint32_t g=cup_rt_generation(), checkpoint=cup_rt_allocation_checkpoint();
+        if (!cup_u_scene_membership_open(g,0,0) || !cup_u_scene_membership_set_complete(g,1) ||
+            !cup_boot_prefab_materialize_source_structure(g,owners,2,components,9))
+            return 9;
+        status=(CupBootPrefabAwake)i;
+        expected_actor=components[1];
+        expected_transform=components[0];
+        const CupBootCloneAwakeServices services={components[0],noise_test,&calls,settings_test,&status};
+        value=components[2];
+        if (cup_boot_prefab_awake_source_clone(g,checkpoint,owners,2,components,9,exclusion,9,0,&value) ||
+            calls!=i || value!=components[2]) return 10;
+        const int ok=cup_boot_prefab_awake_source_clone(g,checkpoint,owners,2,components,9,exclusion,9,&services,&value);
+        if (calls!=i+1u || ok!=(i==CUP_PREFAB_AWAKE_COMPLETE) ||
+            value!=(ok ? components[1] : components[2])) return 11;
+    }
+    return 0;
+}
+''',os.environ["ARM11_CC"],extra_sources=("cuphead_prefab_materialize.c","cuphead_prefab_reference_boot.c",
+                    "cuphead_boot_prefab_structure.c","cuphead_boot_prefab_admission.c",
+                    "cuphead_managed_string.c","cuphead_unity_scene_view_state.c",
+                    "cuphead_scene_membership.c"))
         run_private_arm11(generated+r'''
 #include "cuphead_boot_prefab_structure.h"
 #include "cuphead_managed_string.h"
