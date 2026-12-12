@@ -135,7 +135,8 @@ def prepare_native_code(player, authored, *, snapshot_out=None):
             required=(snapshot_out,snapshot_out.with_name("startup-audio-group-init.private.c"),
                       snapshot_out.with_name("startup-audio-channels.private.c"))
             if all(p.is_file() for p in required):
-                from .cuphead_boot_audio_awake_prefix import dictionary_offset,emit as emit_awake,prove as prove_awake
+                from .cuphead_boot_audio_awake_prefix import (dictionary_offset,emit as emit_awake,
+                                                            emit_base_entry,prove as prove_awake)
                 try:
                     prove_awake(md,game)
                 except (ValueError,KeyError,TypeError,AttributeError) as exc:
@@ -147,7 +148,7 @@ def prepare_native_code(player, authored, *, snapshot_out=None):
                 else:
                     print("Original boot audio awake prefix metadata: phase=verified")
                     try:
-                        prefix=emit_awake(authored["noise"]["manager_authored"],dictionary_offset(md,digest))
+                        prefix=emit_awake(authored["noise"]["manager_authored"],dictionary_offset(md,digest))+emit_base_entry(game)
                     except (ValueError,KeyError,TypeError,AttributeError):
                         print("Original boot audio awake prefix plan: phase=unverified")
                     else:
@@ -460,6 +461,13 @@ int main(void)
 #ifdef VERIFY_NATIVE_NOISE_MANAGER
     if (!publish_original_manager(g) || publish_original_manager(g)) return 12;
 #endif
+#ifdef VERIFY_NATIVE_NOISE_AWAKE_BASE
+    unsigned char *manager=original_group_bindings.manager;
+    if (enter_observed_manager_awake(0) || enter_observed_manager_awake(g+1u) ||
+        cup_u_read_monobehaviour_use_gui_layout(manager,&value) ||
+        !enter_observed_manager_awake(g) ||
+        !cup_u_read_monobehaviour_use_gui_layout(manager,&value) || value!=0u) return 19;
+#endif
 #ifdef VERIFY_NATIVE_NOISE_SET_CHANNELS
     if (!verify_observed_set_channels(g,parts)) return 16;
 #endif
@@ -477,6 +485,9 @@ int main(void)
 #endif
     if (!cup_rt_bind_arena(arena,sizeof arena) ||
         cup_aot_boot_noise_awake_observed(g,actor,owners,NOISE_OWNERS,parts,NOISE_COMPONENTS)) return 10;
+#ifdef VERIFY_NATIVE_NOISE_AWAKE_BASE
+    if (enter_observed_manager_awake(g) || enter_observed_manager_awake(cup_rt_generation())) return 20;
+#endif
     return 0;
 }
 '''

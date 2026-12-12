@@ -646,7 +646,7 @@ def main():
                                 verify_native_selection(full_source+init_source,noise["leaf"],joined["slot"],
                                     list_proof=snapshot+route_source+emit_observed_true_profile(profile)+hooked)
                                 print("Original boot audio native awake prefix: dictionary_arm11=true "
-                                      "bgm_lists_arm11=true add_events=false manager_awake=false playback=false")
+                                      "base_arm11=true bgm_lists_arm11=true add_events=false manager_awake=false playback=false")
                                 sites=root/"startup-audio-event-sites.private.json"
                                 if event_rows is not None and sites.is_file():
                                     from .cuphead_boot_audio_event_sites import emit_registration
@@ -661,7 +661,7 @@ def main():
                                             list_proof=snapshot+route_source+emit_observed_true_profile(profile)+
                                                        hooked+registration)
                                         print("Original boot audio native add events: registration_arm11=true "
-                                              "invocation=false manager_awake=false playback=false")
+                                              "invocation=false scoped_manager_awake_arm11=true playback=false scene_boot=false")
         return 0 if joined["scope_matches"] else 1
     except (BootNoiseObservationError, KeyError, OSError, ValueError, TypeError) as exc:
         print(f"Original boot audio scope: phase={safe_reason(exc,args.mode+'_unverified')} native_execution=false")

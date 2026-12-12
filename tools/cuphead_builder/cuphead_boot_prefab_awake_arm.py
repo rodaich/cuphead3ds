@@ -23,9 +23,14 @@ def verify_base(methods):
 
 def prove_prefix(md,methods):
     proof.prove_persistent_awake(md,methods)
+    prove_base(md,methods,0x3ed)
+
+
+def prove_base(md,methods,derived_rid):
+    """Prove the exact base and linked engine setter for a direct subclass."""
     verify_base(methods)
     tables=md.game.net.mdtables
-    derived=at(tables,"TypeDef",0x3ed)
+    derived=at(tables,"TypeDef",derived_rid)
     base=at(tables,"TypeDef",0x35c)
     proof.need(table_name(derived.Extends)=="TypeDef" and derived.Extends.row is base and
                type_name(base)=="AbstractMonoBehaviour","boot_prefab_base_inheritance_unverified")
@@ -39,6 +44,8 @@ def prove_prefix(md,methods):
                and str(method.Name)=="set_useGUILayout" and blob(method.Signature).hex()=="20010102" and
                method.ImplFlags.miInternalCall and not method.Flags.mdStatic and not method.Rva,
                "boot_prefab_base_setter_unverified")
+    method=at(tables,"MethodDef",BASE&0xffffff)
+    proof.need(method.Flags.mdVirtual and not method.Flags.mdStatic,"boot_prefab_exact_base_awake_unverified")
     exact_body(md.game,methods,0x35c,BASE&0xffffff,"Awake","200001",edges={2:SETTER})
 
 

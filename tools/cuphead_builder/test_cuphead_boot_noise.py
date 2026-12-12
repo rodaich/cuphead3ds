@@ -281,13 +281,16 @@ class BootNoiseTests(unittest.TestCase):
             verify_native_selection(ascii_plan,group_record,3,os.environ["ARM11_CC"],
                                     list_proof=group_body+emit_observed_true_profile({3:(0,1)})+emit_group_init())
             from tools.cuphead_builder.cuphead_boot_audio_awake_prefix import (
-                connect_group_hooks,emit as emit_awake_prefix,expected_entries,verify_awake_archive)
+                connect_group_hooks,emit as emit_awake_prefix,emit_base_entry,expected_entries,verify_awake_archive)
             verify_awake_archive(methods)
             self.assertEqual(expected_entries(ascii_auth),((0,1),))
             self.assertEqual(expected_entries({**ascii_auth,"sounds":[]}),((0,0),))
             with self.assertRaisesRegex(ValueError,"boot_audio_dict_keys_unverified"):
                 expected_entries(no_emission)
-            hooked=connect_group_hooks(emit_group_init(),emit_awake_prefix(ascii_auth,52))
+            hooked=connect_group_hooks(emit_group_init(),emit_awake_prefix(ascii_auth,52)+emit_base_entry(methods))
+            base=methods[0x0600095f]
+            with self.assertRaisesRegex(ValueError,"boot_prefab_exact_base_awake_unverified"):
+                emit_base_entry({**methods,0x0600095f:{**base,"is_virtual":False}})
             verify_native_selection(ascii_plan,group_record,3,os.environ["ARM11_CC"],
                 list_proof=group_body+emit_channels(group_refs,mix_rows,group_record,ascii_auth)+
                            emit_observed_true_profile({3:(0,1)})+hooked)

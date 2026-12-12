@@ -7,6 +7,7 @@ AddEvents, and full Awake are explicitly not exposed by this lowering.
 from hashlib import sha256
 
 from .cuphead_boot_noise_group_init import ascii_case_identity
+from .cuphead_boot_prefab_awake_arm import BASE,prove_base,verify_base
 from .cuphead_collision_layout import CilMethodBody,_DnfileMethodBodyReader,blob,identity,rows,table_name,type_name
 from .cuphead_startup_prefab_source import need
 from .cuphead_transform_list_proof import at,exact_method
@@ -36,6 +37,28 @@ def verify_awake_archive(game):
          "boot_audio_awake_body_unverified")
 
 
+def emit_base_entry(game):
+    """Emit the original nonvirtual base call before any manager effects."""
+    verify_base(game)
+    verify_awake_archive(game)
+    call=game[0x06000c4e]["instructions"][1]["operand"]
+    need((call["table"],call["rid"],call["symbol"])==
+         ("MethodDef",BASE&0xffffff,"AbstractMonoBehaviour::Awake"),
+         "boot_audio_awake_base_call_unverified")
+    return r"""
+#define VERIFY_NATIVE_NOISE_AWAKE_BASE 1
+static int enter_observed_manager_awake(uint32_t g)
+{
+    unsigned char *manager=original_group_bindings.manager,*owner=0,*transform=0;
+    if (!g || g!=cup_rt_generation() || original_group_bindings.generation!=g ||
+        !cup_u_read_component_gameobject(manager,&owner) ||
+        !(transform=cup_u_get_transform(owner,CUP_NATIVE_TRANSFORM)) ||
+        !cup_u_scene_contains_live(g,manager,0x020003c9u,transform))
+        return 0;
+    return cup_u_set_monobehaviour_use_gui_layout(manager,0);
+}
+"""
+
 def prove(md,game):
     from .cuphead_playerdata_list_proof import check_member
     verify_awake_archive(game)
@@ -49,6 +72,8 @@ def prove(md,game):
          sha256(b"".join(i.get_bytes() for i in body.instructions)).hexdigest()==BODY and
          all(e.is_finally() for e in body.exception_handlers) and
          tuple((e.try_start,e.try_end,e.handler_start,e.handler_end) for e in body.exception_handlers)==EH,label)
+    prove_base(md,game,0x3c9)
+    need(body.instructions[1].operand.value==BASE,label)
     manager=at(t,"TypeDef",0x3c9)
     field=at(t,"Field",0x1616)
     need(any(x.row is field for x in manager.FieldList) and str(field.Name)=="dict" and
