@@ -14,6 +14,11 @@ SIGNALS = {
     "mono_started": r"^(?:Mono path\[0\]\s*=|Begin MonoManager ReloadAssembly(?:\s|$))",
     "mono_reload_complete": r"^\s*- Completed reload, in\s+[0-9.]+\s+seconds?",
     "managed_load_error": r"^(?:Could not load file or assembly\b|(?:System\.)?(?:TypeLoadException|MissingMethodException|ReflectionTypeLoadException|FileLoadException):)",
+    "managed_bad_image": r"^\s*(?:System\.)?BadImageFormatException:",
+    "managed_method_access": r"^\s*(?:System\.)?MethodAccessException:",
+    "managed_type_load": r"^\s*(?:System\.)?TypeLoadException:",
+    "managed_missing_method": r"^\s*(?:System\.)?MissingMethodException:",
+    "managed_observer_context": r"(?im)(?:^|[^A-Za-z0-9_.])CupheadUnityBootAudioObservation(?:[.: ]|$)",
     "data_error": r"^(?:Failed to load (?:PlayerSettings|globalgamemanagers)\b|Unable to (?:read|open) (?:archive file|asset bundle)\b|Failed to (?:read|open) file\b)",
     "platform_error": r"^\s*(?:\[Steamworks\.NET\]\s*)?(?:SteamAPI_Init\(\) failed\b|SteamAPI initialization failed\b|Steam is not running\b)",
 }
@@ -66,7 +71,7 @@ def summarize(root):
     error = "none"
     # Do not enumerate names from disk into output: only query fixed markers.
     phases = ("manager_scope", "manager_channel", "manager_flags", "manager_bgm_sources",
-              "manager_bgm_alternates", "manager_sounds", "manager_playlist", "write_receipt")
+              "manager_bgm_alternates", "manager_sounds", "manager_playlist")
     errors = ("invalid_cast", "reflection", "argument", "unsupported", "type_runtime", "io", "other")
     matches = [(p, e) for p in phases for e in errors
                if read_marker(receipt, f"manager.private.txt.refused_{p}_{e}")]

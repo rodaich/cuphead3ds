@@ -202,10 +202,8 @@ public static class CupheadUnityBootAudioObservation
             }
             using(var content=new StringWriter(CultureInfo.InvariantCulture)) {
                 observe(content);
-                ObservePhase("write_receipt",() => {
-                    using(var file=new FileStream(path,FileMode.CreateNew,FileAccess.Write,FileShare.None))
-                    using(var writer=new StreamWriter(file)) writer.Write(content.ToString());
-                });
+                using(var file=new FileStream(path,FileMode.CreateNew,FileAccess.Write,FileShare.None))
+                using(var writer=new StreamWriter(file)) writer.Write(content.ToString());
             }
         } catch(Exception error) {
             // Never retain or surface exception text or fields.
