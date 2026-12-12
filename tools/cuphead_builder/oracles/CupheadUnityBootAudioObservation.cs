@@ -138,6 +138,11 @@ public static class CupheadUnityBootAudioObservation
             case "System.ExecutionEngineException": return "execution_engine";
             case "System.InvalidProgramException": return "invalid_program";
             case "System.Security.VerificationException": return "verification";
+            case "System.Security.SecurityException": return "security";
+            case "System.MissingMethodException":
+            case "System.MissingFieldException":
+            case "System.MissingMemberException": return "runtime_missing_member";
+            case "System.Runtime.Serialization.SerializationException": return "serialization";
             case "System.Reflection.AmbiguousMatchException": return "ambiguous_match";
             case "System.TypeLoadException":
             case "System.TypeInitializationException": return "type_runtime";

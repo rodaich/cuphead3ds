@@ -109,6 +109,12 @@ static class Program
                         assembly=="CupheadBootAudioObserver" &&
                         !game.AssemblyReferences.Any(r=>r.Name==assembly));
                 phase="weave_observer_scope_refused";
+                var gameCore=game.AssemblyReferences.Single(r=>r.Name=="mscorlib");
+                var helperCore=module.AssemblyReferences.Single(r=>r.Name=="mscorlib");
+                using (var playerCore=ModuleDefinition.ReadModule(Path.Combine(managed,"mscorlib.dll"),parameters)) {
+                    Require(helperCore.FullName==playerCore.Assembly.Name.FullName &&
+                            gameCore.FullName==playerCore.Assembly.Name.FullName);
+                }
                 scope=ObserverScope(game,true);
                 var observer=module.Types.Single(t=>t.FullName=="CupheadUnityBootAudioObservation");
                 phase="weave_manager_prefix_refused";

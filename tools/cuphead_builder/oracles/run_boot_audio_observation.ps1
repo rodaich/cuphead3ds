@@ -27,7 +27,12 @@ try {
     $csc = Join-Path $env:WINDIR 'Microsoft.NET/Framework64/v4.0.30319/csc.exe'
     $core = Join-Path $managed 'UnityEngine.CoreModule.dll'
     $audio = Join-Path $managed 'UnityEngine.AudioModule.dll'
-    & $csc /nologo /target:library "/reference:$core" "/reference:$audio" "/out:$helper" "$observer" *> $null
+    $mscorlib = Join-Path $managed 'mscorlib.dll'
+    if (!(Test-Path -LiteralPath $mscorlib -PathType Leaf)) {
+        $phase = 'original_mono_core_unavailable'
+        throw 'original Mono profile missing'
+    }
+    & $csc /nologo /noconfig /nostdlib+ /target:library "/reference:$mscorlib" "/reference:$core" "/reference:$audio" "/out:$helper" "$observer" *> $null
     if ($LASTEXITCODE -ne 0) { throw 'observer compiler' }
     $phase = 'weaver_build_refused'
     $project = Join-Path $PSScriptRoot 'BootAudioWeaver/BootAudioWeaver.csproj'

@@ -73,15 +73,18 @@ def summarize(root):
     phases = ("manager_scope", "manager_channel", "manager_flags", "manager_bgm_sources",
               "manager_bgm_alternates", "manager_sounds", "manager_playlist", "capture")
     errors = ("invalid_cast", "reflection", "argument", "unsupported", "type_runtime", "io", "other", "not_implemented",
-              "execution_engine", "invalid_program", "verification", "ambiguous_match")
+              "execution_engine", "invalid_program", "verification", "ambiguous_match", "security",
+              "runtime_missing_member", "serialization")
     matches = [(p, e) for p in phases for e in errors
                if read_marker(receipt, f"manager.private.txt.refused_{p}_{e}")]
     if len(matches) == 1:
         stage, error = matches[0]
     elif matches:
         stage = "ambiguous"
+    role_errors=[e for e in errors if read_marker(receipt, f"roles.private.txt.refused_capture_{e}")]
+    role_error=role_errors[0] if len(role_errors)==1 else "ambiguous" if role_errors else "none"
     return ("log=" + log + " " + " ".join(f"{name}={int(value)}" for name, value in bits.items())
-            + f" manager_failure_stage={stage} manager_failure_class={error}")
+            + f" manager_failure_stage={stage} manager_failure_class={error} roles_failure_class={role_error}")
 
 
 def main():
