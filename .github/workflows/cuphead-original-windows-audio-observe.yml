@@ -8,6 +8,7 @@ on:
       - '.github/workflows/cuphead-original-windows-audio-observe.yml'
       - 'tools/cuphead_builder/cuphead_boot_audio_windows_inputs.py'
       - 'tools/cuphead_builder/test_cuphead_boot_audio_windows_inputs.py'
+      - 'tools/cuphead_builder/*boot_audio_launch_status.py'
       - 'tools/cuphead_builder/cuphead_boot_noise_observation.py'
       - 'tools/cuphead_builder/test_cuphead_boot_noise_observation.py'
       - 'tools/cuphead_builder/oracles/BootAudioWeaver/**'
@@ -32,7 +33,7 @@ jobs:
         with:
           dotnet-version: '8.0.x'
       - name: Test archive scope
-        run: python -m unittest tools.cuphead_builder.test_cuphead_boot_audio_windows_inputs tools.cuphead_builder.test_cuphead_boot_noise_observation
+        run: python -m unittest tools.cuphead_builder.test_cuphead_boot_audio_windows_inputs tools.cuphead_builder.test_cuphead_boot_noise_observation tools.cuphead_builder.test_cuphead_boot_audio_launch_status
       - name: Stage the authorized original privately
         env:
           CUPHEAD_INSTALLATION_URL: ${{ secrets.CUPHEAD_INSTALLATION_URL }}

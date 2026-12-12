@@ -143,24 +143,35 @@ public static class CupheadUnityBootAudioObservation
         output.WriteLine("end");
     }
 
+    private static void Mark(string path)
+    {
+        // Diagnostic files are empty and remain in the disposable session.
+        using (new FileStream(path,FileMode.CreateNew,FileAccess.Write,FileShare.Read)) {}
+    }
+
     private static void Capture(string leaf, Action<TextWriter> observe)
     {
-        string dir=Environment.GetEnvironmentVariable("CUPHEAD_AUDIO_PROBE_PRIVATE");
-        if (String.IsNullOrEmpty(dir) || !Path.IsPathRooted(dir) || !Directory.Exists(dir)) return;
+        string path=null;
         try {
+            string dir=Environment.GetEnvironmentVariable("CUPHEAD_AUDIO_PROBE_PRIVATE");
+            if (String.IsNullOrEmpty(dir) || !Path.IsPathRooted(dir) || !Directory.Exists(dir)) return;
+            path=Path.Combine(dir,leaf);
+            try {
+                Mark(path+".entered");
+            } catch(IOException) {
+                if (!File.Exists(path+".entered")) throw;
+                // Even an earlier refused observation makes this ambiguous.
+                Mark(path+".duplicate");
+                return;
+            }
             using(var content=new StringWriter(CultureInfo.InvariantCulture)) {
                 observe(content);
-                string path=Path.Combine(dir,leaf);
-                if (File.Exists(path)) {
-                    // The startup scope is ambiguous if another instance fires.
-                    using (new FileStream(path+".duplicate",FileMode.Create,FileAccess.Write)) {}
-                    return;
-                }
                 using(var file=new FileStream(path,FileMode.CreateNew,FileAccess.Write,FileShare.None))
                 using(var writer=new StreamWriter(file)) writer.Write(content.ToString());
             }
         } catch(Exception) {
-            // Observe without replacing behavior, exceptions, or player logs.
+            // No exception, payload or path goes to the original player's log.
+            if (path!=null) { try { Mark(path+".refused"); } catch(Exception) {} }
         }
     }
 

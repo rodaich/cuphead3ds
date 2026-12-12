@@ -96,7 +96,7 @@ try {
             $selected = Get-Content -LiteralPath $selection -Raw
         } catch { continue }
         if ($capture -notmatch '^cuphead-boot-audio-preawake-v1 ' -or $capture -notmatch '(\r?\n)end\r?\n$' -or
-            $selected -notmatch '^cuphead-noise-selection-v2 ') { continue }
+            $selected -notmatch '^cuphead-noise-selection-v2 ' -or $selected -notmatch '(\r?\n)end\r?\n$') { continue }
         $captured = $true
         break
     }
@@ -116,12 +116,23 @@ try {
         $phase = 'ambiguous_startup_instances'
         throw 'duplicate observation'
     }
+    if (@(Get-ChildItem -LiteralPath $receipt -Filter '*.refused').Count) {
+        $phase = 'observer_refusal_marker'
+        throw 'observer capture refused'
+    }
     Write-Output "prepatch_managed_sha256=$original" "loaded_engine_sha256=$engineHash" |
         Set-Content -LiteralPath (Join-Path $receipt 'identity.private.txt') -Encoding ascii
     Write-Host 'Original boot audio player: callbacks_observed=true playability=false scope_admission=false'
     exit 0
 } catch {
     Write-Host "Original boot audio player: phase=$phase; playability=false"
+    if ($null -ne $proc) {
+        try {
+            # Read only a bounded portion of the private log. Only fixed
+            # diagnostic flags from the classifier appear in workflow output.
+            python -m tools.cuphead_builder.cuphead_boot_audio_launch_status "$Root" 2>$null
+        } catch {}
+    }
     exit 1
 } finally {
     if ($proc -and !$proc.HasExited) { try { $proc.Kill($true); $proc.WaitForExit(5000) | Out-Null } catch {} }
