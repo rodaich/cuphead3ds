@@ -127,3 +127,35 @@ class CompleteSelectionStateTests(unittest.TestCase):
         leaf["audio"][1]=row(2,neutral)
         with self.assertRaisesRegex(BootNoiseObservationError,"authored_collision"):
             bind_selected_audio(observed,leaf)
+
+
+class RootAudioRoleTests(unittest.TestCase):
+    def test_uses_reference_identity_not_runtime_component_order(self):
+        from tools.cuphead_builder.cuphead_boot_noise_observation import bind_selected_audio
+        scalar=[5,121,1,0,1065353216,0,1065353216,1090519040,0]
+        links={"clip":{"status":"authored_null"},"mixer":{"status":"resolved_source_only"}}
+        leaf={"kinds":[["Transform","AudioSource","AudioSource"],["AudioSource"]],
+              "audio":[{"slot":i,"scalars":scalar,"links":links} for i in (1,2,3)]}
+        selection=(b"cuphead-noise-selection-v4 0 2\n"
+                   b"A 5 121 1 0 1065353216 0 1065353216 1090519040 0 0 1 -200\n"
+                   b"A 5 121 1 0 1065353216 0 1065353216 1090519040 0 0 1 -201\nend\n")
+        manager={"bgmSources":[],"bgmAlternates":None,"sounds":[{"key":"M","trigger":-4,"sources":[
+                   {"audio_slot":1,"noLoop":0},{"audio_slot":3,"noLoop":1},{"audio_slot":None,"noLoop":0}]}],
+                 "bgmPlaylist":[]}
+        roles=(b"cuphead-noise-source-roles-v1\nV 0\nV 0\nG 1\nK -4 1 77\nV 3\n"
+               b"S -201 0\nS -202 1\nS 0 0\nG 0\nend\n")
+        self.assertEqual(bind_selected_audio(selection,leaf,roles,manager),2)
+        self.assertEqual(bind_selected_audio(selection.replace(b"v4 0 2",b"v4 1 2"),leaf,roles,manager),1)
+        with self.assertRaisesRegex(BootNoiseObservationError,"roles_not_observed"):
+            bind_selected_audio(selection,leaf)
+        for before,after,reason in (
+            (b"S -202 1", b"S -200 1", "wrong_reference"),
+            (b"S 0 0", b"S -203 0", "wrong_reference"),
+            (b"K -4 1 77", b"K -4 1 78", "bad_graph"),
+            (b"S -201 0", b"S -201 1", "bad_graph"),
+        ):
+            with self.subTest(reason=reason), self.assertRaisesRegex(BootNoiseObservationError,reason):
+                bind_selected_audio(selection,leaf,roles.replace(before,after),manager)
+        manager["sounds"][0]["sources"][0]["audio_slot"]=3
+        with self.assertRaisesRegex(BootNoiseObservationError,"no_root_witness"):
+            bind_selected_audio(selection,leaf,roles.replace(b"S -201 0",b"S -202 0"),manager)

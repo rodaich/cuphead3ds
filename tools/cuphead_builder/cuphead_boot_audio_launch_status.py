@@ -62,7 +62,7 @@ def summarize(root):
     log, text = read_log(root / "unity.private.log")
     bits = {name: bool(re.search(pattern, text, re.M | re.I)) for name, pattern in SIGNALS.items()}
     receipt = root / "receipts"
-    for role in ("manager", "selection"):
+    for role in ("manager", "selection", "roles"):
         for state in ("entered", "refused", "duplicate", "refused_scope", "refused_field",
                       "refused_empty_backing", "refused_engine_selection", "refused_shape",
                       "refused_exception"):
@@ -72,7 +72,8 @@ def summarize(root):
     # Do not enumerate names from disk into output: only query fixed markers.
     phases = ("manager_scope", "manager_channel", "manager_flags", "manager_bgm_sources",
               "manager_bgm_alternates", "manager_sounds", "manager_playlist", "capture")
-    errors = ("invalid_cast", "reflection", "argument", "unsupported", "type_runtime", "io", "other")
+    errors = ("invalid_cast", "reflection", "argument", "unsupported", "type_runtime", "io", "other", "not_implemented",
+              "execution_engine", "invalid_program", "verification", "ambiguous_match")
     matches = [(p, e) for p in phases for e in errors
                if read_marker(receipt, f"manager.private.txt.refused_{p}_{e}")]
     if len(matches) == 1:

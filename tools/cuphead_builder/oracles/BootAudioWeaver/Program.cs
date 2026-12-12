@@ -44,6 +44,7 @@ static class Program
         Field(group,"sources",0x04001619);
         Field(group,"trigger",0x0400161a);
         Field(group,"key",0x0400161b);
+        Field(source,"audio",0x04001621);
         Field(source,"noLoop",0x04001625);
         return keys.ToArray();
     }

@@ -134,6 +134,11 @@ public static class CupheadUnityBootAudioObservation
             case "System.MemberAccessException": return "reflection";
             case "System.ArgumentException": return "argument";
             case "System.NotSupportedException": return "unsupported";
+            case "System.NotImplementedException": return "not_implemented";
+            case "System.ExecutionEngineException": return "execution_engine";
+            case "System.InvalidProgramException": return "invalid_program";
+            case "System.Security.VerificationException": return "verification";
+            case "System.Reflection.AmbiguousMatchException": return "ambiguous_match";
             case "System.TypeLoadException":
             case "System.TypeInitializationException": return "type_runtime";
             case "System.IO.IOException":
@@ -221,8 +226,86 @@ public static class CupheadUnityBootAudioObservation
         }
     }
 
+    private static System.Collections.IList RoleList(object value,Type element)
+    {
+        if (ObjectReference(value,null)) return null;
+        Type list=value.GetType();
+        var view=value as System.Collections.IList;
+        Check(view!=null && list.IsGenericType && list.GetGenericTypeDefinition()==typeof(List<>) &&
+              list.GetGenericArguments()[0]==element && view.Count>=0 && view.Count<=64,"shape");
+        return view;
+    }
+
+    private static void WriteRoleSources(TextWriter output,object value,Type source)
+    {
+        var rows=RoleList(value,source);
+        int count=rows==null?0:rows.Count;
+        output.Write("V");
+        Word(output,count);
+        output.WriteLine();
+        for (int i=0;i<count;++i) {
+            object row=rows[i];
+            Check(!ObjectReference(row,null) && row.GetType()==source,"shape");
+            var refField=Field(source,"audio");
+            Check(refField.FieldType==typeof(AudioSource),"field");
+            var audio=(AudioSource)refField.GetValue(row);
+            int id=0;
+            if (!ObjectReference(audio,null)) {
+                Check(audio!=null,"shape"); // Refuse a destroyed Unity wrapper.
+                id=audio.GetInstanceID();
+                Check(id!=0,"shape");
+            }
+            output.Write("S");
+            Word(output,id);
+            Word(output,(bool)Field(source,"noLoop").GetValue(row)?1:0);
+            output.WriteLine();
+        }
+    }
+
+    private static void WriteRoleGroups(TextWriter output,object value,Type group,Type source)
+    {
+        var rows=RoleList(value,group);
+        int count=rows==null?0:rows.Count;
+        output.Write("G");
+        Word(output,count);
+        output.WriteLine();
+        for (int i=0;i<count;++i) {
+            object row=rows[i];
+            Check(!ObjectReference(row,null) && row.GetType()==group,"shape");
+            string key=(string)Field(group,"key").GetValue(row);
+            Check(key!=null && key.Length<=2048,"shape");
+            output.Write("K");
+            Word(output,Convert.ToInt32(Field(group,"trigger").GetValue(row),CultureInfo.InvariantCulture));
+            Word(output,key.Length);
+            for (int j=0;j<key.Length;++j) Word(output,key[j]);
+            output.WriteLine();
+            WriteRoleSources(output,Field(group,"sources").GetValue(row),source);
+        }
+    }
+
+    private static void WriteRoles(Component manager,TextWriter output)
+    {
+        Check(!ObjectReference(manager,null),"scope");
+        Type t=manager.GetType();
+        Check(t.FullName=="AudioManagerComponent" && t.Assembly.GetName().Name=="Assembly-CSharp","scope");
+        const BindingFlags Nested=BindingFlags.Public|BindingFlags.NonPublic;
+        Type group=t.GetNestedType("SoundGroup",Nested);
+        Check(group!=null && group.DeclaringType==t,"scope");
+        Type beside=t.GetNestedType("Source",Nested),under=group.GetNestedType("Source",Nested);
+        Check((beside==null)!=(under==null),"scope");
+        Type source=beside??under;
+        Check(source.Assembly==t.Assembly && source.DeclaringType==(beside==null?group:t),"scope");
+        output.WriteLine("cuphead-noise-source-roles-v1");
+        WriteRoleSources(output,Field(t,"bgmSources").GetValue(manager),source);
+        WriteRoleSources(output,Field(t,"bgmAlternates").GetValue(manager),source);
+        WriteRoleGroups(output,Field(t,"sounds").GetValue(manager),group,source);
+        WriteRoleGroups(output,Field(t,"bgmPlaylist").GetValue(manager),group,source);
+        output.WriteLine("end");
+    }
+
     public static void CaptureManager(Component manager)
     {
+        Capture("roles.private.txt",writer=>WriteRoles(manager,writer));
         Capture("manager.private.txt",writer=>WriteManager(manager,writer));
     }
 
@@ -236,7 +319,7 @@ public static class CupheadUnityBootAudioObservation
         Capture("selection.private.txt",writer=> {
             AudioSource[] candidates;
             int selected=SelectedNoiseSource(actor,out candidates);
-            writer.Write("cuphead-noise-selection-v3");
+            writer.Write("cuphead-noise-selection-v4");
             Word(writer,selected);
             Word(writer,candidates.Length);
             writer.WriteLine();
@@ -257,6 +340,7 @@ public static class CupheadUnityBootAudioObservation
                 Word(writer,FloatWord(source.panStereo));
                 Word(writer,ObjectReference(source.clip,null)?0:1);
                 Word(writer,ObjectReference(source.outputAudioMixerGroup,null)?0:1);
+                Word(writer,source.GetInstanceID());
                 writer.WriteLine();
             }
             writer.WriteLine("end");
