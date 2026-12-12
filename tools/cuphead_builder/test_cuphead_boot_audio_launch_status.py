@@ -2,7 +2,10 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 import unittest
 
-from .cuphead_boot_audio_launch_status import MAX_LOG, summarize
+if __package__:
+    from .cuphead_boot_audio_launch_status import MAX_LOG, summarize
+else:
+    from cuphead_boot_audio_launch_status import MAX_LOG, summarize
 
 
 class LaunchStatusTest(unittest.TestCase):
