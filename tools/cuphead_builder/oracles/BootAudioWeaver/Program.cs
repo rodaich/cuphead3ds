@@ -85,6 +85,87 @@ static class Program
                 call.ReturnType.FullName=="System.Void");
     }
 
+    static string[] EventScope(ModuleDefinition game, bool original)
+    {
+        var manager=game.Types.Single(t=>t.FullName=="AudioManagerComponent");
+        var setup=manager.Methods.Single(m=>m.Name=="AddEvents" && m.HasBody && !m.IsStatic &&
+                                           m.ReturnType.FullName=="System.Void" && m.Parameters.Count==0);
+        Require(!setup.Body.HasExceptionHandlers &&
+                (!original || (setup.MetadataToken.ToUInt32()==0x06000c51 && setup.Body.Instructions.Count==116)));
+        var code=setup.Body.Instructions;
+        var keys=new System.Collections.Generic.List<string>();
+        var targets=code.Where(i=>i.OpCode==OpCodes.Ldftn).ToArray();
+        Require(targets.Length==27);
+        foreach (var target in targets) {
+            var method=target.Operand as MethodDefinition;
+            Require(method!=null && method.DeclaringType==manager && !method.IsStatic);
+            var ctor=target.Next.Operand as MethodReference;
+            Require(target.Next.OpCode==OpCodes.Newobj && ctor!=null && ctor.Name==".ctor" &&
+                    ctor.Parameters.Count==2 && ctor.Parameters[0].ParameterType.FullName=="System.Object" &&
+                    ctor.Parameters[1].ParameterType.FullName=="System.IntPtr");
+            var addition=target.Next.Next;
+            FieldReference slot;
+            if (addition.OpCode==OpCodes.Callvirt && addition.Operand is MethodReference append && append.Name=="Add") {
+                var check=code.Single(i=>i.OpCode==OpCodes.Ldsfld && i.Operand is FieldReference f && f.Name=="OnCheckEvent");
+                slot=(FieldReference)check.Operand;
+                var list=append.DeclaringType as GenericInstanceType;
+                Require(slot.DeclaringType.FullName=="AudioManager" && list!=null &&
+                        list.ElementType.FullName=="System.Collections.Generic.List`1" &&
+                        list.GenericArguments.Count==1 && list.GenericArguments[0].FullName==ctor.DeclaringType.FullName &&
+                        slot.FieldType.FullName==list.FullName && target.Previous.Previous==check &&
+                        (!original || slot.MetadataToken.ToUInt32()==0x04001574));
+            } else {
+                var add=addition.Operand as MethodDefinition;
+                Require(addition.OpCode==OpCodes.Call && add!=null && add.IsStatic && add.HasBody &&
+                        add.Name.StartsWith("add_",StringComparison.Ordinal) && add.Parameters.Count==1 &&
+                        add.Parameters[0].ParameterType.FullName==ctor.DeclaringType.FullName &&
+                        (add.DeclaringType.FullName=="AudioManager" || add.DeclaringType.FullName=="SceneLoader"));
+                var body=add.Body.Instructions;
+                slot=(FieldReference)body.Single(i=>i.OpCode==OpCodes.Ldsfld).Operand;
+                var pointer=(FieldReference)body.Single(i=>i.OpCode==OpCodes.Ldsflda).Operand;
+                Require(pointer.FullName==slot.FullName && slot.DeclaringType==add.DeclaringType &&
+                        slot.FieldType.FullName==ctor.DeclaringType.FullName &&
+                        slot.Name==add.Name.Substring(4));
+            }
+            keys.Add(slot.FullName+" => "+method.FullName+":"+ctor.DeclaringType.FullName);
+        }
+        Require(keys.Distinct(StringComparer.Ordinal).Count()==27 && targets.Take(25).All(i=>
+                    ((MethodReference)i.Next.Next.Operand).DeclaringType.FullName!="SceneLoader") &&
+                targets.Skip(25).All(i=>((MethodReference)i.Next.Next.Operand).DeclaringType.FullName=="SceneLoader"));
+        return keys.ToArray();
+    }
+
+    static void AppendEventsObserver(ModuleDefinition game,TypeDefinition observer)
+    {
+        var code=game.Types.Single(t=>t.FullName=="AudioManagerComponent").Methods
+            .Single(m=>m.Name=="AddEvents").Body;
+        var ret=code.Instructions.Single(i=>i.OpCode==OpCodes.Ret);
+        var probe=observer.Methods.Single(m=>m.Name=="CaptureEvents" && m.IsPublic && m.IsStatic &&
+            m.Parameters.Count==1 && m.Parameters[0].ParameterType.FullName=="UnityEngine.Component" &&
+            m.ReturnType.FullName=="System.Void");
+        var il=code.GetILProcessor();
+        // Preserve original branch labels targeting return: their existing
+        // instruction now loads the receiver for the read-only epilogue.
+        ret.OpCode=OpCodes.Ldarg_0;
+        var call=il.Create(OpCodes.Call,game.ImportReference(probe));
+        il.InsertAfter(ret,call);
+        il.InsertAfter(call,il.Create(OpCodes.Ret));
+    }
+
+    static void CheckEventsObserver(ModuleDefinition game,string assembly)
+    {
+        var code=game.Types.Single(t=>t.FullName=="AudioManagerComponent").Methods
+            .Single(m=>m.Name=="AddEvents").Body.Instructions;
+        Require(code.Count==118 && code[code.Count-3].OpCode==OpCodes.Ldarg_0 &&
+                code[code.Count-2].OpCode==OpCodes.Call && code[code.Count-1].OpCode==OpCodes.Ret &&
+                code[code.Count-2].Operand is MethodReference hook && hook.Name=="CaptureEvents" &&
+                hook.DeclaringType.FullName=="CupheadUnityBootAudioObservation" &&
+                hook.DeclaringType.Scope is AssemblyNameReference scope && scope.Name==assembly &&
+                !hook.HasThis && hook.Parameters.Count==1 &&
+                hook.Parameters[0].ParameterType.FullName=="UnityEngine.Component" &&
+                hook.ReturnType.FullName=="System.Void");
+    }
+
     static int Main(string[] args)
     {
         string phase="weave_configuration_refused";
@@ -108,7 +189,7 @@ static class Program
             resolver.AddSearchDirectory(managed);
             var parameters=new ReaderParameters { InMemory=true, AssemblyResolver=resolver };
             string assembly;
-            string[] scope;
+            string[] scope,eventScope;
             using(var game=ModuleDefinition.ReadModule(games,parameters))
             using(var module=ModuleDefinition.ReadModule(helper,parameters)) {
                 phase="weave_assembly_scope_refused";
@@ -124,11 +205,15 @@ static class Program
                             gameCore.FullName==playerCore.Assembly.Name.FullName);
                 }
                 scope=ObserverScope(game,true);
+                phase="weave_event_scope_refused";
+                eventScope=EventScope(game,true);
                 var observer=module.Types.Single(t=>t.FullName=="CupheadUnityBootAudioObservation");
                 phase="weave_manager_prefix_refused";
                 Prefix(game,observer,"CaptureManager","AudioManagerComponent",0x020003c9,0x06000c4e);
                 phase="weave_selection_prefix_refused";
                 Prefix(game,observer,"CaptureSelection","AudioNoiseHandler",0x020003ce,0x06000cad);
+                phase="weave_event_epilogue_refused";
+                AppendEventsObserver(game,observer);
                 phase="weave_write_refused";
                 using var output=new FileStream(temporary,FileMode.CreateNew,FileAccess.ReadWrite,FileShare.None);
                 created=true;
@@ -139,6 +224,9 @@ static class Program
                 Require(ObserverScope(check,false).SequenceEqual(scope,StringComparer.Ordinal));
                 CheckPrefix(check,"AudioManagerComponent","CaptureManager",assembly);
                 CheckPrefix(check,"AudioNoiseHandler","CaptureSelection",assembly);
+                phase="weave_event_readback_refused";
+                Require(EventScope(check,false).SequenceEqual(eventScope,StringComparer.Ordinal));
+                CheckEventsObserver(check,assembly);
             }
             phase="weave_replace_refused";
             File.Move(temporary,games,true);

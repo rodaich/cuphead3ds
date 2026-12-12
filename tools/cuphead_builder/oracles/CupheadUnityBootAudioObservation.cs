@@ -362,6 +362,100 @@ public static class CupheadUnityBootAudioObservation
         Capture("manager.private.txt",writer=>WriteManager(manager,writer));
     }
 
+    // Only observe the actual event invocation lists after the original
+    // AddEvents returns. Never invoke delegates or touch scene statics when
+    // neither original branch ran.
+    private static readonly string[,] EventSlots = {
+        {"OnPlayBGMEvent","StartBGM"}, {"OnPlayBGMPlaylistEvent","StartBGMPlaylist"},
+        {"OnSnapshotEvent","SnapshotTransition"}, {"OnCheckEvent","OnIsPlaying"},
+        {"OnPlayEvent","OnPlay"}, {"OnPlayLoopEvent","OnPlayLoop"}, {"OnStopEvent","OnStop"},
+        {"OnPauseEvent","OnPause"}, {"OnUnpauseEvent","OnUnpause"}, {"OnFollowObject","OnFollowOject"},
+        {"OnPanEvent","OnPan"}, {"OnStopAllEvent","OnStopAll"}, {"OnStopBGMEvent","OnStopBGM"},
+        {"OnPauseAllSFXEvent","OnPauseAllSFX"}, {"OnUnpauseAllSFXEvent","OnUnpauseAllSFX"},
+        {"OnBGMSlowdown","OnBGMSlowdown"}, {"OnSFXSlowDown","OnSFXSlowDown"},
+        {"OnSFXFadeVolume","OnSFXVolume"}, {"OnSFXFadeVolumeLinear","OnSFXVolumeLinear"},
+        {"OnBGMPitchWarble","OnBGMWarblePitch"}, {"OnAttenuation","OnAttenuation"},
+        {"OnPlayManualBGM","PlayManualBGMTrack"}, {"OnStopManualBGMTrackEvent","StopManualBGMTrack"},
+        {"OnBGMFadeVolume","OnBGMVolumeFade"}, {"OnStartBGMAlternate","StartBGMAlternate"},
+    };
+    private const BindingFlags OwnStatic=BindingFlags.Static | BindingFlags.Public |
+                                         BindingFlags.NonPublic | BindingFlags.DeclaredOnly;
+
+    private static FieldInfo EventField(Type owner,string name)
+    {
+        FieldInfo field=owner.GetField(name,OwnStatic);
+        Check(field!=null && field.DeclaringType==owner && field.IsStatic,"events_field");
+        return field;
+    }
+
+    private static void WriteEventSlot(TextWriter output, int index, object manager, Type owner, string name,
+                                       string[] handlers, bool list)
+    {
+        FieldInfo field=EventField(owner,name);
+        object value=field.GetValue(null);
+        Check(!ObjectReference(value,null) && value.GetType()==field.FieldType,"events_slot_type");
+        var records=new List<Delegate>();
+        if (list) {
+            Type type=field.FieldType;
+            Check(type.IsGenericType && type.GetGenericTypeDefinition()==typeof(List<>),"events_list_type");
+            var measured=value as System.Collections.IList;
+            Check(measured!=null && measured.Count<=128,"events_list_bounds");
+            for (int i=0;i<measured.Count;++i) {
+                var entry=measured[i] as Delegate;
+                Check(entry!=null && entry.GetType()==type.GetGenericArguments()[0] &&
+                      entry.GetInvocationList().Length==1,"events_list_entry");
+                records.Add(entry);
+            }
+        } else {
+            var combined=value as Delegate;
+            Check(combined!=null,"events_delegate");
+            records.AddRange(combined.GetInvocationList());
+        }
+        int prior=records.Count-handlers.Length;
+        Check(prior>=0 && records.Count<=128,"events_delegate_bounds");
+        for (int i=0;i<prior;++i)
+            Check(!ObjectReference(records[i].Target,manager),"events_duplicate_manager");
+        var host=manager.GetType();
+        for (int i=0;i<handlers.Length;++i) {
+            Delegate actual=records[prior+i];
+            MethodInfo method=host.GetMethod(handlers[i],Own);
+            Check(method!=null && !method.IsStatic && actual.Method.Equals(method) &&
+                  ObjectReference(actual.Target,manager),"events_tail");
+        }
+        output.Write("E");
+        Word(output,index); Word(output,prior); Word(output,handlers.Length);
+        output.WriteLine();
+    }
+
+    private static void WriteEvents(Component manager,TextWriter output)
+    {
+        Type type=manager.GetType();
+        Check(type.FullName=="AudioManagerComponent" && type.Assembly.GetName().Name=="Assembly-CSharp",
+              "events_manager");
+        var audio=type.Assembly.GetType("AudioManager",false);
+        Check(audio!=null && EventSlots.GetLength(0)==25,"events_owner");
+        bool music=(bool)Field(type,"autoplayBGM").GetValue(manager);
+        bool playlist=(bool)Field(type,"autoplayBGMPlaylist").GetValue(manager);
+        output.Write("cuphead-boot-audio-add-events-v1");
+        Word(output,music?1:0); Word(output,playlist?1:0); output.WriteLine();
+        for (int i=0;i<25;++i)
+            WriteEventSlot(output,i,manager,audio,EventSlots[i,0],new string[]{EventSlots[i,1]},i==3);
+        if (music || playlist) {
+            var scene=type.Assembly.GetType("SceneLoader",false);
+            Check(scene!=null,"events_scene_owner");
+            var handlers=new List<string>();
+            if (music) handlers.Add("StartBGM");
+            if (playlist) handlers.Add("StartBGMPlaylist");
+            WriteEventSlot(output,25,manager,scene,"OnLoaderCompleteEvent",handlers.ToArray(),false);
+        }
+        output.WriteLine("end");
+    }
+
+    public static void CaptureEvents(Component manager)
+    {
+        Capture("events.private.txt",writer=>WriteEvents(manager,writer));
+    }
+
     private static int FloatWord(float value)
     {
         return BitConverter.ToInt32(BitConverter.GetBytes(value),0);

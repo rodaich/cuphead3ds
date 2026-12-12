@@ -266,3 +266,21 @@ class OriginalPreawakeScalarTests(unittest.TestCase):
                 read_preawake_storage(changed,authored,require_state=True)
         with self.assertRaisesRegex(BootNoiseObservationError,"state_not_observed"):
             read_preawake_storage(CAPTURE,PAYLOAD,require_state=True)
+
+
+class BootEventReceiptTests(unittest.TestCase):
+    def test_complete_ordered_tail_and_optional_completions(self):
+        from tools.cuphead_builder.cuphead_boot_noise_observation import event_receipt
+        manager={"autoplayBGM":False,"autoplayBGMPlaylist":0}
+        rows=["E "+str(x)+" 0 1" for x in range(25)]
+        rows[9]="E 9 2 1"
+        def receipt(head,entries):
+            return "\r\n".join(["cuphead-boot-audio-add-events-v1 "+head,*entries,"end",""])
+        self.assertEqual(event_receipt(receipt("0 0",rows),manager)[9],(2,1))
+        with self.assertRaisesRegex(ValueError,"boot_audio_events_observation_unverified"):
+            event_receipt(receipt("0 0",rows+["E 25 0 1"]),manager)
+        manager={"autoplayBGM":1,"autoplayBGMPlaylist":True}
+        self.assertEqual(event_receipt(receipt("1 1",rows+["E 25 3 2"]),manager)[25],(3,2))
+        for bad in ("E 25 3 1","E 24 3 2","E 25 127 2","E 25 03 2"):
+            with self.assertRaisesRegex(ValueError,"boot_audio_events_observation_unverified"):
+                event_receipt(receipt("1 1",rows+[bad]),manager)

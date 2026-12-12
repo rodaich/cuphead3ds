@@ -47,6 +47,7 @@ try {
             'weave_configuration_refused','weave_game_digest_refused','weave_module_read_refused',
             'weave_assembly_scope_refused','weave_observer_scope_refused','weave_manager_prefix_refused',
             'weave_selection_prefix_refused','weave_write_refused','weave_write_resolution_refused',
+            'weave_event_scope_refused','weave_event_epilogue_refused','weave_event_readback_refused',
             'weave_readback_refused','weave_replace_refused'
         )
         if ($weave.Count -eq 1 -and $weavePhases -ccontains $weave[0]) { $phase = $weave[0] }
@@ -99,6 +100,8 @@ try {
     $proc.BeginErrorReadLine()
     $manager = Join-Path $receipt 'manager.private.txt'
     $selection = Join-Path $receipt 'selection.private.txt'
+    $events = Join-Path $receipt 'events.private.txt'
+    $eventGrace = $null
     $deadline = [DateTime]::UtcNow.AddSeconds(60)
     $managerValid = $false
     $selectionValid = $false
@@ -107,7 +110,10 @@ try {
         $managerValid = Test-CompleteReceipt $manager 262144 'cuphead-boot-audio-preawake-v2 '
         $selectionValid = Test-CompleteReceipt $selection 65536 'cuphead-noise-selection-v5 '
         if ($selectionValid -and ($managerValid -or (Test-Path -LiteralPath "$manager.refused" -PathType Leaf))) {
-            break
+            if ($null -eq $eventGrace) { $eventGrace = [DateTime]::UtcNow.AddSeconds(4) }
+            if ((Test-CompleteReceipt $events 65536 'cuphead-boot-audio-add-events-v1 ') -or
+                (Test-Path -LiteralPath "$events.refused" -PathType Leaf) -or
+                [DateTime]::UtcNow -ge $eventGrace) { break }
         }
     }
     if (!$selectionValid -or $proc.HasExited) {

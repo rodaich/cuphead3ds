@@ -448,6 +448,32 @@ def verify_join(root, authored, *, partial=False):
     return out
 
 
+def event_receipt(raw,manager):
+    """Ordered post-AddEvents witnesses. No delegate details leave the job."""
+    label="boot_audio_events_observation_unverified"
+    _need(type(raw) is str and len(raw)<=65536,label)
+    lines=raw.splitlines()
+    flags=tuple(manager[name] for name in ("autoplayBGM","autoplayBGMPlaylist"))
+    _need(all(type(f) in (int,bool) and f in (0,1) for f in flags) and
+          len(lines)==27+int(any(flags)),label)
+    _need(lines[0]=="cuphead-boot-audio-add-events-v1 "+" ".join(str(int(f)) for f in flags)
+          and lines[-1]=="end",label)
+    result=[]
+    for index,line in enumerate(lines[1:-1]):
+        match=re.fullmatch(r"E (0|[1-9][0-9]?) (0|[1-9][0-9]{0,2}) ([12])",line)
+        _need(match is not None,label)
+        rid,pre,own=map(int,match.groups())
+        _need(rid==index and own==(sum(flags) if index==25 else 1) and pre+own<=128,label)
+        result.append((pre,own))
+    return tuple(result)
+
+
+def read_events(path,manager):
+    _need(not path.with_name(path.name+".refused").exists() and
+          not path.with_name(path.name+".duplicate").exists(),"boot_audio_events_observation_unverified")
+    return event_receipt(_read_bounded(path,65536).decode("ascii"),manager)
+
+
 def main():
     import argparse
     import json
@@ -484,6 +510,19 @@ def main():
             return 0
         joined=verify_join(root,authored,partial=True)
         records=root/"receipts"
+        event_path=records/"events.private.txt"
+        try:
+            _need(joined["scope_matches"],"boot_audio_events_observation_unverified")
+            event_rows=read_events(event_path,authored["noise"]["manager_authored"])
+        except (OSError,ValueError,KeyError,TypeError):
+            phase="refused" if any(event_path.with_name(event_path.name+suffix).exists()
+                                   for suffix in (".entered",".refused",".duplicate")) else "not_observed"
+            print(f"Original boot audio events: phase={phase} arm11=false playback=false")
+        else:
+            existing=sum(prior!=0 for prior,_ in event_rows)
+            installed=sum(own for _,own in event_rows)
+            print(f"Original boot audio events: phase=observed_windows installed={installed} "
+                  f"slots_with_prior={existing} arm11=false playback=false")
         state_phase="not_observed"
         if joined["lists"] is not None:
             try:
