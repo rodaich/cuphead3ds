@@ -104,6 +104,17 @@ def prepare_native_code(player, authored, *, snapshot_out=None):
                 with snapshot_out.with_name("startup-audio-group-init.private.c").open("x",encoding="ascii") as out:
                     out.write(emit_group_init())
                 print("Original boot audio group metadata: phase=verified")
+            from .cuphead_boot_audio_mixer_resource import original_links
+            try:
+                _,_,groups=original_links(md,game,data_directory(player))
+            except (ValueError,KeyError,TypeError,AttributeError,OSError,ImportError) as exc:
+                phase=str(exc)
+                allowed={"mixer_resource_table","mixer_resource_component","mixer_resource_group_graph",
+                         "boot_mixer_resource_metadata_unverified"}
+                print("Original boot audio mixer resource: phase="+(phase if phase in allowed else "unverified"))
+            else:
+                print("Original boot audio mixer resource: phase=verified assigned_groups="+
+                      str(sum(x is not None for x in groups))+" set_channels=false playback=false")
         return emit(game)+structure+managed+fields
     finally:
         md.close()

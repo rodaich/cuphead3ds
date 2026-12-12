@@ -186,7 +186,9 @@ class BootNoiseTests(unittest.TestCase):
             from tools.cuphead_builder.cuphead_arm11_aot import read_methods
             from tools.cuphead_builder.cuphead_boot_noise_awake import emit
             from tools.cuphead_builder.cuphead_boot_noise_selection_native import verify_native_selection
-            methods=read_methods(Path(os.environ["CUPHEAD_PRIVATE_AUDIT"])/"methods.jsonl","Assembly-CSharp.dll")
+            root=Path(os.environ["CUPHEAD_PRIVATE_AUDIT"])
+            source=next(p for p in (root/"CUPHEAD-MANAGED-METHODS.jsonl",root/"methods.jsonl") if p.is_file())
+            methods=read_methods(source,"Assembly-CSharp.dll")
             for slot in (1,3):
                 verify_native_selection(emit(methods)+native_plan(record,4,4,12),record,slot,
                                         os.environ["ARM11_CC"])
@@ -327,3 +329,46 @@ class OriginalSourceListRemoveTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError,"boot_audio_source_remove_mono_unverified"):
             verify_archived_mono({**original,method:{**original[method],"signature_hex":"200001"}})
         verify_native(original,os.environ["ARM11_CC"])
+
+
+class OriginalMixerGroupLinksTests(unittest.TestCase):
+    def test_preserves_order_and_nulls_and_refuses_wrong_mixer(self):
+        from unittest.mock import patch
+        from types import SimpleNamespace
+        from tools.cuphead_builder import cuphead_boot_audio_mixer_resource as audio
+        from tools.cuphead_builder.cuphead_prefab_sprite_links import Link
+
+        mixer=("resources.assets",5,"AudioMixerController")
+        master=("resources.assets",6,"AudioMixerGroupController")
+        other=("resources.assets",7,"AudioMixerController")
+        root=object()
+        resources=SimpleNamespace(resolver=object(),reader=lambda node:(root,None),
+                                  read=lambda node:{"m_AudioMixer":mixer})
+        def typed(path,pointer,classes,resolver):
+            self.assertIs(root,path)
+            self.assertIs(resolver,resources.resolver)
+            if pointer is None:
+                return Link("explicit_null")
+            if pointer[2] not in classes:
+                return Link("wrong_target_class")
+            return Link("resolved_local",pointer)
+
+        groups={name:None for name in audio.GROUP_NAMES}
+        groups["_master"]=master
+        groups["_noise"]=master
+        tree={"mixer":mixer,"audioGroups":groups}
+        with patch.object(audio,"follow_serialized_mixer_class",side_effect=typed), \
+             patch.object(audio,"verified_mixer_group",side_effect=lambda l,r:l):
+            returned,slots=audio.group_links(resources,root,tree)
+            self.assertEqual(returned,mixer)
+            self.assertEqual([i for i,g in enumerate(slots) if g==master],[0,13])
+            groups["_noiseShortterm"]=other
+            with self.assertRaisesRegex(ValueError,"boot_mixer_group_graph_unverified"):
+                audio.group_links(resources,root,tree)
+            groups["_noiseShortterm"]=None
+            resources.read=lambda node:{"m_AudioMixer":other}
+            with self.assertRaisesRegex(ValueError,"boot_mixer_group_wrong_owner"):
+                audio.group_links(resources,root,tree)
+            groups.pop("_noiseShortterm")
+            with self.assertRaisesRegex(ValueError,"boot_mixer_authored_group_shape_unverified"):
+                audio.group_links(resources,root,tree)

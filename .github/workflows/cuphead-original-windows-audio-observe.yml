@@ -7,6 +7,7 @@ on:
     paths:
       - '.github/workflows/cuphead-original-windows-audio-observe.yml'
       - 'tools/cuphead_builder/cuphead_boot_audio_windows_inputs.py'
+      - 'tools/cuphead_builder/cuphead_boot_audio_mixer_resource.py'
       - 'tools/cuphead_builder/test_cuphead_boot_audio_windows_inputs.py'
       - 'tools/cuphead_builder/*boot_audio_launch_status.py'
       - 'tools/cuphead_builder/*boot_noise_storage_replay.py'
