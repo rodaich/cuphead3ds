@@ -46,7 +46,8 @@ int cup_boot_noise_install(uint32_t generation,unsigned char *cuphead,const CupB
         !cup_u_boot_read_current(&current) || current!=cuphead ||
         !cup_rt_payload_allocated_after(created,NOISE,generation,checkpoint) ||
         !owner_of(created,NOISE,&created_owner) || created_owner==source_owner ||
-        !cup_rt_payload_allocated_after(created_owner,CUP_NATIVE_GAMEOBJECT,generation,checkpoint))
+        !cup_rt_payload_allocated_after(created_owner,CUP_NATIVE_GAMEOBJECT,generation,checkpoint) ||
+        !cup_u_scene_membership_is_persistent(generation,created_owner))
         return 0;
     if (!cup_rt_store_ref(cuphead+offset,created,NOISE))
         return 0;

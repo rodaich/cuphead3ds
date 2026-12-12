@@ -17,4 +17,7 @@ int cup_boot_noise_install(uint32_t generation,unsigned char *cuphead,const CupB
 /* Emitted only when the raw field/MethodSpec and serialized source bind. */
 int cup_aot_boot_noise_resume(unsigned char *cuphead,unsigned char *prototype,
     CupBootNoiseInstantiate,void *context);
+/* Private linked translation of original AudioNoiseHandler.Awake. */
+int cup_aot_boot_noise_awake(unsigned char *);
+int cup_aot_boot_noise_read_current(unsigned char **);
 #endif

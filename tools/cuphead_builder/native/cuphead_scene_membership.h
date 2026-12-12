@@ -72,7 +72,8 @@ int cup_u_scene_membership_copy_roots(uint32_t generation, unsigned char **outpu
 
 /* Exact SetParent(worldPositionStays=true) subset: already-active scene
  * leaf under a verified identity persistent root; atomically retargets its
- * membership too so scene replacement does not destroy the new child. */
+ * membership too so scene replacement does not destroy the new child.
+ * A leaf already in DontDestroyOnLoad stops being a separate root. */
 int cup_u_scene_reparent_leaf_to_persistent_identity(uint32_t generation,
     const unsigned char *child,const unsigned char *parent);
 

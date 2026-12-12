@@ -31,6 +31,7 @@ def probe(assembly,methods_path,boot_scene,prefab,*,first_awake_source=None,pref
         fields,object_sizes,bases,layout_refs={},{},{},{}
         layout_status="not requested"
         native_noise=None
+        noise_awake=""
         activation_data=""
         prefab_abi=""
         ui_scalar_source=ui_ref_source=boot_structure_source=behaviour_source=""
@@ -71,6 +72,21 @@ def probe(assembly,methods_path,boot_scene,prefab,*,first_awake_source=None,pref
                         else:
                             noise_status="verified"
                         print("Original boot noise slot:",noise_status)
+                        from .cuphead_boot_noise_awake import prove as prove_noise_awake,emit as emit_noise_awake
+                        try:
+                            prove_noise_awake(md,game)
+                            noise_awake=emit_noise_awake(game)
+                        except (ValueError,KeyError,TypeError,Unsupported) as exc:
+                            allowed={"boot_noise_handler_original_awake_unverified","boot_noise_handler_base_unverified",
+                                     "boot_noise_handler_static_unverified","boot_noise_pause_member_unverified",
+                                     "boot_noise_pause_icall_unverified","boot_noise_audio_query_methodspec",
+                                     "boot_noise_audio_query_type","boot_noise_audio_query_overload",
+                                     "boot_noise_audio_query_scope","boot_noise_audio_query_wrapper","boot_noise_awake_wrong_core_call"}
+                            print("Original boot AudioNoiseHandler Awake:",
+                                  f"phase={str(exc) if str(exc) in allowed else 'raw_unverified'} execution=false")
+                        else:
+                            print("Original boot AudioNoiseHandler Awake:",
+                                  "translated original callback; execution=false")
                     layout_refs.update((k,v) for k,v in layout["ref_types"].items() if k.startswith("0x02"))
                 layout_status="verified canonical Cuphead and CupheadStartScene payloads"
             except StageStorageError as exc:
@@ -250,7 +266,7 @@ def probe(assembly,methods_path,boot_scene,prefab,*,first_awake_source=None,pref
                     admission=emit_source_clone_admission() if boot_structure_source else ""
                     clone_awake=emit_source_clone_awake() if admission and complete else ""
                     resource=emit_source_resource_provider(prefab["resource_key"]) if clone_awake and behaviour_source else ""
-                    exclusive_write(prefab_awake_source,(emit_prefix(game)+(native_noise or "")+settings+getter+
+                    exclusive_write(prefab_awake_source,(emit_prefix(game)+(native_noise or "")+noise_awake+settings+getter+
                         settings_io+complete+activation_data+prefab_abi+ui_scalar_source+ui_ref_source+
                         boot_structure_source+behaviour_source+admission+clone_awake+resource).encode("ascii"))
                     if resource:

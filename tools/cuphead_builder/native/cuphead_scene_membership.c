@@ -421,8 +421,9 @@ int cup_u_scene_reparent_leaf_to_persistent_identity(uint32_t generation,
     const unsigned char *child,const unsigned char *parent)
 {
     if (enumerating || !complete || !current(generation) || world_revision==UINT32_MAX ||
-        !child || !parent || child==parent || persistent_slot(child)>=0 || persistent_slot(parent)<0)
+        !child || !parent || child==parent || persistent_slot(parent)<0)
         return 0;
+    const int child_persistent=persistent_slot(child);
     const Member *c=scene_member(child),*p=scene_member(parent);
     uint32_t active_child=0,active_parent=0;
     unsigned char *prior=0;
@@ -448,6 +449,11 @@ int cup_u_scene_reparent_leaf_to_persistent_identity(uint32_t generation,
     for (uint32_t i=0;i<used;++i)
         if (members[i].root==child)
             members[i].root=parent;
+    /* AudioNoiseHandler.Awake already called DontDestroyOnLoad synchronously
+       during Instantiate. Once parented in the same persistent scene it is
+       no longer a separate persistent root. Do not leave a stale root slot. */
+    if (child_persistent>=0)
+        persistent_roots[child_persistent]=persistent_roots[--persistent_count];
     forget_observed_root(child);
     if (world_revision)
         ++world_revision;
