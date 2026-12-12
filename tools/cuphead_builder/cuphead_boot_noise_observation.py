@@ -662,6 +662,14 @@ def main():
                                                        hooked+registration)
                                         print("Original boot audio native add events: registration_arm11=true "
                                               "invocation=false scoped_manager_awake_arm11=true playback=false scene_boot=false")
+                                        completion=root/"startup-audio-loader-event.private.ok"
+                                        if completion.is_file() and _read_bounded(completion,32)==b"verified\n":
+                                            from .cuphead_boot_audio_event_sites import emit_completion_contract_test
+                                            verify_native_selection(full_source+init_source,noise["leaf"],joined["slot"],
+                                                list_proof=snapshot+route_source+emit_observed_true_profile(profile)+
+                                                           hooked+registration+emit_completion_contract_test())
+                                            print("Original boot audio loader event: callback_contract_arm11=true "
+                                                  "original_playback=false scene_boot=false")
         return 0 if joined["scope_matches"] else 1
     except (BootNoiseObservationError, KeyError, OSError, ValueError, TypeError) as exc:
         print(f"Original boot audio scope: phase={safe_reason(exc,args.mode+'_unverified')} native_execution=false")

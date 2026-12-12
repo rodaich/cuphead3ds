@@ -132,6 +132,50 @@ def prove(md,game):
     return tuple(result)
 
 
+LOADER_COMPLETION=0x06008665
+LOADER_HASH="b0a371607767bbd5c1cc7dcdb124ec2005d0664f2156064dcd7cd04abf96bcfa"
+LOADER_EVENT=0x040049dd
+ACTION_INVOKE=0x0a0003c4
+
+
+def verify_loader_completion_archive(game):
+    row=game[LOADER_COMPLETION]
+    code=row["instructions"]
+    label="boot_audio_loader_completion_unverified"
+    need(row["declaring_type_token"]=="0x020015c3" and row["name"]=="MoveNext" and
+         not row["is_static"] and row["signature_hex"]=="200002" and not row["exception_handlers"] and
+         len(code)==114 and sha256(bytes.fromhex("".join(i["bytes"] for i in code))).hexdigest()==LOADER_HASH and
+         tuple(i["opcode"] for i in code[101:112])==tuple(
+             "ldsfld brfalse ldsfld callvirt ldnull stsfld ldarg.0 ldc.i4.m1 stfld ldc.i4.0 ret".split())
+         and code[102]["operand"]==code[105]["offset"],label)
+
+
+def prove_loader_completion(md,game,verified_plan):
+    """Authenticate only the loader tail; never replace the coroutine."""
+    verify_loader_completion_archive(game)
+    t=md.game.net.mdtables
+    label="boot_audio_loader_completion_unverified"
+    raw,_=exact_body(md.game,game,0x15c3,LOADER_COMPLETION&0xffffff,"MoveNext","200002",
+                     edges={101:LOADER_EVENT,103:LOADER_EVENT,104:ACTION_INVOKE,
+                            106:LOADER_EVENT,109:0x0400912e},branches={102:105})
+    need(sha256(b"".join(i.get_bytes() for i in raw)).hexdigest()==LOADER_HASH and
+         len(verified_plan)==27 and all(x[0]==LOADER_EVENT and x[2]=="200001"
+                                      and x[3:]==("scene",0x02f002b2) for x in verified_plan[25:]),label)
+    iterator=at(t,"TypeDef",0x15c3)
+    pc=at(t,"Field",0x912e)
+    need(type_name(iterator).endswith("<out_cr>c__Iterator3") and
+         str(pc.Name)=="$PC" and not pc.Flags.fdStatic and blob(pc.Signature).hex()=="0608" and
+         any(x.row is pc for x in iterator.FieldList),label)
+    field=at(t,"Field",LOADER_EVENT&0xffffff)
+    invoke=at(t,"MemberRef",ACTION_INVOKE&0xffffff)
+    action=at(t,"TypeRef",2)
+    need(str(field.Name)=="OnLoaderCompleteEvent" and field.Flags.fdStatic and
+         blob(field.Signature).hex()=="061209" and any(x.row is field for x in at(t,"TypeDef",0xafc).FieldList) and
+         table_name(invoke.Class)=="TypeRef" and invoke.Class.row is action and
+         str(invoke.Name)=="Invoke" and blob(invoke.Signature).hex()=="200001" and
+         type_name(action)=="System.Action",label)
+
+
 def emit_registration(sites,manager,receipt):
     """Join raw callbacks to the observed first registration's exact scope."""
     import re
@@ -187,3 +231,63 @@ static int verify_observed_event_registration(uint32_t g)
 }
 """.replace("@ROWS@",",".join(site_rows)).replace("@MUSIC@",str(int(flags[0]))+"u").replace(
         "@PLAYLIST@",str(int(flags[1]))+"u")
+
+def emit_completion_contract_test():
+    """Fixture thunks only: no claim about the real audio callback bodies."""
+    return r"""
+#define VERIFY_NATIVE_LOADER_EVENT_CONTRACT 1
+static uint32_t completion_calls[8],completion_count,completion_fail;
+static int completion_thunk(void *ctx,unsigned char *target,uint32_t method)
+{
+    const uint32_t g=*(const uint32_t *)ctx;
+    if (target!=original_group_bindings.manager || completion_count>=8u ||
+        !original_audio_event_state.dispatching ||
+        cup_boot_audio_finish_loader_event(&original_audio_event_state,g,0,0,ctx)) return 0;
+    completion_calls[completion_count++]=method;
+    return method!=completion_fail;
+}
+static int completion_music(void *ctx,unsigned char *target) { return completion_thunk(ctx,target,1u); }
+static int completion_playlist(void *ctx,unsigned char *target) { return completion_thunk(ctx,target,2u); }
+
+static int verify_loader_event_contract(uint32_t g)
+{
+    CupBootAudioEvents *s=&original_audio_event_state;
+    const uint32_t n=s->scene_count;
+    unsigned char *saved0=s->scene[0],*saved1=s->scene[1],*target=0;
+    uint32_t method=0;
+    const unsigned char *manager=original_group_bindings.manager;
+    const uint32_t first=manager[noise_manager_fields[6]] ? 1u : 2u;
+    const uint32_t last=manager[noise_manager_fields[7]] ? 2u : 1u;
+    if (n) {
+        /* An omitted thunk may not cause even a partial invocation. */
+        if (cup_boot_audio_finish_loader_event(s,g,0,0,&g) || completion_count) return 0;
+        if (n==2u) {
+            s->scene[0]=saved1; s->scene[1]=saved0;
+            int accepted=cup_boot_audio_finish_loader_event(s,g,completion_music,completion_playlist,&g);
+            s->scene[0]=saved0; s->scene[1]=saved1;
+            if (accepted || completion_count) return 0;
+        }
+        completion_fail=first;
+        if (cup_boot_audio_finish_loader_event(s,g,completion_music,completion_playlist,&g) ||
+            completion_count!=1u || completion_calls[0]!=first || s->dispatching ||
+            s->scene_count!=n || s->scene[0]!=saved0 || s->scene[1]!=saved1) return 0;
+        if (n==2u) {
+            completion_count=0;
+            completion_fail=last;
+            if (cup_boot_audio_finish_loader_event(s,g,completion_music,completion_playlist,&g) ||
+                completion_count!=2u || completion_calls[0]!=first || completion_calls[1]!=last ||
+                s->scene_count!=n || s->scene[0]!=saved0 || s->scene[1]!=saved1) return 0;
+        }
+    }
+    completion_count=completion_fail=0;
+    if (cup_boot_audio_finish_loader_event(s,g+1u,completion_music,completion_playlist,&g) ||
+        !cup_boot_audio_finish_loader_event(s,g,completion_music,completion_playlist,&g) ||
+        completion_count!=n || (n && (completion_calls[0]!=first || completion_calls[n-1u]!=last)) ||
+        s->dispatching || s->scene_count || s->scene[0] || s->scene[1] ||
+        !cup_boot_audio_finish_loader_event(s,g,0,0,&g) || completion_count!=n) return 0;
+    for (uint32_t i=0;i<25u;++i)
+        if (!cup_boot_audio_read_registration(s,g,i,0,&method,&target) || target!=s->manager ||
+            method!=original_audio_site_plan[i].method) return 0;
+    return 1;
+}
+"""

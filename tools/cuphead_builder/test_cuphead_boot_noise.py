@@ -294,7 +294,15 @@ class BootNoiseTests(unittest.TestCase):
             verify_native_selection(ascii_plan,group_record,3,os.environ["ARM11_CC"],
                 list_proof=group_body+emit_channels(group_refs,mix_rows,group_record,ascii_auth)+
                            emit_observed_true_profile({3:(0,1)})+hooked)
-            from tools.cuphead_builder.cuphead_boot_audio_event_sites import original_routes,emit_registration
+            from tools.cuphead_builder.cuphead_boot_audio_event_sites import (
+                original_routes,emit_registration,emit_completion_contract_test,verify_loader_completion_archive)
+            verify_loader_completion_archive(methods)
+            original_tail=methods[0x06008665]
+            edited=list(original_tail["instructions"])
+            edited[102]={**edited[102],"operand":edited[107]["offset"]}
+            with self.assertRaisesRegex(ValueError,"boot_audio_loader_completion_unverified"):
+                verify_loader_completion_archive({**methods,0x06008665:{**original_tail,"instructions":edited}})
+            test_completion=emit_completion_contract_test()
             sites=[]
             for index,(method,_,accessor) in enumerate(original_routes(methods)):
                 callback=methods[0x06000000|method]
@@ -315,14 +323,14 @@ class BootNoiseTests(unittest.TestCase):
                 emit_registration(sites,ascii_auth,[(1,1)]+empty_scope[1:])
             verify_native_selection(ascii_plan,group_record,3,os.environ["ARM11_CC"],
                 list_proof=group_body+emit_channels(group_refs,mix_rows,group_record,ascii_auth)+
-                           emit_observed_true_profile({3:(0,1)})+hooked+registration)
+                           emit_observed_true_profile({3:(0,1)})+hooked+registration+test_completion)
             both={**ascii_auth,"autoplayBGM":1}
             both_snapshot=emit_manager_snapshot(manager_tests,group_record,both)
             both_source=emit(methods)+native+emit_group_plan(group_record,both)+layout+meta+emit_init(methods)
             both_reg=emit_registration(sites,both,[(0,1)]*25+[(0,2)])
             verify_native_selection(both_source,group_record,3,os.environ["ARM11_CC"],
                 list_proof=both_snapshot+emit_channels(group_refs,mix_rows,group_record,both)+
-                           emit_observed_true_profile({3:(0,1)})+hooked+both_reg)
+                           emit_observed_true_profile({3:(0,1)})+hooked+both_reg+test_completion)
         from tools.cuphead_builder.cuphead_boot_noise_structure import verify_authored_audio
         import json
         # Startup passes through a private JSON receipt on the real CI path.

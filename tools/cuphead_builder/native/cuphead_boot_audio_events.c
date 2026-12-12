@@ -54,7 +54,7 @@ int cup_boot_audio_register_first(CupBootAudioEvents *out,uint32_t g,unsigned ch
 {
     if (!out || !g || g!=cup_rt_generation() || !cup_u_is_known_component(manager,MANAGER) ||
         cup_u_equal(manager,0) || out->registered || out->generation || out->manager || out->sites ||
-        out->scene_count || out->scene[0] || out->scene[1] || music>1u || playlist>1u || !plan_ok(plan))
+        out->dispatching || out->scene_count || out->scene[0] || out->scene[1] || music>1u || playlist>1u || !plan_ok(plan))
         return 0;
     for (uint32_t i=0;i<25;++i)
         if (out->slots[i]) return 0;
@@ -103,5 +103,52 @@ int cup_boot_audio_read_registration(const CupBootAudioEvents *s,uint32_t g,uint
     if (slot==25u ? (callback!=BGM && callback!=PLAYLIST) : callback!=s->sites[slot].method) return 0;
     *method=callback;
     *target=s->manager;
+    return 1;
+}
+
+int cup_boot_audio_finish_loader_event(CupBootAudioEvents *s,uint32_t g,
+                                      CupBootAudioAction music,CupBootAudioAction playlist,void *context)
+{
+    if (!s || !g || g!=cup_rt_generation() || s->generation!=g ||
+        s->registered!=1u || s->dispatching || s->scene_count>2u ||
+        !s->sites || !cup_u_is_known_component(s->manager,MANAGER) ||
+        cup_u_equal(s->manager,0)) return 0;
+    const uint32_t n=s->scene_count;
+    if ((n<2u && s->scene[1]) || (!n && s->scene[0])) return 0;
+    if (!n) return 1; /* Original null branch. */
+    unsigned char *const leaves[]={s->scene[0],s->scene[1]};
+    unsigned char *const receiver=s->manager;
+    const CupBootAudioSite *const sites=s->sites;
+    CupBootAudioAction thunk[2];
+    uint32_t previous=0;
+    for (uint32_t i=0;i<n;++i) {
+        uint32_t method=0;
+        unsigned char *target=0;
+        if (!cup_boot_audio_read_registration(s,g,25u,i,&method,&target) ||
+            target!=receiver || method<=previous) return 0;
+        previous=method;
+        thunk[i]=method==BGM ? music : playlist;
+        if (!thunk[i]) return 0;
+    }
+    s->dispatching=1u;
+    for (uint32_t i=0;i<n;++i) {
+        const int result=thunk[i](context,receiver);
+        if (g!=cup_rt_generation()) return 0; /* State is stale, do not republish. */
+        if (s->generation!=g || s->registered!=1u || s->dispatching!=1u ||
+            s->manager!=receiver || s->sites!=sites || s->scene_count!=n ||
+            s->scene[0]!=leaves[0] || s->scene[1]!=leaves[1] ||
+            !cup_u_is_known_component(receiver,MANAGER) || cup_u_equal(receiver,0)) {
+            s->dispatching=0u;
+            return 0;
+        }
+        if (result!=1) {
+            s->dispatching=0u;
+            return 0;
+        }
+    }
+    /* The original clears only the completion event and only after Invoke. */
+    s->scene[0]=s->scene[1]=0;
+    s->scene_count=0u;
+    s->dispatching=0u;
     return 1;
 }
