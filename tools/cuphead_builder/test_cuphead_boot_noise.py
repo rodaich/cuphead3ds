@@ -224,6 +224,14 @@ class BootNoiseTests(unittest.TestCase):
         verify_sound_group_constructor(ctor,28,12,os.environ["ARM11_CC"])
 
     @unittest.skipUnless(os.getenv("ARM11_CC"),"requires ARM11 compiler")
+    def test_manager_constructor_publishes_distinct_empty_group_lists(self):
+        from tools.cuphead_builder.cuphead_boot_noise_manager import emit_manager_constructor,verify_manager_constructor
+        shape=(64,36,40,44,45)
+        with self.assertRaisesRegex(ValueError,"boot_noise_manager_ctor_layout_unverified"):
+            emit_manager_constructor((64,36,36,44,45))
+        verify_manager_constructor(emit_manager_constructor(shape),shape,os.environ["ARM11_CC"])
+
+    @unittest.skipUnless(os.getenv("ARM11_CC"),"requires ARM11 compiler")
     def test_noise_clone_updates_field_and_retains_world_pose_and_membership(self):
         verify_noise_clone("",os.environ["ARM11_CC"])
 

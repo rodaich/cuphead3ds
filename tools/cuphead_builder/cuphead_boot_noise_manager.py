@@ -412,3 +412,107 @@ int main(void)
     return 0;
 }
 """,compiler,extra_sources=("cuphead_progress_ref_list.c",))
+
+
+def prove_manager_constructor(md,game,digest):
+    """Verify managed field initializer order and the entire no-state base chain."""
+    from .cuphead_collision_layout import original_instruction,table_name
+    from .cuphead_playerdata_list_proof import check_member
+    from .cuphead_playerinput_layout import playerinput_layout_from_metadata
+    from .cuphead_stage_managed_storage import RawStorage
+    from .cuphead_transform_list_proof import exact_body
+
+    storage=RawStorage(md,digest)
+    t=storage.tables
+    layout=storage.build(("Assembly-CSharp.dll","",MANAGER_KIND),(playerinput_layout_from_metadata(md,digest),))
+    abi=layout["authoritative_component"]
+    label="boot_noise_manager_ctor_layout_unverified"
+    need(abi["typedef_token"]==MANAGER_TAG and abi["inherits_verified_engine_monobehaviour"],label)
+    manager=at(t,"TypeDef",0x3c9)
+    base=at(t,"TypeDef",0x35c)
+    need(table_name(manager.Extends)=="TypeDef" and manager.Extends.row is base and
+         type_name(base)=="AbstractMonoBehaviour","boot_noise_manager_ctor_base_unverified")
+    exact_body(md.game,game,0x3c9,0xc4d,".ctor","200001",
+               "ldarg.0 newobj stfld ldarg.0 newobj stfld ldarg.0 ldc.i4.1 stfld ldarg.0 ldc.i4.1 stfld ldarg.0 call ret",
+               {1:0x0a000611,2:0x04001611,4:0x0a000611,5:0x04001612,
+                8:0x04001613,11:0x04001614,13:0x06000954})
+    check_member(t,0x611,".ctor","200001","15120501128f28")
+    code,_=exact_body(md.game,game,0x35c,0x954,".ctor","200001","ldarg.0 call ret",{1:0x0a00042d})
+    base_ref=at(t,"MemberRef",0x42d)
+    need(table_name(base.Extends)=="TypeRef" and table_name(base_ref.Class)=="TypeRef" and
+         base_ref.Class.row is base.Extends.row,"boot_noise_manager_ctor_base_unverified")
+    native={}
+    md.link_engine_base_chain(code[1].operand,t,native,{},{},"0x0200035c",
+                              [original_instruction(md.game,i) for i in code])
+    need(len(native)==5,"boot_noise_manager_ctor_base_unverified")
+    offsets=[]
+    for rid,field,sig in MANAGER_FIELDS[3:]:
+        info=layout["fields"][f"0x{0x04000000|rid:08x}"]
+        need(info["owner_token"]=="0x020003c9" and info["symbol"]==MANAGER_KIND+"::"+field and
+             info["signature_hex"]==sig and info["object_size"]==abi["instance_payload_bytes"],label)
+        offsets.append(info["offset"])
+    return (abi["instance_payload_bytes"],*offsets)
+
+
+def emit_manager_constructor(shape):
+    need(type(shape) is tuple and len(shape)==5 and all(type(v) is int for v in shape),
+         "boot_noise_manager_ctor_layout_unverified")
+    total,sounds,playlist,auto,auto_playlist=shape
+    need(0<=sounds and sounds+4<=playlist and playlist+4<=auto<auto_playlist<total<=65536 and
+         total%4==sounds%4==playlist%4==0,"boot_noise_manager_ctor_layout_unverified")
+    return f'''
+#include "cuphead_progress_ref_list.h"
+int cup_aot_boot_noise_manager_ctor(unsigned char *manager)
+{{
+    if (!cup_rt_matches_payload(manager,0x020003c9u,{total}u)) return 0;
+    for (uint32_t i=0;i<4;++i)
+        if (manager[{sounds}u+i] || manager[{playlist}u+i]) return 0;
+    if (manager[{auto}u] || manager[{auto_playlist}u]) return 0;
+    unsigned char *sounds=cup_progress_ref_list_create(CUP_BOOT_NOISE_SOUND_GROUP_LIST);
+    if (!sounds || !cup_rt_store_ref(manager+{sounds}u,sounds,CUP_BOOT_NOISE_SOUND_GROUP_LIST_TAG))
+        return 0;
+    unsigned char *playlist=cup_progress_ref_list_create(CUP_BOOT_NOISE_SOUND_GROUP_LIST);
+    if (!playlist || !cup_rt_store_ref(manager+{playlist}u,playlist,CUP_BOOT_NOISE_SOUND_GROUP_LIST_TAG))
+        return 0;
+    manager[{auto}u]=1u;
+    manager[{auto_playlist}u]=1u;
+    return 1;
+}}
+'''
+
+
+def verify_manager_constructor(constructor,shape,compiler):
+    from .cuphead_player_template_native import run_private_arm11
+    names=("MANAGER_BYTES","SOUNDS","PLAYLIST","AUTO","AUTO_PLAYLIST")
+    definition=",".join(f"{name}={v}" for name,v in zip(names,shape))
+    run_private_arm11(f"""
+#include "cuphead_object_arena.h"
+enum {{ {definition} }};
+"""+constructor+r"""
+static _Alignas(8) unsigned char arena[4096];
+static unsigned char *list_ref(const unsigned char *p)
+{
+    return (unsigned char *)(uintptr_t)(p[0]|(uint32_t)p[1]<<8|(uint32_t)p[2]<<16|(uint32_t)p[3]<<24);
+}
+int main(void)
+{
+    if (!cup_rt_bind_arena(arena,sizeof arena)) return 1;
+    unsigned char *receiver=cup_rt_new(0x020003c9u,MANAGER_BYTES);
+    unsigned char *bad=cup_rt_new(0x020003cau,MANAGER_BYTES);
+    uint32_t checkpoint=cup_rt_allocation_checkpoint();
+    if (!receiver || !bad || cup_aot_boot_noise_manager_ctor(bad) ||
+        checkpoint!=cup_rt_allocation_checkpoint() ||
+        !cup_aot_boot_noise_manager_ctor(receiver) || cup_aot_boot_noise_manager_ctor(receiver)) return 2;
+    unsigned char *sounds=list_ref(receiver+SOUNDS),*playlist=list_ref(receiver+PLAYLIST);
+    CupProgressRefListState a,b;
+    if (!sounds || !playlist || sounds==playlist ||
+        !cup_progress_ref_list_state(CUP_BOOT_NOISE_SOUND_GROUP_LIST,sounds,&a) ||
+        !cup_progress_ref_list_state(CUP_BOOT_NOISE_SOUND_GROUP_LIST,playlist,&b) ||
+        a.items!=b.items || a.size || a.version || a.capacity || b.size || b.version || b.capacity ||
+        receiver[AUTO]!=1u || receiver[AUTO_PLAYLIST]!=1u) return 3;
+    for (unsigned i=0;i<MANAGER_BYTES;++i)
+        if ((i<SOUNDS || i>=SOUNDS+4u) && (i<PLAYLIST || i>=PLAYLIST+4u) &&
+            i!=AUTO && i!=AUTO_PLAYLIST && receiver[i]) return 4;
+    return 0;
+}
+""",compiler,extra_sources=("cuphead_progress_ref_list.c",))
