@@ -218,6 +218,89 @@ int main(void) {
                 "-o",str(elf)],check=True)
             arm.FixedTimeTests.run_elf(self,elf,instruction_budget=250000)
 
+    @unittest.skipUnless(audit() and os.getenv("ARM11_CC"),"requires original audit and ARM11 compiler")
+    def test_original_screen_fx_resume_on_arm11(self):
+        from tools.cuphead_builder.cuphead_first_start_fx_arm import emit
+        from tools.cuphead_builder.cuphead_player_template_native import run_private_arm11
+        methods=aot.read_methods(audit(),p.GAME)
+        run_private_arm11(emit(methods)+r"""
+static _Alignas(8) unsigned char arena[8192];
+static unsigned char *saved_array,*wrong_array,*effect,*iterator;
+static unsigned steps, mismatch;
+
+static int load(void *ctx,const unsigned char *key,unsigned char **out)
+{
+    uint32_t size=0;
+    uint16_t first=0;
+    if (ctx!=&steps || steps++!=0u || fx_word(iterator+88u)!=UINT32_MAX ||
+        !cup_rt_string_length(key,&size) || size!=9u || !cup_rt_string_char_at(key,0,&first) ||
+        first!='s') return 0;
+    *out=saved_array;
+    return 1;
+}
+static int find(void *ctx,unsigned char **out)
+{
+    if (ctx!=&steps || steps++!=1u) return 0;
+    *out=effect;
+    return 1;
+}
+static int cache(void *ctx,const unsigned char *key,unsigned char **out)
+{
+    if (ctx!=&steps || steps++!=2u || !key) return 0;
+    *out=mismatch ? wrong_array : saved_array;
+    return 1;
+}
+static int initialize(void *ctx,unsigned char *target,unsigned char *list)
+{
+    return ctx==&steps && steps++==3u && target==effect && list==saved_array;
+}
+static int later(void *ctx,unsigned char *it,uint32_t *more,unsigned char **current)
+{
+    if (ctx!=&steps || it!=iterator || fx_word(it+88u)!=4u || steps++!=4u) return 0;
+    *more=1;
+    *current=0;
+    return 1;
+}
+int main(void)
+{
+    if (!cup_rt_bind_arena(arena,sizeof arena)) return 1;
+    uint32_t g=cup_rt_generation();
+    static const uint16_t name_[]={'s'};
+    unsigned char *name=cup_rt_intern_string(name_,1u);
+    unsigned char *go=cup_u_create_named_gameobject(name);
+    unsigned char *tr=cup_u_get_transform(go,CUP_NATIVE_TRANSFORM);
+    unsigned char *receiver=cup_rt_new(CUP_FIRST_START_RECEIVER,4);
+    effect=cup_rt_new(CUP_START_FX_COMPONENT,4);
+    iterator=cup_rt_new(CUP_FIRST_START_ITERATOR,92);
+    saved_array=cup_rt_new_mapped_array(CUP_START_FX_TEXTURES,1,4,0);
+    wrong_array=cup_rt_new_mapped_array(CUP_START_FX_TEXTURES,1,4,0);
+    if (!tr || !receiver || !effect || !iterator || !saved_array || !wrong_array ||
+        !cup_u_register(receiver,go) || !cup_u_register(effect,go) ||
+        !cup_rt_store_ref(iterator+76,receiver,CUP_FIRST_START_RECEIVER)) return 2;
+    const CupSceneMembershipComponent rows[]={{tr,tr,0},{receiver,tr,0},{effect,tr,0}};
+    if (!cup_u_scene_membership_open(g,0,0) || !cup_u_scene_membership_admit(g,tr,rows,3) ||
+        !cup_u_scene_membership_set_complete(g,1)) return 3;
+    CupFirstStartFx service={&steps,load,find,cache,initialize,{later,&steps}};
+    uint32_t more=9;
+    unsigned char *current=go;
+    mismatch=1;
+    fx_put(iterator+88,2u);
+    if (cup_first_start_move_screen_fx(&service,iterator,&more,&current) || steps!=3u ||
+        fx_word(iterator+88)!=UINT32_MAX || more!=9u || current!=go) return 4;
+    steps=mismatch=0;
+    fx_put(iterator+88,2u);
+    if (!cup_first_start_move_screen_fx(&service,iterator,&more,&current) || steps!=5u ||
+        fx_word(iterator+88)!=4u || more!=1u || current) return 5;
+    steps=0;
+    fx_put(iterator+88,3u);
+    iterator[84]=1u;
+    if (!cup_first_start_move_screen_fx(&service,iterator,&more,&current) || steps ||
+        fx_word(iterator+88)!=UINT32_MAX || more!=1u || current) return 7;
+    return 0;
+}
+""",os.environ["ARM11_CC"],extra_sources=("cuphead_unity_create.c","cuphead_managed_string.c",
+                                               "cuphead_scene_membership.c"))
+
     @unittest.skipUnless(os.getenv("ARM11_CC"),"requires ARM11 compiler")
     def test_boot_owner_name_updates_only_the_original_current_owner_on_arm11(self):
         native=Path(__file__).with_name("native")

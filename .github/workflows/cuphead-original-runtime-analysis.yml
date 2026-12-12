@@ -44,6 +44,8 @@ on:
       - tools/cuphead_builder/test_cuphead_start_fx_source.py
       - tools/cuphead_builder/cuphead_first_start_proof.py
       - tools/cuphead_builder/cuphead_first_start_arm.py
+      - tools/cuphead_builder/cuphead_first_start_fx_arm.py
+      - tools/cuphead_builder/native/cuphead_first_start_fx.h
       - tools/cuphead_builder/cuphead_persistent_awake_proof.py
       - tools/cuphead_builder/cuphead_boot_awake_probe.py
       - tools/cuphead_builder/cuphead_boot_prefab_abi.py
@@ -497,6 +499,7 @@ jobs:
           if test -s /tmp/cuphead-original-startup-prefab.json; then
             options+=(--prefab /tmp/cuphead-original-startup-prefab.json
                       --private-first-awake-source "$RUNNER_TEMP/cuphead-original-first-awake.c"
+                      --private-first-start-source "$RUNNER_TEMP/cuphead-original-first-start.c"
                       --private-prefab-awake-source "$RUNNER_TEMP/cuphead-original-prefab-awake.c"
                       --private-prefab-ui-layouts "$RUNNER_TEMP/cuphead-original-prefab-ui-layouts.json"
                       --structure-arm11-compiler arm-none-eabi-gcc)
@@ -515,6 +518,16 @@ jobs:
               exit 1
             fi
             echo "Original first Awake object: ARM11 compiled; execution=false"
+          fi
+          if test -s "$RUNNER_TEMP/cuphead-original-first-start.c"; then
+            if ! arm-none-eabi-gcc -march=armv6k -marm -mfloat-abi=hard -mfpu=vfp \
+                -std=c11 -Wall -Wextra -Werror -I tools/cuphead_builder/native \
+                -c "$RUNNER_TEMP/cuphead-original-first-start.c" \
+                -o "$RUNNER_TEMP/cuphead-original-first-start.o" >/dev/null 2>&1; then
+              echo "Original first Start object: compile failed"
+              exit 1
+            fi
+            echo "Original first Start object: ARM11 compiled; execution=false"
           fi
 
           if test -s "$RUNNER_TEMP/cuphead-original-prefab-awake.c"; then

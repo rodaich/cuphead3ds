@@ -18,7 +18,7 @@ from .cuphead_raycast_compile_probe import safe_frontier
 from .cuphead_startup_prefab_source import OWNER,bound_resource,resource_receipt
 
 
-def probe(assembly,methods_path,boot_scene,prefab,*,first_awake_source=None,prefab_awake_source=None,prefab_ui_layouts=None,structure_compiler=None):
+def probe(assembly,methods_path,boot_scene,prefab,*,first_awake_source=None,prefab_awake_source=None,prefab_ui_layouts=None,structure_compiler=None,first_start_source=None):
     game=read_methods(methods_path,"Assembly-CSharp.dll")
     md=Metadata(assembly)
     try:
@@ -556,14 +556,26 @@ def probe(assembly,methods_path,boot_scene,prefab,*,first_awake_source=None,pref
                           "controller_type":0x020009d2,"call_offset":1,
                           "first_start_factory":factory_receipt()}
             try:
-                emit_c(game,[FACTORY],ref_types=factory_refs,fields=iterator_fields,object_sizes=iterator_sizes,
+                factory=emit_c(game,[FACTORY],ref_types=factory_refs,fields=iterator_fields,object_sizes=iterator_sizes,
                        arena_ref_writes=True,unity_registry=True,player_find_proof=factory_only)
             except Unsupported as exc:
                 start_status=safe_frontier(exc)
             else:
                 start_phase="move_entry"
-                emit_move_entry(game,iterator_fields,iterator_sizes)
+                entry=emit_move_entry(game,iterator_fields,iterator_sizes)
                 start_status="original Start callback, factory and entry translated; execution=false"
+                from .cuphead_first_start_fx_arm import prove as prove_fx,emit as emit_fx
+                try:
+                    prove_fx(md,game)
+                    emitted=emit_fx(game)
+                    if first_start_source is not None:
+                        from .cuphead_stage_forest_binding import exclusive_write
+                        exclusive_write(first_start_source,(factory+entry+emitted).encode("ascii"))
+                except (KeyError,ValueError,TypeError,AttributeError,OSError):
+                    print("Original first Start FX continuation: phase=unverified execution=false")
+                else:
+                    print("Original first Start FX continuation: state2_arm11_source=true "
+                          "resource_providers_bound=false execution=false")
         except (ValueError,KeyError,OSError,Unsupported) as exc:
             safe={
                 "first_start_raw_start","first_start_raw_factory","first_start_raw_ctor","first_start_raw_move",
@@ -587,6 +599,7 @@ def main(argv=None):
     parser.add_argument("boot_scene",type=Path)
     parser.add_argument("--prefab",type=Path)
     parser.add_argument("--private-first-awake-source",type=Path)
+    parser.add_argument("--private-first-start-source",type=Path)
     parser.add_argument("--private-prefab-awake-source",type=Path)
     parser.add_argument("--private-prefab-ui-layouts",type=Path)
     parser.add_argument("--structure-arm11-compiler")
@@ -596,7 +609,8 @@ def main(argv=None):
         prefab=json.loads(args.prefab.read_text(encoding="utf-8")) if args.prefab else None
         result,prefab_result,layout_status,start_status=probe(args.original_assembly,args.managed_methods,boot,prefab,
             first_awake_source=args.private_first_awake_source,prefab_awake_source=args.private_prefab_awake_source,
-            prefab_ui_layouts=args.private_prefab_ui_layouts,structure_compiler=args.structure_arm11_compiler)
+            prefab_ui_layouts=args.private_prefab_ui_layouts,structure_compiler=args.structure_arm11_compiler,
+            first_start_source=args.private_first_start_source)
     except (ValueError,OSError,KeyError,TypeError):
         print("Original first Awake: source bindings unverified; execution=false")
         return 1
