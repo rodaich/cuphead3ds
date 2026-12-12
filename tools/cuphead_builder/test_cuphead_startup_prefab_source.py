@@ -320,9 +320,13 @@ class StartupPrefabSourceTests(unittest.TestCase):
                                                                      scalar_rows=1,reference_rows=1)
         execute_source_structure_arm11(large_source,os.environ["ARM11_CC"],owners=61,components=207,
                                        scalar_rows=1,reference_rows=1)
-        from tools.cuphead_builder.cuphead_boot_prefab_abi import emit_source_clone_admission,emit_source_clone_awake
-        run_private_arm11(generated+emit_source_clone_admission()+emit_source_clone_awake()+r'''
+        from tools.cuphead_builder.cuphead_boot_prefab_abi import (emit_source_clone_admission,emit_source_clone_awake,emit_source_resource_provider)
+        run_private_arm11(generated+emit_source_clone_admission()+emit_source_clone_awake()+emit_source_resource_provider("Fixture/Verified")+r'''
 #include "cuphead_boot_prefab_admission.h"
+#include "cuphead_boot_prefab_resource_provider.h"
+#include "cuphead_boot_resource.h"
+#include "cuphead_boot_statics.h"
+#include "cuphead_managed_string.h"
 #include "cuphead_object_arena.h"
 #include "cuphead_scene_membership.h"
 #include "cuphead_unity_create.h"
@@ -332,7 +336,26 @@ static uint8_t exclusion[9]; /* Controlled fixture input, not original flags. */
 /* Deliberate test double for this boundary, NOT original Awake. */
 static CupBootPrefabAwake status;
 static unsigned calls;
-static unsigned char *expected_actor,*expected_transform;
+static unsigned char *expected_actor,*expected_transform,*expected_noise,*resource_key;
+static unsigned restore_mode,restore_calls;
+static int restore(void *context,uint32_t gen,unsigned char *prototype,unsigned char *const *owners,
+    uint32_t owner_count,unsigned char *const *components,uint32_t count,uint8_t *exclude)
+{
+    ++restore_calls;
+    unsigned char *source_owner=0,*out=0,*source_transform=0;
+    if (context!=&restore_mode || gen!=cup_rt_generation() || !prototype ||
+        owner_count!=2 || count!=9 || !owners[0] || prototype==components[1] ||
+        !cup_u_read_component_gameobject(prototype,&source_owner) ||
+        !(source_transform=cup_u_get_transform(source_owner,CUP_NATIVE_TRANSFORM)) ||
+        cup_u_scene_contains_live(gen,prototype,0x020003ed,source_transform) ||
+        cup_u_scene_contains_live(gen,components[1],0x020003ed,components[0]) ||
+        cup_u_boot_resource_load(resource_key,&out) || cup_u_boot_resource_instantiate(prototype,&out))
+        return 0;
+    expected_actor=components[1];
+    expected_transform=components[0];
+    for (uint32_t i=0;i<count-(restore_mode==1u);++i) exclude[i]=(uint8_t)(i&1u);
+    return 1;
+}
 static int noise_test(void *context,unsigned char *asset,unsigned char **out)
 { (void)context; (void)asset; (void)out; return 0; }
 static int settings_test(void *context,unsigned char **out)
@@ -341,10 +364,16 @@ CupBootPrefabAwake cup_aot_boot_prefab_awake(unsigned char *actor,unsigned char 
     CupBootNoiseInstantiate instantiate,void *noise_context,CupBootSettingsGetData get,void *settings_context)
 {
     ++calls;
-    if (actor!=expected_actor || noise!=expected_transform || instantiate!=noise_test ||
+    if (actor!=expected_actor || noise!=expected_noise || instantiate!=noise_test ||
         get!=settings_test || noise_context!=&calls || settings_context!=&status ||
         !cup_u_scene_contains_live(cup_rt_generation(),actor,0x020003ed,expected_transform))
         return CUP_PREFAB_AWAKE_FAULT;
+    if (restore_mode && status==CUP_PREFAB_AWAKE_COMPLETE) {
+        unsigned char *owner=0;
+        if (!cup_u_read_component_gameobject(actor,&owner) || !cup_u_boot_store_current(actor) ||
+            !cup_u_scene_membership_mark_persistent(cup_rt_generation(),owner))
+            return CUP_PREFAB_AWAKE_FAULT;
+    }
     return status;
 }
 
@@ -389,7 +418,7 @@ int main(void)
             return 9;
         status=(CupBootPrefabAwake)i;
         expected_actor=components[1];
-        expected_transform=components[0];
+        expected_noise=expected_transform=components[0];
         const CupBootCloneAwakeServices services={components[0],noise_test,&calls,settings_test,&status};
         value=components[2];
         if (cup_boot_prefab_awake_source_clone(g,checkpoint,owners,2,components,9,exclusion,9,0,&value) ||
@@ -398,12 +427,38 @@ int main(void)
         if (calls!=i+1u || ok!=(i==CUP_PREFAB_AWAKE_COMPLETE) ||
             value!=(ok ? components[1] : components[2])) return 11;
     }
+    static const uint16_t exact_key[]={'F','i','x','t','u','r','e','/','V','e','r','i','f','i','e','d'};
+    for (restore_mode=1;restore_mode<=3;++restore_mode) {
+        if (!cup_rt_bind_arena(arena,sizeof arena)) return 12;
+        const uint32_t g=cup_rt_generation();
+        if (!cup_u_scene_membership_open(g,0,0) || !cup_u_scene_membership_set_complete(g,1)) return 13;
+        expected_noise=cup_rt_new(CUP_NATIVE_TRANSFORM,4);
+        const CupBootPrefabResourceServices provider={
+            restore,&restore_mode,{expected_noise,noise_test,&calls,settings_test,&status}};
+        resource_key=cup_rt_intern_string(exact_key,16);
+        const unsigned before_calls=calls;
+        if (!expected_noise || !resource_key ||
+            cup_boot_prefab_bind_source_resource(g,0) ||
+            !cup_boot_prefab_bind_source_resource(g,&provider) ||
+            cup_boot_prefab_bind_source_resource(g,&provider)) return 14;
+        unsigned char *asset=0,*result=expected_noise;
+        status=restore_mode==2 ? CUP_PREFAB_AWAKE_CONTINUE : CUP_PREFAB_AWAKE_COMPLETE;
+        if (cup_u_boot_resource_load(cup_rt_intern_string(exact_key,15),&asset) ||
+            !cup_u_boot_resource_load(resource_key,&asset) || !asset ||
+            cup_u_boot_resource_instantiate(asset,&result)!=(restore_mode==3) ||
+            restore_calls!=restore_mode || calls-before_calls!=(restore_mode!=1) ||
+            (restore_mode==3 ? result!=expected_actor || result==asset : result!=expected_noise))
+            return 15;
+        if (restore_mode!=3 && cup_u_boot_resource_load(resource_key,&asset))
+            return 16; /* An incomplete provider poisons the original resource operation. */
+    }
     return 0;
 }
 ''',os.environ["ARM11_CC"],extra_sources=("cuphead_prefab_materialize.c","cuphead_prefab_reference_boot.c",
                     "cuphead_boot_prefab_structure.c","cuphead_boot_prefab_admission.c",
                     "cuphead_managed_string.c","cuphead_unity_scene_view_state.c",
-                    "cuphead_scene_membership.c"))
+                    "cuphead_scene_membership.c","cuphead_boot_resource.c","cuphead_boot_statics.c",
+                    "cuphead_boot_prefab_resource_provider.c"))
         run_private_arm11(generated+r'''
 #include "cuphead_boot_prefab_structure.h"
 #include "cuphead_managed_string.h"

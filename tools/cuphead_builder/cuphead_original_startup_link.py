@@ -28,8 +28,9 @@ BOOT_MATERIALIZER="cup_u_materialize_scene_forest_with_names"
 BOOT_ADMISSION="cup_scene_boot_publish_forest"
 CLONE_ADMISSION="cup_u_boot_prefab_admit_clone"
 CLONE_STRUCTURE="cup_u_boot_prefab_materialize_structure"
-CLONE_RESOURCE="cup_u_bind_boot_resource"
-CLONE_METHODS=frozenset({"cup_boot_prefab_materialize_source_structure","cup_boot_prefab_awake_source_clone"})
+CLONE_RESOURCE="cup_u_bind_boot_prefab_source_resource"
+CLONE_BIND="cup_boot_prefab_bind_source_resource"
+CLONE_METHODS=frozenset({CLONE_BIND,"cup_boot_prefab_materialize_source_structure","cup_boot_prefab_awake_source_clone"})
 BOOT_SCENE=frozenset({"cup_boot_scene_source_info","cup_boot_scene_forest_contract",
                      "cup_boot_scene_materialize_structure","cup_boot_scene_publish"})
 RUNTIME=frozenset({"cup_rt_generation","cup_scene_destination_start","cup_scene_destination_step",
@@ -40,11 +41,11 @@ PROVIDER=frozenset({"cup_original_startup_open","cup_original_startup_tick","cup
                     "cup_original_loader_step"})
 ROLES={
     "runtime":(RUNTIME,{"cup_levels_verified_source"}),
-    "original-methods":(MANAGED | SETTINGS_METHODS | CLONE_METHODS,{CLONE_ADMISSION,CLONE_STRUCTURE}),
+    "original-methods":(MANAGED | SETTINGS_METHODS | CLONE_METHODS,{CLONE_ADMISSION,CLONE_STRUCTURE,CLONE_RESOURCE}),
     "original-data":(SUPPORT,{BOOT_MATERIALIZER,BOOT_ADMISSION}),
     "startup-provider":(PROVIDER,MANAGED | (RUNTIME-{"cup_rt_generation","cup_u_first_awake_read_frame_rate",
-                                                   BOOT_MATERIALIZER,BOOT_ADMISSION,CLONE_ADMISSION,CLONE_STRUCTURE}) |
-                        BOOT_SCENE | SETTINGS_SESSION | CLONE_METHODS | {"cup_root_pack_forest_contract"}),
+                                                   BOOT_MATERIALIZER,BOOT_ADMISSION,CLONE_ADMISSION,CLONE_STRUCTURE,CLONE_RESOURCE}) |
+                        BOOT_SCENE | SETTINGS_SESSION | {CLONE_BIND,"cup_root_pack_forest_contract"}),
 }
 SCHEMA="cuphead-original-startup-link-v1"
 ARM_EXPORT=re.compile(r"^(?:[0-9a-fA-F]+\s+)?([A-Za-z])\s+([A-Za-z_.$][\w.$@]*)$")

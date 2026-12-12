@@ -436,6 +436,27 @@ int cup_boot_prefab_awake_source_clone(uint32_t generation,uint32_t checkpoint,
 '''
 
 
+def emit_source_resource_provider(key):
+    # Key already verified against the original managed method and resource table.
+    need(type(key) is str and 0<len(key)<=240 and all(0x20<=ord(c)<0x7f for c in key),
+         "boot_prefab_resource_literal_unverified")
+    units=",".join(str(ord(c))+"u" for c in key)
+    return f'''
+#include "cuphead_boot_prefab_abi.h"
+#include "cuphead_boot_prefab_resource_provider.h"
+
+int cup_boot_prefab_bind_source_resource(uint32_t generation,const CupBootPrefabResourceServices *services)
+{{
+    static const uint16_t key[]={{{units}}};
+    static const CupBootPrefabResourcePlan plan={{
+        &cup_boot_prefab_activation,key,{len(key)}u,
+        cup_boot_prefab_materialize_source_structure,cup_boot_prefab_awake_source_clone
+    }};
+    return cup_u_bind_boot_prefab_source_resource(generation,&plan,services);
+}}
+'''
+
+
 def execute_source_structure_arm11(source,compiler,*,owners,components,scalar_rows,reference_rows):
     """Execute the private source structure and verify outputs, never Awake."""
     from .cuphead_player_template_native import run_private_arm11

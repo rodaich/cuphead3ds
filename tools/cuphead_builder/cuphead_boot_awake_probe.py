@@ -231,12 +231,16 @@ def probe(assembly,methods_path,boot_scene,prefab,*,first_awake_source=None,pref
                 try:
                     prove_prefix(md,game)
                     complete=emit_complete(game) if native_noise and settings else ""
-                    from .cuphead_boot_prefab_abi import emit_source_clone_admission,emit_source_clone_awake
+                    from .cuphead_boot_prefab_abi import (emit_source_clone_admission,emit_source_clone_awake,
+                                                          emit_source_resource_provider)
                     admission=emit_source_clone_admission() if boot_structure_source else ""
                     clone_awake=emit_source_clone_awake() if admission and complete else ""
+                    resource=emit_source_resource_provider(prefab["resource_key"]) if clone_awake else ""
                     exclusive_write(prefab_awake_source,(emit_prefix(game)+(native_noise or "")+settings+getter+
                         settings_io+complete+activation_data+prefab_abi+ui_scalar_source+ui_ref_source+
-                        boot_structure_source+admission+clone_awake).encode("ascii"))
+                        boot_structure_source+admission+clone_awake+resource).encode("ascii"))
+                    if resource:
+                        print("Original startup prefab Resources: private binding emitted; authored restore pending; execution=false")
                 except (ValueError,KeyError,TypeError,OSError,Unsupported):
                     prefab_result="original prefab Awake prefix source unverified; execution=false"
                 else:

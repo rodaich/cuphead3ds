@@ -95,12 +95,10 @@ class OriginalStartupLinkTests(unittest.TestCase):
                 b"         U cup_boot_settings_session_get\n",b"")
             with self.assertRaisesRegex(link.StartupLinkError,"startup_startup_provider_incomplete"):
                 link.validate_roles(roles,"nm")
-            for boundary in ("cup_u_bind_boot_resource","cup_boot_prefab_awake_source_clone"):
-                with self.subTest(boundary=boundary):
-                    symbols["startup-provider"]=table("startup-provider").replace(
-                        ("         U "+boundary+"\n").encode("ascii"),b"")
-                    with self.assertRaisesRegex(link.StartupLinkError,"startup_startup_provider_incomplete"):
-                        link.validate_roles(roles,"nm")
+            symbols["startup-provider"]=table("startup-provider").replace(
+                b"         U cup_boot_prefab_bind_source_resource\n",b"")
+            with self.assertRaisesRegex(link.StartupLinkError,"startup_startup_provider_incomplete"):
+                link.validate_roles(roles,"nm")
             symbols["startup-provider"]=table("startup-provider")
             symbols["original-data"]=symbols["original-data"].replace(
                 b"         U cup_u_materialize_scene_forest_with_names\n",b"")
