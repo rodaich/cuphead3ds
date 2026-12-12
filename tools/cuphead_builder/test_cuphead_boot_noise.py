@@ -410,3 +410,19 @@ class OriginalAudioPredicateListTests(unittest.TestCase):
         audit=next(p for p in (root/"CUPHEAD-MANAGED-METHODS.jsonl",root/"methods.jsonl") if p.is_file())
         verify_archive(read_methods(audit,"Assembly-CSharp.dll"))
         verify_native(os.environ["ARM11_CC"])
+
+
+class OriginalAudioEventSitesTests(unittest.TestCase):
+    @unittest.skipUnless(os.getenv("CUPHEAD_PRIVATE_AUDIT"),"requires archived original")
+    def test_original_audio_routes_include_predicate_before_multicast_and_conditional_scene(self):
+        from tools.cuphead_builder.cuphead_arm11_aot import read_methods
+        from tools.cuphead_builder.cuphead_boot_audio_event_sites import ADD_EVENTS,original_routes
+        root=Path(os.environ["CUPHEAD_PRIVATE_AUDIT"])
+        audit=next(p for p in (root/"CUPHEAD-MANAGED-METHODS.jsonl",root/"methods.jsonl") if p.is_file())
+        game=read_methods(audit,"Assembly-CSharp.dll")
+        actual=original_routes(game)
+        self.assertEqual(actual[:2],((0xc54,0x151,0xbe5),(0xc5f,0x151,0xbe7)))
+        self.assertEqual(actual[3],(0xc69,0x5eb,0x5ec))
+        self.assertEqual(actual[-2:],((0xc54,0x151,0x443a),(0xc5f,0x151,0x443a)))
+        with self.assertRaisesRegex(ValueError,"boot_audio_events_body_unverified"):
+            original_routes({**game,ADD_EVENTS:{**game[ADD_EVENTS],"is_static":True}})

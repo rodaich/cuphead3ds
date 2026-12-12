@@ -165,9 +165,27 @@ def prepare_native_code(player, authored, *, snapshot_out=None):
                                           "playerdata_list_wrong_closed_member")
                        else "unverified"))
             else:
-                with snapshot_out.with_name("startup-audio-predicate-list.private.ok").open("x",encoding="ascii") as out:
-                    out.write("verified\n")
+                with snapshot_out.with_name("startup-audio-predicate-list.private.ok").open("xb") as out:
+                    out.write(b"verified\n")
                 print("Original boot audio predicate list: phase=verified")
+            from .cuphead_boot_audio_event_sites import prove as prove_events
+            try:
+                event_plan=prove_events(md,game)
+            except (ValueError,KeyError,TypeError,AttributeError,StopIteration) as exc:
+                reason=str(exc)
+                allowed={"boot_audio_events_body_unverified","boot_audio_event_core_unverified",
+                         "boot_audio_event_cas_unverified","boot_audio_event_action_unverified",
+                         "boot_audio_event_callback_unverified","boot_audio_event_accessor_unverified",
+                         "boot_audio_event_delegate_unverified","boot_audio_event_callback_abi_unverified",
+                         "boot_audio_event_slot_count_unverified","transform_list_original_branch_changed",
+                         "transform_list_wrong_original_branch","transform_list_wrong_original_operand",
+                         "transform_list_original_body_disagrees_with_audit"}
+                print("Original boot audio event sites: phase="+(reason if reason in allowed else "unverified"))
+            else:
+                import json
+                with snapshot_out.with_name("startup-audio-event-sites.private.json").open("x",encoding="ascii") as out:
+                    json.dump(event_plan,out,separators=(",",":"))
+                print("Original boot audio event sites: phase=verified sites="+str(len(event_plan)))
         return emit(game)+structure+managed+fields
     finally:
         md.close()

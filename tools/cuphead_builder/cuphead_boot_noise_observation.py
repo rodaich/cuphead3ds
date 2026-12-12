@@ -510,12 +510,6 @@ def main():
             return 0
         joined=verify_join(root,authored,partial=True)
         records=root/"receipts"
-        predicates=root/"startup-audio-predicate-list.private.ok"
-        if args.prove_native and joined["scope_matches"] and predicates.is_file():
-            _need(_read_bounded(predicates,128)==b"verified\n","boot_audio_predicate_list_metadata_unverified")
-            from .cuphead_boot_audio_predicate_list import verify_native as verify_predicates
-            verify_predicates()
-            print("Original boot audio predicate list: arm11_ctor_add=true event_registration=false")
         event_path=records/"events.private.txt"
         try:
             _need(joined["scope_matches"],"boot_audio_events_observation_unverified")
@@ -534,6 +528,21 @@ def main():
             installed=sum(own for _,own in event_rows)
             print(f"Original boot audio events: phase=observed_windows installed={installed} "
                   f"slots_with_prior={existing} arm11=false playback=false")
+        predicates=root/"startup-audio-predicate-list.private.ok"
+        if args.prove_native and joined["scope_matches"] and predicates.is_file():
+            try:
+                _need(_read_bounded(predicates,128) in (b"verified\n",b"verified\r\n"),
+                      "boot_audio_predicate_list_metadata_unverified")
+                from .cuphead_boot_audio_predicate_list import verify_native as verify_predicates
+                verify_predicates()
+            except (OSError,ValueError) as exc:
+                reason=str(exc)
+                allowed={"boot_audio_predicate_list_metadata_unverified","private_player_arm11_compile_unavailable",
+                         "private_player_arm11_compile_failed","private_player_arm11_execution_failed"}
+                print("Original boot audio predicate list: arm11_ctor_add=false phase="+
+                      (reason if reason in allowed else "unverified"))
+            else:
+                print("Original boot audio predicate list: arm11_ctor_add=true event_registration=false")
         state_phase="not_observed"
         if joined["lists"] is not None:
             try:
