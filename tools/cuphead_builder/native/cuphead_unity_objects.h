@@ -138,6 +138,11 @@ int cup_u_register_scene_forest_with_rects(const CupPrefabOwnerBoot *,uint32_t,
 int cup_u_register_prefab_structure(const CupPrefabOwnerBoot *owners, uint32_t owner_count,
                                     const CupPrefabComponentBoot *components, uint32_t component_count);
 
+/* Validate the exact unmodified structural-registration vectors. This
+ * verifies native serialization order only, not Unity GetComponent order. */
+int cup_u_match_registered_forest(uint32_t generation,unsigned char *const *owners,uint32_t owner_count,
+    unsigned char *const *components,uint32_t component_count);
+
 /* Publish a verified owner layer or execute an exact scoped set_layer call.
  * A live GameObject lacking an authoritative layer is not implicitly Default. */
 int cup_u_set_gameobject_layer(const unsigned char *object, uint32_t layer);

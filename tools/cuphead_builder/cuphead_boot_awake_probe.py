@@ -31,7 +31,7 @@ def probe(assembly,methods_path,boot_scene,prefab,*,first_awake_source=None,pref
         fields,object_sizes,bases,layout_refs={},{},{},{}
         layout_status="not requested"
         native_noise=None
-        noise_awake=noise_structure=noise_asset_plan=""
+        noise_awake=noise_structure=noise_asset_plan=noise_group_source=""
         activation_data=""
         prefab_abi=""
         ui_scalar_source=ui_ref_source=boot_structure_source=behaviour_source=""
@@ -171,7 +171,7 @@ def probe(assembly,methods_path,boot_scene,prefab,*,first_awake_source=None,pref
             manager_rows=noise_receipt.get("manager_authored")
             manager_status=noise_receipt.get("manager_status")
             if isinstance(manager_rows,dict):
-                from .cuphead_boot_noise_manager import LISTS,verify_managed_schema
+                from .cuphead_boot_noise_manager import LISTS,emit_group_plan,verify_managed_schema
                 try:
                     verify_managed_schema(md,game)
                 except (ValueError,KeyError,TypeError,Unsupported):
@@ -180,6 +180,18 @@ def probe(assembly,methods_path,boot_scene,prefab,*,first_awake_source=None,pref
                     print("Original boot AudioNoiseHandler group manager:",
                           " ".join(f"{key}={len(manager_rows[key])}" for key in LISTS)+
                           " authored_verified=true execution=false")
+                    if noise_structure:
+                        try:
+                            noise_group_source=emit_group_plan(noise_source,manager_rows)
+                            group_status="source_emitted"
+                            if structure_compiler:
+                                verify_arm11(noise_structure+noise_group_source,structure_compiler,group_plan=True)
+                                group_status="typed_refs_arm11_passed"
+                        except (ValueError,KeyError,TypeError,OSError,PlayerTemplateNativeError):
+                            noise_group_source=""
+                            group_status="native_plan_unverified"
+                        print("Original boot AudioNoiseHandler group bindings:",
+                              f"phase={group_status} managed_lists=false lifecycle=false")
             elif isinstance(manager_status,str):
                 labels={"boot_noise_manager_wrong_list","boot_noise_manager_wrong_enum",
                         "boot_noise_manager_wrong_source_shape","boot_noise_manager_wrong_group_shape",
@@ -414,7 +426,7 @@ def probe(assembly,methods_path,boot_scene,prefab,*,first_awake_source=None,pref
                     admission=emit_source_clone_admission() if boot_structure_source else ""
                     clone_awake=emit_source_clone_awake() if admission and complete else ""
                     resource=emit_source_resource_provider(prefab["resource_key"]) if clone_awake and behaviour_source else ""
-                    exclusive_write(prefab_awake_source,(emit_prefix(game)+(native_noise or "")+noise_awake+noise_structure+noise_asset_plan+settings+getter+
+                    exclusive_write(prefab_awake_source,(emit_prefix(game)+(native_noise or "")+noise_awake+noise_structure+noise_asset_plan+noise_group_source+settings+getter+
                         settings_io+complete+activation_data+prefab_abi+ui_scalar_source+ui_ref_source+
                         boot_structure_source+behaviour_source+admission+clone_awake+resource).encode("ascii"))
                     if resource:

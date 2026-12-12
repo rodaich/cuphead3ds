@@ -189,6 +189,25 @@ class BootNoiseTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError,"noise_leaf_wrong_manager_slot"):
             native_plan({**group_record,"manager":{"slot":4,"enabled":1}},4,4,12,80)
         verify_arm11(native_plan(group_record,4,4,12,80),os.environ["ARM11_CC"])
+        from tools.cuphead_builder.cuphead_boot_noise_manager import compile_group_plan,emit_group_plan
+        authored={"channel":-2,"autoplayBGM":0,"autoplayBGMPlaylist":1,"bgmSources":[],"bgmAlternates":[],
+                  "bgmPlaylist":[{"sources":[],"key":"","trigger":0,"emission_slot":None}],
+                  "sounds":[{"sources":[{"audio_slot":3,"noLoop":1,"originalVolume":0x80000000},
+                                        {"audio_slot":None,"noLoop":0},{"audio_slot":3,"noLoop":0}],
+                             "key":"M💡", "trigger":-1,"emission_slot":4,"volume":0x80000000}]}
+        spans,channel,a,b,src,groups,keys=compile_group_plan(group_record,authored)
+        self.assertEqual((spans,channel,a,b),(((0,0),(0,0),(0,1),(1,1)),0xfffffffe,0,1))
+        self.assertEqual(src,((3,1,1,0x80000000,0,0),(0xffffffff,0,0,0,0,0),(3,0,0,0,0,0)))
+        self.assertEqual(groups,(((0,3),(0,3),0xffffffff,17,4,0,0,0,0x80000000),
+                                 ((3,0),(3,0),0,1,0xffffffff,0,0,0,0)))
+        self.assertEqual(keys,(ord("M"),0xd83d,0xdca1))
+        bad={**authored,"bgmSources":[{"audio_slot":4,"noLoop":1}]}
+        with self.assertRaisesRegex(ValueError,"boot_noise_manager_bad_native_plan"):
+            compile_group_plan(group_record,bad)
+        native=native_plan(group_record,4,4,12,80)
+        verify_arm11(native+emit_group_plan(group_record,authored),os.environ["ARM11_CC"],group_plan=True)
+        empty={**authored,"sounds":[],"bgmPlaylist":[]}
+        verify_arm11(native+emit_group_plan(group_record,empty),os.environ["ARM11_CC"],group_plan=True)
         from tools.cuphead_builder.cuphead_boot_noise_structure import verify_authored_audio
         import json
         # Startup passes through a private JSON receipt on the real CI path.

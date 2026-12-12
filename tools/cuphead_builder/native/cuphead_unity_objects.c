@@ -195,6 +195,29 @@ unsigned char *cup_u_get_unique_exact_component(const unsigned char *self,uint32
     return result;
 }
 
+int cup_u_match_registered_forest(uint32_t generation,unsigned char *const *owners,uint32_t owner_count,
+    unsigned char *const *components,uint32_t component_count)
+{
+    sync();
+    if (!generation || generation!=epoch || !owners || !components ||
+        !owner_count || !component_count || owner_count>count)
+        return 0;
+    unsigned first=find(owners[0]);
+    if (owner_count>count-first || component_count>count-first-owner_count)
+        return 0;
+    for (uint32_t i=0;i<owner_count;++i) {
+        const Entry *e=&entries[first+i];
+        if (e->object!=owners[i] || e->owner!=first+i || !e->alive || e->type!=CUP_NATIVE_GAMEOBJECT)
+            return 0;
+    }
+    for (uint32_t i=0;i<component_count;++i) {
+        const Entry *e=&entries[first+owner_count+i];
+        if (e->object!=components[i] || !e->alive || e->owner<first || e->owner>=first+owner_count)
+            return 0;
+    }
+    return 1;
+}
+
 int cup_u_read_component_gameobject(const unsigned char *component, unsigned char **out)
 {
     sync();

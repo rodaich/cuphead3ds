@@ -118,3 +118,111 @@ def capture_manager(resources,data,topology,structure):
     authored=authored_lists(tree,bind)
     verify_sources(data,digests)
     return authored
+
+
+def compile_group_plan(record, authored):
+    """Flatten only into private numerical rows; preserve occurrence and reference order."""
+    kinds=tuple(kind for owner in record["kinds"] for kind in owner)
+    label="boot_noise_manager_bad_native_plan"
+    need(0<len(kinds)<=48 and kinds.count(MANAGER_KIND)==1 and
+         kinds.index(MANAGER_KIND)==record["manager"]["slot"],label)
+    need(set(authored)==set(LISTS)|{"channel","autoplayBGM","autoplayBGMPlaylist"},label)
+    sources,groups,keys=[],[],[]
+
+    def bits(n,signed=False):
+        need(type(n) is int and ((-(1<<31)<=n<(1<<31)) if signed else 0<=n<=0xffffffff),label)
+        return n&0xffffffff
+
+    def flag(n):
+        need(type(n) is int and n in (0,1),label)
+        return n
+
+    def slot(n,kind):
+        if n is None:
+            return 0xffffffff
+        need(type(n) is int and 0<=n<len(kinds) and kinds[n]==kind,label)
+        return n
+
+    def repeat(rows,output,decode):
+        need(type(rows) is list and len(rows)<=64 and len(output)+len(rows)<=128,label)
+        span=(len(output),len(rows))
+        for row in rows:
+            output.append(decode(row))
+        return span
+
+    def source(row):
+        required={"audio_slot","noLoop"}
+        optional=("originalVolume","wasJustPlayed","isFadedOut")
+        need(type(row) is dict and required<=set(row)<=required|set(optional),label)
+        return (slot(row["audio_slot"],"AudioSource"),flag(row["noLoop"]),
+                sum(1<<i for i,k in enumerate(optional) if k in row),
+                bits(row.get("originalVolume",0)),flag(row.get("wasJustPlayed",0)),
+                flag(row.get("isFadedOut",0)))
+
+    def group(row):
+        required={"sources","key","trigger"}
+        optional=("emission_slot","isPlaying","activatedManually","isFadedOut","volume")
+        need(type(row) is dict and required<=set(row)<=required|set(optional) and type(row["key"]) is str,label)
+        units=row["key"].encode("utf-16-le","strict")
+        n=len(units)//2
+        need(n<=2048 and n+len(keys)<=8192,label)
+        extent=(len(keys),n)
+        keys.extend(int.from_bytes(units[i:i+2],"little") for i in range(0,len(units),2))
+        return (repeat(row["sources"],sources,source),extent,bits(row["trigger"],True),
+                sum(1<<i for i,k in enumerate(optional) if k in row),
+                slot(row.get("emission_slot"),"Transform"),flag(row.get("isPlaying",0)),
+                flag(row.get("activatedManually",0)),flag(row.get("isFadedOut",0)),
+                bits(row.get("volume",0)))
+
+    spans=[repeat(authored[k],sources if i<2 else groups,source if i<2 else group)
+           for i,k in enumerate(LISTS)]
+    return (tuple(spans),bits(authored["channel"],True),flag(authored["autoplayBGM"]),
+            flag(authored["autoplayBGMPlaylist"]),tuple(sources),tuple(groups),tuple(keys))
+
+
+def emit_group_plan(record,authored):
+    spans,channel,autoplay,playlist,sources,groups,keys=compile_group_plan(record,authored)
+
+    def c(x):
+        return "{"+",".join(map(c,x))+"}" if isinstance(x,tuple) else f"0x{x:x}u"
+
+    # Shares the verified prefab specs in the same private generated TU.
+    return f'''
+#include "cuphead_boot_noise_groups.h"
+static const CupBootNoiseSourceRow noise_group_sources[]={c(sources) if sources else "{{0}}"};
+static const CupBootNoiseGroupRow noise_group_rows[]={c(groups or (((0,0),(0,0),0,0,0,0,0,0,0),))};
+static const uint16_t noise_group_keys[]={c(keys or (0,))};
+static const CupBootNoiseGroupPlan noise_group_plan={{
+    {",".join(map(c,spans))},{c(channel)},{c(autoplay)},{c(playlist)},
+    {len(sources)}u,{len(groups)}u,{len(keys)}u,noise_group_sources,noise_group_rows,noise_group_keys
+}};
+
+int cup_boot_noise_bind_group_plan(uint32_t generation,unsigned char *const *owners,uint32_t owner_count,
+    unsigned char *const *parts,uint32_t part_count,CupBootNoiseGroupBindings *out)
+{{
+    if (!generation || generation!=cup_rt_generation() || !owners || !parts || !out ||
+        out->generation || owner_count!=NOISE_OWNERS || part_count!=NOISE_COMPONENTS ||
+        !cup_u_match_registered_forest(generation,owners,owner_count,parts,part_count))
+        return 0;
+    for (uint32_t i=0;i<part_count;++i) {{
+        const CupPrefabComponentSpec *spec=&noise_components[i];
+        unsigned char *owner=0;
+        if (!cup_rt_matches_payload(parts[i],spec->exact_native_tag,spec->payload_bytes) ||
+            !cup_u_read_component_gameobject(parts[i],&owner) || owner!=owners[spec->owner_index])
+            return 0;
+    }}
+    const CupBootNoiseGroupPlan *plan=&noise_group_plan;
+    for (uint32_t i=0;i<plan->source_count;++i) {{
+        uint32_t slot=plan->sources[i].audio_slot;
+        out->audio[i]=slot==UINT32_MAX ? 0 : parts[slot];
+    }}
+    for (uint32_t i=0;i<plan->group_count;++i) {{
+        uint32_t slot=plan->groups[i].emission_slot;
+        out->emission[i]=slot==UINT32_MAX ? 0 : parts[slot];
+    }}
+    out->manager=parts[{record["manager"]["slot"]}u];
+    out->plan=plan;
+    out->generation=generation;
+    return 1;
+}}
+'''

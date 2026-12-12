@@ -477,10 +477,15 @@ int cup_boot_noise_materialize_structure(uint32_t generation,unsigned char **own
 '''
 
 
-def verify_arm11(source,compiler):
+def verify_arm11(source,compiler,*,group_plan=False):
     from .cuphead_player_template_native import run_private_arm11
+    if group_plan:
+        source+="\n#define VERIFY_NOISE_GROUP_PLAN 1\n"
     run_private_arm11(source+r'''
 #include "cuphead_unity_create.h"
+#ifdef VERIFY_NOISE_GROUP_PLAN
+static CupBootNoiseGroupBindings group_bindings,group_refused;
+#endif
 static _Alignas(8) unsigned char arena[262144];
 static unsigned char *owners[NOISE_OWNERS],*components[NOISE_COMPONENTS],*packets[NOISE_AUDIO_COUNT];
 
@@ -532,6 +537,42 @@ int main(void)
                 word!=noise_curves[j]) return 6;
         }
     }
+#ifdef VERIFY_NOISE_GROUP_PLAN
+    uint32_t gen=cup_rt_generation(),checkpoint=cup_rt_allocation_checkpoint();
+    unsigned char *save=components[noise_audio_slots[0]];
+    int checked_swap=0;
+    for (uint32_t j=1;j<NOISE_AUDIO_COUNT;++j)
+        if (noise_components[noise_audio_slots[0]].owner_index==noise_components[noise_audio_slots[j]].owner_index) {
+            components[noise_audio_slots[0]]=components[noise_audio_slots[j]];
+            components[noise_audio_slots[j]]=save;
+            if (cup_boot_noise_bind_group_plan(gen,owners,NOISE_OWNERS,components,NOISE_COMPONENTS,&group_bindings) ||
+                group_bindings.generation || group_bindings.plan) return 7;
+            components[noise_audio_slots[j]]=components[noise_audio_slots[0]];
+            components[noise_audio_slots[0]]=save;
+            checked_swap=1;
+            break;
+        }
+    if (!checked_swap ||
+        !cup_boot_noise_bind_group_plan(gen,owners,NOISE_OWNERS,components,NOISE_COMPONENTS,&group_bindings) ||
+        group_bindings.plan!=&noise_group_plan || group_bindings.generation!=gen ||
+        cup_rt_typeof(group_bindings.manager)!=0x020003c9u ||
+        cup_boot_noise_bind_group_plan(gen,owners,NOISE_OWNERS,components,NOISE_COMPONENTS,&group_bindings) ||
+        checkpoint!=cup_rt_allocation_checkpoint()) return 8;
+    for (uint32_t i=0;i<noise_group_plan.source_count;++i) {
+        uint32_t slot=noise_group_sources[i].audio_slot;
+        if (group_bindings.audio[i]!=(slot==UINT32_MAX ? 0 : components[slot])) return 9;
+    }
+    for (uint32_t i=0;i<noise_group_plan.group_count;++i) {
+        uint32_t slot=noise_group_rows[i].emission_slot;
+        if (group_bindings.emission[i]!=(slot==UINT32_MAX ? 0 : components[slot])) return 10;
+    }
+    if (!cup_u_finalize_destroy(group_bindings.manager) ||
+        cup_boot_noise_bind_group_plan(gen,owners,NOISE_OWNERS,components,NOISE_COMPONENTS,&group_refused) ||
+        group_refused.plan || group_refused.manager || group_refused.generation) return 11;
+    if (!cup_rt_bind_arena(arena,sizeof arena) ||
+        cup_boot_noise_bind_group_plan(gen,owners,NOISE_OWNERS,components,NOISE_COMPONENTS,&group_refused) ||
+        group_refused.plan || group_refused.manager || group_refused.generation) return 12;
+#endif
     return 0;
 }
 ''',compiler,extra_sources=("cuphead_prefab_materialize.c","cuphead_prefab_reference_boot.c",
