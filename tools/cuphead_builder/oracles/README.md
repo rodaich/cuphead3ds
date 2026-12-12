@@ -105,4 +105,7 @@ reference scope, or install a runtime provider. The separate
 `SelectedNoiseSource` check returns a position within the engine-returned
 AudioSource array. Resolve each exact live object to its authored scoped
 component independently before using that result; array order alone is not
-a serialized-slot proof.
+a serialized-slot proof. The private join instead demands a unique match
+for every candidate using observed authored flags, binary32 volume/pitch/
+distance, priority and clip nullity. If these signatures collide or the
+engine's getters disagree, it refuses to select a native slot.

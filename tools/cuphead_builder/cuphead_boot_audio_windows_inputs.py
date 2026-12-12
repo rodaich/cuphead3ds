@@ -16,19 +16,22 @@ import urllib.request
 ARCHIVE_MAX=512*1024**2
 EXPANDED_MAX=3*1024**3
 CHUNK=1024**2
-TOKEN=r"[A-Za-z0-9_ .()'-]+"
 DEVICES={"CON","PRN","AUX","NUL"}|{f"{p}{n}" for p in ("COM","LPT") for n in range(10)}
 TOP={"cuphead.exe","unityplayer.dll","unitycrashhandler32.exe","unitycrashhandler64.exe",
      "steam_api.dll","steam_api64.dll","gameassembly.dll","baselib.dll"}
 
 
-def need(ok):
+class StageError(ValueError):
+    pass
+
+
+def need(ok,label="stage_refused"):
     if not ok:
-        raise ValueError("private_original_stage_refused")
+        raise StageError(label)
 
 
 def parse_listing(raw):
-    need(len(raw)<2*CHUNK and "\n----------\n" in raw)
+    need(len(raw)<2*CHUNK and "\n----------\n" in raw,"listing_envelope_unverified")
     file_rows=[]
     for text in raw.split("\n----------\n",1)[1].split("\n\n"):
         if not text.strip():
@@ -36,55 +39,60 @@ def parse_listing(raw):
         fields={}
         for line in text.strip("\n").splitlines():
             key,sep,value=line.partition(" = ")
-            need(sep and key not in fields)
-            fields[key]=value
-        name=fields.get("Path","")
+            if sep:
+                need(key not in fields,"duplicate_listing_property")
+                fields[key]=value
+        name=fields.get("Path")
+        if not name:
+            continue
         parts=tuple(name.replace("\\","/").split("/"))
-        # Strict Windows-safe component names; no device names, traversal,
-        # absolute paths, alternate streams or 7-Zip selection switches.
-        need(0<len(parts)<=20 and all(0<len(x)<=120 and re.fullmatch(TOKEN,x) and
-             not x.startswith("-") and not x.endswith((" ",".")) and
-             x.split(".",1)[0].upper() not in DEVICES for x in parts))
-        need(not any(k in fields for k in ("Symbolic Link","Hard Link","Alternate Stream","Reparse Point")))
         if fields.get("Folder")=="+" or fields.get("Attributes","").startswith("D"):
             continue
-        n=fields.get("Size","")
-        need(re.fullmatch(r"[0-9]{1,10}",n) and 0<=int(n)<=EXPANDED_MAX)
-        file_rows.append((tuple(p.casefold() for p in parts),parts,name,int(n)))
+        file_rows.append((tuple(p.casefold() for p in parts),parts,name,fields))
     roots=[p[:-1] for p,_,_,_ in file_rows if p[-1]=="cuphead.exe"]
-    need(len(roots)==1 and len(file_rows)<=4096)
+    need(len(roots)==1 and len(file_rows)<=4096,"executable_scope_unverified")
     root=roots[0]
     chosen={}
-    for lower,parts,selector,size in file_rows:
+    for lower,parts,selector,fields in file_rows:
+        # A benign unrelated document need not use the same filename subset.
+        # Unsafe paths are rejected even in skipped rows rather than relied on
+        # for selecting a parent.
+        need(0<len(parts)<=32 and all(0<len(x)<=180 and x not in (".","..") and
+             not any(c in x for c in ':\x00\n\r*?"<>|') and
+             not x.startswith(("-","@")) and not x.endswith((" ",".")) and
+             x.split(".",1)[0].upper() not in DEVICES for x in parts),"unsafe_archive_path")
         if lower[:len(root)]!=root or len(lower)<=len(root):
             continue
         relative=lower[len(root):]
         if len(relative)==1 and relative[0] in TOP or len(relative)>1 and relative[0]=="cuphead_data":
-            need(relative not in chosen)
-            chosen[relative]=(parts[len(root):],selector,size)
+            need(not any(k in fields for k in ("Symbolic Link","Hard Link","Alternate Stream","Reparse Point")),
+                 "unsafe_archive_entry")
+            n=fields.get("Size","")
+            need(re.fullmatch(r"[0-9]{1,10}",n) and 0<=int(n)<=EXPANDED_MAX,"entry_size_unverified")
+            need(relative not in chosen,"duplicate_installation_member")
+            chosen[relative]=(parts[len(root):],selector,int(n))
     required={("cuphead.exe",),("cuphead_data","managed","assembly-csharp.dll"),
               ("cuphead_data","managed","unityengine.coremodule.dll"),
               ("cuphead_data","managed","unityengine.audiomodule.dll")}
     need(required<=chosen.keys() and sum(value[2] for value in chosen.values())<=EXPANDED_MAX and
-         all(chosen[k][2]>0 for k in required))
+         all(chosen[k][2]>0 for k in required),"installation_scope_unverified")
     return tuple(chosen.values())
-
 
 def select(process, dest, size):
     left=size
     with dest.open("xb") as out:
         while left:
             block=process.stdout.read(min(CHUNK,left))
-            need(bool(block))
+            need(bool(block),"entry_truncated")
             out.write(block)
             left-=len(block)
-        need(not process.stdout.read(1))
-    need(process.wait(timeout=30)==0)
+        need(not process.stdout.read(1),"entry_extent_unverified")
+    need(process.wait(timeout=30)==0,"archive_member_read_failed")
 
 
 def stage(root,url,seven):
     source=urllib.parse.urlsplit(url)
-    need(source.scheme=="https" and source.hostname)
+    need(source.scheme=="https" and source.hostname,"source_url_unverified")
     root.mkdir()
     archive=root/"installation.private.rar"
     target=root/"player"
@@ -96,11 +104,14 @@ def stage(root,url,seven):
             total=0
             while block:=response.read(CHUNK):
                 total+=len(block)
-                need(total<=ARCHIVE_MAX)
+                need(total<=ARCHIVE_MAX,"archive_transfer_limit")
                 out.write(block)
         need(total>0)
-        listed=subprocess.run([seven,"l","-slt","-sccUTF-8","--",str(archive)],capture_output=True,
-                             check=True,encoding="utf-8",timeout=45)
+        try:
+            listed=subprocess.run([seven,"l","-slt","-sccUTF-8","--",str(archive)],capture_output=True,
+                                  check=True,encoding="utf-8",timeout=45)
+        except (OSError,UnicodeError,subprocess.SubprocessError):
+            raise StageError("archive_listing_failed") from None
         for parts,selector,size in parse_listing(listed.stdout):
             path=target.joinpath(*parts)
             path.parent.mkdir(parents=True,exist_ok=True)
@@ -120,12 +131,19 @@ def main():
         need(len(sys.argv)==2)
         url=os.environ.pop("CUPHEAD_INSTALLATION_URL","").strip()
         seven=shutil.which("7z")
-        need(bool(seven))
+        if not seven and os.name=="nt":
+            candidate=Path(os.environ.get("ProgramFiles","C:/Program Files"))/"7-Zip"/"7z.exe"
+            if candidate.is_file():
+                seven=str(candidate)
+        need(bool(seven),"archive_utility_unavailable")
         stage(Path(sys.argv[1]),url,seven)
         print("Original boot audio player: private staging complete")
         return 0
+    except StageError as exc:
+        print(f"Original boot audio player: staging={exc}")
+        return 1
     except Exception:
-        print("Original boot audio player: private staging refused")
+        print("Original boot audio player: staging=source_read_failed")
         return 1
 
 

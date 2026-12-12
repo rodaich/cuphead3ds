@@ -46,3 +46,25 @@ class BootAudioObservationTests(unittest.TestCase):
     def test_absent_and_empty_are_separate(self):
         changed={**PAYLOAD,"bgmPlaylist":None}
         self.assertEqual(len(read_preawake_storage(CAPTURE.replace(b"L 4 3 0 7 0 0",b"L -1"),changed)),4)
+
+
+class BootAudioSelectionTests(unittest.TestCase):
+    def test_selects_by_unique_authored_signature_not_by_array_position(self):
+        scalars=[5,121,1,0x80000000,1065353216,0,1065353216,1090519040,0]
+        def row(slot,clip):
+            return {"slot":slot,"scalars":scalars,"links":{"clip":{"status":clip}}}
+        leaf={"kinds":[["Transform","AudioSource","MonoBehaviour","AudioSource"],["AudioSource"]],
+              "audio":[row(1,"authored_null"),row(3,"resolved_source_only"),row(4,"authored_null")]}
+        data=b"""cuphead-noise-selection-v2 0 2
+A 1 0 1 0 121 -2147483648 1065353216 1065353216 1090519040 1
+A 1 0 1 0 121 -2147483648 1065353216 1065353216 1090519040 0
+end
+"""
+        from tools.cuphead_builder.cuphead_boot_noise_observation import bind_selected_audio
+        self.assertEqual(bind_selected_audio(data,leaf),3)
+        self.assertEqual(bind_selected_audio(data.replace(b"v2 0 2",b"v2 1 2"),leaf),1)
+        with self.assertRaisesRegex(BootNoiseObservationError,"unmatched_candidate"):
+            bind_selected_audio(data.replace(b"9040 1",b"9040 0"),leaf)
+        leaf["audio"][1]=row(3,"authored_null")
+        with self.assertRaisesRegex(BootNoiseObservationError,"authored_collision"):
+            bind_selected_audio(data,leaf)

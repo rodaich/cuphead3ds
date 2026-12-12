@@ -8,6 +8,8 @@ on:
       - '.github/workflows/cuphead-original-windows-audio-observe.yml'
       - 'tools/cuphead_builder/cuphead_boot_audio_windows_inputs.py'
       - 'tools/cuphead_builder/test_cuphead_boot_audio_windows_inputs.py'
+      - 'tools/cuphead_builder/cuphead_boot_noise_observation.py'
+      - 'tools/cuphead_builder/test_cuphead_boot_noise_observation.py'
       - 'tools/cuphead_builder/oracles/BootAudioWeaver/**'
       - 'tools/cuphead_builder/oracles/run_boot_audio_observation.ps1'
       - 'tools/cuphead_builder/oracles/CupheadUnityBootAudioObservation.cs'
@@ -30,15 +32,25 @@ jobs:
         with:
           dotnet-version: '8.0.x'
       - name: Test archive scope
-        run: python -m unittest tools.cuphead_builder.test_cuphead_boot_audio_windows_inputs
+        run: python -m unittest tools.cuphead_builder.test_cuphead_boot_audio_windows_inputs tools.cuphead_builder.test_cuphead_boot_noise_observation
       - name: Stage the authorized original privately
         env:
           CUPHEAD_INSTALLATION_URL: ${{ secrets.CUPHEAD_INSTALLATION_URL }}
         shell: pwsh
         run: python -m tools.cuphead_builder.cuphead_boot_audio_windows_inputs "$env:RUNNER_TEMP/cuphead-audio-private"
+      - name: Prepare the exact authored audio scope before weaving
+        continue-on-error: true
+        shell: pwsh
+        run: |
+          python -m pip install UnityPy==1.25.4 Pillow dnfile dncil TypeTreeGeneratorAPI==0.0.10
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          python -m tools.cuphead_builder.cuphead_boot_noise_observation prepare "$env:RUNNER_TEMP/cuphead-audio-private"
       - name: Observe original pre-Awake callbacks without uploading output
         shell: pwsh
         run: ./tools/cuphead_builder/oracles/run_boot_audio_observation.ps1 -Root "$env:RUNNER_TEMP/cuphead-audio-private"
+      - name: Match both original callback observations to the private source
+        shell: pwsh
+        run: python -m tools.cuphead_builder.cuphead_boot_noise_observation verify "$env:RUNNER_TEMP/cuphead-audio-private"
       - name: Remove all private inputs and observations
         if: always()
         shell: pwsh

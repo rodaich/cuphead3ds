@@ -169,23 +169,47 @@ public static class CupheadUnityBootAudioObservation
         Capture("manager.private.txt",writer=>WriteManager(manager,writer));
     }
 
+    private static int FloatWord(float value)
+    {
+        return BitConverter.ToInt32(BitConverter.GetBytes(value),0);
+    }
+
     public static void CaptureSelection(Component actor)
     {
         Capture("selection.private.txt",writer=> {
-            writer.WriteLine("cuphead-noise-selection-v1");
-            writer.WriteLine(SelectedNoiseSource(actor).ToString(CultureInfo.InvariantCulture));
+            AudioSource[] candidates;
+            int selected=SelectedNoiseSource(actor,out candidates);
+            writer.Write("cuphead-noise-selection-v2");
+            Word(writer,selected);
+            Word(writer,candidates.Length);
+            writer.WriteLine();
+            foreach (AudioSource source in candidates) {
+                writer.Write("A");
+                Word(writer,source.enabled?1:0);
+                Word(writer,source.playOnAwake?1:0);
+                Word(writer,source.loop?1:0);
+                Word(writer,source.mute?1:0);
+                Word(writer,source.priority);
+                Word(writer,FloatWord(source.volume));
+                Word(writer,FloatWord(source.pitch));
+                Word(writer,FloatWord(source.minDistance));
+                Word(writer,FloatWord(source.maxDistance));
+                Word(writer,ObjectReference(source.clip,null)?0:1);
+                writer.WriteLine();
+            }
+            writer.WriteLine("end");
         });
     }
 
     // Separate callback boundary. The returned value indexes exact live
     // AudioSource wrappers, not serialized component slots.
-    public static int SelectedNoiseSource(Component actor)
+    private static int SelectedNoiseSource(Component actor,out AudioSource[] candidates)
     {
         Check(!ObjectReference(actor,null) && actor.GetType().MetadataToken==0x020003ce &&
               actor.GetType().FullName=="AudioNoiseHandler" &&
               actor.GetType().Assembly.GetName().Name=="Assembly-CSharp");
         AudioSource chosen=actor.GetComponent<AudioSource>();
-        AudioSource[] candidates=actor.GetComponents<AudioSource>();
+        candidates=actor.GetComponents<AudioSource>();
         Check(!ObjectReference(chosen,null) && candidates.Length>=2 && candidates.Length<=16);
         int index=-1;
         for (int i=0; i<candidates.Length; ++i) {

@@ -81,16 +81,22 @@ try {
             !(Test-Path -LiteralPath $selection -PathType Leaf)) { continue }
         try {
             if ((Get-Item -LiteralPath $manager).Length -gt 262144 -or
-                (Get-Item -LiteralPath $selection).Length -gt 100) { throw 'invalid receipt size' }
+                (Get-Item -LiteralPath $selection).Length -gt 4096) { throw 'invalid receipt size' }
             $capture = Get-Content -LiteralPath $manager -Raw
             $selected = Get-Content -LiteralPath $selection -Raw
         } catch { continue }
         if ($capture -notmatch '^cuphead-boot-audio-preawake-v1 ' -or $capture -notmatch '(\r?\n)end\r?\n$' -or
-            $selected -notmatch '^cuphead-noise-selection-v1\r?\n(?:[0-9]|1[0-5])\r?\n$') { continue }
+            $selected -notmatch '^cuphead-noise-selection-v2 ') { continue }
         $captured = $true
         break
     }
-    if (!$captured) { throw 'startup callbacks missing' }
+    if (!$captured) {
+        if ($proc.HasExited) { $phase = 'player_exited_before_capture' }
+        elseif (Test-Path -LiteralPath $manager -PathType Leaf) { $phase = 'selection_callback_not_observed' }
+        elseif (Test-Path -LiteralPath $selection -PathType Leaf) { $phase = 'manager_callback_not_observed' }
+        else { $phase = 'startup_callbacks_timed_out' }
+        throw 'startup callbacks missing'
+    }
     $phase = 'loaded_engine_identity_unverified'
     $loaded = @($proc.Modules | Where-Object { $_.FileName -eq $engine })
     if ($loaded.Count -ne 1 -or (Get-FileHash -LiteralPath $loaded[0].FileName).Hash -ne $engineHash) {
