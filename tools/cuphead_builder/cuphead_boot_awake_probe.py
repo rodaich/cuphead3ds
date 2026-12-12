@@ -218,6 +218,27 @@ def probe(assembly,methods_path,boot_scene,prefab,*,first_awake_source=None,pref
                             print("Original boot AudioNoiseHandler managed Source:",
                                   f"phase={phase} managed_lists=false lifecycle=false")
                             if phase in ("layout_verified","source_rows_arm11_passed"):
+                                from .cuphead_boot_noise_source_init import (prove as prove_source_init,
+                                    emit as emit_source_init,verify_nondeferred)
+                                try:
+                                    prove_source_init(md,game)
+                                    source_init=emit_source_init(game)
+                                    init_status="original_metadata_verified"
+                                    if structure_compiler:
+                                        verify_nondeferred(game,manager_source_layout,structure_compiler)
+                                        init_status="arm11_controlled_passed"
+                                except (ValueError,KeyError,TypeError,AttributeError,Unsupported) as error:
+                                    reason=str(error)
+                                    init_status=reason if reason in {
+                                        "boot_audio_source_init_provider_unverified","boot_audio_source_init_body_unverified",
+                                        "transform_list_original_body_disagrees_with_audit",
+                                        "transform_list_wrong_original_operand","transform_list_wrong_original_branch",
+                                        "private_player_arm11_compile_failed","private_player_arm11_execution_failed"
+                                    } else "original_link_unverified"
+                                else:
+                                    noise_group_source+=source_init
+                                print("Original boot AudioNoiseHandler Source.Init:",
+                                      f"phase={init_status} live_clip_provider=false deferred=false playback=false")
                                 try:
                                     mono_methods=read_methods(methods_path,"mscorlib.dll")
                                     group_bytes=prove_sound_group_constructor(md,game,mono_methods,digest)

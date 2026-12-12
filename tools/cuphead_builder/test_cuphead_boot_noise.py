@@ -279,3 +279,17 @@ class BootNoiseTests(unittest.TestCase):
         source=next((p for p in candidates if p.is_file()),None)
         self.assertIsNotNone(source)
         verify_noise_clone("#define ORIGINAL_NOISE_AWAKE 1\n"+emit(read_methods(source,"Assembly-CSharp.dll")),os.environ["ARM11_CC"])
+
+
+class OriginalSourceInitializationTests(unittest.TestCase):
+    @unittest.skipUnless(os.getenv("ARM11_CC") and os.getenv("CUPHEAD_PRIVATE_AUDIT"),
+                         "requires archived original and ARM11 compiler")
+    def test_original_nondeferred_path_preserves_clip_gate_and_volume_bits(self):
+        from tools.cuphead_builder.cuphead_arm11_aot import read_methods
+        from tools.cuphead_builder.cuphead_boot_noise_source_init import INIT,verify_body,verify_nondeferred
+        root=Path(os.environ["CUPHEAD_PRIVATE_AUDIT"])
+        src=next(p for p in (root/"methods.jsonl",root/"CUPHEAD-MANAGED-METHODS.jsonl") if p.is_file())
+        game=read_methods(src,"Assembly-CSharp.dll")
+        with self.assertRaisesRegex(ValueError,"boot_audio_source_init_body_unverified"):
+            verify_body({**game,INIT:{**game[INIT],"signature_hex":"200001"}})
+        verify_nondeferred(game,(12,0,4,8,9,10),os.environ["ARM11_CC"])
