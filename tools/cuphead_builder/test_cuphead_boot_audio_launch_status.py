@@ -22,10 +22,11 @@ class LaunchStatusTest(unittest.TestCase):
             receipt.mkdir()
             (receipt / "manager.private.txt.entered").touch()
             (receipt / "manager.private.txt.refused").touch()
+            (receipt / "manager.private.txt.refused_field").touch()
             status = summarize(root)
             for token in ("log=present", "unity_start=1", "mono_started=1", "headless_graphics=1",
                           "mono_reload_complete=1", "managed_load_error=1", "platform_error=0",
-                          "manager_entered=1", "manager_refused=1", "selection_entered=0"):
+                          "manager_entered=1", "manager_refused=1", "manager_refused_field=1", "selection_entered=0"):
                 self.assertIn(token, status)
             for private in ("2017.4", "private-token", "C:/private", "Private.Class"):
                 self.assertNotIn(private, status)

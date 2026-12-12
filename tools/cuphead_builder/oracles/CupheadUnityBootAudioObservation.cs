@@ -12,15 +12,23 @@ public static class CupheadUnityBootAudioObservation
     private const BindingFlags Own = BindingFlags.Instance | BindingFlags.Public |
                                      BindingFlags.NonPublic | BindingFlags.DeclaredOnly;
 
-    private static void Check(bool condition)
+    private sealed class Refusal : Exception
     {
-        if (!condition) throw new InvalidOperationException("boot_audio_observation_refused");
+        public readonly string Phase;
+        public Refusal(string phase) { Phase=phase; }
     }
 
-    private static FieldInfo Field(Type host, string name, int token)
+    private static void Check(bool condition, string phase="shape")
     {
+        if (!condition) throw new Refusal(phase);
+    }
+
+    private static FieldInfo Field(Type host, string name)
+    {
+        // The private weaver authenticated source tokens and compared their
+        // rewritten field schema before replacing the disposable assembly.
         FieldInfo f = host.GetField(name, Own);
-        Check(f != null && f.DeclaringType == host && (token == 0 || f.MetadataToken == token));
+        Check(f != null && f.DeclaringType == host && !f.IsStatic,"field");
         return f;
     }
 
@@ -56,9 +64,9 @@ public static class CupheadUnityBootAudioObservation
         Type t=value.GetType();
         Check(t.IsGenericType && t.GetGenericTypeDefinition()==typeof(List<>) &&
               t.GetGenericArguments()[0]==element);
-        Array items=Field(t,"_items",0).GetValue(value) as Array;
-        count=(int)Field(t,"_size",0).GetValue(value);
-        int version=(int)Field(t,"_version",0).GetValue(value);
+        Array items=Field(t,"_items").GetValue(value) as Array;
+        count=(int)Field(t,"_size").GetValue(value);
+        int version=(int)Field(t,"_version").GetValue(value);
         Check(items!=null && items.GetType()==element.MakeArrayType() &&
               count>=0 && count<=64 && items.Length>=count && items.Length<=256);
         for (int i=count; i<items.Length; ++i)
@@ -70,7 +78,7 @@ public static class CupheadUnityBootAudioObservation
         Word(output,version);
         FieldInfo empty=t.GetField("EmptyArray",BindingFlags.Static|BindingFlags.Public|
                                                 BindingFlags.NonPublic|BindingFlags.DeclaredOnly);
-        Check(empty!=null && empty.FieldType==items.GetType() && empty.IsInitOnly);
+        Check(empty!=null && empty.FieldType==items.GetType() && empty.IsInitOnly,"empty_backing");
         Word(output,ObjectReference(items,empty.GetValue(null))?1:0);
         output.WriteLine();
         return items;
@@ -87,7 +95,7 @@ public static class CupheadUnityBootAudioObservation
             int node=Identity(nodes,row);
             output.Write("S");
             Word(output,node);
-            Word(output,(bool)Field(source,"noLoop",0x04001625).GetValue(row)?1:0);
+            Word(output,(bool)Field(source,"noLoop").GetValue(row)?1:0);
             output.WriteLine();
         }
     }
@@ -101,16 +109,16 @@ public static class CupheadUnityBootAudioObservation
             object row=rows.GetValue(i);
             Check(!ObjectReference(row,null) && row.GetType()==group);
             int node=Identity(nodes,row);
-            string key=(string)Field(group,"key",0x0400161b).GetValue(row);
+            string key=(string)Field(group,"key").GetValue(row);
             Check(key!=null && key.Length<=2048);
             output.Write("G");
             Word(output,node);
-            Word(output,Convert.ToInt32(Field(group,"trigger",0x0400161a).GetValue(row),
+            Word(output,Convert.ToInt32(Field(group,"trigger").GetValue(row),
                                        CultureInfo.InvariantCulture));
             Word(output,key.Length);
             for (int j=0; j<key.Length; ++j) Word(output,key[j]);
             output.WriteLine();
-            WriteSourceList(output,Field(group,"sources",0x04001619).GetValue(row),
+            WriteSourceList(output,Field(group,"sources").GetValue(row),
                             source,lists,backings,nodes);
         }
     }
@@ -122,24 +130,27 @@ public static class CupheadUnityBootAudioObservation
         Check(!ObjectReference(manager,null) && output!=null);
         Type t=manager.GetType();
         Module m=t.Module;
-        Check(t.MetadataToken==0x020003c9 && t.FullName=="AudioManagerComponent" &&
-              m.Assembly.GetName().Name=="Assembly-CSharp");
-        Type group=m.ResolveType(0x020003ca), source=m.ResolveType(0x020003cb);
-        Check(group.Name=="SoundGroup" && source.Name=="Source" && group.DeclaringType==t &&
-              (source.DeclaringType==t || source.DeclaringType==group));
+        Check(t.FullName=="AudioManagerComponent" && m.Assembly.GetName().Name=="Assembly-CSharp","scope");
+        const BindingFlags Nested=BindingFlags.Public|BindingFlags.NonPublic;
+        Type group=t.GetNestedType("SoundGroup",Nested);
+        Check(group!=null && group.DeclaringType==t && group.Module==m,"scope");
+        Type beside=t.GetNestedType("Source",Nested), under=group.GetNestedType("Source",Nested);
+        Check((beside==null)!=(under==null),"scope");
+        Type source=beside??under;
+        Check(source.Module==m && source.DeclaringType==(beside==null?group:t),"scope");
         var lists=new List<object>();
         var backings=new List<object>();
         var nodes=new List<object>();
         output.Write("cuphead-boot-audio-preawake-v1");
-        Word(output,Convert.ToInt32(Field(t,"channel",0x0400160e).GetValue(manager),
+        Word(output,Convert.ToInt32(Field(t,"channel").GetValue(manager),
                                     CultureInfo.InvariantCulture));
-        Word(output,(bool)Field(t,"autoplayBGM",0x04001613).GetValue(manager)?1:0);
-        Word(output,(bool)Field(t,"autoplayBGMPlaylist",0x04001614).GetValue(manager)?1:0);
+        Word(output,(bool)Field(t,"autoplayBGM").GetValue(manager)?1:0);
+        Word(output,(bool)Field(t,"autoplayBGMPlaylist").GetValue(manager)?1:0);
         output.WriteLine();
-        WriteSourceList(output,Field(t,"bgmSources",0x0400160f).GetValue(manager),source,lists,backings,nodes);
-        WriteSourceList(output,Field(t,"bgmAlternates",0x04001610).GetValue(manager),source,lists,backings,nodes);
-        WriteSoundList(output,Field(t,"sounds",0x04001611).GetValue(manager),group,source,lists,backings,nodes);
-        WriteSoundList(output,Field(t,"bgmPlaylist",0x04001612).GetValue(manager),group,source,lists,backings,nodes);
+        WriteSourceList(output,Field(t,"bgmSources").GetValue(manager),source,lists,backings,nodes);
+        WriteSourceList(output,Field(t,"bgmAlternates").GetValue(manager),source,lists,backings,nodes);
+        WriteSoundList(output,Field(t,"sounds").GetValue(manager),group,source,lists,backings,nodes);
+        WriteSoundList(output,Field(t,"bgmPlaylist").GetValue(manager),group,source,lists,backings,nodes);
         output.WriteLine("end");
     }
 
@@ -169,9 +180,13 @@ public static class CupheadUnityBootAudioObservation
                 using(var file=new FileStream(path,FileMode.CreateNew,FileAccess.Write,FileShare.None))
                 using(var writer=new StreamWriter(file)) writer.Write(content.ToString());
             }
-        } catch(Exception) {
-            // No exception, payload or path goes to the original player's log.
-            if (path!=null) { try { Mark(path+".refused"); } catch(Exception) {} }
+        } catch(Exception error) {
+            // Never retain or surface exception text or fields.
+            if (path!=null) {
+                try { Mark(path+".refused"); } catch(Exception) {}
+                var refusal=error as Refusal;
+                try { Mark(path+".refused_"+(refusal==null?"exception":refusal.Phase)); } catch(Exception) {}
+            }
         }
     }
 
@@ -216,12 +231,11 @@ public static class CupheadUnityBootAudioObservation
     // AudioSource wrappers, not serialized component slots.
     private static int SelectedNoiseSource(Component actor,out AudioSource[] candidates)
     {
-        Check(!ObjectReference(actor,null) && actor.GetType().MetadataToken==0x020003ce &&
-              actor.GetType().FullName=="AudioNoiseHandler" &&
-              actor.GetType().Assembly.GetName().Name=="Assembly-CSharp");
+        Check(!ObjectReference(actor,null) && actor.GetType().FullName=="AudioNoiseHandler" &&
+              actor.GetType().Assembly.GetName().Name=="Assembly-CSharp","scope");
         AudioSource chosen=actor.GetComponent<AudioSource>();
         candidates=actor.GetComponents<AudioSource>();
-        Check(!ObjectReference(chosen,null) && candidates.Length>=2 && candidates.Length<=16);
+        Check(!ObjectReference(chosen,null) && candidates.Length>=2 && candidates.Length<=16,"engine_selection");
         int index=-1;
         for (int i=0; i<candidates.Length; ++i) {
             Check(!ObjectReference(candidates[i],null) && candidates[i].gameObject==actor.gameObject);

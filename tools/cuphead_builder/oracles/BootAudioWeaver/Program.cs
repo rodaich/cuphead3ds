@@ -16,6 +16,38 @@ static class Program
         if (!condition) throw new InvalidOperationException();
     }
 
+    // Cecil can renumber TypeDef and Field rows. Verify the original
+    // physical tokens, then admit the rewritten metadata by identity and shape
+    // rather than assuming the original row numbers survived.
+    static string[] ObserverScope(ModuleDefinition game, bool original)
+    {
+        var manager=game.Types.Single(t=>t.FullName=="AudioManagerComponent");
+        var noise=game.Types.Single(t=>t.FullName=="AudioNoiseHandler");
+        var group=manager.NestedTypes.Single(t=>t.Name=="SoundGroup");
+        var source=manager.NestedTypes.Concat(group.NestedTypes).Single(t=>t.Name=="Source");
+        if (original)
+            Require(manager.MetadataToken.ToUInt32()==0x020003c9 && noise.MetadataToken.ToUInt32()==0x020003ce &&
+                    group.MetadataToken.ToUInt32()==0x020003ca && source.MetadataToken.ToUInt32()==0x020003cb);
+        var keys=new System.Collections.Generic.List<string>{manager.FullName,noise.FullName,group.FullName,source.FullName};
+        void Field(TypeDefinition owner,string name,uint token) {
+            var field=owner.Fields.Single(f=>f.Name==name && !f.IsStatic);
+            if (original) Require(field.MetadataToken.ToUInt32()==token);
+            keys.Add(owner.FullName+"::"+name+":"+field.FieldType.FullName);
+        }
+        Field(manager,"channel",0x0400160e);
+        Field(manager,"bgmSources",0x0400160f);
+        Field(manager,"bgmAlternates",0x04001610);
+        Field(manager,"sounds",0x04001611);
+        Field(manager,"bgmPlaylist",0x04001612);
+        Field(manager,"autoplayBGM",0x04001613);
+        Field(manager,"autoplayBGMPlaylist",0x04001614);
+        Field(group,"sources",0x04001619);
+        Field(group,"trigger",0x0400161a);
+        Field(group,"key",0x0400161b);
+        Field(source,"noLoop",0x04001625);
+        return keys.ToArray();
+    }
+
     static void Prefix(ModuleDefinition target, TypeDefinition observer, string callback,
                        string type, uint typeToken, uint methodToken)
     {
@@ -67,6 +99,7 @@ static class Program
             resolver.AddSearchDirectory(managed);
             var parameters=new ReaderParameters { InMemory=true, AssemblyResolver=resolver };
             string assembly;
+            string[] scope;
             using(var game=ModuleDefinition.ReadModule(games,parameters))
             using(var module=ModuleDefinition.ReadModule(helper,parameters)) {
                 phase="weave_assembly_scope_refused";
@@ -75,6 +108,7 @@ static class Program
                         assembly=="CupheadBootAudioObserver" &&
                         !game.AssemblyReferences.Any(r=>r.Name==assembly));
                 phase="weave_observer_scope_refused";
+                scope=ObserverScope(game,true);
                 var observer=module.Types.Single(t=>t.FullName=="CupheadUnityBootAudioObservation");
                 phase="weave_manager_prefix_refused";
                 Prefix(game,observer,"CaptureManager","AudioManagerComponent",0x020003c9,0x06000c4e);
@@ -87,6 +121,7 @@ static class Program
             }
             phase="weave_readback_refused";
             using(var check=ModuleDefinition.ReadModule(temporary,parameters)) {
+                Require(ObserverScope(check,false).SequenceEqual(scope,StringComparer.Ordinal));
                 CheckPrefix(check,"AudioManagerComponent","CaptureManager",assembly);
                 CheckPrefix(check,"AudioNoiseHandler","CaptureSelection",assembly);
             }

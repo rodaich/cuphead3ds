@@ -58,7 +58,9 @@ def summarize(root):
     bits = {name: bool(re.search(pattern, text, re.M | re.I)) for name, pattern in SIGNALS.items()}
     receipt = root / "receipts"
     for role in ("manager", "selection"):
-        for state in ("entered", "refused", "duplicate"):
+        for state in ("entered", "refused", "duplicate", "refused_scope", "refused_field",
+                      "refused_empty_backing", "refused_engine_selection", "refused_shape",
+                      "refused_exception"):
             bits[f"{role}_{state}"] = read_marker(receipt, f"{role}.private.txt.{state}")
     return "log=" + log + " " + " ".join(f"{name}={int(value)}" for name, value in bits.items())
 
