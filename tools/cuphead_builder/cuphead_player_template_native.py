@@ -160,7 +160,7 @@ def check_player_template_native(plan, compiler, native=None):
     return counts
 
 
-def run_private_arm11(source, compiler, *, native=None, extra_sources=()):
+def run_private_arm11(source, compiler, *, native=None, extra_sources=(), architecture="-march=armv6k", compile_env=None):
     """Compile and execute a local fixture without surfacing authored bytes."""
     from elftools.elf.elffile import ELFFile
     from unicorn import Uc, UcError, UC_ARCH_ARM, UC_MODE_ARM
@@ -175,12 +175,13 @@ def run_private_arm11(source, compiler, *, native=None, extra_sources=()):
         ld.write_text("ENTRY(main)\nSECTIONS { . = 0x10000; .text : { *(.text*) } }\n",
                       encoding="ascii")
         try:
-            run = subprocess.run([*shlex.split(compiler), "-march=armv6k", "-marm",
+            compiler_args=shlex.split(compiler) if isinstance(compiler,str) else list(compiler)
+            run = subprocess.run([*compiler_args, architecture, "-marm",
                 "-mfloat-abi=hard", "-mfpu=vfp", "-ffreestanding", "-nostdlib",
                 "-fno-builtin", "-O2", "-Wall", "-Wextra", "-Werror",
                 f"-Wl,-e,main,-T,{ld}", "-I", str(native), str(code),
                 str(native/"cuphead_unity_objects.c"), str(native/"cuphead_object_arena.c"),
-                *(str(native/name) for name in extra_sources), "-o", str(elf)], cwd=work, capture_output=True, timeout=90)
+                *(str(native/name) for name in extra_sources), "-o", str(elf)], cwd=work, capture_output=True, timeout=90, env=compile_env)
         except (OSError, subprocess.TimeoutExpired) as exc:
             raise PlayerTemplateNativeError("private_player_arm11_compile_unavailable") from None
         need(run.returncode == 0, "private_player_arm11_compile_failed")

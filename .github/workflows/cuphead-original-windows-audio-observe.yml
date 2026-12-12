@@ -9,6 +9,7 @@ on:
       - 'tools/cuphead_builder/cuphead_boot_audio_windows_inputs.py'
       - 'tools/cuphead_builder/test_cuphead_boot_audio_windows_inputs.py'
       - 'tools/cuphead_builder/*boot_audio_launch_status.py'
+      - 'tools/cuphead_builder/*boot_noise_storage_replay.py'
       - 'tools/cuphead_builder/cuphead_boot_noise_observation.py'
       - 'tools/cuphead_builder/test_cuphead_boot_noise_observation.py'
       - 'tools/cuphead_builder/oracles/BootAudioWeaver/**'
@@ -55,6 +56,8 @@ jobs:
         run: |
           $root = "$env:RUNNER_TEMP/cuphead-audio-private"
           if (Test-Path -LiteralPath "$root/receipts/identity.private.txt" -PathType Leaf) {
+            python -m pip install --quiet ziglang==0.17.1 unicorn==2.1.4 pyelftools==0.33
+            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
             python -m tools.cuphead_builder.cuphead_boot_noise_observation verify "$root"
             exit $LASTEXITCODE
           }

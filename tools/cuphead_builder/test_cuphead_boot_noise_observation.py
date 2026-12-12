@@ -1,3 +1,4 @@
+import os
 from pathlib import Path
 from tempfile import TemporaryDirectory
 import unittest
@@ -102,6 +103,13 @@ class PartialSourceJoinTests(unittest.TestCase):
             result=verify_join(root,authored)
             self.assertTrue(result["scope_matches"])
             self.assertEqual(len(result["lists"]),5)
+            (receipt/"selection.private.txt").write_bytes(b"bad selection")
+            partial=verify_join(root,authored,partial=True)
+            self.assertEqual(partial["manager_phase"],"joined")
+            self.assertEqual(partial["selection_phase"],"selection_record_unverified")
+            self.assertIsNone(partial["slot"])
+            self.assertFalse(partial["scope_matches"])
+            self.assertEqual(len(partial["lists"]),5)
             (receipt/"selection.private.txt.duplicate").touch()
             with self.assertRaisesRegex(BootNoiseObservationError,"ambiguous_observer"):
                 verify_join(root,authored)
@@ -159,3 +167,16 @@ class RootAudioRoleTests(unittest.TestCase):
         manager["sounds"][0]["sources"][0]["audio_slot"]=3
         with self.assertRaisesRegex(BootNoiseObservationError,"no_root_witness"):
             bind_selected_audio(selection,leaf,roles.replace(b"S -201 0",b"S -202 0"),manager)
+
+
+class ObservedStorageReplayTests(unittest.TestCase):
+    @unittest.skipUnless(os.getenv("ARM11_CC"),"set ARM11_CC")
+    def test_replays_layout_with_exact_backing_and_version(self):
+        from contextlib import redirect_stdout
+        import io
+        from tools.cuphead_builder.cuphead_boot_noise_storage_replay import verify_storage_replay
+        output=io.StringIO()
+        with redirect_stdout(output):
+            verify_storage_replay([vars(row) for row in read_preawake_storage(CAPTURE,PAYLOAD)],
+                                  compiler=os.environ["ARM11_CC"])
+        self.assertIn("arm11_layout_replay=true objects_materialized=false lifecycle=false",output.getvalue())

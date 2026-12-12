@@ -228,7 +228,43 @@ def _read_bounded(path, limit):
     return content
 
 
-def verify_join(root, authored):
+SAFE_REASONS=frozenset({
+    "boot_audio_selection_clip_unverified","boot_audio_selection_authored_collision",
+    "boot_audio_selection_scope_unverified","boot_audio_selection_unmatched_candidate",
+    "boot_audio_selection_mixer_unverified","boot_audio_roles_bad_graph","boot_audio_roles_no_root_witness",
+    "boot_audio_roles_wrong_reference","boot_audio_roles_bad_record","boot_audio_roles_not_observed",
+    "boot_audio_observation_null_mismatch","boot_audio_observation_manager_mismatch",
+    "boot_audio_observation_bad_list","boot_audio_observation_inline_alias","boot_audio_observation_backing_alias",
+    "boot_audio_observation_bad_backing","boot_audio_observation_group_mismatch",
+    "boot_audio_observation_source_mismatch","boot_audio_manager_refused",
+})
+
+
+def safe_reason(exc, fallback):
+    label=str(exc) if isinstance(exc,BootNoiseObservationError) else ""
+    return label if label in SAFE_REASONS else fallback
+
+
+def root_identity_signals(noise):
+    leaf=noise["leaf"]
+    slots={i for i,kind in enumerate(leaf["kinds"][0]) if kind=="AudioSource"}
+    curves=[a["curves"] for a in leaf["audio"] if a["slot"] in slots]
+    assets=[a for a in noise.get("audio_assets",()) if a["slot"] in slots]
+    out={"curve":list_status(curves,slots)}
+    for kind in ("clip","mixer"):
+        links=[a[kind] for a in assets]
+        out[kind]=list_status([a["identity"] for a in links],slots) if all(
+            a["status"] in ("explicit_null","resolved_local","resolved_external") for a in links) else "unknown"
+    return out
+
+
+def list_status(values,slots):
+    if len(values)!=len(slots) or len(values)<2:
+        return "unknown"
+    return "same" if all(x==values[0] for x in values[1:]) else "distinct"
+
+
+def verify_join(root, authored, *, partial=False):
     """Verify each complete scope without treating partial evidence as a port."""
     receipt=root/"receipts"
     pairs=[line.split("=",1) for line in _read_bounded(receipt/"identity.private.txt",512)
@@ -243,26 +279,36 @@ def verify_join(root, authored):
     _need(not list(receipt.glob("*.duplicate")) and not (receipt/"selection.private.txt.refused").exists(),
           "boot_audio_selection_ambiguous_observer")
     noise=authored["noise"]
+    rows=None
+    manager_phase="not_observed"
+    if evidence["manager_complete"]=="true":
+        try:
+            _need(not (receipt/"manager.private.txt.refused").exists(),"boot_audio_manager_refused")
+            state=read_preawake_storage(_read_bounded(receipt/"manager.private.txt",256*1024),noise["manager_authored"])
+            rows=[vars(row) for row in state]
+            manager_phase="joined"
+        except (BootNoiseObservationError, KeyError, OSError, ValueError, TypeError) as exc:
+            if not partial:
+                raise
+            manager_phase=safe_reason(exc,"manager_record_unverified")
+
+    slot=None
+    selection_phase="not_observed"
     try:
         role_file=receipt/"roles.private.txt"
         roles=_read_bounded(role_file,256*1024) if role_file.is_file() and not (receipt/"roles.private.txt.refused").exists() else None
         slot=bind_selected_audio(_read_bounded(receipt/"selection.private.txt",4096),noise["leaf"],
                                  roles,noise["manager_authored"])
-    except BootNoiseObservationError as exc:
-        # Only fixed parser reasons, never a word from the receipt.
-        safe={"boot_audio_selection_clip_unverified","boot_audio_selection_authored_collision",
-              "boot_audio_selection_scope_unverified","boot_audio_selection_unmatched_candidate",
-              "boot_audio_selection_mixer_unverified","boot_audio_roles_bad_graph",
-              "boot_audio_roles_no_root_witness","boot_audio_roles_wrong_reference","boot_audio_roles_bad_record",
-              "boot_audio_roles_not_observed"}
-        if str(exc) in safe:
+        selection_phase="joined"
+    except (BootNoiseObservationError, KeyError, OSError, ValueError, TypeError) as exc:
+        selection_phase=safe_reason(exc,"selection_record_unverified")
+        if not partial:
             raise
-        raise BootNoiseObservationError("boot_audio_selection_record_unverified") from None
-    if evidence["manager_complete"]=="false":
-        return {"scope_matches":False,"selection_matches":True,"slot":slot,"lists":None}
-    _need(not (receipt/"manager.private.txt.refused").exists(),"boot_audio_manager_refused")
-    state=read_preawake_storage(_read_bounded(receipt/"manager.private.txt",256*1024),noise["manager_authored"])
-    return {"scope_matches":True,"selection_matches":True,"slot":slot,"lists":[vars(row) for row in state]}
+    out={"scope_matches":rows is not None and slot is not None,"selection_matches":slot is not None,
+         "slot":slot,"lists":rows}
+    if partial:
+        out.update(manager_phase=manager_phase,selection_phase=selection_phase)
+    return out
 
 
 def main():
@@ -289,22 +335,31 @@ def main():
             print("Original boot audio scope: authored source prepared")
             return 0
         authored=json.loads(source.read_text("utf-8"))
-        joined=verify_join(root,authored)
-        # Keep partial manifests distinguishable even inside this disposable job.
-        filename="source-join.private.json" if joined["scope_matches"] else "selection-join.private.json"
-        with (root/"receipts"/filename).open("x",encoding="utf-8") as out:
-            json.dump(joined,out)
-        complete=str(joined["scope_matches"]).lower()
-        print(f"Original boot audio scope: list_rows_joined={complete} selection_joined=true native_execution=false")
+        joined=verify_join(root,authored,partial=True)
+        records=root/"receipts"
+        if joined["scope_matches"]:
+            filename="source-join.private.json"
+        elif joined["selection_matches"]:
+            filename="selection-join.private.json"
+        elif joined["lists"] is not None:
+            filename="manager-join.private.json"
+        else:
+            filename=None
+        if filename:
+            with (records/filename).open("x",encoding="utf-8") as out:
+                json.dump(joined,out)
+        manager=str(joined["lists"] is not None).lower()
+        selection=str(joined["selection_matches"]).lower()
+        print(f"Original boot audio scope: list_rows_joined={manager} selection_joined={selection} "
+              f"manager_phase={joined['manager_phase']} selection_phase={joined['selection_phase']} native_execution=false")
+        differences=root_identity_signals(authored["noise"])
+        print("Original boot audio source discriminants: "+" ".join(f"{k}={v}" for k,v in differences.items()))
+        if joined["lists"] is not None:
+            from .cuphead_boot_noise_storage_replay import verify_storage_replay
+            verify_storage_replay(joined["lists"])
         return 0 if joined["scope_matches"] else 1
     except (BootNoiseObservationError, KeyError, OSError, ValueError, TypeError) as exc:
-        safe={"boot_audio_selection_clip_unverified","boot_audio_selection_authored_collision",
-              "boot_audio_selection_scope_unverified","boot_audio_selection_unmatched_candidate",
-              "boot_audio_selection_mixer_unverified","boot_audio_roles_bad_graph",
-              "boot_audio_roles_no_root_witness","boot_audio_roles_wrong_reference","boot_audio_roles_bad_record",
-              "boot_audio_roles_not_observed"}
-        phase=str(exc) if isinstance(exc,BootNoiseObservationError) and str(exc) in safe else args.mode+"_unverified"
-        print(f"Original boot audio scope: phase={phase} native_execution=false")
+        print(f"Original boot audio scope: phase={safe_reason(exc,args.mode+'_unverified')} native_execution=false")
         return 1
     except Exception:
         print(f"Original boot audio scope: phase={args.mode}_unavailable native_execution=false")
