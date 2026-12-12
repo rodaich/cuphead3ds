@@ -36,7 +36,7 @@ class BootNoiseTests(unittest.TestCase):
     def test_original_leaf_intake_requires_exact_owners_and_root(self):
         from tempfile import TemporaryDirectory
         from unittest.mock import patch
-        from tools.cuphead_builder.cuphead_boot_noise_structure import authored_leaf,CURVES,inventory_summary
+        from tools.cuphead_builder.cuphead_boot_noise_structure import authored_audio,authored_leaf,CURVES,inventory_summary,source_topology,topology_summary
         from tools.cuphead_builder.cuphead_stage_audio_source_state import FLAGS,FLOATS,SINT
         from tools.cuphead_builder.test_cuphead_startup_prefab_source import ref
         with TemporaryDirectory() as tmp:
@@ -68,6 +68,7 @@ class BootNoiseTests(unittest.TestCase):
                 self.assertEqual(inventory_summary(api,receipt,[{"scope":scope(1)}]),
                                  (3,1,1,0,1,1,0,0,0,0,0))
                 slots.append(ref("/m_Component/3/component",5,"OtherEngineType"))
+                nodes[scope(5)]=build("OtherEngineType",[owner])
                 self.assertEqual(inventory_summary(api,receipt,[]),(4,0,1,0,1,1,0,0,1,0,0))
                 with self.assertRaisesRegex(ValueError,"noise_leaf_unverified_component_inventory"):
                     authored_leaf(api,data,receipt)
@@ -91,6 +92,16 @@ class BootNoiseTests(unittest.TestCase):
                 subtree=authored_leaf(api,data,receipt)
                 self.assertEqual(subtree["spatial"][1]["parent"],0)
                 self.assertEqual([row["slot"] for row in subtree["audio"]],[1,3])
+                # Unsupported child is not materialized; its exact stock class
+                # can be reported without names/paths or discarding the two audio rows.
+                nodes[scope(6)]["references"].append(ref("/m_Component/1/component",8,"AudioListener"))
+                nodes[scope(8)]=build("AudioListener",[ref("/m_GameObject",6,"GameObject")])
+                evidence=source_topology(api,data,receipt)
+                self.assertEqual(topology_summary(evidence),[[4,82,114,82],[4,81]])
+                self.assertEqual([r["slot"] for r in authored_audio(api,data,evidence)],[1,3])
+                with self.assertRaisesRegex(ValueError,"noise_leaf_unverified_component_inventory"):
+                    authored_leaf(api,data,receipt)
+                nodes[scope(6)]["references"].pop()
                 nodes[scope(7)]["references"][1]=ref("/m_Father",11,"Transform")
                 with self.assertRaisesRegex(ValueError,"noise_leaf_unverified_root_transform"):
                     authored_leaf(api,data,receipt)
@@ -117,6 +128,9 @@ class BootNoiseTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError,"noise_leaf_wrong_state"):
             native_plan({**record,"audio":list(reversed(record["audio"]))},4,4,12)
         verify_arm11(native_plan(record,4,4,12),os.environ["ARM11_CC"])
+        from tools.cuphead_builder.cuphead_boot_noise_structure import verify_authored_audio
+        verify_authored_audio([{**a,"curves":tuple(map(tuple,a["curves"]))} for a in record["audio"]],
+                              os.environ["ARM11_CC"])
 
     @unittest.skipUnless(os.getenv("ARM11_CC"),"requires ARM11 compiler")
     def test_noise_clone_updates_field_and_retains_world_pose_and_membership(self):

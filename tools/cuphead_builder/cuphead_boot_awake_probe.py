@@ -145,7 +145,31 @@ def probe(assembly,methods_path,boot_scene,prefab,*,first_awake_source=None,pref
                 allowed_noise_structure.add(noise_structure_status)
             safe_noise_status=(noise_structure_status if isinstance(noise_structure_status,str) and
                                noise_structure_status in allowed_noise_structure else "source_unverified")
-            audio_rows=(noise_source or {}).get("audio",())
+            noise_receipt=prefab.get("noise_prefab") or {}
+            topology=noise_receipt.get("topology_summary")
+            if (isinstance(topology,list) and 1<=len(topology)<=16 and all(
+                  isinstance(owner,list) and 1<=len(owner)<=48 and
+                  all(type(class_id) is int and 0<=class_id<=2147483647 for class_id in owner)
+                  for owner in topology) and sum(map(len,topology))<=48):
+                print("Original boot AudioNoiseHandler descendants:",
+                      f"owners={len(topology)} component_classes="+
+                      ";".join(",".join(map(str,owner)) for owner in topology[1:]))
+            audio_rows=noise_receipt.get("audio_proof") or ()
+            status=noise_receipt.get("audio_status")
+            audio_status=status if status in allowed_noise_structure else "unverified"
+            if audio_rows:
+                audio_status="source_verified"
+                if structure_compiler:
+                    from .cuphead_boot_noise_structure import verify_authored_audio
+                    from .cuphead_player_template_native import PlayerTemplateNativeError
+                    try:
+                        verify_authored_audio(audio_rows,structure_compiler)
+                    except (ValueError,KeyError,TypeError,OSError,PlayerTemplateNativeError):
+                        audio_status="arm11_check_failed"
+                    else:
+                        audio_status="scalar_curves_arm11_passed"
+            print("Original boot AudioNoiseHandler audio proof:",
+                  f"phase={audio_status} rows={len(audio_rows)} playback=false")
             safe_links=("authored_null","resolved_source_only","unknown")
             status_counts=[]
             for key in ("clip","mixer"):

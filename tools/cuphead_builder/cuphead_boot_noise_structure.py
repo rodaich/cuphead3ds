@@ -40,15 +40,15 @@ def inventory_summary(resources,receipt,startup_owners):
 
 
 
-def authored_leaf(resources,data,receipt):
-    r=resources.resolver
+def source_topology(resources,data,receipt):
+    """Follow exact serialized edges even when a child type is not yet supported."""
+    from UnityPy.enums import ClassIDType
     root,target=tuple(receipt["owner"]),tuple(receipt["component"])
+    known={kind.name:kind.value for kind in ClassIDType}
+    transforms={"Transform","RectTransform"}
     seen=set()
     digests={}
     rows=[]
-    audio=[]
-    enabled=None
-    actor_slot=None
     component_count=0
 
     def read_node(scope):
@@ -58,26 +58,23 @@ def authored_leaf(resources,data,receipt):
              "noise_leaf_unverified_source")
         if name not in digests:
             digests[name]=file_sha(p)
-        return prefab_node(r,scope)
+        return prefab_node(resources.resolver,scope)
 
     def visit(owner,parent,parent_transform,expected_transform):
-        nonlocal enabled,actor_slot,component_count
+        nonlocal component_count
         need(owner not in seen and len(rows)<16,"noise_leaf_unverified_component_inventory")
         seen.add(owner)
         node=read_node(owner)
         comps=[resolve(owner,edge) for edge in numbered(node,COMPONENT)]
-        kinds=[kind for _,kind in comps]
-        need(node["type"]=="GameObject" and node["status"]=="decoded" and
-             kinds.count("Transform")==1 and all(kind in KINDS for kind in kinds) and
+        positions=[scope for scope,kind in comps if kind in transforms]
+        need(node["type"]=="GameObject" and node["status"]=="decoded" and len(positions)==1 and
              component_count+len(comps)<=48 and
-             (kinds.count("MonoBehaviour")==1 and (target,"MonoBehaviour") in comps and "AudioSource" in kinds
-              if parent is None else "MonoBehaviour" not in kinds),
+             (parent is not None or (target,"MonoBehaviour") in comps),
              "noise_leaf_unverified_component_inventory")
         index=len(rows)
-        rows.append({"scope":owner,"parent":parent,"components":
-                     [{"scope":scope,"kind":kind} for scope,kind in comps]})
-        transform=next(scope for scope,kind in comps if kind=="Transform")
-        need(expected_transform is None or transform==expected_transform,"noise_leaf_unverified_root_transform")
+        rows.append({"scope":owner,"parent":parent,"components":[]})
+        xform=positions[0]
+        need(expected_transform is None or xform==expected_transform,"noise_leaf_unverified_root_transform")
         for scope,kind in comps:
             need(scope not in seen,"noise_leaf_unverified_component_inventory")
             seen.add(scope)
@@ -85,48 +82,93 @@ def authored_leaf(resources,data,receipt):
             need(comp["type"]==kind and
                  resolve(scope,one_ref(comp,"/m_GameObject"),{"GameObject"})[0]==owner,
                  "noise_leaf_unverified_component_owner")
-            if kind=="Transform":
-                father=one_ref(comp,"/m_Father")
-                if parent is None:
-                    need(father["status"]=="null" and father["file_id"]==0 and father["path_id"]==0,
-                         "noise_leaf_unverified_root_transform")
-                else:
-                    need(resolve(scope,father,{"Transform"})[0]==parent_transform,
-                         "noise_leaf_unverified_root_transform")
-                children=[resolve(scope,p,{"Transform"})[0] for p in numbered(comp,CHILD)]
-                raw=resources.read(scope).get("m_Children")
-                need(isinstance(raw,list) and len(raw)==len(children) and len(children)<=15 and
-                     len(set(children))==len(children),"noise_leaf_unverified_root_transform")
-            elif kind=="MonoBehaviour":
-                _,script=resources.reader(scope)
-                flag=script_header(script).get("m_Enabled")
-                need(type(flag) in (int,bool) and flag in (0,1),"noise_leaf_unverified_behaviour")
-                enabled,actor_slot=int(flag),component_count
-            else:
-                need(comp["status"]=="decoded","noise_leaf_unverified_audio")
-                state=resources.read(scope)
-                links={}
-                for key,field,kind in LINKS:
-                    pointer=one_ref(comp,field)
-                    status=reference_status(pointer,kind)
-                    if key=="mixer" and status=="unknown":
-                        status=reference_status(pointer,"AudioMixerGroupController")
-                    links[key]={"status":status,"pointer":pointer}
-                audio.append({"slot":component_count,"scalars":scalar_words(state),
-                              "curves":tuple(curve_words(state.get(k)) for k in CURVES),"links":links})
+            rows[index]["components"].append({"scope":scope,"kind":kind,"class_id":known.get(kind,0),
+                                               "slot":component_count,"node":comp})
             component_count+=1
+            if scope!=xform:
+                continue
+            father=one_ref(comp,"/m_Father")
+            if parent is None:
+                need(father["status"]=="null" and father["file_id"]==0 and father["path_id"]==0,
+                     "noise_leaf_unverified_root_transform")
+            else:
+                need(resolve(scope,father,transforms)[0]==parent_transform,
+                     "noise_leaf_unverified_root_transform")
+            children=[resolve(scope,p,transforms)[0] for p in numbered(comp,CHILD)]
+            raw=resources.read(scope).get("m_Children")
+            need(isinstance(raw,list) and len(raw)==len(children) and len(children)<=15 and
+                 len(set(children))==len(children),"noise_leaf_unverified_root_transform")
         for child in children:
             child_node=read_node(child)
-            need(child_node["type"]=="Transform","noise_leaf_unverified_root_transform")
+            need(child_node["type"] in transforms,"noise_leaf_unverified_root_transform")
             child_owner=resolve(child,one_ref(child_node,"/m_GameObject"),{"GameObject"})[0]
-            visit(child_owner,index,transform,child)
+            visit(child_owner,index,xform,child)
 
     visit(root,None,None,None)
-    spatial=bind_spatial(resources,data,rows)["rows"]
+    verify_sources(data,digests)
+    return rows,digests
+
+
+def verify_sources(data,digests):
     need(all(file_sha(data/scope)==digest for scope,digest in digests.items()),"noise_leaf_source_changed")
-    return {"schema":"cuphead-boot-noise-tree-v2","spatial":spatial,"kinds":
-            [[c["kind"] for c in o["components"]] for o in rows],
-            "enabled":enabled,"actor_slot":actor_slot,"audio":audio}
+
+
+def authored_audio(resources,data,topology):
+    """Validate authored audio independently of unsupported sibling components."""
+    rows,digests=topology
+    audio=[]
+    for row in rows:
+        for item in row["components"]:
+            if item["kind"]!="AudioSource":
+                continue
+            comp=item["node"]
+            need(comp["status"]=="decoded","noise_leaf_unverified_audio")
+            state=resources.read(item["scope"])
+            links={}
+            for key,field,kind in LINKS:
+                pointer=one_ref(comp,field)
+                status=reference_status(pointer,kind)
+                if key=="mixer" and status=="unknown":
+                    status=reference_status(pointer,"AudioMixerGroupController")
+                links[key]={"status":status,"pointer":pointer}
+            audio.append({"slot":item["slot"],"scalars":scalar_words(state),
+                          "curves":tuple(curve_words(state.get(k)) for k in CURVES),"links":links})
+    need(bool(audio),"noise_leaf_unverified_audio")
+    verify_sources(data,digests)
+    return audio
+
+
+def authored_leaf(resources,data,receipt,topology=None,audio=None):
+    topology=source_topology(resources,data,receipt) if topology is None else topology
+    rows,digests=topology
+    target=tuple(receipt["component"])
+    kinds=[[c["kind"] for c in row["components"]] for row in rows]
+    need(all(k in KINDS for group in kinds for k in group) and kinds[0].count("MonoBehaviour")==1 and
+         "AudioSource" in kinds[0] and not any("MonoBehaviour" in group for group in kinds[1:]),
+         "noise_leaf_unverified_component_inventory")
+    actor=next(c for c in rows[0]["components"] if c["scope"]==target)
+    _,script=resources.reader(target)
+    enabled=script_header(script).get("m_Enabled")
+    need(type(enabled) in (int,bool) and enabled in (0,1),"noise_leaf_unverified_behaviour")
+    if audio is None:
+        audio=authored_audio(resources,data,topology)
+    spatial=bind_spatial(resources,data,rows)["rows"]
+    verify_sources(data,digests)
+    return {"schema":"cuphead-boot-noise-tree-v2","spatial":spatial,"kinds":kinds,
+            "enabled":int(enabled),"actor_slot":actor["slot"],"audio":audio}
+
+
+def topology_summary(topology):
+    """Only enum IDs; never serialized object/path IDs, names, or values."""
+    rows,_=topology
+    return [[c["class_id"] for c in row["components"]] for row in rows]
+
+
+def verify_authored_audio(rows,compiler):
+    from .cuphead_stage_audio_source_state import verify_arm11 as verify_scalars
+    from .cuphead_stage_audio_curve_source import verify_arm11 as verify_curves
+    verify_scalars(tuple(row["scalars"] for row in rows),compiler)
+    verify_curves({"rows":tuple((i,row["slot"],row["curves"]) for i,row in enumerate(rows))},compiler)
 
 
 def native_plan(record,owner_size,transform_size,noise_size):
