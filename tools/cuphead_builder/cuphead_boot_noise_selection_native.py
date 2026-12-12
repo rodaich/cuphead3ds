@@ -91,6 +91,19 @@ def prepare_native_code(player, authored, *, snapshot_out=None):
                 with snapshot_out.with_name("startup-audio-source-init.private.c").open("x",encoding="ascii") as out:
                     out.write(emit_source_init(game))
                 print("Original boot audio deferred metadata: phase=verified")
+            from .cuphead_boot_noise_group_init import prove as prove_group_init,emit as emit_group_init
+            try:
+                prove_group_init(md,game)
+            except (ValueError,KeyError,TypeError,AttributeError) as exc:
+                reason=str(exc)
+                phases={"boot_audio_group_init_body_unverified","boot_audio_group_init_eh_unverified",
+                        "boot_audio_group_init_metadata_unverified","playerdata_list_wrong_closed_member",
+                        "pause_enumerator_original_signed_mono_body_unverified"}
+                print("Original boot audio group metadata: phase="+(reason if reason in phases else "unverified"))
+            else:
+                with snapshot_out.with_name("startup-audio-group-init.private.c").open("x",encoding="ascii") as out:
+                    out.write(emit_group_init())
+                print("Original boot audio group metadata: phase=verified")
         return emit(game)+structure+managed+fields
     finally:
         md.close()
@@ -364,6 +377,9 @@ int main(void)
 #endif
 #ifdef VERIFY_NATIVE_NOISE_MANAGER
     if (!publish_original_manager(g) || publish_original_manager(g)) return 12;
+#endif
+#ifdef VERIFY_NATIVE_NOISE_GROUP_INIT
+    if (!verify_observed_group_init(g,parts)) return 15;
 #endif
 #ifdef VERIFY_NATIVE_NOISE_SOURCE_INIT_TRUE
     if (!verify_observed_source_init_true(g,owners,parts)) return 14;

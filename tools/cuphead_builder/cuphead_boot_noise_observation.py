@@ -559,6 +559,18 @@ def main():
                                                 list_proof=snapshot+emit_observed_true_profile(profile))
                         print("Original boot audio native source init: observed_true_branch_arm11=true "
                               "group_awake=false playback=false")
+                        from .cuphead_boot_noise_group_init import ascii_case_identity
+                        manager=noise["manager_authored"]
+                        keys=[g["key"] for name in ("sounds","bgmPlaylist") for g in manager[name]]
+                        scoped=bool(keys) and all(ascii_case_identity(k) for k in keys)
+                        print(f"Original boot audio group keys: scoped_ascii_identity={str(scoped).lower()}")
+                        group=root/"startup-audio-group-init.private.c"
+                        if scoped and group.is_file():
+                            group_source=_read_bounded(group,16384).decode("ascii")
+                            verify_native_selection(full_source+init_source,noise["leaf"],joined["slot"],
+                                list_proof=snapshot+emit_observed_true_profile(profile)+group_source)
+                            print("Original boot audio native group init: scoped_arm11=true "
+                                  "manager_awake=false playback=false")
         return 0 if joined["scope_matches"] else 1
     except (BootNoiseObservationError, KeyError, OSError, ValueError, TypeError) as exc:
         print(f"Original boot audio scope: phase={safe_reason(exc,args.mode+'_unverified')} native_execution=false")

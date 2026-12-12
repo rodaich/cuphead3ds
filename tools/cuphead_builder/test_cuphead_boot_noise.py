@@ -252,6 +252,17 @@ class BootNoiseTests(unittest.TestCase):
                                         list_proof=snapshot+emit_observed_true_profile({3:(0,has_clip)}))
             with self.assertRaisesRegex(ValueError,"boot_audio_source_init_live_profile_unverified"):
                 emit_observed_true_profile({3:(1,1)})
+            from tools.cuphead_builder.cuphead_boot_noise_group_init import ascii_case_identity,verify_bodies
+            from tools.cuphead_builder.cuphead_boot_noise_group_init import emit as emit_group_init
+            verify_bodies(methods)
+            self.assertTrue(ascii_case_identity("a_1"))
+            self.assertFalse(ascii_case_identity("A_1"))
+            self.assertFalse(ascii_case_identity("é"))
+            ascii_auth={**no_emission,"sounds":[{**no_emission["sounds"][0],"key":"scoped"}]}
+            ascii_plan=emit(methods)+native+emit_group_plan(group_record,ascii_auth)+layout+meta+emit_init(methods)
+            group_body=emit_manager_snapshot(manager_tests,group_record,ascii_auth)
+            verify_native_selection(ascii_plan,group_record,3,os.environ["ARM11_CC"],
+                                    list_proof=group_body+emit_observed_true_profile({3:(0,1)})+emit_group_init())
         from tools.cuphead_builder.cuphead_boot_noise_structure import verify_authored_audio
         import json
         # Startup passes through a private JSON receipt on the real CI path.
