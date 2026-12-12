@@ -461,9 +461,10 @@ def main():
             return 0
         authored=json.loads(source.read_text("utf-8"))
         native=root/"startup-audio.private.c"
+        manager_layout=root/"startup-audio-manager-layout.private.c"
         if args.mode=="prepare-native":
             from .cuphead_boot_noise_selection_native import prepare_native_code
-            code=prepare_native_code(root/"player",authored)
+            code=prepare_native_code(root/"player",authored,snapshot_out=manager_layout)
             with native.open("x",encoding="ascii") as out:
                 out.write(code)
             print("Original boot audio native callback: raw_metadata_verified=true lifecycle=false")
@@ -526,7 +527,11 @@ def main():
                       "manager_fields=false manager_awake=false playback=false")
                 if joined["qualified_manager_state"]:
                     snapshot=emit_manager_snapshot(joined["lists"],noise["leaf"],noise["manager_authored"])
-                    verify_native_selection(source,noise["leaf"],joined["slot"],list_proof=snapshot)
+                    if not manager_layout.is_file():
+                        print("Original boot audio native manager: phase=layout_unverified manager_awake=false")
+                        return 1
+                    full_source=source+_read_bounded(manager_layout,8192).decode("ascii")
+                    verify_native_selection(full_source,noise["leaf"],joined["slot"],list_proof=snapshot)
                     print("Original boot audio native manager: preawake_arm11=true fields_published=true "
                           "manager_awake=false playback=false")
         return 0 if joined["scope_matches"] else 1

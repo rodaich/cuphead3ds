@@ -528,17 +528,17 @@ def prove_manager_snapshot_layout(md,game,digest):
     raw=RawStorage(md,digest)
     t=raw.tables
     group,source,manager=(at(t,"TypeDef",i) for i in (0x3ca,0x3cb,0x3c9))
-    label="boot_noise_snapshot_layout_unverified"
+    label="boot_noise_snapshot_type_unverified"
     need(group.Flags.tdSerializable and group.Flags.tdAutoLayout and
          not (group.Flags.tdInterface or group.Flags.tdAbstract or group.Flags.tdExplicitLayout or
               group.Flags.tdSequentialLayout) and id(group) not in raw.generic and id(group) not in raw.explicit and
          [x.EnclosingClass.row for x in rows(t,"NestedClass") if x.NestedClass.row is group]==[manager] and
          table_name(group.Extends)=="TypeRef" and group.Extends.row is source.Extends.row,label)
     system_object,scope=signed_mscorlib(md,group.Extends.row,"System.Object")
-    need(system_object is at(scope,"TypeDef",2),label)
+    need(system_object is at(scope,"TypeDef",2),"boot_noise_snapshot_object_unverified")
     raw.scoped(at(t,"TypeRef",3),"UnityEngine.CoreModule","UnityEngine.Transform")
     group_fields=tuple((f"0x{0x04000000|rid:08x}",name,bytes.fromhex(sig)) for rid,name,sig in GROUP_FIELDS)
-    need(tuple(raw.row_fields(group))==group_fields,label)
+    need(tuple(raw.row_fields(group))==group_fields,"boot_noise_snapshot_fields_unverified")
     group_offsets=[]
     end=0
     for (_,_,sig),width in zip(group_fields,(4,4,4,1,4,1,1,4)):
@@ -549,14 +549,15 @@ def prove_manager_snapshot_layout(md,game,digest):
     layout=raw.build(("Assembly-CSharp.dll","",MANAGER_KIND),(playerinput_layout_from_metadata(md,digest),))
     info=layout["authoritative_component"]
     total=info["instance_payload_bytes"]
-    need(info["typedef_token"]==MANAGER_TAG and info["inherits_verified_engine_monobehaviour"],label)
+    need(info["typedef_token"]==MANAGER_TAG and info["inherits_verified_engine_monobehaviour"],
+         "boot_noise_snapshot_manager_unverified")
     manager_offsets=[]
     for (rid,name,sig),width in zip(MANAGER_FIELDS,(4,4,4,4,4,1,1)):
         field=layout["fields"][f"0x{0x04000000|rid:08x}"]
         off=field["offset"]
         need(field["owner_token"]=="0x020003c9" and field["symbol"]==MANAGER_KIND+"::"+name and
              field["signature_hex"]==sig and field["object_size"]==total and
-             type(off) is int and 0<=off<=total-width and off%width==0,label)
+             type(off) is int and 0<=off<=total-width and off%width==0,"boot_noise_snapshot_offsets_unverified")
         manager_offsets.append(off)
     return ((total,*manager_offsets),((end+3)&-4,*group_offsets))
 

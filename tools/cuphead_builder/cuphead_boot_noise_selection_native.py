@@ -10,7 +10,7 @@ import sys
 from tempfile import TemporaryDirectory
 
 
-def prepare_native_code(player, authored, *, host_cc="python -m ziglang cc"):
+def prepare_native_code(player, authored, *, host_cc="python -m ziglang cc",snapshot_out=None):
     """Prove the original callback and actual layouts before weaving the DLL."""
     from .cuphead_arm11_aot import read_methods
     from .cuphead_boot_noise_awake import emit,prove
@@ -51,8 +51,26 @@ def prepare_native_code(player, authored, *, host_cc="python -m ziglang cc"):
                                                   emit_manager_snapshot_layout,prove_manager_snapshot_layout)
         managed=emit_group_plan(leaf,authored["noise"]["manager_authored"])
         fields=emit_source_storage(prove_source_storage(md,game,digest))
-        snapshot=emit_manager_snapshot_layout(prove_manager_snapshot_layout(md,game,digest))
-        return emit(game)+structure+managed+fields+snapshot
+        if snapshot_out is not None:
+            reasons={"boot_noise_snapshot_type_unverified","boot_noise_snapshot_object_unverified",
+                     "boot_noise_snapshot_fields_unverified","boot_noise_snapshot_manager_unverified",
+                     "boot_noise_snapshot_offsets_unverified","boot_noise_snapshot_layout_unverified",
+                     "boot_noise_manager_wrong_type","boot_noise_manager_wrong_field",
+                     "boot_noise_manager_wrong_audio_type","boot_noise_manager_wrong_awake",
+                     "boot_noise_snapshot_channel_unverified","managed_storage_field_shape_unverified"}
+            try:
+                snapshot=emit_manager_snapshot_layout(prove_manager_snapshot_layout(md,game,digest))
+            except (ValueError,KeyError,TypeError,AttributeError) as error:
+                reason=str(error)
+                if isinstance(error,KeyError) and error.args==("0x0400160e",):
+                    reason="boot_noise_snapshot_channel_unverified"
+                print("Original boot audio native manager layout: phase="+
+                      (reason if reason in reasons else "snapshot_unverified"))
+            else:
+                with snapshot_out.open("x",encoding="ascii") as out:
+                    out.write(snapshot)
+                print("Original boot audio native manager layout: phase=verified")
+        return emit(game)+structure+managed+fields
     finally:
         md.close()
 
