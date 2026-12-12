@@ -105,7 +105,7 @@ try {
     while (!$proc.HasExited -and [DateTime]::UtcNow -lt $deadline) {
         Start-Sleep -Milliseconds 150
         $managerValid = Test-CompleteReceipt $manager 262144 'cuphead-boot-audio-preawake-v1 '
-        $selectionValid = Test-CompleteReceipt $selection 4096 'cuphead-noise-selection-v4 '
+        $selectionValid = Test-CompleteReceipt $selection 65536 'cuphead-noise-selection-v5 '
         if ($selectionValid -and ($managerValid -or (Test-Path -LiteralPath "$manager.refused" -PathType Leaf))) {
             break
         }

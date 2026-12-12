@@ -180,3 +180,31 @@ class ObservedStorageReplayTests(unittest.TestCase):
             verify_storage_replay([vars(row) for row in read_preawake_storage(CAPTURE,PAYLOAD)],
                                   compiler=os.environ["ARM11_CC"])
         self.assertIn("arm11_layout_replay=true objects_materialized=false lifecycle=false",output.getvalue())
+
+
+class NamedAssetSelectionTests(unittest.TestCase):
+    def test_private_exact_clip_group_pair_requires_a_complete_bijection(self):
+        from tools.cuphead_builder.cuphead_boot_noise_observation import bind_selected_audio
+        scalar=[5,121,1,0,1065353216,0,1065353216,1090519040,0]
+        links={kind:{"status":"resolved_source_only"} for kind in ("clip","mixer")}
+        leaf={"kinds":[["Transform","AudioSource","AudioSource"]],
+              "audio":[{"slot":i,"scalars":scalar,"links":links} for i in (1,2)]}
+        def asset(kind,idx,label):
+            return {"identity":("original",idx,kind),"status":"resolved_local","name":label}
+        assets=[{"slot":i,"clip":asset("AudioClip",i,"🎵"),"mixer":asset("AudioMixerGroup",i,label)}
+                for i,label in ((1,"A"),(2,"B"))]
+        prefix=b"A 5 121 1 0 1065353216 0 1065353216 1090519040 0 1 1 "
+        data=(b"cuphead-noise-selection-v5 0 2\n"+prefix+b"-200 Ud83cdfb5 U0042\n"+
+              prefix+b"-201 Ud83cdfb5 U0041\nend\n")
+        self.assertEqual(bind_selected_audio(data,leaf,assets=assets),2)
+        self.assertEqual(bind_selected_audio(data.replace(b"v5 0 2",b"v5 1 2"),leaf,assets=assets),1)
+        for changed,reason in ((data.replace(b"U0042",b"U0043"),"unmatched_candidate"),
+                               (data.replace(b"U0042",b"N"),"asset_name_unverified"),
+                               (data.replace(b"U0042",b"U42"),"asset_name_unverified")):
+            with self.subTest(reason=reason),self.assertRaisesRegex(BootNoiseObservationError,reason):
+                bind_selected_audio(changed,leaf,assets=assets)
+        assets[1]["mixer"]["name"]="A"
+        with self.assertRaisesRegex(BootNoiseObservationError,"roles_not_observed"):
+            bind_selected_audio(data.replace(b"U0042",b"U0041"),leaf,assets=assets)
+        with self.assertRaisesRegex(BootNoiseObservationError,"asset_name_unverified"):
+            bind_selected_audio(data,leaf,assets=assets[:1])

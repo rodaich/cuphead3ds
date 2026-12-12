@@ -151,29 +151,50 @@ def bind_source_roles(data,authored,root_slots,all_slots,candidate_ids):
     return {actual:slot for actual,slot in id_to_slot.items() if slot in root_slots}
 
 
-def bind_selected_audio(data,leaf,roles=None,authored=None):
+def _authored_asset_name(link):
+    key,name,status=link["identity"],link.get("name"),link["status"]
+    if status=="explicit_null" and key is None:
+        return "N"
+    _need(status in ("resolved_local","resolved_external") and key is not None and type(name) is str,
+          "boot_audio_selection_asset_name_unverified")
+    units=name.encode("utf-16-be",errors="surrogatepass")
+    _need(len(units)<=512,"boot_audio_selection_asset_name_unverified")
+    return "U"+units.hex()
+
+
+def bind_selected_audio(data,leaf,roles=None,authored=None,assets=()):
     """Require a unique complete match, never infer an authored slot from order.
 
-    Duplicate signatures need source-reference witnesses from the same original
-    process. The private instance IDs are join keys only, not native identities.
+    Use exact scoped asset names only as part of a unique complete bijection.
+    If signatures still collide, require original same-process reference witnesses.
+    Private instance IDs are not native identities.
     """
-    _need(type(data) is bytes and len(data)<=4096,"boot_audio_selection_bad_size")
+    _need(type(data) is bytes and len(data)<=65536,"boot_audio_selection_bad_size")
     try:
         lines=data.decode("ascii").splitlines()
     except UnicodeDecodeError:
         raise BootNoiseObservationError("boot_audio_selection_bad_encoding") from None
     _need(len(lines)>=4 and lines[-1]=="end","boot_audio_selection_bad_rows")
     first=lines[0].split(" ")
-    versions=("cuphead-noise-selection-v2","cuphead-noise-selection-v3","cuphead-noise-selection-v4")
+    versions=("cuphead-noise-selection-v2","cuphead-noise-selection-v3",
+              "cuphead-noise-selection-v4","cuphead-noise-selection-v5")
     _need(len(first)==3 and first[0] in versions and
           all(re.fullmatch(r"[0-9]{1,2}",a) for a in first[1:]),"boot_audio_selection_bad_header")
     complete_scalars=first[0]!=versions[0]
-    has_ids=first[0]==versions[2]
+    has_ids=first[0] in versions[2:]
+    has_names=first[0]==versions[3]
     selected,count=map(int,first[1:])
     _need(2<=count<=16 and 0<=selected<count and len(lines)==count+2,"boot_audio_selection_bad_rows")
     published={}
     kinds=leaf["kinds"][0]
     root_slots={i for i,kind in enumerate(kinds) if kind=="AudioSource"}
+    root_assets={}
+    if has_names:
+        for row in assets:
+            if row["slot"] in root_slots:
+                _need(row["slot"] not in root_assets,"boot_audio_selection_asset_name_unverified")
+                root_assets[row["slot"]]=tuple(_authored_asset_name(row[k]) for k in ("clip","mixer"))
+        _need(set(root_assets)==root_slots,"boot_audio_selection_asset_name_unverified")
     for audio in leaf["audio"]:
         slot=audio["slot"]
         if slot not in root_slots:
@@ -188,18 +209,29 @@ def bind_selected_audio(data,leaf,roles=None,authored=None):
         else:
             key=tuple((flags>>i)&1 for i in range(4))+(priority,volume,pitch,minimum,maximum,int(clip!="authored_null"))
         _need(slot not in published,"boot_audio_selection_scope_unverified")
-        published[slot]=key
+        names=root_assets.get(slot,())
+        if has_names:
+            _need(tuple(int(n!="N") for n in names)==key[-2:],
+                  "boot_audio_selection_asset_name_unverified")
+        published[slot]=key+names
     _need(set(published)==root_slots and len(root_slots)==count,"boot_audio_selection_scope_unverified")
     observed={}
     for ordinal,line in enumerate(lines[1:-1]):
         fields=line.split(" ")
-        _need(len(fields)==(13 if has_ids else 12 if complete_scalars else 11) and fields[0]=="A" and all(
-              re.fullmatch(r"-?(?:0|[1-9][0-9]{0,9})",a) for a in fields[1:]),"boot_audio_selection_bad_rows")
-        values=tuple(map(int,fields[1:]))
+        names=tuple(fields[-2:]) if has_names else ()
+        words=fields[1:-2] if has_names else fields[1:]
+        _need(len(words)==(12 if has_ids else 11 if complete_scalars else 10) and fields[0]=="A" and all(
+              re.fullmatch(r"-?(?:0|[1-9][0-9]{0,9})",a) for a in words),"boot_audio_selection_bad_rows")
+        _need(all(re.fullmatch(r"N|U(?:[a-f0-9]{4}){0,256}",n) for n in names),
+              "boot_audio_selection_asset_name_unverified")
+        values=tuple(map(int,words))
         _need(all(-(1<<31)<=n<1<<31 for n in values),"boot_audio_selection_bad_word")
         ident,raw=(values[-1],values[:-1]) if has_ids else (ordinal+1,values)
         _need(ident!=0 and ident not in observed,"boot_audio_selection_bad_identity")
-        observed[ident]=tuple(n&0xffffffff for n in raw)
+        if has_names:
+            _need(tuple(int(n!="N") for n in names)==raw[-2:],
+                  "boot_audio_selection_asset_name_unverified")
+        observed[ident]=tuple(n&0xffffffff for n in raw)+names
     chosen=tuple(observed)[selected]
     fixed={}
     if len(set(published.values()))!=count:
@@ -231,7 +263,7 @@ def _read_bounded(path, limit):
 SAFE_REASONS=frozenset({
     "boot_audio_selection_clip_unverified","boot_audio_selection_authored_collision",
     "boot_audio_selection_scope_unverified","boot_audio_selection_unmatched_candidate",
-    "boot_audio_selection_mixer_unverified","boot_audio_roles_bad_graph","boot_audio_roles_no_root_witness",
+    "boot_audio_selection_mixer_unverified","boot_audio_selection_asset_name_unverified","boot_audio_roles_bad_graph","boot_audio_roles_no_root_witness",
     "boot_audio_roles_wrong_reference","boot_audio_roles_bad_record","boot_audio_roles_not_observed",
     "boot_audio_observation_null_mismatch","boot_audio_observation_manager_mismatch",
     "boot_audio_observation_bad_list","boot_audio_observation_inline_alias","boot_audio_observation_backing_alias",
@@ -297,8 +329,8 @@ def verify_join(root, authored, *, partial=False):
     try:
         role_file=receipt/"roles.private.txt"
         roles=_read_bounded(role_file,256*1024) if role_file.is_file() and not (receipt/"roles.private.txt.refused").exists() else None
-        slot=bind_selected_audio(_read_bounded(receipt/"selection.private.txt",4096),noise["leaf"],
-                                 roles,noise["manager_authored"])
+        slot=bind_selected_audio(_read_bounded(receipt/"selection.private.txt",65536),noise["leaf"],
+                                 roles,noise["manager_authored"],noise.get("audio_assets",()))
         selection_phase="joined"
     except (BootNoiseObservationError, KeyError, OSError, ValueError, TypeError) as exc:
         selection_phase=safe_reason(exc,"selection_record_unverified")

@@ -319,12 +319,25 @@ public static class CupheadUnityBootAudioObservation
         return BitConverter.ToInt32(BitConverter.GetBytes(value),0);
     }
 
+    private static void AssetName(TextWriter writer,UnityEngine.Object obj)
+    {
+        if (ObjectReference(obj,null)) {
+            writer.Write(" N");
+            return;
+        }
+        string label=obj.name;
+        Check(label!=null && label.Length<=256,"asset_name");
+        writer.Write(" U");
+        foreach (char unit in label)
+            writer.Write(((int)unit).ToString("x4",CultureInfo.InvariantCulture));
+    }
+
     public static void CaptureSelection(Component actor)
     {
         Capture("selection.private.txt",writer=> {
             AudioSource[] candidates;
             int selected=SelectedNoiseSource(actor,out candidates);
-            writer.Write("cuphead-noise-selection-v4");
+            writer.Write("cuphead-noise-selection-v5");
             Word(writer,selected);
             Word(writer,candidates.Length);
             writer.WriteLine();
@@ -343,9 +356,13 @@ public static class CupheadUnityBootAudioObservation
                 Word(writer,FloatWord(source.minDistance));
                 Word(writer,FloatWord(source.maxDistance));
                 Word(writer,FloatWord(source.panStereo));
-                Word(writer,ObjectReference(source.clip,null)?0:1);
-                Word(writer,ObjectReference(source.outputAudioMixerGroup,null)?0:1);
+                AudioClip clip=source.clip;
+                var group=source.outputAudioMixerGroup;
+                Word(writer,ObjectReference(clip,null)?0:1);
+                Word(writer,ObjectReference(group,null)?0:1);
                 Word(writer,source.GetInstanceID());
+                AssetName(writer,clip);
+                AssetName(writer,group);
                 writer.WriteLine();
             }
             writer.WriteLine("end");

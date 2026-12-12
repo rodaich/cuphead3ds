@@ -163,6 +163,15 @@ def authored_audio_assets(resources,data,topology):
             digests[path.name]=file_sha(path)
         return read(key,r)
 
+    def asset_record(link):
+        name=None
+        if link.target is not None:
+            _,record=checked_read(link.target,resolver)
+            candidate=record.get("m_Name")
+            if type(candidate) is str:
+                name=candidate
+        return {"status":link.status,"identity":link.target,"name":name}
+
     for owner in rows:
         for item in owner["components"]:
             if item["kind"]!="AudioSource":
@@ -179,8 +188,8 @@ def authored_audio_assets(resources,data,topology):
             if mixer not in mixer_cache:
                 mixer_cache[mixer]=verified_mixer_group(mixer,resolver,checked_read)
             mixer=mixer_cache[mixer]
-            source_assets.append({"slot":item["slot"],"clip":{"status":clip.status,"identity":clip.target},
-                                  "mixer":{"status":mixer.status,"identity":mixer.target}})
+            source_assets.append({"slot":item["slot"],"clip":asset_record(clip),
+                                  "mixer":asset_record(mixer)})
     need(bool(source_assets),"noise_leaf_unverified_audio")
     verify_sources(data,digests)
     return source_assets
