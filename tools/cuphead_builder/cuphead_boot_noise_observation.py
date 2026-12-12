@@ -510,6 +510,7 @@ def main():
             return 0
         joined=verify_join(root,authored,partial=True)
         records=root/"receipts"
+        event_rows=None
         event_path=records/"events.private.txt"
         try:
             _need(joined["scope_matches"],"boot_audio_events_observation_unverified")
@@ -646,6 +647,21 @@ def main():
                                     list_proof=snapshot+route_source+emit_observed_true_profile(profile)+hooked)
                                 print("Original boot audio native awake prefix: dictionary_arm11=true "
                                       "bgm_lists_arm11=true add_events=false manager_awake=false playback=false")
+                                sites=root/"startup-audio-event-sites.private.json"
+                                if event_rows is not None and sites.is_file():
+                                    from .cuphead_boot_audio_event_sites import emit_registration
+                                    try:
+                                        sites_data=json.loads(_read_bounded(sites,65536).decode("ascii"))
+                                        registration=emit_registration(sites_data,manager,event_rows)
+                                    except (ValueError,KeyError,TypeError,OSError):
+                                        print("Original boot audio native add events: phase=scope_unverified "
+                                              "registration_arm11=false")
+                                    else:
+                                        verify_native_selection(full_source+init_source,noise["leaf"],joined["slot"],
+                                            list_proof=snapshot+route_source+emit_observed_true_profile(profile)+
+                                                       hooked+registration)
+                                        print("Original boot audio native add events: registration_arm11=true "
+                                              "invocation=false manager_awake=false playback=false")
         return 0 if joined["scope_matches"] else 1
     except (BootNoiseObservationError, KeyError, OSError, ValueError, TypeError) as exc:
         print(f"Original boot audio scope: phase={safe_reason(exc,args.mode+'_unverified')} native_execution=false")

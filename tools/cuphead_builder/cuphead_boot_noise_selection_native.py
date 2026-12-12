@@ -469,6 +469,9 @@ int main(void)
 #ifdef VERIFY_NATIVE_NOISE_AWAKE_PREFIX
     if (!finish_observed_awake_lists(g,parts)) return 17;
 #endif
+#ifdef VERIFY_NATIVE_NOISE_EVENT_REGISTRATION
+    if (!verify_observed_event_registration(g)) return 18;
+#endif
 #ifdef VERIFY_NATIVE_NOISE_SOURCE_INIT_TRUE
     if (!verify_observed_source_init_true(g,owners,parts)) return 14;
 #endif
@@ -484,4 +487,4 @@ int main(void)
             "cuphead_prefab_materialize.c","cuphead_prefab_reference_boot.c",
             "cuphead_managed_string.c","cuphead_unity_audio_source_state.c","cuphead_unity_audio_curves.c",
             "cuphead_scene_membership.c","cuphead_boot_noise_group_source.c","cuphead_unity_create.c",
-            "cuphead_progress_ref_list.c"))
+            "cuphead_progress_ref_list.c","cuphead_boot_audio_predicate_list.c","cuphead_boot_audio_events.c"))

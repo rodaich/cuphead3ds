@@ -73,7 +73,7 @@ def prove(md,game):
             from .cuphead_boot_audio_predicate_list import prove as prove_predicates
             prove_predicates(md,game)
             need(handler_sig=="2001020e","boot_audio_event_callback_unverified")
-            result.append((0x04001574,0x06000000|callback,handler_sig,"predicate_list"))
+            result.append((0x04001574,0x06000000|callback,handler_sig,"predicate_list",0x02f002b1))
             continue
         add_fn=at(t,"MethodDef",add)
         owner=0x3b7 if index<25 else 0xafc
@@ -125,7 +125,65 @@ def prove(md,game):
              blob(invoke[0].Signature).hex()==handler_sig,"boot_audio_event_callback_abi_unverified")
         if index<25:
             accessor_count+=1
-        result.append((field,0x06000000|callback,handler_sig,"scene" if index>=25 else "audio"))
+        result.append((field,0x06000000|callback,handler_sig,"scene" if index>=25 else "audio",
+                       0x02f002b2 if type_tok==0x01000002 else type_tok))
     need(accessor_count==24 and len({row[0] for row in result[:25]})==25,
          "boot_audio_event_slot_count_unverified")
     return tuple(result)
+
+
+def emit_registration(sites,manager,receipt):
+    """Join raw callbacks to the observed first registration's exact scope."""
+    import re
+    label="boot_audio_event_registration_unverified"
+    flags=tuple(manager[n] for n in ("autoplayBGM","autoplayBGMPlaylist"))
+    need(all(type(f) in (bool,int) and f in (0,1) for f in flags) and len(sites)==27 and
+         len(receipt)==25+int(any(flags)),label)
+    for i,(prior,added) in enumerate(receipt):
+        need(type(prior) is int and prior==0 and type(added) is int and
+             added==(sum(flags) if i==25 else 1),label)
+    site_rows=[]
+    for i,(field,method,signature,kind,tag) in enumerate(sites):
+        expected="predicate_list" if i==3 else ("scene" if i>=25 else "audio")
+        need(all(type(n) is int and 0<=n<=0xffffffff for n in (field,method,tag)) and
+             type(signature) is str and re.fullmatch(r"20(?:[0-9a-f]{2}){2,24}",signature) is not None and
+             kind==expected,label)
+        site_rows.append(f"{{{field:#010x}u,{method:#010x}u,{tag:#010x}u}}")
+    return r"""
+#define VERIFY_NATIVE_NOISE_EVENT_REGISTRATION 1
+#include "cuphead_boot_audio_events.h"
+static const CupBootAudioSite original_audio_site_plan[]={@ROWS@};
+static CupBootAudioEvents original_audio_event_state;
+
+static int verify_observed_event_registration(uint32_t g)
+{
+    unsigned char *manager=original_group_bindings.manager;
+    const uint32_t *m=noise_manager_fields;
+    if (!cup_rt_matches_payload(manager,0x020003c9u,m[0]) ||
+        manager[m[6]]!=@MUSIC@ || manager[m[7]]!=@PLAYLIST@ ||
+        !cup_boot_audio_register_first(&original_audio_event_state,g,manager,original_audio_site_plan,
+                                       manager[m[6]],manager[m[7]]) ||
+        cup_boot_audio_register_first(&original_audio_event_state,g,manager,original_audio_site_plan,
+                                      manager[m[6]],manager[m[7]])) return 0;
+    for (uint32_t i=0;i<25u;++i) {
+        uint32_t method=0;
+        unsigned char *target=0;
+        if (!cup_boot_audio_read_registration(&original_audio_event_state,g,i,0,&method,&target) ||
+            target!=manager || method!=original_audio_site_plan[i].method ||
+            cup_boot_audio_read_registration(&original_audio_event_state,g,i,1,&method,&target)) return 0;
+    }
+    uint32_t method=0;
+    unsigned char *target=0;
+    uint32_t ordinal=0;
+    if (manager[m[6]]) {
+        if (!cup_boot_audio_read_registration(&original_audio_event_state,g,25,ordinal++,&method,&target) ||
+            target!=manager || method!=original_audio_site_plan[25].method) return 0;
+    }
+    if (manager[m[7]]) {
+        if (!cup_boot_audio_read_registration(&original_audio_event_state,g,25,ordinal++,&method,&target) ||
+            target!=manager || method!=original_audio_site_plan[26].method) return 0;
+    }
+    return !cup_boot_audio_read_registration(&original_audio_event_state,g,25,ordinal,&method,&target);
+}
+""".replace("@ROWS@",",".join(site_rows)).replace("@MUSIC@",str(int(flags[0]))+"u").replace(
+        "@PLAYLIST@",str(int(flags[1]))+"u")
