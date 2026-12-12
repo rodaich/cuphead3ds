@@ -9,7 +9,9 @@ from .cuphead_stage_audio_source_state import LINKS,reference_status,scalar_word
 from .cuphead_stage_graph import script_header
 from .cuphead_startup_prefab_source import CHILD,COMPONENT,need,numbered,one_ref,prefab_node,resolve
 
-KINDS=("Transform","AudioSource","MonoBehaviour")
+MANAGER_TAG=0x020003c9
+MANAGER_KIND="AudioManagerComponent"
+KINDS=("Transform","AudioSource","MonoBehaviour",MANAGER_KIND)
 
 
 # Only aggregate engine class counts leave the private work area. Keep
@@ -85,6 +87,9 @@ def source_topology(resources,data,receipt):
             rows[index]["components"].append({"scope":scope,"kind":kind,"class_id":known.get(kind,0),
                                                "slot":component_count,"node":comp})
             component_count+=1
+            if kind=="MonoBehaviour" and scope!=target:
+                script_scope=resolve(scope,one_ref(comp,"/m_Script"),{"MonoScript"})[0]
+                need(read_node(script_scope)["type"]=="MonoScript","noise_leaf_unverified_behaviour")
             if scope!=xform:
                 continue
             father=one_ref(comp,"/m_Father")
@@ -240,20 +245,42 @@ def authored_leaf(resources,data,receipt,topology=None,audio=None):
     topology=source_topology(resources,data,receipt) if topology is None else topology
     rows,digests=topology
     target=tuple(receipt["component"])
-    kinds=[[c["kind"] for c in row["components"]] for row in rows]
-    need(all(k in KINDS for group in kinds for k in group) and kinds[0].count("MonoBehaviour")==1 and
-         "AudioSource" in kinds[0] and not any("MonoBehaviour" in group for group in kinds[1:]),
-         "noise_leaf_unverified_component_inventory")
-    actor=next(c for c in rows[0]["components"] if c["scope"]==target)
-    _,script=resources.reader(target)
-    enabled=script_header(script).get("m_Enabled")
-    need(type(enabled) in (int,bool) and enabled in (0,1),"noise_leaf_unverified_behaviour")
+    kinds=[]
+    manager=None
+    actor=None
+    def is_enabled(scope):
+        _,script=resources.reader(scope)
+        enabled=script_header(script).get("m_Enabled")
+        need(type(enabled) in (int,bool) and enabled in (0,1),"noise_leaf_unverified_behaviour")
+        return int(enabled)
+
+    for i,row in enumerate(rows):
+        kind_row=[]
+        for comp in row["components"]:
+            kind=comp["kind"]
+            if kind=="MonoBehaviour":
+                if not i and comp["scope"]==target and actor is None:
+                    actor=comp
+                else:
+                    need(i>0 and manager is None,"noise_leaf_unverified_component_inventory")
+                    m=resolve(comp["scope"],one_ref(comp["node"],"/m_Script"),{"MonoScript"})[0]
+                    tree=resources.read(m)
+                    need(tree.get("m_AssemblyName") in ("Assembly-CSharp.dll","Assembly-CSharp") and
+                         (tree.get("m_Namespace"),tree.get("m_ClassName"))==("",MANAGER_KIND),
+                         "noise_leaf_unverified_component_inventory")
+                    manager={"slot":comp["slot"],"enabled":is_enabled(comp["scope"])}
+                    kind=MANAGER_KIND
+            need(kind in KINDS,"noise_leaf_unverified_component_inventory")
+            kind_row.append(kind)
+        kinds.append(kind_row)
+    need(actor is not None and "AudioSource" in kinds[0],"noise_leaf_unverified_component_inventory")
+    enabled=is_enabled(target)
     if audio is None:
         audio=authored_audio(resources,data,topology)
     spatial=bind_spatial(resources,data,rows)["rows"]
     verify_sources(data,digests)
     return {"schema":"cuphead-boot-noise-tree-v2","spatial":spatial,"kinds":kinds,
-            "enabled":int(enabled),"actor_slot":actor["slot"],"audio":audio}
+            "enabled":enabled,"actor_slot":actor["slot"],"audio":audio,"manager":manager}
 
 
 def topology_summary(topology):
@@ -300,7 +327,7 @@ def verify_authored_audio(rows,compiler):
         raise ValueError("curves_arm11_check_failed") from exc
 
 
-def native_plan(record,owner_size,transform_size,noise_size):
+def native_plan(record,owner_size,transform_size,noise_size,manager_size=None):
     kinds,spatial,audio=(record[k] for k in ("kinds","spatial","audio"))
     need(record["schema"]=="cuphead-boot-noise-tree-v2" and 1<=len(kinds)==len(spatial)<=16,
          "noise_leaf_wrong_structure")
@@ -311,8 +338,14 @@ def native_plan(record,owner_size,transform_size,noise_size):
         return f"0x{value:08x}u"
     need(all(type(n) is int and n>0 and n<=65536 and n%4==0 for n in (owner_size,transform_size,noise_size)),
          "noise_leaf_wrong_abi")
-    sizes={"Transform":(0x02fffffe,transform_size),"AudioSource":(0x02ffffef,36),"MonoBehaviour":(NOISE,noise_size)}
-    owners,components,names,spans,transforms,audio_slots,actors=[],[],[],[],[],[],[]
+    manager=record.get("manager")
+    need((manager is None and manager_size is None) or
+         (isinstance(manager,dict) and type(manager_size) is int and 0<manager_size<=65536 and
+          manager_size%4==0 and type(manager.get("enabled")) is int and manager["enabled"] in (0,1)),
+         "noise_leaf_wrong_manager_abi")
+    sizes={"Transform":(0x02fffffe,transform_size),"AudioSource":(0x02ffffef,36),
+           "MonoBehaviour":(NOISE,noise_size),MANAGER_KIND:(MANAGER_TAG,manager_size)}
+    owners,components,names,spans,transforms,audio_slots,actors,managers=[],[],[],[],[],[],[],[]
     for i,(row,inventory) in enumerate(zip(spatial,kinds)):
         parent=row["parent"]
         need((parent is None if i==0 else type(parent) is int and 0<=parent<i) and
@@ -321,7 +354,8 @@ def native_plan(record,owner_size,transform_size,noise_size):
              len(row["pose"])==3 and tuple(map(len,row["pose"]))==(3,4,3) and
              row["active"] in (0,1) and type(row["layer"]) is int and 0<=row["layer"]<=31 and
              all(kind in KINDS for kind in inventory) and (i!=0 or "AudioSource" in inventory) and
-             (inventory.count("MonoBehaviour")==1 if i==0 else "MonoBehaviour" not in inventory),
+             (inventory.count("MonoBehaviour")==1 and MANAGER_KIND not in inventory
+              if i==0 else "MonoBehaviour" not in inventory),
              "noise_leaf_wrong_structure")
         owners.append((owner_size,0xffffffff if parent is None else parent,row["active"],1,row["layer"],row["pose"]))
         transforms.append(len(components)+row["transform_slot"])
@@ -330,6 +364,8 @@ def native_plan(record,owner_size,transform_size,noise_size):
                 audio_slots.append(len(components))
             if kind=="MonoBehaviour":
                 actors.append(len(components))
+            if kind==MANAGER_KIND:
+                managers.append(len(components))
             components.append((i,*sizes[kind]))
         name=row["name"].encode("utf-16-le","strict")
         need(len(name)<=4096,"noise_leaf_bad_name")
@@ -338,6 +374,10 @@ def native_plan(record,owner_size,transform_size,noise_size):
     need(len(components)<=48 and actors==[record["actor_slot"]] and
          type(record["enabled"]) is int and record["enabled"] in (0,1) and
          [a["slot"] for a in audio]==audio_slots,"noise_leaf_wrong_state")
+    need(managers==([] if manager is None else [manager.get("slot")]),"noise_leaf_wrong_manager_slot")
+    behaviours=[(actors[0],NOISE,record["enabled"])]
+    if managers:
+        behaviours.append((managers[0],MANAGER_TAG,manager["enabled"]))
     packed=[]
     for a in audio:
         scalars,curves=a["scalars"],a["curves"]
@@ -363,6 +403,7 @@ static const CupAudioSourceAuthoredScalars noise_audio[]={words([a["scalars"] fo
 static const uint32_t noise_audio_slots[]={words(audio_slots)};
 static const uint32_t noise_curves[]={words([w for p in packed for w in p])};
 static const uint32_t noise_offsets[]={words(offsets)};
+static const uint32_t noise_behaviour[][3]={words(behaviours)};
 enum {{NOISE_OWNERS={len(owners)},NOISE_COMPONENTS={len(components)},NOISE_AUDIO_COUNT={len(audio)},
        NOISE_TR={transforms[0]},NOISE_ACTOR={actors[0]},NOISE_ENABLED={record["enabled"]}}};
 
@@ -381,9 +422,14 @@ int cup_boot_noise_materialize_structure(uint32_t generation,unsigned char **own
     }}
     if (!cup_u_materialize_scene_forest_with_names(generation,noise_owners,NOISE_OWNERS,noise_components,
             NOISE_COMPONENTS,1u,0,0,0,0,0,0,0,0,names,owners,components)) return 0;
-    const CupAuthoredBehaviour enabled={{components[NOISE_ACTOR],0x020003ceu,NOISE_ENABLED}};
+    CupAuthoredBehaviour enabled[{len(behaviours)}];
+    for (uint32_t i=0;i<{len(behaviours)}u;++i) {{
+        enabled[i].component=components[noise_behaviour[i][0]];
+        enabled[i].native_tag=noise_behaviour[i][1];
+        enabled[i].enabled=noise_behaviour[i][2];
+    }}
     if (!cup_u_publish_complete_world_pose(components[NOISE_TR],&noise_owners[0].local_pose) ||
-        !cup_u_restore_authored_behaviour_batch(generation,&enabled,1u)) return 0;
+        !cup_u_restore_authored_behaviour_batch(generation,enabled,{len(behaviours)}u)) return 0;
     for (uint32_t i=0;i<NOISE_AUDIO_COUNT;++i) {{
         unsigned char *audio=components[noise_audio_slots[i]];
         if (!cup_u_publish_audio_source_scalars(audio,&noise_audio[i]) ||
@@ -413,6 +459,11 @@ int main(void)
              components,NOISE_COMPONENTS,packets,NOISE_AUDIO_COUNT) ||
         !cup_u_read_authored_behaviour_enabled(components[NOISE_ACTOR],&enabled) || enabled!=NOISE_ENABLED)
         return 1;
+    for (uint32_t i=0;i<sizeof noise_behaviour/sizeof noise_behaviour[0];++i)
+        if (!cup_rt_matches_payload(components[noise_behaviour[i][0]],noise_behaviour[i][1],
+                 noise_components[noise_behaviour[i][0]].payload_bytes) ||
+            !cup_u_read_authored_behaviour_enabled(components[noise_behaviour[i][0]],&enabled) ||
+            enabled!=noise_behaviour[i][2]) return 1;
     for (uint32_t i=0;i<NOISE_COMPONENTS;++i) {
         unsigned char *owner=0;
         const CupPrefabOwnerSpec *spec=&noise_owners[noise_components[i].owner_index];

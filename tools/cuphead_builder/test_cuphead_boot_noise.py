@@ -102,6 +102,20 @@ class BootNoiseTests(unittest.TestCase):
                 with self.assertRaisesRegex(ValueError,"noise_leaf_unverified_component_inventory"):
                     authored_leaf(api,data,receipt)
                 nodes[scope(6)]["references"].pop()
+                # Source-scoped manager class, not a generic second script.
+                nodes[scope(6)]["references"].append(ref("/m_Component/1/component",8,"MonoBehaviour"))
+                nodes[scope(8)]=build("MonoBehaviour",[ref("/m_GameObject",6,"GameObject"),
+                                                       ref("/m_Script",9,"MonoScript")])
+                nodes[scope(9)]=build("MonoScript",[])
+                trees[scope(9)]={"m_AssemblyName":"Assembly-CSharp.dll","m_Namespace":"",
+                                 "m_ClassName":"AudioManagerComponent"}
+                manager=authored_leaf(api,data,receipt)
+                self.assertEqual(manager["manager"],{"slot":5,"enabled":1})
+                self.assertEqual(manager["kinds"][1],["Transform","AudioManagerComponent"])
+                trees[scope(9)]["m_AssemblyName"]="Wrong.dll"
+                with self.assertRaisesRegex(ValueError,"noise_leaf_unverified_component_inventory"):
+                    authored_leaf(api,data,receipt)
+                nodes[scope(6)]["references"].pop()
                 nodes[scope(7)]["references"][1]=ref("/m_Father",11,"Transform")
                 with self.assertRaisesRegex(ValueError,"noise_leaf_unverified_root_transform"):
                     authored_leaf(api,data,receipt)
@@ -128,6 +142,13 @@ class BootNoiseTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError,"noise_leaf_wrong_state"):
             native_plan({**record,"audio":list(reversed(record["audio"]))},4,4,12)
         verify_arm11(native_plan(record,4,4,12),os.environ["ARM11_CC"])
+        group_record={**record,"manager":{"slot":6,"enabled":1},
+                      "kinds":[record["kinds"][0],[*record["kinds"][1],"AudioManagerComponent"]]}
+        with self.assertRaisesRegex(ValueError,"noise_leaf_wrong_manager_abi"):
+            native_plan(group_record,4,4,12)
+        with self.assertRaisesRegex(ValueError,"noise_leaf_wrong_manager_slot"):
+            native_plan({**group_record,"manager":{"slot":4,"enabled":1}},4,4,12,80)
+        verify_arm11(native_plan(group_record,4,4,12,80),os.environ["ARM11_CC"])
         from tools.cuphead_builder.cuphead_boot_noise_structure import verify_authored_audio
         import json
         # Startup passes through a private JSON receipt on the real CI path.

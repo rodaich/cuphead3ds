@@ -127,7 +127,15 @@ def probe(assembly,methods_path,boot_scene,prefab,*,first_awake_source=None,pref
                     proof_noise=layout["authoritative_component"]
                     if proof_noise["typedef_token"]!=0x020003ce or not proof_noise["inherits_verified_engine_monobehaviour"]:
                         raise ValueError("noise_leaf_unverified_managed_type")
-                    candidate=native_plan(noise_source,sizes["GameObject"],sizes["Transform"],proof_noise["instance_payload_bytes"])
+                    manager_size=None
+                    if noise_source.get("manager") is not None:
+                        manager=RawStorage(md,digest).build(("Assembly-CSharp.dll","","AudioManagerComponent"),
+                                                            (canonical,))["authoritative_component"]
+                        if manager["typedef_token"]!=0x020003c9 or not manager["inherits_verified_engine_monobehaviour"]:
+                            raise ValueError("noise_leaf_unverified_manager_type")
+                        manager_size=manager["instance_payload_bytes"]
+                    candidate=native_plan(noise_source,sizes["GameObject"],sizes["Transform"],
+                                          proof_noise["instance_payload_bytes"],manager_size)
                 except (ValueError,KeyError,TypeError,OSError,Unsupported):
                     noise_structure_status="layout_unverified"
                 else:
