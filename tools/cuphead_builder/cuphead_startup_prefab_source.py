@@ -441,6 +441,18 @@ def plan(installation,methods_path=None):
         for owner in owners:
             for row in owner["components"]:
                 row.pop("strict_ui_pointers",None)
+    enabled=None
+    enabled_status="spatial_unverified"
+    if spatial:
+        from .cuphead_boot_prefab_behaviours import source_enabled
+        try:
+            enabled=source_enabled(owners,resources,data)
+        except (ValueError,KeyError,TypeError,OSError) as exc:
+            allowed={"boot_behaviour_source_capacity","boot_behaviour_source_path","boot_behaviour_source_type",
+                     "boot_behaviour_enabled_unverified","boot_behaviour_source_changed"}
+            enabled_status=str(exc) if str(exc) in allowed else "header_unverified"
+        else:
+            enabled_status="verified"
     links=None
     if identities is not None:
         try:
@@ -451,6 +463,7 @@ def plan(installation,methods_path=None):
             "root_source_sha256":file_sha(data/root[0]),"owners":owners,"resource_key":key,
             "resource_component":source_component,"closed_resource_type":OWNER,
             "activation_links":links,"noise_prefab":noise,"spatial":spatial,"canvas":canvas,"canvas_view":canvas_view,
+            "authored_behaviour_enabled":enabled,"authored_behaviour_status":enabled_status,
             "strict_ui_scalars":strict_ui_scalars if spatial is not None else None,"covers_serialized_component_values":False,"covers_awake_execution":False}
 
 

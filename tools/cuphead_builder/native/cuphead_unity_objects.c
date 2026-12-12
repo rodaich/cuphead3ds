@@ -29,6 +29,7 @@ typedef struct {
     unsigned verified_monobehaviour, has_use_gui_layout, use_gui_layout;
     CupTransformPoseWords local_pose;
     uint16_t authored_rect_slot;
+    uint8_t authored_behaviour_enabled; /* 0 unknown, 1 disabled, 2 enabled. */
 } Entry;
 
 static Entry entries[MAX_OBJECTS];
@@ -115,6 +116,7 @@ int cup_u_register(unsigned char *object, unsigned char *game_object)
     entry->name = 0;
     entry->tag_name = 0;
     entry->authored_rect_slot = 0;
+    entry->authored_behaviour_enabled = 0;
     entry->owner = owner;
     entry->type = type;
     entry->alive = 1;
@@ -210,6 +212,37 @@ int cup_u_publish_monobehaviour_provenance(const unsigned char *receiver)
     if (!e)
         return 0;
     e->verified_monobehaviour=1;
+    return 1;
+}
+
+int cup_u_restore_authored_behaviour_batch(uint32_t generation,
+    const CupAuthoredBehaviour *rows,uint32_t count_rows)
+{
+    if (!generation || cup_rt_generation()!=generation || !rows || !count_rows ||
+        count_rows>MAX_BATCH_SCRATCH)
+        return 0;
+    Entry *proved[count_rows];
+    for (uint32_t i=0;i<count_rows;++i) {
+        Entry *e=managed_behaviour_entry(rows[i].component);
+        if (!e || e->type!=rows[i].native_tag || rows[i].enabled>1u || e->authored_behaviour_enabled)
+            return 0;
+        for (uint32_t j=0;j<i;++j)
+            if (e==proved[j]) return 0;
+        proved[i]=e;
+    }
+    for (uint32_t i=0;i<count_rows;++i) {
+        proved[i]->verified_monobehaviour=1;
+        proved[i]->authored_behaviour_enabled=(uint8_t)(rows[i].enabled+1u);
+    }
+    return 1;
+}
+
+int cup_u_read_authored_behaviour_enabled(const unsigned char *receiver,uint32_t *out)
+{
+    Entry *e=managed_behaviour_entry(receiver);
+    if (!out || !e || !e->authored_behaviour_enabled)
+        return 0;
+    *out=e->authored_behaviour_enabled-1u;
     return 1;
 }
 

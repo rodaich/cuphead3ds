@@ -13,6 +13,7 @@ typedef struct {
     uint32_t literal_length;
     CupBootPrefabMaterialize materialize;
     CupBootPrefabAwakeClone awake;
+    int (*restore_behaviours)(uint32_t,unsigned char *const *,uint32_t);
 } CupBootPrefabResourcePlan;
 
 typedef struct {

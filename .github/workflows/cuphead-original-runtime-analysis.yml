@@ -33,6 +33,9 @@ on:
       - tools/cuphead_builder/cuphead_persistent_awake_proof.py
       - tools/cuphead_builder/cuphead_boot_awake_probe.py
       - tools/cuphead_builder/cuphead_boot_prefab_abi.py
+      - tools/cuphead_builder/cuphead_boot_prefab_behaviours.py
+      - tools/cuphead_builder/native/cuphead_unity_objects.c
+      - tools/cuphead_builder/native/cuphead_unity_objects.h
       - tools/cuphead_builder/native/cuphead_boot_prefab_admission.c
       - tools/cuphead_builder/native/cuphead_boot_prefab_admission.h
       - tools/cuphead_builder/native/cuphead_boot_prefab_resource_provider.c

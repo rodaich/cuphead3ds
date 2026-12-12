@@ -33,8 +33,8 @@ def probe(assembly,methods_path,boot_scene,prefab,*,first_awake_source=None,pref
         native_noise=None
         activation_data=""
         prefab_abi=""
-        ui_scalar_source=ui_ref_source=boot_structure_source=""
-        ui_scalar_count=ui_ref_count=0
+        ui_scalar_source=ui_ref_source=boot_structure_source=behaviour_source=""
+        ui_scalar_count=ui_ref_count=behaviour_count=0
         if prefab is not None:
             if not (prefab.get("schema")=="cuphead-startup-prefab-source-v1" and
                     prefab.get("original_assembly_sha256")==digest and
@@ -139,6 +139,20 @@ def probe(assembly,methods_path,boot_scene,prefab,*,first_awake_source=None,pref
                     from .cuphead_boot_prefab_abi import emit_source_structure
                     boot_structure_source=emit_source_structure(prefab,original_abi,
                         scalar_rows=ui_scalar_count,reference_rows=ui_ref_count)
+                if boot_structure_source:
+                    from .cuphead_boot_prefab_behaviours import bind,emit
+                    try:
+                        behaviour_bound=bind(prefab,original_abi)
+                        behaviour_source=emit(behaviour_bound)
+                        behaviour_count=len(behaviour_bound[1])
+                    except (ValueError,KeyError,TypeError):
+                        pass
+                    status=prefab.get("authored_behaviour_status")
+                    safe={"verified","spatial_unverified","header_unverified","boot_behaviour_source_capacity",
+                          "boot_behaviour_source_path","boot_behaviour_source_type","boot_behaviour_enabled_unverified",
+                          "boot_behaviour_source_changed"}
+                    print("Original startup prefab Behaviour headers:",
+                          f"source_rows={behaviour_count} status={status if isinstance(status,str) and status in safe else 'unverified'} lifecycle=false")
                 if boot_structure_source and activation_data and structure_compiler:
                     from .cuphead_boot_prefab_abi import execute_source_structure_arm11
                     from .cuphead_boot_prefab_spatial import emit_spatial,emit_canvas,emit_canvas_view
@@ -147,15 +161,15 @@ def probe(assembly,methods_path,boot_scene,prefab,*,first_awake_source=None,pref
                         spatial=(emit_spatial(prefab["spatial"]["rows"])+emit_canvas_view(prefab["canvas_view"])+
                                  emit_canvas(prefab["canvas"])).decode("ascii")
                         execute_source_structure_arm11(spatial+activation_data+prefab_abi+
-                            ui_scalar_source+ui_ref_source+boot_structure_source,structure_compiler,
+                            ui_scalar_source+ui_ref_source+boot_structure_source+behaviour_source,structure_compiler,
                             owners=original_abi["owner_count"],components=len(original_abi["components"]),
-                            scalar_rows=ui_scalar_count,reference_rows=ui_ref_count)
+                            scalar_rows=ui_scalar_count,reference_rows=ui_ref_count,behaviour_rows=behaviour_count)
                     except (ValueError,OSError,KeyError,TypeError,PlayerTemplateNativeError):
                         print("Original startup prefab native structure: ARM11 check failed; lifecycle=false")
                     else:
                         print("Original startup prefab native structure:",
                               f"owners={original_abi['owner_count']} components={len(original_abi['components'])} "
-                              f"scalars={ui_scalar_count} refs={ui_ref_count} ARM11 passed; lifecycle=false")
+                              f"scalars={ui_scalar_count} refs={ui_ref_count} behaviours={behaviour_count} ARM11 passed; lifecycle=false")
                 print("Original startup prefab source binding:",
                       "structural entry emitted; execution=false" if boot_structure_source else
                       "awaiting complete component ABI; execution=false")
@@ -235,10 +249,10 @@ def probe(assembly,methods_path,boot_scene,prefab,*,first_awake_source=None,pref
                                                           emit_source_resource_provider)
                     admission=emit_source_clone_admission() if boot_structure_source else ""
                     clone_awake=emit_source_clone_awake() if admission and complete else ""
-                    resource=emit_source_resource_provider(prefab["resource_key"]) if clone_awake else ""
+                    resource=emit_source_resource_provider(prefab["resource_key"]) if clone_awake and behaviour_source else ""
                     exclusive_write(prefab_awake_source,(emit_prefix(game)+(native_noise or "")+settings+getter+
                         settings_io+complete+activation_data+prefab_abi+ui_scalar_source+ui_ref_source+
-                        boot_structure_source+admission+clone_awake+resource).encode("ascii"))
+                        boot_structure_source+behaviour_source+admission+clone_awake+resource).encode("ascii"))
                     if resource:
                         print("Original startup prefab Resources: private binding emitted; authored restore pending; execution=false")
                 except (ValueError,KeyError,TypeError,OSError,Unsupported):

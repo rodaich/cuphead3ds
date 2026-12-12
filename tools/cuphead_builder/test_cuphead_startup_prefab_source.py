@@ -241,6 +241,31 @@ class StartupPrefabSourceTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError,"transform_vector_shape"):
             spatial_state(provider,owners)
 
+    def test_enabled_intake_refuses_absent_or_changed_original_header(self):
+        from pathlib import Path
+        from tempfile import TemporaryDirectory
+        from types import SimpleNamespace
+        from unittest.mock import patch
+        from tools.cuphead_builder.cuphead_boot_prefab_behaviours import source_enabled
+        with TemporaryDirectory() as d:
+            directory=Path(d)
+            file=directory/"source.assets"
+            file.write_bytes(b"original")
+            reader=SimpleNamespace(type=SimpleNamespace(name="MonoBehaviour"))
+            scope=(file.name,4)
+            resources=SimpleNamespace(reader=lambda key:(file,reader) if key==scope else (None,None))
+            owners=[{"components":[{"kind":"Transform"},{"kind":"MonoBehaviour","scope":scope}]}]
+            module="tools.cuphead_builder.cuphead_boot_prefab_behaviours"
+            with patch(module+".script_header",return_value={"m_Enabled":False}):
+                self.assertEqual(source_enabled(owners,resources,directory),[(1,0)])
+            with patch(module+".script_header",return_value={}):
+                with self.assertRaisesRegex(ValueError,"boot_behaviour_enabled_unverified"):
+                    source_enabled(owners,resources,directory)
+            with patch(module+".script_header",return_value={"m_Enabled":1}), patch(
+                    module+".file_sha",side_effect=["a","b"]):
+                with self.assertRaisesRegex(ValueError,"boot_behaviour_source_changed"):
+                    source_enabled(owners,resources,directory)
+
     def test_clone_fixups_bind_all_three_verified_clr_reference_slots(self):
         import os
         from tools.cuphead_builder.cuphead_boot_prefab_fixups import bind_activation_fixups,emit_fixups
@@ -321,7 +346,16 @@ class StartupPrefabSourceTests(unittest.TestCase):
         execute_source_structure_arm11(large_source,os.environ["ARM11_CC"],owners=61,components=207,
                                        scalar_rows=1,reference_rows=1)
         from tools.cuphead_builder.cuphead_boot_prefab_abi import (emit_source_clone_admission,emit_source_clone_awake,emit_source_resource_provider)
-        run_private_arm11(generated+emit_source_clone_admission()+emit_source_clone_awake()+emit_source_resource_provider("Fixture/Verified")+r'''
+        from tools.cuphead_builder.cuphead_boot_prefab_behaviours import bind as bind_behaviours,emit as emit_behaviours
+        states=[(1,1),(3,0),(4,1),(5,0)]
+        with self.assertRaisesRegex(ValueError,"boot_behaviour_incomplete"):
+            bind_behaviours({**prefab,"authored_behaviour_enabled":states[:-1]},report)
+        with self.assertRaisesRegex(ValueError,"boot_behaviour_enabled_slot"):
+            bind_behaviours({**prefab,"authored_behaviour_enabled":[(1,2),*states[1:]]},report)
+        behaviours=emit_behaviours(bind_behaviours({**prefab,"authored_behaviour_enabled":states},report))
+        execute_source_structure_arm11(generated[:-len(source)]+scalar+refs+authored+behaviours,
+            os.environ["ARM11_CC"],owners=2,components=9,scalar_rows=1,reference_rows=1,behaviour_rows=4)
+        run_private_arm11(generated+behaviours+emit_source_clone_admission()+emit_source_clone_awake()+emit_source_resource_provider("Fixture/Verified")+r'''
 #include "cuphead_boot_prefab_admission.h"
 #include "cuphead_boot_prefab_resource_provider.h"
 #include "cuphead_boot_resource.h"
@@ -330,6 +364,7 @@ class StartupPrefabSourceTests(unittest.TestCase):
 #include "cuphead_object_arena.h"
 #include "cuphead_scene_membership.h"
 #include "cuphead_unity_create.h"
+#include "cuphead_unity_objects.h"
 static _Alignas(8) unsigned char arena[2048];
 static uint8_t exclusion[9]; /* Controlled fixture input, not original flags. */
 
@@ -350,6 +385,11 @@ static int restore(void *context,uint32_t gen,unsigned char *prototype,unsigned 
         cup_u_scene_contains_live(gen,prototype,0x020003ed,source_transform) ||
         cup_u_scene_contains_live(gen,components[1],0x020003ed,components[0]) ||
         cup_u_boot_resource_load(resource_key,&out) || cup_u_boot_resource_instantiate(prototype,&out))
+        return 0;
+    uint32_t active=2u;
+    if (!cup_u_read_authored_behaviour_enabled(components[3],&active) || active!=0u ||
+        !cup_u_read_authored_behaviour_enabled(components[1],&active) || active!=1u ||
+        !cup_u_set_monobehaviour_use_gui_layout(components[1],0))
         return 0;
     expected_actor=components[1];
     expected_transform=components[0];

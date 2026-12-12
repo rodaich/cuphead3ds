@@ -450,22 +450,25 @@ int cup_boot_prefab_bind_source_resource(uint32_t generation,const CupBootPrefab
     static const uint16_t key[]={{{units}}};
     static const CupBootPrefabResourcePlan plan={{
         &cup_boot_prefab_activation,key,{len(key)}u,
-        cup_boot_prefab_materialize_source_structure,cup_boot_prefab_awake_source_clone
+        cup_boot_prefab_materialize_source_structure,cup_boot_prefab_awake_source_clone,
+        cup_boot_prefab_restore_source_behaviours
     }};
     return cup_u_bind_boot_prefab_source_resource(generation,&plan,services);
 }}
 '''
 
 
-def execute_source_structure_arm11(source,compiler,*,owners,components,scalar_rows,reference_rows):
+def execute_source_structure_arm11(source,compiler,*,owners,components,scalar_rows,reference_rows,behaviour_rows=0):
     """Execute the private source structure and verify outputs, never Awake."""
     from .cuphead_player_template_native import run_private_arm11
     need(type(owners) is int and 1<=owners<=128 and type(components) is int and
          1<=components<=1024 and type(scalar_rows) is int and 0<=scalar_rows<=1024 and
-         type(reference_rows) is int and 0<=reference_rows<=1024,
+         type(reference_rows) is int and 0<=reference_rows<=1024 and
+         type(behaviour_rows) is int and 0<=behaviour_rows<=256,
          "boot_prefab_arm11_fixture_capacity")
     prefix=(f"#define OWNERS {owners}u\n#define COMPONENTS {components}u\n"
-            f"#define SCALARS {scalar_rows}u\n#define REFS {reference_rows}u\n")
+            f"#define SCALARS {scalar_rows}u\n#define REFS {reference_rows}u\n"
+            f"#define BEHAVIOURS {behaviour_rows}u\n")
     witness=r'''
 #include "cuphead_boot_prefab_abi.h"
 #include "cuphead_boot_prefab_fixups.h"
@@ -501,6 +504,17 @@ int main(void)
         if (s->owner_index>=OWNERS || !components[i] || cup_rt_typeof(components[i])!=s->exact_native_tag ||
             !cup_u_read_component_gameobject(components[i],&owner) || owner!=owners[s->owner_index]) return 4;
     }
+#if BEHAVIOURS
+    if (!cup_boot_prefab_restore_source_behaviours(cup_rt_generation(),components,COMPONENTS))
+        return 9;
+    for (uint32_t i=0;i<BEHAVIOURS;++i) {
+        const uint32_t *r=cup_boot_prefab_authored_behaviours[i];
+        uint32_t enabled=2u;
+        if (r[0]>=COMPONENTS ||
+            !cup_u_read_authored_behaviour_enabled(components[r[0]],&enabled) || enabled!=r[2])
+            return 10;
+    }
+#endif
 #if SCALARS
     for (uint32_t i=0;i<SCALARS;++i) {
         const CupPrefabScalarWrite *w=&cup_boot_prefab_ui_scalar_writes[i];

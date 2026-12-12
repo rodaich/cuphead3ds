@@ -9,6 +9,7 @@ static struct {
     unsigned char *prototype;
     CupBootPrefabMaterialize materialize;
     CupBootPrefabAwakeClone awake;
+    int (*restore_behaviours)(uint32_t,unsigned char *const *,uint32_t);
     CupBootPrefabResourceServices services;
 } bound;
 
@@ -23,6 +24,7 @@ static int instantiate(void *context,unsigned char *prototype,unsigned char **ou
         ((volatile uint8_t *)excluded)[i]=UINT8_MAX; /* Restore must supply every entry. */
     const uint32_t checkpoint=cup_rt_allocation_checkpoint();
     if (!bound.materialize(generation,owners,owners_count,components,count) ||
+        !bound.restore_behaviours(generation,components,count) ||
         !bound.services.restore(bound.services.restore_context,generation,prototype,owners,owners_count,
                                 components,count,excluded) ||
         generation!=cup_rt_generation())
@@ -39,7 +41,7 @@ int cup_u_bind_boot_prefab_source_resource(uint32_t generation,
 {
     if (!generation || generation!=cup_rt_generation() || generation==bound.generation ||
         !plan || !plan->source || !plan->literal || !plan->literal_length || plan->literal_length>240u ||
-        !plan->materialize || !plan->awake || !services || !services->restore ||
+        !plan->materialize || !plan->awake || !plan->restore_behaviours || !services || !services->restore ||
         !services->awake.noise_prototype || !services->awake.instantiate_noise || !services->awake.get_settings)
         return 0;
     const uint32_t owners_count=plan->source->owner_count, count=plan->source->component_count;
@@ -60,6 +62,7 @@ int cup_u_bind_boot_prefab_source_resource(uint32_t generation,
     bound.prototype=components[receiver];
     bound.materialize=plan->materialize;
     bound.awake=plan->awake;
+    bound.restore_behaviours=plan->restore_behaviours;
     bound.services=*services;
     return 1;
 }

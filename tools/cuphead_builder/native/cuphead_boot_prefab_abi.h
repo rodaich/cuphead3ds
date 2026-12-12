@@ -21,4 +21,7 @@ extern const uint32_t cup_boot_prefab_ui_ref_write_count;
  * matched stock rows. Structural only: no Awake or scene admission. */
 int cup_boot_prefab_materialize_source_structure(uint32_t,
     unsigned char **,uint32_t,unsigned char **,uint32_t);
+/* Native header state, sourced separately from the managed payload ABI. */
+int cup_boot_prefab_restore_source_behaviours(uint32_t,unsigned char *const *,uint32_t);
+
 #endif

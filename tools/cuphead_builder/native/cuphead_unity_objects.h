@@ -20,6 +20,15 @@ int cup_u_set_player_controller_object_name(const unsigned char *receiver, const
  * serialized component role before enabling this primitive. No default is
  * synthesized; this records the real flag, not IMGUI dispatch or lifecycle. */
 int cup_u_publish_monobehaviour_provenance(const unsigned char *receiver);
+typedef struct {
+    const unsigned char *component;
+    uint32_t native_tag, enabled;
+} CupAuthoredBehaviour;
+/* Source-authenticated MonoBehaviour header state; not activeInHierarchy,
+ * a callback schedule, or a set_enabled compatibility implementation. */
+int cup_u_restore_authored_behaviour_batch(uint32_t,const CupAuthoredBehaviour *,uint32_t);
+int cup_u_read_authored_behaviour_enabled(const unsigned char *,uint32_t *);
+
 int cup_u_set_monobehaviour_use_gui_layout(const unsigned char *receiver, uint32_t enabled);
 int cup_u_read_monobehaviour_use_gui_layout(const unsigned char *receiver, uint32_t *out);
 unsigned char *cup_u_get_transform(unsigned char *self, uint32_t transform_type);
