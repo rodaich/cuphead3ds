@@ -105,3 +105,25 @@ class PartialSourceJoinTests(unittest.TestCase):
             (receipt/"selection.private.txt.duplicate").touch()
             with self.assertRaisesRegex(BootNoiseObservationError,"ambiguous_observer"):
                 verify_join(root,authored)
+
+
+class CompleteSelectionStateTests(unittest.TestCase):
+    def test_extended_words_disambiguate_only_when_all_root_rows_match(self):
+        from tools.cuphead_builder.cuphead_boot_noise_observation import bind_selected_audio
+        neutral=[5,121,1,0x80000000,1065353216,0,1065353216,1090519040,0]
+        doppler=[*neutral]
+        doppler[5]=1065353216
+        def row(slot,scalars):
+            return {"slot":slot,"scalars":scalars,
+                    "links":{"clip":{"status":"authored_null"},"mixer":{"status":"resolved_source_only"}}}
+        leaf={"kinds":[["Transform","AudioSource","AudioSource"]],
+              "audio":[row(1,neutral),row(2,doppler)]}
+        observed=(b"cuphead-noise-selection-v3 0 2\n"
+                  b"A 5 121 1 -2147483648 1065353216 1065353216 1065353216 1090519040 0 0 1\n"
+                  b"A 5 121 1 -2147483648 1065353216 0 1065353216 1090519040 0 0 1\nend\n")
+        self.assertEqual(bind_selected_audio(observed,leaf),2)
+        with self.assertRaisesRegex(BootNoiseObservationError,"unmatched_candidate"):
+            bind_selected_audio(observed.replace(b"9040 0 0 1",b"9040 0 0 0",1),leaf)
+        leaf["audio"][1]=row(2,neutral)
+        with self.assertRaisesRegex(BootNoiseObservationError,"authored_collision"):
+            bind_selected_audio(observed,leaf)

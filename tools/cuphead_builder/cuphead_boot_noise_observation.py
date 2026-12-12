@@ -112,8 +112,9 @@ def bind_selected_audio(data,leaf):
         raise BootNoiseObservationError("boot_audio_selection_bad_encoding") from None
     _need(len(lines)>=4 and lines[-1]=="end","boot_audio_selection_bad_rows")
     first=lines[0].split(" ")
-    _need(len(first)==3 and first[0]=="cuphead-noise-selection-v2" and
+    _need(len(first)==3 and first[0] in ("cuphead-noise-selection-v2","cuphead-noise-selection-v3") and
           all(re.fullmatch(r"[0-9]{1,2}",a) for a in first[1:]),"boot_audio_selection_bad_header")
+    complete_scalars=first[0]=="cuphead-noise-selection-v3"
     selected,count=map(int,first[1:])
     _need(2<=count<=16 and 0<=selected<count and len(lines)==count+2,"boot_audio_selection_bad_rows")
     published={}
@@ -126,14 +127,19 @@ def bind_selected_audio(data,leaf):
         flags,priority,_,volume,pitch,_,minimum,maximum,_=audio["scalars"]
         clip=audio["links"]["clip"]["status"]
         _need(clip in ("authored_null","resolved_source_only"),"boot_audio_selection_clip_unverified")
-        key=tuple((flags>>i)&1 for i in range(4))+(priority,volume,pitch,minimum,maximum,int(clip!="authored_null"))
+        if complete_scalars:
+            mixer=audio["links"]["mixer"]["status"]
+            _need(mixer in ("authored_null","resolved_source_only"),"boot_audio_selection_mixer_unverified")
+            key=tuple(audio["scalars"])+(int(clip!="authored_null"),int(mixer!="authored_null"))
+        else:
+            key=tuple((flags>>i)&1 for i in range(4))+(priority,volume,pitch,minimum,maximum,int(clip!="authored_null"))
         _need(key not in published,"boot_audio_selection_authored_collision")
         published[key]=slot
     _need(len(published)==len(root_slots)==count,"boot_audio_selection_scope_unverified")
     assigned=[]
     for line in lines[1:-1]:
         fields=line.split(" ")
-        _need(len(fields)==11 and fields[0]=="A" and all(
+        _need(len(fields)==(12 if complete_scalars else 11) and fields[0]=="A" and all(
               re.fullmatch(r"-?(?:0|[1-9][0-9]{0,9})",a) for a in fields[1:]),"boot_audio_selection_bad_rows")
         values=tuple(map(int,fields[1:]))
         _need(all(-(1<<31)<=n<1<<31 for n in values),"boot_audio_selection_bad_word")
@@ -170,7 +176,8 @@ def verify_join(root, authored):
     except BootNoiseObservationError as exc:
         # Only fixed parser reasons, never a word from the receipt.
         safe={"boot_audio_selection_clip_unverified","boot_audio_selection_authored_collision",
-              "boot_audio_selection_scope_unverified","boot_audio_selection_unmatched_candidate"}
+              "boot_audio_selection_scope_unverified","boot_audio_selection_unmatched_candidate",
+              "boot_audio_selection_mixer_unverified"}
         if str(exc) in safe:
             raise
         raise BootNoiseObservationError("boot_audio_selection_record_unverified") from None
@@ -215,7 +222,8 @@ def main():
         return 0 if joined["scope_matches"] else 1
     except (BootNoiseObservationError, KeyError, OSError, ValueError, TypeError) as exc:
         safe={"boot_audio_selection_clip_unverified","boot_audio_selection_authored_collision",
-              "boot_audio_selection_scope_unverified","boot_audio_selection_unmatched_candidate"}
+              "boot_audio_selection_scope_unverified","boot_audio_selection_unmatched_candidate",
+              "boot_audio_selection_mixer_unverified"}
         phase=str(exc) if isinstance(exc,BootNoiseObservationError) and str(exc) in safe else args.mode+"_unverified"
         print(f"Original boot audio scope: phase={phase} native_execution=false")
         return 1

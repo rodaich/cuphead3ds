@@ -71,7 +71,7 @@ def summarize(root):
     error = "none"
     # Do not enumerate names from disk into output: only query fixed markers.
     phases = ("manager_scope", "manager_channel", "manager_flags", "manager_bgm_sources",
-              "manager_bgm_alternates", "manager_sounds", "manager_playlist")
+              "manager_bgm_alternates", "manager_sounds", "manager_playlist", "capture")
     errors = ("invalid_cast", "reflection", "argument", "unsupported", "type_runtime", "io", "other")
     matches = [(p, e) for p in phases for e in errors
                if read_marker(receipt, f"manager.private.txt.refused_{p}_{e}")]
