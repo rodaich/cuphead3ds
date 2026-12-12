@@ -81,7 +81,7 @@ class StageAudioLinksTests(unittest.TestCase):
         self.assertNotIn("sharedassets",repr(audio.summary(rows,resolver)))
 
     def test_boot_clip_and_mixer_rebind_without_accepting_fixture_as_a_scene(self):
-        from tools.cuphead_builder.cuphead_boot_noise_structure import authored_audio_assets,audio_asset_manifest
+        from tools.cuphead_builder.cuphead_boot_noise_structure import authored_audio_assets,audio_asset_manifest,verify_noise_clip_decodes
         from tools.cuphead_builder.cuphead_original_boot_scene import file_sha
         _,resolver=self.rows()
         topology=([{"components":[{"kind":"AudioSource","slot":1,"scope":("level12",3)},
@@ -90,6 +90,11 @@ class StageAudioLinksTests(unittest.TestCase):
         assets=authored_audio_assets(Row(resolver=resolver),self.data,topology)
         result=audio_asset_manifest(topology,assets)
         self.assertEqual(result["sources"],[(0,1,1,2),(0,2,0,2)])
+        self.assertEqual(verify_noise_clip_decodes(Row(resolver=resolver),self.data,result),
+                         {"distinct":1,"decoded":1,"unverified":0,"reasons":{}})
+        self.clip["m_Resource"]["m_Source"]="replacement.resource"
+        self.assertEqual(verify_noise_clip_decodes(Row(resolver=resolver),self.data,result)["decoded"],0)
+        self.clip["m_Resource"]["m_Source"]="example.resource"
         self.assertEqual(result["assets"],(("sharedassets12.assets",67,"AudioClip"),
                                            ("sharedassets12.assets",68,"AudioMixerGroupController")))
         with self.assertRaisesRegex(ValueError,"noise_asset_unverified_source_slots"):

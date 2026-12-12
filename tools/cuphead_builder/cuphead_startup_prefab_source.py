@@ -421,7 +421,7 @@ def plan(installation,methods_path=None):
     if noise is not None:
         from .cuphead_boot_noise_structure import (audio_asset_manifest,authored_audio,authored_audio_assets,
                                                    authored_leaf,child_script_categories,inventory_summary,
-                                                   source_topology,topology_summary)
+                                                   source_topology,topology_summary,verify_noise_clip_decodes)
         try:
             noise["inventory"]=inventory_summary(resources,noise,owners)
         except (ValueError,KeyError,TypeError,OSError):
@@ -443,6 +443,7 @@ def plan(installation,methods_path=None):
             try:
                 noise["audio_assets"]=authored_audio_assets(resources,data,topology)
                 noise["audio_manifest"]=audio_asset_manifest(topology,noise["audio_assets"])
+                noise["clip_decodes"]=verify_noise_clip_decodes(resources,data,noise["audio_manifest"])
             except (ValueError,KeyError,TypeError,OSError):
                 pass
             noise["leaf"]=authored_leaf(resources,data,noise,topology,noise.get("audio_proof"))

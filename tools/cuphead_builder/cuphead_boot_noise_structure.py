@@ -204,6 +204,38 @@ def audio_asset_manifest(topology,assets):
     return {"sources":bound,"assets":tuple(keys)}
 
 
+def verify_noise_clip_decodes(resources,data,manifest):
+    """Private PCM16 decode proof for distinct clips, without exporting audio."""
+    from .cuphead_audio_pcm import AudioPCMError
+    from .cuphead_prefab_sprite_links import namespace
+    from .cuphead_stage_audio_links import decode_source_clip
+    r=resources.resolver
+    clips={entry for entry in manifest["assets"] if entry[2]=="AudioClip"}
+    decoded=0
+    seen={}
+    reasons={}
+    approved={"original_audio_host_decoder_unavailable","unsupported_original_audio_resource_namespace",
+              "unsupported_original_audio_resource_identity","unsupported_original_audio_payload",
+              "unsupported_original_fsb_decoded_format","original_fsb_decode_refused",
+              "invalid_original_pcm_frame_count","unsupported_original_audio_dimensions"}
+    for key in sorted(clips):
+        path=namespace(r,key[0])
+        if path.name not in seen:
+            seen[path.name]=file_sha(path)
+        try:
+            sample=decode_source_clip(key,r)
+        except (ValueError,KeyError,TypeError,OSError) as exc:
+            label=str(exc) if isinstance(exc,AudioPCMError) and str(exc) in approved else "unverified"
+            reasons[label]=reasons.get(label,0)+1
+        else:
+            if sample.frames>0 and len(sample.data)==2*sample.channels*sample.frames:
+                decoded+=1
+            else:
+                reasons["unverified"]=reasons.get("unverified",0)+1
+    verify_sources(data,seen)
+    return {"distinct":len(clips),"decoded":decoded,"unverified":len(clips)-decoded,"reasons":reasons}
+
+
 def authored_leaf(resources,data,receipt,topology=None,audio=None):
     topology=source_topology(resources,data,receipt) if topology is None else topology
     rows,digests=topology
@@ -258,11 +290,12 @@ def verify_authored_audio(rows,compiler):
     from .cuphead_stage_audio_curve_source import verify_arm11 as verify_curves
     from .cuphead_player_template_native import PlayerTemplateNativeError
     try:
-        verify_scalars(tuple(row["scalars"] for row in rows),compiler)
+        verify_scalars(tuple(tuple(row["scalars"]) for row in rows),compiler)
     except (ValueError,KeyError,TypeError,OSError,PlayerTemplateNativeError) as exc:
         raise ValueError("scalar_arm11_check_failed") from exc
     try:
-        verify_curves({"rows":tuple((i,row["slot"],row["curves"]) for i,row in enumerate(rows))},compiler)
+        verify_curves({"rows":tuple((i,row["slot"],tuple(map(tuple,row["curves"])))
+                                    for i,row in enumerate(rows))},compiler)
     except (ValueError,KeyError,TypeError,OSError,PlayerTemplateNativeError) as exc:
         raise ValueError("curves_arm11_check_failed") from exc
 

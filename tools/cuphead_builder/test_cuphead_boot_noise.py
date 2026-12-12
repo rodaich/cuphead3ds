@@ -129,8 +129,9 @@ class BootNoiseTests(unittest.TestCase):
             native_plan({**record,"audio":list(reversed(record["audio"]))},4,4,12)
         verify_arm11(native_plan(record,4,4,12),os.environ["ARM11_CC"])
         from tools.cuphead_builder.cuphead_boot_noise_structure import verify_authored_audio
-        verify_authored_audio([{**a,"curves":tuple(map(tuple,a["curves"]))} for a in record["audio"]],
-                              os.environ["ARM11_CC"])
+        import json
+        # Startup passes through a private JSON receipt on the real CI path.
+        verify_authored_audio(json.loads(json.dumps(record["audio"])),os.environ["ARM11_CC"])
 
     @unittest.skipUnless(os.getenv("ARM11_CC"),"requires ARM11 compiler")
     def test_noise_clone_updates_field_and_retains_world_pose_and_membership(self):

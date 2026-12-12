@@ -189,6 +189,11 @@ def probe(assembly,methods_path,boot_scene,prefab,*,first_awake_source=None,pref
                       f"rows={len(asset_rows)} clip_null_resolved_unknown={asset_counts('clip')} "
                       f"mixer_null_graph_unknown={asset_counts('mixer')} "
                       f"manifest={bool(noise_receipt.get('audio_manifest'))} playback=false")
+            clip_decodes=noise_receipt.get("clip_decodes") or {}
+            counts=[clip_decodes.get(k) for k in ("distinct","decoded","unverified")]
+            if all(type(n) is int and 0<=n<=48 for n in counts) and counts[0]==counts[1]+counts[2]:
+                print("Original boot AudioNoiseHandler PCM16:",
+                      f"distinct={counts[0]} decoded={counts[1]} unverified={counts[2]} playback=false")
             safe_links=("authored_null","resolved_source_only","unknown")
             status_counts=[]
             for key in ("clip","mixer"):
