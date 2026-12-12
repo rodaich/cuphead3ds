@@ -27,7 +27,7 @@ class ListObservation:
     shared_empty: bool
 
 
-def read_preawake_storage(data,authored):
+def read_preawake_storage(data,authored,*,require_state=False):
     """Validate structure/order, retaining capacity, version and alias identities.
 
     No source pointer admission, Unity GetComponent binding, or list allocation.
@@ -38,11 +38,12 @@ def read_preawake_storage(data,authored):
     except UnicodeDecodeError:
         raise BootNoiseObservationError("boot_audio_observation_bad_encoding") from None
     lists,backings,empty,nodes,results={},{},{},set(),[]
+    key_next=0
 
     def row(tag):
         parts=next(entries,"").split(" ")
         _need(parts[0]==tag,"boot_audio_observation_bad_row")
-        _need(len(parts)<=2052 and all(re.fullmatch(r"-?(?:0|[1-9][0-9]{0,9})",word) for word in parts[1:]),
+        _need(len(parts)<=2058 and all(re.fullmatch(r"-?(?:0|[1-9][0-9]{0,9})",word) for word in parts[1:]),
               "boot_audio_observation_bad_word")
         values=tuple(map(int,parts[1:]))
         _need(all(-(1<<31)<=v<(1<<31) for v in values),"boot_audio_observation_bad_word")
@@ -55,6 +56,7 @@ def read_preawake_storage(data,authored):
         nodes.add(number)
 
     def sequence(path,rows,kind):
+        nonlocal key_next
         got=row("L")
         if rows is None:
             _need(got==(-1,),"boot_audio_observation_null_mismatch")
@@ -78,18 +80,40 @@ def read_preawake_storage(data,authored):
         for i,want in enumerate(rows):
             if kind=="source":
                 fields=row("S")
-                _need(len(fields)==2 and fields[1]==want["noLoop"],"boot_audio_observation_source_mismatch")
+                _need(len(fields)==(5 if extended else 2) and fields[1]==want["noLoop"],
+                      "boot_audio_observation_source_mismatch")
+                if require_state:
+                    _need((fields[2]&0xffffffff,*fields[3:])==
+                          tuple(want.get(k,0) for k in ("originalVolume","wasJustPlayed","isFadedOut")),
+                          "boot_audio_observation_source_state_mismatch")
                 checked_node(fields[0])
             else:
                 fields=row("G")
                 key=want["key"].encode("utf-16-le","strict")
                 units=tuple(key[k]|key[k+1]<<8 for k in range(0,len(key),2))
-                _need(len(fields)>=3 and fields[1]==want["trigger"] and fields[2]==len(units) and
-                      fields[3:]==units,"boot_audio_observation_group_mismatch")
+                _need(len(fields)==3+len(units)+(6 if extended else 0) and
+                      fields[1]==want["trigger"] and fields[2]==len(units) and fields[3:3+len(units)]==units,
+                      "boot_audio_observation_group_mismatch")
+                if require_state:
+                    playing,active,faded,volume,emission,key_identity=fields[-6:]
+                    _need((playing,active,faded,volume&0xffffffff,emission)==
+                          (*[want.get(k,0) for k in ("isPlaying","activatedManually","isFadedOut","volume")],
+                           int(want.get("emission_slot") is not None)),
+                          "boot_audio_observation_group_state_mismatch")
+                    # Non-null transport is not identity proof; require its own
+                    # exact source-to-live route before full native admission.
+                    _need(emission==0,"boot_audio_observation_emission_unbound")
+                    _need(key_identity==key_next,"boot_audio_observation_key_alias")
+                    key_next+=1
                 checked_node(fields[0])
                 sequence((*path,i,"sources"),want["sources"],"source")
 
-    header=row("cuphead-boot-audio-preawake-v1")
+    version=data.split(b" ",1)[0]
+    _need(version in (b"cuphead-boot-audio-preawake-v1",b"cuphead-boot-audio-preawake-v2"),
+          "boot_audio_observation_bad_row")
+    extended=version.endswith(b"-v2")
+    _need(not require_state or extended,"boot_audio_observation_state_not_observed")
+    header=row(version.decode("ascii"))
     _need(header==tuple(authored[k] for k in ("channel","autoplayBGM","autoplayBGMPlaylist")),
           "boot_audio_observation_manager_mismatch")
     for k in ("bgmSources","bgmAlternates","sounds","bgmPlaylist"):
@@ -333,6 +357,9 @@ SAFE_REASONS=frozenset({
     "boot_audio_observation_bad_list","boot_audio_observation_inline_alias","boot_audio_observation_backing_alias",
     "boot_audio_observation_bad_backing","boot_audio_observation_group_mismatch",
     "boot_audio_observation_source_mismatch","boot_audio_manager_refused",
+    "boot_audio_observation_source_state_mismatch","boot_audio_observation_group_state_mismatch",
+    "boot_audio_observation_emission_unbound","boot_audio_observation_key_alias",
+    "boot_audio_observation_state_not_observed",
     "boot_audio_original_metadata_mismatch","boot_audio_original_slot_unverified",
 })
 
@@ -443,6 +470,16 @@ def main():
             return 0
         joined=verify_join(root,authored,partial=True)
         records=root/"receipts"
+        state_phase="not_observed"
+        if joined["lists"] is not None:
+            try:
+                read_preawake_storage(_read_bounded(records/"manager.private.txt",256*1024),
+                                      authored["noise"]["manager_authored"],require_state=True)
+                state_phase="joined"
+            except (ValueError,KeyError,TypeError,OSError) as exc:
+                state_phase=safe_reason(exc,"manager_state_unverified")
+        joined["qualified_manager_state"]=state_phase=="joined"
+        print(f"Original boot audio manager state: phase={state_phase} manager_awake=false")
         role_witness=records/"qualified-roles.private.txt"
         role_phase="not_observed"
         if joined["lists"] is not None and role_witness.is_file():
@@ -476,7 +513,7 @@ def main():
             from .cuphead_boot_noise_storage_replay import verify_storage_replay
             verify_storage_replay(joined["lists"])
         if args.prove_native and joined["scope_matches"]:
-            from .cuphead_boot_noise_selection_native import verify_native_selection,emit_source_lists
+            from .cuphead_boot_noise_selection_native import verify_native_selection,emit_source_lists,emit_manager_snapshot
             noise=authored["noise"]
             source=_read_bounded(native,256*1024).decode("ascii")
             verify_native_selection(source,noise["leaf"],joined["slot"])
@@ -487,6 +524,11 @@ def main():
                 verify_native_selection(source,noise["leaf"],joined["slot"],list_proof=original_lists)
                 print("Original boot audio native source lists: arm11_materialized=true "
                       "manager_fields=false manager_awake=false playback=false")
+                if joined["qualified_manager_state"]:
+                    snapshot=emit_manager_snapshot(joined["lists"],noise["leaf"],noise["manager_authored"])
+                    verify_native_selection(source,noise["leaf"],joined["slot"],list_proof=snapshot)
+                    print("Original boot audio native manager: preawake_arm11=true fields_published=true "
+                          "manager_awake=false playback=false")
         return 0 if joined["scope_matches"] else 1
     except (BootNoiseObservationError, KeyError, OSError, ValueError, TypeError) as exc:
         print(f"Original boot audio scope: phase={safe_reason(exc,args.mode+'_unverified')} native_execution=false")

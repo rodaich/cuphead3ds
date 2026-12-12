@@ -96,12 +96,15 @@ public static class CupheadUnityBootAudioObservation
             output.Write("S");
             Word(output,node);
             Word(output,(bool)Field(source,"noLoop").GetValue(row)?1:0);
+            Word(output,FloatWord((float)Field(source,"originalVolume").GetValue(row)));
+            Word(output,(bool)Field(source,"wasJustPlayed").GetValue(row)?1:0);
+            Word(output,(bool)Field(source,"isFadedOut").GetValue(row)?1:0);
             output.WriteLine();
         }
     }
 
     private static void WriteSoundList(TextWriter output, object value, Type group, Type source,
-                                       List<object> lists, List<object> backings, List<object> nodes)
+                                       List<object> lists, List<object> backings, List<object> nodes,List<object> keys)
     {
         int count;
         Array rows=ListStorage(output,value,group,lists,backings,out count);
@@ -117,6 +120,14 @@ public static class CupheadUnityBootAudioObservation
                                        CultureInfo.InvariantCulture));
             Word(output,key.Length);
             for (int j=0; j<key.Length; ++j) Word(output,key[j]);
+            Word(output,(bool)Field(group,"isPlaying").GetValue(row)?1:0);
+            Word(output,(bool)Field(group,"activatedManually").GetValue(row)?1:0);
+            Word(output,(bool)Field(group,"isFadedOut").GetValue(row)?1:0);
+            Word(output,FloatWord((float)Field(group,"volume").GetValue(row)));
+            var emit=(Transform)Field(group,"emissionTransform").GetValue(row);
+            Check(ObjectReference(emit,null) || emit!=null,"owner_route");
+            Word(output,ObjectReference(emit,null)?0:1);
+            Word(output,Identity(keys,key));
             output.WriteLine();
             WriteSourceList(output,Field(group,"sources").GetValue(row),
                             source,lists,backings,nodes);
@@ -172,8 +183,9 @@ public static class CupheadUnityBootAudioObservation
             var lists=new List<object>();
             var backings=new List<object>();
             var nodes=new List<object>();
+            var keys=new List<object>();
             phase="manager_channel";
-            output.Write("cuphead-boot-audio-preawake-v1");
+            output.Write("cuphead-boot-audio-preawake-v2");
             Word(output,Convert.ToInt32(Field(t,"channel").GetValue(manager),CultureInfo.InvariantCulture));
             phase="manager_flags";
             Word(output,(bool)Field(t,"autoplayBGM").GetValue(manager)?1:0);
@@ -184,9 +196,9 @@ public static class CupheadUnityBootAudioObservation
             phase="manager_bgm_alternates";
             WriteSourceList(output,Field(t,"bgmAlternates").GetValue(manager),source,lists,backings,nodes);
             phase="manager_sounds";
-            WriteSoundList(output,Field(t,"sounds").GetValue(manager),group,source,lists,backings,nodes);
+            WriteSoundList(output,Field(t,"sounds").GetValue(manager),group,source,lists,backings,nodes,keys);
             phase="manager_playlist";
-            WriteSoundList(output,Field(t,"bgmPlaylist").GetValue(manager),group,source,lists,backings,nodes);
+            WriteSoundList(output,Field(t,"bgmPlaylist").GetValue(manager),group,source,lists,backings,nodes,keys);
             output.WriteLine("end");
         } catch(Refusal) { throw; }
         catch(Exception error) { throw new Refusal(phase+"_"+ExceptionClass(error)); }

@@ -47,10 +47,12 @@ def prepare_native_code(player, authored, *, host_cc="python -m ziglang cc"):
         structure=native_plan(leaf,sizes["GameObject"],sizes["Transform"],
                               size("AudioNoiseHandler",0x020003ce),size("AudioManagerComponent",0x020003c9))
         need(file_sha(assembly)==digest,"boot_audio_original_metadata_mismatch")
-        from .cuphead_boot_noise_manager import emit_group_plan,emit_source_storage,prove_source_storage
+        from .cuphead_boot_noise_manager import (emit_group_plan,emit_source_storage,prove_source_storage,
+                                                  emit_manager_snapshot_layout,prove_manager_snapshot_layout)
         managed=emit_group_plan(leaf,authored["noise"]["manager_authored"])
         fields=emit_source_storage(prove_source_storage(md,game,digest))
-        return emit(game)+structure+managed+fields
+        snapshot=emit_manager_snapshot_layout(prove_manager_snapshot_layout(md,game,digest))
+        return emit(game)+structure+managed+fields+snapshot
     finally:
         md.close()
 
@@ -93,6 +95,7 @@ def emit_source_lists(rows,leaf,authored):
     for name,span in zip(("sounds","bgmPlaylist"),spans[2:]):
         for i in range(span[1]):
             expected[(name,i,"sources")]=groups[span[0]+i][0]
+    need(len(expected)<=128,"boot_audio_source_list_plan_unverified")
     seen=set()
     rendered=[]
     for row in rows:
@@ -154,6 +157,110 @@ static int check_original_noise_source_lists(uint32_t g,unsigned char **owners,u
 """.replace("@ROWS@",",\n".join(rendered))
 
 
+
+def emit_manager_snapshot(rows,leaf,authored):
+    """Materialize the verified pre-Awake values, but do not invoke Awake."""
+    from .cuphead_startup_prefab_source import need
+    by_path={tuple(row["path"]):row for row in rows}
+    label="boot_audio_full_snapshot_plan_unverified"
+    need(len(by_path)==len(rows),label)
+    plan=emit_source_lists(rows,leaf,authored)
+    def storage(path,count):
+        r=by_path[path]
+        cap,version,empty=(r[k] for k in ("capacity","version_bits","shared_empty"))
+        need(type(cap) is int and count==r["size"] and count<=cap<=256 and type(version) is int and
+             0<=version<=0xffffffff and type(empty) is bool and (not empty or cap==0),label)
+        return "{"+",".join(f"{v}u" for v in (count,cap,version,int(empty)))+"}"
+    top=[storage((key,),len(authored[key])) for key in ("sounds","bgmPlaylist")]
+    ids=[by_path[(key,)]["backing_identity"] for key in ("sounds","bgmPlaylist")]
+    need(all(type(i) is int and 0<=i<256 for i in ids),label)
+    source_paths=[tuple(row["path"]) for row in rows if tuple(row["path"]) not in (("sounds",),("bgmPlaylist",))]
+    expected=[("bgmSources",),("bgmAlternates",),*((k,i,"sources") for k in ("sounds","bgmPlaylist")
+              for i in range(len(authored[k])))]
+    need(source_paths==expected,label)
+    return plan.replace('static unsigned char *original_backings[256];',
+        'static unsigned char *original_backings[256],*original_lists[128];').replace(
+        'original_backings[p->backing]=got.items;',
+        'original_backings[p->backing]=got.items; original_lists[i]=rows;')+r"""
+#define VERIFY_NATIVE_NOISE_MANAGER 1
+static const CupBootObservedListState original_group_states[]={@TOP@};
+static const uint32_t original_group_ids[]={@IDS@};
+
+static void store_noise_word(unsigned char *p,uint32_t value)
+{
+    for (uint32_t i=0;i<4u;++i) p[i]=(unsigned char)(value>>(8u*i));
+}
+
+static int publish_original_manager(uint32_t g)
+{
+    const uint32_t group_tag=0x020003cau,manager_tag=0x020003c9u;
+    unsigned char *manager=original_group_bindings.manager;
+    const uint32_t *m=noise_manager_fields,*f=noise_group_fields;
+    const CupBootNoiseGroupPlan *p=&noise_group_plan;
+    unsigned char *groups[CUP_BOOT_NOISE_GROUP_MAX_GROUPS],*top[2]={0,0};
+    if (original_group_bindings.generation!=g || g!=cup_rt_generation() ||
+        !cup_rt_matches_payload(manager,manager_tag,m[0])) return 0;
+    for (uint32_t i=1;i<=5u;++i)
+        if (original_word(manager+m[i])) return 0;
+    if (manager[m[6]] || manager[m[7]]) return 0;
+    for (uint32_t i=0;i<p->group_count;++i) {
+        const CupBootNoiseGroupRow *r=p->groups+i;
+        if (original_group_bindings.emission[i]) return 0;
+        unsigned char *s=cup_rt_new_serialized_string(p->keys+r->key.first,r->key.count);
+        unsigned char *item=cup_rt_new(group_tag,f[0]);
+        if (!s || !item || !original_lists[2u+i] ||
+            !cup_rt_store_ref(item+f[1],original_lists[2u+i],CUP_BOOT_NOISE_SOURCE_LIST_TAG) ||
+            !cup_rt_store_ref(item+f[3],s,CUP_MANAGED_STRING_TAG)) return 0;
+        uint32_t count=0;
+        if (!cup_rt_string_length(s,&count) || count!=r->key.count) return 0;
+        for (uint32_t j=0;j<count;++j) {
+            uint16_t unit=0;
+            if (!cup_rt_string_char_at(s,j,&unit) || unit!=p->keys[r->key.first+j]) return 0;
+        }
+        store_noise_word(item+f[2],r->trigger);
+        item[f[4]]=(unsigned char)r->is_playing;
+        item[f[6]]=(unsigned char)r->activated_manually;
+        item[f[7]]=(unsigned char)r->is_faded_out;
+        store_noise_word(item+f[8],r->volume);
+        groups[i]=item;
+    }
+    const CupBootNoiseSpan spans[]={p->sounds,p->playlist};
+    for (uint32_t i=0;i<2u;++i) {
+        const CupBootObservedListState *expected=original_group_states+i;
+        const enum CupProgressRefKind kind=CUP_BOOT_NOISE_SOUND_GROUP_LIST;
+        top[i]=cup_boot_noise_import_list(kind,g,expected,groups+spans[i].first);
+        CupProgressRefListState got;
+        if (!top[i] || !cup_progress_ref_list_state(kind,top[i],&got) ||
+            got.size!=expected->size || got.capacity!=expected->capacity || got.version!=expected->version) return 0;
+        uint32_t id=original_group_ids[i];
+        for (uint32_t j=0;j<256u;++j)
+            if (original_backings[j]==got.items && j!=id) return 0;
+        if (original_backings[id] && original_backings[id]!=got.items) return 0;
+        original_backings[id]=got.items;
+        for (uint32_t j=0;j<got.size;++j) {
+            unsigned char *item=0;
+            if (!cup_progress_ref_list_get(kind,top[i],j,&item) || item!=groups[spans[i].first+j]) return 0;
+        }
+    }
+    if (cup_rt_typeof(original_lists[0])!=CUP_BOOT_NOISE_SOURCE_LIST_TAG ||
+        cup_rt_typeof(original_lists[1])!=CUP_BOOT_NOISE_SOURCE_LIST_TAG ||
+        cup_rt_typeof(top[0])!=CUP_BOOT_NOISE_SOUND_GROUP_LIST_TAG ||
+        cup_rt_typeof(top[1])!=CUP_BOOT_NOISE_SOUND_GROUP_LIST_TAG) return 0;
+    /* All targets were type-checked, allocated and filled above. No callbacks
+       or failing allocations happen inside this manager publication. */
+    store_noise_word(manager+m[1],p->channel);
+    store_noise_word(manager+m[2],(uint32_t)(uintptr_t)original_lists[0]);
+    store_noise_word(manager+m[3],(uint32_t)(uintptr_t)original_lists[1]);
+    store_noise_word(manager+m[4],(uint32_t)(uintptr_t)top[0]);
+    store_noise_word(manager+m[5],(uint32_t)(uintptr_t)top[1]);
+    manager[m[6]]=(unsigned char)p->autoplay;
+    manager[m[7]]=(unsigned char)p->autoplay_playlist;
+    return original_word(manager+m[4])==(uint32_t)(uintptr_t)top[0] &&
+           original_word(manager+m[5])==(uint32_t)(uintptr_t)top[1];
+}
+""".replace("@TOP@",",".join(top)).replace("@IDS@",",".join(str(i) for i in ids))
+
+
 def verify_native_selection(source,leaf,slot,compiler=None,*,list_proof=""):
     from .cuphead_player_template_native import run_private_arm11
     arch="-mcpu=mpcore" if compiler is None else "-march=armv6k"
@@ -202,6 +309,9 @@ int main(void)
     }
 #ifdef VERIFY_NATIVE_NOISE_SOURCE_ROWS
     if (!check_original_noise_source_lists(g,owners,parts)) return 11;
+#endif
+#ifdef VERIFY_NATIVE_NOISE_MANAGER
+    if (!publish_original_manager(g) || publish_original_manager(g)) return 12;
 #endif
     if (!cup_rt_bind_arena(arena,sizeof arena) ||
         cup_aot_boot_noise_awake_observed(g,actor,owners,NOISE_OWNERS,parts,NOISE_COMPONENTS)) return 10;

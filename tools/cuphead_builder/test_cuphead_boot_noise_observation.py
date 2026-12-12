@@ -240,3 +240,24 @@ class QualifiedRoleTests(unittest.TestCase):
         noise["audio_assets"].append({**noise["audio_assets"][-1],"slot":8})
         with self.assertRaisesRegex(BootNoiseObservationError,"wrong_asset"):
             verify_qualified_roles(observed,noise)
+
+
+
+class OriginalPreawakeScalarTests(unittest.TestCase):
+    def test_optional_fields_require_genuine_observed_bits_and_unique_keys(self):
+        data=(CAPTURE.replace(b"preawake-v1",b"preawake-v2")
+              .replace(b"G 0 -9 3 77 55357 56481",b"G 0 -9 3 77 55357 56481 0 1 0 -2147483648 0 0")
+              .replace(b"S 1 0",b"S 1 0 0 0 0").replace(b"S 2 1",b"S 2 1 0 0 0"))
+        authored={**PAYLOAD,"sounds":[{**PAYLOAD["sounds"][0],"activatedManually":1,"volume":0x80000000}]}
+        self.assertEqual(len(read_preawake_storage(data,authored,require_state=True)),5)
+        for before,after,reason in (
+            (b"-2147483648 0 0",b"0 0 0","group_state_mismatch"),
+            (b"-2147483648 0 0",b"-2147483648 0 1","key_alias"),
+            (b"S 2 1 0 0 0",b"S 2 1 1 0 0","source_state_mismatch"),
+        ):
+            changed=data.replace(before,after)
+            self.assertEqual(len(read_preawake_storage(changed,authored)),5)
+            with self.assertRaisesRegex(BootNoiseObservationError,reason):
+                read_preawake_storage(changed,authored,require_state=True)
+        with self.assertRaisesRegex(BootNoiseObservationError,"state_not_observed"):
+            read_preawake_storage(CAPTURE,PAYLOAD,require_state=True)

@@ -44,7 +44,15 @@ static class Program
         Field(group,"sources",0x04001619);
         Field(group,"trigger",0x0400161a);
         Field(group,"key",0x0400161b);
+        Field(group,"isPlaying",0x0400161c);
+        Field(group,"emissionTransform",0x0400161d);
+        Field(group,"activatedManually",0x0400161e);
+        Field(group,"isFadedOut",0x0400161f);
+        Field(group,"volume",0x04001620);
         Field(source,"audio",0x04001621);
+        Field(source,"originalVolume",0x04001622);
+        Field(source,"wasJustPlayed",0x04001623);
+        Field(source,"isFadedOut",0x04001624);
         Field(source,"noLoop",0x04001625);
         return keys.ToArray();
     }

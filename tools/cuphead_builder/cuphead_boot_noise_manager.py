@@ -516,3 +516,60 @@ int main(void)
     return 0;
 }
 """,compiler,extra_sources=("cuphead_progress_ref_list.c",))
+
+
+def prove_manager_snapshot_layout(md,game,digest):
+    """Exact CLR slots for the authored manager and its inline SoundGroups."""
+    from .cuphead_collision_layout import rows,table_name
+    from .cuphead_playerdata_layout import signed_mscorlib
+    from .cuphead_playerinput_layout import playerinput_layout_from_metadata
+    from .cuphead_stage_managed_storage import RawStorage
+    verify_managed_schema(md,game)
+    raw=RawStorage(md,digest)
+    t=raw.tables
+    group,source,manager=(at(t,"TypeDef",i) for i in (0x3ca,0x3cb,0x3c9))
+    label="boot_noise_snapshot_layout_unverified"
+    need(group.Flags.tdSerializable and group.Flags.tdAutoLayout and
+         not (group.Flags.tdInterface or group.Flags.tdAbstract or group.Flags.tdExplicitLayout or
+              group.Flags.tdSequentialLayout) and id(group) not in raw.generic and id(group) not in raw.explicit and
+         [x.EnclosingClass.row for x in rows(t,"NestedClass") if x.NestedClass.row is group]==[manager] and
+         table_name(group.Extends)=="TypeRef" and group.Extends.row is source.Extends.row,label)
+    system_object,scope=signed_mscorlib(md,group.Extends.row,"System.Object")
+    need(system_object is at(scope,"TypeDef",2),label)
+    raw.scoped(at(t,"TypeRef",3),"UnityEngine.CoreModule","UnityEngine.Transform")
+    group_fields=tuple((f"0x{0x04000000|rid:08x}",name,bytes.fromhex(sig)) for rid,name,sig in GROUP_FIELDS)
+    need(tuple(raw.row_fields(group))==group_fields,label)
+    group_offsets=[]
+    end=0
+    for (_,_,sig),width in zip(group_fields,(4,4,4,1,4,1,1,4)):
+        need((sig==b"\x06\x02")==(width==1),label)
+        end=(end+width-1)&-width
+        group_offsets.append(end)
+        end+=width
+    layout=raw.build(("Assembly-CSharp.dll","",MANAGER_KIND),(playerinput_layout_from_metadata(md,digest),))
+    info=layout["authoritative_component"]
+    total=info["instance_payload_bytes"]
+    need(info["typedef_token"]==MANAGER_TAG and info["inherits_verified_engine_monobehaviour"],label)
+    manager_offsets=[]
+    for (rid,name,sig),width in zip(MANAGER_FIELDS,(4,4,4,4,4,1,1)):
+        field=layout["fields"][f"0x{0x04000000|rid:08x}"]
+        off=field["offset"]
+        need(field["owner_token"]=="0x020003c9" and field["symbol"]==MANAGER_KIND+"::"+name and
+             field["signature_hex"]==sig and field["object_size"]==total and
+             type(off) is int and 0<=off<=total-width and off%width==0,label)
+        manager_offsets.append(off)
+    return ((total,*manager_offsets),((end+3)&-4,*group_offsets))
+
+
+def emit_manager_snapshot_layout(layout):
+    manager,group=layout
+    need(len(manager)==8 and len(group)==9 and
+         all(type(n) is int and 0<=n<=65536 for n in manager+group),"boot_noise_snapshot_layout_unverified")
+    for spec,widths in ((manager,(4,4,4,4,4,1,1)),(group,(4,4,4,1,4,1,1,4))):
+        end=0
+        for off,w in zip(spec[1:],widths):
+            need(end<=off<=spec[0]-w and off%w==0,"boot_noise_snapshot_layout_unverified")
+            end=off+w
+    return """\nstatic const uint32_t noise_manager_fields[]={%s};
+static const uint32_t noise_group_fields[]={%s};\n""" % tuple(
+        ",".join(f"{v}u" for v in spec) for spec in (manager,group))

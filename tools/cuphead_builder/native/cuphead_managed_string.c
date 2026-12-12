@@ -7,6 +7,8 @@ static StringSlot table[SLOTS];
 static uint16_t occupied_indices[SLOTS];
 static unsigned occupied;
 static uint32_t generation;
+static unsigned char *fresh_strings[512];
+static unsigned fresh_count;
 
 static uint32_t read_count(const unsigned char *p)
 {
@@ -29,6 +31,7 @@ static void sync_arena(void)
     for (unsigned i = 0; i < occupied; ++i)
         clearing[occupied_indices[i]].string = 0;
     occupied = 0;
+    fresh_count = 0;
     generation = current;
 }
 
@@ -46,6 +49,11 @@ int cup_rt_string_length(const unsigned char *obj, uint32_t *count)
     for (unsigned i = 0; i < occupied; ++i)
         if (table[occupied_indices[i]].string == obj) {
             *count = read_count(obj);
+            return 1;
+        }
+    for (unsigned i=0;i<fresh_count;++i)
+        if (fresh_strings[i]==obj) {
+            *count=read_count(obj);
             return 1;
         }
     return 0;
@@ -77,6 +85,23 @@ int cup_rt_copy_string_units(const unsigned char *string,uint16_t *units,uint32_
     for (uint32_t i=0;i<count;++i)
         units[i]=load_unit(string,i);
     return 1;
+}
+
+unsigned char *cup_rt_new_serialized_string(const uint16_t *units,uint32_t count)
+{
+    sync_arena();
+    if (!generation || (count && !units) || count>MAX_UNITS ||
+        fresh_count>=sizeof fresh_strings/sizeof fresh_strings[0])
+        return 0;
+    unsigned char *obj=cup_rt_new(CUP_MANAGED_STRING_TAG,4+count*2);
+    if (!obj) return 0;
+    write_count(obj,count);
+    for (uint32_t i=0;i<count;++i) {
+        obj[4+i*2]=(unsigned char)units[i];
+        obj[5+i*2]=(unsigned char)(units[i]>>8);
+    }
+    fresh_strings[fresh_count++]=obj;
+    return obj;
 }
 
 unsigned char *cup_rt_intern_string(const uint16_t *units, uint32_t count)
