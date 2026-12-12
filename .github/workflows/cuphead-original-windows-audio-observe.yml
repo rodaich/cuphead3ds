@@ -10,6 +10,8 @@ on:
       - 'tools/cuphead_builder/test_cuphead_boot_audio_windows_inputs.py'
       - 'tools/cuphead_builder/*boot_audio_launch_status.py'
       - 'tools/cuphead_builder/*boot_noise_storage_replay.py'
+      - 'tools/cuphead_builder/cuphead_boot_noise_selection_native.py'
+      - 'tools/cuphead_builder/cuphead_boot_noise_awake.py'
       - 'tools/cuphead_builder/cuphead_boot_noise_observation.py'
       - 'tools/cuphead_builder/test_cuphead_boot_noise_observation.py'
       - 'tools/cuphead_builder/oracles/BootAudioWeaver/**'
@@ -44,9 +46,13 @@ jobs:
         continue-on-error: true
         shell: pwsh
         run: |
-          python -m pip install UnityPy==1.25.4 Pillow dnfile dncil TypeTreeGeneratorAPI==0.0.10
+          python -m pip install UnityPy==1.25.4 Pillow dnfile dncil TypeTreeGeneratorAPI==0.0.10 ziglang==0.17.1 unicorn==2.1.4 pyelftools==0.33
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           python -m tools.cuphead_builder.cuphead_boot_noise_observation prepare "$env:RUNNER_TEMP/cuphead-audio-private"
+      - name: Prove the private original ARM11 callback before weaving
+        continue-on-error: true
+        shell: pwsh
+        run: python -m tools.cuphead_builder.cuphead_boot_noise_observation prepare-native "$env:RUNNER_TEMP/cuphead-audio-private"
       - name: Observe original pre-Awake callbacks without uploading output
         shell: pwsh
         run: ./tools/cuphead_builder/oracles/run_boot_audio_observation.ps1 -Root "$env:RUNNER_TEMP/cuphead-audio-private"
@@ -56,9 +62,7 @@ jobs:
         run: |
           $root = "$env:RUNNER_TEMP/cuphead-audio-private"
           if (Test-Path -LiteralPath "$root/receipts/identity.private.txt" -PathType Leaf) {
-            python -m pip install --quiet ziglang==0.17.1 unicorn==2.1.4 pyelftools==0.33
-            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-            python -m tools.cuphead_builder.cuphead_boot_noise_observation verify "$root"
+            python -m tools.cuphead_builder.cuphead_boot_noise_observation verify "$root" --prove-native
             exit $LASTEXITCODE
           }
       - name: Remove all private inputs and observations

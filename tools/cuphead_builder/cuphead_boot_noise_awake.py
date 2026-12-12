@@ -100,7 +100,7 @@ int cup_aot_boot_noise_read_current(unsigned char **out)
     return 1;
 }
 
-int cup_aot_boot_noise_awake(unsigned char *self)
+static int noise_awake(unsigned char *self,unsigned char *authenticated_audio)
 {
     const uint32_t generation=cup_rt_generation();
     unsigned char *owner=0,*transform=0;
@@ -115,8 +115,14 @@ int cup_aot_boot_noise_awake(unsigned char *self)
     noise_current=self;
     /* Serialized slot order alone does not prove which duplicate the
        original engine returns. Do not modify either source without proof. */
-    unsigned char *audio=cup_u_get_unique_exact_component(self,CUP_NATIVE_AUDIO_SOURCE);
+    unsigned char *audio=authenticated_audio ? authenticated_audio :
+        cup_u_get_unique_exact_component(self,CUP_NATIVE_AUDIO_SOURCE);
     return audio && cup_u_audio_source_set_ignore_listener_pause(audio,1u) &&
            cup_u_scene_membership_mark_persistent(generation,owner);
+}
+
+int cup_aot_boot_noise_awake(unsigned char *self)
+{
+    return noise_awake(self,0);
 }
 '''

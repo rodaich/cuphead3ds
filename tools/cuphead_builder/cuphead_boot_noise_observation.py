@@ -269,6 +269,7 @@ SAFE_REASONS=frozenset({
     "boot_audio_observation_bad_list","boot_audio_observation_inline_alias","boot_audio_observation_backing_alias",
     "boot_audio_observation_bad_backing","boot_audio_observation_group_mismatch",
     "boot_audio_observation_source_mismatch","boot_audio_manager_refused",
+    "boot_audio_original_metadata_mismatch","boot_audio_original_slot_unverified",
 })
 
 
@@ -350,8 +351,9 @@ def main():
     from .cuphead_startup_prefab_source import plan
 
     p=argparse.ArgumentParser(description=__doc__)
-    p.add_argument("mode",choices=("prepare","verify"))
+    p.add_argument("mode",choices=("prepare","prepare-native","verify"))
     p.add_argument("root",type=Path)
+    p.add_argument("--prove-native",action="store_true")
     args=p.parse_args()
     root=args.root
     try:
@@ -367,6 +369,14 @@ def main():
             print("Original boot audio scope: authored source prepared")
             return 0
         authored=json.loads(source.read_text("utf-8"))
+        native=root/"startup-audio.private.c"
+        if args.mode=="prepare-native":
+            from .cuphead_boot_noise_selection_native import prepare_native_code
+            code=prepare_native_code(root/"player",authored)
+            with native.open("x",encoding="ascii") as out:
+                out.write(code)
+            print("Original boot audio native callback: raw_metadata_verified=true lifecycle=false")
+            return 0
         joined=verify_join(root,authored,partial=True)
         records=root/"receipts"
         if joined["scope_matches"]:
@@ -389,6 +399,12 @@ def main():
         if joined["lists"] is not None:
             from .cuphead_boot_noise_storage_replay import verify_storage_replay
             verify_storage_replay(joined["lists"])
+        if args.prove_native and joined["scope_matches"]:
+            from .cuphead_boot_noise_selection_native import verify_native_selection
+            verify_native_selection(_read_bounded(native,256*1024).decode("ascii"),authored["noise"]["leaf"],
+                                    joined["slot"])
+            print("Original boot audio native callback: observed_selection_arm11=true persistence=true "
+                  "manager_awake=false playback=false playability=false")
         return 0 if joined["scope_matches"] else 1
     except (BootNoiseObservationError, KeyError, OSError, ValueError, TypeError) as exc:
         print(f"Original boot audio scope: phase={safe_reason(exc,args.mode+'_unverified')} native_execution=false")

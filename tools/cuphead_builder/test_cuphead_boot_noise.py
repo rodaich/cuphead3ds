@@ -182,6 +182,17 @@ class BootNoiseTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError,"noise_leaf_wrong_state"):
             native_plan({**record,"audio":list(reversed(record["audio"]))},4,4,12)
         verify_arm11(native_plan(record,4,4,12),os.environ["ARM11_CC"])
+        if os.getenv("CUPHEAD_PRIVATE_AUDIT"):
+            from tools.cuphead_builder.cuphead_arm11_aot import read_methods
+            from tools.cuphead_builder.cuphead_boot_noise_awake import emit
+            from tools.cuphead_builder.cuphead_boot_noise_selection_native import verify_native_selection
+            methods=read_methods(Path(os.environ["CUPHEAD_PRIVATE_AUDIT"])/"methods.jsonl","Assembly-CSharp.dll")
+            for slot in (1,3):
+                verify_native_selection(emit(methods)+native_plan(record,4,4,12),record,slot,
+                                        os.environ["ARM11_CC"])
+            with self.assertRaisesRegex(ValueError,"boot_audio_original_slot_unverified"):
+                verify_native_selection(emit(methods)+native_plan(record,4,4,12),record,5,
+                                        os.environ["ARM11_CC"])
         group_record={**record,"manager":{"slot":6,"enabled":1},
                       "kinds":[record["kinds"][0],[*record["kinds"][1],"AudioManagerComponent"]]}
         with self.assertRaisesRegex(ValueError,"noise_leaf_wrong_manager_abi"):
