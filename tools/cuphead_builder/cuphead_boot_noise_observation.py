@@ -579,6 +579,14 @@ def main():
                                 list_proof=snapshot+route_source+emit_observed_true_profile(profile)+group_source)
                             print("Original boot audio native group init: scoped_arm11=true "
                                   "manager_awake=false playback=false")
+                            prefix=root/"startup-audio-pre-events.private.c"
+                            if route_source and prefix.is_file():
+                                from .cuphead_boot_audio_awake_prefix import connect_group_hooks
+                                hooked=connect_group_hooks(group_source,_read_bounded(prefix,65536).decode("ascii"))
+                                verify_native_selection(full_source+init_source,noise["leaf"],joined["slot"],
+                                    list_proof=snapshot+route_source+emit_observed_true_profile(profile)+hooked)
+                                print("Original boot audio native awake prefix: dictionary_arm11=true "
+                                      "bgm_lists_arm11=true add_events=false manager_awake=false playback=false")
         return 0 if joined["scope_matches"] else 1
     except (BootNoiseObservationError, KeyError, OSError, ValueError, TypeError) as exc:
         print(f"Original boot audio scope: phase={safe_reason(exc,args.mode+'_unverified')} native_execution=false")

@@ -131,6 +131,29 @@ def prepare_native_code(player, authored, *, snapshot_out=None):
                         with snapshot_out.with_name("startup-audio-channels.private.c").open("x",encoding="ascii") as out:
                             out.write(code)
                         print("Original boot audio channel plan: phase=verified")
+            root_awake=snapshot_out.with_name("startup-audio-pre-events.private.c")
+            required=(snapshot_out,snapshot_out.with_name("startup-audio-group-init.private.c"),
+                      snapshot_out.with_name("startup-audio-channels.private.c"))
+            if all(p.is_file() for p in required):
+                from .cuphead_boot_audio_awake_prefix import dictionary_offset,emit as emit_awake,prove as prove_awake
+                try:
+                    prove_awake(md,game)
+                except (ValueError,KeyError,TypeError,AttributeError) as exc:
+                    phase=str(exc)
+                    print("Original boot audio awake prefix metadata: phase="+
+                          (phase if phase in ("boot_audio_awake_body_unverified","boot_audio_awake_prefix_metadata_unverified",
+                                              "playerdata_list_wrong_closed_member","transform_list_wrong_original_method")
+                           else "unverified"))
+                else:
+                    print("Original boot audio awake prefix metadata: phase=verified")
+                    try:
+                        prefix=emit_awake(authored["noise"]["manager_authored"],dictionary_offset(md,digest))
+                    except (ValueError,KeyError,TypeError,AttributeError):
+                        print("Original boot audio awake prefix plan: phase=unverified")
+                    else:
+                        with root_awake.open("x",encoding="ascii") as out:
+                            out.write(prefix)
+                        print("Original boot audio awake prefix plan: phase=verified")
         return emit(game)+structure+managed+fields
     finally:
         md.close()
@@ -410,6 +433,9 @@ int main(void)
 #endif
 #ifdef VERIFY_NATIVE_NOISE_GROUP_INIT
     if (!verify_observed_group_init(g,parts)) return 15;
+#endif
+#ifdef VERIFY_NATIVE_NOISE_AWAKE_PREFIX
+    if (!finish_observed_awake_lists(g,parts)) return 17;
 #endif
 #ifdef VERIFY_NATIVE_NOISE_SOURCE_INIT_TRUE
     if (!verify_observed_source_init_true(g,owners,parts)) return 14;

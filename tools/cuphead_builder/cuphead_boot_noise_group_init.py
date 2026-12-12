@@ -171,6 +171,9 @@ static int verify_observed_group_init(uint32_t g,unsigned char **parts)
     const uint32_t *m=noise_manager_fields,*f=noise_group_fields;
     const enum CupProgressRefKind groups=CUP_BOOT_NOISE_SOUND_GROUP_LIST, sources=CUP_BOOT_NOISE_SOURCE_LIST;
     const unsigned char *manager=original_group_bindings.manager;
+#ifdef VERIFY_NATIVE_NOISE_AWAKE_PREFIX
+    if (!audio_dict_begin(g)) return 0;
+#endif
     unsigned checked=0;
     for (uint32_t i=4u;i<=5u;++i) {
         unsigned char *list=group_init_ref(original_word(manager+m[i]));
@@ -200,6 +203,9 @@ static int verify_observed_group_init(uint32_t g,unsigned char **parts)
                 if (!cup_progress_ref_list_get(sources,rows,k,&row) ||
                     (uint32_t)(uintptr_t)row!=slots[k]) return 0;
             }
+#ifdef VERIFY_NATIVE_NOISE_AWAKE_PREFIX
+            if (!audio_dict_add_group(g,group)) return 0;
+#endif
             ++checked;
         }
     }

@@ -274,11 +274,23 @@ class BootNoiseTests(unittest.TestCase):
             self.assertTrue(ascii_case_identity("a_1"))
             self.assertFalse(ascii_case_identity("A_1"))
             self.assertFalse(ascii_case_identity("é"))
-            ascii_auth={**no_emission,"sounds":[{**no_emission["sounds"][0],"key":"scoped"}]}
+            ascii_auth={**no_emission,"sounds":[{**no_emission["sounds"][0],"key":"scoped"}],
+                        "bgmPlaylist":[{**no_emission["bgmPlaylist"][0],"key":"scoped"}]}
             ascii_plan=emit(methods)+native+emit_group_plan(group_record,ascii_auth)+layout+meta+emit_init(methods)
             group_body=emit_manager_snapshot(manager_tests,group_record,ascii_auth)
             verify_native_selection(ascii_plan,group_record,3,os.environ["ARM11_CC"],
                                     list_proof=group_body+emit_observed_true_profile({3:(0,1)})+emit_group_init())
+            from tools.cuphead_builder.cuphead_boot_audio_awake_prefix import (
+                connect_group_hooks,emit as emit_awake_prefix,expected_entries,verify_awake_archive)
+            verify_awake_archive(methods)
+            self.assertEqual(expected_entries(ascii_auth),((0,1),))
+            self.assertEqual(expected_entries({**ascii_auth,"sounds":[]}),((0,0),))
+            with self.assertRaisesRegex(ValueError,"boot_audio_dict_keys_unverified"):
+                expected_entries(no_emission)
+            hooked=connect_group_hooks(emit_group_init(),emit_awake_prefix(ascii_auth,52))
+            verify_native_selection(ascii_plan,group_record,3,os.environ["ARM11_CC"],
+                list_proof=group_body+emit_channels(group_refs,mix_rows,group_record,ascii_auth)+
+                           emit_observed_true_profile({3:(0,1)})+hooked)
         from tools.cuphead_builder.cuphead_boot_noise_structure import verify_authored_audio
         import json
         # Startup passes through a private JSON receipt on the real CI path.
