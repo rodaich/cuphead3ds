@@ -13,6 +13,8 @@ on:
       - 'tools/cuphead_builder/cuphead_boot_audio_predicate_list.py'
       - 'tools/cuphead_builder/cuphead_boot_audio_event_sites.py'
       - 'tools/cuphead_builder/cuphead_boot_audio_bgm.py'
+      - 'tools/cuphead_builder/cuphead_start_fx_order.py'
+      - 'tools/cuphead_builder/test_cuphead_start_fx_source.py'
       - 'tools/cuphead_builder/native/cuphead_boot_audio_predicate_list.*'
       - 'tools/cuphead_builder/native/cuphead_boot_audio_events.*'
       - 'tools/cuphead_builder/test_cuphead_boot_audio_windows_inputs.py'
@@ -44,10 +46,11 @@ jobs:
         with:
           dotnet-version: '8.0.x'
       - name: Test archive scope
-        run: python -m unittest tools.cuphead_builder.test_cuphead_boot_audio_windows_inputs tools.cuphead_builder.test_cuphead_boot_noise_observation tools.cuphead_builder.test_cuphead_boot_audio_launch_status
+        run: python -m unittest tools.cuphead_builder.test_cuphead_boot_audio_windows_inputs tools.cuphead_builder.test_cuphead_boot_noise_observation tools.cuphead_builder.test_cuphead_boot_audio_launch_status tools.cuphead_builder.test_cuphead_start_fx_source
       - name: Stage the authorized original privately
         env:
           CUPHEAD_INSTALLATION_URL: ${{ secrets.CUPHEAD_INSTALLATION_URL }}
+          CUPHEAD_ASSETBUNDLE_URL: ${{ secrets.CUPHEAD_ASSETBUNDLE_URL }}
         shell: pwsh
         run: python -m tools.cuphead_builder.cuphead_boot_audio_windows_inputs "$env:RUNNER_TEMP/cuphead-audio-private"
       - name: Prepare the exact authored audio scope before weaving

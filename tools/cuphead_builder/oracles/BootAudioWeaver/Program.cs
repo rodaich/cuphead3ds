@@ -187,6 +187,45 @@ static class Program
                 hook.ReturnType.FullName=="System.Void");
     }
 
+    static MethodDefinition FxBoundary(ModuleDefinition game,bool original)
+    {
+        var fx=game.Types.Single(t=>t.FullName=="ChromaticAberrationFilmGrain");
+        var init=fx.Methods.Single(m=>m.Name=="Initialize" && m.HasBody && !m.IsStatic &&
+            m.ReturnType.FullName=="System.Void" && m.Parameters.Count==1 &&
+            m.Parameters[0].ParameterType.FullName=="UnityEngine.Texture2D[]");
+        Require(!init.Body.HasExceptionHandlers && init.Parameters[0].ParameterType is ArrayType array &&
+                array.IsVector && array.ElementType.Scope is AssemblyNameReference unity &&
+                unity.Name=="UnityEngine.CoreModule" &&
+                (!original || (fx.MetadataToken.ToUInt32()==0x020003e2 &&
+                               init.MetadataToken.ToUInt32()==0x06000d54 && init.Body.Instructions.Count==30)));
+        return init;
+    }
+
+    static void PrefixFxObserver(ModuleDefinition game,TypeDefinition observer)
+    {
+        var init=FxBoundary(game,true);
+        var hook=observer.Methods.Single(m=>m.Name=="CaptureFxTextures" && m.IsPublic && m.IsStatic &&
+            m.Parameters.Count==1 && m.Parameters[0].ParameterType.FullName=="UnityEngine.Texture2D[]" &&
+            m.ReturnType.FullName=="System.Void");
+        var first=init.Body.Instructions[0];
+        Require(first.OpCode==OpCodes.Ldarg_0);
+        var il=init.Body.GetILProcessor();
+        il.InsertBefore(first,il.Create(OpCodes.Ldarg_1));
+        il.InsertBefore(first,il.Create(OpCodes.Call,game.ImportReference(hook)));
+    }
+
+    static void CheckFxObserver(ModuleDefinition game,string assembly)
+    {
+        var code=FxBoundary(game,false).Body.Instructions;
+        Require(code.Count==32 && code[0].OpCode==OpCodes.Ldarg_1 && code[1].OpCode==OpCodes.Call &&
+                code[2].OpCode==OpCodes.Ldarg_0 && code[1].Operand is MethodReference hook &&
+                hook.Name=="CaptureFxTextures" && hook.DeclaringType.FullName=="CupheadUnityBootAudioObservation" &&
+                hook.DeclaringType.Scope is AssemblyNameReference scope && scope.Name==assembly &&
+                !hook.HasThis && hook.Parameters.Count==1 &&
+                hook.Parameters[0].ParameterType.FullName=="UnityEngine.Texture2D[]" &&
+                hook.ReturnType.FullName=="System.Void");
+    }
+
     static int Main(string[] args)
     {
         string phase="weave_configuration_refused";
@@ -235,6 +274,8 @@ static class Program
                 Prefix(game,observer,"CaptureSelection","AudioNoiseHandler",0x020003ce,0x06000cad);
                 phase="weave_event_epilogue_refused";
                 AppendEventsObserver(game,observer);
+                phase="weave_fx_prefix_refused";
+                PrefixFxObserver(game,observer);
                 phase="weave_write_refused";
                 using var output=new FileStream(temporary,FileMode.CreateNew,FileAccess.ReadWrite,FileShare.None);
                 created=true;
@@ -248,6 +289,8 @@ static class Program
                 phase="weave_event_readback_refused";
                 Require(EventScope(check,false).SequenceEqual(eventScope,StringComparer.Ordinal));
                 CheckEventsObserver(check,assembly);
+                phase="weave_fx_readback_refused";
+                CheckFxObserver(check,assembly);
             }
             phase="weave_replace_refused";
             File.Move(temporary,games,true);

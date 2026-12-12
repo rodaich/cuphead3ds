@@ -9,6 +9,7 @@ import re
 import shutil
 import subprocess
 import sys
+import time
 import urllib.parse
 import urllib.request
 
@@ -37,7 +38,7 @@ def need(ok,label="stage_refused"):
         raise StageError(label)
 
 
-def parse_listing(raw):
+def listing_rows(raw):
     need(len(raw)<2*CHUNK and "\n----------\n" in raw,"listing_envelope_unverified")
     file_rows=[]
     for text in raw.split("\n----------\n",1)[1].split("\n\n"):
@@ -56,6 +57,10 @@ def parse_listing(raw):
         if fields.get("Folder")=="+" or "D" in fields.get("Attributes","").partition(" ")[0]:
             continue
         file_rows.append((tuple(p.casefold() for p in parts),parts,name,fields))
+    return file_rows
+
+def parse_listing(raw):
+    file_rows=listing_rows(raw)
     roots=[p[:-1] for p,_,_,_ in file_rows if p[-1]=="cuphead.exe"]
     need(len(roots)==1 and len(file_rows)<=4096,"executable_scope_unverified")
     root=roots[0]
@@ -137,6 +142,65 @@ def stage(root,url,seven):
         archive.unlink(missing_ok=True)
 
 
+def parse_fx_listing(raw):
+    # Exact name from the authenticated original loader, not a glob or
+    # "first matching" asset. Never extract other bundle archive members.
+    candidates=[(parts,selector,fields) for lower,parts,selector,fields in listing_rows(raw)
+                if lower[-1]=="tex_screen_fx"]
+    need(len(candidates)==1,"fx_member_ambiguous_or_missing")
+    parts,selector,fields=candidates[0]
+    need(0<len(parts)<=32 and parts[-1]=="tex_screen_fx" and
+         all(0<len(x)<=180 and x not in (".","..") and
+             not any(c in x for c in ':\x00\n\r*?"<>|') and
+             not x.startswith(("-","@")) and not x.endswith((" ",".")) and
+             x.split(".",1)[0].upper() not in DEVICES for x in parts),"fx_member_path_unverified")
+    win_attrs,_,posix_attrs=fields.get("Attributes","").partition(" ")
+    need(fields.get("Alternate Stream","-")=="-" and not any(fields.get(k,"") for k in LINK_FIELDS) and
+         "L" not in win_attrs and not posix_attrs.lstrip().startswith("l") and
+         fields.get("Encrypted","-")=="-","fx_member_linked_or_encrypted")
+    size=fields.get("Size","")
+    need(re.fullmatch(r"[0-9]{1,9}",size) and 8<=int(size)<=512*CHUNK,"fx_member_size_unverified")
+    return selector,int(size)
+
+
+def stage_fx(root,url,seven):
+    dst=root/"player/Cuphead_Data/StreamingAssets/AssetBundles/tex_screen_fx"
+    if dst.is_file() and not dst.is_symlink():
+        return
+    source=urllib.parse.urlsplit(url)
+    need(source.scheme=="https" and source.hostname,"fx_source_url_unverified")
+    archive=root/"screen-fx-assets.private.archive"
+    temporary=root/"screen-fx.private.bundle"
+    try:
+        request=urllib.request.Request(url,headers={"User-Agent":"Cuphead3DS-original-engine-verifier/1"})
+        with urllib.request.urlopen(request,timeout=60) as response,archive.open("xb") as out:
+            need(urllib.parse.urlsplit(response.geturl()).scheme=="https","fx_source_url_unverified")
+            total=0
+            deadline=time.monotonic()+240
+            while block:=response.read(CHUNK):
+                total+=len(block)
+                need(total<=2*1024*CHUNK and time.monotonic()<deadline,"fx_archive_transfer_limit")
+                out.write(block)
+        raw=subprocess.run([seven,"l","-slt","-sccUTF-8","--",str(archive)],capture_output=True,
+                           check=True,encoding="utf-8",timeout=45).stdout
+        selector,size=parse_fx_listing(raw)
+        with subprocess.Popen([seven,"x","-so","-spd","--",str(archive),selector],
+                              stdout=subprocess.PIPE,stderr=subprocess.DEVNULL) as proc:
+            try:
+                select(proc,temporary,size)
+            except Exception:
+                proc.kill()
+                raise
+        with temporary.open("rb") as fetched:
+            need(fetched.read(8)==b"UnityFS\0","fx_not_unity_bundle")
+        dst.parent.mkdir(parents=True,exist_ok=True)
+        need(not dst.exists() and not dst.is_symlink(),"fx_unexpected_existing_destination")
+        temporary.rename(dst)
+    finally:
+        archive.unlink(missing_ok=True)
+        temporary.unlink(missing_ok=True)
+
+
 def main():
     try:
         need(len(sys.argv)==2)
@@ -149,6 +213,14 @@ def main():
         need(bool(seven),"archive_utility_unavailable")
         stage(Path(sys.argv[1]),url,seven)
         print("Original boot audio player: private staging complete")
+        asset_url=os.environ.pop("CUPHEAD_ASSETBUNDLE_URL","").strip()
+        if asset_url:
+            try:
+                stage_fx(Path(sys.argv[1]),asset_url,seven)
+            except (OSError,ValueError,subprocess.SubprocessError):
+                print("Original first Start FX Windows input: staged=false")
+            else:
+                print("Original first Start FX Windows input: staged=true")
         return 0
     except StageError as exc:
         print(f"Original boot audio player: staging={exc}")

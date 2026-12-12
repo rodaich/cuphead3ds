@@ -50,7 +50,7 @@ try {
             'weave_event_scope_refused','weave_event_epilogue_refused','weave_event_readback_refused',
             'weave_events_body_refused','weave_events_target_refused','weave_events_ctor_refused',
             'weave_events_predicate_list_refused','weave_events_accessor_refused','weave_events_slot_refused',
-            'weave_events_order_refused','weave_readback_refused','weave_replace_refused'
+            'weave_events_order_refused','weave_fx_prefix_refused','weave_fx_readback_refused','weave_readback_refused','weave_replace_refused'
         )
         if ($weave.Count -eq 1 -and $weavePhases -ccontains $weave[0]) { $phase = $weave[0] }
         throw 'weave refused'
@@ -103,6 +103,7 @@ try {
     $manager = Join-Path $receipt 'manager.private.txt'
     $selection = Join-Path $receipt 'selection.private.txt'
     $events = Join-Path $receipt 'events.private.txt'
+    $fx = Join-Path $receipt 'screen-fx.private.txt'
     $eventGrace = $null
     $deadline = [DateTime]::UtcNow.AddSeconds(60)
     $managerValid = $false
@@ -112,10 +113,12 @@ try {
         $managerValid = Test-CompleteReceipt $manager 262144 'cuphead-boot-audio-preawake-v2 '
         $selectionValid = Test-CompleteReceipt $selection 65536 'cuphead-noise-selection-v5 '
         if ($selectionValid -and ($managerValid -or (Test-Path -LiteralPath "$manager.refused" -PathType Leaf))) {
-            if ($null -eq $eventGrace) { $eventGrace = [DateTime]::UtcNow.AddSeconds(4) }
-            if ((Test-CompleteReceipt $events 65536 'cuphead-boot-audio-add-events-v1 ') -or
-                (Test-Path -LiteralPath "$events.refused" -PathType Leaf) -or
-                [DateTime]::UtcNow -ge $eventGrace) { break }
+            if ($null -eq $eventGrace) { $eventGrace = [DateTime]::UtcNow.AddSeconds(22) }
+            $eventsDone = (Test-CompleteReceipt $events 65536 'cuphead-boot-audio-add-events-v1 ') -or
+                          (Test-Path -LiteralPath "$events.refused" -PathType Leaf)
+            $fxDone = (Test-CompleteReceipt $fx 8388608 'cuphead-screen-fx-order-v1 ') -or
+                      (Test-Path -LiteralPath "$fx.refused" -PathType Leaf)
+            if (($eventsDone -and $fxDone) -or [DateTime]::UtcNow -ge $eventGrace) { break }
         }
     }
     if (!$selectionValid -or $proc.HasExited) {
@@ -130,7 +133,7 @@ try {
         throw 'unexpected engine identity'
     }
     $phase = 'ambiguous_startup_instances'
-    if (@(Get-ChildItem -LiteralPath $receipt -Filter '*.duplicate').Count -or
+    if (@(Get-ChildItem -LiteralPath $receipt -Filter '*.duplicate' | Where-Object Name -CNE 'screen-fx.private.txt.duplicate').Count -or
         (Test-Path -LiteralPath "$selection.refused")) { throw 'ambiguous selection observation' }
     if (Test-Path -LiteralPath "$manager.refused") { $managerValid = $false }
     $managerBit = if ($managerValid) { 'true' } else { 'false' }

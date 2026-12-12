@@ -471,6 +471,34 @@ public static class CupheadUnityBootAudioObservation
         Capture("events.private.txt",writer=>WriteEvents(manager,writer));
     }
 
+    public static void CaptureFxTextures(Texture2D[] textures)
+    {
+        Capture("screen-fx.private.txt",writer=> {
+            Check(textures!=null && textures.GetType()==typeof(Texture2D[]) &&
+                  textures.Length>0 && textures.Length<=4096,"screen_fx_array");
+            var instances=new List<int>();
+            writer.Write("cuphead-screen-fx-order-v1");
+            Word(writer,textures.Length);
+            writer.WriteLine();
+            for (int i=0; i<textures.Length; ++i) {
+                Texture2D texture=textures[i];
+                Check(texture!=null && texture.GetType()==typeof(Texture2D) &&
+                      !instances.Contains(texture.GetInstanceID()),"screen_fx_object");
+                instances.Add(texture.GetInstanceID());
+                Check(texture.width>0 && texture.width<=32768 && texture.height>0 && texture.height<=32768 &&
+                      texture.mipmapCount>0 && texture.mipmapCount<=32,"screen_fx_texture");
+                writer.Write("T");
+                Word(writer,i);
+                Word(writer,texture.width);
+                Word(writer,texture.height);
+                Word(writer,texture.mipmapCount);
+                AssetName(writer,texture);
+                writer.WriteLine();
+            }
+            writer.WriteLine("end");
+        });
+    }
+
     private static int FloatWord(float value)
     {
         return BitConverter.ToInt32(BitConverter.GetBytes(value),0);

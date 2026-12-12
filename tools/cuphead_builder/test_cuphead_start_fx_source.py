@@ -42,3 +42,29 @@ class StartFXSourceTests(TestCase):
                     self.skipTest("symlinks disabled")
                 with self.assertRaisesRegex(ValueError,"namespace_unverified"):
                     read_exact_texture_bundle(data,{},lambda *_:7,loader=loader)
+
+class StartFXOrderTests(TestCase):
+    def test_join_follows_observed_order_not_cab_or_path_order(self):
+        from tools.cuphead_builder.cuphead_start_fx_order import join_order,key,parse_order
+        a=key("test",4,8,2)
+        b=key("wide",16,32,1)
+        receipt=(b"cuphead-screen-fx-order-v1 2\r\n"
+                 b"T 0 16 32 1 U0077006900640065\r\n"
+                 b"T 1 4 8 2 U0074006500730074\r\nend\r\n")
+        self.assertEqual(parse_order(receipt),[b,a])
+        self.assertEqual(join_order([(*a,"a",1),(*b,"b",9)],parse_order(receipt)),(("b",9),("a",1)))
+        for bad in (receipt[:-6],receipt.replace(b"T 1",b"T 0"),receipt.replace(b"U0077",b"U007"),
+                    receipt.replace(b" 32 ",b" 99999 "),receipt+b"trailing\n"):
+            with self.assertRaises(ValueError):
+                parse_order(bad)
+        for bad in ([(*a,"a",1),(*a,"b",9)],[(*a,"a",1),(*b,"a",1)],[(*a,"a",1)]):
+            with self.assertRaises(ValueError):
+                join_order(bad,[b,a])
+
+    def test_unicode_units_and_same_name_different_dimensions(self):
+        from tools.cuphead_builder.cuphead_start_fx_order import join_order,key,parse_order
+        x=key("🧪",2,2,1)
+        y=key("🧪",2,4,1)
+        self.assertEqual(x[0],"d83eddea")
+        receipt=b"cuphead-screen-fx-order-v1 2\nT 0 2 4 1 Ud83eddea\nT 1 2 2 1 Ud83eddea\nend\n"
+        self.assertEqual(join_order([(*x,"same",5),(*y,"same",7)],parse_order(receipt)),(("same",7),("same",5)))

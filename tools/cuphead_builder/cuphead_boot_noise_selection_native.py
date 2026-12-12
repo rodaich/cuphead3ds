@@ -37,6 +37,14 @@ def prepare_native_code(player, authored, *, snapshot_out=None):
         shutil.copyfile(assembly,origin/GAME)
         scan=scan_managed_assemblies(origin,tmp)
         game=read_methods(tmp/scan["il_dump"],GAME)
+    if snapshot_out is not None:
+        from .cuphead_start_fx_order import prepare as prepare_fx
+        try:
+            count=prepare_fx(snapshot_out.parent,player,game,digest)
+        except (OSError,ValueError,KeyError,TypeError,AttributeError,ImportError):
+            print("Original first Start FX private source: phase=unverified")
+        else:
+            print(f"Original first Start FX private source: textures={count} order_verified=false")
     checkpoint("raw_metadata")
     md=Metadata(assembly)
     try:

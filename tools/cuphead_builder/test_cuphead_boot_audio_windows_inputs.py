@@ -37,6 +37,17 @@ class BootWindowsInputsTest(unittest.TestCase):
             with self.subTest(after=after),self.assertRaisesRegex(ValueError,f"^{label}$"):
                 parse_listing(listed(ITEMS).replace(before,after,1))
 
+    def test_separate_fx_archive_selects_one_exact_regular_member(self):
+        from tools.cuphead_builder.cuphead_boot_audio_windows_inputs import parse_fx_listing
+        route="Assets/AssetBundles/tex_screen_fx"
+        self.assertEqual(parse_fx_listing(listed(("other.bin",route))),(route,8))
+        for paths in (("screen_fx",),("../tex_screen_fx",),(route,"Elsewhere/TEX_SCREEN_FX"),
+                      ("AssetBundles/TEX_SCREEN_FX",)):
+            with self.assertRaises(ValueError):
+                parse_fx_listing(listed(paths))
+        with self.assertRaises(ValueError):
+            parse_fx_listing(listed((route,)).replace("Symbolic Link = ","Symbolic Link = target"))
+
     def test_directory_with_additional_flags_is_not_a_file(self):
         raw=listed(ITEMS)+"\n\nPath = Other/Cuphead.exe\nSize = 0\nAttributes = HD"
         self.assertEqual(len(parse_listing(raw)),len(ITEMS))

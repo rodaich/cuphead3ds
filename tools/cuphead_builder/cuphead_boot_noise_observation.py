@@ -413,7 +413,7 @@ def verify_join(root, authored, *, partial=False):
           evidence["prepatch_managed_sha256"].lower()==authored["source_sha"] and
           re.fullmatch(r"[0-9A-F]{64}",evidence["loaded_engine_sha256"]) and
           evidence["manager_complete"] in ("true","false"),"boot_audio_unverified_identity")
-    _need(not list(receipt.glob("*.duplicate")) and not (receipt/"selection.private.txt.refused").exists(),
+    _need(not any(p.name!="screen-fx.private.txt.duplicate" for p in receipt.glob("*.duplicate")) and not (receipt/"selection.private.txt.refused").exists(),
           "boot_audio_selection_ambiguous_observer")
     noise=authored["noise"]
     rows=None
@@ -510,6 +510,24 @@ def main():
             return 0
         joined=verify_join(root,authored,partial=True)
         records=root/"receipts"
+        fx=records/"screen-fx.private.txt"
+        from .cuphead_start_fx_order import join_order,parse_order,LIMIT as FX_LIMIT
+        try:
+            _need(not any(fx.with_name(fx.name+suffix).exists() for suffix in (".duplicate",".refused")),
+                  "start_fx_order_unverified")
+            obs=parse_order(_read_bounded(fx,FX_LIMIT))
+            fx_source=json.loads(_read_bounded(root/"screen-fx-source.private.json",FX_LIMIT).decode("ascii"))
+            _need(fx_source["source_sha"]==authored["source_sha"],"start_fx_order_unverified")
+            order=join_order(fx_source["textures"],obs)
+        except (OSError,ValueError,KeyError,TypeError):
+            state="not_observed" if not fx.exists() and not fx.with_name(fx.name+".entered").exists() else "unverified"
+            print(f"Original first Start FX Windows: phase={state} order_verified=false execution_3ds=false")
+        else:
+            from .cuphead_levels_private_data import exclusive_write
+            exclusive_write(root/"screen-fx-order.private.json",
+                            json.dumps({"source_sha":authored["source_sha"],"ordered_cab_path_ids":order},
+                                       separators=(",",":")).encode("ascii"))
+            print(f"Original first Start FX Windows: textures={len(order)} order_verified=true execution_3ds=false")
         event_rows=None
         event_path=records/"events.private.txt"
         try:
