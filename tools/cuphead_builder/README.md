@@ -98,3 +98,12 @@ This stage streams `CUPHEAD-UNITY-TYPETREES.jsonl`, resolves MonoScript path IDs
 - `CUPHEAD-UNITY-UNRESOLVED-COMPONENTS.json` — components for which the scene graph did not expose a resolvable script path ID.
 
 Unresolved components are retained as unresolved evidence; the tool does not guess their C# class. This is a static serialization analysis, not a Unity runtime or a native 3DS build.
+
+
+The original boot session coordinates the authenticated scene-0 forest,
+original Awake/Start flow, and the pending original request for scene 1.
+It does not present a title frame until the matching loader ticket publishes
+the authored title forest and finishes its real lifecycle. The caller must
+supply original resources, engine frame services, and a real drawing
+backend. The ARM11 session test uses a controlled loader and does not
+constitute Azahar gameplay or a distributable build.
