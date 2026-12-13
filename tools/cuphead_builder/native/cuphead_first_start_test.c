@@ -22,6 +22,19 @@ static int move(void *ctx,unsigned char *it,uint32_t *more,unsigned char **curre
     return 1;
 }
 
+static unsigned polls;
+static int poll(void *ctx,uint32_t frame,const unsigned char *child,uint32_t *ready)
+{
+    if (ctx!=&state || child!=nested ||
+        cup_first_start_poll_handoff(&state,frame,poll,ctx)!=CUP_FIRST_START_REJECT ||
+        cup_first_start_tick(&state,frame)!=CUP_FIRST_START_REJECT ||
+        calls!=3 || (frame!=4u && frame!=8u)) return 0;
+    ++polls;
+    *ready=(frame==8u);
+    if (*ready) mode=0;
+    return 1;
+}
+
 static int boot(void)
 {
     if (!cup_rt_bind_arena(arena,sizeof arena)) return 0;
@@ -56,9 +69,24 @@ int main(void)
         !cup_first_start_yielded(&state,&seen) || seen!=nested ||
         cup_first_start_tick(&state,25)!=CUP_FIRST_START_HANDOFF || calls!=3)
         return 5;
-    if (!cup_rt_bind_arena(arena,sizeof arena) ||
+    if (cup_first_start_poll_handoff(&state,2,poll,&state)!=CUP_FIRST_START_REJECT ||
+        cup_first_start_poll_handoff(&state,3,poll,&state)!=CUP_FIRST_START_HANDOFF || polls ||
+        cup_first_start_poll_handoff(&state,4,poll,&state)!=CUP_FIRST_START_HANDOFF || polls!=1u ||
+        cup_first_start_poll_handoff(&state,4,poll,&state)!=CUP_FIRST_START_HANDOFF || polls!=1u ||
+        !cup_first_start_yielded(&state,&seen) || seen!=nested ||
+        cup_first_start_poll_handoff(&state,8,poll,&state)!=CUP_FIRST_START_DONE ||
+        polls!=2u || calls!=4u ||
+        cup_first_start_yielded(&state,&seen) || cup_first_start_tick(&state,8)!=CUP_FIRST_START_DONE)
+        return 11;
+    if (!boot()) return 12;
+    mode=1;
+    if (cup_first_start(&state,20,receiver,iterator,move,&state)!=CUP_FIRST_START_WAIT ||
+        cup_first_start_tick(&state,21)!=CUP_FIRST_START_WAIT ||
+        cup_first_start_tick(&state,22)!=CUP_FIRST_START_HANDOFF ||
+        !cup_first_start_yielded(&state,&seen) || seen!=nested ||
+        !cup_rt_bind_arena(arena,sizeof arena) ||
         cup_first_start_yielded(&state,&seen) || seen!=nested ||
-        cup_first_start_tick(&state,26)!=CUP_FIRST_START_FAIL || calls!=3)
+        cup_first_start_poll_handoff(&state,26,poll,&state)!=CUP_FIRST_START_FAIL || calls!=3)
         return 6;
     if (!boot()) return 7;
     mode=2;

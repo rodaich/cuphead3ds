@@ -47,6 +47,7 @@ on:
       - tools/cuphead_builder/cuphead_first_start_fx_arm.py
       - tools/cuphead_builder/cuphead_start_title_arm.py
       - tools/cuphead_builder/native/cuphead_start_title.h
+      - tools/cuphead_builder/native/cuphead_start_title_coroutine.c
       - tools/cuphead_builder/native/cuphead_first_start_fx.h
       - tools/cuphead_builder/cuphead_persistent_awake_proof.py
       - tools/cuphead_builder/cuphead_boot_awake_probe.py

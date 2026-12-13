@@ -3,7 +3,7 @@ from hashlib import sha256
 
 from .cuphead_boot_settings_source import layout,raw_layout
 from .cuphead_collision_layout import blob,rows,table_name,type_name
-from .cuphead_first_start_proof import MOVE,verify_archive as verify_entry
+from .cuphead_first_start_proof import MOVE,prove_iterator_storage,verify_archive as verify_entry
 from .cuphead_stage_managed_storage import RawStorage
 from .cuphead_transform_list_proof import (
     GAME,CilMethodBody,_DnfileMethodBodyReader,at,exact_body,same_assembly,
@@ -50,6 +50,18 @@ def prove(md,game,digest):
         exact_body(md.game,game,owner,token&0xffffff,name,sig)
     exact_body(md.game,game,0xe8e,MOVE&0xffffff,"MoveNext","200002",
                edges=PARENT,branches={62:85,105:109})
+    parent,sizes=prove_iterator_storage(md,digest,move_fields=True)
+    for tok,sig,offset in (
+            ("0x04006044","0612a6cc",0),("0x04006045","0612a738",4),
+            ("0x04006057","06128fb8",76),("0x04006058","061c",80),
+            ("0x04006059","0602",84),("0x0400605a","0608",88)):
+        record=parent[tok]
+        need(record["signature_hex"]==sig and record["offset"]==offset and record["object_size"]==92)
+    need(sizes["0x02000e8e"]==92)
+    coroutine_type=at(t,"TypeRef",0x11)
+    core,handle,module=md.resolve_ref(t,coroutine_type)
+    need(module=="UnityEngine.CoreModule" and type_name(handle)=="UnityEngine.Coroutine" and
+         handle is at(core,"TypeDef",0x1b))
     fields=raw_layout(md,game,digest)
     settings_at,settings_width=layout(fields)["forceOriginalTitleScreen"]
     need(settings_width==1 and any(tok=="0x04001844" and name=="forceOriginalTitleScreen" and sig==b"\x06\x02"
@@ -91,6 +103,7 @@ def emit(game,settings_at):
 #include "cuphead_start_title.h"
 #include "cuphead_boot_settings.h"
 #include "cuphead_object_arena.h"
+#include "cuphead_unity_objects.h"
 
 static uint32_t title_word(const unsigned char *p)
 {
@@ -142,6 +155,37 @@ int cup_start_title_move_original(void *opaque,unsigned char *it,uint32_t *more,
     *more=0;
     return 1;
 }
+
+int cup_start_title_move_parent(void *opaque,unsigned char *it,uint32_t *more,unsigned char **current)
+{
+    CupStartTitleParent *s=opaque;
+    if (!s || !s->later.move || !more || !current ||
+        !cup_rt_matches_payload(it,CUP_FIRST_START_ITERATOR,92u)) return 0;
+    uint32_t pc=title_word(it+88u);
+    if (pc>=6u && pc<20u) return s->later.move(s->later.context,it,more,current);
+    /* PC5 is unreachable in this original assembly's false preload branch.
+       Never substitute a completion for the original online/cloud path. */
+    if (pc!=4u || !s->start_child || !s->source.settings) return 0;
+    const uint32_t g=cup_rt_generation();
+    unsigned char *receiver=(unsigned char *)(uintptr_t)title_word(it+76u);
+    unsigned char *game_object=0;
+    if (cup_rt_typeof(receiver)!=CUP_FIRST_START_RECEIVER ||
+        !cup_u_read_component_gameobject(receiver,&game_object)) return 0;
+    title_put(it+88u,UINT32_MAX);
+    unsigned char *load=0,*owner=0,*child=0,*handle=0;
+    if (!cup_start_title_factory(&load,&owner,&child) ||
+        !cup_rt_store_ref(it,load,CUP_START_TITLE_DATA) ||
+        !cup_rt_store_ref(it+4u,owner,CUP_START_TITLE_OVERRIDE) ||
+        !s->start_child(s->context,receiver,child,cup_start_title_move_original,&s->source,&handle) ||
+        g!=cup_rt_generation() ||
+        cup_rt_typeof(handle)!=CUP_START_TITLE_HANDLE ||
+        title_word(child+12u)!=1u || title_word(child+4u)!=0u ||
+        !cup_rt_store_ref(it+80u,handle,CUP_START_TITLE_HANDLE)) return 0;
+    if (!it[84]) title_put(it+88u,6u);
+    *current=handle;
+    *more=1u;
+    return 1;
+}
 """.replace("@OFFSET@",str(settings_at))
 
 
@@ -149,8 +193,11 @@ def verify_arm11(source,settings_at,compiler):
     from .cuphead_player_template_native import run_private_arm11
     run_private_arm11(source+r"""
 static _Alignas(8) unsigned char arena[32768];
-static unsigned char *value;
+#include "cuphead_unity_create.h"
+static unsigned char *value,*parent,*receiver;
 static unsigned good,calls,reset;
+static CupFirstStart scheduler;
+static CupStartTitleCoroutine coroutine;
 static int settings(void *context,unsigned char **out)
 {
     if (context!=&good) return 0;
@@ -158,6 +205,16 @@ static int settings(void *context,unsigned char **out)
     if (reset) return cup_rt_bind_arena(arena,sizeof arena);
     if (!good) return 0;
     *out=value;
+    return 1;
+}
+static int later(void *ctx,unsigned char *it,uint32_t *more,unsigned char **current)
+{
+    (void)current;
+    const unsigned char *d=(const unsigned char *)(uintptr_t)title_word(it);
+    if (ctx!=&scheduler || it!=parent || title_word(it+88u)!=6u || calls!=1u ||
+        title_word(it+80u)!=(uint32_t)(uintptr_t)coroutine.handle ||
+        !cup_rt_matches_payload(d,CUP_START_TITLE_DATA,1u) || d[0]!=1u) return 0;
+    *more=0u;
     return 1;
 }
 int main(void)
@@ -197,6 +254,23 @@ int main(void)
     reset=1;
     if (cup_start_title_move_original((void *)&source,iter,&more,&current) ||
         cup_start_title_move_original((void *)&source,iter,&more,&current)) return 10;
+    reset=calls=0;
+    value=cup_rt_new(CUP_BOOT_SETTINGS_TYPE,56u);
+    unsigned char *go=cup_rt_new(CUP_NATIVE_GAMEOBJECT,4u);
+    receiver=cup_rt_new(CUP_FIRST_START_RECEIVER,4u);
+    parent=cup_rt_new(CUP_FIRST_START_ITERATOR,92u);
+    if (!value || !go || !receiver || !parent || !cup_u_register(go,go) ||
+        !cup_u_register(receiver,go) || !cup_rt_store_ref(parent+76u,receiver,CUP_FIRST_START_RECEIVER)) return 11;
+    value[@TEST_OFFSET@]=1;
+    title_put(parent+88u,4u);
+    CupStartTitleParent s={&coroutine,source,cup_start_title_coroutine_start,{later,&scheduler}};
+    if (!cup_start_title_coroutine_bind(&coroutine,&scheduler,cup_start_title_move_original) ||
+        cup_start_title_coroutine_bind(&coroutine,&scheduler,cup_start_title_move_original) ||
+        cup_first_start(&scheduler,1u,receiver,parent,cup_start_title_move_parent,&s)!=CUP_FIRST_START_HANDOFF ||
+        !cup_first_start_yielded(&scheduler,&current) || current!=coroutine.handle || calls ||
+        cup_first_start_poll_handoff(&scheduler,2u,cup_start_title_coroutine_poll,&coroutine)!=CUP_FIRST_START_HANDOFF ||
+        calls || cup_first_start_poll_handoff(&scheduler,3u,cup_start_title_coroutine_poll,&coroutine)!=CUP_FIRST_START_DONE ||
+        calls!=1u || !coroutine.done) return 12;
     return 0;
 }
-""".replace("@TEST_OFFSET@",str(settings_at)),compiler)
+""".replace("@TEST_OFFSET@",str(settings_at)),compiler,extra_sources=("cuphead_first_start.c","cuphead_start_title_coroutine.c"))

@@ -77,6 +77,33 @@ CupFirstStartStep cup_first_start_tick(CupFirstStart *s,uint32_t frame)
     return evaluate(s,frame);
 }
 
+CupFirstStartStep cup_first_start_poll_handoff(CupFirstStart *s,uint32_t frame,
+                                             CupFirstStartAwaitPoll poll,void *context)
+{
+    if (!s || !poll || s->state!=HANDOFF || s->busy || !frame || frame<s->frame)
+        return CUP_FIRST_START_REJECT;
+    if (!live(s) || !cup_rt_typeof(s->yielded)) {
+        s->state=FAIL;
+        return CUP_FIRST_START_FAIL;
+    }
+    if (frame==s->frame) return CUP_FIRST_START_HANDOFF;
+    uint32_t ready=2;
+    const unsigned char *child=s->yielded;
+    s->busy=1;
+    const int ok=poll(context,frame,child,&ready);
+    s->busy=0;
+    if (ok!=1 || !live(s) || ready>1 || s->yielded!=child || !cup_rt_typeof(child)) {
+        s->state=FAIL;
+        return CUP_FIRST_START_FAIL;
+    }
+    if (!ready) {
+        s->frame=frame;
+        return CUP_FIRST_START_HANDOFF;
+    }
+    s->yielded=0;
+    return evaluate(s,frame);
+}
+
 int cup_first_start_yielded(const CupFirstStart *s,unsigned char **out)
 {
     if (!s || !out || s->busy || s->state!=HANDOFF || !live(s) ||

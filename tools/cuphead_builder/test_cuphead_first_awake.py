@@ -1,4 +1,5 @@
 import copy
+import json
 import os
 from pathlib import Path
 import shlex
@@ -299,7 +300,26 @@ int main(void)
     return 0;
 }
 """,os.environ["ARM11_CC"],extra_sources=("cuphead_unity_create.c","cuphead_managed_string.c",
-                                               "cuphead_scene_membership.c"))
+                                               "cuphead_scene_membership.c","cuphead_scene_component_query.c"))
+
+    @unittest.skipUnless(audit() and os.getenv("ARM11_CC"),"requires original audit and ARM11 compiler")
+    def test_original_title_parent_waits_for_the_exact_child_arm11(self):
+        from tools.cuphead_builder.cuphead_start_title_arm import emit,verify_arm11
+        from tools.cuphead_builder.cuphead_boot_settings_source import layout
+        source=audit()
+        types_path=next((source.parent/n for n in ("CUPHEAD-MANAGED-TYPE-INDEX.json","types.json")
+                         if (source.parent/n).is_file()),None)
+        if types_path is None:
+            self.skipTest("requires original typed field audit")
+        cls,=(r for r in json.loads(types_path.read_text())["classes"]
+              if r["assembly"]==p.GAME and r.get("metadata_token")=="0x0200041d")
+        fields=((f["metadata_token"],f["name"],bytes.fromhex(f["signature_hex"]))
+                for f in cls["field_metadata"] if not f["static"])
+        offset,width=layout(fields)["forceOriginalTitleScreen"]
+        self.assertEqual(width,1)
+        methods=aot.read_methods(source,p.GAME)
+        verify_arm11(emit(methods,offset),offset,os.environ["ARM11_CC"])
+
 
     @unittest.skipUnless(os.getenv("ARM11_CC"),"requires ARM11 compiler")
     def test_boot_owner_name_updates_only_the_original_current_owner_on_arm11(self):

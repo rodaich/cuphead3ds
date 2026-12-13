@@ -45,5 +45,12 @@ int cup_first_start_ready(const CupFirstStart *,uint32_t frame,unsigned char *re
 CupFirstStartStep cup_first_start(CupFirstStart *, uint32_t frame, unsigned char *receiver,
     unsigned char *iterator, CupFirstStartMove, void *context);
 CupFirstStartStep cup_first_start_tick(CupFirstStart *, uint32_t frame);
+/* The live engine polls the exact object yielded by original MoveNext.
+ * A successful poll reports ready=0 or ready=1 for this frame. It can drive
+ * the real child, but must not call into this parent scheduler again. */
+typedef int (*CupFirstStartAwaitPoll)(void *,uint32_t,const unsigned char *,uint32_t *);
+CupFirstStartStep cup_first_start_poll_handoff(CupFirstStart *,uint32_t,
+                                             CupFirstStartAwaitPoll,void *);
+
 int cup_first_start_yielded(const CupFirstStart *, unsigned char **out);
 #endif

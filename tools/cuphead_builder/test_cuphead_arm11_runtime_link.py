@@ -17,6 +17,9 @@ class Arm11RuntimeLinkTests(unittest.TestCase):
         units={p.name for p in link.sources(link.NATIVE)}
         self.assertNotIn("cuphead_settings_pref_store.c",units)
         self.assertNotIn("cuphead_boot_settings_session.c",units)
+        self.assertNotIn("cuphead_start_fx_payload_stdio.c",units)
+        self.assertIn("cuphead_start_fx_payload.c",units)
+        self.assertIn("cuphead_start_title_coroutine.c",units)
         self.assertIn("cuphead_boot_prefab_structure.c",units)
 
     def test_specialization_requires_both_source_and_receipt(self):

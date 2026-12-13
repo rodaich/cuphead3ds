@@ -134,7 +134,7 @@ def iterator_storage(entries,*,move_fields=False):
     for tok,name,sig in entries:
         width,alignment,_,_=field_shape(sig,class_word)
         offset=(offset+alignment-1)&-alignment
-        if tok==CAPTURE or (move_fields and tok in {"0x04006058","0x04006059","0x0400605a"}):
+        if tok==CAPTURE or (move_fields and tok in {"0x04006044","0x04006045","0x04006058","0x04006059","0x0400605a"}):
             selected[tok]={"owner":ITERATOR_NAME,"owner_token":ITERATOR_TAG,
                       "symbol":ITERATOR_NAME+"::"+name,"signature_hex":sig.hex(),"offset":offset}
         offset+=width
