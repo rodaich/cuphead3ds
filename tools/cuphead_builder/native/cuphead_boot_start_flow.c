@@ -84,7 +84,16 @@ int cup_boot_start_flow_bind(CupBootStartFlow *s,uint32_t g,const CupBootStartMe
     if (!cup_start_fx_animation_task_bind(&s->grain,g,&v->clock,m->animate_child) ||
         !cup_start_title_coroutine_bind(&s->title_task,&s->parent,m->title_child)) return 0;
     s->original=*m;
-    s->services=*v;
+    /* Bind the engine services individually; the freestanding ARM11
+     * flow is also linked into verification units without a libc memcpy. */
+    s->services.textures=v->textures;
+    s->services.clock=v->clock;
+    s->services.renderer=v->renderer;
+    s->services.settings=v->settings;
+    s->services.fonts=v->fonts;
+    s->services.later=v->later;
+    s->services.await_engine=v->await_engine;
+    s->services.await_context=v->await_context;
     s->entry=(CupFirstStartContinuation){m->fx_parent,&s->fx};
     s->fx=(CupFirstStartFx){s,retained,find_fx,cached,initialize,{m->title_parent,&s->title}};
     s->effect=(CupStartFxInitialize){s,supports,material_truth,material_destroy,animate};
