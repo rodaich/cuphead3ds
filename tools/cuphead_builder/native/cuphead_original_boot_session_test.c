@@ -16,7 +16,12 @@ static unsigned char *boot,*boot_owner,*boot_transform,*title_owner,*title_trans
 static uint32_t awake_count, inputs, draws, label, activated, delta_calls, hydration, retired, materialized;
 static unsigned char *wait;
 static unsigned fail_activation;
-static uint32_t authored_preloads;
+static uint32_t authored_preloads,ready_calls;
+static const uint16_t title_key[]={'s','c','e','n','e','_','t','i','t','l','e'}, atlas_key[]={'z',0x00e1};
+static const CupAuthoredPreloadString fixture_names[]={{atlas_key,2u}};
+const CupTitlePreloadCatalog cup_original_title_preload_catalog={
+    {title_key,11u},{{0x020003b2u,1u,1u,fixture_names},{0x020003afu,0u,0u,0}}
+};
 
 static int order(const CupSceneComponentRow *rows,uint32_t n,uint32_t *out,void *opaque)
 {
@@ -51,10 +56,15 @@ static int dlc(void *opaque,unsigned char **out)
     *out=0;
     return 1;
 }
-static int names(void *opaque,uint32_t type,const unsigned char *title,unsigned char **out)
+static int ready(void *opaque,uint32_t type,const CupTitlePreloadCatalog *catalog)
 {
-    if (opaque!=&authored_preloads || ++authored_preloads!=2u || type!=0x020003b2u || !title) return 0;
-    *out=(unsigned char *)title;
+    unsigned char *out=wait;
+    if (opaque!=&authored_preloads || authored_preloads!=1u || type!=0x020003b2u ||
+        catalog!=&cup_original_title_preload_catalog ||
+        device_pipeline.services.preload.preload_names(device_pipeline.services.preload.context,type,wait,&out) ||
+        out!=wait) return 0;
+    if (++ready_calls==1u) return 0;
+    ++authored_preloads;
     return 1;
 }
 static int asset(void *opaque,uint32_t type,const unsigned char *key,unsigned char *option,unsigned char **out)
@@ -76,7 +86,13 @@ static int advance(void *opaque,unsigned char *it,uint32_t *more,unsigned char *
     unsigned char *operation=0,*value_check=wait;
     CupStartPreload *p=&device_pipeline.services.preload;
     if (!p->dlc_load(p->context,&value_check) || value_check ||
-        !p->preload_names(p->context,0x020003b2u,name,&value_check) || value_check!=name ||
+        p->preload_names(p->context,0x020003b2u,name,&value_check) || value_check ||
+        !p->preload_names(p->context,0x020003b2u,name,&value_check)) return 0;
+    const unsigned char *slot=cup_rt_array_reference_slot(value_check,CUP_START_PRELOAD_NAMES,0u);
+    uint16_t unit;
+    if (!slot) return 0;
+    const uint32_t address=(uint32_t)slot[0] | (uint32_t)slot[1]<<8 | (uint32_t)slot[2]<<16 | (uint32_t)slot[3]<<24;
+    if (!cup_rt_string_char_at((const unsigned char *)(uintptr_t)address,1u,&unit) || unit!=0x00e1 ||
         !p->load_asset(p->context,0x020003afu,name,wait,&value_check) || value_check!=wait)
         return 0;
     for (uint32_t i=88u;i<92u;++i) it[i]=255u;
@@ -219,7 +235,8 @@ int main(int argc,char **argv)
     if (!test_invalid_wait_samples(wait)) return 13;
     static CupOriginalDeviceBootServices svc;
     svc.pipeline.boot.clock=clock;
-    svc.pipeline.preload=(CupStartPreload){&authored_preloads,dlc,names,asset,0};
+    svc.pipeline.preload=(CupStartPreload){&authored_preloads,dlc,0,asset,0};
+    svc.preload_ready=ready;
     svc.title=title_services;
     svc.context=&inputs;
     svc.prepare=prepare_opening;

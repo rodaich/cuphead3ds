@@ -36,7 +36,8 @@ BOOT_SCENE=frozenset({"cup_boot_scene_source_info","cup_boot_scene_forest_contra
                      "cup_boot_scene_materialize_structure"})
 TITLE_SCENE=frozenset({"cup_title_scene_source_info","cup_title_scene_forest_contract",
                       "cup_title_scene_materialize_structure",
-                      "cup_original_title_sprites","cup_original_title_bind_sprites"})
+                      "cup_original_title_sprites","cup_original_title_bind_sprites",
+                      "cup_original_title_preload_catalog"})
 DEVICE_BOOT=frozenset({"cup_original_device_boot_open","cup_original_device_boot_tick",
                        "cup_original_device_boot_load"})
 TITLE_LOADER=frozenset({"cup_original_title_loader_bind","cup_original_title_loader_step"})
@@ -202,7 +203,7 @@ def build(directory,assembly,output,devkitpro):
         objs=[]
         for unit in (PLATFORM/"cuphead_original_startup_3ds.c",PLATFORM/"cuphead_original_title_loader.c",
                      PLATFORM/"cuphead_original_device_boot.c",
-                     NATIVE/"cuphead_hid_3ds.c",
+                     NATIVE/"cuphead_hid_3ds.c",NATIVE/"cuphead_title_preload_names.c",
                      NATIVE/"cuphead_settings_pref_store.c",NATIVE/"cuphead_boot_settings_session.c"):
             obj=tmp/(unit.stem+".o")
             invoke((cc,*arch,"-D__3DS__","-O2","-std=gnu11","-Wall","-Wextra","-Werror",
