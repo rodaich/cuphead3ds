@@ -161,7 +161,7 @@ def prepare_payload(player, source, order, output, *, loader=read_payload_bundle
     return dict(schema=1,bundle_sha256=source["bundle_sha"],bytes=offset,rows=rows)
 
 
-def emit_payload_catalog(catalog):
+def emit_payload_catalog(catalog, *, bc3=False):
     """Compile expected lengths and hashes separately from untrusted SD bytes."""
     digest=catalog["bundle_sha256"]
     rows=catalog["rows"]
@@ -180,9 +180,11 @@ def emit_payload_catalog(catalog):
                      ",".join(f"0x{x:02x}" for x in bytes.fromhex(h))+"}}")
         offset+=n
     need(offset==catalog["bytes"])
+    symbol="cup_original_screen_fx_bc3" if bc3 else "cup_original_screen_fx_payloads"
+    need(not bc3 or all(r["format"]==12 for r in rows))
     return (
         '#include "cuphead_start_fx_payload.h"\n'
         'static const CupStartFxPayloadRow opening_mips[]={\n'+",\n".join(lines)+'\n};\n'
-        'const CupStartFxPayloadCatalog cup_original_screen_fx_payloads={'
+        f'const CupStartFxPayloadCatalog {symbol}={{'
         f'"{digest}",opening_mips,{len(rows)}u,{offset}u'+'};\n'
     )

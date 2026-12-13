@@ -16,6 +16,7 @@ typedef struct {
 } CupStartFxPayloadCatalog;
 
 extern const CupStartFxPayloadCatalog cup_original_screen_fx_payloads;
+extern const CupStartFxPayloadCatalog cup_original_screen_fx_bc3;
 
 /* A single private archive, never a lookup by asset name or arbitrary path.
    Callbacks must be synchronous. Read succeeds only after obtaining the

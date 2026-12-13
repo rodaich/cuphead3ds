@@ -484,6 +484,7 @@ def main():
     p.add_argument("mode",choices=("prepare","prepare-native","verify"))
     p.add_argument("root",type=Path)
     p.add_argument("--prove-native",action="store_true")
+    p.add_argument("--crunch-decoder",type=Path)
     args=p.parse_args()
     root=args.root
     try:
@@ -555,6 +556,21 @@ def main():
             else:
                 print(f"Original first Start FX payload: textures={len(catalog['rows'])} "
                       "full_mip_chains=true rendering=false")
+                if args.crunch_decoder is not None:
+                    from .cuphead_start_fx_bc3 import restore,RestoreError
+                    try:
+                        restored,levels=restore(archive,fx_source,order,catalog,
+                                                root/"screen-fx-bc3.private.bin",args.crunch_decoder)
+                        exclusive_write(root/"screen-fx-bc3.private.json",
+                                        json.dumps(restored,separators=(",",":")).encode("ascii"))
+                        exclusive_write(root/"screen-fx-bc3.private.c",
+                                        emit_payload_catalog(restored,bc3=True).encode("ascii"))
+                    except (ValueError,OSError,RuntimeError,TypeError,KeyError,ImportError) as exc:
+                        phase=str(exc) if isinstance(exc,RestoreError) else "decoder_unverified"
+                        print(f"Original first Start FX BC3: phase={phase} rendering=false")
+                    else:
+                        print(f"Original first Start FX BC3: textures={len(order)} mips={levels} "
+                              "base_parity=true rendering=false")
             if args.prove_native:
                 from .cuphead_start_fx_order import verify_cache_arm11
                 try:

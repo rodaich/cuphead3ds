@@ -15,6 +15,8 @@ on:
       - 'tools/cuphead_builder/cuphead_boot_audio_bgm.py'
       - 'tools/cuphead_builder/cuphead_start_fx_order.py'
       - 'tools/cuphead_builder/*cuphead_start_fx_payload.py'
+      - 'tools/cuphead_builder/*cuphead_start_fx_bc3.py'
+      - 'tools/cuphead_builder/host/cuphead_unity_crunch.cpp'
       - 'tools/cuphead_builder/native/cuphead_start_fx_cache.*'
       - 'tools/cuphead_builder/test_cuphead_start_fx_source.py'
       - 'tools/cuphead_builder/native/cuphead_boot_audio_predicate_list.*'
@@ -48,7 +50,7 @@ jobs:
         with:
           dotnet-version: '8.0.x'
       - name: Test archive scope
-        run: python -m unittest tools.cuphead_builder.test_cuphead_boot_audio_windows_inputs tools.cuphead_builder.test_cuphead_boot_noise_observation tools.cuphead_builder.test_cuphead_boot_audio_launch_status tools.cuphead_builder.test_cuphead_start_fx_source tools.cuphead_builder.test_cuphead_start_fx_payload
+        run: python -m unittest tools.cuphead_builder.test_cuphead_boot_audio_windows_inputs tools.cuphead_builder.test_cuphead_boot_noise_observation tools.cuphead_builder.test_cuphead_boot_audio_launch_status tools.cuphead_builder.test_cuphead_start_fx_source tools.cuphead_builder.test_cuphead_start_fx_payload tools.cuphead_builder.test_cuphead_start_fx_bc3
       - name: Stage the authorized original privately
         env:
           CUPHEAD_INSTALLATION_URL: ${{ secrets.CUPHEAD_INSTALLATION_URL }}
@@ -62,6 +64,10 @@ jobs:
           python -m pip install UnityPy==1.25.4 Pillow dnfile dncil TypeTreeGeneratorAPI==0.0.10 ziglang==0.17.1 unicorn==2.1.4 pyelftools==0.33
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           python -m tools.cuphead_builder.cuphead_boot_noise_observation prepare "$env:RUNNER_TEMP/cuphead-audio-private"
+      - name: Build the pinned host-only Unity Crunch decoder
+        continue-on-error: true
+        shell: pwsh
+        run: python -m tools.cuphead_builder.cuphead_start_fx_bc3 "$env:RUNNER_TEMP/cuphead-audio-private/fx-crunch-decoder.exe"
       - name: Prove the private original ARM11 callback before weaving
         continue-on-error: true
         shell: pwsh
@@ -75,7 +81,10 @@ jobs:
         run: |
           $root = "$env:RUNNER_TEMP/cuphead-audio-private"
           if (Test-Path -LiteralPath "$root/receipts/identity.private.txt" -PathType Leaf) {
-            python -m tools.cuphead_builder.cuphead_boot_noise_observation verify "$root" --prove-native
+            $fxDecoder = "$root/fx-crunch-decoder.exe"
+            $fxArgs = @()
+            if (Test-Path -LiteralPath $fxDecoder -PathType Leaf) { $fxArgs += @("--crunch-decoder", $fxDecoder) }
+            python -m tools.cuphead_builder.cuphead_boot_noise_observation verify "$root" --prove-native @fxArgs
             exit $LASTEXITCODE
           }
       - name: Remove all private inputs and observations
