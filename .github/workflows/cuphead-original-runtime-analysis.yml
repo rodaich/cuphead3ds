@@ -611,10 +611,27 @@ jobs:
         run: |
           set -euo pipefail
           game="$(cat /tmp/cuphead-game-path.txt)"
+          summary="$(mktemp "$RUNNER_TEMP/title-preload-status-XXXXXX")"
+          trap 'rm -f -- "$summary"' EXIT
+          status=0
           python -m tools.cuphead_builder.cuphead_start_preload_arm \
             "$game/Cuphead_Data/Managed/Assembly-CSharp.dll" \
             build/cuphead-full-runtime-audit/CUPHEAD-MANAGED-METHODS.jsonl \
-            --arm11-cc arm-none-eabi-gcc
+            --arm11-cc arm-none-eabi-gcc | tee "$summary" || status=$?
+          python - "$summary" <<'PY_STATUS'
+          import re, sys
+          from pathlib import Path
+          from tools.cuphead_builder.cuphead_start_preload_arm import PreloadPhase
+          phases = "|".join(x.value for x in PreloadPhase)
+          allowed = re.compile(
+              rf"Original title preload proof: (?:phase=(?:{phases}|input_or_emission)"
+              r"|arm11=false|arm11=true build_index=1 services=fixture) scene=false"
+          )
+          for line in Path(sys.argv[1]).read_text(encoding="ascii").splitlines():
+              if allowed.fullmatch(line):
+                  print(f"::notice title=Original title preload validation::{line}")
+          PY_STATUS
+          exit "$status"
 
       - name: Resolve the original title audio resource and prefab privately
         continue-on-error: true

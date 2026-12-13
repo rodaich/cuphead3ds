@@ -104,8 +104,8 @@ def _prove(md,game,digest,set_phase):
     exact_body(md.game,game,0xe8e,MOVE&0xffffff,"MoveNext","200002",edges=EDGES,branches=BRANCHES)
     set_phase(PreloadPhase.ITERATOR_STORAGE)
     layout,sizes=prove_iterator_storage(md,digest,move_fields=True,preload_fields=True)
-    for id,(off,sig) in SLOTS.items():
-        slot=layout[f"0x{0x04000000|id:08x}"]
+    for field_rid,(off,sig) in SLOTS.items():
+        slot=layout[f"0x{0x04000000|field_rid:08x}"]
         need((slot["offset"],slot["signature_hex"],slot["object_size"])==(off,sig,92))
     need(sizes["0x02000e8e"]==92)
     set_phase(PreloadPhase.CLOSED_LOADERS)
