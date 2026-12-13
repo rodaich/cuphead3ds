@@ -852,11 +852,42 @@ class RawStorage:
             raise
         return tok,name
 
+    def prove_local_generic_reference(self,row,arity):
+        """A verified same-image closed class is a managed reference slot.
+
+        This authenticates only the slot, not allocation of the generic
+        instance, argument constraints, method execution or a fake payload.
+        """
+        label="unsupported_generic_storage"
+        need(self.assembly==ASSEMBLY and self.digest==ASSET_LOADER_GAME_SHA and
+             id(row) in self.type_ids and not row.Flags.tdInterface,label)
+        params=[g for g in rows(self.tables,"GenericParam") if g.Owner.row is row]
+        need(sorted(g.Number for g in params)==list(range(arity)),label)
+        trail=set()
+        while True:
+            need(id(row) not in trail and len(trail)<16 and not row.Flags.tdInterface,label)
+            trail.add(id(row))
+            parent=row.Extends
+            if table_name(parent)=="TypeDef":
+                need(parent.row is not None and id(parent.row) in self.type_ids,label)
+                row=parent.row
+                continue
+            need(table_name(parent)=="TypeRef" and parent.row is not None and
+                 id(parent.row) in self.ref_ids,label)
+            name=type_name(parent.row)
+            need(name in ("System.Object","System.MulticastDelegate"),label)
+            self.scoped(parent.row,"mscorlib",name)
+            return
+
     def resolve_closed_container(self,coded,arity):
-        need(coded&3==1 and 0<coded>>2<=len(self.refs),"unsupported_generic_storage")
+        label="unsupported_generic_storage"
+        kind=coded&3
+        need(kind in (0,1) and 0<coded>>2<=len(self.refs if kind else self.types),label)
         row,_,tok=self.row(coded)
         name=type_name(row)
-        label="unsupported_generic_storage"
+        if kind==0:
+            self.prove_local_generic_reference(row,arity)
+            return tok,name
         delegate=MONO_CLOSED_DELEGATES.get(name)
         is_hashset=name==MONO_HASHSET
         if delegate:
@@ -1067,6 +1098,47 @@ class RawStorage:
             need(offset<=512 and len(references)<=64,label)
         return (offset+alignment-1)&-alignment,alignment,tuple(references)
 
+    def linked_ui_primitive_value(self,ref,name):
+        """Prove small scalar-only values from the exact linked Unity SDK."""
+        label="opaque_value_storage"
+        scope=ref.ResolutionScope
+        need(self.assembly==UNITY_UI+".dll" and self.digest==AUDITED_UI_SHA and
+             name.startswith("UnityEngine.") and table_name(scope)=="AssemblyRef" and
+             scope.row is not None,label)
+        module=str(scope.row.Name)
+        if module=="UnityEngine":
+            module=str(self.engine_forwarder(ref,name).Name)
+        need(module in ENGINE_OBJECT_IMAGE_SCOPES,label)
+        table,target=self.scoped(ref,module,name)
+        need(not target.Flags.tdInterface and not target.Flags.tdAbstract and
+             not any(g.Owner.row is target for g in rows(table,"GenericParam")),label)
+        parent=target.Extends
+        need(table_name(parent)=="TypeRef" and parent.row is not None and
+             any(r is parent.row for r in rows(table,"TypeRef")),label)
+        base=type_name(parent.row)
+        need(base in ("System.Enum","System.ValueType"),label)
+        self.scoped(parent.row,"mscorlib",base)
+        fields=tuple(e.row for e in target.FieldList if not e.row.Flags.fdStatic)
+        need(1<=len(fields)<=16 and all(any(r is f for r in rows(table,"Field")) and
+             not f.Flags.fdLiteral and not f.Flags.fdHasFieldRVA for f in fields) and
+             not any(r.Field.row in fields for r in rows(table,"FieldLayout")),label)
+        signatures=tuple(blob(f.Signature) for f in fields)
+        if base=="System.Enum":
+            need(len(fields)==1 and str(fields[0].Name)=="value__" and
+                 fields[0].Flags.fdSpecialName and fields[0].Flags.fdRTSpecialName and
+                 signatures[0] in {b"\x06"+bytes([x]) for x in (4,5,6,7,8,9)}
+                 and not any(l.Parent.row is target for l in rows(table,"ClassLayout")),label)
+            w=SCALARS[signatures[0][1]]
+            return w,w
+        need(target.Flags.tdSequentialLayout and not target.Flags.tdExplicitLayout and
+             all(len(sig)==2 and sig[0]==6 and sig[1] in SCALARS for sig in signatures),label)
+        try:
+            size,align,refs,_=self.md.value_layout(table,target)
+        except ValueError:
+            raise StageStorageError(label) from None
+        need(0<size<=64 and align in (1,2,4) and not refs,label)
+        return size,align
+
     def value_shape(self,coded,trail=()):
         row,kind,tok=self.row(coded)
         name=type_name(row)
@@ -1077,7 +1149,8 @@ class RawStorage:
                 need(not trail,"unsupported_ui_value_reference")
                 return self.driven_rect_tracker(row)
             names=ENGINE_VALUE_FIELDS.get(name)
-            need(names is not None,"opaque_value_storage")
+            if names is None:
+                return self.linked_ui_primitive_value(row,name)
             width=len(names)*4
             table,target=self.scoped(row,"UnityEngine.CoreModule",name)
             parent=target.Extends
@@ -1330,7 +1403,8 @@ class RawStorage:
                     exc.private.setdefault("type_token",tok)
                 raise
             layout["ref_types"][tok]=label
-            layout["external_types"][tok]=label
+            if coded&3:
+                layout["external_types"][tok]=label
             return 4,4,tok,"closed_generic_class"
 
         def resolve_tween(coded,arity,sig,at):

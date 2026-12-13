@@ -115,6 +115,18 @@ def bind_native_title(graph,scripts,metadata,image,plan,candidates):
             if value:
                 category=SAFE_MANAGED_BASE_TYPES.get(value) or SAFE_UI_REFERENCE_FAMILIES.get(value) or "other"
                 families[scope+"_"+category]+=1
+        module=exc.private.get("assembly") or exc.private.get("opaque_module")
+        sdk={"UnityEngine":"unity_facade","UnityEngine.CoreModule":"unity_core",
+             "UnityEngine.TextRenderingModule":"unity_text","UnityEngine.InputLegacyModule":"unity_input",
+             "UnityEngine.VideoModule":"unity_video","UnityEngine.UIModule":"unity_ui_core",
+             "UnityEngine.UI":"unity_ui","UnityEngine.EventSystems":"unity_event",
+             "Rewired_Core":"rewired","System.Core":"clr_core","mscorlib":"clr"}
+        if module:
+            families[scope+"_module_"+sdk.get(module,"other")]+=1
+        origin=exc.private.get("opaque_origin")
+        if origin in ("linked","nested","local_enum","local_struct","local_other"):
+            families[scope+"_origin_"+origin]+=1
+
 
     if candidates:
         raw=RawStorage(metadata,image)

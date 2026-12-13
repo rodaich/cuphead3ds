@@ -62,6 +62,55 @@ class StageManagedStorageTests(unittest.TestCase):
         self.assertEqual(error.exception.private["opaque_origin"],"linked")
         self.assertEqual(error.exception.private["opaque_module"],"Fixture.Module")
 
+    def test_local_closed_generic_slot_requires_exact_game_and_clr_parent(self):
+        from unittest.mock import patch
+        raw,_,_,child=fixture()
+        obj=Row(TypeNamespace="System",TypeName="Object")
+        child.Extends=link("TypeRef",obj)
+        raw.refs.append(obj)
+        raw.ref_ids[id(obj)]=len(raw.refs)
+        raw.scoped=lambda ref,module,name: (None,obj) if (ref,module,name)==(
+            obj,"mscorlib","System.Object") else self.fail("wrong CLR scope")
+        raw.tables.GenericParam=Row(rows=[Row(Owner=Row(row=child),Number=0)])
+        coded=len(raw.types)<<2
+        with self.assertRaisesRegex(m.StageStorageError,"unsupported_generic_storage"):
+            raw.resolve_closed_container(coded,1)
+        with patch.object(m,"ASSET_LOADER_GAME_SHA",raw.digest):
+            self.assertEqual(raw.resolve_closed_container(coded,1),("0x0200035d","FixtureSprite"))
+            with self.assertRaisesRegex(m.StageStorageError,"unsupported_generic_storage"):
+                raw.resolve_closed_container(coded,2)
+            obj.TypeName="ValueType"
+            with self.assertRaisesRegex(m.StageStorageError,"unsupported_generic_storage"):
+                raw.resolve_closed_container(coded,1)
+
+    def test_linked_ui_primitive_storage_is_proven_from_exact_sdk_metadata(self):
+        raw,_,_,child=fixture()
+        raw.assembly=m.UNITY_UI+".dll"
+        raw.digest=m.AUDITED_UI_SHA
+        name="UnityEngine.FixtureEnum"
+        ref=Row(TypeNamespace="UnityEngine",TypeName="FixtureEnum",
+                ResolutionScope=link("AssemblyRef",Row(Name="UnityEngine.CoreModule")))
+        base=Row(TypeNamespace="System",TypeName="Enum")
+        field=child.FieldList[0].row
+        field.Name="value__"
+        field.Signature=b"\x06\x05"
+        field.Flags.fdRTSpecialName=field.Flags.fdSpecialName=True
+        child.FieldList=child.FieldList[:1]
+        child.Extends=link("TypeRef",base)
+        table=Row(TypeRef=Row(rows=[base]),Field=Row(rows=[field]))
+        def prove(q,module,label):
+            if (q,module,label)==(ref,"UnityEngine.CoreModule",name): return table,child
+            if (q,module,label)==(base,"mscorlib","System.Enum"): return None,base
+            self.fail("wrong linked scope")
+        raw.scoped=prove
+        self.assertEqual(raw.linked_ui_primitive_value(ref,name),(1,1))
+        field.Signature=b"\x06\x0e"
+        with self.assertRaisesRegex(m.StageStorageError,"opaque_value_storage"):
+            raw.linked_ui_primitive_value(ref,name)
+        raw.digest="0"*64
+        with self.assertRaisesRegex(m.StageStorageError,"opaque_value_storage"):
+            raw.linked_ui_primitive_value(ref,name)
+
     def test_scope_name_mismatch_records_callsite_and_refuses_before_loading(self):
         raw,_,_,_=fixture()
         ref=Row(TypeNamespace="Fixture",TypeName="Wrong",
