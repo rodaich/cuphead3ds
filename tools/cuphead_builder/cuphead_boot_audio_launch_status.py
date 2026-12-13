@@ -68,14 +68,22 @@ EXCEPTION_TYPES={
     "DllNotFoundException":"native_library_unavailable",
     "EntryPointNotFoundException":"native_entry_unavailable",
     "NotSupportedException":"not_supported",
+    "BadImageFormatException":"bad_image",
+    "MissingMethodException":"missing_method",
+    "TypeLoadException":"type_load",
+    "MethodAccessException":"method_access",
+    "InvalidProgramException":"invalid_il",
+    "VerificationException":"verification",
     "FileNotFoundException":"file_not_found",
     "UnauthorizedAccessException":"access_denied",
 }
 EXCEPTION_HEADER=re.compile(r"^\s*(?:[A-Za-z_][A-Za-z0-9_]*\.)*([A-Z][A-Za-z]+Exception):")
 INIT_FRAME=re.compile(r"^\s*(?:at\s+)?Cuphead\.Init\s*\(")
+STEAM_FRAME=re.compile(r"^\s*(?:at\s+)?(?:SteamManager\.(?:Awake|OnEnable|\.ctor)|"
+                       r"OnlineInterfaceSteam\.Init|OnlineManager\.Init)\s*\(")
 
 
-def startup_init_errors(text):
+def startup_init_errors(text,frame=INIT_FRAME):
     """Join fixed class+stack context; never echo log lines or error content."""
     last=None
     classes=set()
@@ -85,14 +93,40 @@ def startup_init_errors(text):
             last=EXCEPTION_TYPES.get(header.group(1),"other_managed"),0
         elif last:
             kind,count=last
-            if INIT_FRAME.match(line):
+            if frame.match(line):
                 classes.add(kind)
             last=(kind,count+1) if count<22 and (not line or line[0].isspace() or "(" in line) else None
     return ",".join(sorted(classes)) or "none_observed"
 
 
+def read_tail(path):
+    # Keep the original head contract for startup flags, and look at the
+    # bounded tail separately for component-JIT errors after loading assets.
+    try:
+        if not regular_file(path):
+            return ""
+        with path.open("rb") as file:
+            bom=file.read(2)
+            end=file.seek(0,2)
+            if end<=MAX_LOG:
+                return ""
+            pos=max(2,end-MAX_LOG)
+            utf16=bom in (b"\xff\xfe",b"\xfe\xff")
+            if utf16:
+                pos=(pos+1)&~1
+            file.seek(pos)
+            enc=("utf-16-le" if bom==b"\xff\xfe" else "utf-16-be") if utf16 else "utf-8"
+            content=file.read(MAX_LOG).decode(enc,errors="replace")
+            first,last=content.find("\n"),content.rfind("\n")
+            return content[first+1:last+1] if 0<=first<last else ""
+    except OSError:
+        return ""
+
+
 def summarize(root):
-    log, text = read_log(root / "unity.private.log")
+    path=root / "unity.private.log"
+    log, text = read_log(path)
+    exceptions=text+"\n"*26+read_tail(path)
     bits = {name: bool(re.search(pattern, text, re.M | re.I)) for name, pattern in SIGNALS.items()}
     receipt = root / "receipts"
     for role in ("manager", "selection", "roles"):
@@ -118,7 +152,8 @@ def summarize(root):
     role_error=role_errors[0] if len(role_errors)==1 else "ambiguous" if role_errors else "none"
     return ("log=" + log + " " + " ".join(f"{name}={int(value)}" for name, value in bits.items())
             + f" manager_failure_stage={stage} manager_failure_class={error} roles_failure_class={role_error}"
-            + f" startup_init_error={startup_init_errors(text)}")
+            + f" startup_init_error={startup_init_errors(exceptions)}"
+            + f" startup_steam_error={startup_init_errors(exceptions,STEAM_FRAME)}")
 
 
 def main():

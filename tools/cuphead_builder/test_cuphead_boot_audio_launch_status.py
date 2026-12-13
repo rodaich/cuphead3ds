@@ -75,3 +75,15 @@ class LaunchStatusTest(unittest.TestCase):
             "System.DllNotFoundException: private library\n"
             "  at Another.Init () in [private]\n"),
             "none_observed")
+
+    def test_late_steam_error_only_reports_fixed_class_and_context(self):
+        with TemporaryDirectory() as folder:
+            root=Path(folder)
+            data=(b"ordinary log contents\n"*(MAX_LOG//20+1) +
+                  b"System.DllNotFoundException: sensitive module\n"
+                  b"  at SteamManager.Awake () in [private]\n")
+            (root/"unity.private.log").write_bytes(data)
+            out=summarize(root)
+            self.assertIn("startup_steam_error=native_library_unavailable",out)
+            self.assertIn("startup_init_error=none_observed",out)
+            self.assertNotIn("sensitive",out)

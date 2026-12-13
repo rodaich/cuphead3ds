@@ -336,4 +336,4 @@ int main(void)
         "cuphead_boot_start_flow.c","cuphead_first_start.c","cuphead_start_title_coroutine.c",
         "cuphead_start_fx_animation_task.c","cuphead_startup_random.c","cuphead_start_fx_cache.c",
         "cuphead_managed_string.c","cuphead_unity_create.c","cuphead_scene_membership.c","cuphead_scene_component_query.c",
-    )+(("cuphead_boot_start_pipeline.c","cuphead_boot_statics.c","cuphead_delegate.c") if full_layout else ()))
+    )+(("cuphead_boot_start_pipeline.c","cuphead_boot_statics.c","cuphead_delegate.c","cuphead_player_manager_players.c") if full_layout else ()))

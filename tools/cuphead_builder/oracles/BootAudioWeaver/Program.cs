@@ -561,7 +561,7 @@ static class Program
                 code.Length==host.Count : code.Length==host.Count+host.Sites.Sum(s=>s.Reply==null?1:2)));
             int shift=0;
             foreach(var site in host.Sites) {
-                var anchor=code[site.Index+shift];
+                var anchor=code[site.Index+shift+(!original && site.Edge==0?1:0)];
                 Require(anchor.OpCode==site.Op);
                 if (site.Edge!=0)
                     Require(anchor.Operand is MethodReference call && call.Name==site.Name &&
@@ -582,9 +582,12 @@ static class Program
                         il.InsertAfter(anchor,dup);
                         anchor=dup;
                     }
-                    il.InsertAfter(anchor,il.Create(OpCodes.Call,game.ImportReference(hook)));
+                    if (site.Edge==0)
+                        il.InsertBefore(anchor,il.Create(OpCodes.Call,game.ImportReference(hook)));
+                    else
+                        il.InsertAfter(anchor,il.Create(OpCodes.Call,game.ImportReference(hook)));
                 } else {
-                    int next=site.Index+shift+1;
+                    int next=site.Index+shift+(site.Edge==0?0:1);
                     if (site.Reply!=null) Require(code[next++].OpCode==OpCodes.Dup);
                     Require(code[next].OpCode==OpCodes.Call && code[next].Operand is MethodReference hook &&
                         hook.DeclaringType.Scope is AssemblyNameReference scope && scope.Name==assembly);
