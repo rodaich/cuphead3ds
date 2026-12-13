@@ -243,6 +243,30 @@ def verify_bank(root,routes,*,loader=read_payload_bundle,legacy_payloads=None):
     return rows,reasons
 
 
+
+def legacy_catalog(rows,routes):
+    """Emit only a full bank's separately compiled names/lengths/digests."""
+    check(len(rows)==len(routes)==50,"font_legacy_catalog_scope")
+    definitions=['#include "cuphead_legacy_font_payload.h"']
+    records=[]
+    def vector(values):
+        return "{"+",".join(f"0x{x:02x}u" for x in values)+"}"
+    for i,(row,route) in enumerate(zip(rows[:20],routes[:20]),1):
+        kind,ordinal,bundle,asset=route
+        data=row.get("legacy_payload",{})
+        check((kind,ordinal)==(1,i) and (row["kind"],row["ordinal"],row["bundle"])==(kind,ordinal,bundle)
+              and type(asset) is str and 0<len(asset)<=512 and asset.isascii() and asset.isprintable()
+              and re.fullmatch(r"[a-z0-9_]{1,160}",bundle)
+              and data.get("file")==f"font-{i:02d}.sfnt"
+              and type(data.get("bytes")) is int and 12<=data["bytes"]<=MAX_FONT_BYTES
+              and re.fullmatch(r"[a-f0-9]{64}",data.get("sha256","")),"font_legacy_catalog_scope")
+        definitions.extend([f"static const uint16_t bundle{i}[]={vector(map(ord,bundle))};",
+                            f"static const uint16_t asset{i}[]={vector(map(ord,asset))};"])
+        digest=vector(bytes.fromhex(data["sha256"]))
+        records.append(f"    {{{data['bytes']}u,{len(bundle)}u,{len(asset)}u,bundle{i},asset{i},{digest}}},")
+    return ("\n".join([*definitions,"const CupLegacyFontRow cup_original_legacy_fonts[CUP_LEGACY_FONT_COUNT]={",
+                       *records,"};",""])).encode("ascii")
+
 def main(argv=None):
     p=argparse.ArgumentParser(description=__doc__)
     p.add_argument("installation",type=Path)
@@ -264,6 +288,8 @@ def main(argv=None):
             args.private_legacy_payload.mkdir(mode=0o700)
             for ordinal,raw in blobs.items():
                 exclusive_write(args.private_legacy_payload/f"font-{ordinal:02d}.sfnt",raw)
+            if len(blobs)==20:
+                exclusive_write(args.private_legacy_payload/"legacy-font-catalog.c",legacy_catalog(rows,routes))
         private={"schema":"boot-font-source-v1","raw_order_is_not_runtime_order":True,"rows":rows}
         exclusive_write(args.private_output,json.dumps(private,separators=(",",":")).encode("ascii"))
     except (ValueError,TypeError,OSError,KeyError,IndexError,AttributeError,RuntimeError):

@@ -73,6 +73,8 @@ on:
       - tools/cuphead_builder/native/cuphead_start_loaded.h
       - tools/cuphead_builder/cuphead_start_font_dispatch_arm.py
       - tools/cuphead_builder/cuphead_start_font_sources.py
+      - tools/cuphead_builder/native/cuphead_legacy_font_payload.h
+      - tools/cuphead_builder/native/cuphead_legacy_font_payload.c
       - tools/cuphead_builder/test_cuphead_start_font_sources.py
       - tools/cuphead_builder/native/cuphead_start_font_dispatch.h
       - tools/cuphead_builder/native/cuphead_start_fonts.h
@@ -554,6 +556,20 @@ jobs:
             build/cuphead-full-runtime-audit/CUPHEAD-MANAGED-METHODS.jsonl \
             "$RUNNER_TEMP/private-opening-fonts.json" \
             --private-legacy-payload "$RUNNER_TEMP/private-opening-font-payload"
+
+      - name: Compile the original legacy font catalog for ARM11
+        continue-on-error: true
+        env:
+          ARM11_CC: arm-none-eabi-gcc
+        run: |
+          set -euo pipefail
+          python -m unittest tools.cuphead_builder.test_cuphead_start_font_sources -v
+          test -s "$RUNNER_TEMP/private-opening-font-payload/legacy-font-catalog.c"
+          "$ARM11_CC" -march=armv6k -marm -mfloat-abi=hard -mfpu=vfp -std=c11 \
+            -Wall -Wextra -Werror -I tools/cuphead_builder/native \
+            -c "$RUNNER_TEMP/private-opening-font-payload/legacy-font-catalog.c" \
+            -o "$RUNNER_TEMP/private-legacy-font-catalog.o" >/dev/null 2>&1
+          echo "Original legacy font catalog: ARM11 compiled; rendering=false"
 
       - name: Compile the verified first original Awake without placeholder layouts
         continue-on-error: true
