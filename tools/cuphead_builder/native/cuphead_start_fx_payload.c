@@ -61,7 +61,8 @@ int cup_start_fx_payload_bind(CupStartFxPayload *s,uint32_t g,
     uint32_t end=0;
     for (uint32_t i=0;i<plan->count;++i) {
         const CupStartFxPayloadRow *r=catalog->rows+i;
-        if (r->offset!=end || !r->base_bytes || r->base_bytes>r->bytes ||
+        if (r->offset!=end || !r->bytes || r->base_bytes>r->bytes ||
+            (!r->base_bytes)!=(r->format==29u) ||
             r->bytes>CUP_START_FX_PAYLOAD_MAX-end || wrappers[i]) return 0;
         end+=r->bytes;
     }

@@ -3,6 +3,7 @@
 The output is private builder data, not GPU-ready texels. Decoding/paging is
 separate; neither the archive nor the catalog includes a renderer fallback.
 """
+from binascii import crc_hqx
 from hashlib import sha256
 import os
 import re
@@ -23,6 +24,54 @@ LINEAR={1:1,2:2,3:3,4:4,5:4,7:2,9:2,13:2,14:4,15:2,16:4,17:8,
 BC={10:8,12:16,24:16,25:16,26:8,27:16}
 LAYOUT={**{fmt:(1,n) for fmt,n in LINEAR.items()},**{fmt:(4,n) for fmt,n in BC.items()}}
 
+UNITY_DXT5_CRUNCH=29
+SUPPORTED_STORAGE=set(LAYOUT)|{UNITY_DXT5_CRUNCH}
+
+
+def crunch_chain(tree,width,height,mips,companion):
+    # Unity Crunch uses the CRN packed big-endian header, not concatenated
+    # BC3 mip blocks. Palettes, tables and levels stay intact together.
+    # https://github.com/Perfare/AssetStudio/blob/master/Texture2DDecoderNative/unitycrunch/crn_defs.h
+    def check(ok,phase):
+        if not ok:
+            raise ValueError("start_fx_crunch_"+phase)
+    inline=tree.get("image data",tree.get("image_data"))
+    stream=tree.get("m_StreamData")
+    check(type(inline) is bytes and type(stream) is dict,"byte_span")
+    n=len(inline) if inline else stream.get("size")
+    check(type(n) is int and 74<n<=MAX_ATLAS_PAYLOAD,"byte_span")
+    _,raw=_payload(tree,n,companion)
+    check(type(raw) is bytes and len(raw)==n,"byte_span")
+    data=memoryview(raw)
+    def be(at,width):
+        return int.from_bytes(data[at:at+width],"big")
+    head=be(2,2)
+    check(raw[:2]==b"Hx" and 70+4*mips<=head<n and be(6,4)==n and
+          (be(12,2),be(14,2),be(16,1),be(17,1),be(18,1),be(19,2))==(width,height,mips,1,2,0)
+          and max(width,height)<=4096,"header")
+    check((crc_hqx(data[6:head],0xffff)^0xffff)==be(4,2) and
+          (crc_hqx(data[head:],0xffff)^0xffff)==be(10,2),"crc")
+    levels=tuple(be(70+4*i,4) for i in range(mips))
+    check(head<=levels[0] and levels[-1]<n and all(a<b for a,b in zip(levels,levels[1:])),"layout")
+    spans=[]
+    for at in (33,41,49,57):
+        off,sz,entries=be(at,3),be(at+3,3),be(at+6,2)
+        if sz:
+            check(0<entries<=8192 and head<=off<off+sz<=levels[0],"layout")
+            spans.append((off,off+sz))
+        else:
+            check(not entries,"layout")
+    off,sz=be(67,3),be(65,2)
+    check(head<=off<off+sz<=levels[0],"layout")
+    spans.append((off,off+sz))
+    spans.sort()
+    check(all(a[1]<=b[0] for a,b in zip(spans,spans[1:])),"layout")
+    bc3=sum(_level_bytes(max(1,width>>i),max(1,height>>i),(4,16)) for i in range(mips))
+    complete=tree.get("m_CompleteImageSize")
+    check(type(complete) is int and complete in (n,bc3),"byte_span")
+    # There is no separately addressable raw base mip in a CRN container.
+    return raw,UNITY_DXT5_CRUNCH,0
+
 
 class OpeningTextureFormat(ValueError):
     def __init__(self, formats):
@@ -41,6 +90,8 @@ def encoded_chain(tree,obj,companion):
          type(tree.get("m_ImageCount")) is int and tree["m_ImageCount"]==1 and
          not tree.get("m_MipsStripped") and not tree.get("m_PlatformBlob") and
          not tree.get("m_IsPreProcessed"))
+    if fmt==UNITY_DXT5_CRUNCH:
+        return crunch_chain(tree,width,height,mips,companion)
     if fmt not in LAYOUT:
         raise OpeningTextureFormat({fmt})
     layout=LAYOUT[fmt]
@@ -80,8 +131,8 @@ def prepare_payload(player, source, order, output, *, loader=read_payload_bundle
                 # Report only the bounded numeric set; never log private per-texture data.
                 formats={members[cab].objects[pid].read().m_TextureFormat for cab,pid in order}
                 need(all(type(f) is int and 0<f<128 for f in formats))
-                if formats-LAYOUT.keys():
-                    raise OpeningTextureFormat(formats-LAYOUT.keys())
+                if formats-SUPPORTED_STORAGE:
+                    raise OpeningTextureFormat(formats-SUPPORTED_STORAGE)
                 for cab,pid in order:
                     member=members[cab]
                     obj=member.objects[pid]
@@ -93,7 +144,8 @@ def prepare_payload(player, source, order, output, *, loader=read_payload_bundle
                     raw,fmt,base_size=encoded_chain(
                         tree,obj,lambda name,off,n:read_companion(cab,name,off,n))
                     n=len(raw)
-                    need(fmt in formats and 0<base_size<=n<=MAX_ARCHIVE-offset)
+                    need(fmt in formats and 0<=base_size<=n<=MAX_ARCHIVE-offset and n>0 and
+                         (base_size==0)==(fmt==UNITY_DXT5_CRUNCH))
                     need(stream.write(raw)==n)
                     rows.append(dict(offset=offset,bytes=n,base_bytes=base_size,format=fmt,
                                      sha256=sha256(raw).hexdigest()))
@@ -121,7 +173,8 @@ def emit_payload_catalog(catalog):
         lo,n,base,fmt=(row[k] for k in ("offset","bytes","base_bytes","format"))
         h=row["sha256"]
         need(all(type(v) is int for v in (lo,n,base,fmt)) and lo==offset
-             and 0<base<=n<=MAX_ARCHIVE-offset and 0<fmt<256
+             and 0<=base<=n<=MAX_ARCHIVE-offset and n>0 and 0<fmt<256
+             and (base==0)==(fmt==UNITY_DXT5_CRUNCH)
              and re.fullmatch("[0-9a-f]{64}",h))
         lines.append(f"{{{lo}u,{n}u,{base}u,{fmt}u,{{"+
                      ",".join(f"0x{x:02x}" for x in bytes.fromhex(h))+"}}")

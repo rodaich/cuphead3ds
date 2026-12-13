@@ -547,7 +547,9 @@ def main():
                 safe={"unsupported_atlas_source_dimensions","unsupported_unity_texture_format",
                       "unverified_mip_count","unverified_texture_byte_span","invalid_bc7_block_mode",
                       "unverified_stream_metadata","unverified_unity_platform",
-                      "unsupported_texture_shape","start_fx_order_unverified"}
+                      "unsupported_texture_shape","start_fx_order_unverified",
+                      "start_fx_crunch_byte_span","start_fx_crunch_header",
+                      "start_fx_crunch_crc","start_fx_crunch_layout"}
                 label=str(exc) if str(exc) in safe else "unverified"
                 print(f"Original first Start FX payload: phase={label} payloads=false rendering=false")
             else:

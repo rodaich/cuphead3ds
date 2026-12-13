@@ -5,7 +5,7 @@
 #define CUP_START_FX_PAYLOAD_MAX (UINT32_C(768)<<20)
 
 typedef struct {
-    uint32_t offset,bytes,base_bytes,format;
+    uint32_t offset,bytes,base_bytes,format; /* 0 base_bytes means one Unity CRN container. */
     unsigned char digest[32];
 } CupStartFxPayloadRow;
 

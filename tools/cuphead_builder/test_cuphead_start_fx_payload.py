@@ -106,12 +106,46 @@ class OpeningMipArchiveTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             encoded_chain(tree,obj,lambda *_: self.fail("unexpected companion"))
 
+    def test_preserves_dxt5_crunch_container_and_all_level_offsets(self):
+        from binascii import crc_hqx
+        row=self.member.objects[7]
+        data=bytearray(96)
+        def write(at,n,v):
+            data[at:at+n]=v.to_bytes(n,"big")
+        def checksums():
+            write(10,2,crc_hqx(data[78:],0xffff)^0xffff)
+            write(4,2,crc_hqx(data[6:78],0xffff)^0xffff)
+        data[:2]=b"Hx"
+        for at,n,v in ((2,2,78),(6,4,96),(12,2,8),(14,2,8),(16,1,2),(17,1,1),(18,1,2),
+                       (33,3,78),(36,3,3),(39,2,1),(65,2,3),(67,3,81),(70,4,84),(74,4,90)):
+            write(at,n,v)
+        data[78:]=bytes(range(18))
+        checksums()
+        row.tree.update(m_TextureFormat=29,m_CompleteImageSize=80,image_data=bytes(data))
+        catalog=self.prepare()
+        self.assertEqual(self.out.read_bytes()[320:],bytes(data))
+        self.assertEqual(catalog["rows"][1]["base_bytes"],0)
+        self.assertIn("0u,29u",emit_payload_catalog(catalog))
+        self.out.unlink()
+        bad=data.copy()
+        bad[-1]^=1
+        row.tree["image_data"]=bytes(bad)
+        with self.assertRaisesRegex(ValueError,"start_fx_crunch_crc"):
+            self.prepare()
+        self.assertFalse(self.out.exists())
+        write(74,4,83)
+        checksums()
+        row.tree["image_data"]=bytes(data)
+        with self.assertRaisesRegex(ValueError,"start_fx_crunch_layout"):
+            self.prepare()
+        self.assertFalse(self.out.exists())
+
     def test_reports_only_unsupported_format_set_before_emitting_data(self):
-        self.member.objects[7].tree["m_TextureFormat"]=29
+        self.member.objects[7].tree["m_TextureFormat"]=30
         self.member.objects[-2].tree["m_TextureFormat"]=28
         with self.assertRaises(OpeningTextureFormat) as error:
             self.prepare()
-        self.assertEqual(error.exception.formats,(28,29))
+        self.assertEqual(error.exception.formats,(28,30))
         self.assertFalse(self.out.exists())
 
     @unittest.skipUnless(environ.get("ARM11_CC"),"ARM11 compiler not configured")
