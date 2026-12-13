@@ -150,6 +150,7 @@ on:
       - tools/cuphead_builder/cuphead_pica_atlas_pages.py
       - tools/cuphead_builder/cuphead_original_scene_handoff.py
       - tools/cuphead_builder/cuphead_original_title_source.py
+      - tools/cuphead_builder/native/cuphead_title_scene_source.h
       - tools/cuphead_builder/cuphead_dialoguer_resource.py
       - tools/cuphead_builder/cuphead_dialoguer_float_projection.py
       - tools/cuphead_builder/test_cuphead_dialoguer_float_projection.py
@@ -300,7 +301,8 @@ jobs:
         run: |
           set -euo pipefail
           GAME="$(cat /tmp/cuphead-game-path.txt)"
-          python -m tools.cuphead_builder.cuphead_original_title_source "$GAME" "$RUNNER_TEMP/private-title-source.json"
+          python -m tools.cuphead_builder.cuphead_original_title_source "$GAME" "$RUNNER_TEMP/private-title-source.json" \
+            --private-native-source "$RUNNER_TEMP/private-title-source.c" --arm11-cc arm-none-eabi-gcc
 
       - name: Bind first original scene and its managed bootstrap candidates
         continue-on-error: true

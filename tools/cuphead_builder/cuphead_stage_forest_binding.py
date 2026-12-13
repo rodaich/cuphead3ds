@@ -33,6 +33,7 @@ class SceneForestBatch:
     scalar_writes: tuple = field(default=(),repr=False)
     level_stats_payload: tuple = field(default=(),repr=False)
     legacy_layers: tuple = field(default=(),repr=False)
+    build_index: int = 12
 
 
 def bind_level_stats_payload(batch, layouts, assembly_sha256):
@@ -181,7 +182,7 @@ def source_direct_reference_contracts(graph,batch,layouts,assembly_sha256):
 
 
 def bind_forest(graph, *, mono_scripts, managed_capabilities, assembly_sha256, engine_sizes,
-                reference_contracts=(), player_input_layout=None, boot=False):
+                reference_contracts=(), player_input_layout=None, boot=False, title=False):
     """Build exact CupPrefab rows from one raw scene graph and independent ABIs.
 
     Reference contracts are (declaring native tag, exact PPtr field path,
@@ -189,7 +190,7 @@ def bind_forest(graph, *, mono_scripts, managed_capabilities, assembly_sha256, e
     instance of that type. Only addresses inside the admitted forest or
     canonical null may be entered in the native fixup transaction.
     """
-    plan=build_plan(graph,boot=boot)
+    plan=build_plan(graph,boot=boot,title=title)
     nodes={n["path_id"]:n for n in graph["objects"]}
     owner_rows=[o for group in plan["roots"] for o in group["owners"]]
     owner_paths=[o["game_object"] for o in owner_rows]
@@ -282,7 +283,7 @@ def bind_forest(graph, *, mono_scripts, managed_capabilities, assembly_sha256, e
         need(len(raw)<=4096,"stage_forest_owner_name_capacity")
         names.append(tuple(raw[i]|raw[i+1]<<8 for i in range(0,len(raw),2)))
     return SceneForestBatch(len(plan["roots"]),tuple(owners),tuple(components),tuple(slots),tuple(fixups),
-                            paths,tuple(identities),tuple(names),legacy_layers=tuple(legacy))
+                            paths,tuple(identities),tuple(names),legacy_layers=tuple(legacy),build_index=plan["build_index"])
 
 
 def bind_original_root_pack(installation, **abi):
@@ -307,7 +308,7 @@ def bind_original_root_pack(installation, **abi):
     return bind_forest(graph,mono_scripts=scripts,**abi)
 
 
-def render_private_forest_source(batch, *, boot_receiver=None):
+def render_private_forest_source(batch, *, boot_receiver=None, title=False):
     """Serialize a trusted batch as a linkable 3DS unit without Python at runtime.
 
     The unit is private and is deliberately no admission receipt. Only
@@ -326,14 +327,19 @@ def render_private_forest_source(batch, *, boot_receiver=None):
         return f"0x{v:08x}u"
 
     boot=boot_receiver is not None
+    need(type(title) is bool and not (title and (boot or batch.level_stats_payload)) and
+         batch.build_index==(0 if boot else 1 if title else 12),
+         "stage_forest_wrong_source_variant")
     if boot:
         need(type(boot_receiver) is int and 0<=boot_receiver<len(batch.components) and
              [i for i,(_,tag,_) in enumerate(batch.components) if tag==0x020003ee]==[boot_receiver] and
              not batch.level_stats_payload,"boot_forest_unverified_native_receiver")
-    stem="cup_boot_scene" if boot else "cup_root_pack"
-    info="CupBootSceneStructureInfo" if boot else "CupRootPackStructureInfo"
+    stem="cup_boot_scene" if boot else "cup_title_scene" if title else "cup_root_pack"
+    info="CupBootSceneStructureInfo" if boot else "CupTitleSceneStructureInfo" if title else "CupRootPackStructureInfo"
+    header={"cup_boot_scene":"cuphead_boot_scene_source.h","cup_title_scene":"cuphead_title_scene_source.h",
+            "cup_root_pack":"cuphead_root_pack_source.h"}[stem]
     lines=['/* PRIVATE: generated from one verified Cuphead installation. Do not distribute. */',
-           '#include "cuphead_boot_scene_source.h"' if boot else '#include "cuphead_root_pack_source.h"',
+           f'#include "{header}"',
            '#include "cuphead_prefab_materialize.h"',
            '#include "cuphead_object_arena.h"',
            '#include "cuphead_managed_string.h"']
@@ -366,7 +372,7 @@ def render_private_forest_source(batch, *, boot_receiver=None):
              [(t,n) for _,t,n in batch.components if t==tag]==[(tag,size)],
              "stage_forest_invalid_event_layout")
         lines.append("static const CupLevelStatsPayload level_stats_payload = "+word(descriptor)+";")
-    if not boot:
+    if not boot and not title:
         lines.append("const CupLevelStatsPayload *const cup_root_pack_level_stats_payload = "+
                      ("&level_stats_payload;" if descriptor else "0;"))
 
@@ -389,7 +395,7 @@ def render_private_forest_source(batch, *, boot_receiver=None):
         f"{{{batch.roots}u,{len(batch.owners)}u,{len(batch.components)}u"
         +(f",{boot_receiver}u" if boot else "")+"};",
         f"const CupSceneForestContract {stem}_forest_contract = "
-        f"{{{0 if boot else 12}u,{batch.roots}u,{len(batch.owners)}u,{len(batch.components)}u,owner_specs,component_specs}};",
+        f"{{{batch.build_index}u,{batch.roots}u,{len(batch.owners)}u,{len(batch.components)}u,owner_specs,component_specs}};",
         f"int {stem}_materialize_structure(uint32_t generation,",
         "    unsigned char **owners, uint32_t owner_count,",
         "    unsigned char **components, uint32_t component_count)",
@@ -432,13 +438,13 @@ def generate_private_forest_source(installation,output,**abi):
     return batch
 
 
-def verify_scene_forest_arm11(batch,compiler, *, boot_receiver=None):
+def verify_scene_forest_arm11(batch,compiler, *, boot_receiver=None,title=False):
     """Exercise the private original structure unit without exposing strings."""
     try:
         from .cuphead_player_template_native import run_private_arm11
     except ImportError:
         from cuphead_player_template_native import run_private_arm11
-    source=render_private_forest_source(batch,boot_receiver=boot_receiver).decode("ascii")
+    source=render_private_forest_source(batch,boot_receiver=boot_receiver,title=title).decode("ascii")
     owners,components=len(batch.owners),len(batch.components)
     if boot_receiver is not None:
         source+=r"""
@@ -478,6 +484,11 @@ int main(void) {
     return 0;
 }
 """.replace("@owners@",str(owners)).replace("@components@",str(components))
+    if title:
+        source=source.replace("cup_root_pack_materialize_structure","cup_title_scene_materialize_structure")
+        source=source.replace("    for (uint32_t i=0;i<@owners@u;++i) {".replace("@owners@",str(owners)),
+                              "    if (cup_title_scene_forest_contract.build_index!=1u) return 13;\n"
+                              + "    for (uint32_t i=0;i<@owners@u;++i) {".replace("@owners@",str(owners)),1)
     if boot_receiver is not None:
         source=source.replace("cup_root_pack_materialize_structure","cup_boot_scene_materialize_structure")
         before,marker,after=source.rpartition("    return 0;")

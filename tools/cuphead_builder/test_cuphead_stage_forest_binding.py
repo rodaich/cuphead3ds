@@ -37,6 +37,21 @@ def sample():
 
 
 class StageForestBindingTests(unittest.TestCase):
+    def test_title_materializer_cannot_rebrand_root_pack_and_runs_on_arm11(self):
+        g,_,opts=sample()
+        with self.assertRaisesRegex(WorldPlanError,"stage_forest_wrong_source_variant"):
+            b.render_private_forest_source(b.bind_forest(g,**opts),title=True)
+        g["serialized_file"]="level1"
+        g["scene"]={"build_index":1,"scene_path":"Assets/scene_title.unity","serialized_level":"level1"}
+        batch=b.bind_forest(g,title=True,**opts)
+        out=b.render_private_forest_source(batch,title=True)
+        self.assertIn(b"cup_title_scene_forest_contract = {1u,",out)
+        self.assertNotIn(b"cup_root_pack",out)
+        with self.assertRaisesRegex(WorldPlanError,"stage_forest_wrong_source_variant"):
+            b.render_private_forest_source(batch)
+        if os.getenv("ARM11_CC"):
+            b.verify_scene_forest_arm11(batch,os.environ["ARM11_CC"],title=True)
+
     def test_maps_cross_root_and_null_to_atomic_forest_abi(self):
         g,_,o=sample()
         x=b.bind_forest(g,**o)

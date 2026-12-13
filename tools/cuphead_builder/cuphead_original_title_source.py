@@ -6,6 +6,7 @@ candidates. It does not attest native component activation or drawability.
 import argparse
 from collections import Counter
 import json
+import os
 from pathlib import Path
 
 from .cuphead_collision_layout import Metadata,rows
@@ -21,7 +22,7 @@ def need(ok,label):
         raise ValueError(label)
 
 
-def read_title_source(installation):
+def read_title_source(installation, *, _native=None):
     data=data_directory(installation).resolve(strict=True)
     original=data/"Managed"/"Assembly-CSharp.dll"
     serialized=data/"level1"
@@ -62,6 +63,8 @@ def read_title_source(installation):
                                        "script":script,"lookup":state,"candidate_methods":methods,
                                        "enabled":node["fields"].get("m_Enabled"),
                                        "owner_active":owner["active_self"]})
+        if _native is not None:
+            _native.append(bind_native_title(graph,scripts,md,image,plan,candidates))
     finally:
         md.close()
     need(file_sha(original)==image and file_sha(serialized)==level,"original_title_source_changed")
@@ -73,10 +76,52 @@ def read_title_source(installation):
             "covers_unity_callback_dispatch_order":False,"covers_native_scene_activation":False}
 
 
+
+def bind_native_title(graph,scripts,metadata,image,plan,candidates):
+    """Compile an all-or-nothing structural scene, never partial admission."""
+    from .cuphead_playerinput_layout import playerinput_layout_from_metadata
+    from .cuphead_stage_managed_storage import RawStorage, StageStorageError
+    from .cuphead_stage_forest_binding import bind_forest,bind_source_scalars,source_direct_reference_contracts
+    from .cuphead_prefab_engine_abi import probe_native_prefab_engine_sizes
+
+    counts=summary(plan)
+    need(0 < counts["component_count"] <= 256,"title_native_capacity")
+    sizes=probe_native_prefab_engine_sizes()
+    unmapped={c["type"] for group in plan["roots"] for owner in group["owners"]
+              for c in owner["components"] if c["type"]!="MonoBehaviour" and c["type"] not in sizes}
+    foreign=sum(x["lookup"]=="external_assembly" for x in candidates)
+    missing=sum(x["lookup"] not in ("game_type_found","external_assembly") for x in candidates)
+    if unmapped or foreign or missing:
+        print(f"Original title ABI coverage: unavailable_engine_kinds={len(unmapped)} "
+              f"foreign_script_instances={foreign} unresolved_script_instances={missing}")
+        raise ValueError("title_native_type_coverage")
+    layouts=[]
+    if candidates:
+        raw=RawStorage(metadata,image)
+        canonical=(playerinput_layout_from_metadata(metadata,image),)
+        failures=0
+        for namespace,name in sorted({x["script"][1:] for x in candidates}):
+            try:
+                layouts.append(raw.build(("Assembly-CSharp.dll",namespace,name),canonical))
+            except StageStorageError:
+                failures+=1
+        if failures:
+            print(f"Original title ABI coverage: unavailable_game_layouts={failures}")
+            raise ValueError("title_native_managed_layout")
+    abi=dict(mono_scripts=scripts,managed_capabilities=tuple(r["authoritative_component"] for r in layouts),
+             assembly_sha256=image,engine_sizes=sizes,title=True)
+    batch=bind_forest(graph,**abi)
+    links=source_direct_reference_contracts(graph,batch,layouts,image)
+    if links:
+        batch=bind_forest(graph,reference_contracts=links,**abi)
+    return bind_source_scalars(graph,batch,layouts,image)
+
 def main(argv=None):
     p=argparse.ArgumentParser(description=__doc__)
     p.add_argument("installation",type=Path)
     p.add_argument("private_output",type=Path)
+    p.add_argument("--private-native-source",type=Path)
+    p.add_argument("--arm11-cc",default=os.getenv("ARM11_CC"))
     args=p.parse_args(argv)
     try:
         original=read_title_source(args.installation)
@@ -89,6 +134,25 @@ def main(argv=None):
     except (ValueError,TypeError,KeyError,OSError,AttributeError,IndexError,RuntimeError):
         print("Original title scene source: phase=unverified activation=false")
         return 1
+    if args.private_native_source:
+        from .cuphead_stage_forest_binding import render_private_forest_source,verify_scene_forest_arm11
+        batches=[]
+        try:
+            reread=read_title_source(args.installation,_native=batches)
+            need(reread==original,"original_title_source_changed")
+            batch,=batches
+            if args.arm11_cc:
+                verify_scene_forest_arm11(batch,args.arm11_cc,title=True)
+            exclusive_write(args.private_native_source,render_private_forest_source(batch,title=True))
+            print(f"Original title materializer: arm11_structure={'passed' if args.arm11_cc else 'not_run'} "
+                  "activation=false")
+        except (ValueError,TypeError,KeyError,OSError,AttributeError,IndexError,RuntimeError) as exc:
+            public={"title_native_capacity","title_native_type_coverage","title_native_managed_layout",
+                    "original_title_source_changed","stage_forest_unverified_script_payload",
+                    "stage_forest_incompatible_reference_target","stage_forest_bad_serialized_reference"}
+            phase=str(exc) if str(exc) in public else "unverified"
+            print(f"Original title materializer: phase={phase} activation=false")
+            return 1
     return 0
 
 

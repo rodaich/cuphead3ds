@@ -64,7 +64,7 @@ class FontSourceTests(unittest.TestCase):
             for _,_,name,_ in bank[:-1]:
                 (root/name).write_bytes(b"fixture")
             def load(path,stamp,visit):
-                self.assertEqual(path.parent,root)
+                self.assertEqual(path.parent,root.resolve(strict=True))
                 self.assertEqual(stamp[2],7)
                 members,_=cabset(int(path.name.split("_")[1]))
                 return visit(members,None)
