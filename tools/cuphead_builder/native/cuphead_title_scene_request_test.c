@@ -7,7 +7,8 @@
 static _Alignas(8) unsigned char arena[8192];
 static CupTitleSceneRequest request;
 static CupBootStartFlow flow;
-static unsigned issued,activated,ready;
+static unsigned issued,activated,ready,replace_on_callback;
+static unsigned char *persist_go,*title_go,*title_tr,*next_go,*next_tr;
 
 static void put(unsigned char *p,uint32_t w)
 {
@@ -25,9 +26,21 @@ static int enqueue(void *context,uint32_t g,uint32_t index,uint32_t mode,uint32_
     *handle=47u;
     return 1;
 }
+static int replace(uint32_t g)
+{
+    const CupSceneMembershipComponent next_row={next_tr,next_tr,0u};
+    const CupSceneWorldRoot next_root={next_tr,&next_row,1u};
+    return cup_u_finalize_destroy(title_tr) && cup_u_finalize_destroy(title_go) &&
+        cup_u_scene_membership_replace_world(g,cup_u_scene_membership_world_revision(g),
+                                             &next_root,1u,order,&ready);
+}
 static int done(void *context,uint32_t g,uint32_t handle)
 {
     if (context!=&issued || g!=cup_rt_generation() || handle!=47u || !ready) return 0;
+    if (cup_title_scene_request_finish(&request,handle) ||
+        cup_title_scene_request_is_active(&request)) return 0;
+    if (!cup_u_scene_membership_mark_persistent(g,persist_go) ||
+        (replace_on_callback && !replace(g))) return 0;
     ++activated;
     return 1;
 }
@@ -40,8 +53,10 @@ static int make_world(unsigned char **owner,unsigned char **transform)
         cup_u_publish_gameobject_active_self(*owner,1u);
 }
 
-int main(void)
+int main(int argc,char **argv)
 {
+    (void)argv;
+    replace_on_callback=argc>1;
     if (!cup_rt_bind_arena(arena,sizeof arena)) return 1;
     const uint32_t g=cup_rt_generation();
     flow.owner=&flow;
@@ -69,10 +84,9 @@ int main(void)
         !cup_rt_matches_payload(operation,CUP_START_ASYNC_OPERATION,4u) ||
         issued!=1u || cup_title_scene_request_is_active(&request) ||
         cup_scene_destination_step(&request.world,9u)!=CUP_SCENE_ASYNC_REJECT) return 7;
-    unsigned char *title_go=0,*title_tr=0;
-    if (!make_world(&title_go,&title_tr)) return 8;
-    const CupPrefabOwnerSpec owners[]={{.payload_bytes=4u,.parent_owner_index=UINT32_MAX,.active_self=1u}};
-    const CupPrefabComponentSpec components[]={{0u,CUP_NATIVE_TRANSFORM,4u}};
+    if (!make_world(&title_go,&title_tr) || !make_world(&next_go,&next_tr)) return 8;
+    static const CupPrefabOwnerSpec owners[]={{.payload_bytes=4u,.parent_owner_index=UINT32_MAX,.active_self=1u}};
+    static const CupPrefabComponentSpec components[]={{0u,CUP_NATIVE_TRANSFORM,4u}};
     CupSceneForestContract plan={1u,1u,1u,1u,owners,components};
     unsigned char *native_owners[]={title_go},*native_components[]={title_tr};
     const uint8_t exclusions[]={0u};
@@ -88,9 +102,32 @@ int main(void)
         cup_title_scene_request_publish(&request,&plan,&instance) ||
         cup_title_scene_request_is_active(&request) || cup_title_scene_request_finish(&request,47u))
         return 10;
+    const uint32_t epoch=cup_u_scene_membership_world_epoch(g);
+    const uint32_t revision=cup_u_scene_membership_world_revision(g);
+    unsigned char *persist_tr=0;
+    if (epoch!=2u || !make_world(&persist_go,&persist_tr)) return 14;
+    const CupSceneMembershipComponent persist_row={persist_tr,persist_tr,0u};
+    if (!cup_u_scene_membership_admit(g,persist_tr,&persist_row,1u) ||
+        cup_u_scene_membership_world_epoch(g)!=epoch ||
+        cup_u_scene_membership_world_revision(g)!=revision+1u) return 15;
     ready=1u;
+    if (replace_on_callback) {
+        return !cup_title_scene_request_finish(&request,47u) && activated==1u &&
+            !cup_title_scene_request_is_active(&request) &&
+            !cup_title_scene_request_finish(&request,47u) &&
+            cup_u_scene_membership_world_epoch(g)==epoch+1u ? 0 : 16;
+    }
     if (!cup_title_scene_request_finish(&request,47u) || activated!=1u ||
         !cup_title_scene_request_is_active(&request) || cup_title_scene_request_finish(&request,47u)) return 11;
-    if (!cup_rt_bind_arena(arena,sizeof arena) || cup_title_scene_request_is_active(&request)) return 12;
+    if (!cup_u_scene_membership_is_persistent(g,persist_go) ||
+        cup_u_scene_membership_world_epoch(g)!=epoch ||
+        cup_u_scene_membership_world_revision(g)!=revision+2u ||
+        cup_u_scene_membership_replace_world(g,revision,0,0,order,&ready) ||
+        !cup_title_scene_request_is_active(&request)) return 17;
+    if (!replace(g) || cup_title_scene_request_is_active(&request) ||
+        !cup_u_scene_membership_is_persistent(g,persist_go) ||
+        cup_u_scene_membership_world_epoch(g)!=epoch+1u) return 18;
+    if (!cup_rt_bind_arena(arena,sizeof arena) || cup_u_scene_membership_world_epoch(g) ||
+        cup_title_scene_request_is_active(&request)) return 12;
     return 0;
 }

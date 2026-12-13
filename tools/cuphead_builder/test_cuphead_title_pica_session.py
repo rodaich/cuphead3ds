@@ -34,8 +34,8 @@ static _Alignas(8) unsigned char arena[8192],scratch[256],slot;
 static CupTitlePicaSession s;
 static CupTitleSceneRequest title;
 static CupBoundSpriteLinks links;
-static unsigned on,fenced,uploaded,destroyed,approved;
-static unsigned char *asset,*material;
+static unsigned on,fenced,uploaded,destroyed,approved,mutate;
+static unsigned char *asset,*material,*persist_owner;
 
 int cup_title_scene_request_is_active(const CupTitleSceneRequest *p)
 { return p==&title && on; }
@@ -52,7 +52,9 @@ static bool witnessed(void *p,uint32_t generation,uint32_t revision,uint64_t fra
 {
     assert(!cup_title_pica_seal(&s) && !cup_title_pica_begin(&s,2u));
     ++approved;
-    return !p && generation==title.generation && revision==1u && frame==1u &&
+    assert(revision==(frame==1u?1u:2u));
+    if (mutate) assert(cup_u_scene_membership_mark_persistent(generation,persist_owner));
+    return !p && generation==title.generation &&
            route==routes && !page && draw->order==4u;
 }
 static bool done(void *p,uint32_t g,uint64_t f)
@@ -87,8 +89,13 @@ int main(int argc,char **argv)
     const CupSpriteRendererAppearance appearance={1,0,0,0,0,0,{0,0,0,0x3f800000}};
     assert(cup_u_publish_sprite_renderer_appearance(r,&appearance));
     const CupSceneMembershipComponent c[]={{x,x,0},{r,x,0}};
-    const CupSceneWorldRoot root={x,c,2};
-    assert(cup_u_scene_membership_publish_world(title.generation,&root,1,ordered,0));
+    persist_owner=cup_rt_new(CUP_NATIVE_GAMEOBJECT,4u);
+    unsigned char *persist_tr=cup_rt_new(CUP_NATIVE_TRANSFORM,4u);
+    assert(cup_u_register(persist_owner,persist_owner) && cup_u_register(persist_tr,persist_owner) &&
+           cup_u_publish_transform_parent(persist_tr,0,CUP_NATIVE_TRANSFORM));
+    const CupSceneMembershipComponent persist_row={persist_tr,persist_tr,0u};
+    const CupSceneWorldRoot roots[]={{x,c,2},{persist_tr,&persist_row,1}};
+    assert(cup_u_scene_membership_publish_world(title.generation,roots,2,ordered,0));
     assert(cup_u_bind_sprite_links(&links,r,original.renderer,&original,resolve,0));
     assert(!cup_title_pica_open(&s,&title,pages,1,routes,1,argv[1],scratch,256,256,done,0,&ops,0));
     on=1;
@@ -102,8 +109,6 @@ int main(int argc,char **argv)
     uint16_t indices[]={0,1,2};
     CupPicaSpriteDraw draw={&links,r,asset,material,0,4,vertices,indices,3,3};
 #define DRAW(tf,fn) cup_title_pica_prepare_draw(&s,tf,0,&draw,fn,0,&t)
-    assert(!DRAW(x,witnessed) && !uploaded && !approved && t.frame==99u);
-    title.activated_revision=1;
     assert(!DRAW(go,witnessed) && !DRAW(x,0) && !uploaded && !approved);
     indices[2]=3;
     assert(!DRAW(x,witnessed) && !uploaded && !approved);
@@ -116,14 +121,20 @@ int main(int argc,char **argv)
     draw.order=4;
     assert(DRAW(x,witnessed) && uploaded==1u && approved==2u && t.frame==1u);
     assert(cup_title_pica_get(&s,&links,r,asset,CUP_STAGE_SPRITE_COLOR,0,&t) && uploaded==1u);
+    mutate=1;
+    assert(!DRAW(x,witnessed) && approved==3u && t.frame==1u);
+    mutate=0;
+    assert(!DRAW(x,witnessed) && approved==3u);
+    assert(cup_title_pica_seal(&s) && cup_title_pica_begin(&s,2u));
+    assert(DRAW(x,witnessed) && uploaded==1u && approved==4u && t.frame==2u);
     assert(cup_u_scene_membership_remove(title.generation,x));
-    assert(!DRAW(x,witnessed) && approved==2u);
+    assert(!DRAW(x,witnessed) && approved==4u);
     assert(cup_title_pica_borrow(&s,&t)==&slot);
     on=0;
     assert(!cup_title_pica_borrow(&s,&t) && cup_title_pica_seal(&s));
     assert(!cup_title_pica_ack(&s,1u) && !cup_title_pica_close(&s));
-    fenced=1;
-    assert(cup_title_pica_ack(&s,1u) && cup_title_pica_close(&s) && destroyed==1u);
+    fenced=2;
+    assert(cup_title_pica_ack(&s,2u) && cup_title_pica_close(&s) && destroyed==1u);
     return 0;
 }
 """.replace("@C@",catalog),encoding="ascii")

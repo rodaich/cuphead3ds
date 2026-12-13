@@ -50,7 +50,13 @@ bool cup_title_pica_open(CupTitlePicaSession *s,const CupTitleSceneRequest *titl
 }
 
 bool cup_title_pica_begin(CupTitlePicaSession *s,uint64_t frame)
-{ return live(s) && !s->drawing && cup_pica_pages_begin(&s->cache,s->generation,frame); }
+{
+    if (!live(s) || s->drawing) return false;
+    const uint32_t revision=cup_u_scene_membership_world_revision(s->generation);
+    if (!revision || !cup_pica_pages_begin(&s->cache,s->generation,frame)) return false;
+    s->frame_revision=revision;
+    return true;
+}
 
 static const CupStageSpritePageRoute *route_for(const CupTitlePicaSession *s,
     const CupBoundSpriteLinks *links,const unsigned char *renderer)
@@ -79,7 +85,7 @@ static bool renderable(const CupTitlePicaSession *s,uint32_t revision,const unsi
 {
     CupSpriteRendererAppearance appearance;
     uint32_t active=0;
-    return live(s) && revision && s->title->activated_revision==revision &&
+    return live(s) && revision && s->frame_revision==revision &&
         cup_u_scene_membership_world_revision(s->generation)==revision &&
         cup_u_scene_contains_live(s->generation,draw->renderer,CUP_NATIVE_SPRITE_RENDERER,transform) &&
         cup_u_read_transform_owner_active_in_hierarchy(transform,CUP_NATIVE_TRANSFORM,&active) && active==1 &&
@@ -93,7 +99,7 @@ static bool prepare(const CupTitlePicaSession *source,const unsigned char *trans
 {
     if (!draw || !out || !authority || !live(source) || !cache->open) return false;
     const CupStageSpritePageRoute *route=route_for(source,draw->links,draw->renderer);
-    const uint32_t revision=source->title->activated_revision;
+    const uint32_t revision=source->frame_revision;
     if (!route || route->alpha.file || route->alpha.path_lo || route->alpha.path_hi ||
         !renderable(source,revision,transform,draw)) return false;
     const uint32_t before=cup_rt_allocation_checkpoint();
@@ -158,5 +164,6 @@ bool cup_title_pica_close(CupTitlePicaSession *s)
     s->title=0;
     s->routes=0;
     s->route_count=0;
+    s->frame_revision=0;
     return closed;
 }

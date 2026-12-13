@@ -11,7 +11,7 @@ typedef struct CupTitlePicaSession {
     const CupTitleSceneRequest *title;
     CupPicaArchive archive;
     CupPicaPageCache cache;
-    uint32_t generation,route_count;
+    uint32_t generation,route_count,frame_revision;
     const CupStageSpritePageRoute *routes;
     bool drawing;
 } CupTitlePicaSession;
@@ -27,7 +27,8 @@ bool cup_title_pica_begin(CupTitlePicaSession *,uint64_t);
 bool cup_title_pica_get(CupTitlePicaSession *,const CupBoundSpriteLinks *,
     const unsigned char *,const unsigned char *,uint32_t plane,uint32_t page,CupPicaPageTicket *);
 void *cup_title_pica_borrow(CupTitlePicaSession *,const CupPicaPageTicket *);
-/* Frame authority must independently approve the exact projected UV/geometry,
+/* Frame revision is captured at begin; a membership edit requires a
+ * fresh frame. Frame authority must independently approve the exact projected UV/geometry,
  * material, blend/sampler and Unity draw order. Synchronous, read-only and
  * nonreentrant. This single-plane path never substitutes authored split alpha. */
 typedef bool (*CupTitlePicaDrawAuthority)(void *,uint32_t,uint32_t,uint64_t,

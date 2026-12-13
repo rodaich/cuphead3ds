@@ -11,7 +11,7 @@ typedef struct {
 } Member;
 static Member members[CAPACITY];
 static CupSceneComponentRow candidates[CAPACITY], ordered[CAPACITY];
-static uint32_t used, scene_generation, observed_root_count, world_revision, persistent_count;
+static uint32_t used, scene_generation, observed_root_count, world_revision, world_epoch, persistent_count;
 static const unsigned char *observed_roots[CAPACITY], *persistent_roots[CAPACITY];
 static int complete, enumerating;
 static CupSceneMembershipOrder ordering;
@@ -34,6 +34,7 @@ int cup_u_scene_membership_open(uint32_t generation, CupSceneMembershipOrder ord
     observed_root_count=0;
     persistent_count=0;
     world_revision=0;
+    world_epoch=0;
     complete=0;
     return 1;
 }
@@ -156,6 +157,11 @@ uint32_t cup_u_scene_membership_world_revision(uint32_t generation)
     return !enumerating && current(generation) ? world_revision : 0;
 }
 
+uint32_t cup_u_scene_membership_world_epoch(uint32_t generation)
+{
+    return !enumerating && current(generation) ? world_epoch : 0;
+}
+
 int cup_u_scene_membership_mark_persistent(uint32_t generation,const unsigned char *game_object)
 {
     if (enumerating || !current(generation) || world_revision==UINT32_MAX ||
@@ -243,6 +249,7 @@ int cup_u_scene_membership_publish_world(uint32_t generation,const CupSceneWorld
         return 0;
     persistent_count=0;
     world_revision=1;
+    world_epoch=1;
     commit_world(generation,roots,root_count,0,order,context);
     return 1;
 }
@@ -303,6 +310,7 @@ int cup_u_scene_membership_replace_world(uint32_t generation,uint32_t revision,
         if (persistent_slot(members[i].root)>=0)
             members[offset++]=members[i];
     ++world_revision;
+    ++world_epoch; /* Never wraps: epoch <= revision, checked above. */
     commit_world(generation,roots,root_count,offset,order,context);
     return 1;
 }

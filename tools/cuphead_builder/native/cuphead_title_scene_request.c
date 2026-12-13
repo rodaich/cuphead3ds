@@ -73,34 +73,44 @@ int cup_title_scene_request_start(void *context,uint32_t index,uint32_t mode,uns
 int cup_title_scene_request_publish(CupTitleSceneRequest *s,const CupSceneForestContract *contract,
                                     const CupVerifiedSceneForestInstance *instance)
 {
-    if (!live(s) || s->busy || !s->operation || s->activated_revision || !contract ||
+    if (!live(s) || s->busy || !s->operation || s->activated || !contract ||
         contract->build_index!=1u || !instance || word(s->operation)!=instance->loader_handle)
         return 0;
+    const uint32_t g=s->generation, old_epoch=cup_u_scene_membership_world_epoch(g);
+    if (!old_epoch) return 0;
     s->busy=1;
     const int ok=cup_scene_destination_publish_forest(&s->world,contract,instance);
     s->busy=0;
     if (!ok || !live(s)) return 0;
-    s->published_revision=s->world.source_world_revision+1u;
-    return s->published_revision==cup_u_scene_membership_world_revision(s->generation);
+    const uint32_t epoch=cup_u_scene_membership_world_epoch(g);
+    if (epoch!=old_epoch+1u || !epoch ||
+        cup_u_scene_membership_world_revision(g)!=s->world.source_world_revision+1u) {
+        s->failed=1;
+        return 0;
+    }
+    s->published_epoch=epoch;
+    return 1;
 }
 
 int cup_title_scene_request_finish(CupTitleSceneRequest *s,uint32_t loader_handle)
 {
     if (!live(s) || s->busy || !s->operation || !s->world.world_published ||
-        loader_handle!=s->world.handle || loader_handle!=word(s->operation) || s->activated_revision)
+        loader_handle!=s->world.handle || loader_handle!=word(s->operation) || s->activated)
         return 0;
-    const uint32_t g=s->generation, rev=cup_u_scene_membership_world_revision(g);
-    if (!rev || rev!=s->published_revision) return 0;
+    const uint32_t g=s->generation, epoch=cup_u_scene_membership_world_epoch(g);
+    if (!epoch || epoch!=s->published_epoch) return 0;
+    /* The exact loader can run legitimate Awake/Start admission and
+     * DontDestroyOnLoad here. They do not publish a different scene. */
     s->busy=1;
     const int done=s->backend.activated(s->backend.context,g,loader_handle);
     s->busy=0;
-    if (done!=1 || !live(s) || rev!=cup_u_scene_membership_world_revision(g)) return 0;
-    s->activated_revision=rev;
+    if (done!=1 || !live(s) || epoch!=cup_u_scene_membership_world_epoch(g)) return 0;
+    s->activated=1;
     return 1;
 }
 
 int cup_title_scene_request_is_active(const CupTitleSceneRequest *s)
 {
-    return live(s) && !s->busy && s->activated_revision &&
-        s->activated_revision==cup_u_scene_membership_world_revision(s->generation);
+    return live(s) && !s->busy && s->activated && s->published_epoch &&
+        s->published_epoch==cup_u_scene_membership_world_epoch(s->generation);
 }

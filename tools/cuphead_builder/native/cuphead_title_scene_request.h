@@ -20,7 +20,8 @@ typedef struct CupTitleSceneRequest {
     CupTitleSceneBackend backend;
     CupSceneDestinationAsync world;
     unsigned char *operation;
-    uint32_t generation,published_revision,activated_revision;
+    uint32_t generation,published_epoch;
+    uint8_t activated;
     uint8_t busy,failed;
 } CupTitleSceneRequest;
 
