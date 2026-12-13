@@ -50,7 +50,8 @@ try {
             'weave_event_scope_refused','weave_event_epilogue_refused','weave_event_readback_refused',
             'weave_events_body_refused','weave_events_target_refused','weave_events_ctor_refused',
             'weave_events_predicate_list_refused','weave_events_accessor_refused','weave_events_slot_refused',
-            'weave_events_order_refused','weave_fx_prefix_refused','weave_fx_readback_refused','weave_title_prefix_refused','weave_title_readback_refused','weave_readback_refused','weave_replace_refused'
+            'weave_events_order_refused','weave_fx_prefix_refused','weave_fx_readback_refused','weave_title_prefix_refused','weave_title_readback_refused','weave_readback_refused','weave_replace_refused',
+            'weave_startup_handoff_prefix_refused','weave_startup_handoff_readback_refused'
         )
         if ($weave.Count -eq 1 -and $weavePhases -ccontains $weave[0]) { $phase = $weave[0] }
         throw 'weave refused'
@@ -107,7 +108,7 @@ try {
     $titleCast = Join-Path $receipt 'title-cast.private.txt'
     $titleBranch = Join-Path $receipt 'title-branch.private.txt'
     $eventGrace = $null
-    $deadline = [DateTime]::UtcNow.AddSeconds(85)
+    $deadline = [DateTime]::UtcNow.AddSeconds(125)
     $managerValid = $false
     $selectionValid = $false
     while (!$proc.HasExited -and [DateTime]::UtcNow -lt $deadline) {
@@ -115,7 +116,7 @@ try {
         $managerValid = Test-CompleteReceipt $manager 262144 'cuphead-boot-audio-preawake-v2 '
         $selectionValid = Test-CompleteReceipt $selection 65536 'cuphead-noise-selection-v5 '
         if ($selectionValid -and ($managerValid -or (Test-Path -LiteralPath "$manager.refused" -PathType Leaf))) {
-            if ($null -eq $eventGrace) { $eventGrace = [DateTime]::UtcNow.AddSeconds(45) }
+            if ($null -eq $eventGrace) { $eventGrace = [DateTime]::UtcNow.AddSeconds(95) }
             $eventsDone = (Test-CompleteReceipt $events 65536 'cuphead-boot-audio-add-events-v1 ') -or
                           (Test-Path -LiteralPath "$events.refused" -PathType Leaf)
             $fxDone = (Test-CompleteReceipt $fx 8388608 'cuphead-screen-fx-order-v1 ') -or
@@ -137,9 +138,10 @@ try {
         throw 'unexpected engine identity'
     }
     $phase = 'ambiguous_startup_instances'
-    if (@(Get-ChildItem -LiteralPath $receipt -Filter '*.duplicate' | Where-Object { $_.Name -cne 'screen-fx.private.txt.duplicate' -and $_.Name -cnotmatch '^title-(enter|branch|load|clone|cast)\.private\.txt\.duplicate$' }).Count -or
+    if (@(Get-ChildItem -LiteralPath $receipt -Filter '*.duplicate' | Where-Object { $_.Name -cne 'screen-fx.private.txt.duplicate' -and $_.Name -cnotmatch '^title-(boot-start|request|awake|enter|branch|load|clone|cast)\.private\.txt\.duplicate$' }).Count -or
         (Test-Path -LiteralPath "$selection.refused")) { throw 'ambiguous selection observation' }
     python -m tools.cuphead_builder.cuphead_title_audio_observation "$receipt" 2>$null
+    python -m tools.cuphead_builder.cuphead_boot_audio_launch_status "$Root" 2>$null
     if (Test-Path -LiteralPath "$manager.refused") { $managerValid = $false }
     $managerBit = if ($managerValid) { 'true' } else { 'false' }
     $phase = 'identity_receipt_not_published'

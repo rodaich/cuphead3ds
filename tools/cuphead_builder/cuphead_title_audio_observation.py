@@ -2,6 +2,7 @@
 from argparse import ArgumentParser
 from pathlib import Path
 import re
+import stat
 
 LABELS=("clr_null","unity_null","title_audio_component","game_object","other_component","other_object")
 SITES=("enter","branch","load","clone","cast")
@@ -18,7 +19,9 @@ def _receipt(directory,path):
         raise Refused("capture_refused")
     if not file.exists():
         return None
-    if file.is_symlink() or not file.is_file() or file.stat().st_size>160:
+    meta=file.stat(follow_symlinks=False)
+    if (not stat.S_ISREG(meta.st_mode) or meta.st_size>160 or
+            getattr(meta,"st_file_attributes",0)&stat.FILE_ATTRIBUTE_REPARSE_POINT):
         raise Refused("receipt_shape")
     try:
         text=file.read_bytes().decode("ascii").replace("\r\n","\n")
@@ -77,10 +80,36 @@ def observe(directory):
                          for k,v in zip(("load","clone","cast"),(loaded,cloned,cast)))
 
 
+def handoff(directory):
+    """Classify only explicit original managed observation points, not rendered frames."""
+    directory=Path(directory)
+    boot,request,awake,start=(_receipt(directory,site)
+                              for site in ("boot-start","request","awake","enter"))
+    if (boot not in (None,"cuphead-title-boot-start-v1") or
+            request not in (None,"cuphead-title-request-v1 0","cuphead-title-request-v1 1") or
+            awake not in (None,"cuphead-title-awake-v1") or
+            start not in (None,"cuphead-title-enter-v1")):
+        raise Refused("handoff_shape")
+    if start and not awake or awake and request!="cuphead-title-request-v1 1" or request and not boot:
+        raise Refused("handoff_scope")
+    if start:
+        return "title_start_entered"
+    if awake:
+        return "title_awake_entered"
+    if request:
+        return "title_request_returned_operation" if request.endswith(" 1") else "title_request_returned_null"
+    return "before_title_request" if boot else "boot_start_not_reached"
+
+
 def main():
     p=ArgumentParser(description=__doc__)
     p.add_argument("directory",type=Path)
     args=p.parse_args()
+    try:
+        stage=handoff(args.directory)
+    except (Refused,OSError) as exc:
+        stage="phase="+(str(exc) if isinstance(exc,Refused) else "receipt_unavailable")
+    print("Original Windows startup handoff: "+stage+"; azahar=false")
     try:
         print("Original Windows title audio: "+observe(args.directory)+"; azahar=false")
     except (Refused,OSError) as exc:

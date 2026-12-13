@@ -311,6 +311,71 @@ static class Program
         CheckTitleOriginalShape(code.Where((_,i)=>!remove.Contains(i)).ToArray(),unity,false);
     }
 
+    static void ObserveStartupHandoff(ModuleDefinition game,TypeDefinition observer,string assembly,bool original)
+    {
+        var boot=game.Types.Single(t=>t.FullName=="CupheadStartScene");
+        var title=game.Types.Single(t=>t.FullName=="StartScreen");
+        var iterator=boot.NestedTypes.Single(t=>t.Name=="<start_cr>c__Iterator0");
+        if (original) Require(boot.MetadataToken.ToUInt32()==0x020003ee &&
+            iterator.MetadataToken.ToUInt32()==0x02000e8e && title.MetadataToken.ToUInt32()==0x020009b2);
+        var unity=game.AssemblyReferences.Single(r=>r.Name=="UnityEngine.CoreModule");
+        MethodDefinition Method(TypeDefinition owner,string method,string result,int count,uint token,int added) {
+            var found=owner.Methods.Single(m=>m.Name==method && m.HasBody && !m.IsStatic &&
+                m.Parameters.Count==0 && m.ReturnType.FullName==result);
+            Require(!found.Body.HasExceptionHandlers && found.Body.Instructions.Count==count+(original?0:added) &&
+                    (!original || found.MetadataToken.ToUInt32()==token));
+            return found;
+        }
+        void HookShape(MethodReference call,string name,string parameter) {
+            Require(call!=null && !call.HasThis && call.Name==name && call.ReturnType.FullName=="System.Void" &&
+                call.DeclaringType.FullName=="CupheadUnityBootAudioObservation" &&
+                call.Parameters.Count==(parameter==null?0:1));
+            if (parameter!=null)
+                Require(call.Parameters[0].ParameterType.FullName==parameter &&
+                    call.Parameters[0].ParameterType.Scope is AssemblyNameReference dep && dep.FullName==unity.FullName);
+        }
+        MethodReference Import(string name,string parameter) {
+            var hook=observer.Methods.Single(m=>m.Name==name && m.IsPublic && m.IsStatic);
+            HookShape(hook,name,parameter);
+            return game.ImportReference(hook);
+        }
+        void Check(Instruction inst,string name,string parameter) {
+            Require(inst.OpCode==OpCodes.Call && inst.Operand is MethodReference call &&
+                call.DeclaringType.Scope is AssemblyNameReference dep && dep.Name==assembly);
+            HookShape((MethodReference)inst.Operand,name,parameter);
+        }
+        void PrefixMarker(MethodDefinition method,string name) {
+            var code=method.Body.Instructions;
+            Require(code[original?0:1].OpCode==OpCodes.Ldarg_0);
+            if (original) {
+                var il=method.Body.GetILProcessor();
+                il.InsertBefore(code[0],il.Create(OpCodes.Call,Import(name,null)));
+            } else Check(code[0],name,null);
+        }
+        PrefixMarker(Method(boot,"Start","System.Void",6,0x06000d9c,1),"CaptureBootStart");
+        PrefixMarker(Method(title,"Awake","System.Void",17,0x06003a38,1),"CaptureTitleAwake");
+        var move=Method(iterator,"MoveNext","System.Boolean",412,0x06005b5a,2);
+        var ins=move.Body.Instructions;
+        var anchor=ins[403];
+        Require(ins[402].OpCode==OpCodes.Ldc_I4_1 && anchor.OpCode==OpCodes.Call &&
+                anchor.Operand is MethodReference load && !load.HasThis &&
+                load.Name=="LoadSceneAsync" && load.DeclaringType.FullName=="UnityEngine.SceneManagement.SceneManager" &&
+                load.DeclaringType.Scope is AssemblyNameReference scope && scope.FullName==unity.FullName &&
+                load.ReturnType.FullName=="UnityEngine.AsyncOperation" && load.Parameters.Count==1 &&
+                load.Parameters[0].ParameterType.FullName=="System.Int32" &&
+                (!original || load.MetadataToken.ToUInt32()==0x0a000668) &&
+                ins[original?404:406].OpCode==OpCodes.Pop);
+        if (original) {
+            var il=move.Body.GetILProcessor();
+            var copy=il.Create(OpCodes.Dup);
+            il.InsertAfter(anchor,copy);
+            il.InsertAfter(copy,il.Create(OpCodes.Call,Import("CaptureTitleRequest","UnityEngine.AsyncOperation")));
+        } else {
+            Require(ins[404].OpCode==OpCodes.Dup);
+            Check(ins[405],"CaptureTitleRequest","UnityEngine.AsyncOperation");
+        }
+    }
+
     static int Main(string[] args)
     {
         string phase="weave_configuration_refused";
@@ -363,6 +428,8 @@ static class Program
                 PrefixFxObserver(game,observer);
                 phase="weave_title_prefix_refused";
                 PrefixTitleObserver(game,observer);
+                phase="weave_startup_handoff_prefix_refused";
+                ObserveStartupHandoff(game,observer,assembly,true);
                 phase="weave_write_refused";
                 using var output=new FileStream(temporary,FileMode.CreateNew,FileAccess.ReadWrite,FileShare.None);
                 created=true;
@@ -380,6 +447,8 @@ static class Program
                 CheckFxObserver(check,assembly);
                 phase="weave_title_readback_refused";
                 CheckTitleObserver(check,assembly);
+                phase="weave_startup_handoff_readback_refused";
+                ObserveStartupHandoff(check,null,assembly,false);
             }
             phase="weave_replace_refused";
             File.Move(temporary,games,true);

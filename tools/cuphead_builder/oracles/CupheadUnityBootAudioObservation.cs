@@ -471,6 +471,26 @@ public static class CupheadUnityBootAudioObservation
         Capture("events.private.txt",writer=>WriteEvents(manager,writer));
     }
 
+    public static void CaptureBootStart()
+    {
+        Capture("title-boot-start.private.txt",writer=>writer.WriteLine("cuphead-title-boot-start-v1\nend"));
+    }
+
+    public static void CaptureTitleRequest(AsyncOperation operation)
+    {
+        Capture("title-request.private.txt",writer=> {
+            writer.Write("cuphead-title-request-v1");
+            Word(writer,ObjectReference(operation,null)?0:1);
+            writer.WriteLine();
+            writer.WriteLine("end");
+        });
+    }
+
+    public static void CaptureTitleAwake()
+    {
+        Capture("title-awake.private.txt",writer=>writer.WriteLine("cuphead-title-awake-v1\nend"));
+    }
+
     public static void CaptureTitleEntered()
     {
         Capture("title-enter.private.txt",writer=> {

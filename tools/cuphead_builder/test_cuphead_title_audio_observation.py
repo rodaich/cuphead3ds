@@ -15,6 +15,32 @@ class TitleAudioObservationTests(unittest.TestCase):
     def write(self,site,data):
         (self.root/f"title-{site}.private.txt").write_bytes((data+"\r\nend\r\n").encode("ascii"))
 
+    def test_handoff_stages_require_complete_original_receipts(self):
+        self.assertEqual(m.handoff(self.root),"boot_start_not_reached")
+        self.write("boot-start","cuphead-title-boot-start-v1")
+        self.assertEqual(m.handoff(self.root),"before_title_request")
+        self.write("request","cuphead-title-request-v1 0")
+        self.assertEqual(m.handoff(self.root),"title_request_returned_null")
+        self.write("request","cuphead-title-request-v1 1")
+        self.assertEqual(m.handoff(self.root),"title_request_returned_operation")
+        self.write("awake","cuphead-title-awake-v1")
+        self.assertEqual(m.handoff(self.root),"title_awake_entered")
+        self.write("enter","cuphead-title-enter-v1")
+        self.assertEqual(m.handoff(self.root),"title_start_entered")
+
+    def test_handoff_refuses_changed_scope_unbounded_values_or_duplicate_capture(self):
+        self.write("awake","cuphead-title-awake-v1")
+        with self.assertRaisesRegex(m.Refused,"handoff_scope"):
+            m.handoff(self.root)
+        self.write("boot-start","cuphead-title-boot-start-v1")
+        self.write("request","cuphead-title-request-v1 2050")
+        with self.assertRaisesRegex(m.Refused,"handoff_shape"):
+            m.handoff(self.root)
+        self.write("request","cuphead-title-request-v1 1")
+        (self.root/"title-awake.private.txt.duplicate").touch()
+        with self.assertRaisesRegex(m.Refused,"capture_refused"):
+            m.handoff(self.root)
+
     def test_reports_private_load_clone_cast_by_identity_only(self):
         self.assertEqual(m.observe(self.root),"start_not_reached")
         self.write("enter","cuphead-title-enter-v1")
