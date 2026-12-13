@@ -1,0 +1,95 @@
+"""Classify private Windows startup title-resource observations, without exposing identities."""
+from argparse import ArgumentParser
+from pathlib import Path
+import re
+
+LABELS=("clr_null","unity_null","title_audio_component","game_object","other_component","other_object")
+SITES=("enter","branch","load","clone","cast")
+S32=(1<<31)-1
+
+
+class Refused(ValueError):
+    pass
+
+
+def _receipt(directory,path):
+    file=directory/f"title-{path}.private.txt"
+    if any(file.with_name(file.name+suffix).exists() for suffix in (".refused",".duplicate")):
+        raise Refused("capture_refused")
+    if not file.exists():
+        return None
+    if file.is_symlink() or not file.is_file() or file.stat().st_size>160:
+        raise Refused("receipt_shape")
+    try:
+        text=file.read_bytes().decode("ascii").replace("\r\n","\n")
+    except (UnicodeError,OSError):
+        raise Refused("receipt_shape") from None
+    if "\r" in text or not text.endswith("\nend\n") or text.count("\n")!=2:
+        raise Refused("receipt_shape")
+    return text.splitlines()[0]
+
+
+def _object(line):
+    if line is None:
+        return None
+    m=re.fullmatch(r"cuphead-title-object-v1 ([0-5]) (-?\d{1,10}) (-?\d{1,10}) (-1|0|1)",line)
+    if m is None:
+        raise Refused("object_shape")
+    kind,id_,owner,active=map(int,m.groups())
+    if not all(-S32-1<=n<=S32 for n in (id_,owner)):
+        raise Refused("object_shape")
+    if kind<2:
+        ok=id_==owner==0 and active<0
+    elif kind in (2,3,4):
+        ok=bool(id_ and owner) and active>=0 and ((id_==owner)==(kind==3))
+    else:
+        ok=bool(id_) and not owner and active<0
+    if not ok:
+        raise Refused("object_shape")
+    return kind,id_,owner,active
+
+
+def observe(directory):
+    records={site:_receipt(Path(directory),site) for site in SITES}
+    entered=records["enter"]
+    branch=records["branch"]
+    if not entered:
+        if any(records.values()):
+            raise Refused("stage_order")
+        return "start_not_reached"
+    if entered!="cuphead-title-enter-v1":
+        raise Refused("entry_shape")
+    if branch not in (None,"cuphead-title-branch-v1 0","cuphead-title-branch-v1 1"):
+        raise Refused("branch_shape")
+    loaded,cloned,cast=(_object(records[k]) for k in ("load","clone","cast"))
+    if branch is None or branch.endswith(" 0"):
+        if any((loaded,cloned,cast)):
+            raise Refused("stage_order")
+        return "before_resource_choice" if branch is None else "used_existing_singleton"
+    if (cloned and not loaded) or (cast and not cloned):
+        raise Refused("stage_order")
+    if cast and (cast!=(0,0,0,-1) and (cast[0]!=2 or cast!=cloned) or cloned[0]==2 and cast[0]!=2):
+        raise Refused("cast_identity")
+    if loaded and cloned and loaded[0] in (2,3,4,5) and cloned[0] in (2,3,4,5):
+        if loaded[1]==cloned[1] or (loaded[2] and loaded[2]==cloned[2]):
+            raise Refused("clone_identity")
+    return " | ".join(f"{k}={LABELS[v[0]] if v else 'not_reached'}"
+                         for k,v in zip(("load","clone","cast"),(loaded,cloned,cast)))
+
+
+def main():
+    p=ArgumentParser(description=__doc__)
+    p.add_argument("directory",type=Path)
+    args=p.parse_args()
+    try:
+        print("Original Windows title audio: "+observe(args.directory)+"; azahar=false")
+    except (Refused,OSError) as exc:
+        # Reasons above are fixed strings; never forward filesystem errors.
+        reason=str(exc) if isinstance(exc,Refused) else "receipt_unavailable"
+        print("Original Windows title audio: phase="+reason+"; azahar=false")
+        return 1
+    return 0
+
+
+if __name__=="__main__":
+    raise SystemExit(main())

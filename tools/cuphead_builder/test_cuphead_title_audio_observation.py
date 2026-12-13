@@ -1,0 +1,52 @@
+"""Private title resource receipts never expose original object identities."""
+from pathlib import Path
+from tempfile import TemporaryDirectory
+import unittest
+
+from tools.cuphead_builder import cuphead_title_audio_observation as m
+
+
+class TitleAudioObservationTests(unittest.TestCase):
+    def setUp(self):
+        folder=TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        self.root=Path(folder.name)
+
+    def write(self,site,data):
+        (self.root/f"title-{site}.private.txt").write_bytes((data+"\r\nend\r\n").encode("ascii"))
+
+    def test_reports_private_load_clone_cast_by_identity_only(self):
+        self.assertEqual(m.observe(self.root),"start_not_reached")
+        self.write("enter","cuphead-title-enter-v1")
+        self.assertEqual(m.observe(self.root),"before_resource_choice")
+        self.write("branch","cuphead-title-branch-v1 1")
+        self.write("load","cuphead-title-object-v1 2 101 200 0")
+        self.write("clone","cuphead-title-object-v1 2 103 201 1")
+        self.write("cast","cuphead-title-object-v1 2 103 201 1")
+        self.assertEqual(m.observe(self.root),"load=title_audio_component | clone=title_audio_component | cast=title_audio_component")
+        self.write("cast","cuphead-title-object-v1 2 109 201 1")
+        with self.assertRaisesRegex(m.Refused,"cast_identity"):
+            m.observe(self.root)
+
+    def test_preserves_wrong_cast_and_skipped_load(self):
+        self.write("enter","cuphead-title-enter-v1")
+        self.write("branch","cuphead-title-branch-v1 0")
+        self.assertEqual(m.observe(self.root),"used_existing_singleton")
+        self.write("branch","cuphead-title-branch-v1 1")
+        self.write("load","cuphead-title-object-v1 3 100 100 0")
+        self.write("clone","cuphead-title-object-v1 3 200 200 1")
+        self.write("cast","cuphead-title-object-v1 0 0 0 -1")
+        self.assertEqual(m.observe(self.root),"load=game_object | clone=game_object | cast=clr_null")
+
+    def test_rejects_incomplete_or_reused_objects(self):
+        self.write("load","cuphead-title-object-v1 2 1 2 1")
+        with self.assertRaisesRegex(m.Refused,"stage_order"):
+            m.observe(self.root)
+        self.write("enter","cuphead-title-enter-v1")
+        self.write("branch","cuphead-title-branch-v1 1")
+        self.write("clone","cuphead-title-object-v1 2 1 2 1")
+        with self.assertRaisesRegex(m.Refused,"clone_identity"):
+            m.observe(self.root)
+        (self.root/"title-load.private.txt.duplicate").touch()
+        with self.assertRaisesRegex(m.Refused,"capture_refused"):
+            m.observe(self.root)

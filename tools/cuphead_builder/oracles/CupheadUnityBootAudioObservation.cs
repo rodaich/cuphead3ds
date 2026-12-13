@@ -471,6 +471,56 @@ public static class CupheadUnityBootAudioObservation
         Capture("events.private.txt",writer=>WriteEvents(manager,writer));
     }
 
+    public static void CaptureTitleEntered()
+    {
+        Capture("title-enter.private.txt",writer=> {
+            writer.WriteLine("cuphead-title-enter-v1");
+            writer.WriteLine("end");
+        });
+    }
+
+    public static void CaptureTitleAudioBranch(bool needsResource)
+    {
+        Capture("title-branch.private.txt",writer=> {
+            writer.Write("cuphead-title-branch-v1");
+            Word(writer,needsResource?1:0);
+            writer.WriteLine();
+            writer.WriteLine("end");
+        });
+    }
+
+    private static void CaptureTitleObject(string site,UnityEngine.Object obj)
+    {
+        Capture("title-"+site+".private.txt",writer=> {
+            int kind=0,id=0,owner=0,active=-1;
+            if (!ObjectReference(obj,null)) {
+                if (obj==null) kind=1;   // CLR reference exists but Unity compares it as null.
+                else {
+                    var t=obj.GetType();
+                    var actor=obj as Component;
+                    var go=obj as GameObject;
+                    if (actor!=null) {
+                        kind=(t.FullName=="StartScreenAudio" && t.Assembly.GetName().Name=="Assembly-CSharp")?2:4;
+                        go=actor.gameObject;
+                    } else kind=go!=null?3:5;
+                    id=obj.GetInstanceID();
+                    if (go!=null) {
+                        owner=go.GetInstanceID();
+                        active=go.activeInHierarchy?1:0;
+                    }
+                }
+            }
+            writer.Write("cuphead-title-object-v1");
+            Word(writer,kind); Word(writer,id); Word(writer,owner); Word(writer,active);
+            writer.WriteLine();
+            writer.WriteLine("end");
+        });
+    }
+
+    public static void CaptureTitleAudioLoad(UnityEngine.Object obj) { CaptureTitleObject("load",obj); }
+    public static void CaptureTitleAudioClone(UnityEngine.Object obj) { CaptureTitleObject("clone",obj); }
+    public static void CaptureTitleAudioCast(UnityEngine.Object obj) { CaptureTitleObject("cast",obj); }
+
     public static void CaptureFxTextures(Texture2D[] textures)
     {
         Capture("screen-fx.private.txt",writer=> {

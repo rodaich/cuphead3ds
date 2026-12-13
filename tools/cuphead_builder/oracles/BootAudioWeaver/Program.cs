@@ -226,6 +226,91 @@ static class Program
                 hook.ReturnType.FullName=="System.Void");
     }
 
+    static readonly int[] TitleSites={11,14,15,16};
+    static readonly string[] TitleHooks={"CaptureTitleAudioBranch","CaptureTitleAudioLoad",
+        "CaptureTitleAudioClone","CaptureTitleAudioCast"};
+
+    static MethodDefinition TitleStart(ModuleDefinition game,bool original)
+    {
+        var title=game.Types.Single(t=>t.FullName=="StartScreen");
+        var start=title.Methods.Single(m=>m.Name=="Start" && m.HasBody && !m.IsStatic &&
+            !m.IsVirtual && m.Parameters.Count==0 && m.ReturnType.FullName=="System.Void");
+        Require(!start.Body.HasExceptionHandlers && start.Body.Variables.Count==1 &&
+                start.Body.Variables[0].VariableType.FullName=="StartScreenAudio" &&
+                (!original || (title.MetadataToken.ToUInt32()==0x020009b2 &&
+                               start.MetadataToken.ToUInt32()==0x06003a39)));
+        return start;
+    }
+
+    static void CheckTitleOriginalShape(Instruction[] c,AssemblyNameReference unity,bool original)
+    {
+        Require(c.Length==36 && c[12].OpCode==OpCodes.Brfalse && c[12].Operand==c[21] &&
+                c[13].OpCode==OpCodes.Ldstr && c[16].OpCode==OpCodes.Isinst &&
+                c[16].Operand is TypeDefinition cast && cast.FullName=="StartScreenAudio" &&
+                (!original || cast.MetadataToken.ToUInt32()==0x020009b5));
+        void CheckMember(int at,uint token,string owner,string member,string result,params string[] inputs) {
+            Require(c[at].OpCode==OpCodes.Call && c[at].Operand is MethodReference call && !call.HasThis &&
+                    call.Name==member && call.DeclaringType.FullName==owner &&
+                    call.DeclaringType.Scope is AssemblyNameReference scope && scope.FullName==unity.FullName &&
+                    (!original || call.MetadataToken.ToUInt32()==token) && call.ReturnType.FullName==result &&
+                    call.Parameters.Select(p=>p.ParameterType.FullName).SequenceEqual(inputs,StringComparer.Ordinal));
+        }
+        CheckMember(11,0x0a000003,"UnityEngine.Object","op_Equality","System.Boolean","UnityEngine.Object","UnityEngine.Object");
+        CheckMember(14,0x0a000612,"UnityEngine.Resources","Load","UnityEngine.Object","System.String");
+        CheckMember(15,0x0a000613,"UnityEngine.Object","Instantiate","UnityEngine.Object","UnityEngine.Object");
+    }
+
+    static void PrefixTitleObserver(ModuleDefinition game, TypeDefinition observer)
+    {
+        var start=TitleStart(game,true);
+        var code=start.Body.Instructions.ToArray();
+        var unity=game.AssemblyReferences.Single(r=>r.Name=="UnityEngine.CoreModule");
+        CheckTitleOriginalShape(code,unity,true);
+        var il=start.Body.GetILProcessor();
+        MethodReference Probe(string name,string parameter)
+        {
+            var hook=observer.Methods.Single(m=>m.Name==name && m.IsPublic && m.IsStatic &&
+                m.ReturnType.FullName=="System.Void" && m.Parameters.Count==(parameter==null?0:1) &&
+                (parameter==null || m.Parameters[0].ParameterType.FullName==parameter));
+            if (parameter=="UnityEngine.Object")
+                Require(hook.Parameters[0].ParameterType.Scope is AssemblyNameReference u && u.FullName==unity.FullName);
+            return game.ImportReference(hook);
+        }
+        il.InsertBefore(code[0],il.Create(OpCodes.Call,Probe("CaptureTitleEntered",null)));
+        for (int i=0;i<TitleSites.Length;++i) {
+            var anchor=code[TitleSites[i]];
+            var duplicate=il.Create(OpCodes.Dup);
+            il.InsertAfter(anchor,duplicate);
+            il.InsertAfter(duplicate,il.Create(OpCodes.Call,Probe(TitleHooks[i],
+                                              i==0?"System.Boolean":"UnityEngine.Object")));
+        }
+    }
+
+    static void CheckTitleObserver(ModuleDefinition game,string assembly)
+    {
+        var code=TitleStart(game,false).Body.Instructions.ToArray();
+        Require(code.Length==45);
+        var unity=game.AssemblyReferences.Single(r=>r.Name=="UnityEngine.CoreModule");
+        void CheckHook(int index,string name,string parameter)
+        {
+            Require(code[index].OpCode==OpCodes.Call && code[index].Operand is MethodReference hook &&
+                    hook.Name==name && hook.DeclaringType.FullName=="CupheadUnityBootAudioObservation" &&
+                    hook.DeclaringType.Scope is AssemblyNameReference scope && scope.Name==assembly &&
+                    !hook.HasThis && hook.ReturnType.FullName=="System.Void" &&
+                    hook.Parameters.Count==(parameter==null?0:1) &&
+                    (parameter==null || hook.Parameters[0].ParameterType.FullName==parameter));
+        }
+        CheckHook(0,"CaptureTitleEntered",null);
+        var remove=new System.Collections.Generic.HashSet<int>{0};
+        for (int i=0;i<TitleSites.Length;++i) {
+            int anchor=TitleSites[i]+1+i*2;
+            Require(code[anchor+1].OpCode==OpCodes.Dup);
+            CheckHook(anchor+2,TitleHooks[i],i==0?"System.Boolean":"UnityEngine.Object");
+            remove.Add(anchor+1); remove.Add(anchor+2);
+        }
+        CheckTitleOriginalShape(code.Where((_,i)=>!remove.Contains(i)).ToArray(),unity,false);
+    }
+
     static int Main(string[] args)
     {
         string phase="weave_configuration_refused";
@@ -276,6 +361,8 @@ static class Program
                 AppendEventsObserver(game,observer);
                 phase="weave_fx_prefix_refused";
                 PrefixFxObserver(game,observer);
+                phase="weave_title_prefix_refused";
+                PrefixTitleObserver(game,observer);
                 phase="weave_write_refused";
                 using var output=new FileStream(temporary,FileMode.CreateNew,FileAccess.ReadWrite,FileShare.None);
                 created=true;
@@ -291,6 +378,8 @@ static class Program
                 CheckEventsObserver(check,assembly);
                 phase="weave_fx_readback_refused";
                 CheckFxObserver(check,assembly);
+                phase="weave_title_readback_refused";
+                CheckTitleObserver(check,assembly);
             }
             phase="weave_replace_refused";
             File.Move(temporary,games,true);
