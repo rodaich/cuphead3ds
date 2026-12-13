@@ -51,3 +51,50 @@ class BootWindowsInputsTest(unittest.TestCase):
     def test_directory_with_additional_flags_is_not_a_file(self):
         raw=listed(ITEMS)+"\n\nPath = Other/Cuphead.exe\nSize = 0\nAttributes = HD"
         self.assertEqual(len(parse_listing(raw)),len(ITEMS))
+
+    def test_fx_archive_budget_admits_observed_archive_and_still_limits_transfer(self):
+        import io
+        from pathlib import Path
+        from tempfile import TemporaryDirectory
+        from unittest.mock import patch
+        from tools.cuphead_builder import cuphead_boot_audio_windows_inputs as stage
+
+        self.assertGreaterEqual(stage.FX_ARCHIVE_MAX,4599480439)
+        self.assertLessEqual(stage.FX_ARCHIVE_MAX,6*1024**3)
+        class Reply(io.BytesIO):
+            def geturl(self):
+                return "https://example.invalid/input"
+
+        def read(data):
+            return lambda *_args,**_kw: Reply(data)
+
+        with TemporaryDirectory() as directory:
+            root=Path(directory)
+            with patch.object(stage,"FX_ARCHIVE_MAX",8), patch.object(stage,"FX_CHUNK",4):
+                self.assertEqual(stage.fetch_fx_archive("https://example.invalid/a",root/"ok",
+                    opener=read(b"abcdefgh"),now=lambda:0),8)
+                with self.assertRaisesRegex(ValueError,"^transfer_budget$"):
+                    stage.fetch_fx_archive("https://example.invalid/a",root/"too_big",
+                        opener=read(b"abcdefghx"),now=lambda:0)
+                self.assertEqual((root/"too_big").stat().st_size,8)
+                steps=iter((0,stage.FX_TRANSFER_SECONDS))
+                with self.assertRaisesRegex(ValueError,"^transfer_budget$"):
+                    stage.fetch_fx_archive("https://example.invalid/a",root/"too_slow",
+                        opener=read(b"a"),now=lambda:next(steps))
+
+    def test_fx_staging_reports_safe_fixed_phase_and_removes_temp(self):
+        from pathlib import Path
+        from tempfile import TemporaryDirectory
+        from unittest.mock import patch
+        from tools.cuphead_builder import cuphead_boot_audio_windows_inputs as stage
+
+        def fetch(_url,path):
+            path.write_bytes(b"archive")
+
+        with TemporaryDirectory() as directory:
+            root=Path(directory)
+            with patch.object(stage,"fetch_fx_archive",side_effect=fetch), \
+                 patch.object(stage.subprocess,"run",side_effect=OSError("do not leak")):
+                with self.assertRaisesRegex(ValueError,"^list$"):
+                    stage.stage_fx(root,"https://example.invalid/a","7z")
+                self.assertEqual(list(root.iterdir()),[])

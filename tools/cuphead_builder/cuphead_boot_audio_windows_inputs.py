@@ -17,6 +17,12 @@ import urllib.request
 ARCHIVE_MAX=512*1024**2
 EXPANDED_MAX=3*1024**3
 CHUNK=1024**2
+# The authorized separate asset archive is larger than 4 GiB. Keep the
+# transport budget distinct from the limit on the one extracted member.
+FX_ARCHIVE_MAX=5*1024**3
+FX_TRANSFER_SECONDS=480
+FX_CHUNK=4*CHUNK
+FX_PHASES={"destination","source","transfer","transfer_budget","list","member","extract","header"}
 DEVICES={"CON","PRN","AUX","NUL"}|{f"{p}{n}" for p in ("COM","LPT") for n in range(10)}
 TOP={"cuphead.exe","unityplayer.dll","unitycrashhandler32.exe","unitycrashhandler64.exe",
      "steam_api.dll","steam_api64.dll","gameassembly.dll","baselib.dll"}
@@ -163,27 +169,40 @@ def parse_fx_listing(raw):
     return selector,int(size)
 
 
+def fetch_fx_archive(url,archive,*,opener=None,now=None):
+    opener=opener or urllib.request.urlopen
+    now=now or time.monotonic
+    source=urllib.parse.urlsplit(url)
+    need(source.scheme=="https" and source.hostname,"source")
+    deadline=now()+FX_TRANSFER_SECONDS
+    total=0
+    request=urllib.request.Request(url,headers={"User-Agent":"Cuphead3DS-original-engine-verifier/1"})
+    with opener(request,timeout=60) as response,archive.open("xb") as out:
+        need(urllib.parse.urlsplit(response.geturl()).scheme=="https","source")
+        while block:=response.read(FX_CHUNK):
+            total+=len(block)
+            need(total<=FX_ARCHIVE_MAX and now()<deadline,"transfer_budget")
+            out.write(block)
+    need(total>0 and now()<deadline,"transfer_budget")
+    return total
+
+
 def stage_fx(root,url,seven):
     dst=root/"player/Cuphead_Data/StreamingAssets/AssetBundles/tex_screen_fx"
     if dst.is_file() and not dst.is_symlink():
-        return
-    source=urllib.parse.urlsplit(url)
-    need(source.scheme=="https" and source.hostname,"fx_source_url_unverified")
+        return "present"
+    need(not dst.exists() and not dst.is_symlink(),"destination")
     archive=root/"screen-fx-assets.private.archive"
     temporary=root/"screen-fx.private.bundle"
+    phase="transfer"
     try:
-        request=urllib.request.Request(url,headers={"User-Agent":"Cuphead3DS-original-engine-verifier/1"})
-        with urllib.request.urlopen(request,timeout=60) as response,archive.open("xb") as out:
-            need(urllib.parse.urlsplit(response.geturl()).scheme=="https","fx_source_url_unverified")
-            total=0
-            deadline=time.monotonic()+240
-            while block:=response.read(CHUNK):
-                total+=len(block)
-                need(total<=2*1024*CHUNK and time.monotonic()<deadline,"fx_archive_transfer_limit")
-                out.write(block)
+        fetch_fx_archive(url,archive)
+        phase="list"
         raw=subprocess.run([seven,"l","-slt","-sccUTF-8","--",str(archive)],capture_output=True,
-                           check=True,encoding="utf-8",timeout=45).stdout
+                           check=True,encoding="utf-8",timeout=60).stdout
+        phase="member"
         selector,size=parse_fx_listing(raw)
+        phase="extract"
         with subprocess.Popen([seven,"x","-so","-spd","--",str(archive),selector],
                               stdout=subprocess.PIPE,stderr=subprocess.DEVNULL) as proc:
             try:
@@ -191,11 +210,17 @@ def stage_fx(root,url,seven):
             except Exception:
                 proc.kill()
                 raise
+        phase="header"
         with temporary.open("rb") as fetched:
-            need(fetched.read(8)==b"UnityFS\0","fx_not_unity_bundle")
+            need(fetched.read(8)==b"UnityFS\0","header")
+        phase="destination"
         dst.parent.mkdir(parents=True,exist_ok=True)
-        need(not dst.exists() and not dst.is_symlink(),"fx_unexpected_existing_destination")
+        need(not dst.exists() and not dst.is_symlink(),"destination")
         temporary.rename(dst)
+        return "extracted"
+    except (OSError,ValueError,subprocess.SubprocessError) as exc:
+        safe=str(exc) if isinstance(exc,StageError) and str(exc) in FX_PHASES else phase
+        raise StageError(safe) from None
     finally:
         archive.unlink(missing_ok=True)
         temporary.unlink(missing_ok=True)
@@ -216,11 +241,12 @@ def main():
         asset_url=os.environ.pop("CUPHEAD_ASSETBUNDLE_URL","").strip()
         if asset_url:
             try:
-                stage_fx(Path(sys.argv[1]),asset_url,seven)
-            except (OSError,ValueError,subprocess.SubprocessError):
-                print("Original first Start FX Windows input: staged=false")
+                origin=stage_fx(Path(sys.argv[1]),asset_url,seven)
+            except (OSError,ValueError,subprocess.SubprocessError) as exc:
+                phase=str(exc) if isinstance(exc,StageError) and str(exc) in FX_PHASES else "destination"
+                print(f"Original first Start FX Windows input: staged=false phase={phase}")
             else:
-                print("Original first Start FX Windows input: staged=true")
+                print(f"Original first Start FX Windows input: staged=true phase={origin}")
         return 0
     except StageError as exc:
         print(f"Original boot audio player: staging={exc}")

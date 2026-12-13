@@ -34,7 +34,7 @@ jobs:
   startup-audio:
     if: github.ref == 'refs/heads/feat/cuphead-diagnostic-driven-builder'
     runs-on: windows-latest
-    timeout-minutes: 18
+    timeout-minutes: 25
     steps:
       - uses: actions/checkout@v4
         with:
