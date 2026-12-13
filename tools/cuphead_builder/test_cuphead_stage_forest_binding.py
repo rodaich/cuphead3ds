@@ -52,6 +52,33 @@ class StageForestBindingTests(unittest.TestCase):
         if os.getenv("ARM11_CC"):
             b.verify_scene_forest_arm11(batch,os.environ["ARM11_CC"],title=True)
 
+    def test_title_camera_and_listener_use_exact_serialized_slots(self):
+        g,_,opts=sample()
+        g["serialized_file"]="level1"
+        g["scene"]={"build_index":1,"scene_path":"Assets/scene_title.unity","serialized_level":"level1"}
+        for pid,kind,owner,slot,fields in [
+            (90,"Camera",23,1,{"m_Enabled":1,"orthographic":1,"orthographic size":-0.0,
+                               "field of view":50.0,"near clip plane":0.5,"far clip plane":100.0,
+                               "m_Depth":-1.0,"m_CullingMask":{"m_Bits":0xff00ff00}}),
+            (91,"AudioListener",20,2,{"m_Enabled":0})]:
+            next(n for n in g["objects"] if n["path_id"]==owner)["references"].append(
+                {"field":f"/m_Component/{slot}/component","file_id":0,"path_id":pid,
+                 "target_type":kind,"status":"resolved_local"})
+            g["objects"].append({"path_id":pid,"type":kind,"status":"decoded","fields":fields,
+                                 "references":[{"field":"/m_GameObject","file_id":0,"path_id":owner,
+                                                "target_type":"GameObject","status":"resolved_local"}]})
+        opts["engine_sizes"].update(Camera=28,AudioListener=4)
+        batch=b.bind_forest(g,title=True,**opts)
+        views=b.bind_title_view_state(g,batch)
+        self.assertEqual(views.listener_rows,((2,0),))
+        slot,words=views.camera_rows[0]
+        self.assertEqual((slot,words[:3],words[-1]),(6,(1,1,0x80000000),0xff00ff00))
+        if os.getenv("ARM11_CC"):
+            b.verify_scene_forest_arm11(views,os.environ["ARM11_CC"],title=True)
+        g["objects"][-2]["fields"]["m_CullingMask"]["m_Bits"]=-1
+        with self.assertRaisesRegex(ValueError,"scene_view_bad_culling_mask"):
+            b.bind_title_view_state(g,batch)
+
     def test_title_ui_requires_linked_image_and_disjoint_native_type_tag(self):
         g,_,opts=sample()
         g["serialized_file"]="level1"

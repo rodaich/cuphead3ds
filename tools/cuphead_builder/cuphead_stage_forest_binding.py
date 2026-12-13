@@ -34,6 +34,8 @@ class SceneForestBatch:
     level_stats_payload: tuple = field(default=(),repr=False)
     legacy_layers: tuple = field(default=(),repr=False)
     build_index: int = 12
+    camera_rows: tuple = field(default=(),repr=False)
+    listener_rows: tuple = field(default=(),repr=False)
 
 
 def bind_level_stats_payload(batch, layouts, assembly_sha256):
@@ -298,6 +300,28 @@ def bind_forest(graph, *, mono_scripts, managed_capabilities, assembly_sha256, e
                             paths,tuple(identities),tuple(names),legacy_layers=tuple(legacy),build_index=plan["build_index"])
 
 
+
+def bind_title_view_state(graph,batch):
+    """Bind all exact Camera/AudioListener source rows by generated slot."""
+    from .cuphead_stage_view_state import view_words
+    need(batch.build_index==1 and graph.get("serialized_file")=="level1" and
+         graph["scene"]["build_index"]==1,"stage_forest_wrong_source_variant")
+    nodes={n["path_id"]:n for n in graph["objects"]}
+    cameras,listeners=[],[]
+    for i,((_,tag,size),path) in enumerate(zip(batch.components,batch.member_paths[len(batch.owners):],strict=True)):
+        node=nodes[path]
+        kind=node["type"]
+        if kind not in ("Camera","AudioListener"):
+            continue
+        need(tag==ENGINE_TAGS[kind] and size==(28 if kind=="Camera" else 4) and
+             node["status"]=="decoded","title_view_unverified_wrapper")
+        words=view_words(kind,node["fields"])
+        if kind=="Camera":
+            cameras.append((i,words))
+        else:
+            listeners.append((i,words[0]))
+    return replace(batch,camera_rows=tuple(cameras),listener_rows=tuple(listeners))
+
 def bind_original_root_pack(installation, **abi):
     """Read original private source; never accept a caller-provided MonoScript map."""
     data=data_directory(installation)
@@ -373,6 +397,24 @@ def render_private_forest_source(batch, *, boot_receiver=None, title=False):
         need(len({row[0] for row in batch.legacy_layers})==len(batch.legacy_layers),
              "stage_forest_bad_legacy_view_layer")
         lines.append("static const uint32_t legacy_layers[][3] = "+word(batch.legacy_layers)+";")
+    views=batch.camera_rows or batch.listener_rows
+    if views:
+        need(title,"stage_forest_wrong_source_variant")
+        if not batch.legacy_layers:
+            lines.append('#include "cuphead_unity_scene_view_state.h"')
+        expected=tuple(i for i,(_,tag,_) in enumerate(batch.components) if tag==ENGINE_TAGS["Camera"])
+        listeners=tuple(i for i,(_,tag,_) in enumerate(batch.components) if tag==ENGINE_TAGS["AudioListener"])
+        need(tuple(i for i,_ in batch.camera_rows)==expected and
+             tuple(i for i,_ in batch.listener_rows)==listeners and
+             all(type(w) is tuple and len(w)==8 and w[0] in (0,1) and w[1] in (0,1) and
+                 all(type(x) is int and x&0x7f800000!=0x7f800000 for x in w[2:7])
+                 for _,w in batch.camera_rows) and all(w in (0,1) for _,w in batch.listener_rows),
+             "title_view_unverified_wrapper")
+        if batch.camera_rows:
+            lines.append("static const struct {uint32_t slot; CupCameraAuthoredState state;} title_cameras[] = "+
+                         word(batch.camera_rows)+";")
+        if batch.listener_rows:
+            lines.append("static const uint32_t title_listeners[][2] = "+word(batch.listener_rows)+";")
     descriptor=batch.level_stats_payload
     if descriptor:
         need(type(descriptor) is tuple and len(descriptor)==4 and
@@ -427,6 +469,14 @@ def render_private_forest_source(batch, *, boot_receiver=None, title=False):
             "        if (!cup_u_publish_legacy_view_layer(components[legacy_layers[i][0]],",
             "            legacy_layers[i][1],legacy_layers[i][2])) return 0;",
         ] if batch.legacy_layers else []),
+        *([
+            "    for (uint32_t i=0;i<sizeof(title_cameras)/sizeof(title_cameras[0]);++i)",
+            "        if (!cup_u_publish_camera_state(components[title_cameras[i].slot],&title_cameras[i].state)) return 0;",
+        ] if batch.camera_rows else []),
+        *([
+            "    for (uint32_t i=0;i<sizeof(title_listeners)/sizeof(title_listeners[0]);++i)",
+            "        if (!cup_u_publish_audio_listener_enabled(components[title_listeners[i][0]],title_listeners[i][1])) return 0;",
+        ] if batch.listener_rows else []),
         "    return 1;",
         "}",
         "",
@@ -609,8 +659,33 @@ int main(void) {
         prefix,marker,tail=source.rpartition("    return 0;")
         need(bool(marker),"stage_forest_missing_fixture_exit")
         source=prefix+checks+marker+tail
+    view_checks=""
+    if batch.camera_rows:
+        view_checks+=r"""
+    for (uint32_t i=0;i<sizeof(title_cameras)/sizeof(title_cameras[0]);++i) {
+        CupCameraAuthoredState state;
+        const CupCameraAuthoredState *expected=&title_cameras[i].state;
+        if (!cup_u_read_camera_state(verification_components[title_cameras[i].slot],&state) ||
+            state.enabled!=expected->enabled || state.orthographic!=expected->orthographic ||
+            state.orthographic_size!=expected->orthographic_size || state.fov!=expected->fov ||
+            state.near_clip!=expected->near_clip || state.far_clip!=expected->far_clip ||
+            state.depth!=expected->depth || state.culling_mask!=expected->culling_mask) return 14;
+    }
+"""
+    if batch.listener_rows:
+        view_checks+=r"""
+    for (uint32_t i=0;i<sizeof(title_listeners)/sizeof(title_listeners[0]);++i) {
+        uint32_t enabled;
+        if (!cup_u_read_audio_listener_enabled(verification_components[title_listeners[i][0]],&enabled) ||
+            enabled!=title_listeners[i][1]) return 15;
+    }
+"""
+    if view_checks:
+        prefix,marker,tail=source.rpartition("    return 0;")
+        need(bool(marker),"stage_forest_missing_fixture_exit")
+        source=prefix+view_checks+marker+tail
     extra=("cuphead_prefab_materialize.c","cuphead_prefab_reference_boot.c","cuphead_managed_string.c")
-    if batch.legacy_layers:
+    if batch.legacy_layers or batch.camera_rows or batch.listener_rows:
         extra+=("cuphead_unity_scene_view_state.c",)
     if boot_receiver is not None:
         extra+=("cuphead_scene_destination_world.c","cuphead_scene_destination_async.c",
