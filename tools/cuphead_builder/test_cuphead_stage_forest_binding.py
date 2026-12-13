@@ -52,6 +52,26 @@ class StageForestBindingTests(unittest.TestCase):
         if os.getenv("ARM11_CC"):
             b.verify_scene_forest_arm11(batch,os.environ["ARM11_CC"],title=True)
 
+    def test_title_ui_requires_linked_image_and_disjoint_native_type_tag(self):
+        g,_,opts=sample()
+        g["serialized_file"]="level1"
+        g["scene"]={"build_index":1,"scene_path":"Assets/scene_title.unity","serialized_level":"level1"}
+        opts["mono_scripts"]={("resources.assets",30):("UnityEngine.UI","UnityEngine.UI","Image")}
+        opts.pop("reference_contracts")
+        digest,token="a"*64,0x02001234
+        cap={"assembly":"UnityEngine.UI.dll","assembly_sha256":digest,"class":"Image",
+             "namespace":"UnityEngine.UI","abi":"cuphead-arm32-source-component-v1",
+             "inherits_verified_engine_monobehaviour":True,"typedef_token":token,"instance_payload_bytes":8}
+        proof={"assembly":"UnityEngine.UI.dll","assembly_sha256":digest,"authoritative_component":cap,
+               "object_sizes":{"0x02001234":8},"ref_types":{"0x02001234":"UnityEngine.UI.Image"}}
+        with self.assertRaisesRegex(WorldPlanError,"stage_forest_unmapped_managed_type"):
+            b.bind_forest(g,title=True,**opts)
+        result=b.bind_forest(g,title=True,linked_ui=(digest,(proof,)),**opts)
+        self.assertEqual(result.components[1],(0,0x02a01234,8))
+        proof["assembly_sha256"]="b"*64
+        with self.assertRaisesRegex(ValueError,"boot_ui_scoped_layout"):
+            b.bind_forest(g,title=True,linked_ui=(digest,(proof,)),**opts)
+
     def test_maps_cross_root_and_null_to_atomic_forest_abi(self):
         g,_,o=sample()
         x=b.bind_forest(g,**o)

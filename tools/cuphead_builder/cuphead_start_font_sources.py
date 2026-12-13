@@ -75,7 +75,7 @@ def describe_tmp(obj,cab,members):
     return {"class":"TMP_FontAsset","script":[script_cab,script.path_id]}
 
 
-def container_rows(members):
+def container_rows(members,*,typed_subassets=False):
     check(type(members) is dict and 0<len(members)<=128 and
           sum(len(f.objects) for f in members.values())<=65536,"font_container_scope")
     containers=[(cab,o) for cab,file in members.items() for o in file.objects.values() if o.type.name=="AssetBundle"]
@@ -89,7 +89,7 @@ def container_rows(members):
     out=[]
     for name,info in bundle.m_Container:
         normalized=asset_path(name)
-        check(normalized not in seen,"font_container_duplicate")
+        check(typed_subassets or normalized not in seen,"font_container_duplicate")
         seen.add(normalized)
         begin,n=info.preloadIndex,info.preloadSize
         check(type(begin) is int and type(n) is int and 0<=begin<=len(bundle.m_PreloadTable) and
@@ -99,13 +99,23 @@ def container_rows(members):
 
 
 def inspect(members,kind,filename):
-    source,entries=container_rows(members)
+    source,entries=container_rows(members,typed_subassets=kind==1)
     if kind==1:
         query=asset_path(filename)
         hits=[entry for entry in entries if query in (entry[0],PurePosixPath(entry[0].name),
                                                        PurePosixPath(entry[0].stem))]
-        check(len(hits)==1,"font_legacy_name")
-        candidates=hits
+        # A typed LoadAsset<Font> can share a container key with imported
+        # dependencies. Resolve each row locally before filtering by class.
+        # Names alone cannot distinguish the Font from its sub-assets.
+        candidates=[]
+        keys=set()
+        for name,ptr,start,n in hits:
+            cab,obj=resolve(ptr,source,members)
+            key=(name,cab,obj.path_id,start,n)
+            if obj.type.name=="Font" and key not in keys:
+                candidates.append((name,ptr,start,n))
+                keys.add(key)
+        check(len(candidates)==1,"font_legacy_name")
     else:
         candidates=entries
     result=[]

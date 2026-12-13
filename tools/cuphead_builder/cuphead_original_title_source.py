@@ -89,27 +89,48 @@ def bind_native_title(graph,scripts,metadata,image,plan,candidates):
     sizes=probe_native_prefab_engine_sizes()
     unmapped={c["type"] for group in plan["roots"] for owner in group["owners"]
               for c in owner["components"] if c["type"]!="MonoBehaviour" and c["type"] not in sizes}
-    foreign=sum(x["lookup"]=="external_assembly" for x in candidates)
+    ui_candidates=[r for r in candidates if r["lookup"]=="external_assembly" and
+                   r["script"][0] in ("UnityEngine.UI","UnityEngine.UI.dll")]
+    foreign=sum(x["lookup"]=="external_assembly" for x in candidates)-len(ui_candidates)
     missing=sum(x["lookup"] not in ("game_type_found","external_assembly") for x in candidates)
     if unmapped or foreign or missing:
+        from UnityPy.enums import ClassIDType
+        labels=",".join(sorted(unmapped & {kind.name for kind in ClassIDType})[:12]) or "none"
         print(f"Original title ABI coverage: unavailable_engine_kinds={len(unmapped)} "
-              f"foreign_script_instances={foreign} unresolved_script_instances={missing}")
+              f"unavailable_engine_classes={labels} linked_ui_instances={len(ui_candidates)} "
+              f"unsupported_foreign_instances={foreign} unresolved_script_instances={missing}")
         raise ValueError("title_native_type_coverage")
     layouts=[]
+    ui=None
     if candidates:
         raw=RawStorage(metadata,image)
         canonical=(playerinput_layout_from_metadata(metadata,image),)
         failures=0
-        for namespace,name in sorted({x["script"][1:] for x in candidates}):
+        for namespace,name in sorted({x["script"][1:] for x in candidates if x["lookup"]=="game_type_found"}):
             try:
                 layouts.append(raw.build(("Assembly-CSharp.dll",namespace,name),canonical))
             except StageStorageError:
                 failures+=1
-        if failures:
-            print(f"Original title ABI coverage: unavailable_game_layouts={failures}")
+        ui_failures=0
+        if ui_candidates:
+            try:
+                linked=raw.linked_ui()
+            except StageStorageError:
+                ui_failures=len(ui_candidates)
+            else:
+                proofs=[]
+                for namespace,name in sorted({x["script"][1:] for x in ui_candidates}):
+                    try:
+                        proofs.append(linked.build(("UnityEngine.UI.dll",namespace,name),canonical))
+                    except StageStorageError:
+                        ui_failures+=1
+                ui=(linked.digest,tuple(proofs))
+        if failures or ui_failures:
+            print(f"Original title ABI coverage: unavailable_game_layouts={failures} "
+                  f"unavailable_ui_layouts={ui_failures}")
             raise ValueError("title_native_managed_layout")
     abi=dict(mono_scripts=scripts,managed_capabilities=tuple(r["authoritative_component"] for r in layouts),
-             assembly_sha256=image,engine_sizes=sizes,title=True)
+             assembly_sha256=image,engine_sizes=sizes,title=True,linked_ui=ui)
     batch=bind_forest(graph,**abi)
     links=source_direct_reference_contracts(graph,batch,layouts,image)
     if links:

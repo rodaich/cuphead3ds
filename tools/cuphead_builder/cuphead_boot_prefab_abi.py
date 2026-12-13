@@ -225,22 +225,11 @@ def linked_ui_layouts(prefab,raw,canonical):
     return result
 
 
-def bind_linked_ui(prefab,report,evidence):
-    """Fill only the slots with complete image-scoped allocation evidence.
-
-    A field-size proof does not authorize running Awake or treating zero-fill
-    as authored serialized state. This table is storage, not lifecycle.
-    """
-    if not evidence["component_slots"]:
-        return
-    digest=evidence["linked_image_sha256"]
-    need(type(digest) is str and re.fullmatch(r"[0-9a-f]{64}",digest),"boot_ui_image_digest")
-    source=[(i,c) for i,o in enumerate(prefab["owners"]) for c in o["components"]]
-    prepared,identities,scopes={},{},set()
-    proofs=evidence["layouts"]
-    need(len(source)==len(report["components"]) and
-         len(evidence["component_slots"])==evidence["verified_rows"]<=evidence["source_rows"],
-         "boot_ui_slot_count")
+def verify_ui_storage_layouts(proofs,digest):
+    """Validate linked UI image proofs and allocate disjoint native tags."""
+    need(type(digest) is str and re.fullmatch(r"[a-f0-9]{64}",digest),"boot_ui_image_digest")
+    need(isinstance(proofs,(list,tuple)) and len(proofs)<=1024,"boot_ui_slot_count")
+    identities,scopes={},set()
     for proof in proofs:
         abi=proof["authoritative_component"]
         scope=(abi.get("namespace"),abi.get("class"))
@@ -259,6 +248,26 @@ def bind_linked_ui(prefab,report,evidence):
         need(UI_NATIVE_BASE<tag<UI_NATIVE_LIMIT,"boot_ui_tag_bank")
         identities[token]=(scope,tag,size)
         scopes.add(scope)
+    return identities
+
+
+def bind_linked_ui(prefab,report,evidence):
+    """Fill only the slots with complete image-scoped allocation evidence.
+
+    A field-size proof does not authorize running Awake or treating zero-fill
+    as authored serialized state. This table is storage, not lifecycle.
+    """
+    if not evidence["component_slots"]:
+        return
+    digest=evidence["linked_image_sha256"]
+    need(type(digest) is str and re.fullmatch(r"[0-9a-f]{64}",digest),"boot_ui_image_digest")
+    source=[(i,c) for i,o in enumerate(prefab["owners"]) for c in o["components"]]
+    prepared={}
+    proofs=evidence["layouts"]
+    need(len(source)==len(report["components"]) and
+         len(evidence["component_slots"])==evidence["verified_rows"]<=evidence["source_rows"],
+         "boot_ui_slot_count")
+    identities=verify_ui_storage_layouts(proofs,digest)
     previous=-1
     for slot,layout_index in evidence["component_slots"]:
         need(type(slot) is int and previous<slot<len(source) and type(layout_index) is int and

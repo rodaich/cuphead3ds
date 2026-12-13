@@ -182,7 +182,7 @@ def source_direct_reference_contracts(graph,batch,layouts,assembly_sha256):
 
 
 def bind_forest(graph, *, mono_scripts, managed_capabilities, assembly_sha256, engine_sizes,
-                reference_contracts=(), player_input_layout=None, boot=False, title=False):
+                reference_contracts=(), player_input_layout=None, boot=False, title=False, linked_ui=None):
     """Build exact CupPrefab rows from one raw scene graph and independent ABIs.
 
     Reference contracts are (declaring native tag, exact PPtr field path,
@@ -199,6 +199,17 @@ def bind_forest(graph, *, mono_scripts, managed_capabilities, assembly_sha256, e
          and type(mono_scripts) is dict,"stage_forest_bad_layout_provenance")
     managed=managed_layout_index((player_input_layout,),assembly_sha256) if player_input_layout is not None else {}
     register_authoritative_components(managed_capabilities,assembly_sha256,managed)
+    if linked_ui is not None:
+        from .cuphead_boot_prefab_abi import verify_ui_storage_layouts
+        need(title and isinstance(linked_ui,tuple) and len(linked_ui)==2,
+             "stage_forest_wrong_linked_ui_scope")
+        digest,proofs=linked_ui
+        identities=verify_ui_storage_layouts(proofs,digest)
+        used_tags={tag for tag,_ in managed.values()}
+        for (namespace,name),tag,size in identities.values():
+            need(tag not in used_tags,"stage_forest_wrong_linked_ui_scope")
+            managed[("UnityEngine.UI.dll",namespace,name)]=(tag,size)
+            used_tags.add(tag)
     need(type(engine_sizes) is dict and set(engine_sizes)<=set(ENGINE_TAGS)
          and all(size_ok(s) for s in engine_sizes.values()),"stage_forest_bad_engine_layouts")
 
@@ -235,7 +246,8 @@ def bind_forest(graph, *, mono_scripts, managed_capabilities, assembly_sha256, e
                 v=mono_scripts.get(key)
                 need(type(v) is tuple and len(v)==3 and all(type(k) is str for k in v)
                      and v[0] and v[2],"stage_forest_unverified_script_metadata")
-                identity=("Assembly-CSharp.dll" if v[0]=="Assembly-CSharp" else v[0],*v[1:])
+                module={"Assembly-CSharp":"Assembly-CSharp.dll","UnityEngine.UI":"UnityEngine.UI.dll"}.get(v[0],v[0])
+                identity=(module,*v[1:])
                 need(identity in managed,"stage_forest_unmapped_managed_type")
                 tag,size=managed[identity]
             else:

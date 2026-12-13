@@ -44,6 +44,18 @@ class FontSourceTests(unittest.TestCase):
         with self.assertRaisesRegex(FontSourceError,"font_legacy_name"):
             inspect(members,1,"a(font).ttf")
 
+    def test_typed_legacy_font_selects_unique_concrete_object_under_shared_key(self):
+        members,bundle=cabset(1)
+        name,font=bundle.m_Container[0]
+        material=Obj(asset=ptr(0,3),preloadIndex=0,preloadSize=1)
+        bundle.m_Container=[(name,material),(name,font),(name,font)]
+        self.assertEqual(inspect(members,1,"a(font)")[0]["path"],2)
+        file=members["CAB-main"]
+        file.objects[5]=row(file,5,"Font",Obj())
+        bundle.m_Container.append((name,Obj(asset=ptr(0,5),preloadIndex=0,preloadSize=1)))
+        with self.assertRaisesRegex(FontSourceError,"font_legacy_name"):
+            inspect(members,1,"a(font)")
+
     def test_tmp_materials_and_exact_script_without_asserting_runtime_order(self):
         members,bundle=cabset(2)
         rows=inspect(members,2,"unused")
