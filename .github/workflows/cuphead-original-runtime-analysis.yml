@@ -57,6 +57,8 @@ on:
       - tools/cuphead_builder/native/cuphead_start_fx_initialize.h
       - tools/cuphead_builder/cuphead_start_title_arm.py
       - tools/cuphead_builder/cuphead_start_fonts_arm.py
+      - tools/cuphead_builder/cuphead_start_loaded_arm.py
+      - tools/cuphead_builder/native/cuphead_start_loaded.h
       - tools/cuphead_builder/cuphead_start_font_dispatch_arm.py
       - tools/cuphead_builder/native/cuphead_start_font_dispatch.h
       - tools/cuphead_builder/native/cuphead_start_fonts.h

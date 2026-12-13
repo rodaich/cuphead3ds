@@ -674,6 +674,21 @@ def probe(assembly,methods_path,boot_scene,prefab,*,first_awake_source=None,pref
                                         print("Original first Start FX render commands: arm11=false scene=false")
                                     else:
                                         print("Original first Start FX render commands: arm11=true renderer=fixture scene=false")
+                        from .cuphead_start_loaded_arm import prove as prove_loaded,emit as emit_loaded,verify_arm11 as verify_loaded
+                        try:
+                            loaded_owners=prove_loaded(md,game,digest)
+                            loaded=emit_loaded(game,loaded_owners)
+                        except (ValueError,KeyError,TypeError,AttributeError,OSError):
+                            print("Original first Start loaded waits: phase=unverified scene=false")
+                        else:
+                            original_start+=loaded
+                            if structure_compiler:
+                                try:
+                                    verify_loaded(loaded,loaded_owners,structure_compiler)
+                                except (ValueError,KeyError,TypeError,ImportError,OSError):
+                                    print("Original first Start loaded waits: arm11=false scene=false")
+                                else:
+                                    print("Original first Start loaded waits: arm11=true through_pc12=true services=fixture scene=false")
                         exclusive_write(first_start_source,original_start.encode("ascii"))
                 except (KeyError,ValueError,TypeError,AttributeError,OSError):
                     print("Original first Start FX continuation: phase=unverified execution=false")
