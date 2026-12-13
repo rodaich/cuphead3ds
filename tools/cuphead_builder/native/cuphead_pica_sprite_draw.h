@@ -18,6 +18,9 @@ typedef struct {
     size_t vertex_count, index_count;
 } CupPicaSpriteDraw;
 
+/* Only packet bounds, identity and PICA binary32-to-float24 range. */
+bool cup_pica_sprite_check_draw(const CupPicaSpriteDraw *);
+
 #ifdef __3DS__
 #include <citro3d.h>
 

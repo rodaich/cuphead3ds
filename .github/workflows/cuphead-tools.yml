@@ -260,6 +260,7 @@ jobs:
           set -eu
           "${DEVKITPRO}/devkitARM/bin/arm-none-eabi-gcc" \
             -std=gnu11 -Wall -Wextra -Werror -D__3DS__ -march=armv6k -mfloat-abi=hard -mfpu=vfp \
+            -isystem "${DEVKITPRO}/libctru/include" -isystem "${DEVKITPRO}/portlibs/3ds/include" \
             -I tools/cuphead_builder/native -c tools/cuphead_builder/platform/cuphead_title_pica_session.c \
             -o /tmp/cuphead-title-pica-session.o
       - name: Build standalone Cuphead renderer

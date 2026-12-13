@@ -3,6 +3,7 @@
 #include "cuphead_title_scene_request.h"
 #include "cuphead_stage_sprite_pages.h"
 #include "cuphead_pica_page_archive.h"
+#include "cuphead_pica_sprite_draw.h"
 
 
 typedef struct CupTitlePicaSession {
@@ -12,6 +13,7 @@ typedef struct CupTitlePicaSession {
     CupPicaPageCache cache;
     uint32_t generation,route_count;
     const CupStageSpritePageRoute *routes;
+    bool drawing;
 } CupTitlePicaSession;
 
 /* The projected page number and all draw state remain caller-owned. This
@@ -25,6 +27,17 @@ bool cup_title_pica_begin(CupTitlePicaSession *,uint64_t);
 bool cup_title_pica_get(CupTitlePicaSession *,const CupBoundSpriteLinks *,
     const unsigned char *,const unsigned char *,uint32_t plane,uint32_t page,CupPicaPageTicket *);
 void *cup_title_pica_borrow(CupTitlePicaSession *,const CupPicaPageTicket *);
+/* Frame authority must independently approve the exact projected UV/geometry,
+ * material, blend/sampler and Unity draw order. Synchronous, read-only and
+ * nonreentrant. This single-plane path never substitutes authored split alpha. */
+typedef bool (*CupTitlePicaDrawAuthority)(void *,uint32_t,uint32_t,uint64_t,
+    const CupStageSpritePageRoute *,uint32_t,const CupPicaSpriteDraw *);
+bool cup_title_pica_prepare_draw(CupTitlePicaSession *,const unsigned char *transform,
+    uint32_t page,const CupPicaSpriteDraw *,CupTitlePicaDrawAuthority,void *,CupPicaPageTicket *);
+#ifdef __3DS__
+bool cup_title_pica_submit_draw(CupTitlePicaSession *,const unsigned char *transform,
+    uint32_t page,const CupPicaSpriteDraw *,CupTitlePicaDrawAuthority,void *,CupPicaSpriteFrame *);
+#endif
 bool cup_title_pica_seal(CupTitlePicaSession *);
 bool cup_title_pica_ack(CupTitlePicaSession *,uint64_t);
 bool cup_title_pica_close(CupTitlePicaSession *);

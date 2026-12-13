@@ -1,5 +1,39 @@
 #include "cuphead_pica_sprite_draw.h"
 
+static bool f24_input(float x)
+{
+    /* Ordered comparison rejects NaN and the float24 infinity exponent. */
+    return x > -0x1p64f && x < 0x1p64f;
+}
+
+bool cup_pica_sprite_check_draw(const CupPicaSpriteDraw *draw)
+{
+    if (!draw || !draw->renderer || !draw->sprite || !draw->material ||
+        !draw->vertices || !draw->indices || !draw->vertex_count ||
+        draw->vertex_count>CUP_PICA_SPRITE_MAX || !draw->index_count ||
+        draw->index_count>CUP_PICA_SPRITE_MAX || draw->index_count%3)
+        return false;
+    const unsigned char *sprite=NULL,*material=NULL;
+    uint32_t count=0;
+    if (!cup_u_read_sprite_link(draw->links,draw->renderer,&sprite,&count)
+        || sprite!=draw->sprite || draw->material_ordinal>=count
+        || !cup_u_read_material_link(draw->links,draw->renderer,draw->material_ordinal,&material)
+        || material!=draw->material)
+        return false;
+    for (size_t i=0;i<draw->index_count;++i) {
+        uint16_t index=draw->indices[i];
+        if (index>=draw->vertex_count)
+            return false;
+        const CupPicaSpriteVertex *v=&draw->vertices[index];
+        for (unsigned c=0;c<4;++c)
+            if (!f24_input(v->clip[c]) || !f24_input(v->color[c]))
+                return false;
+        if (!f24_input(v->uv[0]) || !f24_input(v->uv[1]))
+            return false;
+    }
+    return true;
+}
+
 #ifdef __3DS__
 
 static bool valid_frame(const CupPicaSpriteFrame *frame)
@@ -29,40 +63,6 @@ bool cup_pica_sprite_end(CupPicaSpriteFrame *frame)
     frame->context=NULL;
     frame->ops=(CupPicaSpriteDrawOps){0};
     frame->next_order=0;
-    return true;
-}
-
-static bool f24_input(float x)
-{
-    /* Ordered comparison rejects NaN and the float24 infinity exponent. */
-    return x > -0x1p64f && x < 0x1p64f;
-}
-
-static bool checked_draw(const CupPicaSpriteDraw *draw)
-{
-    if (!draw || !draw->renderer || !draw->sprite || !draw->material ||
-        !draw->vertices || !draw->indices || !draw->vertex_count ||
-        draw->vertex_count>CUP_PICA_SPRITE_MAX || !draw->index_count ||
-        draw->index_count>CUP_PICA_SPRITE_MAX || draw->index_count%3)
-        return false;
-    const unsigned char *sprite=NULL,*material=NULL;
-    uint32_t count=0;
-    if (!cup_u_read_sprite_link(draw->links,draw->renderer,&sprite,&count)
-        || sprite!=draw->sprite || draw->material_ordinal>=count
-        || !cup_u_read_material_link(draw->links,draw->renderer,draw->material_ordinal,&material)
-        || material!=draw->material)
-        return false;
-    for (size_t i=0;i<draw->index_count;++i) {
-        uint16_t index=draw->indices[i];
-        if (index>=draw->vertex_count)
-            return false;
-        const CupPicaSpriteVertex *v=&draw->vertices[index];
-        for (unsigned c=0;c<4;++c)
-            if (!f24_input(v->clip[c]) || !f24_input(v->color[c]))
-                return false;
-        if (!f24_input(v->uv[0]) || !f24_input(v->uv[1]))
-            return false;
-    }
     return true;
 }
 
@@ -137,7 +137,7 @@ static bool submit_frame(CupPicaSpriteFrame *frame,const CupPicaSpriteDraw *draw
                          CupPicaPageCache *cache,const CupPicaPageTicket *ticket)
 {
     if (!valid_frame(frame) || !draw || draw->order!=frame->next_order ||
-        draw->order==UINT32_MAX || !checked_draw(draw))
+        draw->order==UINT32_MAX || !cup_pica_sprite_check_draw(draw))
         return false;
     frame->submitting=true;
     const bool drawn=submit(frame,draw,cache,ticket);
