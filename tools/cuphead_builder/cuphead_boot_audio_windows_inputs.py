@@ -3,10 +3,12 @@
 Stream selected members to controlled destinations, never archive-defined
 output paths. This is not a distributor, installer or DRM shim.
 """
+import hashlib
 import os
 from pathlib import Path
 import re
 import shutil
+import stat
 import subprocess
 import sys
 import time
@@ -24,6 +26,11 @@ FX_TRANSFER_SECONDS=480
 FX_CHUNK=4*CHUNK
 FX_PHASES={"destination","source","transfer","transfer_budget","list","member","extract","header"}
 DEVICES={"CON","PRN","AUX","NUL"}|{f"{p}{n}" for p in ("COM","LPT") for n in range(10)}
+# Five leaf prefixes assigned by the pinned original AssetBundleLoader .cctor.
+BUNDLE_PREFIX=re.compile(r"(?:atlas|music|font|tmpfont|tex)_[a-z0-9_]{1,142}")
+BUNDLE_EXPANDED_MAX=10*1024**3
+BUNDLE_FILE_MAX=1024**3
+BUNDLE_PHASES={"list","tree_scope","tree_extract","tree_verify","tree_publish"}
 TOP={"cuphead.exe","unityplayer.dll","unitycrashhandler32.exe","unitycrashhandler64.exe",
      "steam_api.dll","steam_api64.dll","gameassembly.dll","baselib.dll"}
 
@@ -44,7 +51,7 @@ def need(ok,label="stage_refused"):
         raise StageError(label)
 
 
-def listing_rows(raw):
+def listing_rows(raw,*,include_folders=False):
     need(len(raw)<2*CHUNK and "\n----------\n" in raw,"listing_envelope_unverified")
     file_rows=[]
     for text in raw.split("\n----------\n",1)[1].split("\n\n"):
@@ -60,7 +67,7 @@ def listing_rows(raw):
         if not name:
             continue
         parts=tuple(name.replace("\\","/").split("/"))
-        if fields.get("Folder")=="+" or "D" in fields.get("Attributes","").partition(" ")[0]:
+        if not include_folders and (fields.get("Folder")=="+" or "D" in fields.get("Attributes","").partition(" ")[0]):
             continue
         file_rows.append((tuple(p.casefold() for p in parts),parts,name,fields))
     return file_rows
@@ -169,6 +176,130 @@ def parse_fx_listing(raw):
     return selector,int(size)
 
 
+def parse_bundle_scope(raw):
+    anchor,_=parse_fx_listing(raw)
+    exact_root=tuple(anchor.replace("\\","/").split("/")[:-1])
+    scope=tuple(part.casefold() for part in exact_root)
+    rows={}
+    parents=set()
+    count=0
+    for lower,parts,selector,fields in listing_rows(raw,include_folders=True):
+        count+=1
+        need(count<=12000,"tree_scope")
+        # An explicit parent row must be a real directory, not a redirect
+        # or an NTFS alternate stream. Implicit archive parents are allowed.
+        if len(lower)<=len(scope) and lower==scope[:len(lower)]:
+            attrs,_,posix=fields.get("Attributes","").partition(" ")
+            need(parts==exact_root[:len(parts)] and lower not in parents and
+                 (fields.get("Folder")=="+" or "D" in attrs) and
+                 "L" not in attrs and not posix.lstrip().startswith("l") and
+                 fields.get("Alternate Stream","-")=="-" and
+                 not any(fields.get(k,"") for k in LINK_FIELDS),"tree_scope")
+            parents.add(lower)
+            continue
+        # Include only immediate siblings of the unique FX anchor. Ignore
+        # unrelated roots and files not addressed by the original loader.
+        if lower[:-1]!=scope or not BUNDLE_PREFIX.fullmatch(lower[-1]):
+            continue
+        need(parts[:-1]==exact_root and parts[-1]==lower[-1],"tree_scope")
+        need(all(re.fullmatch(r"[A-Za-z0-9_][A-Za-z0-9_. -]{0,179}",x) and
+                 not x.endswith((" ",".")) and x.split(".",1)[0].upper() not in DEVICES
+                 for x in parts),"tree_scope")
+        attrs,_,posix=fields.get("Attributes","").partition(" ")
+        need(fields.get("Folder","-")=="-" and "D" not in attrs and "L" not in attrs and
+             not posix.lstrip().startswith("l") and fields.get("Alternate Stream","-")=="-" and
+             not any(fields.get(k,"") for k in LINK_FIELDS) and
+             fields.get("Encrypted","-")=="-","tree_scope")
+        name=parts[-1]
+        length=fields.get("Size","")
+        need(name not in rows and re.fullmatch(r"[0-9]{1,10}",length) and
+             8<=int(length)<=BUNDLE_FILE_MAX,"tree_scope")
+        rows[name]=(parts,selector,int(length))
+    need("tex_screen_fx" in rows and len(rows)<=8192 and
+         sum(entry[2] for entry in rows.values())<=BUNDLE_EXPANDED_MAX,"tree_scope")
+    return rows
+
+
+def local_regular(path,kind):
+    info=path.stat(follow_symlinks=False)
+    return kind(info.st_mode) and not (
+        getattr(info,"st_file_attributes",0)&stat.FILE_ATTRIBUTE_REPARSE_POINT)
+
+
+def check_bundle(path,length):
+    need(local_regular(path,stat.S_ISREG) and path.stat().st_size==length,"tree_verify")
+    with path.open("rb") as file:
+        need(file.read(8)==b"UnityFS\0","tree_verify")
+
+
+def stage_bundle_scope(root,url,seven):
+    target=root/"player/Cuphead_Data/StreamingAssets/AssetBundles"
+    archive=root/"startup-bundles.private.archive"
+    spool=root/"startup-bundles.private"
+    selectors=root/"startup-bundles.private.list"
+    state="transfer"
+    try:
+        fetch_fx_archive(url,archive)
+        state="list"
+        raw=subprocess.run([seven,"l","-slt","-sccUTF-8","--",str(archive)],capture_output=True,
+                           check=True,encoding="utf-8",timeout=60).stdout
+        state="tree_scope"
+        rows=parse_bundle_scope(raw)
+        spool.mkdir()
+        with selectors.open("x",encoding="ascii",newline="\n") as stream:
+            for _,selector,_ in rows.values():
+                # Reuse the exact safe archive selector. No pattern matches.
+                stream.write(selector+"\n")
+        state="tree_extract"
+        subprocess.run([seven,"x","-spd","-scsUTF-8","-y",f"-o{spool}",f"-i@{selectors}",
+                        "--",str(archive)],check=True,stdout=subprocess.DEVNULL,
+                       stderr=subprocess.DEVNULL,timeout=420)
+        state="tree_verify"
+        subtree=spool
+        for part in rows["tex_screen_fx"][0][:-1]:
+            subtree=subtree/part
+            need(local_regular(subtree,stat.S_ISDIR),"tree_verify")
+        # Verify the entire scope before installing any names in the player.
+        need({p.name for p in subtree.iterdir()}==rows.keys(),"tree_verify")
+        for name,(_,_,size) in rows.items():
+            check_bundle(subtree/name,size)
+        state="tree_publish"
+        target.mkdir(parents=True,exist_ok=True)
+        player=root/"player"
+        for path in (player,player/"Cuphead_Data",target.parent,target):
+            need(local_regular(path,stat.S_ISDIR),"tree_publish")
+        new=[]
+        for name,(_,_,size) in rows.items():
+            src,dst=subtree/name,target/name
+            if dst.exists() or dst.is_symlink():
+                # Never replace a distinct original input from the install.
+                check_bundle(dst,size)
+                with src.open("rb") as a,dst.open("rb") as b:
+                    need(hashlib.file_digest(a,"sha256").digest()==hashlib.file_digest(b,"sha256").digest(),
+                         "tree_publish")
+            else:
+                new.append((src,dst))
+        moved=[]
+        try:
+            for src,dst in new:
+                src.rename(dst)
+                moved.append(dst)
+        except OSError:
+            for dst in moved:
+                dst.unlink(missing_ok=True)
+            raise
+        return len(rows),len(new)
+    except (OSError,ValueError,subprocess.SubprocessError) as exc:
+        safe=str(exc) if isinstance(exc,StageError) and str(exc) in FX_PHASES|BUNDLE_PHASES else state
+        raise StageError(safe) from None
+    finally:
+        archive.unlink(missing_ok=True)
+        selectors.unlink(missing_ok=True)
+        if spool.is_dir():
+            shutil.rmtree(spool)
+
+
+
 def fetch_fx_archive(url,archive,*,opener=None,now=None):
     opener=opener or urllib.request.urlopen
     now=now or time.monotonic
@@ -241,12 +372,20 @@ def main():
         asset_url=os.environ.pop("CUPHEAD_ASSETBUNDLE_URL","").strip()
         if asset_url:
             try:
-                origin=stage_fx(Path(sys.argv[1]),asset_url,seven)
-            except (OSError,ValueError,subprocess.SubprocessError) as exc:
-                phase=str(exc) if isinstance(exc,StageError) and str(exc) in FX_PHASES else "destination"
-                print(f"Original first Start FX Windows input: staged=false phase={phase}")
+                verified,added=stage_bundle_scope(Path(sys.argv[1]),asset_url,seven)
+            except StageError as exc:
+                phase=str(exc) if str(exc) in FX_PHASES|BUNDLE_PHASES else "tree_scope"
+                print(f"Original Windows startup bundles: phase={phase}; full_scope=false")
+                try:
+                    origin=stage_fx(Path(sys.argv[1]),asset_url,seven)
+                except StageError as fx:
+                    phase=str(fx) if str(fx) in FX_PHASES else "destination"
+                    print(f"Original first Start FX Windows input: staged=false phase={phase}")
+                else:
+                    print(f"Original first Start FX Windows input: staged=true phase={origin}")
             else:
-                print(f"Original first Start FX Windows input: staged=true phase={origin}")
+                print(f"Original Windows startup bundles: verified={verified} added={added}; playability=false")
+                print("Original first Start FX Windows input: staged=true phase=verified_scope")
         return 0
     except StageError as exc:
         print(f"Original boot audio player: staging={exc}")

@@ -98,3 +98,55 @@ class BootWindowsInputsTest(unittest.TestCase):
                 with self.assertRaisesRegex(ValueError,"^list$"):
                     stage.stage_fx(root,"https://example.invalid/a","7z")
                 self.assertEqual(list(root.iterdir()),[])
+
+    def test_startup_scope_is_anchored_to_bundle_directory_and_loader_categories(self):
+        from tools.cuphead_builder.cuphead_boot_audio_windows_inputs import parse_bundle_scope
+        folder="Package/AssetBundles"
+        categories=("tex_screen_fx","font_ui","tmpfont_title","music_menu","atlas_title")
+        names=tuple(f"{folder}/{x}" for x in categories)
+        raw=listed((*names,"Else/font_decoy",f"{folder}/unsupported_payload.dll",
+                    f"{folder}/deep/tex_decoy"))
+        self.assertEqual(set(parse_bundle_scope(raw)),set(categories))
+        for extra in (f"{folder}/FONT_UI",f"{folder}/font_ui",f"{folder.upper()}/font_extra"):
+            with self.subTest(extra=extra),self.assertRaisesRegex(ValueError,"^tree_scope$"):
+                parse_bundle_scope(listed((*names,extra)))
+        for raw in (listed((*names,folder)),listed(names)+"\n\nPath = "+folder+"\nFolder = +\nSymbolic Link = other"):
+            with self.assertRaisesRegex(ValueError,"^tree_scope$"):
+                parse_bundle_scope(raw)
+
+    def test_startup_scope_validates_all_headers_before_publication(self):
+        from pathlib import Path
+        from tempfile import TemporaryDirectory
+        from types import SimpleNamespace
+        from unittest.mock import patch
+        from tools.cuphead_builder import cuphead_boot_audio_windows_inputs as stage
+
+        folder="Package/AssetBundles"
+        names=("tex_screen_fx","font_ui")
+        raw=listed(tuple(f"{folder}/{x}" for x in names))
+        def fetch(_url,path):
+            path.write_bytes(b"archive")
+        with TemporaryDirectory() as directory:
+            root=Path(directory)
+            target=root/"player/Cuphead_Data/StreamingAssets/AssetBundles"
+            target.mkdir(parents=True)
+            def run(args,**_):
+                if args[1]=="l":
+                    return SimpleNamespace(stdout=raw)
+                include=next(Path(flag[3:]) for flag in args if flag.startswith("-i@"))
+                self.assertEqual(include.read_text().splitlines(),[f"{folder}/{x}" for x in names])
+                spool=next(Path(flag[2:]) for flag in args if flag.startswith("-o"))
+                base=spool/folder
+                base.mkdir(parents=True)
+                for name in names:
+                    (base/name).write_bytes(b"UnityFS\0" if good or name==names[0] else b"garbage!")
+            with patch.object(stage,"fetch_fx_archive",side_effect=fetch), \
+                 patch.object(stage.subprocess,"run",side_effect=run):
+                good=False
+                with self.assertRaisesRegex(ValueError,"^tree_verify$"):
+                    stage.stage_bundle_scope(root,"https://example.invalid/a","7z")
+                self.assertEqual(list(target.iterdir()),[])
+                good=True
+                self.assertEqual(stage.stage_bundle_scope(root,"https://example.invalid/a","7z"),(2,2))
+                self.assertEqual(stage.stage_bundle_scope(root,"https://example.invalid/a","7z"),(2,0))
+            self.assertEqual([x.name for x in root.iterdir()],["player"])

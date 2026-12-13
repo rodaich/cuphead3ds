@@ -90,9 +90,12 @@ copy from the configured private installation. It verifies the original
 managed edition before inserting the two read-only calls, requires active
 inbound and outbound block rules, and starts the original player without
 passing repository or installation credentials. Neither the modified copy
-nor the capture is uploaded. This first runner does not merge the separate
-AssetBundles archive or work around storefront authorization; an incomplete
-or unlaunchable installation fails without a runtime claim. A successful
+nor the capture is uploaded. The separate authorized archive is staged
+privately only for bounded, verified UnityFS siblings matching the original
+loader's five filename prefixes. The stage does not overwrite differing
+installation members. A failure can fall back to the single FX member for
+narrow observations, which is not evidence of a complete boot. Nothing here
+changes storefront authorization or counts as validation on 3DS. A successful
 capture still requires independently verified prefab/slot identity before
 use by the builder.
 
