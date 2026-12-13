@@ -155,6 +155,8 @@ on:
       - tools/cuphead_builder/cuphead_pica_atlas_pages.py
       - tools/cuphead_builder/cuphead_original_scene_handoff.py
       - tools/cuphead_builder/cuphead_original_title_source.py
+      - tools/cuphead_builder/test_cuphead_original_title_source.py
+      - tools/cuphead_builder/cuphead_player_template_native.py
       - tools/cuphead_builder/native/cuphead_title_scene_source.h
       - tools/cuphead_builder/cuphead_dialoguer_resource.py
       - tools/cuphead_builder/cuphead_dialoguer_float_projection.py

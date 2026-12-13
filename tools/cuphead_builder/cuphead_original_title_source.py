@@ -17,6 +17,58 @@ from .cuphead_stage_index import data_directory
 from .cuphead_stage_world_plan import build_plan,summary,refs,linked
 
 
+class TitleValidationError(ValueError):
+    """Fixed phase plus allowlisted detail, never raw authored exception text."""
+    def __init__(self,phase,detail="unverified"):
+        super().__init__(phase)
+        self.detail=detail
+
+
+_SAFE_TITLE_FAILURES={
+    "title_native_capacity","title_native_type_coverage","title_native_managed_layout",
+    "original_title_source_changed","title_view_unverified_wrapper",
+    "title_behaviour_source_unverified","title_behaviour_scope_unverified",
+    "stage_forest_invalid_native_batch","stage_forest_invalid_native_word",
+    "stage_forest_invalid_owner_name","stage_forest_wrong_source_variant",
+    "stage_forest_bad_legacy_view_layer","stage_forest_legacy_view_layer_flag_unverified",
+    "stage_forest_bad_scalar_capacity","stage_forest_duplicate_scalar_layout","stage_forest_scalar_capacity",
+    "stage_forest_unverified_script_pointer","stage_forest_unverified_external_script_namespace",
+    "stage_forest_unverified_script_metadata","stage_forest_unverified_script_payload",
+    "stage_forest_unmapped_managed_type","stage_forest_unmapped_engine_type",
+    "stage_forest_wrong_linked_ui_scope","stage_forest_bad_engine_layouts",
+    "stage_forest_bad_layout_provenance","stage_forest_bad_owner_parent",
+    "stage_forest_reference_layout_conflict","stage_forest_reference_capacity",
+    "stage_forest_bad_reference_contract","stage_forest_bad_reference_layout",
+    "stage_forest_incompatible_reference_target","stage_forest_bad_serialized_reference",
+    "prefab_binding_bad_managed_registry","prefab_binding_duplicate_managed_layout",
+    "prefab_binding_wrong_role_typedef","boot_ui_scoped_layout","boot_ui_tag_bank",
+    "boot_ui_image_digest","boot_ui_slot_count",
+    "scene_view_bad_culling_mask","scene_view_noncanonical_flag","scene_view_not_finite_float",
+    "scene_view_float_overflow","scene_view_not_binary32","scene_view_bad_kind",
+    "private_player_arm11_compile_unavailable","private_player_arm11_compile_failed",
+    "private_player_arm11_invalid_elf","private_player_arm11_execution_failed",
+}
+_TITLE_ARM11_EXIT={
+    1:"fixture_materialize",2:"fixture_name_length",3:"fixture_name_units",
+    4:"fixture_component_identity",5:"fixture_reference_readback",6:"fixture_scalar_readback",
+    13:"fixture_build_index",14:"fixture_camera_readback",15:"fixture_listener_readback",
+    16:"fixture_behaviour_readback",17:"fixture_legacy_layer_readback",
+}
+
+
+def verify_phase(phase,fn,*args,**kwargs):
+    try:
+        return fn(*args,**kwargs)
+    except TitleValidationError:
+        raise
+    except (ValueError,TypeError,KeyError,OSError,AttributeError,IndexError,RuntimeError) as exc:
+        code=str(exc)
+        detail=code if code in _SAFE_TITLE_FAILURES else "unverified"
+        if code=="private_player_arm11_execution_failed" and phase=="arm11_readback":
+            detail=_TITLE_ARM11_EXIT.get(getattr(exc,"fixture_exit",None),detail)
+        raise TitleValidationError(phase,detail) from None
+
+
 def need(ok,label):
     if not ok:
         raise ValueError(label)
@@ -64,7 +116,7 @@ def read_title_source(installation, *, _native=None):
                                        "enabled":node["fields"].get("m_Enabled"),
                                        "owner_active":owner["active_self"]})
         if _native is not None:
-            _native.append(bind_native_title(graph,scripts,md,image,plan,candidates))
+            _native.append(verify_phase("native_bind",bind_native_title,graph,scripts,md,image,plan,candidates))
     finally:
         md.close()
     need(file_sha(original)==image and file_sha(serialized)==level,"original_title_source_changed")
@@ -165,16 +217,18 @@ def bind_native_title(graph,scripts,metadata,image,plan,candidates):
             based=",".join(f"{k}:{v}" for k,v in sorted(families.items())) or "none"
             print(f"Original title ABI coverage: unavailable_game_layouts={failures} "
                   f"unavailable_ui_layouts={ui_failures} blockers={reasons} families={based}")
-            raise ValueError("title_native_managed_layout")
+            raise TitleValidationError("managed_layout","title_native_managed_layout")
+        print(f"Original title ABI coverage: unavailable_game_layouts=0 unavailable_ui_layouts=0 "
+              f"verified_game_layouts={len(layouts)} verified_ui_layouts={len(ui[1]) if ui else 0}")
     abi=dict(mono_scripts=scripts,managed_capabilities=tuple(r["authoritative_component"] for r in layouts),
              assembly_sha256=image,engine_sizes=sizes,title=True,linked_ui=ui)
-    batch=bind_forest(graph,**abi)
-    links=source_direct_reference_contracts(graph,batch,layouts,image)
+    batch=verify_phase("forest_structure",bind_forest,graph,**abi)
+    links=verify_phase("reference_slots",source_direct_reference_contracts,graph,batch,layouts,image)
     if links:
-        batch=bind_forest(graph,reference_contracts=links,**abi)
-    batch=bind_source_scalars(graph,batch,layouts,image)
-    batch=bind_title_behaviours(graph,batch)
-    return bind_title_view_state(graph,batch)
+        batch=verify_phase("forest_references",bind_forest,graph,reference_contracts=links,**abi)
+    batch=verify_phase("scalar_slots",bind_source_scalars,graph,batch,layouts,image)
+    batch=verify_phase("behaviour_flags",bind_title_behaviours,graph,batch)
+    return verify_phase("camera_listener",bind_title_view_state,graph,batch)
 
 def main(argv=None):
     p=argparse.ArgumentParser(description=__doc__)
@@ -202,23 +256,19 @@ def main(argv=None):
         from .cuphead_stage_forest_binding import render_private_forest_source,verify_scene_forest_arm11
         batches=[]
         try:
-            reread=read_title_source(args.installation,_native=batches)
-            need(reread==original,"original_title_source_changed")
+            reread=verify_phase("native_source",read_title_source,args.installation,_native=batches)
+            if reread!=original or len(batches)!=1:
+                raise TitleValidationError("source_consistency","original_title_source_changed")
             batch,=batches
+            source=verify_phase("emit_native",render_private_forest_source,batch,title=True)
             if args.arm11_cc:
-                verify_scene_forest_arm11(batch,args.arm11_cc,title=True)
-            exclusive_write(args.private_native_source,render_private_forest_source(batch,title=True))
+                verify_phase("arm11_readback",verify_scene_forest_arm11,batch,args.arm11_cc,title=True)
+            verify_phase("write_private",exclusive_write,args.private_native_source,source)
             print(f"Original title materializer: arm11_structure={'passed' if args.arm11_cc else 'not_run'} "
                   f"camera_rows={len(batch.camera_rows)} listener_rows={len(batch.listener_rows)} "
                   f"behaviour_flags={len(batch.behaviour_rows)} activation=false")
-        except (ValueError,TypeError,KeyError,OSError,AttributeError,IndexError,RuntimeError) as exc:
-            public={"title_native_capacity","title_native_type_coverage","title_native_managed_layout",
-                    "original_title_source_changed","title_view_unverified_wrapper","title_behaviour_source_unverified","scene_view_bad_culling_mask",
-                    "scene_view_noncanonical_flag","scene_view_not_finite_float",
-                    "stage_forest_unverified_script_payload",
-                    "stage_forest_incompatible_reference_target","stage_forest_bad_serialized_reference"}
-            phase=str(exc) if str(exc) in public else "unverified"
-            print(f"Original title materializer: phase={phase} activation=false")
+        except TitleValidationError as exc:
+            print(f"Original title materializer: phase={exc} reason={exc.detail} activation=false")
             return 1
     return 0
 

@@ -209,7 +209,12 @@ def run_private_arm11(source, compiler, *, native=None, extra_sources=(), archit
             uc.reg_write(UC_ARM_REG_SP, stop+0x8000)
             uc.emu_start(entry, stop, count=5000000)
             result = uc.reg_read(UC_ARM_REG_R0)
-            need(uc.reg_read(UC_ARM_REG_PC)==stop and result==0,
-                 "private_player_arm11_execution_failed")
+            completed=uc.reg_read(UC_ARM_REG_PC)==stop
+            if not completed or result!=0:
+                exc=PlayerTemplateNativeError("private_player_arm11_execution_failed")
+                # Other consumers still see a fixed error string. Specific
+                # fixtures may map their own small sentinel exits privately.
+                exc.fixture_exit=result if completed and 0<result<=255 else None
+                raise exc
         except UcError:
             raise PlayerTemplateNativeError("private_player_arm11_execution_failed") from None
