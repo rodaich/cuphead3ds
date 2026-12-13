@@ -101,6 +101,41 @@ def handoff(directory):
     return "before_title_request" if boot else "boot_start_not_reached"
 
 
+MILESTONES=("fonts-returned","bundles-pending","bundles-not-pending","atlas-ready","atlas-pending",
+            "music-ready","music-pending","textures-ready","textures-pending","init-returned",
+            "dlc-refresh-returned","dlc-persistent-returned")
+
+
+def startup_progress(directory):
+    """Only fixed, complete empty markers; pending/ready may both be observed."""
+    directory=Path(directory)
+    observed=[]
+    for stage in MILESTONES:
+        file=directory/f"startup-{stage}.private.mark"
+        try:
+            meta=file.stat(follow_symlinks=False)
+        except FileNotFoundError:
+            continue
+        if (not stat.S_ISREG(meta.st_mode) or meta.st_size!=0 or
+                getattr(meta,"st_file_attributes",0)&stat.FILE_ATTRIBUTE_REPARSE_POINT):
+            raise Refused("progress_shape")
+        observed.append(stage)
+    found=set(observed)
+    # These original guards short-circuit in this order. Do not require a
+    # pending marker on a frame that already satisfied a guard.
+    for stage,required in (
+        ("atlas-ready",("bundles-not-pending",)),("atlas-pending",("bundles-not-pending",)),
+        ("music-ready",("atlas-ready",)),("music-pending",("atlas-ready",)),
+        ("textures-ready",("music-ready",)),("textures-pending",("music-ready",)),
+        ("init-returned",("fonts-returned","textures-ready")),
+        ("dlc-refresh-returned",("init-returned",)),("dlc-persistent-returned",("dlc-refresh-returned",)),
+    ):
+        if stage in found and not set(required)<=found:
+            raise Refused("progress_scope")
+    return ",".join(observed) or "no_milestone"
+
+
+
 def main():
     p=ArgumentParser(description=__doc__)
     p.add_argument("directory",type=Path)
@@ -110,6 +145,11 @@ def main():
     except (Refused,OSError) as exc:
         stage="phase="+(str(exc) if isinstance(exc,Refused) else "receipt_unavailable")
     print("Original Windows startup handoff: "+stage+"; azahar=false")
+    try:
+        progress=startup_progress(args.directory)
+    except (Refused,OSError) as exc:
+        progress="phase="+(str(exc) if isinstance(exc,Refused) else "receipt_unavailable")
+    print("Original Windows startup progress: "+progress+"; azahar=false")
     try:
         print("Original Windows title audio: "+observe(args.directory)+"; azahar=false")
     except (Refused,OSError) as exc:

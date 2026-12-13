@@ -354,25 +354,98 @@ static class Program
         }
         PrefixMarker(Method(boot,"Start","System.Void",6,0x06000d9c,1),"CaptureBootStart");
         PrefixMarker(Method(title,"Awake","System.Void",17,0x06003a38,1),"CaptureTitleAwake");
-        var move=Method(iterator,"MoveNext","System.Boolean",412,0x06005b5a,2);
+        var move=Method(iterator,"MoveNext","System.Boolean",412,0x06005b5a,14);
         var ins=move.Body.Instructions;
-        var anchor=ins[403];
-        Require(ins[402].OpCode==OpCodes.Ldc_I4_1 && anchor.OpCode==OpCodes.Call &&
+        int shift=original?0:12;
+        var anchor=ins[403+shift];
+        Require(ins[402+shift].OpCode==OpCodes.Ldc_I4_1 && anchor.OpCode==OpCodes.Call &&
                 anchor.Operand is MethodReference load && !load.HasThis &&
                 load.Name=="LoadSceneAsync" && load.DeclaringType.FullName=="UnityEngine.SceneManagement.SceneManager" &&
                 load.DeclaringType.Scope is AssemblyNameReference scope && scope.FullName==unity.FullName &&
                 load.ReturnType.FullName=="UnityEngine.AsyncOperation" && load.Parameters.Count==1 &&
                 load.Parameters[0].ParameterType.FullName=="System.Int32" &&
                 (!original || load.MetadataToken.ToUInt32()==0x0a000668) &&
-                ins[original?404:406].OpCode==OpCodes.Pop);
+                ins[original?404:406+shift].OpCode==OpCodes.Pop);
         if (original) {
             var il=move.Body.GetILProcessor();
             var copy=il.Create(OpCodes.Dup);
             il.InsertAfter(anchor,copy);
             il.InsertAfter(copy,il.Create(OpCodes.Call,Import("CaptureTitleRequest","UnityEngine.AsyncOperation")));
         } else {
-            Require(ins[404].OpCode==OpCodes.Dup);
-            Check(ins[405],"CaptureTitleRequest","UnityEngine.AsyncOperation");
+            Require(ins[404+shift].OpCode==OpCodes.Dup);
+            Check(ins[405+shift],"CaptureTitleRequest","UnityEngine.AsyncOperation");
+        }
+    }
+
+    // Below the title handoff at original index 403. Call only passive,
+    // stack-neutral observers and never modify a condition or jump target.
+    static void ObserveStartupProgress(ModuleDefinition game,TypeDefinition observer,string assembly,bool original)
+    {
+        var boot=game.Types.Single(t=>t.FullName=="CupheadStartScene");
+        var iterator=boot.NestedTypes.Single(t=>t.Name=="<start_cr>c__Iterator0");
+        var move=iterator.Methods.Single(m=>m.Name=="MoveNext" && !m.IsStatic &&
+            m.HasBody && m.Parameters.Count==0 && m.ReturnType.FullName=="System.Boolean");
+        var instructions=move.Body.Instructions.ToArray();
+        var sites=new (int Index,uint Token,string Target,string Hook,string Parameter)[] {
+            (117,0x06000b96,"Initialize","CaptureStartupFonts",null),
+            (169,0x06000b6b,"get_loadCounter","CaptureStartupBundleCounter","System.Int32"),
+            (172,0x0a000661,"get_persistentAssetsLoaded","CaptureStartupAtlas","System.Boolean"),
+            (174,0x0a000662,"get_persistentAssetsLoaded","CaptureStartupMusic","System.Boolean"),
+            (176,0x0a000663,"get_persistentAssetsLoaded","CaptureStartupTextures","System.Boolean"),
+            (189,0x06000d92,"Init","CaptureStartupInit",null),
+            (201,0x06003a4a,"RefreshDLC","CaptureStartupDlc",null),
+            (223,0x06003a53,"LoadPersistentAssets","CaptureStartupDlcPersistent",null),
+        };
+        Require(!move.Body.HasExceptionHandlers &&
+            (original ? iterator.MetadataToken.ToUInt32()==0x02000e8e && move.MetadataToken.ToUInt32()==0x06005b5a
+                && instructions.Length==414 : instructions.Length==426));
+        int added=0;
+        foreach(var site in sites) {
+            int index=site.Index+added;
+            var anchor=instructions[index];
+            Require(anchor.OpCode==OpCodes.Call && anchor.Operand is MethodReference call && !call.HasThis &&
+                call.Name==site.Target && (!original || call.MetadataToken.ToUInt32()==site.Token) &&
+                (site.Parameter==null || call.ReturnType.FullName==site.Parameter));
+            void CheckHook(MethodReference hook) {
+                Require(hook!=null && hook.Name==site.Hook && !hook.HasThis &&
+                    hook.DeclaringType.FullName=="CupheadUnityBootAudioObservation" &&
+                    hook.ReturnType.FullName=="System.Void" &&
+                    hook.Parameters.Count==(site.Parameter==null?0:1) &&
+                    (site.Parameter==null || hook.Parameters[0].ParameterType.FullName==site.Parameter));
+            }
+            if (original) {
+                var helper=observer.Methods.Single(m=>m.Name==site.Hook && m.IsPublic && m.IsStatic);
+                CheckHook(helper);
+                var il=move.Body.GetILProcessor();
+                if (site.Parameter!=null) {
+                    var dup=il.Create(OpCodes.Dup);
+                    il.InsertAfter(anchor,dup);
+                    anchor=dup;
+                }
+                il.InsertAfter(anchor,il.Create(OpCodes.Call,game.ImportReference(helper)));
+            } else {
+                int next=index+1;
+                if (site.Parameter!=null) Require(instructions[next++].OpCode==OpCodes.Dup);
+                Require(instructions[next].OpCode==OpCodes.Call && instructions[next].Operand is MethodReference hook &&
+                    hook.DeclaringType.Scope is AssemblyNameReference scope && scope.Name==assembly);
+                CheckHook((MethodReference)instructions[next].Operand);
+                added+=site.Parameter==null?1:2;
+            }
+        }
+        if (!original) {
+            // Original branches still target original instructions, never any
+            // introduced observation. Preserve the accepted title load hook.
+            var emitted=new System.Collections.Generic.HashSet<Instruction>();
+            int shift=0;
+            foreach(var site in sites) {
+                int width=site.Parameter==null?1:2;
+                for(int n=1;n<=width;++n) emitted.Add(instructions[site.Index+shift+n]);
+                shift+=width;
+            }
+            Require(!instructions.Any(x=>x.Operand is Instruction one && emitted.Contains(one) ||
+                    x.Operand is Instruction[] many && many.Any(emitted.Contains)));
+            Require(instructions[403+added].OpCode==OpCodes.Call && instructions[404+added].OpCode==OpCodes.Dup &&
+                    instructions[405+added].Operand is MethodReference title && title.Name=="CaptureTitleRequest");
         }
     }
 
@@ -430,6 +503,8 @@ static class Program
                 PrefixTitleObserver(game,observer);
                 phase="weave_startup_handoff_prefix_refused";
                 ObserveStartupHandoff(game,observer,assembly,true);
+                phase="weave_startup_progress_prefix_refused";
+                ObserveStartupProgress(game,observer,assembly,true);
                 phase="weave_write_refused";
                 using var output=new FileStream(temporary,FileMode.CreateNew,FileAccess.ReadWrite,FileShare.None);
                 created=true;
@@ -449,6 +524,8 @@ static class Program
                 CheckTitleObserver(check,assembly);
                 phase="weave_startup_handoff_readback_refused";
                 ObserveStartupHandoff(check,null,assembly,false);
+                phase="weave_startup_progress_readback_refused";
+                ObserveStartupProgress(check,null,assembly,false);
             }
             phase="weave_replace_refused";
             File.Move(temporary,games,true);

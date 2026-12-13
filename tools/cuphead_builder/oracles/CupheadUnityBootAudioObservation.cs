@@ -471,6 +471,39 @@ public static class CupheadUnityBootAudioObservation
         Capture("events.private.txt",writer=>WriteEvents(manager,writer));
     }
 
+    private static void StartupMilestone(string name)
+    {
+        // Original short-circuit conditions may be evaluated every frame.
+        // Emit at most one bounded empty marker per actually observed outcome.
+        try {
+            string dir=Environment.GetEnvironmentVariable("CUPHEAD_AUDIO_PROBE_PRIVATE");
+            if (String.IsNullOrEmpty(dir) || !Path.IsPathRooted(dir) || !Directory.Exists(dir)) return;
+            string path=Path.Combine(dir,"startup-"+name+".private.mark");
+            if (!File.Exists(path)) Mark(path);
+        } catch(Exception) {}
+    }
+
+    public static void CaptureStartupFonts() { StartupMilestone("fonts-returned"); }
+    public static void CaptureStartupBundleCounter(int count)
+    {
+        StartupMilestone(count>0?"bundles-pending":"bundles-not-pending");
+    }
+    public static void CaptureStartupAtlas(bool loaded)
+    {
+        StartupMilestone(loaded?"atlas-ready":"atlas-pending");
+    }
+    public static void CaptureStartupMusic(bool loaded)
+    {
+        StartupMilestone(loaded?"music-ready":"music-pending");
+    }
+    public static void CaptureStartupTextures(bool loaded)
+    {
+        StartupMilestone(loaded?"textures-ready":"textures-pending");
+    }
+    public static void CaptureStartupInit() { StartupMilestone("init-returned"); }
+    public static void CaptureStartupDlc() { StartupMilestone("dlc-refresh-returned"); }
+    public static void CaptureStartupDlcPersistent() { StartupMilestone("dlc-persistent-returned"); }
+
     public static void CaptureBootStart()
     {
         Capture("title-boot-start.private.txt",writer=>writer.WriteLine("cuphead-title-boot-start-v1\nend"));

@@ -41,6 +41,27 @@ class TitleAudioObservationTests(unittest.TestCase):
         with self.assertRaisesRegex(m.Refused,"capture_refused"):
             m.handoff(self.root)
 
+    def test_startup_progress_short_circuit_and_refuses_nonempty_receipts(self):
+        def mark(name):
+            path=self.root/f"startup-{name}.private.mark"
+            path.touch()
+            return path
+        self.assertEqual(m.startup_progress(self.root),"no_milestone")
+        mark("fonts-returned")
+        mark("bundles-pending")
+        self.assertEqual(m.startup_progress(self.root),"fonts-returned,bundles-pending")
+        mark("music-ready")
+        with self.assertRaisesRegex(m.Refused,"progress_scope"):
+            m.startup_progress(self.root)
+        mark("bundles-not-pending")
+        mark("atlas-ready")
+        mark("textures-pending")
+        self.assertIn("music-ready,textures-pending",m.startup_progress(self.root))
+        mark("textures-ready")
+        mark("init-returned").write_text("private")
+        with self.assertRaisesRegex(m.Refused,"progress_shape"):
+            m.startup_progress(self.root)
+
     def test_reports_private_load_clone_cast_by_identity_only(self):
         self.assertEqual(m.observe(self.root),"start_not_reached")
         self.write("enter","cuphead-title-enter-v1")

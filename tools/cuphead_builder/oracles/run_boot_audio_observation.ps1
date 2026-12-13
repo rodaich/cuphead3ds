@@ -1,4 +1,7 @@
-param([Parameter(Mandatory=$true)][string]$Root)
+param(
+    [Parameter(Mandatory=$true)][string]$Root,
+    [ValidateSet('headless','graphical')][string]$Mode = 'headless'
+)
 $ErrorActionPreference = 'Stop'
 $player = Join-Path $Root 'player'
 $exe = Join-Path $player 'Cuphead.exe'
@@ -51,7 +54,8 @@ try {
             'weave_events_body_refused','weave_events_target_refused','weave_events_ctor_refused',
             'weave_events_predicate_list_refused','weave_events_accessor_refused','weave_events_slot_refused',
             'weave_events_order_refused','weave_fx_prefix_refused','weave_fx_readback_refused','weave_title_prefix_refused','weave_title_readback_refused','weave_readback_refused','weave_replace_refused',
-            'weave_startup_handoff_prefix_refused','weave_startup_handoff_readback_refused'
+            'weave_startup_handoff_prefix_refused','weave_startup_handoff_readback_refused',
+            'weave_startup_progress_prefix_refused','weave_startup_progress_readback_refused'
         )
         if ($weave.Count -eq 1 -and $weavePhases -ccontains $weave[0]) { $phase = $weave[0] }
         throw 'weave refused'
@@ -84,7 +88,7 @@ try {
     $launch.FileName = $exe
     $launch.WorkingDirectory = $player
     $launch.UseShellExecute = $false
-    $launch.CreateNoWindow = $true
+    $launch.CreateNoWindow = ($Mode -eq 'headless')
     $launch.RedirectStandardOutput = $true
     $launch.RedirectStandardError = $true
     $launch.Environment.Clear()
@@ -94,9 +98,13 @@ try {
     }
     foreach ($key in @('TEMP','TMP','APPDATA','LOCALAPPDATA','USERPROFILE')) { $launch.Environment[$key] = $prefs }
     $launch.Environment['CUPHEAD_AUDIO_PROBE_PRIVATE'] = $receipt
-    foreach ($arg in @('-batchmode','-nographics','-logFile',(Join-Path $Root 'unity.private.log'))) {
-        $launch.ArgumentList.Add($arg)
+    if ($Mode -eq 'headless') {
+        $launch.ArgumentList.Add('-batchmode')
+        $launch.ArgumentList.Add('-nographics')
     }
+    $launch.ArgumentList.Add('-logFile')
+    $launch.ArgumentList.Add((Join-Path $Root 'unity.private.log'))
+    Write-Host "Original Windows startup trial: launch_mode=$Mode; azahar=false"
     $phase = 'startup_callbacks_not_observed'
     $proc = [System.Diagnostics.Process]::Start($launch)
     $proc.BeginOutputReadLine()
