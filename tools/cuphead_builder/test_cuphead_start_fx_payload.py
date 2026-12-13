@@ -6,7 +6,7 @@ from types import SimpleNamespace as Obj
 import unittest
 
 from tools.cuphead_builder.cuphead_start_fx_order import emit_plan,key
-from tools.cuphead_builder.cuphead_start_fx_payload import emit_payload_catalog,prepare_payload
+from tools.cuphead_builder.cuphead_start_fx_payload import OpeningTextureFormat,emit_payload_catalog,encoded_chain,prepare_payload
 
 
 class OpeningMipArchiveTests(unittest.TestCase):
@@ -32,7 +32,7 @@ class OpeningMipArchiveTests(unittest.TestCase):
                       m_StreamData=dict(offset=91,size=320,path="CAB-fixture.resS") if companion
                       else dict(offset=0,size=0,path=""),image_data=b"" if companion else raw)
             obj=Obj(assets_file=m,path_id=pid,type=Obj(name="Texture2D"),platform=5,
-                    version=Obj(major=2017),tree=tree,read_typetree=lambda *,check_read,t=tree:t if check_read else None)
+                    version=Obj(major=2017),tree=tree,read=lambda t=tree:Obj(m_TextureFormat=t["m_TextureFormat"]),read_typetree=lambda *,check_read,t=tree:t if check_read else None)
             m.objects[pid]=obj
 
     def load(self,path,stamp,visit):
@@ -93,6 +93,25 @@ class OpeningMipArchiveTests(unittest.TestCase):
         self.source["bundle_route"]="../tex_screen_fx"
         with self.assertRaises(ValueError):
             self.prepare()
+        self.assertFalse(self.out.exists())
+
+    def test_encoded_alpha_and_small_mips_not_limited_by_pica_layout(self):
+        obj=self.member.objects[7]
+        pixels=bytes(range(11))
+        tree=dict(obj.tree,m_Width=3,m_Height=3,m_TextureFormat=1,
+                  m_CompleteImageSize=10,image_data=pixels[:10])
+        result=encoded_chain(tree,obj,lambda *_: self.fail("unexpected companion"))
+        self.assertEqual(result,(pixels[:10],1,9))
+        tree["image_data"]=pixels
+        with self.assertRaises(ValueError):
+            encoded_chain(tree,obj,lambda *_: self.fail("unexpected companion"))
+
+    def test_reports_only_unsupported_format_set_before_emitting_data(self):
+        self.member.objects[7].tree["m_TextureFormat"]=29
+        self.member.objects[-2].tree["m_TextureFormat"]=28
+        with self.assertRaises(OpeningTextureFormat) as error:
+            self.prepare()
+        self.assertEqual(error.exception.formats,(28,29))
         self.assertFalse(self.out.exists())
 
     @unittest.skipUnless(environ.get("ARM11_CC"),"ARM11 compiler not configured")

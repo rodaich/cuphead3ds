@@ -532,13 +532,17 @@ def main():
             exclusive_write(root/"screen-fx-plan.private.c",fx_plan.encode("ascii"))
             print(f"Original first Start FX Windows: textures={len(order)} order_verified=true "
                   "ordered_texture_plan=true execution_3ds=false")
-            from .cuphead_start_fx_payload import emit_payload_catalog,prepare_payload
+            from .cuphead_start_fx_payload import OpeningTextureFormat,emit_payload_catalog,prepare_payload
             archive=root/"screen-fx-mips.private.bin"
             try:
                 catalog=prepare_payload(root/"player",fx_source,order,archive)
                 exclusive_write(root/"screen-fx-mips.private.json",
                                 json.dumps(catalog,separators=(",",":")).encode("ascii"))
                 exclusive_write(root/"screen-fx-mips.private.c",emit_payload_catalog(catalog).encode("ascii"))
+            except OpeningTextureFormat as exc:
+                formats=",".join(str(f) for f in exc.formats)
+                print(f"Original first Start FX payload: phase=unsupported_unity_texture_format "
+                      f"formats={formats} payloads=false rendering=false")
             except (OSError,ValueError,KeyError,TypeError,IndexError,RuntimeError,EOFError) as exc:
                 safe={"unsupported_atlas_source_dimensions","unsupported_unity_texture_format",
                       "unverified_mip_count","unverified_texture_byte_span","invalid_bc7_block_mode",

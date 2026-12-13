@@ -10,11 +10,49 @@ import stat
 
 from .cuphead_bundle_texture_payload import _stamp,read_payload_bundle,MAX_BUNDLE_FILE
 from .cuphead_original_boot_scene import file_sha
-from .cuphead_prefab_pica_textures import _read_encoded
+from .cuphead_prefab_pica_textures import _level_bytes,_payload,MAX_ATLAS_PAYLOAD
 from .cuphead_start_fx_order import emit_plan,need
 from .cuphead_start_fx_source import data_directory
 
 MAX_ARCHIVE=768 << 20
+
+# Unity 2017 standalone encoded layout, not the renderer's decoder whitelist.
+# See Unity 2017.4 TextureFormat docs and Microsoft Direct3D BC block sizes.
+LINEAR={1:1,2:2,3:3,4:4,5:4,7:2,9:2,13:2,14:4,15:2,16:4,17:8,
+        18:4,19:8,20:16,22:4,62:2,63:1}
+BC={10:8,12:16,24:16,25:16,26:8,27:16}
+LAYOUT={**{fmt:(1,n) for fmt,n in LINEAR.items()},**{fmt:(4,n) for fmt,n in BC.items()}}
+
+
+class OpeningTextureFormat(ValueError):
+    def __init__(self, formats):
+        super().__init__("unsupported_unity_texture_format")
+        self.formats=tuple(sorted(formats))
+
+
+def encoded_chain(tree,obj,companion):
+    width,height,mips,fmt=(tree.get(k) for k in ("m_Width","m_Height","m_MipCount","m_TextureFormat"))
+    version=getattr(obj,"version",None)
+    need(getattr(version,"major",None)==2017 and isinstance(obj.platform,int) and int(obj.platform) in (5,19))
+    need(all(type(n) is int for n in (width,height,mips,fmt)) and
+         1<=width<=16384 and 1<=height<=16384 and width*height<=64*1024**2 and
+         1<=mips<=max(width,height).bit_length() and 0<fmt<128)
+    need(type(tree.get("m_TextureDimension")) is int and tree["m_TextureDimension"]==2 and
+         type(tree.get("m_ImageCount")) is int and tree["m_ImageCount"]==1 and
+         not tree.get("m_MipsStripped") and not tree.get("m_PlatformBlob") and
+         not tree.get("m_IsPreProcessed"))
+    if fmt not in LAYOUT:
+        raise OpeningTextureFormat({fmt})
+    layout=LAYOUT[fmt]
+    lengths=[_level_bytes(max(1,width>>i),max(1,height>>i),layout) for i in range(mips)]
+    expected=sum(lengths)
+    need(0<expected<=MAX_ATLAS_PAYLOAD and type(tree.get("m_CompleteImageSize")) is int and
+         tree["m_CompleteImageSize"]==expected)
+    _,raw=_payload(tree,expected,companion)
+    need(type(raw) is bytes and len(raw)==expected)
+    if fmt==25:
+        need(all(raw[i] for i in range(0,expected,16)))
+    return raw,fmt,lengths[0]
 
 
 def prepare_payload(player, source, order, output, *, loader=read_payload_bundle):
@@ -39,6 +77,11 @@ def prepare_payload(player, source, order, output, *, loader=read_payload_bundle
                 actual={(cab,pid) for cab,file in members.items() for pid,obj in file.objects.items()
                         if obj.type.name=="Texture2D"}
                 need(actual==set(order))
+                # Report only the bounded numeric set; never log private per-texture data.
+                formats={members[cab].objects[pid].read().m_TextureFormat for cab,pid in order}
+                need(all(type(f) is int and 0<f<128 for f in formats))
+                if formats-LAYOUT.keys():
+                    raise OpeningTextureFormat(formats-LAYOUT.keys())
                 for cab,pid in order:
                     member=members[cab]
                     obj=member.objects[pid]
@@ -47,11 +90,10 @@ def prepare_payload(player, source, order, output, *, loader=read_payload_bundle
                     need(isinstance(tree,dict))
                     _,w,h,mips,_,_=by_id[cab,pid]
                     need((tree.get("m_Width"),tree.get("m_Height"),tree.get("m_MipCount"))==(w,h,mips))
-                    _,raw,size,fmt,base_size=_read_encoded(
-                        tree,obj,lambda name,off,n:read_companion(cab,name,off,n),atlas=True)
+                    raw,fmt,base_size=encoded_chain(
+                        tree,obj,lambda name,off,n:read_companion(cab,name,off,n))
                     n=len(raw)
-                    need(size==(w,h) and type(raw) is bytes and 0<base_size<=n<=MAX_ARCHIVE-offset
-                         and n==tree["m_CompleteImageSize"])
+                    need(fmt in formats and 0<base_size<=n<=MAX_ARCHIVE-offset)
                     need(stream.write(raw)==n)
                     rows.append(dict(offset=offset,bytes=n,base_bytes=base_size,format=fmt,
                                      sha256=sha256(raw).hexdigest()))
