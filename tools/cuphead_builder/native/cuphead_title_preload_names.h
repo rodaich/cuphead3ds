@@ -1,0 +1,35 @@
+#ifndef CUPHEAD_TITLE_PRELOAD_NAMES_H
+#define CUPHEAD_TITLE_PRELOAD_NAMES_H
+#include "cuphead_start_preload.h"
+
+typedef struct {
+    const uint16_t *units;
+    uint32_t length;
+} CupAuthoredPreloadString;
+
+typedef struct {
+    uint32_t loader_tag,present,count;
+    const CupAuthoredPreloadString *names;
+} CupTitlePreloadRow;
+
+typedef struct {
+    CupAuthoredPreloadString scene;
+    CupTitlePreloadRow rows[2]; /* Atlas then music; both must be verified. */
+} CupTitlePreloadCatalog;
+extern const CupTitlePreloadCatalog cup_original_title_preload_catalog;
+
+typedef struct CupTitlePreloadNames {
+    const struct CupTitlePreloadNames *owner;
+    const CupTitlePreloadCatalog *catalog;
+    unsigned char *arrays[2];
+    uint32_t generation;
+    uint8_t attempted;
+} CupTitlePreloadNames;
+
+/* The source compiler supplies the complete original dictionary proof for this
+ * one scene key. Publish exact serialized strings/arrays (including empty
+ * present arrays). Refuse other scene keys instead of simulating a miss. */
+int cup_title_preload_names_open(CupTitlePreloadNames *,const CupTitlePreloadCatalog *);
+int cup_title_preload_names_lookup(void *,uint32_t,const unsigned char *,unsigned char **);
+
+#endif

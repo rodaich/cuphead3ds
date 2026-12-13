@@ -633,6 +633,24 @@ jobs:
           PY_STATUS
           exit "$status"
 
+      - name: Prepare the original atlas and music scene preload catalogs privately
+        continue-on-error: true
+        run: |
+          set -euo pipefail
+          game="$(cat /tmp/cuphead-game-path.txt)"
+          dir="$(mktemp -d "$RUNNER_TEMP/private-title-preloads-XXXXXX")"
+          trap 'rm -rf -- "$dir"' EXIT
+          python -m tools.cuphead_builder.cuphead_title_preload_sources "$game" \
+            build/cuphead-full-runtime-audit/CUPHEAD-MANAGED-METHODS.jsonl \
+            --private-source "$dir/title-preload-names.c"
+          if ! arm-none-eabi-gcc -march=armv6k -marm -mfloat-abi=hard -mfpu=vfp \
+                 -std=c11 -Wall -Wextra -Werror -I tools/cuphead_builder/native \
+                 -c "$dir/title-preload-names.c" -o "$dir/title-preload-names.o" >/dev/null 2>&1; then
+            echo "Original title scene preload catalogs: native_compile=false loaded=false"
+            exit 1
+          fi
+          echo "Original title scene preload catalogs: native_compile=true loaded=false"
+
       - name: Resolve the original title audio resource and prefab privately
         continue-on-error: true
         env:

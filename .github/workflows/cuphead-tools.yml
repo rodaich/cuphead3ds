@@ -162,6 +162,7 @@ jobs:
             tools.cuphead_builder.test_cuphead_title_scene_request \
             tools.cuphead_builder.test_cuphead_original_boot_session \
             tools.cuphead_builder.test_cuphead_start_preload_arm \
+            tools.cuphead_builder.test_cuphead_title_preload_sources \
             tools.cuphead_builder.test_cuphead_stage_sprite_sources \
             tools.cuphead_builder.test_cuphead_first_awake \
             tools.cuphead_builder.test_cuphead_unity_registry_capacity \
