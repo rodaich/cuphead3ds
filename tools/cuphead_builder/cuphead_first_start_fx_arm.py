@@ -1,11 +1,11 @@
 """Translate the original state-2 screen-effect calls and null-yield edge."""
 from hashlib import sha256
 
-from .cuphead_collision_layout import blob,table_name,type_name
+from .cuphead_collision_layout import blob,rows,table_name,type_name
 from .cuphead_first_start_arm import _flow
 from .cuphead_first_start_proof import MOVE
 from .cuphead_start_fx_source import verified_route
-from .cuphead_transform_list_proof import at,exact_body
+from .cuphead_transform_list_proof import at,exact_body,exact_method,CilMethodBody,_DnfileMethodBodyReader
 
 HEAP=0x06000a58
 LABEL="first_start_screen_fx_unverified"
@@ -34,6 +34,28 @@ def verify_archive(game):
     return code[29]["operand"]["value"]
 
 
+def prove_query(md,t,member):
+    owner=member.Class
+    need(table_name(owner)=="TypeRef" and type_name(owner.row)=="UnityEngine.Object" and
+         blob(member.Signature).hex()=="1001001e00")
+    core,object_type,module=md.resolve_ref(t,owner.row)
+    need(module=="UnityEngine.CoreModule" and object_type is at(core,"TypeDef",0xc3))
+    pe=md.files[md.directory/(module+".dll")]
+    for rid,sig,digest in (
+        (0xfad,"1001001e00","80be7f34c647c66d9f1f51f5c231f5bb5f2ee7847239a6e622b881dc75cad712"),
+        (0xfaf,"000112830c121d","32e5e5ba638bc2051538d38e317ef533f5b262ef988c8999ffc65df298b1f439"),
+    ):
+        raw=exact_method(core,0xc3,rid,"FindObjectOfType",sig)
+        body=CilMethodBody(_DnfileMethodBodyReader(pe,raw))
+        need(raw.Flags.mdStatic and not body.exception_handlers and
+             sha256(b"".join(i.get_bytes() for i in body.instructions)).hexdigest()==digest)
+    search=exact_method(core,0xc3,0xf8e,"FindObjectsOfType","00011d12830c121d")
+    need(not search.Rva and search.Flags.mdStatic and search.ImplFlags.miInternalCall)
+    cls=at(t,"TypeDef",0x3e2)
+    need(type_name(cls)=="ChromaticAberrationFilmGrain" and
+         not any(table_name(r.Extends)=="TypeDef" and r.Extends.row is cls for r in rows(t,"TypeDef")))
+
+
 def prove(md,game):
     key=verify_archive(game)
     t=md.game.net.mdtables
@@ -47,9 +69,7 @@ def prove(md,game):
     query=at(t,"MethodSpec",0x74)
     need(table_name(query.Method)=="MemberRef" and str(query.Method.row.Name)=="FindObjectOfType"
          and blob(query.Instantiation).hex()=="0a01128f88")
-    owner=query.Method.row.Class
-    need(table_name(owner)=="TypeRef" and type_name(owner.row)=="UnityEngine.Object"
-         and md.resolve_ref(t,owner.row)[2]=="UnityEngine.CoreModule")
+    prove_query(md,t,query.Method.row)
     return key
 
 
@@ -61,8 +81,17 @@ def emit(game):
 #include "cuphead_object_arena.h"
 #include "cuphead_managed_string.h"
 #include "cuphead_scene_membership.h"
+#include "cuphead_scene_component_query.h"
 #include "cuphead_unity_objects.h"
 #include "cuphead_unity_create.h"
+
+static int fx_accept(uint32_t tag) { return tag==CUP_START_FX_COMPONENT; }
+int cup_start_fx_find_original(void *unused,unsigned char **effect)
+{
+    (void)unused;
+    /* Normalized UnityEngine.Object[] tag derives from CoreModule TypeDef 0xc3. */
+    return cup_u_find_first_active_component(fx_accept,UINT32_C(0x02d000c3),effect);
+}
 
 static uint32_t fx_word(const unsigned char *p)
 {

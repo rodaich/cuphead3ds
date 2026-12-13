@@ -30,4 +30,10 @@ int cup_u_bind_scene_enumerator(CupSceneEnumerator enumerate, void *context);
 int cup_u_find_active_components(int (*accept_type)(uint32_t), uint32_t reference_array_tag,
                                   unsigned char **result);
 
+/* Unity Object.FindObjectOfType(Type) obtains the ordered, nonnull native
+ * Object[] and returns index zero or null when that array is empty. A null
+ * array from the engine is not a successful managed return (ldlen). */
+int cup_u_find_first_active_component(int (*accept_type)(uint32_t),
+                                      uint32_t reference_array_tag,unsigned char **result);
+
 #endif

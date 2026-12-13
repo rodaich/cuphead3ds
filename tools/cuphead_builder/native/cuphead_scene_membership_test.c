@@ -159,7 +159,9 @@ int main(void)
     uint32_t n=0;
     if (!cup_u_find_active_components(accepts,ARRAY,&out)
         || !cup_rt_read_mapped_array_count(out,ARRAY,4,0,&n) || n!=2
-        || !array_element(out,0,actor2) || !array_element(out,1,actor1))
+        || !array_element(out,0,actor2) || !array_element(out,1,actor1)
+        || !cup_u_find_first_active_component(accepts,ARRAY,&out) || out!=actor2
+        || !cup_u_find_first_active_component(none,ARRAY,&out) || out)
         return 8;
     if (!cup_u_finalize_destroy(actor1)
         || cup_u_find_active_components(accepts,ARRAY,&out)

@@ -82,3 +82,24 @@ int cup_u_find_active_components(int (*accept_type)(uint32_t), uint32_t referenc
     searching=0;
     return ok;
 }
+
+int cup_u_find_first_active_component(int (*accept_type)(uint32_t),
+                                      uint32_t array_tag,unsigned char **result)
+{
+    unsigned char *array=0;
+    uint32_t count=0;
+    if (!result || !cup_u_find_active_components(accept_type,array_tag,&array) ||
+        !cup_rt_read_mapped_array_count(array,array_tag,4,0,&count)) return 0;
+    if (!count) {
+        *result=0;
+        return 1;
+    }
+    const unsigned char *slot=cup_rt_array_reference_slot(array,array_tag,0);
+    if (!slot) return 0;
+    const uint32_t address=(uint32_t)slot[0]|(uint32_t)slot[1]<<8|
+        (uint32_t)slot[2]<<16|(uint32_t)slot[3]<<24;
+    unsigned char *entry=(unsigned char *)(uintptr_t)address;
+    if (!entry || !accept_type(cup_rt_typeof(entry))) return 0;
+    *result=entry;
+    return 1;
+}

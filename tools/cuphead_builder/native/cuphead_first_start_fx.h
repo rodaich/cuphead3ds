@@ -18,5 +18,6 @@ typedef struct {
     CupFirstStartContinuation later; /* actual original MoveNext, PC >= 4 */
 } CupFirstStartFx;
 
+int cup_start_fx_find_original(void *,unsigned char **);
 int cup_first_start_move_screen_fx(void *,unsigned char *,uint32_t *,unsigned char **);
 #endif
