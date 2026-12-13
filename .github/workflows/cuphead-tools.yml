@@ -255,6 +255,13 @@ jobs:
           for name in open tick close; do
             "$sdk/arm-none-eabi-nm" -u /tmp/cuphead-original-startup-entry.o | grep -Eq " U cup_original_startup_${name}$"
           done
+      - name: Compile original title page streaming adapter
+        run: |
+          set -eu
+          "${DEVKITPRO}/devkitARM/bin/arm-none-eabi-gcc" \
+            -std=gnu11 -Wall -Wextra -Werror -D__3DS__ -march=armv6k -mfloat-abi=hard -mfpu=vfp \
+            -I tools/cuphead_builder/native -c tools/cuphead_builder/platform/cuphead_title_pica_session.c \
+            -o /tmp/cuphead-title-pica-session.o
       - name: Build standalone Cuphead renderer
         run: make -C cuphead_preview
       - name: Upload preview 3DSX

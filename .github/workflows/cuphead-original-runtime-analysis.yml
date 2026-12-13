@@ -98,6 +98,9 @@ on:
       - tools/cuphead_builder/cuphead_stage_graph.py
       - tools/cuphead_builder/cuphead_stage_world_plan.py
       - tools/cuphead_builder/cuphead_stage_sprite_sources.py
+      - tools/cuphead_builder/platform/cuphead_title_pica_session.h
+      - tools/cuphead_builder/platform/cuphead_title_pica_session.c
+      - tools/cuphead_builder/test_cuphead_title_pica_session.py
       - tools/cuphead_builder/cuphead_stage_page_archive.py
       - tools/cuphead_builder/cuphead_pica_page_archive.py
       - tools/cuphead_builder/test_cuphead_stage_page_archive.py
@@ -312,6 +315,7 @@ jobs:
         run: |
           set -euo pipefail
           GAME="$(cat /tmp/cuphead-game-path.txt)"
+          python -m unittest tools.cuphead_builder.test_cuphead_title_pica_session -v
           private_dir="$(mktemp -d "$RUNNER_TEMP/private-title-graphics-XXXXXX")"
           trap 'rm -rf -- "$private_dir"' EXIT
           python -m tools.cuphead_builder.cuphead_stage_page_archive "$GAME" \
