@@ -1,18 +1,19 @@
 from hashlib import sha256
 from pathlib import Path
+from os import environ
 from tempfile import TemporaryDirectory
 from types import SimpleNamespace as Obj
 import unittest
 
-from tools.cuphead_builder.cuphead_start_fx_order import key
-from tools.cuphead_builder.cuphead_start_fx_payload import prepare_payload
+from tools.cuphead_builder.cuphead_start_fx_order import emit_plan,key
+from tools.cuphead_builder.cuphead_start_fx_payload import emit_payload_catalog,prepare_payload
 
 
 class OpeningMipArchiveTests(unittest.TestCase):
     def setUp(self):
         d=TemporaryDirectory()
         self.addCleanup(d.cleanup)
-        self.root=Path(d.name)
+        self.root=Path(d.name).resolve(strict=True)
         route="tex_screen_fx"
         self.bundle=self.root/"Cuphead_Data"/"StreamingAssets"/"AssetBundles"/route
         self.bundle.parent.mkdir(parents=True)
@@ -93,3 +94,74 @@ class OpeningMipArchiveTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             self.prepare()
         self.assertFalse(self.out.exists())
+
+    @unittest.skipUnless(environ.get("ARM11_CC"),"ARM11 compiler not configured")
+    def test_verified_payload_provider_through_ordered_cache_arm11(self):
+        from tools.cuphead_builder.cuphead_player_template_native import run_private_arm11
+        source=emit_plan(self.source,self.order)+emit_payload_catalog(self.prepare())+r"""
+#include "cuphead_object_arena.h"
+#include "cuphead_managed_string.h"
+
+static _Alignas(8) unsigned char arena[32768],scratch[320];
+static unsigned char *wrappers[2];
+static CupStartFxPayload bank;
+static CupStartFxTextureCache cache;
+static const CupStartFxTexturePlan *plan=&cup_original_screen_fx_textures;
+static const CupStartFxPayloadCatalog *catalog=&cup_original_screen_fx_payloads;
+static unsigned reject,corrupt,reads,rebind;
+static int size(void *ctx,uint32_t *out) {
+    if (ctx!=&bank || !bank.busy) return 0;
+    *out=640u-reject;
+    return 1;
+}
+static int read(void *ctx,uint32_t off,void *out,uint32_t n) {
+    if (ctx!=&bank || !bank.busy || (off!=0u && off!=320u) || n!=320u) return 0;
+    ++reads;
+    unsigned char *v=out;
+    for (uint32_t i=0;i<n;++i) v[i]=(unsigned char)(off?'A':'B');
+    if (corrupt) v[n-1u]=0;
+    if (rebind) return cup_rt_bind_arena(arena,sizeof arena);
+    return 1;
+}
+static unsigned char *ref(const unsigned char *p) {
+    return p ? (unsigned char *)(uintptr_t)((uint32_t)p[0]|(uint32_t)p[1]<<8|
+        (uint32_t)p[2]<<16|(uint32_t)p[3]<<24) : 0;
+}
+int main(void) {
+    if (!cup_rt_bind_arena(arena,sizeof arena)) return 1;
+    const uint32_t g=cup_rt_generation();
+    const CupStartFxPayloadIO io={&bank,size,read};
+    CupStartFxTextureInput in={0};
+    if (cup_start_fx_payload_bind(&bank,g,plan,catalog,&io,wrappers,1u,&in) ||
+        !cup_start_fx_payload_bind(&bank,g,plan,catalog,&io,wrappers,2u,&in)) return 2;
+    static const uint16_t name[]={'s','c','r','e','e','n','_','f','x'};
+    unsigned char *key=cup_rt_intern_string(name,9u),*arr=0,*a=0,*b=0;
+    const CupStartFxTextureId clone=plan->order[0];
+    reject=1u;
+    if (!key || !cup_start_fx_bind(&cache,g,plan,&in) ||
+        cup_start_fx_load_retained(&cache,key,&arr) || arr || bank.opened) return 3;
+    reject=0u;
+    if (!cup_start_fx_load_retained(&cache,key,&arr) || reads ||
+        in.get(&bank,&clone,&a) || a) return 4;
+    a=ref(cup_rt_array_reference_slot(arr,CUP_START_FX_TEXTURES,0));
+    b=ref(cup_rt_array_reference_slot(arr,CUP_START_FX_TEXTURES,1));
+    if (!a || !b || a==b || wrappers[0]!=a || wrappers[1]!=b) return 5;
+    CupStartFxEncodedInfo info={0};
+    unsigned char *impostor=cup_rt_new(CUP_START_FX_TEXTURE,4u);
+    if (!impostor || cup_start_fx_payload_read(&bank,impostor,scratch,320u,&info) ||
+        cup_start_fx_payload_read(&bank,a,scratch,319u,&info) || reads || info.width) return 6;
+    corrupt=1u;
+    if (cup_start_fx_payload_read(&bank,a,scratch,320u,&info) || info.width || reads!=1u) return 7;
+    corrupt=0u;
+    if (!cup_start_fx_payload_read(&bank,a,scratch,320u,&info) || scratch[319]!='B' ||
+        info.width!=8u || info.height!=8u || info.mips!=2u || info.format!=4u ||
+        info.bytes!=320u || info.base_bytes!=256u) return 8;
+    if (!cup_start_fx_payload_read(&bank,b,scratch,320u,&info) || scratch[0]!='A') return 9;
+    rebind=1u;
+    if (cup_start_fx_payload_read(&bank,b,scratch,320u,&info) ||
+        in.get(&bank,plan->order,&a) || cup_start_fx_get_cached(&cache,key,&arr)) return 10;
+    return 0;
+}
+"""
+        run_private_arm11(source,environ["ARM11_CC"],extra_sources=("cuphead_start_fx_payload.c",
+                              "cuphead_start_fx_cache.c","cuphead_sha256.c","cuphead_managed_string.c"))

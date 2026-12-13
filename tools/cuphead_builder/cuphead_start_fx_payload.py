@@ -65,3 +65,29 @@ def prepare_payload(player, source, order, output, *, loader=read_payload_bundle
             output.unlink()
             raise
     return dict(schema=1,bundle_sha256=source["bundle_sha"],bytes=offset,rows=rows)
+
+
+def emit_payload_catalog(catalog):
+    """Compile expected lengths and hashes separately from untrusted SD bytes."""
+    digest=catalog["bundle_sha256"]
+    rows=catalog["rows"]
+    need(catalog["schema"]==1 and re.fullmatch("[0-9a-f]{64}",digest)
+         and 0<len(rows)<=4096)
+    lines=[]
+    offset=0
+    for row in rows:
+        lo,n,base,fmt=(row[k] for k in ("offset","bytes","base_bytes","format"))
+        h=row["sha256"]
+        need(all(type(v) is int for v in (lo,n,base,fmt)) and lo==offset
+             and 0<base<=n<=MAX_ARCHIVE-offset and 0<fmt<256
+             and re.fullmatch("[0-9a-f]{64}",h))
+        lines.append(f"{{{lo}u,{n}u,{base}u,{fmt}u,{{"+
+                     ",".join(f"0x{x:02x}" for x in bytes.fromhex(h))+"}}")
+        offset+=n
+    need(offset==catalog["bytes"])
+    return (
+        '#include "cuphead_start_fx_payload.h"\n'
+        'static const CupStartFxPayloadRow opening_mips[]={\n'+",\n".join(lines)+'\n};\n'
+        'const CupStartFxPayloadCatalog cup_original_screen_fx_payloads={'
+        f'"{digest}",opening_mips,{len(rows)}u,{offset}u'+'};\n'
+    )
