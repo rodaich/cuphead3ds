@@ -92,7 +92,11 @@ static int clock(void *ctx,uint32_t *bits)
 {
     if (ctx!=&frame || frame<3u) return 0;
     ++dt_calls;
+#ifdef VERIFY_BOOT_PIPELINE
+    *bits=frame==57u?0x3e000000u:0u;
+#else
     *bits=0;
+#endif
     return 1;
 }
 static int rng(void *ctx,uint32_t min,uint32_t max,uint32_t *value)
@@ -150,10 +154,8 @@ static int tmp(void *ctx,uint32_t index,const unsigned char *bundle,unsigned cha
 static int poll(void *ctx,uint32_t now,const unsigned char *handle,uint32_t *ready)
 {
 #ifdef VERIFY_BOOT_PIPELINE
-    if (ctx==&frame && now==frame && awaited==50u && now>=57u) {
-        uint32_t bits=0;
-        if (!((now==57u && cup_start_wait_for_seconds_bits(handle,&bits) && bits==0x3dcccccdu) ||
-              (now==60u && handle==asset_handles[0]) || (now==61u && handle==asset_handles[1]))) return 0;
+    if (ctx==&frame && now==frame && awaited==50u && now>=60u) {
+        if (!((now==60u && handle==asset_handles[0]) || (now==61u && handle==asset_handles[1]))) return 0;
         *ready=1u;
         return 1;
     }
@@ -321,7 +323,7 @@ int main(void)
             return 8;
     }
 #ifdef VERIFY_BOOT_PIPELINE
-    if (dt_calls!=61u || scene_call!=1u || finals || services!=8u || loads!=2u) return 9;
+    if (dt_calls!=62u || scene_call!=1u || finals || services!=8u || loads!=2u) return 9;
 #else
     if (dt_calls!=53u || finals!=1u) return 9;
 #endif
@@ -333,7 +335,7 @@ int main(void)
 """.replace("@OFFSET@",str(settings_at)).replace("@FULLSIZE@",str(fixed_size))
         .replace("@FULLOFFSETS@",",".join(f"{i}u" for i,_ in fields))
         .replace("@FULLTYPES@",",".join(f"0x{t:08x}u" for _,t in fields)),compiler,extra_sources=(
-        "cuphead_boot_start_flow.c","cuphead_first_start.c","cuphead_start_title_coroutine.c",
+        "cuphead_boot_start_flow.c","cuphead_start_wait_clock.c","cuphead_first_start.c","cuphead_start_title_coroutine.c",
         "cuphead_start_fx_animation_task.c","cuphead_startup_random.c","cuphead_start_fx_cache.c",
         "cuphead_managed_string.c","cuphead_unity_create.c","cuphead_scene_membership.c","cuphead_scene_component_query.c",
     )+(("cuphead_boot_start_pipeline.c","cuphead_boot_statics.c","cuphead_delegate.c","cuphead_player_manager_players.c") if full_layout else ()))

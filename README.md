@@ -33,6 +33,12 @@ The intended development path is:
 
 ## Current progress
 
+The original startup scheduler now handles the verified boot `WaitForSeconds` directly:
+a paused frame does not advance it, the yielding frame is excluded, and only scaled
+elapsed time from subsequent frames releases the original coroutine. Other resource
+awaits still require their real loader. This is covered by host and ARM11 tests; it
+does not yet validate the opening in Azahar.
+
 ### Asset research and inventory
 
 The local asset inventory was generated with UnityPy against the user's Cuphead installation.

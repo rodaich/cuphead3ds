@@ -116,14 +116,6 @@ static void loaded_put(unsigned char *p,uint32_t w)
     for (unsigned i=0;i<4u;++i) p[i]=(unsigned char)(w>>(8u*i));
 }
 
-int cup_start_wait_for_seconds_bits(const unsigned char *wait,uint32_t *out)
-{
-    if (!out || !cup_rt_matches_payload(wait,CUP_START_WAIT_FOR_SECONDS,4u) ||
-        loaded_word(wait)!=0x3dcccccdu) return 0;
-    *out=loaded_word(wait);
-    return 1;
-}
-
 int cup_start_loaded_move_parent(void *opaque,unsigned char *it,uint32_t *more,unsigned char **current)
 {
     const CupStartLoaded *s=opaque;
@@ -229,4 +221,4 @@ int main(void)
     if (!cup_start_loaded_move_parent((void *)&s,it,&more,&current) || more || bridge!=1u) return 9;
     return 0;
 }
-""".replace("@TYPES@",",".join(f"0x{0x02000000|n:08x}u" for n in types)),compiler)
+""".replace("@TYPES@",",".join(f"0x{0x02000000|n:08x}u" for n in types)),compiler,extra_sources=("cuphead_start_wait_clock.c",))

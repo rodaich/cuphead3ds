@@ -3,6 +3,7 @@
 #include "cuphead_start_fx_animation.h"
 #include "cuphead_start_fx_cache.h"
 #include "cuphead_start_font_dispatch.h"
+#include "cuphead_start_wait_clock.h"
 
 typedef struct {
     CupFirstStartStep (*start)(CupFirstStart *,uint32_t,unsigned char *,CupFirstStartContinuation *);
@@ -35,6 +36,7 @@ typedef struct CupBootStartFlow {
     CupStartTitleParent title;
     CupStartTitleCoroutine title_task;
     CupStartFonts fonts;
+    CupStartWaitClock scaled_wait;
     uint32_t generation,frame,parent_frame;
     uint8_t started,busy,failed;
 } CupBootStartFlow;

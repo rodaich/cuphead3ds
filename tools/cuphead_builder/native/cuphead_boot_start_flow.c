@@ -61,6 +61,12 @@ static int await(void *ctx,uint32_t frame,const unsigned char *object,uint32_t *
     if (!live(s) || !s->busy || frame!=s->frame || !object || !ready) return 0;
     if (object==s->title_task.handle)
         return cup_start_title_coroutine_poll(&s->title_task,frame,object,ready) && live(s);
+    if (cup_rt_typeof(object)==CUP_START_WAIT_FOR_SECONDS) {
+        uint32_t delta=UINT32_MAX;
+        if (s->scaled_wait.object!=object || frame-1u!=s->scaled_wait.last_frame ||
+            s->services.clock.delta_time(s->services.clock.context,&delta)!=1 || !live(s)) return 0;
+        return cup_start_wait_clock_advance(&s->scaled_wait,frame,object,delta,ready);
+    }
     return s->services.await_engine(s->services.await_context,frame,object,ready)==1 && live(s);
 }
 
@@ -107,6 +113,16 @@ static CupFirstStartStep publish_step(CupBootStartFlow *s,CupFirstStartStep step
                      step!=CUP_FIRST_START_DONE)) {
         s->failed=1;
         return CUP_FIRST_START_FAIL;
+    }
+    if (step==CUP_FIRST_START_HANDOFF) {
+        unsigned char *current=0;
+        if (!cup_first_start_yielded(&s->parent,&current) ||
+            (s->scaled_wait.object ? s->scaled_wait.object!=current :
+                (cup_rt_typeof(current)==CUP_START_WAIT_FOR_SECONDS &&
+                 !cup_start_wait_clock_begin(&s->scaled_wait,s->frame,current)))) {
+            s->failed=1;
+            return CUP_FIRST_START_FAIL;
+        }
     }
     return step;
 }

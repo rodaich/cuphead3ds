@@ -11,7 +11,7 @@ NATIVE=Path(__file__).with_name("native")
 UNITS=("cuphead_original_boot_session", "cuphead_title_scene_request","cuphead_scene_destination_async",
        "cuphead_scene_destination_world","cuphead_scene_handoff","cuphead_scene_membership","cuphead_boot_statics",
        "cuphead_managed_string","cuphead_unity_create","cuphead_first_awake","cuphead_boot_start_flow",
-       "cuphead_first_start","cuphead_start_title_coroutine","cuphead_start_fx_animation_task","cuphead_start_fx_cache")
+       "cuphead_first_start","cuphead_start_wait_clock","cuphead_start_title_coroutine","cuphead_start_fx_animation_task","cuphead_start_fx_cache")
 FIXTURE=NATIVE/"cuphead_original_boot_session_test.c"
 
 
