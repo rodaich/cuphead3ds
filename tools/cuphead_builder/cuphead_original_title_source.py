@@ -161,11 +161,15 @@ def main(argv=None):
     p.add_argument("installation",type=Path)
     p.add_argument("private_output",type=Path)
     p.add_argument("--private-native-source",type=Path)
+    p.add_argument("--private-world-plan",type=Path)
     p.add_argument("--arm11-cc",default=os.getenv("ARM11_CC"))
     args=p.parse_args(argv)
     try:
         original=read_title_source(args.installation)
         exclusive_write(args.private_output,json.dumps(original,separators=(",",":")).encode("ascii"))
+        if args.private_world_plan:
+            world=original["structure"]|{"serialized_sha256":original["serialized_sha256"]}
+            exclusive_write(args.private_world_plan,json.dumps(world,separators=(",",":")).encode("ascii"))
         counts=summary(original["structure"])
         candidates=original["startup_candidates"]
         bound=sum(x["lookup"]=="game_type_found" for x in candidates)

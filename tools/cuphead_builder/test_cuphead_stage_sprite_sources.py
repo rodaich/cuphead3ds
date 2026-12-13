@@ -83,10 +83,29 @@ class StageSpriteSourceTests(unittest.TestCase):
         with self.assertRaisesRegex(SpriteLinkError,"world_source_changed"):
             load_original_stage_renderers(self.root.parent,plan,loader=lambda p:self.tables[Path(p).name])
 
+    def test_title_has_its_own_namespace_and_requires_exact_scene_digest(self):
+        old=self.tables["level12"]
+        self.table("level1",[(r.path_id,r.type.name,r.parse_as_dict(check_read=True))
+                             for r in old.objects],old.file.externals)
+        p=self.plan|{"build_index":1,"serialized_file":"level1","status":"verified_original_title_structure",
+                     "serialized_sha256":hashlib.sha256(b"").hexdigest()}
+        load=lambda p:self.tables[Path(p).name]
+        rows=load_original_stage_renderers(self.root.parent,p,loader=load)
+        self.assertEqual(rows[0].links.renderer,("level1",3,"SpriteRenderer"))
+        self.assertEqual(rows[0].links.materials[2].target,("level1",44,"Material"))
+        fixture=SimpleNamespace(build_index=1,owners=(None,),member_paths=(1,2,3),components=(
+            (0,0x02fffffe,4),(0,0x02fffff6,28)))
+        self.assertEqual(bind_stage_renderer_indices(fixture,rows)[0][0][1],1)
+        fixture.build_index=12
+        with self.assertRaisesRegex(SpriteLinkError,"forest_owner_unverified"):
+            bind_stage_renderer_indices(fixture,rows)
+        with self.assertRaisesRegex(SpriteLinkError,"wrong_scene"):
+            load_original_stage_renderers(self.root.parent,p|{"serialized_file":"level12"},loader=load)
+
     @unittest.skipUnless(os.getenv("ARM11_CC"),"set ARM11_CC")
     def test_source_data_flows_into_exact_native_state_and_order(self):
         row,=self.rows()
-        forest=SimpleNamespace(owners=(None,),member_paths=(1,2,3),components=(
+        forest=SimpleNamespace(build_index=12,owners=(None,),member_paths=(1,2,3),components=(
             (0,0x02fffffe,4),(0,0x02fffff6,28)))
         bound,assets=bind_stage_renderer_indices(forest,(row,))
         [(owner_index,component_index,(renderer,sprite,materials),appearance)]=bound

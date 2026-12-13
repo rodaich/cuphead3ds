@@ -15,14 +15,14 @@ from tools.cuphead_builder.cuphead_prefab_sprite_links import Link, SpriteLinkEr
 
 
 class StagePageArchiveTests(unittest.TestCase):
-    def fixture(self):
-        sprite=("level12",91,"Sprite")
+    def fixture(self,level="level12"):
+        sprite=(level,91,"Sprite")
         a=("fixture-one","CAB-a",-1,"Texture2D")
         b=("fixture-two","CAB-a",-1,"Texture2D")
-        links=SpriteLinks(("level12",12,"SpriteRenderer"),Link("resolved_local",sprite),(),True,True)
+        links=SpriteLinks((level,12,"SpriteRenderer"),Link("resolved_local",sprite),(),True,True)
         rows=(Row(links=links,texture_receipt={"sprite":sprite,"texture":a,"alpha_texture":b,
                                             "texture_dimensions":{"width":8,"height":8}}),
-              Row(links=SpriteLinks(("level12",13,"SpriteRenderer"),Link("explicit_null"),(),True,True),
+              Row(links=SpriteLinks((level,13,"SpriteRenderer"),Link("explicit_null"),(),True,True),
                   texture_receipt=None))
         def reader(key,callback):
             self.assertIn(key,(a,b))
@@ -72,3 +72,24 @@ class StagePageArchiveTests(unittest.TestCase):
                              [[0,0,8,16],[0,0,8,16],1,[1,1,1,1]])
             with self.assertRaises(FileExistsError):
                 stage.write_bundle(out,requests,binds,None,bundle)
+
+
+    def test_title_archive_validates_scene_scope_and_uses_its_own_private_names(self):
+        rows,bundle=self.fixture("level1")
+        requests,binds=stage.texture_inputs(rows,None,bundle)
+        def packed(key,dimensions,resolver,source):
+            w,h=dimensions
+            return "fixture",[(page,PicaRgba8(w,h,bytes(w*h*4))) for page in atlas_plan(w,h)]
+        with tempfile.TemporaryDirectory() as tmp, patch(
+                "tools.cuphead_builder.cuphead_pica_page_archive.prepare_atlas_pages",side_effect=packed):
+            out=Path(tmp)/"title"
+            with self.assertRaisesRegex(SpriteLinkError,"invalid_scene"):
+                stage.write_bundle(out,requests,binds,None,bundle)
+            self.assertFalse(out.exists())
+            summary=stage.write_bundle(out,requests,binds,None,bundle,build_index=1,
+                                       native_routes=stage.c_native_routes(rows,binds))
+            self.assertEqual(summary["status"],"verified_original_title_pica_page_archive")
+            self.assertFalse(summary["covers_gpu_draw"])
+            manifest=json.loads((out/"title-textures.json").read_text())
+            self.assertEqual(manifest["build_index"],1)
+            self.assertEqual(manifest["texture_links"][0][0][:2],["level1",12])

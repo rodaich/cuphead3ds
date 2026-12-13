@@ -1,4 +1,4 @@
-"""Prepare verified original Root Pack SpriteRenderer static rows; output stays private."""
+"""Prepare verified original Root Pack or title SpriteRenderer static rows; output stays private."""
 import argparse
 from contextlib import redirect_stderr, redirect_stdout
 from dataclasses import dataclass, field
@@ -32,6 +32,20 @@ class StageRenderer:
     texture_receipt: dict | None = field(repr=False)
 
 
+
+SCENES={
+    1:("level1","verified_original_title_structure","title"),
+    12:("level12","verified_original_root_pack_structure","root_pack"),
+}
+
+
+def scene_scope(plan):
+    index=plan.get("build_index")
+    need(type(index) is int and index in SCENES and plan.get("schema")==1,"stage_renderer_wrong_scene")
+    file,status,label=SCENES[index]
+    need((plan.get("serialized_file"),plan.get("status"))==(file,status),"stage_renderer_wrong_scene")
+    return index,file,label
+
 def stage_renderer_sources(plan,resolver,*,dynamic=None):
     """Read exact checked typetrees/PPtrs from each verified owner slot.
 
@@ -39,9 +53,7 @@ def stage_renderer_sources(plan,resolver,*,dynamic=None):
     linked native Sprite identity does not stand in for its live GPU texture.
     Caller publishes source identities with independent complete scene binding.
     """
-    need(plan.get("schema")==1 and plan.get("status")=="verified_original_root_pack_structure"
-         and plan.get("build_index")==12 and plan.get("serialized_file")=="level12",
-         "stage_renderer_wrong_scene")
+    _,level,_=scene_scope(plan)
     result=[]
     exact={"resolved_local","resolved_external","explicit_null"}
     def resolved(source,pointer,kinds):
@@ -55,7 +67,7 @@ def stage_renderer_sources(plan,resolver,*,dynamic=None):
         return link.target
     for group in plan["roots"]:
         for entry in group["owners"]:
-            owner=("level12",entry["game_object"],"GameObject")
+            owner=(level,entry["game_object"],"GameObject")
             components=entry["components"]
             if not any(c["type"]=="SpriteRenderer" for c in components):
                 continue
@@ -65,7 +77,7 @@ def stage_renderer_sources(plan,resolver,*,dynamic=None):
             for ordinal,c in enumerate(components):
                 if c["type"]!="SpriteRenderer":
                     continue
-                renderer=("level12",c["path_id"],"SpriteRenderer")
+                renderer=(level,c["path_id"],"SpriteRenderer")
                 source,tree=read(renderer,resolver)
                 need(c["source_status"]=="decoded" and
                      follow(owner_path,authored[ordinal]["component"],"SpriteRenderer",resolver).target==renderer and
@@ -88,12 +100,13 @@ def stage_renderer_sources(plan,resolver,*,dynamic=None):
 
 def load_original_stage_renderers(install,plan,*,loader=None,dynamic=None,bundle_root=None,
                                   atlas_factory=BundleAtlases):
-    """Read the original private installation and require the same level12 bytes as its plan."""
+    """Read the original private installation and require the same scene bytes as its plan."""
+    _,level,_=scene_scope(plan)
     if loader is None:
         import UnityPy
         loader=UnityPy.load
     resolver=LocalExternalResolver(data_directory(install),loader)
-    source=namespace(resolver,"level12")
+    source=namespace(resolver,level)
     def digest():
         with source.open("rb") as f:
             return hashlib.file_digest(f,"sha256").hexdigest()
@@ -107,7 +120,7 @@ def load_original_stage_renderers(install,plan,*,loader=None,dynamic=None,bundle
                 for c in owner["components"]:
                     if c["type"]!="SpriteRenderer":
                         continue
-                    ns,tree=read(("level12",c["path_id"],"SpriteRenderer"),resolver)
+                    ns,tree=read((level,c["path_id"],"SpriteRenderer"),resolver)
                     link=follow(ns,tree.get("m_Sprite"),"Sprite",resolver)
                     need(link.status in {"resolved_local","resolved_external","explicit_null"},
                          "stage_renderer_unverified_atlas_sprite")
@@ -127,6 +140,9 @@ def load_original_stage_renderers(install,plan,*,loader=None,dynamic=None,bundle
 def bind_stage_renderer_indices(forest,rows):
     """Map original authored owner/component slots to exact allocated batch indices."""
     rows=tuple(rows)
+    scene=forest.build_index
+    need(type(scene) is int and scene in SCENES,"stage_renderer_wrong_scene")
+    level=SCENES[scene][0]
     owners=forest.member_paths[:len(forest.owners)]
     components=forest.member_paths[len(owners):]
     need(len(components)==len(forest.components),"stage_renderer_forest_shape_unverified")
@@ -138,7 +154,7 @@ def bind_stage_renderer_indices(forest,rows):
     encoded,assets=encode(row.links for row in rows)
     bound=[]
     for row,links in zip(rows,encoded):
-        need(row.owner[0]=="level12" and row.links.renderer[0]=="level12" and
+        need(row.owner[0]==level and row.links.renderer[0]==level and
              row.owner[1] in owners,"stage_renderer_forest_owner_unverified")
         i=owners.index(row.owner[1])
         need(0<=row.ordinal<len(scoped[i]),"stage_renderer_forest_slot_unverified")
@@ -156,15 +172,17 @@ def main(argv=None):
     p.add_argument("--bundle-root",type=Path)
     args=p.parse_args(argv)
     phase="world_plan_unverified"
+    label="scene"
     try:
         with redirect_stderr(io.StringIO()),redirect_stdout(io.StringIO()):
             world=json.loads(args.private_world_plan.read_text(encoding="utf-8"))
+            _,_,label=scene_scope(world)
             phase="authored_state_or_asset_route_unverified"
             rows=load_original_stage_renderers(args.installation,world,bundle_root=args.bundle_root)
     except Exception:
-        print(json.dumps({"status":"original_root_pack_renderer_sources_unverified","phase":phase},sort_keys=True))
+        print(json.dumps({"status":f"original_{label}_renderer_sources_unverified","phase":phase},sort_keys=True))
         return 1
-    print(json.dumps({"status":"verified_original_root_pack_renderer_sources","renderer_count":len(rows),
+    print(json.dumps({"status":f"verified_original_{label}_renderer_sources","renderer_count":len(rows),
            "linked_texture_count":sum(r.texture_receipt is not None for r in rows),
            "material_slots":sum(len(r.links.materials) for r in rows),
            "covers_native_scene_admission":False,"covers_draw":False},sort_keys=True))

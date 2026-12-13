@@ -1,4 +1,4 @@
-"""Prepare private verified Root Pack PICA pages and an independent catalog."""
+"""Prepare private verified scene PICA pages and an independent catalog."""
 import argparse
 from contextlib import redirect_stdout, redirect_stderr
 import io
@@ -12,7 +12,7 @@ from .cuphead_prefab_atlas_receipt import typed_identity
 from .cuphead_prefab_sprite_runtime import encode
 from .cuphead_prefab_pica_textures import BundleTextureSource
 from .cuphead_stage_index import data_directory
-from .cuphead_stage_sprite_sources import LocalExternalResolver, load_original_stage_renderers, need, read
+from .cuphead_stage_sprite_sources import LocalExternalResolver, load_original_stage_renderers, need, read, scene_scope
 
 FILES=("root-pack-pages.bin","root-pack-pages.inc","root-pack-textures.json")
 ROUTE_FILE="root-pack-texture-routes.inc"
@@ -78,11 +78,17 @@ def c_native_routes(rows,bindings):
     return "{\n"+",\n".join(lines)+"\n}"
 
 
-def write_bundle(directory,requests,bindings,resolver,bundle_source,check_source=None,*,native_routes=None):
+def write_bundle(directory,requests,bindings,resolver,bundle_source,check_source=None,*,native_routes=None,build_index=12):
     """Use a fresh output directory inside the user's own private workspace."""
+    need(type(build_index) is int and build_index in (1,12),"stage_pages_invalid_scene")
+    need(all(typed_identity(renderer,"SpriteRenderer")[0]==f"level{build_index}"
+             for renderer,_,_ in bindings),"stage_pages_invalid_scene")
     directory.mkdir(mode=0o700,exist_ok=False)
-    archive,catalog,routes=(directory/name for name in FILES)
-    native=directory/ROUTE_FILE
+    files=tuple(f.replace("root-pack", "title",1) for f in FILES) if build_index==1 else FILES
+    route_file=ROUTE_FILE.replace("root-pack","title",1) if build_index==1 else ROUTE_FILE
+    label="title" if build_index==1 else "root_pack"
+    archive,catalog,routes=(directory/name for name in files)
+    native=directory/route_file
     try:
         geometry=[]
         def observe(key,page):
@@ -91,7 +97,7 @@ def write_bundle(directory,requests,bindings,resolver,bundle_source,check_source
         if check_source is not None:
             check_source()
         exclusive_write(catalog,c_catalog(pages).encode("ascii"))
-        exclusive_write(routes,json.dumps({"schema":2,"build_index":12,"texture_links":bindings,
+        exclusive_write(routes,json.dumps({"schema":2,"build_index":build_index,"texture_links":bindings,
                            "coordinate_basis":"original_decoded_scanlines",
                            "geometry_fields":["page_key","source_rect","core_rect","halo","clipped_halo_lrtb"],
                            "page_geometry":geometry,
@@ -104,12 +110,13 @@ def write_bundle(directory,requests,bindings,resolver,bundle_source,check_source
             path.unlink(missing_ok=True)
         directory.rmdir()
         raise
-    return {"status":"verified_original_root_pack_pica_page_archive","renderer_rows":len(bindings),
+    return {"status":f"verified_original_{label}_pica_page_archive","renderer_rows":len(bindings),
             "source_textures":len(requests),"packed_pages":len(pages),
             "packed_bytes":sum(row.length for row in pages),"covers_gpu_draw":False}
 
 
 def prepare(installation,world,directory,bundle_root,loader=None):
+    index,level,_=scene_scope(world)
     if loader is None:
         import UnityPy
         loader=UnityPy.load
@@ -122,12 +129,12 @@ def prepare(installation,world,directory,bundle_root,loader=None):
     resolver=LocalExternalResolver(data_directory(installation),loader)
     requests,bindings=texture_inputs(rows,resolver,bundle)
     def checked_scene():
-        path=data_directory(installation)/"level12"
+        path=data_directory(installation)/level
         need(path.is_file() and not path.is_symlink(),"stage_pages_invalid_scene")
         with path.open("rb") as f:
             need(file_digest(f,"sha256").hexdigest()==world.get("serialized_sha256"),"stage_pages_scene_changed")
     return write_bundle(directory,requests,bindings,resolver,bundle,checked_scene,
-                        native_routes=c_native_routes(rows,bindings))
+                        native_routes=c_native_routes(rows,bindings),build_index=index)
 
 
 def main(argv=None):
@@ -139,13 +146,15 @@ def main(argv=None):
     p.add_argument("--bundle-root",type=Path)
     args=p.parse_args(argv)
     stage="world_plan"
+    label="scene"
     try:
         with redirect_stdout(io.StringIO()),redirect_stderr(io.StringIO()):
             world=json.loads(args.private_world_plan.read_text(encoding="utf-8"))
+            _,_,label=scene_scope(world)
             stage="source_texture_payload"
             result=prepare(args.installation,world,args.private_output_dir,args.bundle_root)
     except Exception:
-        print(json.dumps({"status":"original_root_pack_pica_page_archive_unverified","stage":stage}))
+        print(json.dumps({"status":f"original_{label}_pica_page_archive_unverified","stage":stage}))
         return 1
     print(json.dumps(result,sort_keys=True))
     return 0

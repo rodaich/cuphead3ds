@@ -302,7 +302,19 @@ jobs:
           set -euo pipefail
           GAME="$(cat /tmp/cuphead-game-path.txt)"
           python -m tools.cuphead_builder.cuphead_original_title_source "$GAME" "$RUNNER_TEMP/private-title-source.json" \
+            --private-world-plan "$RUNNER_TEMP/private-title-world.json" \
             --private-native-source "$RUNNER_TEMP/private-title-source.c" --arm11-cc arm-none-eabi-gcc
+
+      - name: Prepare original title sprite texture pages privately
+        continue-on-error: true
+        run: |
+          set -euo pipefail
+          GAME="$(cat /tmp/cuphead-game-path.txt)"
+          private_dir="$(mktemp -d "$RUNNER_TEMP/private-title-graphics-XXXXXX")"
+          trap 'rm -rf -- "$private_dir"' EXIT
+          python -m tools.cuphead_builder.cuphead_stage_page_archive "$GAME" \
+            "$RUNNER_TEMP/private-title-world.json" --private-output-dir "$private_dir/pages" \
+            --bundle-root "$GAME/Cuphead_Data/StreamingAssets/AssetBundles"
 
       - name: Bind first original scene and its managed bootstrap candidates
         continue-on-error: true
