@@ -121,6 +121,8 @@ LOCAL_LANGUAGE_VALUES={
     0x915:("LanguageLayoutGroup",("0611a464","0602","06128109","0602","060c")),
 }
 LOCAL_LANGUAGE_REFS={"LanguageLayoutGroup":(8,)}
+TMP_TAG_STACK=0xc94
+TMP_MATERIAL_REFERENCE=0xc67
 SCALARS={2:1,3:2,4:1,5:1,6:2,7:2,8:4,9:4,12:4}
 
 
@@ -1107,6 +1109,70 @@ class RawStorage:
         need(tuple(refs)==LOCAL_LANGUAGE_REFS.get(name,()) and offset<=64,label)
         return (offset+3)&-4,4
 
+    def game_tmp_tag_stack(self,coded,arity,sig,at,trail=()):
+        """Only original TMP's closed array-reference + Int32 storage."""
+        label="unverified_tmp_tag_stack_storage"
+        if coded != TMP_TAG_STACK<<2 or self.assembly!=ASSEMBLY:
+            return None
+        row,_,tok=self.row(coded)
+        flags=row.Flags
+        parent=row.Extends
+        need(self.digest==ASSET_LOADER_GAME_SHA and arity==1 and
+             type_name(row)=="TMPro.TMP_XmlTagStack`1" and flags.tdSequentialLayout and
+             not flags.tdExplicitLayout and not flags.tdAutoLayout and not flags.tdInterface and
+             id(row) not in self.explicit and table_name(parent)=="TypeRef" and
+             id(parent.row) in self.ref_ids,label)
+        self.scoped(parent.row,"mscorlib","System.ValueType")
+        params=[g for g in rows(self.tables,"GenericParam") if g.Owner.row is row]
+        need(len(params)==1 and params[0].Number==0 and
+             not any(g.Owner.row is params[0] for g in rows(self.tables,"GenericParamConstraint")),
+             label)
+        need(tuple((n,s) for _,n,s in self.row_fields(row))==
+             (("itemStack",b"\x06\x1d\x13\x00"),("index",b"\x06\x08")),label)
+        argument=sig[at:at+1]
+        if argument in (b"\x08",b"\x0c"):
+            end=at+1
+        else:
+            need(argument==b"\x11",label)
+            try:
+                arg,end=coded_index(sig,at+1)
+            except ValueError:
+                raise StageStorageError(label) from None
+            value,external,_=self.row(arg)
+            if external and type_name(value)=="UnityEngine.Color32":
+                self.engine_color32(value)
+            else:
+                need(not external and self.type_ids[id(value)]==TMP_MATERIAL_REFERENCE and
+                     type_name(value)=="TMPro.MaterialReference",label)
+                self.game_sequential_value(value,trail)
+        return (8,4,tok,"embedded_ref_value"),end
+
+    def engine_color32(self,ref):
+        """Authenticate the overlaid four bytes without broad explicit-layout support."""
+        label="unverified_color32_storage"
+        table,target=self.scoped(ref,"UnityEngine.CoreModule","UnityEngine.Color32")
+        parent=target.Extends
+        need(target.Flags.tdExplicitLayout and not target.Flags.tdSequentialLayout and
+             not target.Flags.tdAutoLayout and not target.Flags.tdInterface and
+             not any(g.Owner.row is target for g in rows(table,"GenericParam")) and
+             table_name(parent)=="TypeRef" and any(r is parent.row for r in rows(table,"TypeRef")),label)
+        self.scoped(parent.row,"mscorlib","System.ValueType")
+        instance=[f.row for f in target.FieldList if not f.row.Flags.fdStatic]
+        need(len(instance)==5 and len({id(f) for f in instance})==5,label)
+        want={"rgba":(b"\x06\x08",0),"r":(b"\x06\x05",0),"g":(b"\x06\x05",1),
+              "b":(b"\x06\x05",2),"a":(b"\x06\x05",3)}
+        seen={}
+        for f in instance:
+            offsets=[x.Offset for x in rows(table,"FieldLayout") if x.Field.row is f]
+            name=str(f.Name)
+            need(name not in seen and any(r is f for r in rows(table,"Field")) and
+                 not f.Flags.fdLiteral and not f.Flags.fdHasFieldRVA and len(offsets)==1,label)
+            seen[name]=(blob(f.Signature),offsets[0])
+        sizes=[r for r in rows(table,"ClassLayout") if r.Parent.row is target]
+        need(seen==want and (not sizes or (len(sizes)==1 and sizes[0].PackingSize in (0,4,8) and
+                                          sizes[0].ClassSize in (0,4))),label)
+        return 4,4
+
     def game_sequential_value(self,row,trail=()):
         """Prove plain sequential game fields and embedded ref offsets only."""
         label="unverified_game_sequential_value"
@@ -1137,7 +1203,8 @@ class RawStorage:
                 else:
                     width,align=self.value_shape(coded,path)
                 return width,align,None,None
-            width,align,_,ref_kind=field_shape(sig,resolve)
+            width,align,_,ref_kind=field_shape(sig,resolve,resolve_closed_value=
+                lambda coded,arity,sig,at:self.game_tmp_tag_stack(coded,arity,sig,at,path))
             need(0<width<=512 and align in (1,2,4) and
                  (not embedded or ref_kind is None),label)
             offset=(offset+align-1)&-align
@@ -1196,6 +1263,8 @@ class RawStorage:
         if kind:
             if name in ENGINE_I32_ENUMS:
                 return self.engine_i32_enum(row,name)
+            if self.assembly==ASSEMBLY and name=="UnityEngine.Color32":
+                return self.engine_color32(row)
             if name==UI_TRACKER:
                 need(not trail,"unsupported_ui_value_reference")
                 return self.driven_rect_tracker(row)
@@ -1476,6 +1545,14 @@ class RawStorage:
             layout["ref_types"][tok]=label
             return (4,4,tok,"closed_generic_class"),end
 
+        def resolve_closed_value(coded,arity,sig,at):
+            proof=self.game_tmp_tag_stack(coded,arity,sig,at)
+            if proof is not None:
+                (_,_,tok,_),_=proof
+                layout["ref_types"][tok]="TMPro.TMP_XmlTagStack`1"
+                source_embedded_refs[tok]=(0,)
+            return proof
+
         def resolve_array(sig,at):
             proof=self.linked_ui_vertex_array(sig,at)
             if proof is None:
@@ -1501,7 +1578,7 @@ class RawStorage:
                         layout["external_types"][raw_ref]=ref_name
                         width,alignment,ref_kind=4,4,"closed_generic_class"
                     else:
-                        width,alignment,raw_ref,ref_kind=field_shape(sig,resolve,resolve_container,resolve_tween,resolve_array)
+                        width,alignment,raw_ref,ref_kind=field_shape(sig,resolve,resolve_container,resolve_tween,resolve_array,resolve_closed_value)
                     if self.assembly==UNITY_UI+".dll" and sig[:2]==b"\x06\x11" and (width,alignment)==(16,4):
                         target,external,_=self.row(coded_index(sig,2)[0])
                         if external and type_name(target)=="UnityEngine.Color" and ref_kind is None:
@@ -1545,7 +1622,7 @@ class RawStorage:
         return layout
 
 
-def field_shape(sig,resolve,resolve_container=None,resolve_special=None,resolve_array=None):
+def field_shape(sig,resolve,resolve_container=None,resolve_special=None,resolve_array=None,resolve_closed_value=None):
     need(type(sig) is bytes and 2<=len(sig)<=32 and sig[0]==6,"unsupported_field_storage")
     def element(pos,depth):
         need(pos<len(sig) and depth<=4,"unsupported_field_storage")
@@ -1569,17 +1646,25 @@ def field_shape(sig,resolve,resolve_container=None,resolve_special=None,resolve_
             _,next_=element(pos+1,depth+1)
             return (4,4,None,"szarray"),next_
         if k==0x15:
-            # GENERICINST CLASS TypeDefOrRef GenArgCount Type*. Storage is
-            # one ref only after both the declaration and each argument
-            # are authenticated. Does not implement collection behavior.
+            # GENERICINST (CLASS | VALUETYPE) TypeDefOrRef GenArgCount Type*.
+            # Only authenticated closed shapes may contribute storage.
+            # This does not implement generic collection behavior.
             label="unsupported_generic_storage"
-            need(resolve_container is not None and pos+1<len(sig) and sig[pos+1]==0x12,label)
+            need(pos+1<len(sig) and sig[pos+1] in (0x11,0x12),label)
             try:
                 coded,at=coded_index(sig,pos+2)
                 arity,at=coded_index(sig,at)
             except ValueError:
                 raise StageStorageError(label) from None
             need(1<=arity<=4,label)
+            if sig[pos+1]==0x11:
+                special=None if resolve_closed_value is None else resolve_closed_value(coded,arity,sig,at)
+                if special is None:
+                    error=StageStorageError(label)
+                    error.private.update(generic_value=True,generic_arity=arity)
+                    raise error
+                return special
+            need(resolve_container is not None,label)
             if resolve_special is not None:
                 special=resolve_special(coded,arity,sig,at)
                 if special is not None:

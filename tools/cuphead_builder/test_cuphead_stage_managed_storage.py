@@ -38,6 +38,85 @@ def fixture():
 
 
 class StageManagedStorageTests(unittest.TestCase):
+    def test_closed_tmp_stack_records_embedded_reference_and_exact_width(self):
+        from unittest.mock import patch
+        raws,canon,_,child=fixture()
+        field=child.FieldList[0].row
+        field.Signature=bytes.fromhex("061511b250010c")
+        flags=Row(tdAbstract=False,tdInterface=False,tdAutoLayout=False,
+                  tdExplicitLayout=False,tdSequentialLayout=True)
+        base=Row(TypeNamespace="System",TypeName="ValueType")
+        raws.refs.append(base)
+        raws.ref_ids[id(base)]=len(raws.refs)
+        original_scoped=raws.scoped
+        raws.scoped=lambda ref,module,name: ((None,base) if
+            (ref,module,name)==(base,"mscorlib","System.ValueType") else
+            original_scoped(ref,module,name))
+        words=[Row(Name=name,Signature=bytes.fromhex(sig),Flags=field.Flags) for name,sig in
+               (("itemStack","061d1300"),("index","0608"))]
+        stack=Row(TypeNamespace="TMPro",TypeName="TMP_XmlTagStack`1",Flags=flags,
+                  Extends=link("TypeRef",base),FieldList=[Row(row=f) for f in words])
+        raws.types.extend([None]*(m.TMP_TAG_STACK-1-len(raws.types))+[stack])
+        raws.type_ids[id(stack)]=m.TMP_TAG_STACK
+        raws.fields=list(raws.fields)
+        for f in words:
+            raws.fields.append(f)
+            raws.field_ids[id(f)]=len(raws.fields)
+        raws.tables.GenericParam=Row(rows=[Row(Owner=Row(row=stack),Number=0)])
+        raws.generic.add(id(stack))
+        # The real metadata table has a row at every RID.
+        for i,r in enumerate(raws.types):
+            if r is None:
+                raws.types[i]=Row(TypeName=f"Unused{i}",TypeNamespace="")
+        with patch.object(m,"ASSET_LOADER_GAME_SHA",raws.digest):
+            def build():
+                return raws.build((m.ASSEMBLY,"","FixtureSprite"),(canon,))
+            out=build()
+            self.assertEqual(out["reference_slot_shapes"]["0x04000002"],
+                             {"shape":"embedded_ref_value","raw_type_token":"0x02000c94",
+                              "width":8,"embedded_offsets":[0]})
+            self.assertEqual(out["fields"]["0x04000003"]["offset"],12)
+            for signature,label in (
+                ("061511b250020c0c","unverified_tmp_tag_stack_storage"),
+                ("061511b2500109","unverified_tmp_tag_stack_storage"),
+                ("061511b250010c0c","unsupported_field_storage"),
+                ("061511b254010c","unsupported_generic_storage")):
+                with self.subTest(signature=signature):
+                    field.Signature=bytes.fromhex(signature)
+                    with self.assertRaisesRegex(m.StageStorageError,label):
+                        build()
+            field.Signature=bytes.fromhex("061511b2500108")
+            self.assertEqual(build()["reference_slot_shapes"]["0x04000002"]["width"],8)
+            words[0].Signature=bytes.fromhex("0608")
+            with self.assertRaisesRegex(m.StageStorageError,"unverified_tmp_tag_stack_storage"):
+                build()
+        with self.assertRaisesRegex(m.StageStorageError,"unverified_tmp_tag_stack_storage"):
+            build()
+
+    def test_color32_requires_exact_linked_explicit_byte_lanes(self):
+        raw,_,_,_=fixture()
+        ref=Row(TypeNamespace="UnityEngine",TypeName="Color32")
+        base=Row(TypeNamespace="System",TypeName="ValueType")
+        fields=[Row(Name=name,Signature=sig,Flags=Row(
+            fdStatic=False,fdLiteral=False,fdHasFieldRVA=False))
+            for name,sig in [("rgba",b"\x06\x08")]+[(n,b"\x06\x05") for n in "rgba"]]
+        target=Row(Extends=link("TypeRef",base),FieldList=[Row(row=f) for f in fields],
+                   Flags=Row(tdExplicitLayout=True,tdSequentialLayout=False,
+                             tdAutoLayout=False,tdInterface=False))
+        offsets=[Row(Field=Row(row=f),Offset=i) for i,f in zip((0,0,1,2,3),fields)]
+        linked=Row(TypeRef=Row(rows=[base]),Field=Row(rows=fields),FieldLayout=Row(rows=offsets))
+        def scoped(r,module,name):
+            if (r,module,name)==(ref,"UnityEngine.CoreModule","UnityEngine.Color32"):
+                return linked,target
+            if (r,module,name)==(base,"mscorlib","System.ValueType"):
+                return None,base
+            self.fail("unexpected scope")
+        raw.scoped=scoped
+        self.assertEqual(raw.engine_color32(ref),(4,4))
+        offsets[-1].Offset=4
+        with self.assertRaisesRegex(m.StageStorageError,"unverified_color32_storage"):
+            raw.engine_color32(ref)
+
     def test_proved_parent_and_ordered_instance_alignment(self):
         raw,canon,_,_=fixture()
         out=raw.build((m.ASSEMBLY,"","FixtureSprite"),(canon,))
