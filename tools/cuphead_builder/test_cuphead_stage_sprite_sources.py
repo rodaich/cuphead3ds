@@ -1,3 +1,4 @@
+from dataclasses import replace
 import hashlib
 import os
 from pathlib import Path
@@ -8,7 +9,8 @@ import unittest
 from tools.cuphead_builder.cuphead_prefab_sprite_links import LocalExternalResolver, SpriteLinkError
 from tools.cuphead_builder.cuphead_player_template_native import run_private_arm11
 from tools.cuphead_builder.cuphead_stage_sprite_sources import (
-    bind_stage_renderer_indices, load_original_stage_renderers, stage_renderer_sources)
+    bind_stage_renderer_indices, load_original_stage_renderers, render_private_title_sprite_catalog,
+    stage_renderer_sources)
 
 
 def ptr(pid,file=0):
@@ -101,6 +103,81 @@ class StageSpriteSourceTests(unittest.TestCase):
             bind_stage_renderer_indices(fixture,rows)
         with self.assertRaisesRegex(SpriteLinkError,"wrong_scene"):
             load_original_stage_renderers(self.root.parent,p|{"serialized_file":"level12"},loader=load)
+
+    @unittest.skipUnless(os.getenv("ARM11_CC"),"set ARM11_CC")
+    def test_title_catalog_hydrates_before_any_renderer_appears(self):
+        one,=self.rows()
+        orig=one.links
+        def title_scope(link):
+            if not link.target or link.target[0]!="level12":
+                return link
+            return replace(link,target=("level1",*link.target[1:]))
+        one=replace(one,owner=("level1",1,"GameObject"),links=replace(orig,
+            renderer=("level1",3,"SpriteRenderer"),materials=tuple(map(title_scope,orig.materials))))
+        # Two renderers share assets, but the last original material in the
+        # second row is unavailable at first. No renderer publishes early.
+        two=replace(one,ordinal=2,links=replace(one.links,renderer=("level1",4,"SpriteRenderer"),
+            materials=(replace(one.links.materials[0],target=("sharedassets12.assets",55,"Material")),)))
+        forest=SimpleNamespace(build_index=1,owners=(None,),member_paths=(1,2,3,4),components=(
+            (0,0x02fffffe,4),(0,0x02fffff6,28),(0,0x02fffff6,28)))
+        code=render_private_title_sprite_catalog(forest,(one,two)).decode("ascii")+r"""
+#include "cuphead_object_arena.h"
+#include "cuphead_unity_create.h"
+#include "cuphead_unity_objects.h"
+static _Alignas(8) unsigned char arena[8192];
+static CupTitleSpriteBindings state;
+static CupBoundSpriteLinks links[2];
+static unsigned char *asset[4];
+static int ready;
+static const unsigned char *resolve(void *ctx,uint32_t type,CupRenderObjectKey key)
+{
+    if (ctx!=&ready || !state.busy) return 0;
+    if (type==CUP_U_SPRITE_ASSET && key.file==2u && key.path_lo==42u) return asset[0];
+    if (type==CUP_U_MATERIAL_ASSET && key.file==2u && key.path_lo==43u) return asset[1];
+    if (type==CUP_U_MATERIAL_ASSET && key.file==1u && key.path_lo==44u) return asset[2];
+    if (type==CUP_U_MATERIAL_ASSET && key.file==2u && key.path_lo==55u && ready) return asset[3];
+    return 0;
+}
+static const CupPrefabOwnerSpec owners[]={{.payload_bytes=4u,.parent_owner_index=UINT32_MAX}};
+static const CupPrefabComponentSpec specs[]={
+        {0,CUP_NATIVE_TRANSFORM,4},{0,CUP_NATIVE_SPRITE_RENDERER,28},{0,CUP_NATIVE_SPRITE_RENDERER,28}};
+const CupSceneForestContract cup_title_scene_forest_contract={1,1,1,3,owners,specs};
+
+int main(void)
+{
+    if (!cup_rt_bind_arena(arena,sizeof arena)) return 1;
+    const uint32_t g=cup_rt_generation();
+    unsigned char *og=cup_rt_new(CUP_NATIVE_GAMEOBJECT,4u);
+    unsigned char *tr=cup_rt_new(CUP_NATIVE_TRANSFORM,4u);
+    unsigned char *a=cup_rt_new(CUP_NATIVE_SPRITE_RENDERER,28u),*b=cup_rt_new(CUP_NATIVE_SPRITE_RENDERER,28u);
+    if (!og || !tr || !a || !b || !cup_u_register(og,og) || !cup_u_register(tr,og) ||
+        !cup_u_register(a,og) || !cup_u_register(b,og)) return 2;
+    asset[0]=cup_u_new_render_asset_identity(CUP_U_SPRITE_ASSET,(CupRenderObjectKey){2,42,0});
+    asset[1]=cup_u_new_render_asset_identity(CUP_U_MATERIAL_ASSET,(CupRenderObjectKey){2,43,0});
+    asset[2]=cup_u_new_render_asset_identity(CUP_U_MATERIAL_ASSET,(CupRenderObjectKey){1,44,0});
+    asset[3]=cup_u_new_render_asset_identity(CUP_U_MATERIAL_ASSET,(CupRenderObjectKey){2,55,0});
+    if (!asset[0] || !asset[1] || !asset[2] || !asset[3]) return 3;
+    unsigned char *os[]={og},*cs[]={tr,a,b};
+    const CupVerifiedSceneForestInstance scene={g,12,1,3,os,cs,0,0,0,0,0};
+    CupSpriteRendererAppearance old;
+    if (cup_original_title_bind_sprites(&state,&scene,links,2,resolve,&ready) ||
+        links[0].generation || links[1].generation ||
+        cup_u_read_sprite_renderer_appearance(a,&old) || cup_u_read_sprite_renderer_appearance(b,&old)) return 4;
+    ready=1;
+    if (!cup_original_title_bind_sprites(&state,&scene,links,2,resolve,&ready) ||
+        cup_original_title_bind_sprites(&state,&scene,links,2,resolve,&ready) ||
+        cup_title_sprites_read(&state,13,b) || cup_title_sprites_read(&state,12,a)!=&links[0] ||
+        cup_title_sprites_read(&state,12,b)!=&links[1] ||
+        !cup_u_read_sprite_renderer_appearance(b,&old) || old.rgba[0]!=0x80000000u ||
+        old.sorting_order_bits!=0xfffffffeu) return 5;
+    const unsigned char *material=0;
+    if (!cup_u_read_material_link(&links[1],b,0,&material) || material!=asset[3] ||
+        !cup_rt_bind_arena(arena,sizeof arena) || cup_title_sprites_read(&state,12,b)) return 6;
+    return 0;
+}
+"""
+        run_private_arm11(code,os.environ["ARM11_CC"],extra_sources=("cuphead_title_sprite_bindings.c",
+                          "cuphead_unity_sprite_links.c","cuphead_unity_sprite_state.c"))
 
     @unittest.skipUnless(os.getenv("ARM11_CC"),"set ARM11_CC")
     def test_source_data_flows_into_exact_native_state_and_order(self):

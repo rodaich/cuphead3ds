@@ -165,6 +165,36 @@ def bind_stage_renderer_indices(forest,rows):
          "stage_renderer_forest_inventory_incomplete")
     return tuple(bound),assets
 
+def render_private_title_sprite_catalog(forest,rows):
+    """Emit the title renderer bindings using the PICA route's exact namespaces."""
+    need(forest.build_index==1,"stage_renderer_wrong_scene")
+    bound,_=bind_stage_renderer_indices(forest,rows)
+    need(0<len(bound)<=256,"stage_renderer_native_capacity")
+    def c(value):
+        if isinstance(value,tuple):
+            return "{"+",".join(map(c,value))+"}"
+        return f"0x{value:x}u"
+    parts=['#include "cuphead_title_sprite_bindings.h"','#include "cuphead_title_scene_source.h"']
+    initializers=[]
+    for n,(owner,component,(renderer,sprite,materials),appearance) in enumerate(bound):
+        mat=f"materials_{n}" if materials else "0"
+        if materials:
+            parts.append(f"static const CupRenderObjectKey {mat}[]={c(materials)};")
+        initializers.append(
+            f"  {{{owner}u,{component}u,{{{c(renderer)},{c(sprite)},{mat},{len(materials)}u}},{c(appearance)}}},")
+    parts.extend(["static const CupTitleSpriteRow rows[]={",*initializers,"};",
+                  "const CupTitleSpriteCatalog cup_original_title_sprites={"+
+                  f"{len(forest.owners)}u,{len(forest.components)}u,{len(bound)}u,rows"+"};",r"""
+int cup_original_title_bind_sprites(CupTitleSpriteBindings *state,const CupVerifiedSceneForestInstance *scene,
+    CupBoundSpriteLinks *links,uint32_t capacity,CupResolveRenderAsset resolve,void *context)
+{
+    return cup_title_sprites_bind(state,&cup_original_title_sprites,scene,&cup_title_scene_forest_contract,
+                                  links,capacity,resolve,context);
+}
+"""])
+    return "\n".join(parts).encode("ascii")
+
+
 def main(argv=None):
     p=argparse.ArgumentParser(description=__doc__)
     p.add_argument("installation",type=Path)

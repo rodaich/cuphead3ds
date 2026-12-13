@@ -243,8 +243,12 @@ def main(argv=None):
     p.add_argument("private_output",type=Path)
     p.add_argument("--private-native-source",type=Path)
     p.add_argument("--private-world-plan",type=Path)
+    p.add_argument("--private-sprite-native-source",type=Path)
+    p.add_argument("--bundle-root",type=Path)
     p.add_argument("--arm11-cc",default=os.getenv("ARM11_CC"))
     args=p.parse_args(argv)
+    if args.private_sprite_native_source and not args.private_native_source:
+        p.error("--private-sprite-native-source requires --private-native-source")
     try:
         original=read_title_source(args.installation)
         exclusive_write(args.private_output,json.dumps(original,separators=(",",":")).encode("ascii"))
@@ -278,6 +282,16 @@ def main(argv=None):
         except TitleValidationError as exc:
             print(f"Original title materializer: phase={exc} reason={exc.detail} activation=false")
             return 1
+    if args.private_sprite_native_source:
+        from .cuphead_stage_sprite_sources import load_original_stage_renderers,render_private_title_sprite_catalog
+        try:
+            world=original["structure"]|{"serialized_sha256":original["serialized_sha256"]}
+            rows=load_original_stage_renderers(args.installation,world,bundle_root=args.bundle_root)
+            exclusive_write(args.private_sprite_native_source,render_private_title_sprite_catalog(batch,rows))
+        except (ValueError,TypeError,KeyError,OSError,AttributeError,IndexError,RuntimeError):
+            print("Original title sprite catalog: phase=unverified drawing=false")
+            return 1
+        print(f"Original title sprite catalog: source_rows={len(rows)} drawing=false")
     return 0
 
 

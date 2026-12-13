@@ -34,14 +34,16 @@ CLONE_METHODS=frozenset({CLONE_BIND,"cup_boot_prefab_materialize_source_structur
 BOOT_SCENE=frozenset({"cup_boot_scene_source_info","cup_boot_scene_forest_contract",
                      "cup_boot_scene_materialize_structure"})
 TITLE_SCENE=frozenset({"cup_title_scene_source_info","cup_title_scene_forest_contract",
-                      "cup_title_scene_materialize_structure"})
+                      "cup_title_scene_materialize_structure",
+                      "cup_original_title_sprites","cup_original_title_bind_sprites"})
 TITLE_LOADER=frozenset({"cup_original_title_loader_bind","cup_original_title_loader_step"})
 BOOT_SESSION=frozenset({"cup_original_boot_session_open","cup_original_boot_session_step",
                         "cup_original_boot_session_request_title","cup_original_boot_session_publish_title",
                         "cup_original_boot_session_activate_title"})
 RUNTIME=frozenset({"cup_rt_generation","cup_scene_destination_start","cup_scene_destination_step",
                    "cup_scene_destination_publish_forest","cup_u_first_awake_read_frame_rate",BOOT_MATERIALIZER,BOOT_ADMISSION,
-                   CLONE_ADMISSION,CLONE_STRUCTURE,CLONE_RESOURCE}) | BOOT_SESSION
+                   CLONE_ADMISSION,CLONE_STRUCTURE,CLONE_RESOURCE,
+                   "cup_title_sprites_bind"}) | BOOT_SESSION
 SUPPORT=frozenset({"cup_levels_verified_source","cup_root_pack_forest_contract"}) | BOOT_SCENE | TITLE_SCENE
 PROVIDER=frozenset({"cup_original_startup_open","cup_original_startup_tick","cup_original_startup_close",
                     "cup_original_loader_step"})
@@ -50,11 +52,12 @@ ROLES={
     "original-methods":(MANAGED | SETTINGS_METHODS | CLONE_METHODS,{CLONE_ADMISSION,CLONE_STRUCTURE,CLONE_RESOURCE}),
     # The generator also emits a standalone structural test entry. The
     # device uses the boot session instead, so that function may be GC'd.
-    "original-data":(SUPPORT | {"cup_boot_scene_publish"},{BOOT_MATERIALIZER,BOOT_ADMISSION}),
+    "original-data":(SUPPORT | {"cup_boot_scene_publish"},{BOOT_MATERIALIZER,BOOT_ADMISSION,"cup_title_sprites_bind"}),
     "startup-provider":(PROVIDER,MANAGED | (RUNTIME-{"cup_rt_generation","cup_u_first_awake_read_frame_rate",
                                                    BOOT_MATERIALIZER,BOOT_ADMISSION,CLONE_ADMISSION,CLONE_STRUCTURE,CLONE_RESOURCE,
-                                                   "cup_original_boot_session_publish_title","cup_original_boot_session_activate_title"}) |
-                        BOOT_SCENE | SETTINGS_SESSION | {CLONE_BIND,"cup_root_pack_forest_contract"} | TITLE_LOADER),
+                                                   "cup_original_boot_session_publish_title","cup_original_boot_session_activate_title",
+                                                   "cup_title_sprites_bind"}) |
+                        BOOT_SCENE | SETTINGS_SESSION | {CLONE_BIND,"cup_root_pack_forest_contract","cup_original_title_bind_sprites"} | TITLE_LOADER),
 }
 SCHEMA="cuphead-original-startup-link-v1"
 ARM_EXPORT=re.compile(r"^(?:[0-9a-fA-F]+\s+)?([A-Za-z])\s+([A-Za-z_.$][\w.$@]*)$")

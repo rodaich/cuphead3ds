@@ -337,7 +337,9 @@ jobs:
           title_summary="$RUNNER_TEMP/title-validation-status.txt"
           python -m tools.cuphead_builder.cuphead_original_title_source "$GAME" "$RUNNER_TEMP/private-title-source.json" \
             --private-world-plan "$RUNNER_TEMP/private-title-world.json" \
-            --private-native-source "$RUNNER_TEMP/private-title-source.c" --arm11-cc arm-none-eabi-gcc \
+            --private-native-source "$RUNNER_TEMP/private-title-source.c" \
+            --private-sprite-native-source "$RUNNER_TEMP/private-title-sprites.c" \
+            --bundle-root "$GAME/Cuphead_Data/StreamingAssets/AssetBundles" --arm11-cc arm-none-eabi-gcc \
             | tee "$title_summary" || status=$?
           python - "$title_summary" <<'PY'
           import re, sys
@@ -351,6 +353,16 @@ jobs:
                   print(f"::notice title=Original title validation::{line}")
           PY
           rm -f -- "$title_summary"
+          if [ "$status" -eq 0 ]; then
+            if ! arm-none-eabi-gcc -march=armv6k -marm -mfloat-abi=hard -mfpu=vfp \
+                -std=c11 -Wall -Wextra -Werror -I tools/cuphead_builder/native \
+                -c "$RUNNER_TEMP/private-title-sprites.c" \
+                -o "$RUNNER_TEMP/private-title-sprites.o" >/dev/null 2>&1; then
+              echo "Original title sprite catalog: native_compile=false drawing=false"
+              exit 1
+            fi
+            echo "Original title sprite catalog: native_compile=true drawing=false"
+          fi
           exit "$status"
 
       - name: Prepare original title sprite texture pages privately

@@ -37,15 +37,21 @@ static uint32_t read_word(const unsigned char *o, uint32_t word)
     return v;
 }
 
-int cup_u_publish_sprite_renderer_appearance(unsigned char *renderer,
-    const CupSpriteRendererAppearance *appearance)
+int cup_u_sprite_renderer_valid_appearance(const CupSpriteRendererAppearance *appearance)
 {
-    if (!appearance || !verified(renderer) || appearance->draw_mode != 0
+    if (!appearance || appearance->draw_mode != 0
         || appearance->enabled > 1 || appearance->flip_x > 1 || appearance->flip_y > 1)
         return 0;
     for (unsigned i = 0; i < 4; ++i)
         if ((appearance->rgba[i] & 0x7f800000u) == 0x7f800000u)
             return 0;
+    return 1;
+}
+
+int cup_u_publish_sprite_renderer_appearance(unsigned char *renderer,
+    const CupSpriteRendererAppearance *appearance)
+{
+    if (!verified(renderer) || !cup_u_sprite_renderer_valid_appearance(appearance)) return 0;
     const uint32_t flags = INITIALIZED | (appearance->enabled ? ENABLED : 0)
         | (appearance->flip_x ? FLIP_X : 0) | (appearance->flip_y ? FLIP_Y : 0);
     put_word(renderer, 1, appearance->sorting_layer_id);

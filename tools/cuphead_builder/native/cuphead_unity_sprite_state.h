@@ -17,6 +17,7 @@ typedef struct {
  * alone does not establish appearance. These methods do not bind assets,
  * compute visibility, run animations or cause a draw. */
 uint32_t cup_u_sprite_renderer_payload_bytes(void);
+int cup_u_sprite_renderer_valid_appearance(const CupSpriteRendererAppearance *);
 int cup_u_publish_sprite_renderer_appearance(unsigned char *renderer,
     const CupSpriteRendererAppearance *appearance);
 int cup_u_read_sprite_renderer_appearance(const unsigned char *renderer,
