@@ -117,6 +117,65 @@ class StageManagedStorageTests(unittest.TestCase):
         with self.assertRaisesRegex(m.StageStorageError,"unverified_color32_storage"):
             raw.engine_color32(ref)
 
+    def test_bounds_proves_only_two_exact_same_image_vector3_values(self):
+        raw,_,_,_=fixture()
+        name="UnityEngine.Bounds"
+        ref=Row(TypeNamespace="UnityEngine",TypeName="Bounds")
+        base=Row(TypeNamespace="System",TypeName="ValueType")
+        flags=Row(tdSequentialLayout=True,tdAutoLayout=False,
+                  tdExplicitLayout=False,tdInterface=False)
+        ff=Row(fdStatic=False,fdHasFieldRVA=False,fdLiteral=False)
+        def make(n,items):
+            return Row(TypeNamespace="UnityEngine",TypeName=n,Flags=flags,Extends=link("TypeRef",base),
+                       FieldList=[Row(row=Row(Name=x,Signature=s,Flags=ff)) for x,s in items])
+        v=make("Vector3",[(x,b"\x06\x0c") for x in "xyz"])
+        b=make("Bounds",[(x,b"\x06\x11\x04") for x in ("m_Center","m_Extents")])
+        table=Row(TypeRef=Row(rows=[base]),TypeDef=Row(rows=[v,b]),
+                  Field=Row(rows=[e.row for p in (v,b) for e in p.FieldList]))
+        def scoped(r,module,n):
+            if (r,module,n)==(ref,"UnityEngine.CoreModule",name):
+                return table,b
+            if (r,module,n)==(base,"mscorlib","System.ValueType"):
+                return None,base
+            self.fail("unexpected type scope")
+        raw.scoped=scoped
+        raw.refs.append(ref)
+        self.assertEqual(raw.value_shape((len(raw.refs)<<2)|1),(24,4))
+        for field,wrong in ((b.FieldList[1].row,b"\x06\x11\x05"),
+                            (v.FieldList[1].row,b"\x06\x08"),
+                            (b.FieldList[1].row,b"\x06\x11\x04\x00")):
+            sig=field.Signature
+            field.Signature=wrong
+            with self.assertRaisesRegex(m.StageStorageError,"unverified_engine_bounds_storage"):
+                raw.linked_bounds(ref)
+            field.Signature=sig
+        table.ClassLayout=Row(rows=[Row(Parent=Row(row=b),PackingSize=1,ClassSize=24)])
+        with self.assertRaisesRegex(m.StageStorageError,"unverified_engine_bounds_storage"):
+            raw.linked_bounds(ref)
+
+    def test_matrix_storage_checks_all_fields_in_column_order(self):
+        raw,_,_,_=fixture()
+        ref=Row(TypeNamespace="UnityEngine",TypeName="Matrix4x4")
+        clr_assembly=Row(Name="mscorlib",Culture=None,PublicKey=m.STRONG_MONO,Flags=Row(afPublicKey=False),
+                         MajorVersion=4,MinorVersion=0,BuildNumber=0,RevisionNumber=0)
+        parent=Row(TypeNamespace="System",TypeName="ValueType",ResolutionScope=link("AssemblyRef",clr_assembly))
+        fields=[Row(row=Row(Name=f"m{r}{c}",Signature=b"\x06\x0c",Flags=Row(fdStatic=False)))
+                for c in range(4) for r in range(4)]
+        target=Row(Extends=link("TypeRef",parent),FieldList=fields)
+        raw.md.value_layout=lambda table,row: (64,4,(),tuple((i,4) for i in range(0,64,4)))
+        def scoped(r,module,n):
+            if (r,module,n)==(ref,"UnityEngine.CoreModule","UnityEngine.Matrix4x4"):
+                return None,target
+            if (r,module,n)==(parent,"mscorlib","System.ValueType"):
+                return None,parent
+            self.fail("unexpected type scope")
+        raw.scoped=scoped
+        raw.refs.append(ref)
+        self.assertEqual(raw.value_shape((len(raw.refs)<<2)|1),(64,4))
+        fields[4].row.Name,fields[1].row.Name=fields[1].row.Name,fields[4].row.Name
+        with self.assertRaisesRegex(m.StageStorageError,"opaque_value_storage"):
+            raw.value_shape((len(raw.refs)<<2)|1)
+
     def test_proved_parent_and_ordered_instance_alignment(self):
         raw,canon,_,_=fixture()
         out=raw.build((m.ASSEMBLY,"","FixtureSprite"),(canon,))

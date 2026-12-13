@@ -36,6 +36,7 @@ ENGINE_VALUE_FIELDS={
     "UnityEngine.Vector4":("x","y","z","w"),"UnityEngine.Quaternion":("x","y","z","w"),
     "UnityEngine.Color":("r","g","b","a"),
     "UnityEngine.Rect":("m_XMin","m_YMin","m_Width","m_Height"),
+    "UnityEngine.Matrix4x4":tuple(f"m{row}{column}" for column in range(4) for row in range(4)),
 }
 # The exact private linked TypeDef, not this name list, proves width and type.
 TEXT_ENUM_MODULES={"UnityEngine.CoreModule","UnityEngine.TextRenderingModule"}
@@ -1257,12 +1258,53 @@ class RawStorage:
         need(0<size<=64 and align in (1,2,4) and not refs,label)
         return size,align
 
+    def linked_bounds(self,ref):
+        """Validate the 2017 Bounds pair and the linked module's own Vector3."""
+        label="unverified_engine_bounds_storage"
+        table,bounds=self.scoped(ref,"UnityEngine.CoreModule","UnityEngine.Bounds")
+        defs,fields=rows(table,"TypeDef"),rows(table,"Field")
+
+        def members(decl,width):
+            parent=decl.Extends
+            flags=decl.Flags
+            need(any(r is decl for r in defs) and flags.tdSequentialLayout and
+                 not flags.tdAutoLayout and not flags.tdExplicitLayout and not flags.tdInterface and
+                 not any(g.Owner.row is decl for g in rows(table,"GenericParam")) and
+                 table_name(parent)=="TypeRef" and any(r is parent.row for r in rows(table,"TypeRef")),label)
+            self.scoped(parent.row,"mscorlib","System.ValueType")
+            layout=[r for r in rows(table,"ClassLayout") if r.Parent.row is decl]
+            need(not layout or (len(layout)==1 and layout[0].PackingSize in (0,4,8) and
+                                layout[0].ClassSize in (0,width)),label)
+            result=[e.row for e in decl.FieldList if not e.row.Flags.fdStatic]
+            order={id(r):i for i,r in enumerate(fields)}
+            need(all(id(r) in order and not r.Flags.fdHasFieldRVA and not r.Flags.fdLiteral and
+                     not any(q.Field.row is r for q in rows(table,"FieldLayout")) for r in result),label)
+            indexes=[order[id(r)] for r in result]
+            need(indexes==sorted(set(indexes)),label)
+            return [(str(f.Name),blob(f.Signature)) for f in result]
+
+        body=members(bounds,24)
+        need([n for n,_ in body]==["m_Center","m_Extents"] and body[0][1]==body[1][1],label)
+        sig=body[0][1]
+        need(sig[:2]==b"\x06\x11",label)
+        try:
+            coded,end=coded_index(sig,2)
+        except ValueError:
+            raise StageStorageError(label) from None
+        need(end==len(sig) and coded&3==0 and 0<coded>>2<=len(defs),label)
+        vector=defs[(coded>>2)-1]
+        need(type_name(vector)=="UnityEngine.Vector3" and
+             members(vector,12)==[(n,b"\x06\x0c") for n in "xyz"],label)
+        return 24,4
+
     def value_shape(self,coded,trail=()):
         row,kind,tok=self.row(coded)
         name=type_name(row)
         if kind:
             if name in ENGINE_I32_ENUMS:
                 return self.engine_i32_enum(row,name)
+            if self.assembly==ASSEMBLY and name=="UnityEngine.Bounds":
+                return self.linked_bounds(row)
             if self.assembly==ASSEMBLY and name=="UnityEngine.Color32":
                 return self.engine_color32(row)
             if name==UI_TRACKER:

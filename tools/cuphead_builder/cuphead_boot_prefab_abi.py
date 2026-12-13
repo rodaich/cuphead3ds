@@ -79,7 +79,7 @@ SAFE_OPAQUE_MODULES={"UnityEngine":"unity_facade","UnityEngine.CoreModule":"core
 SAFE_STORAGE_GAPS={
     "unverified_component_inheritance","unverified_asset_loader_prefix","unverified_sprite_atlas_request_storage","unverified_language_value_layout","unverified_game_sequential_value","unverified_component_layout","managed_storage_capacity",
     "unsupported_field_storage","unsupported_generic_storage","unsupported_reference_external_image",
-    "unverified_tmp_tag_stack_storage","unverified_color32_storage",
+    "unverified_tmp_tag_stack_storage","unverified_color32_storage","unverified_engine_bounds_storage",
     "unsupported_reference_base_shape","unsupported_reference_clr_class","opaque_value_storage",
     "unverified_script_typedef","linked_reference_image_unavailable","linked_reference_identity_mismatch",
     "linked_ui_prefix_image_mismatch","linked_ui_prefix_identity_mismatch",
