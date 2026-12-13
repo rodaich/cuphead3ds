@@ -28,6 +28,11 @@ _SAFE_TITLE_FAILURES={
     "title_native_capacity","title_native_type_coverage","title_native_managed_layout",
     "original_title_source_changed","title_view_unverified_wrapper",
     "title_behaviour_source_unverified","title_behaviour_scope_unverified",
+    "title_ui_unverified_wrapper","title_ui_rect_scope","title_ui_wrong_owner",
+    "title_ui_renderer_schema","title_ui_group_schema","title_ui_canvas_schema",
+    "title_ui_canvas_camera_scope","title_ui_canvas_word","title_ui_catalog_inventory","title_ui_pointer_lineage",
+    "stage_world_nonlocal_structural_reference","stage_world_bad_structural_reference",
+    "stage_world_transform_vector_shape","stage_world_transform_number_shape","stage_world_transform_not_binary32",
     "stage_forest_invalid_native_batch","stage_forest_invalid_native_word",
     "stage_forest_invalid_owner_name","stage_forest_wrong_source_variant",
     "stage_forest_bad_legacy_view_layer","stage_forest_legacy_view_layer_flag_unverified",
@@ -53,6 +58,7 @@ _TITLE_ARM11_EXIT={
     4:"fixture_component_identity",5:"fixture_reference_readback",6:"fixture_scalar_readback",
     13:"fixture_build_index",14:"fixture_camera_readback",15:"fixture_listener_readback",
     16:"fixture_behaviour_readback",17:"fixture_legacy_layer_readback",
+    18:"fixture_canvas_readback",19:"fixture_rect_readback",20:"fixture_canvas_group_readback",
 }
 
 
@@ -135,7 +141,7 @@ def bind_native_title(graph,scripts,metadata,image,plan,candidates):
                                            SAFE_UI_REFERENCE_FAMILIES)
     from .cuphead_playerinput_layout import playerinput_layout_from_metadata
     from .cuphead_stage_managed_storage import RawStorage, StageStorageError
-    from .cuphead_stage_forest_binding import (bind_forest,bind_source_scalars,bind_title_behaviours,bind_title_view_state,
+    from .cuphead_stage_forest_binding import (bind_forest,bind_source_scalars,bind_title_behaviours,bind_title_view_state,bind_title_canvas,
                                                source_direct_reference_contracts)
     from .cuphead_prefab_engine_abi import probe_native_prefab_engine_sizes
 
@@ -228,7 +234,8 @@ def bind_native_title(graph,scripts,metadata,image,plan,candidates):
         batch=verify_phase("forest_references",bind_forest,graph,reference_contracts=links,**abi)
     batch=verify_phase("scalar_slots",bind_source_scalars,graph,batch,layouts,image)
     batch=verify_phase("behaviour_flags",bind_title_behaviours,graph,batch)
-    return verify_phase("camera_listener",bind_title_view_state,graph,batch)
+    batch=verify_phase("camera_listener",bind_title_view_state,graph,batch)
+    return verify_phase("canvas_rect",bind_title_canvas,graph,batch)
 
 def main(argv=None):
     p=argparse.ArgumentParser(description=__doc__)
@@ -266,7 +273,8 @@ def main(argv=None):
             verify_phase("write_private",exclusive_write,args.private_native_source,source)
             print(f"Original title materializer: arm11_structure={'passed' if args.arm11_cc else 'not_run'} "
                   f"camera_rows={len(batch.camera_rows)} listener_rows={len(batch.listener_rows)} "
-                  f"behaviour_flags={len(batch.behaviour_rows)} activation=false")
+                  f"behaviour_flags={len(batch.behaviour_rows)} canvas_rows={len(batch.canvas_rows)} "
+                  f"rect_rows={len(batch.rect_rows)} activation=false")
         except TitleValidationError as exc:
             print(f"Original title materializer: phase={exc} reason={exc.detail} activation=false")
             return 1

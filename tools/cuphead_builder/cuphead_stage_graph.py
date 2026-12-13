@@ -481,6 +481,11 @@ def stage_graph(install: Path, selector: str, *, loader=None, resolve_externals=
             wanted = TYPE_FIELDS.get(kind, set()) | COMMON_COMPONENT_FIELDS | set(generated_keys)
             if kind in COLLIDERS:
                 wanted |= COLLIDER_FIELDS
+            if (level_path.name=="level1" and private_scene_scripts is not None and
+                    kind in ("Canvas","CanvasGroup","CanvasRenderer")):
+                # Only the private title materializer needs the complete
+                # stock UI typetree, including its actual pointer fields.
+                wanted=set(tree)
             node["fields"] = {key: plain(tree[key]) for key in sorted(wanted & tree.keys())}
         except Exception as exc:
             node.update(status="typetree_error", error_type=type(exc).__name__)

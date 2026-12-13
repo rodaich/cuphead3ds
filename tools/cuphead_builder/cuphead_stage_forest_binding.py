@@ -7,14 +7,14 @@ try:
     from .cuphead_levels_private_data import exclusive_write
     from .cuphead_prefab_binding import ENGINE_TAGS, UINT32_MAX, size_ok, register_authoritative_components, managed_layout_index
     from .cuphead_prefab_scalar_source import KINDS, source_scalars
-    from .cuphead_stage_world_plan import build_plan, linked, refs, need
+    from .cuphead_stage_world_plan import build_plan, bits, linked, refs, need
     from .cuphead_stage_graph import stage_graph
     from .cuphead_stage_index import data_directory
 except ImportError:
     from cuphead_levels_private_data import exclusive_write
     from cuphead_prefab_binding import ENGINE_TAGS, UINT32_MAX, size_ok, register_authoritative_components, managed_layout_index
     from cuphead_prefab_scalar_source import KINDS, source_scalars
-    from cuphead_stage_world_plan import build_plan, linked, refs, need
+    from cuphead_stage_world_plan import build_plan, bits, linked, refs, need
     from cuphead_stage_graph import stage_graph
     from cuphead_stage_index import data_directory
 
@@ -37,6 +37,10 @@ class SceneForestBatch:
     behaviour_rows: tuple = field(default=(),repr=False)
     camera_rows: tuple = field(default=(),repr=False)
     listener_rows: tuple = field(default=(),repr=False)
+    canvas_rows: tuple = field(default=(),repr=False)
+    rect_rows: tuple = field(default=(),repr=False)
+    canvas_groups: tuple = field(default=(),repr=False)
+    canvas_renderers: tuple = field(default=(),repr=False)
 
 
 def bind_level_stats_payload(batch, layouts, assembly_sha256):
@@ -322,6 +326,66 @@ def bind_title_behaviours(graph,batch):
         result.append((i,tag,int(enabled)))
     return replace(batch,behaviour_rows=tuple(result))
 
+def bind_title_canvas(graph,batch):
+    """Strict 2017 Canvas and RectTransform state, never zero-filled substitutes."""
+    from .cuphead_boot_prefab_spatial import CANVAS_FLAGS,CANVAS_FLOATS,CANVAS_SIGNED,RECT_FIELDS
+    from .cuphead_stage_view_state import bool_word,f32_word
+    need(batch.build_index==1 and graph.get("serialized_file")=="level1" and
+         graph["scene"]["build_index"]==1,"stage_forest_wrong_source_variant")
+    nodes={n["path_id"]:n for n in graph["objects"]}
+    owner_count=len(batch.owners)
+    paths=batch.member_paths[owner_count:]
+    cameras={path:i for i,(path,(_,tag,_)) in enumerate(zip(paths,batch.components,strict=True))
+             if tag==ENGINE_TAGS["Camera"]}
+    canvas,rects,groups,renderers=[],[],[],[]
+    group_flags=("m_Enabled","m_Interactable","m_BlocksRaycasts","m_IgnoreParentGroups")
+    def pointer(node,name):
+        ptr=refs(node).get("/"+name)
+        raw=node["fields"].get(name)
+        need(isinstance(ptr,dict) and type(raw) is dict and set(raw)=={"m_FileID","m_PathID"} and
+             all(type(v) is int for v in raw.values()) and
+             (raw["m_FileID"],raw["m_PathID"])==(ptr.get("file_id"),ptr.get("path_id")),
+             "title_ui_pointer_lineage")
+        return ptr
+    for i,(path,(owner,tag,size)) in enumerate(zip(paths,batch.components,strict=True)):
+        node=nodes[path]
+        kind,fields=node["type"],node["fields"]
+        if kind not in ("Canvas","CanvasGroup","CanvasRenderer","RectTransform"):
+            continue
+        need(node["status"]=="decoded" and tag==ENGINE_TAGS[kind],"title_ui_unverified_wrapper")
+        if kind=="RectTransform":
+            need(size==4 and batch.owners[owner][3]==2,"title_ui_rect_scope")
+            rects.append((owner,tuple(tuple(bits(fields,field,"xy")) for field in RECT_FIELDS)))
+            continue
+        need(linked(pointer(node,"m_GameObject"),nodes,{"GameObject"})==batch.member_paths[owner],
+             "title_ui_wrong_owner")
+        if kind=="CanvasRenderer":
+            need(size==4 and set(fields)=={"m_GameObject"},"title_ui_renderer_schema")
+            renderers.append(i)
+            continue
+        if kind=="CanvasGroup":
+            need(size==8 and set(fields)=={"m_GameObject","m_Alpha",*group_flags},"title_ui_group_schema")
+            enabled,interactable,blocks,ignore=(bool_word(fields[k]) for k in group_flags)
+            groups.append((i,(enabled,f32_word(fields["m_Alpha"]),interactable,blocks,ignore)))
+            continue
+        need(size==56 and set(fields)=={"m_GameObject","m_Camera",*CANVAS_FLAGS,*CANVAS_FLOATS,
+             *(key for key,_ in CANVAS_SIGNED)},"title_ui_canvas_schema")
+        camera=linked(pointer(node,"m_Camera"),nodes,{"Camera"},allow_null=True)
+        need(camera is None or camera in cameras,"title_ui_canvas_camera_scope")
+        flags=tuple(bool_word(fields[k]) for k in CANVAS_FLAGS)
+        signed=[]
+        for k,width in CANVAS_SIGNED:
+            value=fields[k]
+            need(type(value) is int and -(1<<(width-1))<=value<(1<<(width-1)),"title_ui_canvas_word")
+            signed.append(value&UINT32_MAX)
+        canvas.append((i,UINT32_MAX if camera is None else cameras[camera],*flags,*signed,
+                       *(f32_word(fields[k]) for k in CANVAS_FLOATS)))
+    need(tuple(i for i,_ in rects)==tuple(i for i,r in enumerate(batch.owners) if r[3]==2),
+         "title_ui_rect_scope")
+    return replace(batch,canvas_rows=tuple(canvas),rect_rows=tuple(rects),
+                   canvas_groups=tuple(groups),canvas_renderers=tuple(renderers))
+
+
 def bind_title_view_state(graph,batch):
     """Bind all exact Camera/AudioListener source rows by generated slot."""
     from .cuphead_stage_view_state import view_words
@@ -443,6 +507,35 @@ def render_private_forest_source(batch, *, boot_receiver=None, title=False):
                          word(batch.camera_rows)+";")
         if batch.listener_rows:
             lines.append("static const uint32_t title_listeners[][2] = "+word(batch.listener_rows)+";")
+    ui=batch.canvas_rows or batch.rect_rows or batch.canvas_groups or batch.canvas_renderers
+    if ui:
+        need(title,"stage_forest_wrong_source_variant")
+        lines.append('#include "cuphead_boot_prefab_canvas.h"')
+        expect=lambda kind:tuple(i for i,(_,tag,_) in enumerate(batch.components) if tag==ENGINE_TAGS[kind])
+        rect_indices=tuple(owner for owner,_ in batch.rect_rows)
+        need(tuple(r[0] for r in batch.canvas_rows)==expect("Canvas") and
+             tuple(r[0] for r in batch.canvas_groups)==expect("CanvasGroup") and
+             batch.canvas_renderers==expect("CanvasRenderer") and
+             rect_indices==tuple(i for i,r in enumerate(batch.owners) if r[3]==2),
+             "title_ui_catalog_inventory")
+        if batch.canvas_rows:
+            lines.append("static const CupBootCanvasViewRow title_canvas[] = "+word(batch.canvas_rows)+";")
+        if batch.canvas_groups:
+            lines.append("static const CupBootCanvasGroupRow title_canvas_groups[] = "+word(batch.canvas_groups)+";")
+        if batch.canvas_renderers:
+            lines.append("static const uint32_t title_canvas_renderers[] = "+word(batch.canvas_renderers)+";")
+        if batch.rect_rows:
+            lines.append("static const CupRectAuthoredWords title_rect_rows[] = "+
+                         word(tuple(w for _,w in batch.rect_rows))+";")
+            rect_slots={i:ix for ix,i in enumerate(rect_indices)}
+            pointers=tuple(f"&title_rect_rows[{rect_slots[i]}]" if i in rect_slots else "0"
+                           for i in range(len(batch.owners)))
+            lines.append("static const CupRectAuthoredWords *const title_rects[] = {"+",".join(pointers)+"};")
+        if batch.canvas_groups or batch.canvas_renderers:
+            groups="title_canvas_groups" if batch.canvas_groups else "0"
+            renderers="title_canvas_renderers" if batch.canvas_renderers else "0"
+            lines.append(f"static const CupBootCanvasCatalog title_ui_catalog = "
+                         f"{{{groups},{len(batch.canvas_groups)}u,{renderers},{len(batch.canvas_renderers)}u}};")
     descriptor=batch.level_stats_payload
     if descriptor:
         need(type(descriptor) is tuple and len(descriptor)==4 and
@@ -472,6 +565,13 @@ def render_private_forest_source(batch, *, boot_receiver=None, title=False):
         name_data.extend(name)
     lines.append("static const uint16_t owner_name_units[] = "+word(tuple(name_data) or (0,))+";")
     lines.append("static const uint32_t owner_name_spans[][2] = "+word(tuple(name_spans))+";")
+    entry="cup_u_materialize_original_boot_structure" if ui else "cup_u_materialize_scene_forest_with_names"
+    ui_args=""
+    if ui:
+        canvas="title_canvas" if batch.canvas_rows else "0"
+        rects="title_rects" if batch.rect_rows else "0"
+        catalog="&title_ui_catalog" if batch.canvas_groups or batch.canvas_renderers else "0"
+        ui_args=f"{canvas},{len(batch.canvas_rows)}u,{rects},{catalog},"
     lines.extend([
         f"const {info} {stem}_source_info = "
         f"{{{batch.roots}u,{len(batch.owners)}u,{len(batch.components)}u"
@@ -490,8 +590,8 @@ def render_private_forest_source(batch, *, boot_receiver=None, title=False):
         "        names[i]=cup_rt_intern_string(owner_name_units+owner_name_spans[i][0],owner_name_spans[i][1]);",
         "        if (!names[i]) return 0;",
         "    }",
-        f"    if (!cup_u_materialize_scene_forest_with_names(generation,{owners},{components},",
-        f"        {stem}_source_info.root_count,{slots},{fixups},{scalar_slots},{scalar_writes},names,owners,components)) return 0;",
+        f"    if (!{entry}(generation,{owners},{components},",
+        f"        {stem}_source_info.root_count,{slots},{fixups},{scalar_slots},{scalar_writes},names,{ui_args}owners,components)) return 0;",
         *([
             "    for (uint32_t i=0;i<sizeof(legacy_layers)/sizeof(legacy_layers[0]);++i)",
             "        if (!cup_u_publish_legacy_view_layer(components[legacy_layers[i][0]],",
@@ -725,12 +825,49 @@ int main(void) {
             enabled!=title_listeners[i][1]) return 15;
     }
 """
+    if batch.canvas_rows:
+        view_checks+=r"""
+    for (uint32_t i=0;i<sizeof(title_canvas)/sizeof(title_canvas[0]);++i) {
+        const CupBootCanvasViewRow *row=&title_canvas[i];
+        uint32_t words[CUP_CANVAS_WORD_COUNT];
+        const unsigned char *camera,*want=row->camera_index==UINT32_MAX?0:verification_components[row->camera_index];
+        const uint32_t exact[]={row->enabled,row->pixel_perfect,row->receives_events,row->override_sorting,
+            row->override_pixel_perfect,row->render_mode,row->additional_shader_channels,row->sorting_layer_id,
+            row->sorting_order,row->target_display,row->plane_distance_bits,row->sorting_bucket_normalized_size_bits};
+        if (!cup_u_read_canvas(verification_components[row->component_index],&words,&camera) || camera!=want)
+            return 18;
+        for (uint32_t j=0;j<CUP_CANVAS_WORD_COUNT;++j)
+            if (words[j]!=exact[j]) return 18;
+    }
+"""
+    if batch.rect_rows:
+        view_checks+=r"""
+    for (uint32_t i=0;i<sizeof(title_rects)/sizeof(title_rects[0]);++i) {
+        CupRectAuthoredWords words;
+        const unsigned char *transform=cup_u_get_transform(verification_owners[i],CUP_NATIVE_TRANSFORM);
+        if (!transform || !!cup_u_read_authored_rect(transform,&words)!=!!title_rects[i]) return 19;
+        if (title_rects[i]) for (uint32_t j=0;j<5;++j) for (uint32_t k=0;k<2;++k)
+            if (words[j][k]!=(*title_rects[i])[j][k]) return 19;
+    }
+"""
+    if batch.canvas_groups:
+        view_checks+=r"""
+    for (uint32_t i=0;i<sizeof(title_canvas_groups)/sizeof(title_canvas_groups[0]);++i) {
+        CupCanvasGroupAuthored state;
+        const CupBootCanvasGroupRow *row=&title_canvas_groups[i];
+        const CupCanvasGroupAuthored *want=&row->state;
+        if (!cup_u_read_canvas_group(verification_components[row->component_index],&state) ||
+            state.enabled!=want->enabled || state.alpha!=want->alpha || state.interactable!=want->interactable ||
+            state.blocks_raycasts!=want->blocks_raycasts || state.ignore_parent_groups!=want->ignore_parent_groups)
+            return 20;
+    }
+"""
     if view_checks:
         prefix,marker,tail=source.rpartition("    return 0;")
         need(bool(marker),"stage_forest_missing_fixture_exit")
         source=prefix+view_checks+marker+tail
     extra=("cuphead_prefab_materialize.c","cuphead_prefab_reference_boot.c","cuphead_managed_string.c")
-    if batch.legacy_layers or batch.camera_rows or batch.listener_rows:
+    if batch.legacy_layers or batch.camera_rows or batch.listener_rows or batch.canvas_rows or batch.canvas_groups:
         extra+=("cuphead_unity_scene_view_state.c",)
     if boot_receiver is not None:
         extra+=("cuphead_scene_destination_world.c","cuphead_scene_destination_async.c",

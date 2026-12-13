@@ -96,6 +96,54 @@ class StageForestBindingTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError,"scene_view_bad_culling_mask"):
             b.bind_title_view_state(g,batch)
 
+    def test_title_canvas_is_required_by_native_and_exact_rows_restore_it(self):
+        from tools.cuphead_builder.cuphead_boot_prefab_spatial import (
+            CANVAS_FLAGS,CANVAS_FLOATS,CANVAS_SIGNED,RECT_FIELDS,
+        )
+        g,_,opts=sample()
+        g["serialized_file"]="level1"
+        g["scene"]={"build_index":1,"scene_path":"Assets/scene_title.unity","serialized_level":"level1"}
+        opts["engine_sizes"].update(Canvas=56,CanvasGroup=8,CanvasRenderer=4,Camera=28)
+        def edge(field,pid,kind,status="resolved_local"):
+            return {"field":field,"file_id":0,"path_id":pid,"target_type":kind,"status":status}
+        def raw(pid):
+            return {"m_FileID":0,"m_PathID":pid}
+        def append(pid,kind,owner,slot,fields,extras=()):
+            next(n for n in g["objects"] if n["path_id"]==owner)["references"].append(
+                edge(f"/m_Component/{slot}/component",pid,kind))
+            g["objects"].append({"path_id":pid,"type":kind,"status":"decoded",
+                "fields":{"m_GameObject":raw(owner),**fields},
+                "references":[edge("/m_GameObject",owner,"GameObject"),*extras]})
+        append(90,"Camera",23,1,{})
+        words={**dict.fromkeys(CANVAS_FLAGS,1),**dict.fromkeys(CANVAS_FLOATS,-0.0),
+               **dict.fromkeys([k for k,_ in CANVAS_SIGNED],-1),"m_Camera":raw(90)}
+        append(91,"Canvas",22,1,words,(edge("/m_Camera",90,"Camera"),))
+        append(92,"CanvasGroup",22,2,{"m_Enabled":0,"m_Alpha":-0.0,"m_Interactable":1,
+                                     "m_BlocksRaycasts":0,"m_IgnoreParentGroups":1})
+        append(93,"CanvasRenderer",22,3,{})
+        rect=next(n for n in g["objects"] if n["type"]=="RectTransform")
+        for name in RECT_FIELDS:
+            rect["fields"][name]={"x":-0.0,"y":1.0}
+        raw_batch=b.bind_forest(g,title=True,**opts)
+        batch=b.bind_title_canvas(g,raw_batch)
+        self.assertEqual(len(batch.canvas_rows),1)
+        self.assertEqual(tuple(batch.canvas_rows[0][12:]),(0x80000000,)*2)
+        self.assertEqual(batch.canvas_groups[0][1],(0,0x80000000,1,0,1))
+        self.assertEqual(batch.rect_rows,((1,((0x80000000,0x3f800000),)*5),))
+        self.assertEqual(len(batch.canvas_renderers),1)
+        if os.getenv("ARM11_CC"):
+            cc=os.environ["ARM11_CC"]
+            with self.assertRaisesRegex(ValueError,"private_player_arm11_execution_failed") as err:
+                b.verify_scene_forest_arm11(raw_batch,cc,title=True)
+            self.assertEqual(err.exception.fixture_exit,1)
+            b.verify_scene_forest_arm11(batch,cc,title=True)
+        canvas=next(n for n in g["objects"] if n["path_id"]==91)
+        canvas["fields"]["m_Camera"]=raw(0)
+        with self.assertRaisesRegex(WorldPlanError,"title_ui_pointer_lineage"):
+            b.bind_title_canvas(g,raw_batch)
+        canvas["references"][-1]=edge("/m_Camera",0,None,"null")
+        self.assertEqual(b.bind_title_canvas(g,raw_batch).canvas_rows[0][1],0xffffffff)
+
     def test_title_ui_requires_linked_image_and_disjoint_native_type_tag(self):
         g,_,opts=sample()
         g["serialized_file"]="level1"
