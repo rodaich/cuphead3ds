@@ -68,3 +68,26 @@ class StartFXOrderTests(TestCase):
         self.assertEqual(x[0],"d83eddea")
         receipt=b"cuphead-screen-fx-order-v1 2\nT 0 2 4 1 Ud83eddea\nT 1 2 2 1 Ud83eddea\nend\n"
         self.assertEqual(join_order([(*x,"same",5),(*y,"same",7)],parse_order(receipt)),(("same",7),("same",5)))
+
+    def test_emits_hash_bound_opaque_ids_in_observed_order(self):
+        from tools.cuphead_builder.cuphead_start_fx_order import emit_plan,key
+        a=(*key("a",4,8,1),"a-cab",4)
+        b=(*key("b",8,4,2),"b-cab",-(1<<63))
+        source={"bundle_sha":"2"*64,"textures":[a,b]}
+        c=emit_plan(source,(b[4:],a[4:]))
+        self.assertLess(c.index('"b-cab"'),c.index('"a-cab"'))
+        self.assertIn("(-INT64_C(9223372036854775807)-1)",c)
+        self.assertIn('"'+"2"*64+'"',c)
+        with self.assertRaises(ValueError):
+            emit_plan(dict(source,bundle_sha="x"*64),(b[4:],a[4:]))
+        with self.assertRaises(ValueError):
+            emit_plan(source,(a[4:],a[4:]))
+
+    def test_ordered_managed_array_and_same_generation_cache_on_arm11(self):
+        from os import environ
+        from tools.cuphead_builder.cuphead_start_fx_order import emit_plan,key,verify_cache_arm11
+        if not environ.get("ARM11_CC"):
+            self.skipTest("requires ARM11 compiler")
+        a=(*key("a",4,8,1),"a-cab",4)
+        b=(*key("b",8,4,2),"b-cab",-9)
+        verify_cache_arm11(emit_plan({"bundle_sha":"2"*64,"textures":[a,b]},(b[4:],a[4:])),environ["ARM11_CC"])

@@ -2,7 +2,8 @@
 import json
 import re
 
-from .cuphead_start_fx_source import read_exact_texture_bundle
+from .cuphead_start_fx_source import data_directory,read_exact_texture_bundle,verified_route
+from .cuphead_original_boot_scene import file_sha
 from .cuphead_levels_private_data import exclusive_write
 
 MAX_ROWS=4096
@@ -72,8 +73,112 @@ def join_order(source,observed):
 
 
 def prepare(root,player,game,digest):
+    path=data_directory(player).resolve(strict=True)/"StreamingAssets"/"AssetBundles"/verified_route(game)
+    need(path.is_file() and path.resolve(strict=True)==path and not path.is_symlink() and
+         0<path.stat().st_size<=512*1024**2)
+    bundle_sha=file_sha(path)
     rows=read_exact_texture_bundle(player,game,identities)
     need(0<len(rows)<=MAX_ROWS and len({tuple(row[:4]) for row in rows})==len(rows))
-    private={"source_sha":digest,"textures":rows}
+    need(file_sha(path)==bundle_sha)
+    private={"source_sha":digest,"bundle_sha":bundle_sha,"textures":rows}
     exclusive_write(root/"screen-fx-source.private.json",json.dumps(private,separators=(",",":")).encode("ascii"))
     return len(rows)
+
+def emit_plan(source,order):
+    """Private TU consumed by the original runtime's ordered texture cache."""
+    by_id={tuple(r[4:]):r for r in source["textures"]}
+    digest=source["bundle_sha"]
+    need(re.fullmatch("[0-9a-f]{64}",digest) is not None and
+         0<len(order)<=MAX_ROWS and len(by_id)==len(order)==len(set(order)) and set(order)==set(by_id))
+    lines=[]
+    for cab,path in order:
+        _,w,h,mips,_,_=by_id[cab,path]
+        need(re.fullmatch(r"[A-Za-z0-9_.-]{1,256}",cab) is not None and
+             type(path) is int and -(1<<63)<=path<(1<<63) and path!=0
+             and all(type(n) is int for n in (w,h,mips)) and
+             0<w<=32768 and 0<h<=32768 and 0<mips<=32)
+        word=f"INT64_C({path})" if path>0 else f"(-INT64_C({-path-1})-1)"
+        lines.append(f'{{"{cab}",{word},{w}u,{h}u,{mips}u}}')
+    return (
+        '#include "cuphead_start_fx_cache.h"\n'
+        'static const CupStartFxTextureId observed_order[]={\n'+",\n".join(lines)+'\n};\n'
+        'const CupStartFxTexturePlan cup_original_screen_fx_textures={'
+        'observed_order,(uint32_t)(sizeof observed_order/sizeof *observed_order),'
+        f'"{digest}"'+'};\n'
+    )
+
+
+def verify_cache_arm11(plan,compiler=None):
+    import sys
+    from .cuphead_player_template_native import run_private_arm11
+    arch="-march=armv6k" if compiler else "-mcpu=mpcore"
+    compiler=compiler or (sys.executable,"-m","ziglang","cc","-target","arm-freestanding-eabihf")
+    run_private_arm11(plan+r"""
+#include "cuphead_object_arena.h"
+#include "cuphead_managed_string.h"
+
+static _Alignas(8) unsigned char arena[262144];
+static CupStartFxTextureCache cache;
+static unsigned char *key,*first;
+static const CupStartFxTexturePlan *plan=&cup_original_screen_fx_textures;
+static uint32_t visits,opened,mode;
+
+static int fixture_open(void *ctx,const char *hash)
+{
+    if (ctx!=&cache || !cache.busy || hash!=plan->bundle_sha256) return 0;
+    ++opened;
+    visits=0;
+    unsigned char *probe=0;
+    return !cup_start_fx_get_cached(ctx,key,&probe) && !cup_start_fx_load_retained(ctx,key,&probe) && !probe;
+}
+static int fixture_get(void *ctx,const CupStartFxTextureId *r,unsigned char **out)
+{
+    if (ctx!=&cache || visits>=plan->count || r!=plan->order+visits || !r->path || mode==1u) return 0;
+    uint32_t slot=visits++;
+    if (mode==2u && slot) { *out=first; return 1; }
+    unsigned char *v=cup_rt_new(CUP_START_FX_TEXTURE,4u);
+    if (!v) return 0;
+    for (uint32_t i=0;i<4u;++i) v[i]=(unsigned char)(slot>>(8u*i));
+    if (!slot) first=v;
+    *out=v;
+    return 1;
+}
+static uint32_t number(const unsigned char *s)
+{
+    return (uint32_t)s[0]|(uint32_t)s[1]<<8|(uint32_t)s[2]<<16|(uint32_t)s[3]<<24;
+}
+int main(void)
+{
+    if (!cup_rt_bind_arena(arena,sizeof arena)) return 1;
+    uint32_t g=cup_rt_generation();
+    static const uint16_t text[]={'s','c','r','e','e','n','_','f','x'}, other[]={'s'};
+    key=cup_rt_intern_string(text,9u);
+    unsigned char *wrong=cup_rt_intern_string(other,1u),*out=0,*saved=0;
+    const CupStartFxTextureInput in={&cache,fixture_open,fixture_get};
+    if (!key || !wrong || cup_start_fx_bind(&cache,g+1u,plan,&in) ||
+        !cup_start_fx_bind(&cache,g,plan,&in) || cup_start_fx_bind(&cache,g,plan,&in) ||
+        cup_start_fx_get_cached(&cache,key,&out) ||
+        cup_start_fx_load_retained(&cache,wrong,&out) || opened || out) return 2;
+    mode=1u;
+    if (cup_start_fx_load_retained(&cache,key,&out) || opened!=1u ||
+        cup_start_fx_get_cached(&cache,key,&out) || out || cache.cached || cache.busy) return 3;
+    if (plan->count>1u) {
+        mode=2u;
+        if (cup_start_fx_load_retained(&cache,key,&out) || out || cache.cached || cache.busy) return 4;
+    }
+    const uint32_t attempts=opened+1u;
+    mode=0u;
+    if (!cup_start_fx_load_retained(&cache,key,&out) || visits!=plan->count || opened!=attempts) return 5;
+    saved=out;
+    if (!cup_start_fx_get_cached(&cache,key,&out) || !out || out!=saved ||
+        !cup_start_fx_load_retained(&cache,key,&out) || opened!=attempts || saved!=out) return 6;
+    for (uint32_t i=0;i<plan->count;++i) {
+        const unsigned char *slot=cup_rt_array_reference_slot(saved,CUP_START_FX_TEXTURES,i);
+        const unsigned char *v=slot ? (const unsigned char *)(uintptr_t)number(slot) : 0;
+        if (cup_rt_typeof(v)!=CUP_START_FX_TEXTURE || number(v)!=i) return 7;
+    }
+    if (!cup_rt_bind_arena(arena,sizeof arena) || cup_start_fx_get_cached(&cache,key,&out) ||
+        cup_start_fx_load_retained(&cache,key,&out)) return 8;
+    return 0;
+}
+""",compiler,architecture=arch,extra_sources=("cuphead_start_fx_cache.c","cuphead_managed_string.c"))

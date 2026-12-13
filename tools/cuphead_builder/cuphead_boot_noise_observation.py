@@ -511,7 +511,7 @@ def main():
         joined=verify_join(root,authored,partial=True)
         records=root/"receipts"
         fx=records/"screen-fx.private.txt"
-        from .cuphead_start_fx_order import join_order,parse_order,LIMIT as FX_LIMIT
+        from .cuphead_start_fx_order import emit_plan,join_order,parse_order,LIMIT as FX_LIMIT
         try:
             _need(not any(fx.with_name(fx.name+suffix).exists() for suffix in (".duplicate",".refused")),
                   "start_fx_order_unverified")
@@ -519,15 +519,27 @@ def main():
             fx_source=json.loads(_read_bounded(root/"screen-fx-source.private.json",FX_LIMIT).decode("ascii"))
             _need(fx_source["source_sha"]==authored["source_sha"],"start_fx_order_unverified")
             order=join_order(fx_source["textures"],obs)
+            fx_plan=emit_plan(fx_source,order)
         except (OSError,ValueError,KeyError,TypeError):
             state="not_observed" if not fx.exists() and not fx.with_name(fx.name+".entered").exists() else "unverified"
             print(f"Original first Start FX Windows: phase={state} order_verified=false execution_3ds=false")
         else:
             from .cuphead_levels_private_data import exclusive_write
             exclusive_write(root/"screen-fx-order.private.json",
-                            json.dumps({"source_sha":authored["source_sha"],"ordered_cab_path_ids":order},
+                            json.dumps({"source_sha":authored["source_sha"],"bundle_sha":fx_source["bundle_sha"],
+                                        "ordered_cab_path_ids":order},
                                        separators=(",",":")).encode("ascii"))
-            print(f"Original first Start FX Windows: textures={len(order)} order_verified=true execution_3ds=false")
+            exclusive_write(root/"screen-fx-plan.private.c",fx_plan.encode("ascii"))
+            print(f"Original first Start FX Windows: textures={len(order)} order_verified=true "
+                  "ordered_texture_plan=true execution_3ds=false")
+            if args.prove_native:
+                from .cuphead_start_fx_order import verify_cache_arm11
+                try:
+                    verify_cache_arm11(fx_plan)
+                except (OSError,ValueError,ImportError):
+                    print("Original first Start FX ordered cache: arm11=false")
+                else:
+                    print("Original first Start FX ordered cache: arm11=true provider=fixture rendering=false")
         event_rows=None
         event_path=records/"events.private.txt"
         try:

@@ -14,6 +14,7 @@ on:
       - 'tools/cuphead_builder/cuphead_boot_audio_event_sites.py'
       - 'tools/cuphead_builder/cuphead_boot_audio_bgm.py'
       - 'tools/cuphead_builder/cuphead_start_fx_order.py'
+      - 'tools/cuphead_builder/native/cuphead_start_fx_cache.*'
       - 'tools/cuphead_builder/test_cuphead_start_fx_source.py'
       - 'tools/cuphead_builder/native/cuphead_boot_audio_predicate_list.*'
       - 'tools/cuphead_builder/native/cuphead_boot_audio_events.*'
