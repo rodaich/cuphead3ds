@@ -8,7 +8,7 @@ import unittest
 from tools.cuphead_builder.cuphead_player_template_native import run_private_arm11
 
 NATIVE=Path(__file__).with_name("native")
-UNITS=("../platform/cuphead_original_title_loader","cuphead_original_boot_session", "cuphead_title_scene_request","cuphead_scene_destination_async",
+UNITS=("../platform/cuphead_original_device_boot","../platform/cuphead_original_title_loader","cuphead_original_boot_session", "cuphead_title_scene_request","cuphead_scene_destination_async",
        "cuphead_scene_destination_world","cuphead_scene_handoff","cuphead_scene_membership","cuphead_boot_statics",
        "cuphead_managed_string","cuphead_unity_create","cuphead_first_awake","cuphead_boot_start_flow",
        "cuphead_first_start","cuphead_start_wait_clock","cuphead_start_title_coroutine","cuphead_start_fx_animation_task","cuphead_start_fx_cache")

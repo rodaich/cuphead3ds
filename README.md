@@ -42,8 +42,10 @@ does not yet validate the opening in Azahar.
 The native startup link now requires the private title scene materializer and its
 Single-scene loader. The device loop pumps this loader after each game tick: it
 materializes the original title, waits for its resource bindings, retires the
-opening scene, and only permits title drawing after authored activation. The
-link still requires the complete original resource and lifecycle providers.
+opening scene, and only permits title drawing after authored activation. The device binding uses the original scene-0 materializer, original
+Awake and Start, and preserves the DLC/asset loader context while routing the
+original SceneManager call to the one native title request. The link still
+requires the complete resource, lifecycle, input, audio and graphics providers.
 
 ### Asset research and inventory
 

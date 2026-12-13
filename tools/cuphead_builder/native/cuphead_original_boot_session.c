@@ -9,6 +9,64 @@ static int live(const CupOriginalBootSession *s)
         s->pipeline->owner==s->pipeline && s->pipeline->generation==s->generation;
 }
 
+static int preloading(const CupOriginalBootSession *s)
+{
+    return live(s) && s->preload_generation==s->generation && s->busy &&
+        s->phase==CUP_ORIGINAL_BOOT_OPENING && s->pipeline->flow.busy &&
+        s->pipeline->flow.parent.busy &&
+        cup_u_scene_membership_world_epoch(s->generation)==s->boot_epoch;
+}
+static int load_dlc(void *opaque,unsigned char **out)
+{
+    CupOriginalBootSession *s=opaque;
+    if (!out || !preloading(s) || s->preload_busy) return 0;
+    unsigned char *value=0;
+    s->preload_busy=1;
+    const int ok=s->live_preloads.dlc_load(s->live_preloads.context,&value);
+    s->preload_busy=0;
+    if (ok!=1 || !preloading(s)) return 0;
+    *out=value;
+    return 1;
+}
+static int list_names(void *opaque,uint32_t type,const unsigned char *title,unsigned char **out)
+{
+    CupOriginalBootSession *s=opaque;
+    if (!out || !preloading(s) || s->preload_busy) return 0;
+    unsigned char *value=0;
+    s->preload_busy=1;
+    const int ok=s->live_preloads.preload_names(s->live_preloads.context,type,title,&value);
+    s->preload_busy=0;
+    if (ok!=1 || !preloading(s)) return 0;
+    *out=value;
+    return 1;
+}
+static int load_asset(void *opaque,uint32_t type,const unsigned char *key,unsigned char *option,unsigned char **out)
+{
+    CupOriginalBootSession *s=opaque;
+    if (!out || !preloading(s) || s->preload_busy) return 0;
+    unsigned char *value=0;
+    s->preload_busy=1;
+    const int ok=s->live_preloads.load_asset(s->live_preloads.context,type,key,option,&value);
+    s->preload_busy=0;
+    if (ok!=1 || !preloading(s)) return 0;
+    *out=value;
+    return 1;
+}
+
+int cup_original_boot_session_bind_preloads(CupOriginalBootSession *s,const CupStartPreload *source,
+                                             CupStartPreload *out)
+{
+    const uint32_t g=cup_rt_generation();
+    if (!s || s->owner || s->busy || s->failed || s->generation || s->preload_generation ||
+        !source || !source->dlc_load || !source->preload_names || !source->load_asset ||
+        source->load_scene_async || !out || source==out || out==&s->live_preloads || !g)
+        return 0;
+    s->live_preloads=*source;
+    s->preload_generation=g;
+    *out=(CupStartPreload){s,load_dlc,list_names,load_asset,cup_original_boot_session_request_title};
+    return 1;
+}
+
 int cup_original_boot_session_open(CupOriginalBootSession *s,CupBootStartPipeline *p,
     const CupSceneForestContract *contract,const CupVerifiedSceneForestInstance *scene,uint32_t receiver_index,
     const CupTitleSceneBackend *loader,const CupOriginalBootFrameServices *frames)
@@ -17,6 +75,8 @@ int cup_original_boot_session_open(CupOriginalBootSession *s,CupBootStartPipelin
     if (!s || s->owner || s->busy || s->failed || s->generation || s->title.owner ||
         !p || p->owner!=p || !g || p->generation!=g || p->flow.owner!=&p->flow ||
         p->flow.generation!=g || p->flow.started || p->flow.frame ||
+        (s->preload_generation && (s->preload_generation!=g || p->services.preload.dlc_load!=load_dlc ||
+         p->services.preload.preload_names!=list_names || p->services.preload.load_asset!=load_asset)) ||
         p->services.preload.context!=s ||
         p->services.preload.load_scene_async!=cup_original_boot_session_request_title ||
         !contract || contract->build_index || !scene || scene->generation!=g ||
@@ -50,7 +110,7 @@ int cup_original_boot_session_open(CupOriginalBootSession *s,CupBootStartPipelin
 int cup_original_boot_session_request_title(void *opaque,uint32_t index,uint32_t mode,unsigned char **out)
 {
     CupOriginalBootSession *s=opaque;
-    if (!live(s) || !s->busy || s->phase!=CUP_ORIGINAL_BOOT_OPENING ||
+    if (!live(s) || !s->busy || s->preload_busy || s->phase!=CUP_ORIGINAL_BOOT_OPENING ||
         cup_u_scene_membership_world_epoch(s->generation)!=s->boot_epoch ||
         !cup_title_scene_request_start(&s->title,index,mode,out)) return 0;
     s->phase=CUP_ORIGINAL_BOOT_LOADING;

@@ -5,16 +5,18 @@
 #include "cuphead_object_arena.h"
 #include "cuphead_unity_objects.h"
 #include "cuphead_unity_create.h"
-#include "../platform/cuphead_original_title_loader.h"
+#include "../platform/cuphead_original_device_boot.h"
 
 static _Alignas(8) unsigned char arena[8192];
-static CupOriginalBootSession session;
-static CupBootStartPipeline pipeline;
-static CupOriginalTitleLoader title_loader;
+static CupOriginalDeviceBoot device;
+#define session device.session
+#define device_pipeline device.pipeline
+#define title_loader device.title
 static unsigned char *boot,*boot_owner,*boot_transform,*title_owner,*title_transform;
 static uint32_t awake_count, inputs, draws, label, activated, delta_calls, hydration, retired, materialized;
 static unsigned char *wait;
 static unsigned fail_activation;
+static uint32_t authored_preloads;
 
 static int order(const CupSceneComponentRow *rows,uint32_t n,uint32_t *out,void *opaque)
 {
@@ -24,7 +26,7 @@ static int order(const CupSceneComponentRow *rows,uint32_t n,uint32_t *out,void 
     return 1;
 }
 
-static int awake(unsigned char *receiver)
+int cup_aot_06000d9b(unsigned char *receiver)
 {
     if (receiver!=boot || ++awake_count!=1u || !cup_u_first_awake_request_frame_rate(60)) return 0;
     return cup_u_scene_membership_world_epoch(cup_rt_generation())==1u;
@@ -41,6 +43,26 @@ static int draw(void *opaque,uint32_t g,uint32_t epoch,uint32_t frame,uint32_t s
     label=scene;
     return 1;
 }
+static int dlc(void *opaque,unsigned char **out)
+{
+    if (opaque!=&authored_preloads || ++authored_preloads!=1u || session.frame!=4u ||
+        device_pipeline.services.preload.dlc_load(device_pipeline.services.preload.context,out) ||
+        cup_original_boot_session_request_title(&session,1u,0u,out)) return 0;
+    *out=0;
+    return 1;
+}
+static int names(void *opaque,uint32_t type,const unsigned char *title,unsigned char **out)
+{
+    if (opaque!=&authored_preloads || ++authored_preloads!=2u || type!=0x020003b2u || !title) return 0;
+    *out=(unsigned char *)title;
+    return 1;
+}
+static int asset(void *opaque,uint32_t type,const unsigned char *key,unsigned char *option,unsigned char **out)
+{
+    if (opaque!=&authored_preloads || ++authored_preloads!=3u || type!=0x020003afu || !key || !option) return 0;
+    *out=option;
+    return 1;
+}
 static int advance(void *opaque,unsigned char *it,uint32_t *more,unsigned char **value)
 {
     if (opaque!=&session) return 0;
@@ -51,11 +73,16 @@ static int advance(void *opaque,unsigned char *it,uint32_t *more,unsigned char *
     }
     const uint16_t label_units[]={'s','c','e','n','e','_','t','i','t','l','e'};
     unsigned char *name=cup_rt_intern_string(label_units,sizeof label_units/sizeof *label_units);
-    unsigned char *operation=0;
+    unsigned char *operation=0,*value_check=wait;
+    CupStartPreload *p=&device_pipeline.services.preload;
+    if (!p->dlc_load(p->context,&value_check) || value_check ||
+        !p->preload_names(p->context,0x020003b2u,name,&value_check) || value_check!=name ||
+        !p->load_asset(p->context,0x020003afu,name,wait,&value_check) || value_check!=wait)
+        return 0;
     for (uint32_t i=88u;i<92u;++i) it[i]=255u;
     if (session.frame!=4u || !name || !cup_rt_store_ref(it+40u,name,CUP_MANAGED_STRING_TAG) ||
         !cup_u_boot_store_flag(0x8c91cu,1u) ||
-        !pipeline.services.preload.load_scene_async(pipeline.services.preload.context,1u,0u,&operation))
+        !device_pipeline.services.preload.load_scene_async(device_pipeline.services.preload.context,1u,0u,&operation))
         return 0;
     *more=0;
     return 1;
@@ -95,6 +122,43 @@ static int init_world(unsigned char **owner,unsigned char **transform)
     return *owner && *transform && cup_u_register(*owner,*owner) &&
         cup_u_register(*transform,*owner) && cup_u_publish_transform_parent(*transform,0,CUP_NATIVE_TRANSFORM) &&
         cup_u_publish_gameobject_active_self(*owner,1u);
+}
+
+/* Test-only original-code/scene counterparts, linked only into this fixture. */
+static const CupPrefabOwnerSpec boot_owners[]={{.payload_bytes=4u,.parent_owner_index=UINT32_MAX,.active_self=1u}};
+static const CupPrefabComponentSpec boot_comps[]={{0,CUP_NATIVE_TRANSFORM,4u},{0,CUP_FIRST_START_RECEIVER,4u}};
+const CupBootSceneStructureInfo cup_boot_scene_source_info={1u,1u,2u,1u};
+const CupSceneForestContract cup_boot_scene_forest_contract={0u,1u,1u,2u,boot_owners,boot_comps};
+int cup_boot_scene_materialize_structure(uint32_t g,unsigned char **owners,uint32_t n,
+                                        unsigned char **components,uint32_t c)
+{
+    if (g!=cup_rt_generation() || n!=1u || c!=2u || !init_world(&boot_owner,&boot_transform)) return 0;
+    boot=cup_rt_new(CUP_FIRST_START_RECEIVER,4u);
+    if (!boot || !cup_u_register(boot,boot_owner)) return 0;
+    owners[0]=boot_owner;
+    components[0]=boot_transform;
+    components[1]=boot;
+    return 1;
+}
+int cup_boot_start_pipeline_bind_original(CupBootStartPipeline *p,uint32_t g,const CupBootStartPipelineServices *svc)
+{
+    if (p!=&device_pipeline || p->owner || g!=cup_rt_generation() ||
+        svc->preload.context!=&session || svc->preload.load_scene_async!=cup_original_boot_session_request_title)
+        return 0;
+    p->owner=p;
+    p->generation=g;
+    p->flow.owner=&p->flow;
+    p->flow.generation=g;
+    p->flow.original.start=start;
+    p->flow.services.clock=svc->boot.clock;
+    p->services.preload=svc->preload;
+    return cup_start_fx_animation_task_bind(&p->flow.grain,g,&p->flow.services.clock,advance);
+}
+static int prepare_opening(void *opaque,const CupVerifiedSceneForestInstance *scene)
+{
+    return opaque==&inputs && scene->owners[0]==boot_owner && scene->components[0]==boot_transform &&
+        scene->components[1]==boot && !scene->loader_handle && !awake_count &&
+        !cup_u_scene_membership_world_epoch(scene->generation);
 }
 
 /* Test-only counterparts of the private builder-generated title translation
@@ -142,79 +206,78 @@ int main(int argc,char **argv)
 {
     (void)argv;
     fail_activation=argc>1;
-    if (!cup_rt_bind_arena(arena,sizeof arena) || !init_world(&boot_owner,&boot_transform)) return 1;
+    if (!cup_rt_bind_arena(arena,sizeof arena)) return 1;
     const uint32_t g=cup_rt_generation();
-    boot=cup_rt_new(CUP_FIRST_START_RECEIVER,4u);
-    if (!boot || !cup_u_register(boot,boot_owner)) return 2;
-    static const CupPrefabOwnerSpec owners[]={{.payload_bytes=4u,.parent_owner_index=UINT32_MAX,.active_self=1u}};
-    static const CupPrefabComponentSpec comps[]={{0,CUP_NATIVE_TRANSFORM,4u},{0,CUP_FIRST_START_RECEIVER,4u}};
     static const uint8_t excluded[]={0,0};
     static const uint32_t root_order[]={0};
-    const CupSceneForestContract boot_plan={0u,1u,1u,2u,owners,comps};
-    unsigned char *bo[]={boot_owner},*bc[]={boot_transform,boot};
-    const CupVerifiedSceneForestInstance boot_info={g,0u,1u,2u,bo,bc,excluded,order,0,root_order,1u};
-    const CupOriginalBootFrameServices callbacks={&inputs,awake,input,draw};
     const CupOriginalTitleLoaderServices title_services={&hydration,hydrate_title,retire_opening,
         activate_title,excluded,root_order,1u,1u,order,0};
-    CupTitleSceneBackend loader={0};
-    if (!cup_original_title_loader_bind(&title_loader,&session,&title_services,&loader) ||
-        cup_original_title_loader_bind(&title_loader,&session,&title_services,&loader)) return 15;
     const CupStartFxAnimation clock={&delta_calls,scaled_dt};
     wait=cup_rt_new(CUP_START_WAIT_FOR_SECONDS,4u);
     if (!wait) return 12;
     wait[0]=0xcd; wait[1]=0xcc; wait[2]=0xcc; wait[3]=0x3d;
     if (!test_invalid_wait_samples(wait)) return 13;
-    pipeline.flow.services.clock=clock;
-    pipeline.owner=&pipeline;
-    pipeline.generation=g;
-    pipeline.flow.owner=&pipeline.flow;
-    pipeline.flow.generation=g;
-    pipeline.flow.original.start=start;
-    pipeline.services.preload.context=&session;
-    pipeline.services.preload.load_scene_async=cup_original_boot_session_request_title;
-    if (!cup_start_fx_animation_task_bind(&pipeline.flow.grain,g,&clock,advance) ||
-        !cup_original_boot_session_open(&session,&pipeline,&boot_plan,&boot_info,1u,&loader,&callbacks)) return 3;
+    static CupOriginalDeviceBootServices svc;
+    svc.pipeline.boot.clock=clock;
+    svc.pipeline.preload=(CupStartPreload){&authored_preloads,dlc,names,asset,0};
+    svc.title=title_services;
+    svc.context=&inputs;
+    svc.prepare=prepare_opening;
+    svc.input=input;
+    svc.draw=draw;
+    svc.excluded_by_dontsave=excluded;
+    svc.root_slots=root_order;
+    svc.component_count=2u;
+    svc.root_count=1u;
+    svc.order=order;
+    if (!cup_original_device_boot_open(&device,&svc) || cup_original_device_boot_open(&device,&svc) ||
+        !cup_original_device_boot_load(&device)) return 3;
     unsigned char *op=0;
-    if (cup_original_boot_session_request_title(&session,1,0,&op) ||
+    if (device_pipeline.services.preload.dlc_load(device_pipeline.services.preload.context,&op) ||
+        cup_original_boot_session_request_title(&session,1,0,&op) ||
         cup_original_boot_session_activate_title(&session,97u)) return 4;
     Cup3dsHidSample sample={.generation=g,.frame=1u};
-    if (!cup_original_boot_session_step(&session,&sample) || draws!=1u || label!=0u ||
-        cup_original_boot_session_step(&session,&sample) || title_loader.ticket) return 5;
+    if (!cup_original_device_boot_tick(&device,&sample) || draws!=1u || label!=0u ||
+        cup_original_device_boot_tick(&device,&sample) || title_loader.ticket) return 5;
     for (sample.frame=2u;sample.frame<4u;++sample.frame)
-        if (!cup_original_boot_session_step(&session,&sample) || draws!=sample.frame || title_loader.ticket ||
+        if (!cup_original_device_boot_tick(&device,&sample) || draws!=sample.frame || title_loader.ticket ||
             delta_calls!=sample.frame-1u || session.phase!=CUP_ORIGINAL_BOOT_OPENING) return 14;
-    if (!cup_original_boot_session_step(&session,&sample) || draws!=3u || !title_loader.ticket ||
-        delta_calls!=3u || session.phase!=CUP_ORIGINAL_BOOT_LOADING ||
+    if (!cup_original_device_boot_tick(&device,&sample) || draws!=3u || !title_loader.ticket ||
+        delta_calls!=3u || authored_preloads!=3u || session.phase!=CUP_ORIGINAL_BOOT_LOADING ||
         cup_original_title_loader_step(&title_loader)!=CUP_TITLE_LOADER_WAIT || materialized || hydration) return 6;
     sample.frame=5u;
-    if (!cup_original_boot_session_step(&session,&sample) || draws!=3u ||
+    if (!cup_original_device_boot_tick(&device,&sample) || draws!=3u ||
         cup_original_title_loader_step(&title_loader)!=CUP_TITLE_LOADER_WAIT || materialized!=1u || hydration!=1u ||
         cup_original_title_loader_step(&title_loader)!=CUP_TITLE_LOADER_WAIT || hydration!=1u || retired) return 7;
     sample.frame=6u;
-    if (!cup_original_boot_session_step(&session,&sample) || draws!=3u) return 10;
+    if (!cup_original_device_boot_tick(&device,&sample) || draws!=3u) return 10;
     const CupOriginalTitleLoadStep step=cup_original_title_loader_step(&title_loader);
     if (materialized!=1u || hydration!=2u || retired!=1u || activated!=1u) return 10;
     if (fail_activation) {
         sample.frame=7u;
         return step==CUP_TITLE_LOADER_FAIL && session.failed && !cup_title_scene_request_is_active(&session.title) &&
-            !cup_original_boot_session_step(&session,&sample) && draws==3u &&
+            !cup_original_device_boot_tick(&device,&sample) && draws==3u &&
             cup_original_title_loader_step(&title_loader)==CUP_TITLE_LOADER_REJECT ? 0 : 16;
     }
     if (step!=CUP_TITLE_LOADER_ACTIVE || cup_original_title_loader_step(&title_loader)!=CUP_TITLE_LOADER_ACTIVE ||
         activated!=1u) return 10;
     sample.frame=7u;
-    if (!cup_original_boot_session_step(&session,&sample) || draws!=4u || label!=1u ||
-        !cup_rt_bind_arena(arena,sizeof arena) || cup_original_boot_session_step(&session,&sample) ||
+    if (!cup_original_device_boot_tick(&device,&sample) || draws!=4u || label!=1u ||
+        !cup_original_device_boot_load(&device) ||
+        !cup_rt_bind_arena(arena,sizeof arena) || cup_original_device_boot_tick(&device,&sample) ||
         cup_original_title_loader_step(&title_loader)!=CUP_TITLE_LOADER_REJECT) return 11;
     return 0;
 }
 
 #if defined(__arm__)
 /* Freestanding fixture shim; the production link uses its normal CRT. */
-void __aeabi_memcpy4(void *dst,const void *src,unsigned n)
+void *memcpy(void *dst,const void *src,__SIZE_TYPE__ n)
 {
     volatile unsigned char *d=dst;
     const volatile unsigned char *s=src;
-    for (unsigned i=0;i<n;++i) d[i]=s[i];
+    for (__SIZE_TYPE__ i=0;i<n;++i) d[i]=s[i];
+    return dst;
 }
+void __aeabi_memcpy4(void *dst,const void *src,unsigned n) { (void)memcpy(dst,src,n); }
+void __aeabi_memcpy8(void *dst,const void *src,unsigned n) { (void)memcpy(dst,src,n); }
 #endif

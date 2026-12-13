@@ -84,11 +84,11 @@ class OriginalStartupLinkTests(unittest.TestCase):
             with self.assertRaisesRegex(link.StartupLinkError,"startup_startup_provider_incomplete"):
                 link.validate_roles(roles,"nm")
             symbols["startup-provider"]=table("startup-provider").replace(
-                b"         U cup_boot_scene_materialize_structure\n",b"")
+                b"         U cup_original_device_boot_tick\n",b"")
             with self.assertRaisesRegex(link.StartupLinkError,"startup_startup_provider_incomplete"):
                 link.validate_roles(roles,"nm")
             symbols["startup-provider"]=table("startup-provider").replace(
-                b"         U cup_original_boot_session_open\n",b"")
+                b"         U cup_original_device_boot_open\n",b"")
             with self.assertRaisesRegex(link.StartupLinkError,"startup_startup_provider_incomplete"):
                 link.validate_roles(roles,"nm")
             symbols["startup-provider"]=table("startup-provider").replace(
@@ -100,7 +100,7 @@ class OriginalStartupLinkTests(unittest.TestCase):
             with self.assertRaisesRegex(link.StartupLinkError,"startup_startup_provider_incomplete"):
                 link.validate_roles(roles,"nm")
             symbols["startup-provider"]=table("startup-provider").replace(
-                b"         U cup_original_title_loader_step\n",b"")
+                b"         U cup_original_device_boot_load\n",b"")
             with self.assertRaisesRegex(link.StartupLinkError,"startup_startup_provider_incomplete"):
                 link.validate_roles(roles,"nm")
             symbols["startup-provider"]=table("startup-provider")

@@ -20,9 +20,11 @@ typedef struct CupOriginalBootSession {
     CupBootStartPipeline *pipeline;
     CupTitleSceneRequest title;
     CupOriginalBootFrameServices frames;
+    CupStartPreload live_preloads;
+    uint32_t preload_generation;
     unsigned char *receiver;
     uint32_t generation,boot_epoch,frame,phase;
-    uint8_t busy,failed;
+    uint8_t busy,failed,preload_busy;
 } CupOriginalBootSession;
 
 /* Compose the original scene-0 publication, generated pipeline, and original
@@ -32,6 +34,10 @@ typedef struct CupOriginalBootSession {
 int cup_original_boot_session_open(CupOriginalBootSession *,CupBootStartPipeline *,
     const CupSceneForestContract *,const CupVerifiedSceneForestInstance *,uint32_t receiver_index,
     const CupTitleSceneBackend *,const CupOriginalBootFrameServices *);
+/* Preserve the actual DLC/asset provider context while the original
+ * SceneManager overload routes through this session. Bind before open;
+ * the caller cannot supply a second SceneManager implementation. */
+int cup_original_boot_session_bind_preloads(CupOriginalBootSession *,const CupStartPreload *,CupStartPreload *);
 int cup_original_boot_session_step(CupOriginalBootSession *,const Cup3dsHidSample *);
 int cup_original_boot_session_request_title(void *,uint32_t index,uint32_t mode,unsigned char **);
 int cup_original_boot_session_publish_title(CupOriginalBootSession *,
