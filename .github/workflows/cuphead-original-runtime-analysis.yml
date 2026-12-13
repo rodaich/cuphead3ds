@@ -48,6 +48,9 @@ on:
       - tools/cuphead_builder/cuphead_boot_start_flow_arm.py
       - tools/cuphead_builder/cuphead_boot_full_init_arm.py
       - tools/cuphead_builder/cuphead_boot_manager_instances.py
+      - tools/cuphead_builder/cuphead_boot_plm.py
+      - tools/cuphead_builder/native/cuphead_boot_plm.h
+      - tools/cuphead_builder/test_cuphead_boot_plm.py
       - tools/cuphead_builder/native/cuphead_boot_manager_instances.h
       - tools/cuphead_builder/test_cuphead_boot_manager_instances.py
       - tools/cuphead_builder/native/cuphead_boot_full_init.h

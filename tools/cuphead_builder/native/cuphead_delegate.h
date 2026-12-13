@@ -55,5 +55,10 @@ int cup_delegate_visit_level_stats_action(unsigned char *snapshot,CupLevelStatsA
 unsigned char *cup_delegate_bind_dialoguer(uint32_t tag,unsigned char *target,uint32_t method);
 int cup_delegate_inspect_dialoguer(uint32_t tag,unsigned char *snapshot,CupDelegateMethodVisit inspect,void *context);
 
+/* Four closed void() delegates constructed by original PlmManager.Init. */
+#define CUP_PLM_DELEGATE_FIRST UINT32_C(0x02000add)
+#define CUP_PLM_MANAGER_TAG UINT32_C(0x02000ae2)
+unsigned char *cup_delegate_bind_plm(uint32_t tag,unsigned char *target,uint32_t method);
+int cup_delegate_inspect_plm(uint32_t tag,unsigned char *snapshot,CupDelegateMethodVisit inspect,void *context);
 
 #endif

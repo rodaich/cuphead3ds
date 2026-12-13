@@ -70,6 +70,11 @@ static int is_dialoguer(uint32_t tag)
         tag-CUP_DIALOGUER_DELEGATE_FIRST<CUP_DIALOGUER_SUBSCRIPTIONS;
 }
 
+static int is_plm(uint32_t tag)
+{
+    return tag>=CUP_PLM_DELEGATE_FIRST && tag-CUP_PLM_DELEGATE_FIRST<4u;
+}
+
 static int method_target(uint32_t tag,unsigned char *target,uint32_t method)
 {
     if (tag==CUP_LEVEL_STATS_ACTION_TAG) {
@@ -77,6 +82,9 @@ static int method_target(uint32_t tag,unsigned char *target,uint32_t method)
         return (method==CUP_LEVEL_STATS_WIN || method==CUP_LEVEL_STATS_LOSE) &&
             cup_rt_read_payload_size(target,CUP_LEVEL_STATS_RECEIVER,&size);
     }
+    if (is_plm(tag))
+        return method==0x06004339u+(tag-CUP_PLM_DELEGATE_FIRST) &&
+            cup_rt_matches_payload(target,CUP_PLM_MANAGER_TAG,4u);
     if (is_dialoguer(tag))
         return method==0x0600460du+3u*(tag-CUP_DIALOGUER_DELEGATE_FIRST) &&
             cup_rt_matches_payload(target,CUP_DIALOGUER_EVENTS_TAG,32u);
@@ -97,7 +105,7 @@ static int valid_method_leaf(uint32_t tag,const unsigned char *leaf)
 static int method_backed(uint32_t tag)
 {
     return tag==CUP_ON_PLAYER_DEATH_HANDLER_TAG || tag==CUP_ON_REVIVE_HANDLER_TAG ||
-        tag==CUP_LEVEL_STATS_ACTION_TAG || is_dialoguer(tag);
+        tag==CUP_LEVEL_STATS_ACTION_TAG || is_dialoguer(tag) || is_plm(tag);
 }
 
 static int valid(uint32_t tag, unsigned char *handle)
@@ -344,6 +352,24 @@ unsigned char *cup_delegate_bind_dialoguer(uint32_t tag,unsigned char *target,ui
 int cup_delegate_inspect_dialoguer(uint32_t tag,unsigned char *snapshot,CupDelegateMethodVisit inspect,void *context)
 {
     if (!is_dialoguer(tag) || !inspect || !snapshot || !valid(tag,snapshot))
+        return 0;
+    const uint32_t generation=cup_rt_generation(), n=count_of(snapshot);
+    for (uint32_t i=0;i<n;++i) {
+        const MethodClosure leaf=method_closure_of(leaf_at(snapshot,n,i));
+        if (inspect(leaf.target,leaf.method,context,0)!=1 || generation!=cup_rt_generation())
+            return 0;
+    }
+    return 1;
+}
+
+unsigned char *cup_delegate_bind_plm(uint32_t tag,unsigned char *target,uint32_t method)
+{
+    return is_plm(tag)?bind_method(tag,target,method):0;
+}
+
+int cup_delegate_inspect_plm(uint32_t tag,unsigned char *snapshot,CupDelegateMethodVisit inspect,void *context)
+{
+    if (!is_plm(tag) || !inspect || !snapshot || !valid(tag,snapshot))
         return 0;
     const uint32_t generation=cup_rt_generation(), n=count_of(snapshot);
     for (uint32_t i=0;i<n;++i) {

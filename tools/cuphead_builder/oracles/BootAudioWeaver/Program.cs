@@ -535,11 +535,20 @@ static class Program
                 (11,OpCodes.Call,0x06004ecdu,"get_Initialized","CaptureOnlineSteamReady","System.Boolean"),
                 (14,OpCodes.Call,0x0a000a92u,"RequestCurrentStats","CaptureOnlineStats","System.Boolean"),
             }),
+            ("SteamManager",0x02000c5f,".ctor",0x06004ecb,3,new[] {
+                (1,OpCodes.Call,0x0a00042du,".ctor","CaptureSteamConstructed",(string)null),
+            }),
             ("SteamManager",0x02000c5f,"Awake",0x06004ecf,53,new[] {
+                (0,OpCodes.Ldsfld,0u,"","CaptureSteamAwake",(string)null),
+                (15,OpCodes.Call,0x0a000f6du,"Test","CaptureSteamPacksize","System.Boolean"),
+                (20,OpCodes.Call,0x0a000f6eu,"Test","CaptureSteamDllCheck","System.Boolean"),
                 (27,OpCodes.Call,0x0a000f70u,"RestartAppIfNecessary","CaptureSteamRestart","System.Boolean"),
                 (29,OpCodes.Call,0x0a0007bfu,"Quit","CaptureSteamRestartQuit",(string)null),
                 (38,OpCodes.Call,0x0a0007bfu,"Quit","CaptureSteamErrorQuit",(string)null),
                 (41,OpCodes.Call,0x0a000f71u,"Init","CaptureSteamInit","System.Boolean"),
+            }),
+            ("SteamManager",0x02000c5f,"OnEnable",0x06004ed0,22,new[] {
+                (0,OpCodes.Ldsfld,0u,"","CaptureSteamOnEnable",(string)null),
             }),
         };
         foreach(var host in sites) {
@@ -547,15 +556,17 @@ static class Program
             var method=type.Methods.Single(m=>m.Name==host.Method && !m.IsStatic && m.HasBody &&
                 m.ReturnType.FullName=="System.Void" && m.Parameters.Count==0);
             var code=method.Body.Instructions.ToArray();
-            Require(method.Body.HasExceptionHandlers==(host.Type=="SteamManager") && (original ?
+            Require(method.Body.HasExceptionHandlers==(host.Type=="SteamManager" && host.Method=="Awake") && (original ?
                 type.MetadataToken.ToUInt32()==host.Owner && method.MetadataToken.ToUInt32()==host.Token &&
                 code.Length==host.Count : code.Length==host.Count+host.Sites.Sum(s=>s.Reply==null?1:2)));
             int shift=0;
             foreach(var site in host.Sites) {
                 var anchor=code[site.Index+shift];
-                Require(anchor.OpCode==site.Op && anchor.Operand is MethodReference call &&
-                    call.Name==site.Name && (!original || call.MetadataToken.ToUInt32()==site.Edge) &&
-                    (site.Reply==null || call.ReturnType.FullName==site.Reply));
+                Require(anchor.OpCode==site.Op);
+                if (site.Edge!=0)
+                    Require(anchor.Operand is MethodReference call && call.Name==site.Name &&
+                        (!original || call.MetadataToken.ToUInt32()==site.Edge) &&
+                        (site.Reply==null || call.ReturnType.FullName==site.Reply));
                 void Shape(MethodReference hook) {
                     Require(hook.Name==site.Hook && !hook.HasThis && hook.ReturnType.FullName=="System.Void" &&
                         hook.DeclaringType.FullName=="CupheadUnityBootAudioObservation" &&

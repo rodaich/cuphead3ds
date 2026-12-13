@@ -105,7 +105,8 @@ MILESTONES=("fonts-returned","bundles-pending","bundles-not-pending","atlas-read
             "music-ready","music-pending","textures-ready","textures-pending","before-init","init-returned",
             "dlc-refresh-returned","dlc-persistent-returned","online-assigned","online-owner",
             "online-component","online-parent","online-steam-ready","online-steam-not-ready",
-            "online-stats-accepted","online-stats-refused","steam-restart-requested",
+            "online-stats-accepted","online-stats-refused","steam-constructed","steam-awake-entered","steam-enable-entered",
+            "steam-packsize-match","steam-packsize-mismatch","steam-dllcheck-match","steam-dllcheck-mismatch","steam-restart-requested",
             "steam-restart-not-requested","steam-restart-quit","steam-error-quit",
             "steam-init-true","steam-init-false")
 

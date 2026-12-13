@@ -721,6 +721,21 @@ def probe(assembly,methods_path,boot_scene,prefab,*,first_awake_source=None,pref
                                     print("Original boot manager instances: arm11=false interface_init=false")
                                 else:
                                     print("Original boot manager instances: arm11=true online_and_plm=true interface_init=false")
+                            from .cuphead_boot_plm import prove as prove_plm,emit as emit_plm,verify_arm11 as verify_plm
+                            try:
+                                prove_plm(md,game,digest,managers_verified=True)
+                                plm=emit_plm(game)
+                            except (ValueError,KeyError,TypeError,AttributeError,OSError):
+                                print("Original boot PLM interface: phase=unverified native_events=false")
+                            else:
+                                original_start+=plm
+                                if structure_compiler:
+                                    try:
+                                        verify_plm(managers+plm,structure_compiler)
+                                    except (ValueError,KeyError,TypeError,ImportError,OSError):
+                                        print("Original boot PLM interface: arm11=false native_events=false")
+                                    else:
+                                        print("Original boot PLM interface: arm11=true subscriptions=4 native_events=false")
                         from .cuphead_start_preload_arm import prove as prove_preload,emit as emit_preload,verify_arm11 as verify_preload
                         try:
                             preload=emit_preload(prove_preload(md,game,digest))
