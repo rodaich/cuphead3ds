@@ -3,7 +3,7 @@ import os
 from pathlib import Path
 import unittest
 
-from tools.cuphead_builder import cuphead_title_awake as m
+from tools.cuphead_builder import cuphead_original_clock as clock, cuphead_title_awake as m
 from tools.cuphead_builder.cuphead_arm11_aot import read_methods
 from tools.cuphead_builder.cuphead_collision_layout import Metadata
 from tools.cuphead_builder.cuphead_player_template_native import run_private_arm11
@@ -15,7 +15,8 @@ static _Alignas(8) unsigned char arena[24576];
 static CupTitleAwake call;
 static CupBootFullInit boot;
 static CupTitleAwakeServices api;
-static unsigned char *self;
+static unsigned char *self,*clock_event;
+static uint32_t notifications;
 static uint32_t step,refuse;
 static const uint16_t version_units[]={49,46,50,0xd83c,0xdfb5};
 static const uint16_t original_prefix[]={@PREFIX@};
@@ -49,11 +50,16 @@ int cup_boot_full_init_original(void *ctx)
 {
     return ctx==&boot && step++==2;
 }
-static int time(void *ctx)
+static int time_changed(void *ctx,unsigned char *event)
 {
-    uint32_t paused=0;
-    return ctx==&call && step++==3 && self[@SLOT@]==1 &&
-           cup_u_pause_state_read(&paused) && paused==1;
+    uint32_t paused=0,global=0,layer=0;
+    if (ctx!=&call || event!=clock_event || step!=3 || self[@SLOT@]!=1 ||
+        !cup_u_pause_state_read(&paused) || paused!=1 ||
+        !cup_aot_clock_read_global(&global) || global!=0x3f800000u ||
+        !cup_aot_clock_read_layer(keys[0],&layer) || layer!=0x3f800000u)
+        return 0;
+    if (++notifications==2) ++step;
+    return notifications<=2;
 }
 static int game(void *ctx,uint32_t value)
 {
@@ -81,7 +87,6 @@ int main(void)
     api.boot=&boot;
     api.get_version=version;
     api.debug_log=log_message;
-    api.reset_time=time;
     api.store_in_game=game;
     api.reset_players=players;
     if (cup_aot_title_awake(&call,self,&api)) return 3;
@@ -91,10 +96,14 @@ int main(void)
         cup_aot_title_awake(&call,self,&api) || step || call.owner ||
         !cup_u_publish_gameobject_active_self(go,1) ||
         !cup_u_pause_state_publish_initialized(g) || !cup_u_pause_state_write(0x2109c9u,1)) return 4;
+    unsigned char *clock_delta=cup_rt_new(0x020003f2u,4);
+    clock_event=cup_rt_new(0x02000b26u,12);
+    if (!cup_aot_clock_publish(g,clock_delta,clock_event,time_changed,&call)) return 7;
     refuse=@REFUSE@u;
     if (cup_aot_title_awake(&call,self,&api)==(int)refuse || call.owner!=&call ||
         call.receiver!=self || call.generation!=g || call.finished==refuse ||
-        cup_aot_title_awake(&call,self,&api) || step!=(refuse?2u:6u)) return 5;
+        cup_aot_title_awake(&call,self,&api) || step!=(refuse?2u:6u) ||
+        notifications!=(refuse?0u:2u)) return 5;
     for (uint32_t i=0;i<@SIZE@u;++i)
         if (self[i]!=(refuse || i!=@SLOT@u)) return 6;
     return 0;
@@ -121,11 +130,14 @@ class TitleAwakeTests(unittest.TestCase):
             md=Metadata(data_directory(Path(original))/"Managed"/m.GAME)
             try:
                 plan=m.prove(md,methods)
+                keys=clock.prove(md,methods)
             finally:
                 md.close()
         else:
             m.verify(methods)
             literal=methods[m.AWAKE]["instructions"][2]["operand"]["value"]
+            clock.verify(methods)
+            keys=(1,4,7,19)
             plan=m._plan(methods,96,53,literal)  # Controlled storage only; not the original layout.
         bad=dict(methods)
         bad[m.AWAKE]=dict(methods[m.AWAKE],signature_hex="000001")
@@ -135,6 +147,6 @@ class TitleAwakeTests(unittest.TestCase):
             "@PREFIX@",",".join(str(x) for x in plan.prefix))
         for mode in (0,1):
             with self.subTest(refused_log=bool(mode)):
-                run_private_arm11(m.emit(plan)+common.replace("@REFUSE@",str(mode)),cc,
+                run_private_arm11(clock.emit(keys)+m.emit(plan)+common.replace("@REFUSE@",str(mode)),cc,
                                   extra_sources=("cuphead_scene_membership.c","cuphead_pause_state.c",
                                                  "cuphead_managed_string.c"))

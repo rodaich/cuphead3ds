@@ -8,7 +8,6 @@ typedef struct {
     const CupBootFullInit *boot;
     int (*get_version)(void *,unsigned char **); /* Application.version from original player data. */
     int (*debug_log)(void *,unsigned char *);    /* Debug.Log(object), not a no-op acknowledgement. */
-    int (*reset_time)(void *);                  /* Original CupheadTime.Reset including layer dispatch. */
     int (*store_in_game)(void *,uint32_t);        /* Original PlayerData static storage. */
     int (*reset_players)(void *);               /* Original PlayerManager.ResetPlayers. */
 } CupTitleAwakeServices;

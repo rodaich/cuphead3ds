@@ -128,6 +128,7 @@ def emit(plan):
 #include "cuphead_title_awake.h"
 #include "cuphead_managed_string.h"
 #include "cuphead_object_arena.h"
+#include "cuphead_original_clock.h"
 #include "cuphead_pause_state.h"
 #include "cuphead_scene_membership.h"
 #include "cuphead_unity_create.h"
@@ -160,7 +161,7 @@ int cup_aot_title_awake(CupTitleAwake *s,unsigned char *self,const CupTitleAwake
     unsigned char *go=0,*version=0;
     uint32_t active=0;
     if (!s || s->owner || !api || !api->boot || !api->get_version || !api->debug_log ||
-        !api->reset_time || !api->store_in_game || !api->reset_players || !epoch ||
+        !api->store_in_game || !api->reset_players || !epoch ||
         !cup_rt_matches_payload(self,0x020009b2u,@SIZE@u) ||
         !cup_u_read_component_gameobject(self,&go)) return 0;
     const unsigned char *tr=cup_u_get_transform(go,CUP_NATIVE_TRANSFORM);
@@ -172,7 +173,7 @@ int cup_aot_title_awake(CupTitleAwake *s,unsigned char *self,const CupTitleAwake
     unsigned char *message=version_log(version);
     if (!message || !api->debug_log(api->context,message) || !same_title(s) ||
         !cup_boot_full_init_original((void *)api->boot) || !same_title(s) ||
-        !api->reset_time(api->context) || !same_title(s) ||
+        !cup_aot_clock_reset() || !same_title(s) ||
         !cup_u_pause_state_write(0x21098cu,0)) return 0;
     self[@OFFSET@u]=0; /* Exactly one managed Boolean at the verified field offset. */
     if (!api->store_in_game(api->context,0) || !same_title(s) ||

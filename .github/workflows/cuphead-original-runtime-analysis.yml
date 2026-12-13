@@ -156,6 +156,9 @@ on:
       - tools/cuphead_builder/cuphead_original_scene_handoff.py
       - tools/cuphead_builder/cuphead_title_audio_awake.py
       - tools/cuphead_builder/cuphead_title_awake.py
+      - tools/cuphead_builder/cuphead_original_clock.py
+      - tools/cuphead_builder/native/cuphead_original_clock.h
+      - tools/cuphead_builder/test_cuphead_original_clock.py
       - tools/cuphead_builder/native/cuphead_title_awake.h
       - tools/cuphead_builder/test_cuphead_title_awake.py
       - tools/cuphead_builder/test_cuphead_title_audio_awake.py
@@ -600,6 +603,12 @@ jobs:
         run: |
           set -euo pipefail
           export CUPHEAD_ORIGINAL_INSTALL="$(cat /tmp/cuphead-game-path.txt)"
+          if python -m unittest tools.cuphead_builder.test_cuphead_original_clock -q >/dev/null 2>&1; then
+            echo "Original CupheadTime Reset: ARM11 state and notification order passed"
+          else
+            echo "Original CupheadTime Reset: unverified"
+            exit 1
+          fi
           if python -m unittest tools.cuphead_builder.test_cuphead_title_awake -q >/dev/null 2>&1; then
             echo "Original StartScreen Awake: ARM11 call sequence passed; activation=false"
           else
