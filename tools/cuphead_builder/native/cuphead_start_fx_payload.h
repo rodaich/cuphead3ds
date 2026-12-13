@@ -46,6 +46,8 @@ typedef struct {
 int cup_start_fx_payload_bind(CupStartFxPayload *,uint32_t,
     const CupStartFxTexturePlan *,const CupStartFxPayloadCatalog *,
     const CupStartFxPayloadIO *,unsigned char **,uint32_t,CupStartFxTextureInput *);
+/* Resolve identity in this exact live texture bank, without disk reads. */
+int cup_start_fx_payload_texture_index(const CupStartFxPayload *,const unsigned char *,uint32_t *);
 /* A failed read does not publish info. Its scratch buffer must be discarded. */
 int cup_start_fx_payload_read(CupStartFxPayload *,const unsigned char *,
     void *,uint32_t,CupStartFxEncodedInfo *);

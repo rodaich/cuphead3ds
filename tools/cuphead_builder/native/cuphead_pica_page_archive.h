@@ -2,13 +2,7 @@
 #define CUPHEAD_PICA_PAGE_ARCHIVE_H
 
 #include <stdio.h>
-#include "cuphead_pica_page_residency.h"
-
-typedef struct {
-    CupPicaPageKey key;
-    uint32_t width,height,offset,bytes;
-    unsigned char digest[32];
-} CupPicaArchiveRow;
+#include "cuphead_pica_page_catalog.h"
 
 /* Single-threaded. Keep the initialized object and trusted catalog stable;
  * archive bytes on disk are never authority for their own identity/hash.

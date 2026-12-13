@@ -72,23 +72,30 @@ int cup_start_fx_payload_bind(CupStartFxPayload *s,uint32_t g,
     return 1;
 }
 
-int cup_start_fx_payload_read(CupStartFxPayload *s,const unsigned char *texture,
-    void *scratch,uint32_t n,CupStartFxEncodedInfo *out)
+int cup_start_fx_payload_texture_index(const CupStartFxPayload *s,const unsigned char *texture,uint32_t *out)
 {
-    if (!live(s) || !s->opened || !scratch || !out ||
-        !cup_rt_matches_payload(texture,CUP_START_FX_TEXTURE,4u)) return 0;
+    if (!live(s) || !s->opened || !out || !cup_rt_matches_payload(texture,CUP_START_FX_TEXTURE,4u)) return 0;
     for (uint32_t i=0;i<s->plan->count;++i) {
         if (s->wrappers[i]!=texture) continue;
-        const CupStartFxPayloadRow *r=s->catalog->rows+i;
-        if (n<r->bytes) return 0;
-        s->busy=1;
-        const int ok=s->io.read(s->io.context,r->offset,scratch,r->bytes);
-        s->busy=0;
-        if (!ok || s->generation!=cup_rt_generation() ||
-            !cup_sha256_matches(scratch,r->bytes,r->digest)) return 0;
-        const CupStartFxTextureId *id=s->plan->order+i;
-        *out=(CupStartFxEncodedInfo){id->width,id->height,id->mips,r->format,r->bytes,r->base_bytes};
+        *out=i;
         return 1;
     }
     return 0;
+}
+
+int cup_start_fx_payload_read(CupStartFxPayload *s,const unsigned char *texture,
+    void *scratch,uint32_t n,CupStartFxEncodedInfo *out)
+{
+    uint32_t i=0;
+    if (!scratch || !out || !cup_start_fx_payload_texture_index(s,texture,&i)) return 0;
+    const CupStartFxPayloadRow *r=s->catalog->rows+i;
+    if (n<r->bytes) return 0;
+    s->busy=1;
+    const int ok=s->io.read(s->io.context,r->offset,scratch,r->bytes);
+    s->busy=0;
+    if (!ok || s->generation!=cup_rt_generation() ||
+        !cup_sha256_matches(scratch,r->bytes,r->digest)) return 0;
+    const CupStartFxTextureId *id=s->plan->order+i;
+    *out=(CupStartFxEncodedInfo){id->width,id->height,id->mips,r->format,r->bytes,r->base_bytes};
+    return 1;
 }
