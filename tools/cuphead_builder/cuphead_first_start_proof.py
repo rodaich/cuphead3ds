@@ -120,7 +120,7 @@ CAPTURE="0x04006057"
 FIELD_DIGEST="ff5e833c27d6ee0b420993d3a9ba3046808d0fef4e0ffedd4d6c5d6b06d47172"
 
 
-def iterator_storage(entries,*,move_fields=False):
+def iterator_storage(entries,*,move_fields=False,preload_fields=False):
     # Remaining fields establish the offset and allocation size, not dispatch.
     entries=tuple(entries)
     need(len(entries)==23 and sha256("\n".join(f"{tok} {name} {sig.hex()}" for tok,name,sig in entries)
@@ -135,7 +135,8 @@ def iterator_storage(entries,*,move_fields=False):
         width,alignment,_,_=field_shape(sig,class_word)
         offset=(offset+alignment-1)&-alignment
         if tok==CAPTURE or (move_fields and tok in {"0x04006044","0x04006045","0x04006046","0x04006047","0x04006048","0x04006049",
-                                             "0x04006058","0x04006059","0x0400605a"}):
+                                             "0x04006058","0x04006059","0x0400605a"}) or (
+             preload_fields and 0x0400604a<=int(tok,16)<=0x04006056):
             selected[tok]={"owner":ITERATOR_NAME,"owner_token":ITERATOR_TAG,
                       "symbol":ITERATOR_NAME+"::"+name,"signature_hex":sig.hex(),"offset":offset}
         offset+=width
@@ -145,7 +146,7 @@ def iterator_storage(entries,*,move_fields=False):
     return {tok:{**field,"object_size":size} for tok,field in selected.items()}, {ITERATOR_TAG:size}
 
 
-def prove_iterator_storage(md,digest,*,move_fields=False):
+def prove_iterator_storage(md,digest,*,move_fields=False,preload_fields=False):
     raw=RawStorage(md,digest)
     t=md.game.net.mdtables
     iterator=at(t,"TypeDef",ITERATOR&0xffffff)
@@ -160,7 +161,7 @@ def prove_iterator_storage(md,digest,*,move_fields=False):
          and identity(mono_assembly)[-1].hex()=="b77a5c561934e089"
          and sum(type_name(r)=="System.Object" and not r.FieldList for r in rows(mono,"TypeDef"))==1,
          "first_start_iterator_storage_root_unverified")
-    return iterator_storage(raw.row_fields(iterator),move_fields=move_fields)
+    return iterator_storage(raw.row_fields(iterator),move_fields=move_fields,preload_fields=preload_fields)
 
 
 def factory_receipt():

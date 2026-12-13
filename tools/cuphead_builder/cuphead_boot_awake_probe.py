@@ -704,6 +704,20 @@ def probe(assembly,methods_path,boot_scene,prefab,*,first_awake_source=None,pref
                                     print("Original full Cuphead.Init(false): arm11=false scene=false")
                                 else:
                                     print("Original full Cuphead.Init(false): arm11=true services=fixture scene=false")
+                        from .cuphead_start_preload_arm import prove as prove_preload,emit as emit_preload,verify_arm11 as verify_preload
+                        try:
+                            preload=emit_preload(prove_preload(md,game,digest))
+                        except (ValueError,KeyError,TypeError,AttributeError,OSError):
+                            print("Original first Start title scene handoff: phase=unverified scene=false")
+                        else:
+                            original_start+=preload
+                            if structure_compiler:
+                                try:
+                                    verify_preload(preload,structure_compiler)
+                                except (ValueError,KeyError,TypeError,ImportError,OSError):
+                                    print("Original first Start title scene handoff: arm11=false scene=false")
+                                else:
+                                    print("Original first Start title scene handoff: arm11=true index=1 mode=0 services=fixture scene=false")
                         exclusive_write(first_start_source,original_start.encode("ascii"))
                 except (KeyError,ValueError,TypeError,AttributeError,OSError):
                     print("Original first Start FX continuation: phase=unverified execution=false")
