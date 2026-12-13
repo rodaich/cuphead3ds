@@ -171,11 +171,121 @@ def read_plan(installation,methods_path):
     return result
 
 
+def emit_resource_branch(record):
+    need(record.get("schema")=="cuphead-title-audio-resource-v1" and
+         record.get("assembly_sha256")==ASSET_LOADER_GAME_SHA and record.get("target_type")==AUDIO,
+         "native_plan")
+    kinds=record["kinds"]
+    count=sum(kinds.values())
+    receiver=record["receiver"]
+    need(kinds.get("MonoBehaviour")==1 and 0<count<=48 and type(receiver) is int and
+         0<=receiver<count,"native_lifecycle_inventory")
+    need(record["spatial"] and record["spatial"][0]["active"]==1,"native_inactive_prefab")
+    need(kinds.get("AudioSource",0)==0 or record["audio_state"]=="verified_authored",
+         "native_audio_state_unverified")
+
+    def units(text):
+        need(type(text) is str and text,"native_plan")
+        b=text.encode("utf-16-le")
+        need(len(b)<=480,"native_plan")
+        return ",".join(str(int.from_bytes(b[i:i+2],"little")) for i in range(0,len(b),2))
+
+    from .cuphead_prefab_binding import ENGINE_TAGS
+    tags={"MonoBehaviour":AUDIO,**ENGINE_TAGS}
+    layout=[item for row in record["owners"] for item in row["components"]]
+    need(len(layout)==count and [x["slot"] for x in layout]==list(range(count)) and
+         Counter(x["kind"] for x in layout)==kinds and layout[receiver]["kind"]=="MonoBehaviour" and
+         all(row["kind"] in tags for row in layout),"native_component_layout")
+    return _NATIVE.replace("@KEY@",units(record["key"])).replace(
+        "@NAME@",units(record["original_clone_name"])).replace(
+        "@COUNT@",str(count)).replace("@TARGET@",str(receiver)).replace(
+        "@TAGS@",",".join(f"0x{tags[x['kind']]:08x}u" for x in layout))
+
+
+_NATIVE=r"""
+#include "cuphead_title_audio_clone.h"
+#include "cuphead_unity_name_internal.h"
+#include "cuphead_unity_create.h"
+#include "cuphead_unity_objects.h"
+#include "cuphead_managed_string.h"
+#include "cuphead_object_arena.h"
+
+#define AUDIO 0x020009b5u
+#define TITLE 0x020009b2u
+
+static int same_world(uint32_t g,uint32_t epoch,uint32_t revision)
+{
+    return g==cup_rt_generation() && epoch==cup_u_scene_membership_world_epoch(g) &&
+        revision==cup_u_scene_membership_world_revision(g);
+}
+
+int cup_aot_title_start_audio(CupTitleAudioStart *s,const CupTitleAwake *title,
+                              const CupTitleAudioCloneServices *api)
+{
+    static const uint16_t literal[]={@KEY@},new_name[]={@NAME@};
+    static const uint32_t tags[]={@TAGS@};
+    const uint32_t g=cup_rt_generation(),epoch=cup_u_scene_membership_world_epoch(g);
+    const uint32_t rev=cup_u_scene_membership_world_revision(g);
+    unsigned char *title_owner=0,*known=0;
+    if (!s || s->owner || !title || title->owner!=title || !title->finished ||
+        !epoch || title->epoch!=epoch || title->generation!=g ||
+        !cup_u_read_component_gameobject(title->receiver,&title_owner) ||
+        !cup_u_scene_contains_live(g,title->receiver,TITLE,cup_u_get_transform(title_owner,CUP_NATIVE_TRANSFORM)) ||
+        !cup_aot_title_audio_read_current(&known)) return 0;
+    s->owner=s; s->finished=0;
+    /* The original call uses Unity Object equality, not CLR null. */
+    if (!cup_u_equal(known,0)) { s->finished=1; return 1; }
+    if (!api || !api->load || !api->instantiate) return 0;
+
+    unsigned char *key=cup_rt_intern_string(literal,sizeof literal/sizeof *literal);
+    unsigned char *name=cup_rt_intern_string(new_name,sizeof new_name/sizeof *new_name);
+    unsigned char *source=0,*source_owner=0;
+    if (!key || !name || api->load(api->context,key,&source)!=1 || !same_world(g,epoch,rev) ||
+        !cup_u_is_registered_component(source,AUDIO) || !cup_u_read_component_gameobject(source,&source_owner) ||
+        cup_u_scene_contains_live(g,source,AUDIO,cup_u_get_transform(source_owner,CUP_NATIVE_TRANSFORM))) return 0;
+    const uint32_t checkpoint=cup_rt_allocation_checkpoint();
+    CupTitleAudioClone clone;
+    clone.count=0;
+    clone.root_transform=0;
+    for (uint32_t i=0;i<CUP_TITLE_AUDIO_MAX_COMPONENTS;++i) {
+        clone.rows[i].component=0; clone.rows[i].transform=0; clone.rows[i].excluded_by_dontsave=0;
+    }
+    if (api->instantiate(api->context,source,&clone)!=1 || !same_world(g,epoch,rev) ||
+        clone.count!=@COUNT@u || !clone.root_transform) return 0;
+    unsigned char *root_owner=0,*target_owner=0;
+    uint32_t active=0;
+    unsigned char *target=clone.rows[@TARGET@u].component;
+    if (!cup_rt_payload_allocated_after(target,AUDIO,g,checkpoint) ||
+        !cup_u_read_component_gameobject(clone.root_transform,&root_owner) ||
+        !cup_u_read_component_gameobject(target,&target_owner) || target_owner!=root_owner ||
+        clone.rows[@TARGET@u].transform!=clone.root_transform || root_owner==source_owner ||
+        !cup_u_read_transform_owner_active_in_hierarchy(clone.root_transform,CUP_NATIVE_TRANSFORM,&active) ||
+        active!=1u) return 0;
+    for (uint32_t i=0;i<clone.count;++i) {
+        unsigned char *component=clone.rows[i].component,*owner=0;
+        const uint32_t tag=cup_rt_typeof(component);
+        if (tag!=tags[i] || !cup_rt_payload_allocated_after(component,tag,g,checkpoint) ||
+            !cup_u_read_component_gameobject(component,&owner) ||
+            !cup_rt_payload_allocated_after(owner,CUP_NATIVE_GAMEOBJECT,g,checkpoint)) return 0;
+    }
+    if (!cup_u_scene_membership_admit(g,clone.root_transform,clone.rows,clone.count) ||
+        !cup_aot_title_audio_awake(target) || g!=cup_rt_generation() ||
+        epoch!=cup_u_scene_membership_world_epoch(g) ||
+        !cup_u_scene_membership_is_persistent(g,root_owner) ||
+        !cup_aot_title_audio_read_current(&known) || known!=target ||
+        !cup_u_commit_boot_gameobject_name(root_owner,name)) return 0;
+    s->finished=1;
+    return 1;
+}
+"""
+
+
 def main():
     p=ArgumentParser(description=__doc__)
     p.add_argument("installation",type=Path)
     p.add_argument("methods",type=Path)
     p.add_argument("--private-output",type=Path)
+    p.add_argument("--private-native-output",type=Path)
     args=p.parse_args()
     try:
         with redirect_stdout(io.StringIO()),redirect_stderr(io.StringIO()):
@@ -183,12 +293,20 @@ def main():
             if args.private_output:
                 with phase("private_output"):
                     exclusive_write(args.private_output,json.dumps(results).encode("utf-8"))
+            if args.private_native_output:
+                try:
+                    exclusive_write(args.private_native_output,emit_resource_branch(results).encode("ascii"))
+                    result_native="compiled_input"
+                except (TitleAudioSourceError,OSError,ValueError,TypeError,KeyError):
+                    result_native="not_emitted"
+            else:
+                result_native="not_requested"
     except TitleAudioSourceError as exc:
         print(f"Original title audio resource: phase={exc}; activation=false")
         return 1
     print(f"Original title audio resource: component_bound=true owners={len(results['owners'])} "
           f"components={sum(results['kinds'].values())} audio_sources={results['kinds'].get('AudioSource',0)} "
-          f"audio_state={results['audio_state']} activation=false")
+          f"audio_state={results['audio_state']} native={result_native} activation=false")
     return 0
 
 

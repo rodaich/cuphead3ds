@@ -156,6 +156,7 @@ on:
       - tools/cuphead_builder/cuphead_original_scene_handoff.py
       - tools/cuphead_builder/cuphead_title_audio_awake.py
       - tools/cuphead_builder/cuphead_title_audio_resource.py
+      - tools/cuphead_builder/native/cuphead_title_audio_clone.h
       - tools/cuphead_builder/test_cuphead_title_audio_resource.py
       - tools/cuphead_builder/cuphead_title_awake.py
       - tools/cuphead_builder/cuphead_original_clock.py
@@ -587,6 +588,7 @@ jobs:
       - name: Resolve the original title audio resource and prefab privately
         continue-on-error: true
         env:
+          ARM11_CC: arm-none-eabi-gcc
           CUPHEAD_PRIVATE_AUDIT: build/cuphead-full-runtime-audit
         run: |
           set -euo pipefail
@@ -596,7 +598,14 @@ jobs:
           python -m unittest tools.cuphead_builder.test_cuphead_title_audio_resource -q
           python -m tools.cuphead_builder.cuphead_title_audio_resource "$GAME" \
             "$CUPHEAD_PRIVATE_AUDIT/CUPHEAD-MANAGED-METHODS.jsonl" \
-            --private-output "$private_dir/title-audio-source.json"
+            --private-output "$private_dir/title-audio-source.json" \
+            --private-native-output "$private_dir/title-audio-start.c"
+          if test -f "$private_dir/title-audio-start.c"; then
+            arm-none-eabi-gcc -std=c11 -Werror -Wall -Wextra -Os -march=armv6k -marm \
+              -ffreestanding -Itools/cuphead_builder/native -c "$private_dir/title-audio-start.c" \
+              -o "$private_dir/title-audio-start.o" >/dev/null 2>&1
+            echo "Original title audio resource: native branch object verified; activation=false"
+          fi
 
       - name: Verify the original title audio Awake in ARM11
         continue-on-error: true
