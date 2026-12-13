@@ -8,6 +8,7 @@ from hashlib import file_digest
 
 from .cuphead_levels_private_data import exclusive_write
 from .cuphead_pica_page_archive import c_catalog, write_original_atlas_archive
+from .cuphead_pica_atlas_pages import plan as atlas_plan
 from .cuphead_prefab_atlas_receipt import typed_identity
 from .cuphead_prefab_sprite_runtime import encode
 from .cuphead_prefab_pica_textures import BundleTextureSource
@@ -16,6 +17,7 @@ from .cuphead_stage_sprite_sources import LocalExternalResolver, load_original_s
 
 FILES=("root-pack-pages.bin","root-pack-pages.inc","root-pack-textures.json")
 ROUTE_FILE="root-pack-texture-routes.inc"
+GEOMETRY_FILE="root-pack-page-geometry.inc"
 
 
 def texture_inputs(rows, resolver, bundle_source):
@@ -78,6 +80,32 @@ def c_native_routes(rows,bindings):
     return "{\n"+",\n".join(lines)+"\n}"
 
 
+def c_native_geometry(pages,geometry,requests):
+    """Emit integer scanline coordinates joined to the exact private GPU rows."""
+    expected={}
+    for base_key,_,dimensions in requests:
+        for i,page in enumerate(atlas_plan(*dimensions)):
+            key=(*base_key,i)
+            need(key not in expected,"stage_pages_duplicate_geometry_key")
+            expected[key]=(dimensions,page.source_rect,page.core_rect,page.sampling_halo,
+                           page.clipped_halo_lrtb)
+    need(len(pages)==len(geometry)==len(expected) and len(expected)>0,
+         "stage_pages_geometry_inventory_mismatch")
+    lines=[]
+    def words(values):
+        return "{"+",".join(f"{i}u" for i in values)+"}"
+    matched=set()
+    for packed,(key,source,core,halo,clipped) in zip(pages,geometry,strict=True):
+        witness=expected.get(key)
+        need(key==packed.key and key not in matched and witness is not None and
+             witness[1:]==(source,core,halo,clipped) and source[2:]==(packed.width,packed.height),
+             "stage_pages_geometry_lineage_mismatch")
+        matched.add(key)
+        lines.append("{"+",".join((words(key),words(witness[0]),words(source),words(core),
+                                    f"{halo}u",words(clipped)))+"}")
+    return "{\n"+",\n".join(lines)+"\n}"
+
+
 def write_bundle(directory,requests,bindings,resolver,bundle_source,check_source=None,*,native_routes=None,build_index=12):
     """Use a fresh output directory inside the user's own private workspace."""
     need(type(build_index) is int and build_index in (1,12),"stage_pages_invalid_scene")
@@ -89,6 +117,7 @@ def write_bundle(directory,requests,bindings,resolver,bundle_source,check_source
     label="title" if build_index==1 else "root_pack"
     archive,catalog,routes=(directory/name for name in files)
     native=directory/route_file
+    shape=directory/(GEOMETRY_FILE.replace("root-pack","title",1) if build_index==1 else GEOMETRY_FILE)
     try:
         geometry=[]
         def observe(key,page):
@@ -96,7 +125,9 @@ def write_bundle(directory,requests,bindings,resolver,bundle_source,check_source
         pages=write_original_atlas_archive(archive,requests,resolver,bundle_source,observe_page=observe)
         if check_source is not None:
             check_source()
+        native_geometry=c_native_geometry(pages,geometry,requests)
         exclusive_write(catalog,c_catalog(pages).encode("ascii"))
+        exclusive_write(shape,native_geometry.encode("ascii"))
         exclusive_write(routes,json.dumps({"schema":2,"build_index":build_index,"texture_links":bindings,
                            "coordinate_basis":"original_decoded_scanlines",
                            "geometry_fields":["page_key","source_rect","core_rect","halo","clipped_halo_lrtb"],
@@ -106,7 +137,7 @@ def write_bundle(directory,requests,bindings,resolver,bundle_source,check_source
         if native_routes is not None:
             exclusive_write(native,native_routes.encode("ascii"))
     except BaseException:
-        for path in (archive,catalog,routes,native):
+        for path in (archive,catalog,routes,native,shape):
             path.unlink(missing_ok=True)
         directory.rmdir()
         raise

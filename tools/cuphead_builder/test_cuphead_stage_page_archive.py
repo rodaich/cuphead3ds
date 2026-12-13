@@ -60,7 +60,7 @@ class StagePageArchiveTests(unittest.TestCase):
             summary=stage.write_bundle(out,requests,binds,None,bundle,native_routes=native)
             self.assertEqual((summary["packed_pages"],summary["packed_bytes"]),(2,768))
             self.assertFalse(summary["covers_gpu_draw"])
-            self.assertEqual(set(p.name for p in out.iterdir()),set((*stage.FILES,stage.ROUTE_FILE)))
+            self.assertEqual(set(p.name for p in out.iterdir()),set((*stage.FILES,stage.ROUTE_FILE,stage.GEOMETRY_FILE)))
             self.assertIn("{1u,12u,0u},{1u,91u,0u},{1u,4294967295u,4294967295u},",native)
             self.assertEqual((out/stage.ROUTE_FILE).read_text(),native)
             if os.name=="posix":
@@ -92,4 +92,20 @@ class StagePageArchiveTests(unittest.TestCase):
             self.assertFalse(summary["covers_gpu_draw"])
             manifest=json.loads((out/"title-textures.json").read_text())
             self.assertEqual(manifest["build_index"],1)
+            shape=(out/"title-page-geometry.inc").read_text()
+            self.assertIn("{{1u,4294967295u,4294967295u,0u},{8u,8u},{0u,0u,8u,8u}",shape)
             self.assertEqual(manifest["texture_links"][0][0][:2],["level1",12])
+
+
+    def test_native_geometry_rejects_wrong_page_or_shifted_core(self):
+        key=(1,12,0,0)
+        page,=atlas_plan(8,8)
+        geometry=(key,page.source_rect,page.core_rect,page.sampling_halo,page.clipped_halo_lrtb)
+        requests=((key[:3],("fixture",12,"Texture2D"),(8,8)),)
+        packed=Row(key=key,width=8,height=8)
+        self.assertIn("{8u,8u},{0u,0u,8u,8u}",stage.c_native_geometry((packed,),(geometry,),requests))
+        bad=[(*geometry[:2],(1,0,7,8),*geometry[3:]),
+             ((1,12,0,1),*geometry[1:])]
+        for row in bad:
+            with self.assertRaisesRegex(SpriteLinkError,"geometry_lineage_mismatch"):
+                stage.c_native_geometry((packed,),(row,),requests)
