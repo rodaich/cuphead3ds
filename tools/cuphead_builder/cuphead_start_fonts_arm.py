@@ -41,7 +41,7 @@ def verify_archive(game):
              code[i]["operand"]["rid"]==value&0xffffff)
 
 
-def enum_count(t,clr_asm,rid,name,sig):
+def enum_values(t,clr_asm,rid,name,sig):
     enum=at(t,"TypeDef",rid)
     need(type_name(enum)==name and table_name(enum.Extends)=="TypeRef" and
          type_name(enum.Extends.row)=="System.Enum" and
@@ -60,7 +60,7 @@ def enum_count(t,clr_asm,rid,name,sig):
         need(v not in values)
         values[v]=str(field.Name)
     need(values.get(0)=="None" and set(values)==set(range(len(values))))
-    return len(values)-1
+    return tuple(values[i] for i in range(len(values)))
 
 
 def prove(md,game,digest):
@@ -85,7 +85,8 @@ def prove(md,game,digest):
          type_name(handle)=="UnityEngine.Coroutine")
     clr=md.load(md.directory/"mscorlib.dll").net.mdtables
     asm=at(clr,"Assembly",1)
-    count=enum_count(t,asm,0x3ad,"FontType","06118eb4")+enum_count(t,asm,0x3ae,"TMPFontType","06118eb8")
+    count=(len(enum_values(t,asm,0x3ad,"FontType","06118eb4"))+
+           len(enum_values(t,asm,0x3ae,"TMPFontType","06118eb8"))-2)
     need(count==50)
     return count
 

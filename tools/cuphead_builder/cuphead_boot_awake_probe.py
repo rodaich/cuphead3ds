@@ -631,7 +631,23 @@ def probe(assembly,methods_path,boot_scene,prefab,*,first_awake_source=None,pref
                                     print("Original first Start font waits: arm11=false scene=false")
                                 else:
                                     print("Original first Start font waits: arm11=true font_handles=fixture scene=false")
-                        exclusive_write(first_start_source,(factory+entry+emitted+title+fx_init+fx_anim+fonts).encode("ascii"))
+                        from .cuphead_start_font_dispatch_arm import prove as prove_font_dispatch,emit as emit_font_dispatch,verify_arm11 as verify_font_dispatch
+                        font_dispatch=""
+                        if fonts:
+                            try:
+                                font_routes=prove_font_dispatch(md,game,digest,waits_verified=True)
+                                font_dispatch=emit_font_dispatch(font_routes)
+                            except (ValueError,KeyError,TypeError,AttributeError,OSError):
+                                print("Original first Start font dispatch: phase=unverified scene=false")
+                            else:
+                                if structure_compiler:
+                                    try:
+                                        verify_font_dispatch(font_dispatch,structure_compiler)
+                                    except (ValueError,KeyError,TypeError,ImportError,OSError):
+                                        print("Original first Start font dispatch: arm11=false scene=false")
+                                    else:
+                                        print("Original first Start font dispatch: arm11=true legacy=20 tmp=30 requests=fixture scene=false")
+                        exclusive_write(first_start_source,(factory+entry+emitted+title+fx_init+fx_anim+fonts+font_dispatch).encode("ascii"))
                 except (KeyError,ValueError,TypeError,AttributeError,OSError):
                     print("Original first Start FX continuation: phase=unverified execution=false")
                 else:
