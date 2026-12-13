@@ -522,6 +522,68 @@ static class Program
             Require(!code.Any(x=>x.Operand is Instruction one && added.Contains(one)));
     }
 
+    static void ObserveOnlineBoundary(ModuleDefinition game,TypeDefinition observer,string assembly,bool original)
+    {
+        var sites=new (string Type,uint Owner,string Method,uint Token,int Count,(int Index,OpCode Op,uint Edge,string Name,string Hook,string Reply)[] Sites)[] {
+            ("OnlineManager",0x020009c7,"Init",0x06003ad9,7,new[] {
+                (2,OpCodes.Call,0x06003ad8u,"set_Interface","CaptureOnlineAssigned",(string)null),
+            }),
+            ("OnlineInterfaceSteam",0x020009c6,"Init",0x06003abb,17,new[] {
+                (2,OpCodes.Newobj,0x0a00042eu,".ctor","CaptureOnlineGameObject",(string)null),
+                (3,OpCodes.Call,0x2b00027du,"AddComponent","CaptureOnlineComponent",(string)null),
+                (10,OpCodes.Callvirt,0x0a00041eu,"SetParent","CaptureOnlineParent",(string)null),
+                (11,OpCodes.Call,0x06004ecdu,"get_Initialized","CaptureOnlineSteamReady","System.Boolean"),
+                (14,OpCodes.Call,0x0a000a92u,"RequestCurrentStats","CaptureOnlineStats","System.Boolean"),
+            }),
+            ("SteamManager",0x02000c5f,"Awake",0x06004ecf,53,new[] {
+                (27,OpCodes.Call,0x0a000f70u,"RestartAppIfNecessary","CaptureSteamRestart","System.Boolean"),
+                (29,OpCodes.Call,0x0a0007bfu,"Quit","CaptureSteamRestartQuit",(string)null),
+                (38,OpCodes.Call,0x0a0007bfu,"Quit","CaptureSteamErrorQuit",(string)null),
+                (41,OpCodes.Call,0x0a000f71u,"Init","CaptureSteamInit","System.Boolean"),
+            }),
+        };
+        foreach(var host in sites) {
+            var type=game.Types.Single(t=>t.FullName==host.Type);
+            var method=type.Methods.Single(m=>m.Name==host.Method && !m.IsStatic && m.HasBody &&
+                m.ReturnType.FullName=="System.Void" && m.Parameters.Count==0);
+            var code=method.Body.Instructions.ToArray();
+            Require(method.Body.HasExceptionHandlers==(host.Type=="SteamManager") && (original ?
+                type.MetadataToken.ToUInt32()==host.Owner && method.MetadataToken.ToUInt32()==host.Token &&
+                code.Length==host.Count : code.Length==host.Count+host.Sites.Sum(s=>s.Reply==null?1:2)));
+            int shift=0;
+            foreach(var site in host.Sites) {
+                var anchor=code[site.Index+shift];
+                Require(anchor.OpCode==site.Op && anchor.Operand is MethodReference call &&
+                    call.Name==site.Name && (!original || call.MetadataToken.ToUInt32()==site.Edge) &&
+                    (site.Reply==null || call.ReturnType.FullName==site.Reply));
+                void Shape(MethodReference hook) {
+                    Require(hook.Name==site.Hook && !hook.HasThis && hook.ReturnType.FullName=="System.Void" &&
+                        hook.DeclaringType.FullName=="CupheadUnityBootAudioObservation" &&
+                        hook.Parameters.Count==(site.Reply==null?0:1) &&
+                        (site.Reply==null || hook.Parameters[0].ParameterType.FullName==site.Reply));
+                }
+                if (original) {
+                    var hook=observer.Methods.Single(m=>m.Name==site.Hook && m.IsPublic && m.IsStatic);
+                    Shape(hook);
+                    var il=method.Body.GetILProcessor();
+                    if(site.Reply!=null) {
+                        var dup=il.Create(OpCodes.Dup);
+                        il.InsertAfter(anchor,dup);
+                        anchor=dup;
+                    }
+                    il.InsertAfter(anchor,il.Create(OpCodes.Call,game.ImportReference(hook)));
+                } else {
+                    int next=site.Index+shift+1;
+                    if (site.Reply!=null) Require(code[next++].OpCode==OpCodes.Dup);
+                    Require(code[next].OpCode==OpCodes.Call && code[next].Operand is MethodReference hook &&
+                        hook.DeclaringType.Scope is AssemblyNameReference scope && scope.Name==assembly);
+                    Shape((MethodReference)code[next].Operand);
+                    shift+=site.Reply==null?1:2;
+                }
+            }
+        }
+    }
+
     static int Main(string[] args)
     {
         string phase="weave_configuration_refused";
@@ -580,6 +642,8 @@ static class Program
                 ObserveStartupProgress(game,observer,assembly,true);
                 phase="weave_cuphead_init_prefix_refused";
                 ObserveFullInit(game,observer,assembly,true);
+                phase="weave_online_boundary_prefix_refused";
+                ObserveOnlineBoundary(game,observer,assembly,true);
                 phase="weave_write_refused";
                 using var output=new FileStream(temporary,FileMode.CreateNew,FileAccess.ReadWrite,FileShare.None);
                 created=true;
@@ -603,6 +667,8 @@ static class Program
                 ObserveStartupProgress(check,null,assembly,false);
                 phase="weave_cuphead_init_readback_refused";
                 ObserveFullInit(check,null,assembly,false);
+                phase="weave_online_boundary_readback_refused";
+                ObserveOnlineBoundary(check,null,assembly,false);
             }
             phase="weave_replace_refused";
             File.Move(temporary,games,true);

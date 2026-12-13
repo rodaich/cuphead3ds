@@ -483,6 +483,21 @@ public static class CupheadUnityBootAudioObservation
         } catch(Exception) {}
     }
 
+    public static void CaptureOnlineAssigned() { StartupMilestone("online-assigned"); }
+    public static void CaptureOnlineGameObject() { StartupMilestone("online-owner"); }
+    public static void CaptureOnlineComponent() { StartupMilestone("online-component"); }
+    public static void CaptureOnlineParent() { StartupMilestone("online-parent"); }
+    public static void CaptureOnlineSteamReady(bool value)
+    { StartupMilestone(value?"online-steam-ready":"online-steam-not-ready"); }
+    public static void CaptureOnlineStats(bool value)
+    { StartupMilestone(value?"online-stats-accepted":"online-stats-refused"); }
+    public static void CaptureSteamRestart(bool value)
+    { StartupMilestone(value?"steam-restart-requested":"steam-restart-not-requested"); }
+    public static void CaptureSteamRestartQuit() { StartupMilestone("steam-restart-quit"); }
+    public static void CaptureSteamErrorQuit() { StartupMilestone("steam-error-quit"); }
+    public static void CaptureSteamInit(bool value)
+    { StartupMilestone(value?"steam-init-true":"steam-init-false"); }
+
     public static void CaptureCupheadInit(bool light,int site)
     {
         if (site<0 || site>9) return;

@@ -706,6 +706,21 @@ def probe(assembly,methods_path,boot_scene,prefab,*,first_awake_source=None,pref
                                     print("Original full Cuphead.Init(false): arm11=false scene=false")
                                 else:
                                     print("Original full Cuphead.Init(false): arm11=true services=fixture scene=false")
+                        from .cuphead_boot_manager_instances import prove as prove_managers,emit as emit_managers,verify_arm11 as verify_managers
+                        try:
+                            prove_managers(md,game,digest)
+                            managers=emit_managers(game)
+                        except (ValueError,KeyError,TypeError,AttributeError,OSError):
+                            print("Original boot manager instances: phase=unverified interface_init=false")
+                        else:
+                            original_start+=managers
+                            if structure_compiler:
+                                try:
+                                    verify_managers(managers,structure_compiler)
+                                except (ValueError,KeyError,TypeError,ImportError,OSError):
+                                    print("Original boot manager instances: arm11=false interface_init=false")
+                                else:
+                                    print("Original boot manager instances: arm11=true online_and_plm=true interface_init=false")
                         from .cuphead_start_preload_arm import prove as prove_preload,emit as emit_preload,verify_arm11 as verify_preload
                         try:
                             preload=emit_preload(prove_preload(md,game,digest))
