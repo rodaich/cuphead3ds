@@ -571,6 +571,18 @@ def main():
                     else:
                         print(f"Original first Start FX BC3: textures={len(order)} mips={levels} "
                               "base_parity=true rendering=false")
+                        from .cuphead_start_fx_pica import pack,emit_catalog,OpeningPicaError
+                        try:
+                            pages=pack(root/"screen-fx-bc3.private.bin",fx_source,order,restored,
+                                       root/"screen-fx-pica.private.bin")
+                            exclusive_write(root/"screen-fx-pica.private.c",
+                                            emit_catalog(fx_source["bundle_sha"],pages).encode("ascii"))
+                        except (ValueError,OSError,TypeError,KeyError,ImportError) as exc:
+                            phase=str(exc) if isinstance(exc,OpeningPicaError) else "fx_pica_unverified"
+                            print(f"Original first Start FX PICA: phase={phase} rendering=false")
+                        else:
+                            print(f"Original first Start FX PICA: textures={len(pages)} "
+                                  f"tiled_bytes={sum(r.length for r in pages)} rendering=false")
             if args.prove_native:
                 from .cuphead_start_fx_order import verify_cache_arm11
                 try:
