@@ -600,7 +600,22 @@ def probe(assembly,methods_path,boot_scene,prefab,*,first_awake_source=None,pref
                                     print("Original first Start FX initialize: arm11=false scene=false")
                                 else:
                                     print("Original first Start FX initialize: arm11=true services=fixture scene=false")
-                        exclusive_write(first_start_source,(factory+entry+emitted+title+fx_init).encode("ascii"))
+                        from .cuphead_start_fonts_arm import prove as prove_fonts,emit as emit_fonts,verify_arm11 as verify_fonts
+                        fonts=""
+                        try:
+                            font_count=prove_fonts(md,game,digest)
+                            fonts=emit_fonts(game,font_count)
+                        except (ValueError,KeyError,TypeError,AttributeError,OSError):
+                            print("Original first Start font waits: phase=unverified scene=false")
+                        else:
+                            if structure_compiler:
+                                try:
+                                    verify_fonts(fonts,structure_compiler)
+                                except (ValueError,KeyError,TypeError,ImportError,OSError):
+                                    print("Original first Start font waits: arm11=false scene=false")
+                                else:
+                                    print("Original first Start font waits: arm11=true font_handles=fixture scene=false")
+                        exclusive_write(first_start_source,(factory+entry+emitted+title+fx_init+fonts).encode("ascii"))
                 except (KeyError,ValueError,TypeError,AttributeError,OSError):
                     print("Original first Start FX continuation: phase=unverified execution=false")
                 else:
