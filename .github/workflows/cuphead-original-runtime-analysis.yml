@@ -640,16 +640,30 @@ jobs:
           game="$(cat /tmp/cuphead-game-path.txt)"
           dir="$(mktemp -d "$RUNNER_TEMP/private-title-preloads-XXXXXX")"
           trap 'rm -rf -- "$dir"' EXIT
+          status=0
           python -m tools.cuphead_builder.cuphead_title_preload_sources "$game" \
             build/cuphead-full-runtime-audit/CUPHEAD-MANAGED-METHODS.jsonl \
-            --private-source "$dir/title-preload-names.c"
+            --private-source "$dir/title-preload-names.c" >"$dir/catalog-status.txt" 2>/dev/null || status=$?
+          python - "$dir/catalog-status.txt" <<'PY_STATUS'
+          import re
+          import sys
+          from pathlib import Path
+          from tools.cuphead_builder.cuphead_title_preload_sources import SAFE_REPORT_PHASES
+          phases = "|".join(sorted(SAFE_REPORT_PHASES))
+          allowed = re.compile(rf"Original title scene preload catalogs: (?:phase=(?:{phases})"
+                               r"|atlas_names=[0-9]{1,4} music_names=[0-9]{1,4}) loaded=false")
+          for line in Path(sys.argv[1]).read_text(encoding="utf-8",errors="replace").splitlines():
+              if allowed.fullmatch(line):
+                  print(f"::notice title=Original title preload sources::{line}")
+          PY_STATUS
+          if [ "$status" -ne 0 ]; then exit "$status"; fi
           if ! arm-none-eabi-gcc -march=armv6k -marm -mfloat-abi=hard -mfpu=vfp \
                  -std=c11 -Wall -Wextra -Werror -I tools/cuphead_builder/native \
                  -c "$dir/title-preload-names.c" -o "$dir/title-preload-names.o" >/dev/null 2>&1; then
-            echo "Original title scene preload catalogs: native_compile=false loaded=false"
+            echo "::notice title=Original title preload sources::Original title scene preload catalogs: native_compile=false loaded=false"
             exit 1
           fi
-          echo "Original title scene preload catalogs: native_compile=true loaded=false"
+          echo "::notice title=Original title preload sources::Original title scene preload catalogs: native_compile=true loaded=false"
 
       - name: Resolve the original title audio resource and prefab privately
         continue-on-error: true

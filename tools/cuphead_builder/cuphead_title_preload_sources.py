@@ -1,5 +1,6 @@
 """Read original title preload names from the closed loaders' serialized databases."""
 import argparse
+from contextlib import contextmanager
 from hashlib import sha256
 from pathlib import Path, PurePosixPath
 
@@ -24,6 +25,30 @@ GET_NAMES=0x06000b73
 AWAKE=0x06000b70
 AWAKE_BYTES="889a44f6a113ed6d522800223881ff136a9f29f20066e1e9256d1dc9b68fdfa4"
 DICT="151225020e1d0e"
+
+
+SOURCE_PHASES=frozenset({
+    "resource_index", "startup_resource", "startup_forest", "source_stability",
+    *(f"{bank}_{step}" for bank in ("atlas","music") for step in (
+        "singleton_site", "loader_script", "loader_payload", "database_pointer",
+        "database_script", "database_payload", "database_owner", "dictionary_rows")),
+})
+SAFE_REPORT_PHASES=SOURCE_PHASES | {"managed_route","emit_private","serialized_databases"}
+SOURCE_ERRORS=(ValueError,KeyError,AttributeError,TypeError,OSError,IndexError,RuntimeError,ImportError)
+
+
+class SourceError(ValueError):
+    pass
+
+
+@contextmanager
+def source_phase(label):
+    try:
+        yield
+    except SourceError:
+        raise
+    except SOURCE_ERRORS:
+        raise SourceError(label) from None
 
 
 def need(ok):
@@ -67,25 +92,32 @@ def proof(md,methods,image):
     return key,bound_resource(md,methods)
 
 
-def parsed_script(resources,node,schemas,expected,required):
+def parsed_script(resources,node,schemas,expected,required,label):
     resolver=resources.resolver
-    path,obj=resources.reader(node)
-    digest=file_sha(path)
-    head=script_header(obj)
-    script=resources.follow(node,head["m_Script"],"MonoScript")
-    script_path,_=resources.reader(script)
-    script_digest=file_sha(script_path)
-    script_type=resources.read(script)
-    need(script_type.get("m_AssemblyName") in (GAME,"Assembly-CSharp") and
-         (script_type.get("m_Namespace"),script_type.get("m_ClassName"))==("",expected))
-    try:
-        tree=obj.read_typetree(check_read=True)
-        need(isinstance(tree,dict) and all(k in tree for k in required) and
-             all(tree.get(k)==v for k,v in head.items()))
-    except (ValueError,TypeError,KeyError,AttributeError,RuntimeError):
-        tree,keys=generate_script_payload(obj,head,resolver.cache[path],resolver.external_lists[path],
-                                         resolver.readers[path],resolver,schemas)
-        need(all(k in keys for k in required))
+    with source_phase(label+"_script"):
+        path,obj=resources.reader(node)
+        digest=file_sha(path)
+        head=script_header(obj)
+        script=resources.follow(node,head["m_Script"],"MonoScript")
+        script_path,_=resources.reader(script)
+        script_digest=file_sha(script_path)
+        script_type=resources.read(script)
+        need(script_type.get("m_AssemblyName") in (GAME,"Assembly-CSharp") and
+             (script_type.get("m_Namespace"),script_type.get("m_ClassName"))==("",expected))
+    with source_phase(label+"_payload"):
+        def valid(tree):
+            return (isinstance(tree,dict) and all(k in tree for k in required) and
+                    all(tree.get(k)==v for k,v in head.items()))
+        try:
+            tree=obj.read_typetree(check_read=True)
+            need(valid(tree))
+        except SOURCE_ERRORS:
+            tree,keys=generate_script_payload(obj,head,resolver.cache[path],resolver.external_lists[path],
+                                             resolver.readers[path],resolver,schemas)
+            need(all(k in keys for k in required) and valid(tree))
+    # The MonoScript may live in the same file. Check both reads agree.
+    with source_phase("source_stability"):
+        need(path.name!=script_path.name or digest==script_digest)
     return tree,{path.name:digest,script_path.name:script_digest}
 
 
@@ -117,27 +149,38 @@ def title_names(key,rows):
 
 
 def source_inputs(data,prefab_key,title_key,loader):
-    resources=Resources(data,loader)
-    schemas=ManagedScriptSchemas(data)
-    managers={p.name:file_sha(p) for p in resources.manager_paths}
-    source,pointer=lookup_boot_resource(resources.manager_trees(),prefab_key)
-    _,owners,_=resource_prefab(resources,source,pointer)
-    nodes=[row for owner in owners for row in owner["components"] if row.get("kind")=="MonoBehaviour"]
+    with source_phase("resource_index"):
+        resources=Resources(data,loader)
+        schemas=ManagedScriptSchemas(data)
+        managers={p.name:file_sha(p) for p in resources.manager_paths}
+    with source_phase("startup_resource"):
+        source,pointer=lookup_boot_resource(resources.manager_trees(),prefab_key)
+    with source_phase("startup_forest"):
+        _,owners,_=resource_prefab(resources,source,pointer)
+        nodes=[row for owner in owners for row in owner["components"] if row.get("kind")=="MonoBehaviour"]
     results=[]
-    for tag,name in KINDS:
-        matches=[tuple(row["scope"]) for row in nodes if tuple(row.get("script",())) in
-                 [(asm,"",name) for asm in (GAME,"Assembly-CSharp")]]
-        need(len(matches)==1)
-        component=matches[0]
-        fields,loader_sources=parsed_script(resources,component,schemas,name,("sceneAssetDatabase",))
-        db=resources.follow(component,fields.get("sceneAssetDatabase"),"MonoBehaviour")
-        values,db_sources=parsed_script(resources,db,schemas,"RuntimeSceneAssetDatabase",("INTERNAL_sceneAssetMappings",))
-        need(values.get("m_GameObject")=={"m_FileID":0,"m_PathID":0})
-        result=title_names(title_key,values["INTERNAL_sceneAssetMappings"])
-        for file,digest in (*loader_sources.items(),*db_sources.items()):
-            need(managers.setdefault(file,digest)==digest)
+    for (tag,name),bank in zip(KINDS,("atlas","music"),strict=True):
+        with source_phase(bank+"_singleton_site"):
+            matches=[tuple(row["scope"]) for row in nodes if tuple(row.get("script",())) in
+                     [(asm,"",name) for asm in (GAME,"Assembly-CSharp")]]
+            need(len(matches)==1)
+            component=matches[0]
+        fields,loader_sources=parsed_script(resources,component,schemas,name,("sceneAssetDatabase",),
+                                            bank+"_loader")
+        with source_phase(bank+"_database_pointer"):
+            db=resources.follow(component,fields["sceneAssetDatabase"],"MonoBehaviour")
+        values,db_sources=parsed_script(resources,db,schemas,"RuntimeSceneAssetDatabase",
+                                          ("INTERNAL_sceneAssetMappings",),bank+"_database")
+        with source_phase(bank+"_database_owner"):
+            need(values.get("m_GameObject")=={"m_FileID":0,"m_PathID":0})
+        with source_phase(bank+"_dictionary_rows"):
+            result=title_names(title_key,values["INTERNAL_sceneAssetMappings"])
+        with source_phase("source_stability"):
+            for file,digest in (*loader_sources.items(),*db_sources.items()):
+                need(managers.setdefault(file,digest)==digest)
         results.append((tag,result))
-    need(all(file_sha(data/file)==digest for file,digest in managers.items()))
+    with source_phase("source_stability"):
+        need(all(file_sha(data/file)==digest for file,digest in managers.items()))
     return tuple(results)
 
 
@@ -193,7 +236,9 @@ def main(argv=None):
         phase="emit_private"
         need(file_sha(assembly)==image)
         exclusive_write(args.private_source,emit(title,rows))
-    except (ValueError,KeyError,AttributeError,TypeError,OSError,IndexError,RuntimeError,ImportError):
+    except SOURCE_ERRORS as exc:
+        if isinstance(exc,SourceError) and str(exc) in SOURCE_PHASES:
+            phase=str(exc)
         print(f"Original title scene preload catalogs: phase={phase} loaded=false")
         return 1
     print(f"Original title scene preload catalogs: atlas_names={len(rows[0][1] or ())} "

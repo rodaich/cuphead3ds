@@ -1,5 +1,8 @@
 import os
 import unittest
+from pathlib import Path
+from types import SimpleNamespace
+from unittest.mock import Mock,patch
 
 from tools.cuphead_builder import cuphead_title_preload_sources as source
 from tools.cuphead_builder.cuphead_player_template_native import run_private_arm11
@@ -16,6 +19,42 @@ class TitlePreloadSourceTests(unittest.TestCase):
             source.title_names("scene_title",rows+[{"sceneName":"Scene_title","assetNames":[]}])
         with self.assertRaises(ValueError):
             source.title_names("scene_title",[{"sceneName":"scene_title","assetNames":None}])
+
+    def test_original_catalog_rejects_nonunique_loader_site_without_guessing(self):
+        resources=SimpleNamespace(manager_paths=(),manager_trees=lambda:())
+        lookup=(("fixture",4),{"m_FileID":0,"m_PathID":5})
+        node={"kind":"MonoBehaviour","scope":("fixture",6),"script":(source.GAME,"","SpriteAtlasLoader")}
+        for nodes in ([],[node,node]):
+            with self.subTest(matches=len(nodes)), patch.object(source,"Resources",return_value=resources), \
+                    patch.object(source,"lookup_boot_resource",return_value=lookup), \
+                    patch.object(source,"resource_prefab",return_value=(None,[{"components":nodes}],None)), \
+                    patch.object(source,"parsed_script") as load:
+                with self.assertRaisesRegex(source.SourceError,"^atlas_singleton_site$"):
+                    source.source_inputs(Path("."),"fixture","title",None)
+                load.assert_not_called()
+
+    def test_loader_schema_requires_same_original_header_and_reports_fixed_phase(self):
+        component=("fixture",1)
+        script=("fixture",2)
+        loc=Path("fixture")
+        header={"m_Script":{"m_FileID":0,"m_PathID":2},"m_Enabled":1}
+        data={"sceneAssetDatabase":{"m_FileID":0,"m_PathID":4}}
+        object_reader=Mock()
+        object_reader.read_typetree.return_value=header
+        graph=SimpleNamespace(cache={loc:{}},external_lists={loc:[]},readers={loc:{}})
+        resources=SimpleNamespace(resolver=graph,reader=lambda n:(loc,object_reader),
+                                  follow=lambda node,pointer,kind:script,
+                                  read=lambda n:{"m_AssemblyName":source.GAME,"m_Namespace":"",
+                                                 "m_ClassName":"SpriteAtlasLoader"})
+        with patch.object(source,"file_sha",return_value="fixture"),patch.object(source,"script_header",return_value=header), \
+                patch.object(source,"generate_script_payload",return_value=({**header,**data},tuple(data))) as generated:
+            parsed,digest=source.parsed_script(resources,component,object(),"SpriteAtlasLoader",
+                                                tuple(data),"atlas_loader")
+            self.assertEqual(parsed["sceneAssetDatabase"],data["sceneAssetDatabase"])
+            self.assertEqual(digest,{"fixture":"fixture"})
+            generated.return_value=({**header,**data,"m_Enabled":0},tuple(data))
+            with self.assertRaisesRegex(source.SourceError,"^atlas_loader_payload$"):
+                source.parsed_script(resources,component,object(),"SpriteAtlasLoader",tuple(data),"atlas_loader")
 
     @unittest.skipUnless(os.getenv("ARM11_CC"),"requires ARM11 compiler")
     def test_original_preload_shape_preserves_present_array_and_fresh_empty_miss(self):
