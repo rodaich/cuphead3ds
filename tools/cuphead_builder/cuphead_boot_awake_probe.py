@@ -600,6 +600,22 @@ def probe(assembly,methods_path,boot_scene,prefab,*,first_awake_source=None,pref
                                     print("Original first Start FX initialize: arm11=false scene=false")
                                 else:
                                     print("Original first Start FX initialize: arm11=true services=fixture scene=false")
+                        from .cuphead_start_fx_animation_arm import prove as prove_fx_anim,emit as emit_fx_anim,verify_arm11 as verify_fx_anim
+                        fx_anim=""
+                        if fx_init:
+                            try:
+                                prove_fx_anim(md,game,digest,initializer_verified=True)
+                                fx_anim=emit_fx_anim(game)
+                            except (ValueError,KeyError,TypeError,AttributeError,OSError):
+                                print("Original first Start FX animation: phase=unverified scene=false")
+                            else:
+                                if structure_compiler:
+                                    try:
+                                        verify_fx_anim(fx_anim,structure_compiler)
+                                    except (ValueError,KeyError,TypeError,ImportError,OSError):
+                                        print("Original first Start FX animation: arm11=false scene=false")
+                                    else:
+                                        print("Original first Start FX animation: arm11=true clock_rng=fixture scene=false")
                         from .cuphead_start_fonts_arm import prove as prove_fonts,emit as emit_fonts,verify_arm11 as verify_fonts
                         fonts=""
                         try:
@@ -615,7 +631,7 @@ def probe(assembly,methods_path,boot_scene,prefab,*,first_awake_source=None,pref
                                     print("Original first Start font waits: arm11=false scene=false")
                                 else:
                                     print("Original first Start font waits: arm11=true font_handles=fixture scene=false")
-                        exclusive_write(first_start_source,(factory+entry+emitted+title+fx_init+fonts).encode("ascii"))
+                        exclusive_write(first_start_source,(factory+entry+emitted+title+fx_init+fx_anim+fonts).encode("ascii"))
                 except (KeyError,ValueError,TypeError,AttributeError,OSError):
                     print("Original first Start FX continuation: phase=unverified execution=false")
                 else:
