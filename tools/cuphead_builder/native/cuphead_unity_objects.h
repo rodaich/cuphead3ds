@@ -32,6 +32,14 @@ typedef struct {
  * a callback schedule, or a set_enabled compatibility implementation. */
 int cup_u_restore_authored_behaviour_batch(uint32_t,const CupAuthoredBehaviour *,uint32_t);
 int cup_u_read_authored_behaviour_enabled(const unsigned char *,uint32_t *);
+int cup_u_read_current_behaviour_enabled(const unsigned char *,uint32_t *);
+/* Exact scoped script with known lifecycle methods only. The stored state
+ * changes before its synchronous OnEnable/OnDisable when the owner is
+ * active in hierarchy. This is not a GameObject activation implementation. */
+typedef int (*CupBehaviourLifecycle)(void *,unsigned char *,uint32_t);
+int cup_u_set_behaviour_enabled_scoped(unsigned char *,uint32_t,uint32_t,
+                                      CupBehaviourLifecycle,void *);
+
 
 int cup_u_set_monobehaviour_use_gui_layout(const unsigned char *receiver, uint32_t enabled);
 int cup_u_read_monobehaviour_use_gui_layout(const unsigned char *receiver, uint32_t *out);

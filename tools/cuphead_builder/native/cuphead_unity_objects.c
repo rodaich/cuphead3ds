@@ -30,6 +30,7 @@ typedef struct {
     CupTransformPoseWords local_pose;
     uint16_t authored_rect_slot;
     uint8_t authored_behaviour_enabled; /* 0 unknown, 1 disabled, 2 enabled. */
+    uint8_t current_behaviour_enabled, behaviour_dispatching;
 } Entry;
 
 static Entry entries[MAX_OBJECTS];
@@ -117,6 +118,7 @@ int cup_u_register(unsigned char *object, unsigned char *game_object)
     entry->tag_name = 0;
     entry->authored_rect_slot = 0;
     entry->authored_behaviour_enabled = 0;
+    entry->current_behaviour_enabled = entry->behaviour_dispatching = 0;
     entry->owner = owner;
     entry->type = type;
     entry->alive = 1;
@@ -272,6 +274,7 @@ int cup_u_restore_authored_behaviour_batch(uint32_t generation,
     for (uint32_t i=0;i<count_rows;++i) {
         proved[i]->verified_monobehaviour=1;
         proved[i]->authored_behaviour_enabled=(uint8_t)(rows[i].enabled+1u);
+        proved[i]->current_behaviour_enabled=proved[i]->authored_behaviour_enabled;
     }
     return 1;
 }
@@ -283,6 +286,35 @@ int cup_u_read_authored_behaviour_enabled(const unsigned char *receiver,uint32_t
         return 0;
     *out=e->authored_behaviour_enabled-1u;
     return 1;
+}
+
+int cup_u_read_current_behaviour_enabled(const unsigned char *receiver,uint32_t *out)
+{
+    Entry *e=managed_behaviour_entry(receiver);
+    if (!out || !e || !e->current_behaviour_enabled) return 0;
+    *out=e->current_behaviour_enabled-1u;
+    return 1;
+}
+
+int cup_u_set_behaviour_enabled_scoped(unsigned char *receiver,uint32_t type,uint32_t enabled,
+                                      CupBehaviourLifecycle invoke,void *context)
+{
+    Entry *e=managed_behaviour_entry(receiver);
+    if (!e || e->type!=type || !e->verified_monobehaviour || !e->current_behaviour_enabled ||
+        e->behaviour_dispatching || enabled>1u || !invoke) return 0;
+    if (e->current_behaviour_enabled==enabled+1u) return 1;
+    unsigned char *transform=cup_u_get_unique_exact_component(receiver,CUP_NATIVE_TRANSFORM);
+    uint32_t active=0;
+    if (!cup_u_read_transform_owner_active_in_hierarchy(transform,CUP_NATIVE_TRANSFORM,&active))
+        return 0;
+    e->current_behaviour_enabled=(uint8_t)(enabled+1u);
+    if (!active) return 1;
+    const uint32_t g=cup_rt_generation();
+    e->behaviour_dispatching=1;
+    const int ok=invoke(context,receiver,enabled);
+    if (g!=cup_rt_generation()) return 0;
+    e->behaviour_dispatching=0;
+    return ok==1 && managed_behaviour_entry(receiver)==e;
 }
 
 int cup_u_set_monobehaviour_use_gui_layout(const unsigned char *receiver, uint32_t enabled)

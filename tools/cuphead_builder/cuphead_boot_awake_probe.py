@@ -585,7 +585,22 @@ def probe(assembly,methods_path,boot_scene,prefab,*,first_awake_source=None,pref
                                     print("Original first Start title child: arm11=false execution=false")
                                 else:
                                     print("Original first Start title child: arm11=true settings=fixture scene=false")
-                        exclusive_write(first_start_source,(factory+entry+emitted+title).encode("ascii"))
+                        from .cuphead_start_fx_initialize_arm import prove as prove_fx_init,emit as emit_fx_init,verify_arm11 as verify_fx_init
+                        fx_init=""
+                        try:
+                            prove_fx_init(md,game,digest)
+                            fx_init=emit_fx_init(game)
+                        except (ValueError,KeyError,TypeError,AttributeError,OSError):
+                            print("Original first Start FX initialize: phase=unverified scene=false")
+                        else:
+                            if structure_compiler:
+                                try:
+                                    verify_fx_init(fx_init,structure_compiler)
+                                except (ValueError,KeyError,TypeError,ImportError,OSError):
+                                    print("Original first Start FX initialize: arm11=false scene=false")
+                                else:
+                                    print("Original first Start FX initialize: arm11=true services=fixture scene=false")
+                        exclusive_write(first_start_source,(factory+entry+emitted+title+fx_init).encode("ascii"))
                 except (KeyError,ValueError,TypeError,AttributeError,OSError):
                     print("Original first Start FX continuation: phase=unverified execution=false")
                 else:
