@@ -222,7 +222,7 @@ int main(void)
     if (!cup_rt_bind_arena(arena,sizeof arena)) return 1;
     value=cup_rt_new(CUP_BOOT_SETTINGS_TYPE,56u);
     unsigned char *load=0,*owner=0,*iter=0,*current=value;
-    unsigned more=3;
+    uint32_t more=3;
     const CupStartTitleSource source={&good,settings};
     if (!value || !cup_start_title_factory(&load,&owner,&iter) || !load || load[0] ||
         !cup_rt_matches_payload(owner,CUP_START_TITLE_OVERRIDE,4u) ||

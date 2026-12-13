@@ -210,8 +210,9 @@ int main(void)
         !cup_rt_store_ref(it,data,CUP_START_TITLE_DATA) ||
         !cup_rt_store_ref(it+4u,override,CUP_START_TITLE_OVERRIDE)) return 3;
     data[0]=1u;
+    uint32_t next_gap=1u;
     for (unsigned i=0;i<50u;++i) {
-        if (i%3u==1u) continue;
+        if (i==next_gap) { next_gap+=3u; continue; }
         handles[i]=cup_rt_new(CUP_START_TITLE_HANDLE,4u);
         unsigned char *slot=cup_rt_array_reference_slot(font_handles,CUP_START_FONT_HANDLES,i);
         if (!handles[i] || !slot || !cup_rt_store_ref(slot,handles[i],CUP_START_TITLE_HANDLE)) return 4;

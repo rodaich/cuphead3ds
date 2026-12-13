@@ -138,7 +138,7 @@ def verify_arm11(source,compiler):
     from .cuphead_player_template_native import run_private_arm11
     run_private_arm11(source+r"""
 static _Alignas(8) unsigned char arena[32768];
-static unsigned visits;
+static unsigned visits,next_null;
 static unsigned char *seen[50];
 static int matches(const unsigned char *managed,const uint16_t *source)
 {
@@ -158,7 +158,8 @@ static int visit(void *ctx,uint32_t type,uint32_t ordinal,const unsigned char *b
     if (type!=r->kind || ordinal!=r->ordinal || !matches(bundle,r->bundle) ||
         (type==CUP_START_FONT_LEGACY ? !matches(asset,r->asset) : !!asset)) return 0;
     unsigned char *handle=0;
-    if (visits%3u!=0u) {
+    if (visits==next_null) next_null+=3u;
+    else {
         handle=cup_rt_new(CUP_START_TITLE_HANDLE,4u);
         if (!handle) return 0;
     }

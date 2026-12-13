@@ -647,7 +647,18 @@ def probe(assembly,methods_path,boot_scene,prefab,*,first_awake_source=None,pref
                                         print("Original first Start font dispatch: arm11=false scene=false")
                                     else:
                                         print("Original first Start font dispatch: arm11=true legacy=20 tmp=30 requests=fixture scene=false")
-                        exclusive_write(first_start_source,(factory+entry+emitted+title+fx_init+fx_anim+fonts+font_dispatch).encode("ascii"))
+                        original_start=factory+entry+emitted+title+fx_init+fx_anim+fonts+font_dispatch
+                        if title and fx_init and fx_anim and fonts and font_dispatch:
+                            from .cuphead_boot_start_flow_arm import emit as emit_flow,verify_arm11 as verify_flow
+                            original_start+=emit_flow()
+                            if structure_compiler:
+                                try:
+                                    verify_flow(original_start,settings_at,structure_compiler)
+                                except (ValueError,KeyError,TypeError,ImportError,OSError):
+                                    print("Original first Start flow: arm11=false scene=false")
+                                else:
+                                    print("Original first Start flow: arm11=true through_pc8=true services=fixture scene=false")
+                        exclusive_write(first_start_source,original_start.encode("ascii"))
                 except (KeyError,ValueError,TypeError,AttributeError,OSError):
                     print("Original first Start FX continuation: phase=unverified execution=false")
                 else:
