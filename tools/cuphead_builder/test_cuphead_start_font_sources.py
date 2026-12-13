@@ -1,10 +1,11 @@
+import struct
 import unittest
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from types import SimpleNamespace as Obj
 
 from tools.cuphead_builder.cuphead_start_font_sources import (
-    FontSourceError,inspect,verify_bank,
+    FontSourceError,inspect,verify_bank,legacy_sfnt,
 )
 
 
@@ -33,6 +34,16 @@ def cabset(kind):
                            [entry("assets/a.mat",3),entry("assets/b.asset",4)])
     src.objects[1]=row(src,1,"AssetBundle",bundle)
     return {"CAB-main":src,"CAB-script":script_source},bundle
+
+
+def synthetic_sfnt():
+    tables=[(b"head",54),(b"cmap",4),(b"maxp",6),(b"glyf",6),(b"loca",4)]
+    raw=bytearray(struct.pack(">4sHHHH",b"\0\1\0\0",len(tables),0,0,0))
+    offset=12+16*len(tables)
+    for name,size in tables:
+        raw.extend(struct.pack(">4sIII",name,0,offset,size))
+        offset+=(size+3)&~3
+    return bytes(raw)+bytes(offset-len(raw))
 
 
 class FontSourceTests(unittest.TestCase):
@@ -68,6 +79,33 @@ class FontSourceTests(unittest.TestCase):
         bundle.m_Container[0][1].asset=ptr(0,2)
         with self.assertRaisesRegex(FontSourceError,"font_tmp_script"):
             inspect(members,2,"unused")
+
+    def test_sfnt_validation_and_private_payload_capture(self):
+        blob=synthetic_sfnt()
+        self.assertEqual(legacy_sfnt(list(blob)),blob)
+        broken=bytearray(blob)
+        struct.pack_into(">I",broken,12+16+8,12+16*5)
+        with self.assertRaisesRegex(FontSourceError,"font_legacy_payload_directory"):
+            legacy_sfnt(bytes(broken))
+        with self.assertRaisesRegex(FontSourceError,"font_legacy_payload_magic"):
+            legacy_sfnt(b"ttcf"+blob[4:])
+        with TemporaryDirectory() as tmp:
+            root=Path(tmp)
+            bank=tuple((k,i,f"font_{k}_{i}","a(Font)") for k,n in ((1,20),(2,30)) for i in range(1,n+1))
+            for _,_,name,_ in bank:
+                (root/name).write_bytes(b"fixture")
+            def load(path,stamp,visit):
+                members,_=cabset(int(path.name.split("_")[1]))
+                obj=members["CAB-main"].objects[2]
+                obj.read=lambda:Obj(m_FontData=list(blob) if path.name=="font_1_1" else [])
+                return visit(members,None)
+            payloads={}
+            rows,problems=verify_bank(root,bank,loader=load,legacy_payloads=payloads)
+            self.assertEqual(problems,{})
+            self.assertEqual(payloads,{1:blob})
+            self.assertEqual(rows[0]["legacy_payload"]["file"],"font-01.sfnt")
+            self.assertEqual(rows[1]["payload_blocked"],"font_legacy_payload_empty")
+            self.assertNotIn("legacy_payload",rows[20])
 
     def test_exact_route_physical_admission_and_private_coverage(self):
         with TemporaryDirectory() as temp:

@@ -540,7 +540,8 @@ jobs:
           GAME="$(cat /tmp/cuphead-game-path.txt)"
           python -m tools.cuphead_builder.cuphead_start_font_sources "$GAME" \
             build/cuphead-full-runtime-audit/CUPHEAD-MANAGED-METHODS.jsonl \
-            "$RUNNER_TEMP/private-opening-fonts.json"
+            "$RUNNER_TEMP/private-opening-fonts.json" \
+            --private-legacy-payload "$RUNNER_TEMP/private-opening-font-payload"
 
       - name: Compile the verified first original Awake without placeholder layouts
         continue-on-error: true

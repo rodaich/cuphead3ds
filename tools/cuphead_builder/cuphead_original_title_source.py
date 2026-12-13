@@ -79,6 +79,8 @@ def read_title_source(installation, *, _native=None):
 
 def bind_native_title(graph,scripts,metadata,image,plan,candidates):
     """Compile an all-or-nothing structural scene, never partial admission."""
+    from .cuphead_boot_prefab_abi import (SAFE_STORAGE_GAPS,SAFE_MANAGED_BASE_TYPES,
+                                           SAFE_UI_REFERENCE_FAMILIES)
     from .cuphead_playerinput_layout import playerinput_layout_from_metadata
     from .cuphead_stage_managed_storage import RawStorage, StageStorageError
     from .cuphead_stage_forest_binding import (bind_forest,bind_source_scalars,bind_title_view_state,
@@ -103,6 +105,17 @@ def bind_native_title(graph,scripts,metadata,image,plan,candidates):
         raise ValueError("title_native_type_coverage")
     layouts=[]
     ui=None
+    gaps=Counter()
+    families=Counter()
+    def mark(scope,exc):
+        label=str(exc) if str(exc) in SAFE_STORAGE_GAPS else "other"
+        gaps[scope+"_"+label]+=1
+        for field in ("base_type","type_name"):
+            value=exc.private.get(field)
+            if value:
+                category=SAFE_MANAGED_BASE_TYPES.get(value) or SAFE_UI_REFERENCE_FAMILIES.get(value) or "other"
+                families[scope+"_"+category]+=1
+
     if candidates:
         raw=RawStorage(metadata,image)
         canonical=(playerinput_layout_from_metadata(metadata,image),)
@@ -110,25 +123,30 @@ def bind_native_title(graph,scripts,metadata,image,plan,candidates):
         for namespace,name in sorted({x["script"][1:] for x in candidates if x["lookup"]=="game_type_found"}):
             try:
                 layouts.append(raw.build(("Assembly-CSharp.dll",namespace,name),canonical))
-            except StageStorageError:
+            except StageStorageError as exc:
+                mark("game",exc)
                 failures+=1
         ui_failures=0
         if ui_candidates:
             try:
                 linked=raw.linked_ui()
-            except StageStorageError:
+            except StageStorageError as exc:
+                mark("ui_image",exc)
                 ui_failures=len(ui_candidates)
             else:
                 proofs=[]
                 for namespace,name in sorted({x["script"][1:] for x in ui_candidates}):
                     try:
                         proofs.append(linked.build(("UnityEngine.UI.dll",namespace,name),canonical))
-                    except StageStorageError:
+                    except StageStorageError as exc:
+                        mark("ui",exc)
                         ui_failures+=1
                 ui=(linked.digest,tuple(proofs))
         if failures or ui_failures:
+            reasons=",".join(f"{k}:{v}" for k,v in sorted(gaps.items()))
+            based=",".join(f"{k}:{v}" for k,v in sorted(families.items())) or "none"
             print(f"Original title ABI coverage: unavailable_game_layouts={failures} "
-                  f"unavailable_ui_layouts={ui_failures}")
+                  f"unavailable_ui_layouts={ui_failures} blockers={reasons} families={based}")
             raise ValueError("title_native_managed_layout")
     abi=dict(mono_scripts=scripts,managed_capabilities=tuple(r["authoritative_component"] for r in layouts),
              assembly_sha256=image,engine_sizes=sizes,title=True,linked_ui=ui)

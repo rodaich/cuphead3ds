@@ -5,10 +5,12 @@ AssetBundle.LoadAllAssets, glyph extraction, or native text rendering.
 """
 import argparse
 from collections import Counter
+from hashlib import sha256
 import json
 import re
 from pathlib import Path,PurePosixPath
 import stat
+import struct
 
 from .cuphead_arm11_aot import read_methods
 from .cuphead_bundle_texture_payload import _stamp,read_payload_bundle,MAX_BUNDLE_FILE
@@ -138,7 +140,55 @@ def inspect(members,kind,filename):
     return result
 
 
-def verify_bank(root,routes,*,loader=read_payload_bundle):
+
+MAX_FONT_BYTES=16<<20
+MAX_FONT_BANK_BYTES=80<<20
+SFNT_TAGS={b"\x00\x01\x00\x00",b"OTTO",b"true"}
+
+
+def legacy_sfnt(data):
+    """Verify an embedded standalone font's bounded table directory.
+
+    Collections and Unity glyph-only fonts are not guessed as SFNT. This
+    does not parse glyph bytecode or prove Unity text-rendering semantics.
+    """
+    check(type(data) in (bytes,list) and len(data)<=MAX_FONT_BYTES,"font_legacy_payload_bound")
+    check(len(data)>=12,"font_legacy_payload_empty")
+    try:
+        raw=bytes(data)
+    except (ValueError,TypeError,OverflowError):
+        raise FontSourceError("font_legacy_payload_shape") from None
+    check(raw[:4] in SFNT_TAGS,"font_legacy_payload_magic")
+    count,=struct.unpack_from(">H",raw,4)
+    base=12+16*count
+    check(1<=count<=256 and base<=len(raw),"font_legacy_payload_directory")
+    tables={}
+    regions=[]
+    for i in range(count):
+        tag,_,offset,length=struct.unpack_from(">4sIII",raw,12+16*i)
+        check(all(32<=v<=126 for v in tag),
+              "font_legacy_payload_directory")
+        check(tag not in tables and not (offset&3) and base<=offset<=len(raw) and length<=len(raw)-offset,
+              "font_legacy_payload_directory")
+        tables[tag]=length
+        if length:
+            regions.append((offset,offset+length))
+    regions.sort()
+    check(all(a[1]<=b[0] for a,b in zip(regions,regions[1:])) and tables.get(b"head",0)>=54 and
+          tables.get(b"cmap",0)>=4 and tables.get(b"maxp",0)>=6,"font_legacy_payload_directory")
+    check((raw[:4]==b"OTTO" and (tables.get(b"CFF ",0) or tables.get(b"CFF2",0))) or
+          (raw[:4]!=b"OTTO" and tables.get(b"glyf",0) and tables.get(b"loca",0)),
+          "font_legacy_payload_outlines")
+    return raw
+
+
+def capture_legacy_font(members,verified):
+    cab,pid=verified["cab"],verified["path"]
+    item=members[cab].objects[pid]
+    check(item.type.name=="Font" and item.assets_file is members[cab],"font_legacy_class")
+    return legacy_sfnt(getattr(item.read(),"m_FontData",None))
+
+def verify_bank(root,routes,*,loader=read_payload_bundle,legacy_payloads=None):
     root=Path(root)
     check(root.is_dir() and not root.is_symlink(),"font_bank_root")
     root=root.resolve(strict=True)
@@ -147,6 +197,7 @@ def verify_bank(root,routes,*,loader=read_payload_bundle):
     rows=[]
     reasons=Counter()
     consumed=0
+    packed=0
     for kind,ordinal,name,filename in routes:
         check(type(name) is str and re.fullmatch("[a-z0-9_]{1,160}",name),"font_bank_routes")
         row={"kind":kind,"ordinal":ordinal,"bundle":name}
@@ -159,10 +210,29 @@ def verify_bank(root,routes,*,loader=read_payload_bundle):
             consumed+=st.st_size
             stamp=_stamp(st)
             digest=file_sha(path)
-            row["objects"]=loader(path,stamp,lambda members,_:inspect(members,kind,filename))
+            payload=None
+            def visit(members,_):
+                nonlocal payload
+                objects=inspect(members,kind,filename)
+                if kind==1 and legacy_payloads is not None:
+                    try:
+                        payload=capture_legacy_font(members,objects[0])
+                        check(len(payload)<=MAX_FONT_BANK_BYTES-packed,"font_legacy_payload_bound")
+                    except FontSourceError as exc:
+                        row["payload_blocked"]=str(exc)
+                        payload=None
+                    except (ValueError,TypeError,OSError,KeyError,IndexError,AttributeError,RuntimeError,EOFError):
+                        row["payload_blocked"]="font_legacy_payload_unverified"
+                return objects
+            row["objects"]=loader(path,stamp,visit)
             check(_stamp(path.stat(follow_symlinks=False))==stamp and file_sha(path)==digest and
                   _stamp(path.stat(follow_symlinks=False))==stamp,"font_bundle_changed")
             row["sha256"]=digest
+            if payload is not None:
+                row["legacy_payload"]={"file":f"font-{ordinal:02d}.sfnt","bytes":len(payload),
+                                       "sha256":sha256(payload).hexdigest()}
+                legacy_payloads[ordinal]=payload
+                packed+=len(payload)
         except FontSourceError as exc:
             reasons[str(exc)]+=1
             row={"kind":kind,"ordinal":ordinal,"bundle":name,"blocked":str(exc)}
@@ -178,6 +248,7 @@ def main(argv=None):
     p.add_argument("installation",type=Path)
     p.add_argument("methods",type=Path)
     p.add_argument("private_output",type=Path)
+    p.add_argument("--private-legacy-payload",type=Path)
     args=p.parse_args(argv)
     try:
         data=data_directory(args.installation)
@@ -187,7 +258,12 @@ def main(argv=None):
             routes=prove(md,read_methods(args.methods,"Assembly-CSharp.dll"),file_sha(managed))
         finally:
             md.close()
-        rows,reasons=verify_bank(data/"StreamingAssets"/"AssetBundles",routes)
+        blobs={} if args.private_legacy_payload else None
+        rows,reasons=verify_bank(data/"StreamingAssets"/"AssetBundles",routes,legacy_payloads=blobs)
+        if blobs is not None:
+            args.private_legacy_payload.mkdir(mode=0o700)
+            for ordinal,raw in blobs.items():
+                exclusive_write(args.private_legacy_payload/f"font-{ordinal:02d}.sfnt",raw)
         private={"schema":"boot-font-source-v1","raw_order_is_not_runtime_order":True,"rows":rows}
         exclusive_write(args.private_output,json.dumps(private,separators=(",",":")).encode("ascii"))
     except (ValueError,TypeError,OSError,KeyError,IndexError,AttributeError,RuntimeError):
@@ -198,6 +274,10 @@ def main(argv=None):
     blockers=",".join(f"{k}:{v}" for k,v in sorted(reasons.items())) or "none"
     print(f"Original first Start font sources: legacy={legacy}/20 tmp={tmp}/30 "
           f"blockers={blockers} runtime_order=false rendering=false")
+    if blobs is not None:
+        payload_gaps=Counter(r["payload_blocked"] for r in rows if "payload_blocked" in r)
+        report=",".join(f"{k}:{v}" for k,v in sorted(payload_gaps.items())) or "none"
+        print(f"Original legacy font payload: verified_sfnt={len(blobs)}/20 blockers={report} rendering=false")
     return int(bool(reasons))
 
 
