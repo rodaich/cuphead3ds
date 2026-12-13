@@ -80,7 +80,7 @@ def prepare(root,player,game,digest):
     rows=read_exact_texture_bundle(player,game,identities)
     need(0<len(rows)<=MAX_ROWS and len({tuple(row[:4]) for row in rows})==len(rows))
     need(file_sha(path)==bundle_sha)
-    private={"source_sha":digest,"bundle_sha":bundle_sha,"textures":rows}
+    private={"source_sha":digest,"bundle_sha":bundle_sha,"bundle_route":path.name,"textures":rows}
     exclusive_write(root/"screen-fx-source.private.json",json.dumps(private,separators=(",",":")).encode("ascii"))
     return len(rows)
 

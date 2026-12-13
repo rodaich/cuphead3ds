@@ -532,6 +532,22 @@ def main():
             exclusive_write(root/"screen-fx-plan.private.c",fx_plan.encode("ascii"))
             print(f"Original first Start FX Windows: textures={len(order)} order_verified=true "
                   "ordered_texture_plan=true execution_3ds=false")
+            from .cuphead_start_fx_payload import prepare_payload
+            archive=root/"screen-fx-mips.private.bin"
+            try:
+                catalog=prepare_payload(root/"player",fx_source,order,archive)
+                exclusive_write(root/"screen-fx-mips.private.json",
+                                json.dumps(catalog,separators=(",",":")).encode("ascii"))
+            except (OSError,ValueError,KeyError,TypeError,IndexError,RuntimeError,EOFError) as exc:
+                safe={"unsupported_atlas_source_dimensions","unsupported_unity_texture_format",
+                      "unverified_mip_count","unverified_texture_byte_span","invalid_bc7_block_mode",
+                      "unverified_stream_metadata","unverified_unity_platform",
+                      "unsupported_texture_shape","start_fx_order_unverified"}
+                label=str(exc) if str(exc) in safe else "unverified"
+                print(f"Original first Start FX payload: phase={label} payloads=false rendering=false")
+            else:
+                print(f"Original first Start FX payload: textures={len(catalog['rows'])} "
+                      "full_mip_chains=true rendering=false")
             if args.prove_native:
                 from .cuphead_start_fx_order import verify_cache_arm11
                 try:
