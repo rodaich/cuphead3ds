@@ -570,7 +570,22 @@ def probe(assembly,methods_path,boot_scene,prefab,*,first_awake_source=None,pref
                     emitted=emit_fx(game)
                     if first_start_source is not None:
                         from .cuphead_stage_forest_binding import exclusive_write
-                        exclusive_write(first_start_source,(factory+entry+emitted).encode("ascii"))
+                        from .cuphead_start_title_arm import prove as prove_title,emit as emit_title,verify_arm11 as verify_title
+                        title=""
+                        try:
+                            settings_at=prove_title(md,game,digest)
+                            title=emit_title(game,settings_at)
+                        except (ValueError,KeyError,TypeError,AttributeError,OSError):
+                            print("Original first Start title child: phase=unverified execution=false")
+                        else:
+                            if structure_compiler:
+                                try:
+                                    verify_title(title,settings_at,structure_compiler)
+                                except (ValueError,KeyError,TypeError,ImportError,OSError):
+                                    print("Original first Start title child: arm11=false execution=false")
+                                else:
+                                    print("Original first Start title child: arm11=true settings=fixture scene=false")
+                        exclusive_write(first_start_source,(factory+entry+emitted+title).encode("ascii"))
                 except (KeyError,ValueError,TypeError,AttributeError,OSError):
                     print("Original first Start FX continuation: phase=unverified execution=false")
                 else:
