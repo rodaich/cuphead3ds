@@ -1,6 +1,7 @@
 #ifndef CUPHEAD_ORIGINAL_CLOCK_H
 #define CUPHEAD_ORIGINAL_CLOCK_H
 #include <stdint.h>
+#include "cuphead_clock_action_list.h"
 
 typedef int (*CupClockChanged)(void *,unsigned char *);
 
@@ -10,6 +11,8 @@ typedef int (*CupClockChanged)(void *,unsigned char *);
  * GCFreeActionList.Call, not an engine-time notification or an empty stub. */
 int cup_aot_clock_publish(uint32_t generation,unsigned char *delta,unsigned char *event,
                           CupClockChanged,void *context);
+/* Original .cctor allocation for the verified closed-clock fields. */
+int cup_aot_clock_init(CupClockActionDispatch *);
 int cup_aot_clock_read_global(uint32_t *);
 int cup_aot_clock_read_layer(int32_t,uint32_t *);
 int cup_aot_clock_read_event(unsigned char **);

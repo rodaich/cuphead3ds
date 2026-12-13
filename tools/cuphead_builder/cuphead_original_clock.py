@@ -4,8 +4,9 @@ from hashlib import sha256
 from .cuphead_collision_layout import (CilMethodBody, _DnfileMethodBodyReader, blob, identity, rows,
                                        table_name, type_name)
 from .cuphead_pause_state_proof import read_uses
+from .cuphead_boot_settings_get import resolve_catch_type
 from .cuphead_playerdata_layout import signed_mscorlib
-from .cuphead_stage_managed_storage import ASSET_LOADER_GAME_SHA
+from .cuphead_stage_managed_storage import ASSET_LOADER_GAME_SHA, RawStorage
 from .cuphead_transform_list_proof import GAME, at, exact_body, exact_method
 
 OWNER=0x3f0
@@ -45,6 +46,46 @@ def verify(methods):
                                         "is_static","is_virtual","exception_handlers"))==
              (GAME,f"0x{0x02000000|owner:08x}",name,sig,True,False,[]) and
              sha256(bytes.fromhex("".join(i["bytes"] for i in row["instructions"]))).hexdigest()==digest)
+
+
+def prove_action_list(md,methods):
+    t=md.game.net.mdtables
+    owner=at(t,"TypeDef",0xb26)
+    fields=[]
+    for e in owner.FieldList:
+        if not e.row.Flags.fdStatic:
+            fields.append((str(e.row.Name),blob(e.row.Signature).hex()))
+    need(type_name(owner)=="GCFreeUtils.GCFreeActionList" and owner.Flags.tdAutoLayout and
+         fields==[("<Count>k__BackingField","0608"),("actionList","061d1209"),
+                  ("autoResizeable","0602")])
+    for rid,name,sig,digest in (
+        (0x452a,"get_Count","200008","958cb1c48c4752908eacd371cd966161515dcfee6092bdadd657359f93a39e89"),
+        (0x452b,"set_Count","20010108","4292befdeca194eccca24bb066ac13fa49a8f69de0d58ed884d10cc77c96963a"),
+        (0x452c,"Add","2001011209","b618eb030a4843ba92b794ef48556934412066f69852521d8d7c732945d2c71f"),
+        (0x452d,"Remove","2001011209","6a41eadc22876dd57b8a093e3e625d08ae51c809049ee63c8ecc9e6190571bca"),
+    ):
+        code,_=exact_body(md.game,methods,0xb26,rid,name,sig)
+        need(sha256(b"".join(i.get_bytes() for i in code)).hexdigest()==digest)
+    method=exact_method(t,0xb26,0x452e,"Call","200001")
+    body=CilMethodBody(_DnfileMethodBodyReader(md.game,method))
+    record=methods[0x0600452e]
+    need(len(body.exception_handlers)==1 and len(body.instructions)==len(record["instructions"]) and
+         sha256(b"".join(i.get_bytes() for i in body.instructions)).hexdigest()==
+         "72be8753aa6360d37c433cb2a2d47de66112cd151c2b4c8a86e42079132cfdde" and
+         all((i.offset,i.opcode.name,i.get_bytes().hex())==(a["offset"],a["opcode"],a["bytes"])
+             for i,a in zip(body.instructions,record["instructions"])))
+    eh,=body.exception_handlers
+    need(eh.exception_type==0 and eh.catch_type and eh.catch_type.table==1 and
+         (eh.try_start,eh.try_end,eh.handler_start,eh.handler_end)==(7,38,38,51))
+    catch=at(t,"TypeRef",eh.catch_type.rid)
+    need(type_name(catch)=="System.Exception")
+    resolve_catch_type(md,catch)
+    invoke=at(t,"MemberRef",964)
+    need(table_name(invoke.Class)=="TypeRef" and invoke.Class.row is at(t,"TypeRef",2) and
+         str(invoke.Name)=="Invoke" and blob(invoke.Signature).hex()=="200001")
+    raw=RawStorage(md,ASSET_LOADER_GAME_SHA)
+    core,target=raw.scoped(invoke.Class.row,"System.Core","System.Action")
+    raw.prove_system_core_action(core,target)
 
 
 def prove(md,methods):
@@ -122,6 +163,7 @@ def prove(md,methods):
     body=CilMethodBody(_DnfileMethodBodyReader(pe,method))
     need(not body.exception_handlers and sha256(b"".join(i.get_bytes() for i in body.instructions)).hexdigest()==
          "876bced3419ec9ee7d6a37a91eefbd5a0adfd8752d390c0c99c5a9b9a21efd4a")
+    prove_action_list(md,methods)
     # For System.Int32 enum literals in the nonnegative range, both the
     # signed Mono comparer and the unsigned CLR order agree exactly.
     return tuple(sorted(keys))
@@ -161,6 +203,16 @@ int cup_aot_clock_publish(uint32_t g,unsigned char *delta,unsigned char *event,C
     for (int i=0;i<4;++i) layer_speed[i]=ONE;
     delta_object=delta; event_list=event; changed=call; context=p; generation=g;
     return 1;
+}
+int cup_aot_clock_init(CupClockActionDispatch *dispatch)
+{
+    const uint32_t g=cup_rt_generation();
+    if (!g || g==generation || !dispatch || !dispatch->invoke || !dispatch->log_error) return 0;
+    unsigned char *event=cup_clock_action_list_new();
+    /* Original DeltaObject has an empty managed payload; the arena uses
+     * one padding word for a distinct, typed reference. */
+    unsigned char *delta=event ? cup_rt_new(0x020003f2u,4u) : 0;
+    return delta && cup_aot_clock_publish(g,delta,event,cup_clock_action_list_call,dispatch);
 }
 int cup_aot_clock_read_global(uint32_t *out)
 {

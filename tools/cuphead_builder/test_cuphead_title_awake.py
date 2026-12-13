@@ -149,4 +149,4 @@ class TitleAwakeTests(unittest.TestCase):
             with self.subTest(refused_log=bool(mode)):
                 run_private_arm11(clock.emit(keys)+m.emit(plan)+common.replace("@REFUSE@",str(mode)),cc,
                                   extra_sources=("cuphead_scene_membership.c","cuphead_pause_state.c",
-                                                 "cuphead_managed_string.c"))
+                                                 "cuphead_managed_string.c","cuphead_clock_action_list.c"))

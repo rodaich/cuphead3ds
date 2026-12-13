@@ -158,6 +158,8 @@ on:
       - tools/cuphead_builder/cuphead_title_awake.py
       - tools/cuphead_builder/cuphead_original_clock.py
       - tools/cuphead_builder/native/cuphead_original_clock.h
+      - tools/cuphead_builder/native/cuphead_clock_action_list.h
+      - tools/cuphead_builder/native/cuphead_clock_action_list.c
       - tools/cuphead_builder/test_cuphead_original_clock.py
       - tools/cuphead_builder/native/cuphead_title_awake.h
       - tools/cuphead_builder/test_cuphead_title_awake.py
@@ -603,9 +605,12 @@ jobs:
         run: |
           set -euo pipefail
           export CUPHEAD_ORIGINAL_INSTALL="$(cat /tmp/cuphead-game-path.txt)"
-          if python -m unittest tools.cuphead_builder.test_cuphead_original_clock -q >/dev/null 2>&1; then
+          clocklog="$(mktemp -p "$RUNNER_TEMP" cuphead-clock-check.XXXXXX)"
+          trap 'rm -f -- "$clocklog"' EXIT
+          if python -m unittest tools.cuphead_builder.test_cuphead_original_clock -q >"$clocklog" 2>&1; then
             echo "Original CupheadTime Reset: ARM11 state and notification order passed"
           else
+            grep -oE '^AssertionError: ORIGINAL_CLOCK_REPORT=(raw_contract_refused|arm11_fixture_refused)$' "$clocklog" || true
             echo "Original CupheadTime Reset: unverified"
             exit 1
           fi

@@ -63,6 +63,57 @@ int main(void)
 """
 
 
+LIST_FIXTURE=r"""
+static _Alignas(8) unsigned char test_arena[24576];
+static unsigned char *observed,*first,*second,*third,*exception;
+static unsigned visits,errors;
+
+static int invoke(void *p,unsigned char *action,unsigned char **caught)
+{
+    if (p!=&visits) return 0;
+    switch (++visits) {
+    case 1: return action==first && cup_clock_action_list_add(observed,third);
+    case 2: if (action!=second) return 0; *caught=exception; return 2;
+    case 3: return action==third;
+    case 4: return action==third;
+    case 5: return action==second;
+    default: return 0;
+    }
+}
+static int log_error(void *p,unsigned char *caught)
+{
+    return p==&visits && caught==exception && ++errors==1;
+}
+static int equals(void *p,const unsigned char *a,const unsigned char *b,int *equal)
+{
+    if (p!=&visits) return 0;
+    *equal=a==b;
+    return 1;
+}
+int main(void)
+{
+    if (!cup_rt_bind_arena(test_arena,sizeof test_arena)) return 1;
+    const CupClockActionDispatch dispatcher={&visits,invoke,log_error};
+    if (!cup_aot_clock_init((CupClockActionDispatch *)&dispatcher) ||
+        cup_aot_clock_init((CupClockActionDispatch *)&dispatcher) ||
+        !cup_aot_clock_read_event(&observed) || !observed) return 2;
+    first=cup_rt_new(CUP_CLOCK_ACTION,4); second=cup_rt_new(CUP_CLOCK_ACTION,4);
+    third=cup_rt_new(CUP_CLOCK_ACTION,4); exception=cup_rt_new(0x02f00001u,4);
+    if (!first || !second || !third || !exception) return 3;
+    for (uint32_t i=0;i<200u;++i)
+        if (!cup_clock_action_list_add(observed,0)) return 4;
+    /* Inserting at count=200 doubles the live backing array. */
+    if (!cup_clock_action_list_add(observed,first) ||
+        !cup_clock_action_list_add(observed,second)) return 5;
+    /* First dispatch appends and then visits third in the same live walk. */
+    if (!cup_clock_action_list_call((void *)&dispatcher,observed) || visits!=3 || errors!=1) return 6;
+    if (!cup_clock_action_list_remove(observed,first,equals,&visits) ||
+        !cup_clock_action_list_call((void *)&dispatcher,observed) || visits!=5 || errors!=1) return 7;
+    return cup_clock_action_list_add(observed,exception) ? 8 : 0;
+}
+"""
+
+
 class OriginalClockTests(unittest.TestCase):
     def test_refuses_unknown_or_unordered_enum(self):
         for keys in ((),(0,1,1,2),(0,3,2,4),(-1,0,1,2),(0,1,2,0x80000000)):
@@ -77,12 +128,19 @@ class OriginalClockTests(unittest.TestCase):
         game=read_methods(next(p for p in (root/"CUPHEAD-MANAGED-METHODS.jsonl",root/"methods.jsonl")
                                if p.is_file()),m.GAME)
         if original:=os.getenv("CUPHEAD_ORIGINAL_INSTALL"):
-            md=Metadata(data_directory(original)/"Managed"/m.GAME)
             try:
-                keys=m.prove(md,game)
-            finally:
-                md.close()
+                md=Metadata(data_directory(Path(original))/"Managed"/m.GAME)
+                try:
+                    keys=m.prove(md,game)
+                finally:
+                    md.close()
+            except (ValueError,TypeError,AttributeError,OSError,IndexError,KeyError,RuntimeError):
+                raise AssertionError("ORIGINAL_CLOCK_REPORT=raw_contract_refused") from None
         else:
             m.verify(game)
             keys=(1,4,7,19)  # Noncontiguous synthetic values only for local ABI execution.
-        run_private_arm11(m.emit(keys)+FIXTURE,cc)
+        for fixture in (FIXTURE,LIST_FIXTURE):
+            try:
+                run_private_arm11(m.emit(keys)+fixture,cc,extra_sources=("cuphead_clock_action_list.c",))
+            except ValueError:
+                raise AssertionError("ORIGINAL_CLOCK_REPORT=arm11_fixture_refused") from None
