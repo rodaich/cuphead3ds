@@ -155,6 +155,8 @@ on:
       - tools/cuphead_builder/cuphead_pica_atlas_pages.py
       - tools/cuphead_builder/cuphead_original_scene_handoff.py
       - tools/cuphead_builder/cuphead_title_audio_awake.py
+      - tools/cuphead_builder/cuphead_title_audio_resource.py
+      - tools/cuphead_builder/test_cuphead_title_audio_resource.py
       - tools/cuphead_builder/cuphead_title_awake.py
       - tools/cuphead_builder/cuphead_original_clock.py
       - tools/cuphead_builder/native/cuphead_original_clock.h
@@ -581,6 +583,20 @@ jobs:
           python tools/cuphead_builder/cuphead_dependency_map.py build/cuphead-full-runtime-audit --output build/cuphead-dependency-map
           python tools/cuphead_builder/cuphead_cil_backend.py build/cuphead-full-runtime-audit/CUPHEAD-MANAGED-METHODS.jsonl --output build/cuphead-cil-arm11-backend
           python -m unittest tools.cuphead_builder.test_cuphead_cil_backend -v
+
+      - name: Resolve the original title audio resource and prefab privately
+        continue-on-error: true
+        env:
+          CUPHEAD_PRIVATE_AUDIT: build/cuphead-full-runtime-audit
+        run: |
+          set -euo pipefail
+          GAME="$(cat /tmp/cuphead-game-path.txt)"
+          private_dir="$(mktemp -d "$RUNNER_TEMP/private-title-audio-XXXXXX")"
+          trap 'rm -rf -- "$private_dir"' EXIT
+          python -m unittest tools.cuphead_builder.test_cuphead_title_audio_resource -q
+          python -m tools.cuphead_builder.cuphead_title_audio_resource "$GAME" \
+            "$CUPHEAD_PRIVATE_AUDIT/CUPHEAD-MANAGED-METHODS.jsonl" \
+            --private-output "$private_dir/title-audio-source.json"
 
       - name: Verify the original title audio Awake in ARM11
         continue-on-error: true
