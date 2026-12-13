@@ -8,7 +8,7 @@ import unittest
 from tools.cuphead_builder.cuphead_player_template_native import run_private_arm11
 
 NATIVE=Path(__file__).with_name("native")
-UNITS=("cuphead_original_boot_session", "cuphead_title_scene_request","cuphead_scene_destination_async",
+UNITS=("../platform/cuphead_original_title_loader","cuphead_original_boot_session", "cuphead_title_scene_request","cuphead_scene_destination_async",
        "cuphead_scene_destination_world","cuphead_scene_handoff","cuphead_scene_membership","cuphead_boot_statics",
        "cuphead_managed_string","cuphead_unity_create","cuphead_first_awake","cuphead_boot_start_flow",
        "cuphead_first_start","cuphead_start_wait_clock","cuphead_start_title_coroutine","cuphead_start_fx_animation_task","cuphead_start_fx_cache")
@@ -23,12 +23,17 @@ class OriginalBootSessionTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as d:
             exe=Path(d)/"boot-session"
             subprocess.run([cc,"-Werror","-Wall","-Wextra","-O2","-std=c11","-no-pie",
-                            "-fsanitize=undefined",str(FIXTURE),
+                            "-fsanitize=undefined","-I",str(NATIVE),str(FIXTURE),
                             *(str(NATIVE/(n+".c")) for n in (*UNITS,"cuphead_unity_objects","cuphead_object_arena")),
                             "-o",str(exe)],check=True)
-            subprocess.run([str(exe)],check=True)
+            for argv in ([],["activation-refused"]):
+                with self.subTest(activation_refused=bool(argv)):
+                    subprocess.run([str(exe),*argv],check=True)
 
     @unittest.skipUnless(os.getenv("ARM11_CC"),"requires ARM11 compiler")
     def test_same_contract_on_arm11(self):
-        run_private_arm11(FIXTURE.read_text(encoding="ascii"),os.environ["ARM11_CC"],
-                          extra_sources=tuple(n+".c" for n in UNITS))
+        fixture="#define main host_case\n"+FIXTURE.read_text(encoding="ascii")+"\n#undef main\n"
+        for argc in (1,2):
+            with self.subTest(activation_refused=argc==2):
+                run_private_arm11(fixture+f"int main(void) {{ return host_case({argc},0); }}",
+                                  os.environ["ARM11_CC"],extra_sources=tuple(n+".c" for n in UNITS))

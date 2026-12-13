@@ -39,6 +39,12 @@ elapsed time from subsequent frames releases the original coroutine. Other resou
 awaits still require their real loader. This is covered by host and ARM11 tests; it
 does not yet validate the opening in Azahar.
 
+The native startup link now requires the private title scene materializer and its
+Single-scene loader. The device loop pumps this loader after each game tick: it
+materializes the original title, waits for its resource bindings, retires the
+opening scene, and only permits title drawing after authored activation. The
+link still requires the complete original resource and lifecycle providers.
+
 ### Asset research and inventory
 
 The local asset inventory was generated with UnityPy against the user's Cuphead installation.

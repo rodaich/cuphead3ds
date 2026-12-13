@@ -33,7 +33,7 @@ int main(void)
         }
         int step=cup_original_startup_tick(&sample);
         if (step==CUP_STARTUP_FRAME_EXIT) break;
-        if (step!=CUP_STARTUP_FRAME_CONTINUE) {
+        if (step!=CUP_STARTUP_FRAME_CONTINUE || cup_original_loader_step()!=1) {
             result=1;
             break;
         }

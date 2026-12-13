@@ -88,7 +88,7 @@ class OriginalStartupLinkTests(unittest.TestCase):
             with self.assertRaisesRegex(link.StartupLinkError,"startup_startup_provider_incomplete"):
                 link.validate_roles(roles,"nm")
             symbols["startup-provider"]=table("startup-provider").replace(
-                b"         U cup_boot_scene_publish\n",b"")
+                b"         U cup_original_boot_session_open\n",b"")
             with self.assertRaisesRegex(link.StartupLinkError,"startup_startup_provider_incomplete"):
                 link.validate_roles(roles,"nm")
             symbols["startup-provider"]=table("startup-provider").replace(
@@ -99,7 +99,15 @@ class OriginalStartupLinkTests(unittest.TestCase):
                 b"         U cup_boot_prefab_bind_source_resource\n",b"")
             with self.assertRaisesRegex(link.StartupLinkError,"startup_startup_provider_incomplete"):
                 link.validate_roles(roles,"nm")
+            symbols["startup-provider"]=table("startup-provider").replace(
+                b"         U cup_original_title_loader_step\n",b"")
+            with self.assertRaisesRegex(link.StartupLinkError,"startup_startup_provider_incomplete"):
+                link.validate_roles(roles,"nm")
             symbols["startup-provider"]=table("startup-provider")
+            symbols["original-data"]=table("original-data").replace(
+                b"00000000 T cup_title_scene_materialize_structure\n",b"")
+            with self.assertRaisesRegex(link.StartupLinkError,"startup_original_data_incomplete"):
+                link.validate_roles(roles,"nm")
             symbols["original-data"]=symbols["original-data"].replace(
                 b"         U cup_u_materialize_scene_forest_with_names\n",b"")
             with self.assertRaisesRegex(link.StartupLinkError,"startup_original_data_incomplete"):
@@ -114,7 +122,7 @@ class OriginalStartupLinkTests(unittest.TestCase):
             root=Path(tmp)
             elf,link_map=root/"startup.elf",root/"startup.map"
             elf.write_bytes(elf_header(2))
-            required=link.MANAGED | link.SETTINGS_METHODS | link.SETTINGS_SESSION | link.CLONE_METHODS | link.RUNTIME | link.SUPPORT | link.PROVIDER | {"main","aptMainLoop","cup_3ds_hid_poll"}
+            required=link.LINK_REQUIRED
             symbols="\n".join(f"00010000 T {name}" for name in required).encode("ascii")
             with patch.object(link,"invoke",return_value=symbols):
                 link_map.write_text("\n".join(f" 0x00010000 {name}" for name in required),encoding="utf-8")

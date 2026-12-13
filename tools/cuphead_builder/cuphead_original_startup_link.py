@@ -32,20 +32,29 @@ CLONE_RESOURCE="cup_u_bind_boot_prefab_source_resource"
 CLONE_BIND="cup_boot_prefab_bind_source_resource"
 CLONE_METHODS=frozenset({CLONE_BIND,"cup_boot_prefab_materialize_source_structure","cup_boot_prefab_awake_source_clone"})
 BOOT_SCENE=frozenset({"cup_boot_scene_source_info","cup_boot_scene_forest_contract",
-                     "cup_boot_scene_materialize_structure","cup_boot_scene_publish"})
+                     "cup_boot_scene_materialize_structure"})
+TITLE_SCENE=frozenset({"cup_title_scene_source_info","cup_title_scene_forest_contract",
+                      "cup_title_scene_materialize_structure"})
+TITLE_LOADER=frozenset({"cup_original_title_loader_bind","cup_original_title_loader_step"})
+BOOT_SESSION=frozenset({"cup_original_boot_session_open","cup_original_boot_session_step",
+                        "cup_original_boot_session_request_title","cup_original_boot_session_publish_title",
+                        "cup_original_boot_session_activate_title"})
 RUNTIME=frozenset({"cup_rt_generation","cup_scene_destination_start","cup_scene_destination_step",
                    "cup_scene_destination_publish_forest","cup_u_first_awake_read_frame_rate",BOOT_MATERIALIZER,BOOT_ADMISSION,
-                   CLONE_ADMISSION,CLONE_STRUCTURE,CLONE_RESOURCE})
-SUPPORT=frozenset({"cup_levels_verified_source","cup_root_pack_forest_contract"}) | BOOT_SCENE
+                   CLONE_ADMISSION,CLONE_STRUCTURE,CLONE_RESOURCE}) | BOOT_SESSION
+SUPPORT=frozenset({"cup_levels_verified_source","cup_root_pack_forest_contract"}) | BOOT_SCENE | TITLE_SCENE
 PROVIDER=frozenset({"cup_original_startup_open","cup_original_startup_tick","cup_original_startup_close",
                     "cup_original_loader_step"})
 ROLES={
     "runtime":(RUNTIME,{"cup_levels_verified_source"}),
     "original-methods":(MANAGED | SETTINGS_METHODS | CLONE_METHODS,{CLONE_ADMISSION,CLONE_STRUCTURE,CLONE_RESOURCE}),
-    "original-data":(SUPPORT,{BOOT_MATERIALIZER,BOOT_ADMISSION}),
+    # The generator also emits a standalone structural test entry. The
+    # device uses the boot session instead, so that function may be GC'd.
+    "original-data":(SUPPORT | {"cup_boot_scene_publish"},{BOOT_MATERIALIZER,BOOT_ADMISSION}),
     "startup-provider":(PROVIDER,MANAGED | (RUNTIME-{"cup_rt_generation","cup_u_first_awake_read_frame_rate",
-                                                   BOOT_MATERIALIZER,BOOT_ADMISSION,CLONE_ADMISSION,CLONE_STRUCTURE,CLONE_RESOURCE}) |
-                        BOOT_SCENE | SETTINGS_SESSION | {CLONE_BIND,"cup_root_pack_forest_contract"}),
+                                                   BOOT_MATERIALIZER,BOOT_ADMISSION,CLONE_ADMISSION,CLONE_STRUCTURE,CLONE_RESOURCE,
+                                                   "cup_original_boot_session_publish_title","cup_original_boot_session_activate_title"}) |
+                        BOOT_SCENE | SETTINGS_SESSION | {CLONE_BIND,"cup_root_pack_forest_contract"} | TITLE_LOADER),
 }
 SCHEMA="cuphead-original-startup-link-v1"
 ARM_EXPORT=re.compile(r"^(?:[0-9a-fA-F]+\s+)?([A-Za-z])\s+([A-Za-z_.$][\w.$@]*)$")
@@ -154,10 +163,13 @@ def load_inputs(directory,assembly):
     return paths
 
 
+LINK_REQUIRED=MANAGED | SETTINGS_METHODS | SETTINGS_SESSION | CLONE_METHODS | RUNTIME | SUPPORT | PROVIDER | TITLE_LOADER | {"main","aptMainLoop","cup_3ds_hid_poll"}
+
+
 def check_link(elf,link_map,nm):
     arm_elf(elf,2)
     strong,undefined=symbol_sets(invoke((nm,"-g",elf),"startup_symbol_inspection_failed"))
-    required=MANAGED | SETTINGS_METHODS | SETTINGS_SESSION | CLONE_METHODS | RUNTIME | SUPPORT | PROVIDER | {"main","aptMainLoop","cup_3ds_hid_poll"}
+    required=LINK_REQUIRED
     need(required<=strong and not undefined,"startup_original_exports_not_linked")
     script=link_map.read_text(encoding="utf-8",errors="replace")
     for symbol in required:
@@ -181,7 +193,8 @@ def build(directory,assembly,output,devkitpro):
     with tempfile.TemporaryDirectory(prefix="cuphead-private-startup-") as temporary:
         tmp=Path(temporary)
         objs=[]
-        for unit in (PLATFORM/"cuphead_original_startup_3ds.c",NATIVE/"cuphead_hid_3ds.c",
+        for unit in (PLATFORM/"cuphead_original_startup_3ds.c",PLATFORM/"cuphead_original_title_loader.c",
+                     NATIVE/"cuphead_hid_3ds.c",
                      NATIVE/"cuphead_settings_pref_store.c",NATIVE/"cuphead_boot_settings_session.c"):
             obj=tmp/(unit.stem+".o")
             invoke((cc,*arch,"-D__3DS__","-O2","-std=gnu11","-Wall","-Wextra","-Werror",
