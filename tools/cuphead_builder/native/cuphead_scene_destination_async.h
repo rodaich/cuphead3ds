@@ -20,7 +20,7 @@ typedef enum {
 typedef struct {
     CupSceneDestinationBackend backend;
     uint32_t generation, handle, build_index, last_yield_frame, source_world_revision;
-    uint8_t state, yielded, busy, world_published;
+    uint8_t state, yielded, busy, world_published, publication_only;
 } CupSceneDestinationAsync;
 
 /* Zero initialize operation storage. One instance implements only the final
@@ -37,6 +37,12 @@ int cup_scene_destination_start(CupSceneDestinationAsync *,
  * request. Poll callbacks themselves cannot re-enter this publication path. */
 int cup_scene_destination_accepts_world(const CupSceneDestinationAsync *op,
     uint32_t generation, uint32_t build_index, uint32_t loader_handle);
+
+/* Title's integer request has no original destination progress loop. Only
+ * the verified world publication path is shared. This is a loader-internal
+ * gate and never enqueues work or activates a scene by itself. */
+int cup_scene_title_open_publication(CupSceneDestinationAsync *,uint32_t generation,
+                                     uint32_t source_revision,uint32_t loader_handle);
 
 /* The native backend may not claim isDone before the same destination
  * has published its verified world. A premature claim fails closed before

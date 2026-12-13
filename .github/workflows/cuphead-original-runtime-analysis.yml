@@ -50,6 +50,14 @@ on:
       - tools/cuphead_builder/native/cuphead_boot_full_init.h
       - tools/cuphead_builder/native/cuphead_boot_start_flow.c
       - tools/cuphead_builder/native/cuphead_boot_start_flow.h
+      - tools/cuphead_builder/native/cuphead_boot_start_pipeline.c
+      - tools/cuphead_builder/native/cuphead_boot_start_pipeline.h
+      - tools/cuphead_builder/native/cuphead_scene_destination_async.c
+      - tools/cuphead_builder/native/cuphead_scene_destination_async.h
+      - tools/cuphead_builder/native/cuphead_title_scene_request.c
+      - tools/cuphead_builder/native/cuphead_title_scene_request.h
+      - tools/cuphead_builder/native/cuphead_title_scene_request_test.c
+      - tools/cuphead_builder/test_cuphead_title_scene_request.py
       - tools/cuphead_builder/cuphead_start_fx_initialize_arm.py
       - tools/cuphead_builder/cuphead_start_fx_render_arm.py
       - tools/cuphead_builder/native/cuphead_start_fx_render.h
@@ -141,6 +149,7 @@ on:
       - tools/cuphead_builder/cuphead_prefab_atlas_pages.py
       - tools/cuphead_builder/cuphead_pica_atlas_pages.py
       - tools/cuphead_builder/cuphead_original_scene_handoff.py
+      - tools/cuphead_builder/cuphead_original_title_source.py
       - tools/cuphead_builder/cuphead_dialoguer_resource.py
       - tools/cuphead_builder/cuphead_dialoguer_float_projection.py
       - tools/cuphead_builder/test_cuphead_dialoguer_float_projection.py
@@ -285,6 +294,13 @@ jobs:
               if any(term in name.casefold() for term in ("veggies", "tutorial", "forest")):
                   print("Original candidate:", scene["build_index"], name, scene["serialized_level"])
           PY
+
+      - name: Read the exact original title destination privately
+        continue-on-error: true
+        run: |
+          set -euo pipefail
+          GAME="$(cat /tmp/cuphead-game-path.txt)"
+          python -m tools.cuphead_builder.cuphead_original_title_source "$GAME" "$RUNNER_TEMP/private-title-source.json"
 
       - name: Bind first original scene and its managed bootstrap candidates
         continue-on-error: true

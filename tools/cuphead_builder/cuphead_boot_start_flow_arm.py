@@ -4,21 +4,35 @@
 def emit():
     return r"""
 #include "cuphead_boot_start_flow.h"
+static const CupBootStartMethods linked_start_methods={
+    cup_aot_06000d9c,cup_first_start_move_screen_fx,cup_start_title_move_parent,
+    cup_start_title_move_original,cup_start_fx_animate_move_original,cup_start_fonts_move_parent,
+    cup_start_fx_find_original,cup_start_fx_initialize_original,cup_start_font_dispatch_original,
+};
 int cup_boot_start_flow_bind_original(CupBootStartFlow *s,uint32_t generation,const CupBootStartServices *services)
 {
-    static const CupBootStartMethods linked={
-        cup_aot_06000d9c,cup_first_start_move_screen_fx,cup_start_title_move_parent,
-        cup_start_title_move_original,cup_start_fx_animate_move_original,cup_start_fonts_move_parent,
-        cup_start_fx_find_original,cup_start_fx_initialize_original,cup_start_font_dispatch_original,
-    };
-    return cup_boot_start_flow_bind(s,generation,&linked,services);
+    return cup_boot_start_flow_bind(s,generation,&linked_start_methods,services);
 }
 """
 
 
-def verify_arm11(source,settings_at,compiler):
+def emit_pipeline():
+    return r"""
+#include "cuphead_boot_start_pipeline.h"
+int cup_boot_start_pipeline_bind_original(CupBootStartPipeline *p,uint32_t g,const CupBootStartPipelineServices *s)
+{
+    CupBootStartPipelineMethods m={linked_start_methods,cup_start_loaded_move_parent,
+                                   cup_start_preload_move_parent,cup_boot_full_init_original};
+    return cup_boot_start_pipeline_bind(p,g,&m,s);
+}
+"""
+
+
+def verify_arm11(source,settings_at,compiler,*,full_layout=None):
     from .cuphead_player_template_native import run_private_arm11
-    run_private_arm11(source+r"""
+    prefix="#define VERIFY_BOOT_PIPELINE 1\n" if full_layout else ""
+    fixed_size,fields=full_layout or (12,((0,0x02000c59),(4,0x02000441),(8,0x02000c0d)))
+    run_private_arm11(prefix+source+r"""
 #include "cuphead_unity_create.h"
 #include "cuphead_unity_objects.h"
 #include "cuphead_scene_membership.h"
@@ -34,9 +48,23 @@ void *memcpy(void *out,const void *in,__SIZE_TYPE__ count)
     while (count--) *d++=*s++;
     return out;
 }
+void __aeabi_memcpy4(void *out,const void *in,__SIZE_TYPE__ count)
+{ (void)memcpy(out,in,count); }
+void __aeabi_memcpy8(void *out,const void *in,__SIZE_TYPE__ count)
+{ (void)memcpy(out,in,count); }
 
 static _Alignas(8) unsigned char arena[65536];
-static CupBootStartFlow flow,invalid;
+#ifdef VERIFY_BOOT_PIPELINE
+#include "cuphead_boot_start_pipeline.h"
+#include "cuphead_boot_statics.h"
+static CupBootStartPipeline pipeline;
+#define flow pipeline.flow
+static unsigned char *init_owners[3],*online,*plm,*atlas_list,*music_list,*asset_handles[2];
+static uint32_t activation,services,preloads,loads,scene_call;
+#else
+static CupBootStartFlow flow;
+#endif
+static CupBootStartFlow invalid;
 static CupStartFxTextureCache textures;
 static const CupStartFxTextureId id={"CAB-fixture",1,8u,8u,1u};
 static const CupStartFxTexturePlan texture_plan={
@@ -121,6 +149,15 @@ static int tmp(void *ctx,uint32_t index,const unsigned char *bundle,unsigned cha
 }
 static int poll(void *ctx,uint32_t now,const unsigned char *handle,uint32_t *ready)
 {
+#ifdef VERIFY_BOOT_PIPELINE
+    if (ctx==&frame && now==frame && awaited==50u && now>=57u) {
+        uint32_t bits=0;
+        if (!((now==57u && cup_start_wait_for_seconds_bits(handle,&bits) && bits==0x3dcccccdu) ||
+              (now==60u && handle==asset_handles[0]) || (now==61u && handle==asset_handles[1]))) return 0;
+        *ready=1u;
+        return 1;
+    }
+#endif
     if (ctx!=&frame || now!=frame || now<6u || requests!=50u ||
         awaited>=50u || handle!=seen_fonts[awaited] ||
         cup_boot_start_flow_resume(&flow)!=CUP_FIRST_START_REJECT) return 0;
@@ -128,6 +165,94 @@ static int poll(void *ctx,uint32_t now,const unsigned char *handle,uint32_t *rea
     *ready=1u;
     return 1;
 }
+#ifdef VERIFY_BOOT_PIPELINE
+static int count(void *ctx,uint32_t *out)
+{ if (ctx!=&frame || frame!=55u || awaited!=50u) return 0; *out=0u; return 1; }
+static int persistent(void *ctx,uint32_t owner,uint32_t *out)
+{
+    if (ctx!=&frame || frame!=55u || (owner!=0x020003afu && owner!=0x020003b2u && owner!=0x020003b3u))
+        return 0;
+    *out=1u;
+    return 1;
+}
+static int no_prefab(void *ctx) { (void)ctx;return 0; }
+static int activate(void *ctx,unsigned char *who,uint32_t on)
+{
+    return ctx==&frame && frame==56u && activation<3u && init_owners[activation++]==who && on==1u;
+}
+static int player_awake(void *ctx) { return ctx==&frame && activation==3u && services++==0u; }
+static int get_online(void *ctx,unsigned char **out)
+{ if (ctx!=&frame || services++!=1u) return 0; *out=online;return 1; }
+static int init_online(void *ctx,unsigned char *who)
+{ return ctx==&frame && services++==2u && who==online; }
+static int get_plm(void *ctx,unsigned char **out)
+{ if (ctx!=&frame || services++!=3u) return 0; *out=plm;return 1; }
+static int init_plm(void *ctx,unsigned char *who)
+{ return ctx==&frame && services++==4u && who==plm; }
+static int player_init(void *ctx) { return ctx==&frame && services++==5u; }
+static int refresh(void *ctx) { return ctx==&frame && frame==57u && services++==6u; }
+static int dlc(void *ctx,unsigned char **out)
+{ if (ctx!=&frame || frame!=59u || services++!=7u) return 0; *out=0;return 1; }
+static int names_for(void *ctx,uint32_t type,const unsigned char *key,unsigned char **out)
+{
+    uint32_t n=0;
+    if (ctx!=&frame || !cup_rt_string_length(key,&n) || !n || preloads>=2u ||
+        type!=(preloads?0x020003afu:0x020003b2u) || frame!=59u+preloads) return 0;
+    *out=preloads++?music_list:atlas_list;
+    return 1;
+}
+static int load_asset(void *ctx,uint32_t type,const unsigned char *key,
+                      unsigned char *option,unsigned char **out)
+{
+    uint32_t n=0;
+    if (ctx!=&frame || !cup_rt_string_length(key,&n) || n!=1u || loads>=2u ||
+        type!=(loads?0x020003afu:0x020003b2u) || frame!=59u+loads ||
+        !cup_rt_matches_payload(option,CUP_START_ASSET_OPTION,8u)) return 0;
+    *out=asset_handles[loads++];
+    return 1;
+}
+static int scene(void *ctx,uint32_t index,uint32_t mode,unsigned char **out)
+{
+    if (ctx!=&frame || frame!=63u || index!=1u || mode || loads!=2u || services!=8u || ++scene_call!=1u)
+        return 0;
+    *out=cup_rt_new(CUP_START_ASYNC_OPERATION,4u);
+    return !!*out;
+}
+
+static int setup_pipeline(CupBootStartServices boot)
+{
+    unsigned char *go=cup_rt_new(CUP_NATIVE_GAMEOBJECT,4u),*cup=cup_rt_new(0x020003edu,@FULLSIZE@u);
+    online=cup_rt_new(0x020009c7u,4u);
+    plm=cup_rt_new(0x02000ae2u,4u);
+    if (!go || !cup || !online || !plm || !cup_u_register(go,go) || !cup_u_register(cup,go) ||
+        !cup_u_boot_store_current(cup) || !cup_u_boot_store_flag(0x8c8aau,1u)) return 0;
+    static const uint32_t offsets[]={@FULLOFFSETS@},types[]={@FULLTYPES@};
+    for (unsigned i=0;i<3u;++i) {
+        init_owners[i]=cup_rt_new(CUP_NATIVE_GAMEOBJECT,4u);
+        unsigned char *component=cup_rt_new(types[i],4u);
+        if (!init_owners[i] || !component || !cup_u_register(init_owners[i],init_owners[i]) ||
+            !cup_u_register(component,init_owners[i]) ||
+            !cup_rt_store_ref(cup+offsets[i],component,types[i])) return 0;
+    }
+    static const uint16_t a[]={'a'}, m[]={'m'};
+    unsigned char *list_a=cup_rt_intern_string(a,1u),*list_m=cup_rt_intern_string(m,1u);
+    atlas_list=cup_rt_new_mapped_array(CUP_START_PRELOAD_NAMES,1u,4u,0u);
+    music_list=cup_rt_new_mapped_array(CUP_START_PRELOAD_NAMES,1u,4u,0u);
+    asset_handles[0]=cup_rt_new(CUP_START_TITLE_HANDLE,4u);
+    asset_handles[1]=cup_rt_new(CUP_START_TITLE_HANDLE,4u);
+    if (!list_a || !list_m || !atlas_list || !music_list || !asset_handles[0] || !asset_handles[1] ||
+        !cup_rt_store_ref(cup_rt_array_reference_slot(atlas_list,CUP_START_PRELOAD_NAMES,0u),list_a,CUP_MANAGED_STRING_TAG) ||
+        !cup_rt_store_ref(cup_rt_array_reference_slot(music_list,CUP_START_PRELOAD_NAMES,0u),list_m,CUP_MANAGED_STRING_TAG)) return 0;
+    boot.later=(CupFirstStartContinuation){0,0};
+    static CupBootStartPipelineServices s;
+    s.boot=boot;
+    s.context=&frame;s.load_counter=count;s.persistent_loaded=persistent;s.refresh_dlc=refresh;
+    s.full=(CupBootFullInit){&frame,no_prefab,activate,player_awake,get_online,init_online,get_plm,init_plm,player_init};
+    s.preload=(CupStartPreload){&frame,dlc,names_for,load_asset,scene};
+    return cup_boot_start_pipeline_bind_original(&pipeline,cup_rt_generation(),&s);
+}
+#endif
+
 static int later(void *ctx,unsigned char *iterator,uint32_t *more,unsigned char **current)
 {
     (void)current;
@@ -170,27 +295,45 @@ int main(void)
     service.await_engine=0;
     if (cup_boot_start_flow_bind_original(&invalid,g,&service)) return 5;
     service.await_engine=valid;
-    if (!cup_boot_start_flow_bind_original(&flow,g,&service) ||
-        cup_boot_start_flow_bind_original(&flow,g,&service) ||
+#ifdef VERIFY_BOOT_PIPELINE
+    if (!setup_pipeline(service)) return 6;
+    const uint32_t limit=63u;
+#else
+    if (!cup_boot_start_flow_bind_original(&flow,g,&service)) return 6;
+    const uint32_t limit=55u;
+#endif
+    if (cup_boot_start_flow_bind_original(&flow,g,&service) ||
         cup_boot_start_flow_start(&flow,receiver)!=CUP_FIRST_START_REJECT) return 6;
-    for (frame=1u;frame<=55u;++frame) {
+    for (frame=1u;frame<=limit;++frame) {
         if (!cup_boot_start_flow_begin_frame(&flow,frame)) return 7;
         CupFirstStartStep result=frame==1u?cup_boot_start_flow_start(&flow,receiver):
                                            cup_boot_start_flow_resume(&flow);
+#ifdef VERIFY_BOOT_PIPELINE
+        CupFirstStartStep want=frame==63u?CUP_FIRST_START_DONE:
+            (frame>=3u && frame<=54u) || frame==56u || frame==59u || frame==60u?
+                CUP_FIRST_START_HANDOFF:CUP_FIRST_START_WAIT;
+#else
         CupFirstStartStep want=frame<3u?CUP_FIRST_START_WAIT:
                                frame<55u?CUP_FIRST_START_HANDOFF:CUP_FIRST_START_DONE;
+#endif
         if (result!=want || cup_boot_start_flow_resume(&flow)!=CUP_FIRST_START_REJECT ||
             !cup_boot_start_flow_tick_effect(&flow) || !cup_boot_start_flow_tick_effect(&flow))
             return 8;
     }
-    if (dt_calls!=53u || rng_calls!=1u || finals!=1u ||
-        !flow.title_task.done || !flow.grain.iterator || !textures.cached) return 9;
+#ifdef VERIFY_BOOT_PIPELINE
+    if (dt_calls!=61u || scene_call!=1u || finals || services!=8u || loads!=2u) return 9;
+#else
+    if (dt_calls!=53u || finals!=1u) return 9;
+#endif
+    if (rng_calls!=1u || !flow.title_task.done || !flow.grain.iterator || !textures.cached) return 9;
     if (!cup_rt_bind_arena(arena,sizeof arena) ||
-        cup_boot_start_flow_begin_frame(&flow,56u) || cup_boot_start_flow_tick_effect(&flow)) return 10;
+        cup_boot_start_flow_begin_frame(&flow,limit+1u) || cup_boot_start_flow_tick_effect(&flow)) return 10;
     return 0;
 }
-""".replace("@OFFSET@",str(settings_at)),compiler,extra_sources=(
+""".replace("@OFFSET@",str(settings_at)).replace("@FULLSIZE@",str(fixed_size))
+        .replace("@FULLOFFSETS@",",".join(f"{i}u" for i,_ in fields))
+        .replace("@FULLTYPES@",",".join(f"0x{t:08x}u" for _,t in fields)),compiler,extra_sources=(
         "cuphead_boot_start_flow.c","cuphead_first_start.c","cuphead_start_title_coroutine.c",
         "cuphead_start_fx_animation_task.c","cuphead_startup_random.c","cuphead_start_fx_cache.c",
         "cuphead_managed_string.c","cuphead_unity_create.c","cuphead_scene_membership.c","cuphead_scene_component_query.c",
-    ))
+    )+(("cuphead_boot_start_pipeline.c","cuphead_boot_statics.c") if full_layout else ()))

@@ -95,13 +95,15 @@ def linked(ptr, nodes, kinds=None, allow_null=False):
     return target
 
 
-def build_plan(graph, *, boot=False):
+def build_plan(graph, *, boot=False,title=False):
     selected = graph["scene"]
-    index,file=(0,"level0") if boot else (12,"level12")
+    need(not (boot and title),"stage_world_wrong_original_destination")
+    index,file=(0,"level0") if boot else (1,"level1") if title else (12,"level12")
+    expected="scene_title" if title else "scene_level_veggies"
     need(graph.get("schema")==1 and graph.get("serialized_file")==file and
          selected.get("serialized_level")==file and type(selected.get("build_index")) is int and
          selected["build_index"]==index and
-         (boot or Path(selected.get("scene_path","")).stem=="scene_level_veggies"),
+         (boot or Path(selected.get("scene_path","")).stem==expected),
          "stage_world_wrong_original_destination")
     need(graph.get("graph_issues") == [], "stage_world_source_graph_inconsistent")
     nodes = {}
@@ -160,7 +162,9 @@ def build_plan(graph, *, boot=False):
                      "rotation_words": bits(tf, "m_LocalRotation", "xyzw"),
                      "scale_words": bits(tf, "m_LocalScale", "xyz"),
                      "components": components}
-    need(len(all_components) <= CAPACITY, "stage_world_exceeds_native_membership")
+    # Title is a bounded source inventory, not admission to an arena. Its
+    # later native materializer must still prove its own live capacity.
+    need(len(all_components) <= (2048 if title else CAPACITY), "stage_world_exceeds_native_membership")
     for pid, node in nodes.items():
         if any(p.get("field") == "/m_GameObject" for p in node["references"]):
             need(pid in all_components, "stage_world_unlisted_component")
@@ -183,7 +187,8 @@ def build_plan(graph, *, boot=False):
             stack.extend(reversed(row["children"]))
         groups.append({"root": root, "owners": rows})
     need(visited == transforms, "stage_world_unreachable_owner")
-    return {"schema": 1, "status": "verified_original_boot_structure" if boot else "verified_original_root_pack_structure",
+    return {"schema": 1, "status": ("verified_original_boot_structure" if boot else
+            "verified_original_title_structure" if title else "verified_original_root_pack_structure"),
             "build_index": index, "serialized_file": file, "roots": groups,
             "covers_native_instantiation": False, "covers_native_component_state": False,
             "covers_unity_query_order": False, "covers_root_sibling_order": False}

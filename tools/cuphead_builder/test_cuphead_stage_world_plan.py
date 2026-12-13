@@ -42,6 +42,21 @@ def fixture():
 
 
 class StageWorldPlanTests(unittest.TestCase):
+    def test_title_destination_is_not_a_boot_or_root_pack_alias(self):
+        graph=fixture()
+        graph["scene"]={"build_index":1,"scene_path":"Assets/scene_title.unity","serialized_level":"level1"}
+        graph["serialized_file"]="level1"
+        out=build_plan(graph,title=True)
+        self.assertEqual((out["build_index"],out["serialized_file"]),(1,"level1"))
+        self.assertFalse(out["covers_native_instantiation"])
+        self.assertFalse(out["covers_unity_query_order"])
+        for kwargs in ({},{"boot":True},{"boot":True,"title":True}):
+            with self.assertRaisesRegex(WorldPlanError,"stage_world_wrong_original_destination"):
+                build_plan(graph,**kwargs)
+        graph["scene"]["scene_path"]="Assets/scene_level_veggies.unity"
+        with self.assertRaisesRegex(WorldPlanError,"stage_world_wrong_original_destination"):
+            build_plan(graph,title=True)
+
     def test_private_scene_deterministic_and_preserves_order_and_bits(self):
         graph = fixture()
         plan = build_plan(graph)

@@ -648,7 +648,8 @@ def probe(assembly,methods_path,boot_scene,prefab,*,first_awake_source=None,pref
                                     else:
                                         print("Original first Start font dispatch: arm11=true legacy=20 tmp=30 requests=fixture scene=false")
                         original_start=factory+entry+emitted+title+fx_init+fx_anim+fonts+font_dispatch
-                        if title and fx_init and fx_anim and fonts and font_dispatch:
+                        flow_emitted=bool(title and fx_init and fx_anim and fonts and font_dispatch)
+                        if flow_emitted:
                             from .cuphead_boot_start_flow_arm import emit as emit_flow,verify_arm11 as verify_flow
                             original_start+=emit_flow()
                             if structure_compiler:
@@ -674,6 +675,7 @@ def probe(assembly,methods_path,boot_scene,prefab,*,first_awake_source=None,pref
                                         print("Original first Start FX render commands: arm11=false scene=false")
                                     else:
                                         print("Original first Start FX render commands: arm11=true renderer=fixture scene=false")
+                        loaded=full_init=preload=""
                         from .cuphead_start_loaded_arm import prove as prove_loaded,emit as emit_loaded,verify_arm11 as verify_loaded
                         try:
                             loaded_owners=prove_loaded(md,game,digest)
@@ -718,6 +720,16 @@ def probe(assembly,methods_path,boot_scene,prefab,*,first_awake_source=None,pref
                                     print("Original first Start title scene handoff: arm11=false scene=false")
                                 else:
                                     print("Original first Start title scene handoff: arm11=true index=1 mode=0 services=fixture scene=false")
+                        if flow_emitted and loaded and full_init and preload:
+                            from .cuphead_boot_start_flow_arm import emit_pipeline
+                            original_start+=emit_pipeline()
+                            if structure_compiler:
+                                try:
+                                    verify_flow(original_start,settings_at,structure_compiler,full_layout=full_init_layout)
+                                except (ValueError,KeyError,TypeError,ImportError,OSError):
+                                    print("Original first Start full pipeline: arm11=false scene=false")
+                                else:
+                                    print("Original first Start full pipeline: arm11=true scene1_request=true services=fixture scene=false")
                         exclusive_write(first_start_source,original_start.encode("ascii"))
                 except (KeyError,ValueError,TypeError,AttributeError,OSError):
                     print("Original first Start FX continuation: phase=unverified execution=false")
