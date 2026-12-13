@@ -83,7 +83,7 @@ def bind_native_title(graph,scripts,metadata,image,plan,candidates):
                                            SAFE_UI_REFERENCE_FAMILIES)
     from .cuphead_playerinput_layout import playerinput_layout_from_metadata
     from .cuphead_stage_managed_storage import RawStorage, StageStorageError
-    from .cuphead_stage_forest_binding import (bind_forest,bind_source_scalars,bind_title_view_state,
+    from .cuphead_stage_forest_binding import (bind_forest,bind_source_scalars,bind_title_behaviours,bind_title_view_state,
                                                source_direct_reference_contracts)
     from .cuphead_prefab_engine_abi import probe_native_prefab_engine_sizes
 
@@ -170,7 +170,9 @@ def bind_native_title(graph,scripts,metadata,image,plan,candidates):
     links=source_direct_reference_contracts(graph,batch,layouts,image)
     if links:
         batch=bind_forest(graph,reference_contracts=links,**abi)
-    return bind_title_view_state(graph,bind_source_scalars(graph,batch,layouts,image))
+    batch=bind_source_scalars(graph,batch,layouts,image)
+    batch=bind_title_behaviours(graph,batch)
+    return bind_title_view_state(graph,batch)
 
 def main(argv=None):
     p=argparse.ArgumentParser(description=__doc__)
@@ -205,10 +207,11 @@ def main(argv=None):
                 verify_scene_forest_arm11(batch,args.arm11_cc,title=True)
             exclusive_write(args.private_native_source,render_private_forest_source(batch,title=True))
             print(f"Original title materializer: arm11_structure={'passed' if args.arm11_cc else 'not_run'} "
-                  f"camera_rows={len(batch.camera_rows)} listener_rows={len(batch.listener_rows)} activation=false")
+                  f"camera_rows={len(batch.camera_rows)} listener_rows={len(batch.listener_rows)} "
+                  f"behaviour_flags={len(batch.behaviour_rows)} activation=false")
         except (ValueError,TypeError,KeyError,OSError,AttributeError,IndexError,RuntimeError) as exc:
             public={"title_native_capacity","title_native_type_coverage","title_native_managed_layout",
-                    "original_title_source_changed","title_view_unverified_wrapper","scene_view_bad_culling_mask",
+                    "original_title_source_changed","title_view_unverified_wrapper","title_behaviour_source_unverified","scene_view_bad_culling_mask",
                     "scene_view_noncanonical_flag","scene_view_not_finite_float",
                     "stage_forest_unverified_script_payload",
                     "stage_forest_incompatible_reference_target","stage_forest_bad_serialized_reference"}

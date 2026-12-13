@@ -34,6 +34,7 @@ class SceneForestBatch:
     level_stats_payload: tuple = field(default=(),repr=False)
     legacy_layers: tuple = field(default=(),repr=False)
     build_index: int = 12
+    behaviour_rows: tuple = field(default=(),repr=False)
     camera_rows: tuple = field(default=(),repr=False)
     listener_rows: tuple = field(default=(),repr=False)
 
@@ -301,6 +302,26 @@ def bind_forest(graph, *, mono_scripts, managed_capabilities, assembly_sha256, e
 
 
 
+
+def bind_title_behaviours(graph,batch):
+    """Restore exact serialized MonoBehaviour.enabled words before callbacks."""
+    need(batch.build_index==1 and graph.get("serialized_file")=="level1" and
+         graph["scene"]["build_index"]==1,"stage_forest_wrong_source_variant")
+    nodes={n["path_id"]:n for n in graph["objects"]}
+    result=[]
+    for i,((_,tag,_),path,identity) in enumerate(zip(batch.components,
+            batch.member_paths[len(batch.owners):],batch.script_identities,strict=True)):
+        node=nodes[path]
+        if node["type"]!="MonoBehaviour":
+            need(identity is None,"title_behaviour_scope_unverified")
+            continue
+        enabled=node["fields"].get("m_Enabled")
+        need(identity is not None and 0x02000000<tag<0x02b00000 and
+             node["status"] in ("script_header","script_generated","decoded") and
+             type(enabled) in (int,bool) and enabled in (0,1),"title_behaviour_source_unverified")
+        result.append((i,tag,int(enabled)))
+    return replace(batch,behaviour_rows=tuple(result))
+
 def bind_title_view_state(graph,batch):
     """Bind all exact Camera/AudioListener source rows by generated slot."""
     from .cuphead_stage_view_state import view_words
@@ -397,6 +418,13 @@ def render_private_forest_source(batch, *, boot_receiver=None, title=False):
         need(len({row[0] for row in batch.legacy_layers})==len(batch.legacy_layers),
              "stage_forest_bad_legacy_view_layer")
         lines.append("static const uint32_t legacy_layers[][3] = "+word(batch.legacy_layers)+";")
+    if batch.behaviour_rows:
+        need(title and tuple(i for i,_,_ in batch.behaviour_rows)==tuple(
+             i for i,identity in enumerate(batch.script_identities) if identity is not None) and
+             all(batch.components[i][1]==tag and 0x02000000<tag<0x02b00000 and
+                 type(enabled) is int and enabled in (0,1)
+                 for i,tag,enabled in batch.behaviour_rows),"title_behaviour_scope_unverified")
+        lines.append("static const uint32_t title_behaviours[][3] = "+word(batch.behaviour_rows)+";")
     views=batch.camera_rows or batch.listener_rows
     if views:
         need(title,"stage_forest_wrong_source_variant")
@@ -469,6 +497,13 @@ def render_private_forest_source(batch, *, boot_receiver=None, title=False):
             "        if (!cup_u_publish_legacy_view_layer(components[legacy_layers[i][0]],",
             "            legacy_layers[i][1],legacy_layers[i][2])) return 0;",
         ] if batch.legacy_layers else []),
+        *([
+            "    CupAuthoredBehaviour flags[sizeof(title_behaviours)/sizeof(title_behaviours[0])];",
+            "    for (uint32_t i=0;i<sizeof(flags)/sizeof(flags[0]);++i)",
+            "        flags[i]=(CupAuthoredBehaviour){components[title_behaviours[i][0]],",
+            "                         title_behaviours[i][1],title_behaviours[i][2]};",
+            "    if (!cup_u_restore_authored_behaviour_batch(generation,flags,sizeof(flags)/sizeof(flags[0]))) return 0;",
+        ] if batch.behaviour_rows else []),
         *([
             "    for (uint32_t i=0;i<sizeof(title_cameras)/sizeof(title_cameras[0]);++i)",
             "        if (!cup_u_publish_camera_state(components[title_cameras[i].slot],&title_cameras[i].state)) return 0;",
@@ -660,6 +695,16 @@ int main(void) {
         need(bool(marker),"stage_forest_missing_fixture_exit")
         source=prefix+checks+marker+tail
     view_checks=""
+    if batch.behaviour_rows:
+        view_checks+=r"""
+    for (uint32_t i=0;i<sizeof(title_behaviours)/sizeof(title_behaviours[0]);++i) {
+        uint32_t enabled;
+        const unsigned char *receiver=verification_components[title_behaviours[i][0]];
+        if (!cup_u_read_authored_behaviour_enabled(receiver,&enabled) || enabled!=title_behaviours[i][2] ||
+            !cup_u_read_current_behaviour_enabled(receiver,&enabled) || enabled!=title_behaviours[i][2]) return 16;
+    }
+"""
+
     if batch.camera_rows:
         view_checks+=r"""
     for (uint32_t i=0;i<sizeof(title_cameras)/sizeof(title_cameras[0]);++i) {

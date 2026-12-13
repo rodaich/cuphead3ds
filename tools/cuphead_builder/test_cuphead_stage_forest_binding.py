@@ -52,6 +52,23 @@ class StageForestBindingTests(unittest.TestCase):
         if os.getenv("ARM11_CC"):
             b.verify_scene_forest_arm11(batch,os.environ["ARM11_CC"],title=True)
 
+    def test_title_mono_behaviour_restores_authored_enable_word_on_arm11(self):
+        g,src,opts=sample()
+        g["serialized_file"]="level1"
+        g["scene"]={"build_index":1,"scene_path":"Assets/scene_title.unity","serialized_level":"level1"}
+        full=b.bind_forest(g,title=True,**opts)
+        with self.assertRaisesRegex(WorldPlanError,"title_behaviour_source_unverified"):
+            b.bind_title_behaviours(g,full)
+        for enabled in (False,True):
+            src["fields"]["m_Enabled"]=enabled
+            prepared=b.bind_title_behaviours(g,full)
+            self.assertEqual(prepared.behaviour_rows,((1,0x02001234,int(enabled)),))
+            if os.getenv("ARM11_CC"):
+                b.verify_scene_forest_arm11(prepared,os.environ["ARM11_CC"],title=True)
+        bad=replace(prepared,behaviour_rows=((0,0x02001234,1),))
+        with self.assertRaisesRegex(WorldPlanError,"title_behaviour_scope_unverified"):
+            b.render_private_forest_source(bad,title=True)
+
     def test_title_camera_and_listener_use_exact_serialized_slots(self):
         g,_,opts=sample()
         g["serialized_file"]="level1"
