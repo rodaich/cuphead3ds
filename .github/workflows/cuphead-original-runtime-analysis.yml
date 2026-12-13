@@ -46,6 +46,8 @@ on:
       - tools/cuphead_builder/cuphead_first_start_arm.py
       - tools/cuphead_builder/cuphead_first_start_fx_arm.py
       - tools/cuphead_builder/cuphead_boot_start_flow_arm.py
+      - tools/cuphead_builder/cuphead_boot_full_init_arm.py
+      - tools/cuphead_builder/native/cuphead_boot_full_init.h
       - tools/cuphead_builder/native/cuphead_boot_start_flow.c
       - tools/cuphead_builder/native/cuphead_boot_start_flow.h
       - tools/cuphead_builder/cuphead_start_fx_initialize_arm.py

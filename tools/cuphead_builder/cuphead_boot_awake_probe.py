@@ -689,6 +689,21 @@ def probe(assembly,methods_path,boot_scene,prefab,*,first_awake_source=None,pref
                                     print("Original first Start loaded waits: arm11=false scene=false")
                                 else:
                                     print("Original first Start loaded waits: arm11=true through_pc12=true services=fixture scene=false")
+                        from .cuphead_boot_full_init_arm import prove as prove_full_init,emit as emit_full_init,verify_arm11 as verify_full_init
+                        try:
+                            full_init_layout=prove_full_init(md,game,digest,boot_statics_verified=True)
+                            full_init=emit_full_init(game,*full_init_layout)
+                        except (ValueError,KeyError,TypeError,AttributeError,OSError):
+                            print("Original full Cuphead.Init(false): phase=unverified scene=false")
+                        else:
+                            original_start+=full_init
+                            if structure_compiler:
+                                try:
+                                    verify_full_init(full_init,*full_init_layout,structure_compiler)
+                                except (ValueError,KeyError,TypeError,ImportError,OSError):
+                                    print("Original full Cuphead.Init(false): arm11=false scene=false")
+                                else:
+                                    print("Original full Cuphead.Init(false): arm11=true services=fixture scene=false")
                         exclusive_write(first_start_source,original_start.encode("ascii"))
                 except (KeyError,ValueError,TypeError,AttributeError,OSError):
                     print("Original first Start FX continuation: phase=unverified execution=false")
