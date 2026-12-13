@@ -745,11 +745,14 @@ def probe(assembly,methods_path,boot_scene,prefab,*,first_awake_source=None,pref
                         else:
                             original_start+=player_awake
                             print("Original boot PlayerManager Awake: complete_body=true rewired_provider=false")
-                        from .cuphead_start_preload_arm import prove as prove_preload,emit as emit_preload,verify_arm11 as verify_preload
+                        from .cuphead_start_preload_arm import (PreloadProofError,prove as prove_preload,
+                                                                emit as emit_preload,verify_arm11 as verify_preload)
                         try:
                             preload=emit_preload(prove_preload(md,game,digest))
+                        except PreloadProofError as exc:
+                            print(f"Original first Start title scene handoff: phase={exc.phase.value} scene=false")
                         except (ValueError,KeyError,TypeError,AttributeError,OSError):
-                            print("Original first Start title scene handoff: phase=unverified scene=false")
+                            print("Original first Start title scene handoff: phase=emission scene=false")
                         else:
                             original_start+=preload
                             if structure_compiler:

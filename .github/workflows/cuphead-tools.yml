@@ -158,6 +158,7 @@ jobs:
             tools.cuphead_builder.test_cuphead_scene_membership \
             tools.cuphead_builder.test_cuphead_title_scene_request \
             tools.cuphead_builder.test_cuphead_original_boot_session \
+            tools.cuphead_builder.test_cuphead_start_preload_arm \
             tools.cuphead_builder.test_cuphead_first_awake \
             tools.cuphead_builder.test_cuphead_unity_registry_capacity \
             tools.cuphead_builder.test_cuphead_save_index_aot \

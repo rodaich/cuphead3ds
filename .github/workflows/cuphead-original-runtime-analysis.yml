@@ -594,6 +594,16 @@ jobs:
           python tools/cuphead_builder/cuphead_cil_backend.py build/cuphead-full-runtime-audit/CUPHEAD-MANAGED-METHODS.jsonl --output build/cuphead-cil-arm11-backend
           python -m unittest tools.cuphead_builder.test_cuphead_cil_backend -v
 
+      - name: Check the original title preload and SceneManager call in isolation
+        continue-on-error: true
+        run: |
+          set -euo pipefail
+          game="$(cat /tmp/cuphead-game-path.txt)"
+          python -m tools.cuphead_builder.cuphead_start_preload_arm \
+            "$game/Cuphead_Data/Managed/Assembly-CSharp.dll" \
+            build/cuphead-full-runtime-audit/CUPHEAD-MANAGED-METHODS.jsonl \
+            --arm11-cc arm-none-eabi-gcc
+
       - name: Resolve the original title audio resource and prefab privately
         continue-on-error: true
         env:

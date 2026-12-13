@@ -1,4 +1,5 @@
 """Lower original title preloads and the exact integer SceneManager handoff."""
+from enum import Enum
 from hashlib import sha256
 from pathlib import PurePosixPath
 
@@ -58,26 +59,68 @@ def verify_archive(game,string_at):
     return title
 
 
+class PreloadPhase(str,Enum):
+    ARCHIVE="archive"
+    CALLEE_BODIES="callee_bodies"
+    ITERATOR_BODY="iterator_body"
+    ITERATOR_STORAGE="iterator_storage"
+    CLOSED_LOADERS="closed_loaders"
+    LOADER_MEMBERS="loader_members"
+    OPTIONS_LAYOUT="options_layout"
+    OPTIONS_NONE="options_none"
+    SCENE_MEMBER="scene_member"
+    CORE_ASSEMBLY="core_assembly"
+    UNITY_WRAPPERS="unity_wrappers"
+    NATIVE_IMPORT="native_import"
+    BUILD_SETTINGS="build_settings"
+
+
+class PreloadProofError(ValueError):
+    def __init__(self,phase: PreloadPhase):
+        # This is the only proof state appropriate for a public CI log.
+        self.phase=phase
+        super().__init__("start_preload_original_unverified")
+
+
 def prove(md,game,digest):
+    phase=PreloadPhase.ARCHIVE
+    def set_phase(value):
+        nonlocal phase
+        phase=value
+    try:
+        return _prove(md,game,digest,set_phase)
+    except (ValueError,KeyError,IndexError,TypeError,AttributeError,OSError):
+        raise PreloadProofError(phase) from None
+
+
+def _prove(md,game,digest,set_phase):
+    set_phase(PreloadPhase.ARCHIVE)
     title=verify_archive(game,lambda rid:getattr(md.game.net.user_strings.get(rid),"value",None))
     t=md.game.net.mdtables
+    set_phase(PreloadPhase.CALLEE_BODIES)
     for token,(owner,name,sig,_) in BODIES.items():
         exact_body(md.game,game,owner,token&0xffffff,name,sig)
+    set_phase(PreloadPhase.ITERATOR_BODY)
     exact_body(md.game,game,0xe8e,MOVE&0xffffff,"MoveNext","200002",edges=EDGES,branches=BRANCHES)
+    set_phase(PreloadPhase.ITERATOR_STORAGE)
     layout,sizes=prove_iterator_storage(md,digest,move_fields=True,preload_fields=True)
     for id,(off,sig) in SLOTS.items():
         slot=layout[f"0x{0x04000000|id:08x}"]
         need((slot["offset"],slot["signature_hex"],slot["object_size"])==(off,sig,92))
     need(sizes["0x02000e8e"]==92)
+    set_phase(PreloadPhase.CLOSED_LOADERS)
     raw=RawStorage(md,digest)
     for leaf,read,load in ((0x3b2,0x664,0x665),(0x3af,0x666,0x667)):
+        set_phase(PreloadPhase.CLOSED_LOADERS)
         cls=at(t,"TypeDef",leaf)
         need(table_name(cls.Extends)=="TypeSpec")
         raw.asset_loader_prefix(cls)
+        set_phase(PreloadPhase.LOADER_MEMBERS)
         for rid,name,sig in ((read,"GetPreloadAssetNames","00011d0e0e"),(load,"LoadAsset","000212450e128e9c")):
             m=at(t,"MemberRef",rid)
             need(str(m.Name)==name and blob(m.Signature).hex()==sig and table_name(m.Class)=="TypeSpec" and
                  blob(m.Class.row.Signature)==blob(cls.Extends.row.Signature))
+    set_phase(PreloadPhase.OPTIONS_LAYOUT)
     cls,en=at(t,"TypeDef",0x3a7),at(t,"TypeDef",0x3a8)
     need(type_name(cls)=="AssetLoaderOption" and cls.Flags.tdAutoLayout and id(cls) not in raw.generic and
          id(cls) not in raw.explicit and tuple(raw.row_fields(cls))==(
@@ -90,17 +133,21 @@ def prove(md,game,digest):
          table_name(en.Extends)=="TypeRef" and type_name(en.Extends.row)=="System.Enum" and
          same_assembly(en.Extends.row.ResolutionScope,asm,"mscorlib") and
          tuple(raw.row_fields(en))==(("0x0400151b","value__",b"\x06\x08"),))
+    set_phase(PreloadPhase.OPTIONS_NONE)
     none=at(t,"Field",0x151c)
     const=[x for x in rows(t,"Constant") if table_name(x.Parent)=="Field" and x.Parent.row is none]
     need(str(none.Name)=="None" and any(r.row is none for r in en.FieldList) and
          len(const)==1 and const[0].Type==8 and blob(const[0].Value)==b"\x00"*4)
 
+    set_phase(PreloadPhase.SCENE_MEMBER)
     call=at(t,"MemberRef",0x668)
     need(table_name(call.Class)=="TypeRef" and type_name(call.Class.row)=="UnityEngine.SceneManagement.SceneManager" and
          str(call.Name)=="LoadSceneAsync" and blob(call.Signature).hex()=="00011283c508")
+    set_phase(PreloadPhase.CORE_ASSEMBLY)
     core,manager,module=md.resolve_ref(t,call.Class.row)
     need(module=="UnityEngine.CoreModule" and manager is at(core,"TypeDef",0xd0))
     pe=md.files[md.directory/(module+".dll")]
+    set_phase(PreloadPhase.UNITY_WRAPPERS)
     for rid,sig,fingerprint in (
         (0x1035,"0001124c08","3fdafd9f10999e50704e1fcbae472b3ebe212ab9f9785dabc9788586b3027583"),
         (0x1036,"0002124c0811833c","beb9c37b56f5982d6ad337d2253d2c99bd7343e2b46b39acc0b3906c4e072410"),
@@ -109,9 +156,11 @@ def prove(md,game,digest):
         body=CilMethodBody(_DnfileMethodBodyReader(pe,raw_method))
         need(raw_method.Flags.mdStatic and not body.exception_handlers and
              sha256(b"".join(i.get_bytes() for i in body.instructions)).hexdigest()==fingerprint)
+    set_phase(PreloadPhase.NATIVE_IMPORT)
     native=exact_method(core,0xd0,0x1037,"LoadSceneAsyncNameIndexInternal","0004124c0e080202")
     need(native.Flags.mdStatic and native.ImplFlags.miInternalCall and not native.Rva and
          type_name(at(core,"TypeDef",0x13))=="UnityEngine.AsyncOperation")
+    set_phase(PreloadPhase.BUILD_SETTINGS)
     scene=select_scene(create_index(md.directory.parent),"1",require_level=True)
     need(scene["build_index"]==1 and PurePosixPath(scene["scene_path"]).stem==title)
     return title
@@ -332,3 +381,44 @@ int main(void)
     return 0;
 }
 """,compiler,extra_sources=("cuphead_managed_string.c",))
+
+
+def main(argv=None):
+    """CI entry: report only phase and outcome, never source or game metadata."""
+    import argparse
+    from pathlib import Path
+
+    from .cuphead_arm11_aot import read_methods
+    from .cuphead_collision_layout import Metadata
+    from .cuphead_original_boot_scene import file_sha
+
+    parser=argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("assembly",type=Path)
+    parser.add_argument("methods",type=Path)
+    parser.add_argument("--arm11-cc",required=True)
+    args=parser.parse_args(argv)
+    md=None
+    try:
+        game=read_methods(args.methods,GAME)
+        md=Metadata(args.assembly)
+        source=emit(prove(md,game,file_sha(args.assembly)))
+    except PreloadProofError as exc:
+        print(f"Original title preload proof: phase={exc.phase.value} scene=false")
+        return 1
+    except (ValueError,KeyError,IndexError,TypeError,AttributeError,ImportError,OSError):
+        print("Original title preload proof: phase=input_or_emission scene=false")
+        return 1
+    finally:
+        if md is not None:
+            md.close()
+    try:
+        verify_arm11(source,args.arm11_cc)
+    except (ValueError,KeyError,IndexError,TypeError,AttributeError,ImportError,OSError):
+        print("Original title preload proof: arm11=false scene=false")
+        return 1
+    print("Original title preload proof: arm11=true build_index=1 services=fixture scene=false")
+    return 0
+
+
+if __name__=="__main__":
+    raise SystemExit(main())
