@@ -483,6 +483,12 @@ public static class CupheadUnityBootAudioObservation
         } catch(Exception) {}
     }
 
+    public static void CaptureCupheadInit(bool light,int site)
+    {
+        if (site<0 || site>9) return;
+        StartupMilestone((light?"light-init-":"full-init-")+site.ToString(CultureInfo.InvariantCulture));
+    }
+
     public static void CaptureStartupFonts() { StartupMilestone("fonts-returned"); }
     public static void CaptureStartupBundleCounter(int count)
     {
@@ -500,6 +506,7 @@ public static class CupheadUnityBootAudioObservation
     {
         StartupMilestone(loaded?"textures-ready":"textures-pending");
     }
+    public static void CaptureStartupBeforeInit() { StartupMilestone("before-init"); }
     public static void CaptureStartupInit() { StartupMilestone("init-returned"); }
     public static void CaptureStartupDlc() { StartupMilestone("dlc-refresh-returned"); }
     public static void CaptureStartupDlcPersistent() { StartupMilestone("dlc-persistent-returned"); }

@@ -102,7 +102,7 @@ def handoff(directory):
 
 
 MILESTONES=("fonts-returned","bundles-pending","bundles-not-pending","atlas-ready","atlas-pending",
-            "music-ready","music-pending","textures-ready","textures-pending","init-returned",
+            "music-ready","music-pending","textures-ready","textures-pending","before-init","init-returned",
             "dlc-refresh-returned","dlc-persistent-returned")
 
 
@@ -127,13 +127,37 @@ def startup_progress(directory):
         ("atlas-ready",("bundles-not-pending",)),("atlas-pending",("bundles-not-pending",)),
         ("music-ready",("atlas-ready",)),("music-pending",("atlas-ready",)),
         ("textures-ready",("music-ready",)),("textures-pending",("music-ready",)),
-        ("init-returned",("fonts-returned","textures-ready")),
+        ("before-init",("fonts-returned","textures-ready")),("init-returned",("before-init",)),
         ("dlc-refresh-returned",("init-returned",)),("dlc-persistent-returned",("dlc-refresh-returned",)),
     ):
         if stage in found and not set(required)<=found:
             raise Refused("progress_scope")
     return ",".join(observed) or "no_milestone"
 
+
+
+INIT_SITES=("entered","resource-load-returned","instantiate-returned","rewired-activated",
+            "event-system-activated","control-mapper-activated","player-awake-returned",
+            "online-init-returned","platform-init-returned","player-init-returned")
+
+
+def init_progress(directory,light):
+    directory=Path(directory)
+    kind="light" if light else "full"
+    observed=[]
+    for index,site in enumerate(INIT_SITES):
+        file=directory/f"startup-{kind}-init-{index}.private.mark"
+        try:
+            meta=file.stat(follow_symlinks=False)
+        except FileNotFoundError:
+            continue
+        if (not stat.S_ISREG(meta.st_mode) or meta.st_size!=0 or
+                getattr(meta,"st_file_attributes",0)&stat.FILE_ATTRIBUTE_REPARSE_POINT):
+            raise Refused("init_shape")
+        observed.append(site)
+    if observed and observed[0]!="entered":
+        raise Refused("init_scope")
+    return ",".join(observed) or "not_entered"
 
 
 def main():
@@ -150,6 +174,12 @@ def main():
     except (Refused,OSError) as exc:
         progress="phase="+(str(exc) if isinstance(exc,Refused) else "receipt_unavailable")
     print("Original Windows startup progress: "+progress+"; azahar=false")
+    for light in (False,True):
+        try:
+            init=init_progress(args.directory,light)
+        except (Refused,OSError) as exc:
+            init="phase="+(str(exc) if isinstance(exc,Refused) else "receipt_unavailable")
+        print("Original Windows startup "+("light" if light else "full")+" init: "+init+"; azahar=false")
     try:
         print("Original Windows title audio: "+observe(args.directory)+"; azahar=false")
     except (Refused,OSError) as exc:

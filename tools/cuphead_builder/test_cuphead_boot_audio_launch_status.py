@@ -63,3 +63,15 @@ class LaunchStatusTest(unittest.TestCase):
                           "manager_entered=0"):
                 self.assertIn(token, status)
             self.assertNotIn("secret", status)
+
+    def test_init_exception_reports_only_fixed_class_with_original_frame(self):
+        from tools.cuphead_builder.cuphead_boot_audio_launch_status import startup_init_errors
+        self.assertEqual(startup_init_errors(
+            "System.NullReferenceException: sensitive message\n"
+            "  at PlayerManager.Awake () in [private]\n"
+            "  at Cuphead.Init (Boolean lightInit) in [private]\n"),
+            "null_reference")
+        self.assertEqual(startup_init_errors(
+            "System.DllNotFoundException: private library\n"
+            "  at Another.Init () in [private]\n"),
+            "none_observed")

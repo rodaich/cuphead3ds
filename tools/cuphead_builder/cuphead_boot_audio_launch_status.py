@@ -58,6 +58,39 @@ def read_marker(receipt, leaf):
         return False
 
 
+EXCEPTION_TYPES={
+    "NullReferenceException":"null_reference",
+    "MissingReferenceException":"unity_destroyed_reference",
+    "TypeInitializationException":"type_initialization",
+    "InvalidOperationException":"invalid_operation",
+    "ArgumentNullException":"argument_null",
+    "ArgumentException":"argument",
+    "DllNotFoundException":"native_library_unavailable",
+    "EntryPointNotFoundException":"native_entry_unavailable",
+    "NotSupportedException":"not_supported",
+    "FileNotFoundException":"file_not_found",
+    "UnauthorizedAccessException":"access_denied",
+}
+EXCEPTION_HEADER=re.compile(r"^\s*(?:[A-Za-z_][A-Za-z0-9_]*\.)*([A-Z][A-Za-z]+Exception):")
+INIT_FRAME=re.compile(r"^\s*(?:at\s+)?Cuphead\.Init\s*\(")
+
+
+def startup_init_errors(text):
+    """Join fixed class+stack context; never echo log lines or error content."""
+    last=None
+    classes=set()
+    for line in text.splitlines():
+        header=EXCEPTION_HEADER.match(line)
+        if header:
+            last=EXCEPTION_TYPES.get(header.group(1),"other_managed"),0
+        elif last:
+            kind,count=last
+            if INIT_FRAME.match(line):
+                classes.add(kind)
+            last=(kind,count+1) if count<22 and (not line or line[0].isspace() or "(" in line) else None
+    return ",".join(sorted(classes)) or "none_observed"
+
+
 def summarize(root):
     log, text = read_log(root / "unity.private.log")
     bits = {name: bool(re.search(pattern, text, re.M | re.I)) for name, pattern in SIGNALS.items()}
@@ -84,7 +117,8 @@ def summarize(root):
     role_errors=[e for e in errors if read_marker(receipt, f"roles.private.txt.refused_capture_{e}")]
     role_error=role_errors[0] if len(role_errors)==1 else "ambiguous" if role_errors else "none"
     return ("log=" + log + " " + " ".join(f"{name}={int(value)}" for name, value in bits.items())
-            + f" manager_failure_stage={stage} manager_failure_class={error} roles_failure_class={role_error}")
+            + f" manager_failure_stage={stage} manager_failure_class={error} roles_failure_class={role_error}"
+            + f" startup_init_error={startup_init_errors(text)}")
 
 
 def main():

@@ -354,9 +354,9 @@ static class Program
         }
         PrefixMarker(Method(boot,"Start","System.Void",6,0x06000d9c,1),"CaptureBootStart");
         PrefixMarker(Method(title,"Awake","System.Void",17,0x06003a38,1),"CaptureTitleAwake");
-        var move=Method(iterator,"MoveNext","System.Boolean",412,0x06005b5a,14);
+        var move=Method(iterator,"MoveNext","System.Boolean",412,0x06005b5a,15);
         var ins=move.Body.Instructions;
-        int shift=original?0:12;
+        int shift=original?0:13;
         var anchor=ins[403+shift];
         Require(ins[402+shift].OpCode==OpCodes.Ldc_I4_1 && anchor.OpCode==OpCodes.Call &&
                 anchor.Operand is MethodReference load && !load.HasThis &&
@@ -392,18 +392,20 @@ static class Program
             (172,0x0a000661,"get_persistentAssetsLoaded","CaptureStartupAtlas","System.Boolean"),
             (174,0x0a000662,"get_persistentAssetsLoaded","CaptureStartupMusic","System.Boolean"),
             (176,0x0a000663,"get_persistentAssetsLoaded","CaptureStartupTextures","System.Boolean"),
+            (188,0,null,"CaptureStartupBeforeInit",null),
             (189,0x06000d92,"Init","CaptureStartupInit",null),
             (201,0x06003a4a,"RefreshDLC","CaptureStartupDlc",null),
             (223,0x06003a53,"LoadPersistentAssets","CaptureStartupDlcPersistent",null),
         };
         Require(!move.Body.HasExceptionHandlers &&
             (original ? iterator.MetadataToken.ToUInt32()==0x02000e8e && move.MetadataToken.ToUInt32()==0x06005b5a
-                && instructions.Length==414 : instructions.Length==426));
+                && instructions.Length==414 : instructions.Length==427));
         int added=0;
         foreach(var site in sites) {
             int index=site.Index+added;
             var anchor=instructions[index];
-            Require(anchor.OpCode==OpCodes.Call && anchor.Operand is MethodReference call && !call.HasThis &&
+            if (site.Token==0) Require(anchor.OpCode==OpCodes.Ldc_I4_0);
+            else Require(anchor.OpCode==OpCodes.Call && anchor.Operand is MethodReference call && !call.HasThis &&
                 call.Name==site.Target && (!original || call.MetadataToken.ToUInt32()==site.Token) &&
                 (site.Parameter==null || call.ReturnType.FullName==site.Parameter));
             void CheckHook(MethodReference hook) {
@@ -447,6 +449,77 @@ static class Program
             Require(instructions[403+added].OpCode==OpCodes.Call && instructions[404+added].OpCode==OpCodes.Dup &&
                     instructions[405+added].Operand is MethodReference title && title.Name=="CaptureTitleRequest");
         }
+    }
+
+    static void ObserveFullInit(ModuleDefinition game,TypeDefinition observer,string assembly,bool original)
+    {
+        var cup=game.Types.Single(t=>t.FullName=="Cuphead");
+        var init=cup.Methods.Single(m=>m.Name=="Init" && m.HasBody && m.IsStatic &&
+            m.ReturnType.FullName=="System.Void" && m.Parameters.Count==1 &&
+            m.Parameters[0].ParameterType.FullName=="System.Boolean");
+        // Observe returned operations in the original full and light calls
+        // separately. Null-derefs before a particular operation cannot appear
+        // as successful completion of that operation.
+        var sites=new (int Index,uint Token,string Name,OpCode Opcode)[] {
+            (5,0x2b000070,"Load",OpCodes.Call),
+            (6,0x2b000071,"Instantiate",OpCodes.Call),
+            (24,0x0a00015d,"SetActive",OpCodes.Callvirt),
+            (29,0x0a00015d,"SetActive",OpCodes.Callvirt),
+            (34,0x0a00015d,"SetActive",OpCodes.Callvirt),
+            (35,0x06004255,"Awake",OpCodes.Call),
+            (39,0x06003ad9,"Init",OpCodes.Callvirt),
+            (41,0x06004338,"Init",OpCodes.Callvirt),
+            (42,0x06004256,"Init",OpCodes.Call),
+        };
+        var code=init.Body.Instructions.ToArray();
+        Require(!init.Body.HasExceptionHandlers && (original ? cup.MetadataToken.ToUInt32()==0x020003ed &&
+                init.MetadataToken.ToUInt32()==0x06000d92 && code.Length==46 :
+                code.Length==46+3*(sites.Length+1)));
+        void Signature(MethodReference hook) {
+            Require(hook.Name=="CaptureCupheadInit" && !hook.HasThis &&
+                hook.DeclaringType.FullName=="CupheadUnityBootAudioObservation" &&
+                hook.ReturnType.FullName=="System.Void" && hook.Parameters.Count==2 &&
+                hook.Parameters[0].ParameterType.FullName=="System.Boolean" &&
+                hook.Parameters[1].ParameterType.FullName=="System.Int32");
+        }
+        MethodReference reference=null;
+        ILProcessor il=null;
+        if (original) {
+            var helper=observer.Methods.Single(m=>m.Name=="CaptureCupheadInit" && m.IsStatic && m.IsPublic);
+            Signature(helper);
+            reference=game.ImportReference(helper);
+            il=init.Body.GetILProcessor();
+        }
+        var added=new System.Collections.Generic.HashSet<Instruction>();
+        void Read(int start,int site) {
+            Require(code[start].OpCode==OpCodes.Ldarg_0 && code[start+1].OpCode==OpCodes.Ldc_I4 &&
+                code[start+1].Operand is int id && id==site &&
+                code[start+2].OpCode==OpCodes.Call && code[start+2].Operand is MethodReference hook &&
+                hook.DeclaringType.Scope is AssemblyNameReference dep && dep.Name==assembly);
+            Signature((MethodReference)code[start+2].Operand);
+            for(int j=0;j<3;++j) added.Add(code[start+j]);
+        }
+        if (original) {
+            il.InsertBefore(code[0],il.Create(OpCodes.Ldarg_0));
+            il.InsertBefore(code[0],il.Create(OpCodes.Ldc_I4,0));
+            il.InsertBefore(code[0],il.Create(OpCodes.Call,reference));
+        } else Read(0,0);
+        for (int n=0;n<sites.Length;++n) {
+            var site=sites[n];
+            int index=site.Index+(original?0:3*(n+1));
+            var ins=code[index];
+            Require(ins.OpCode==site.Opcode && ins.Operand is MethodReference call &&
+                call.Name==site.Name && (!original || call.MetadataToken.ToUInt32()==site.Token));
+            if (original) {
+                var flag=il.Create(OpCodes.Ldarg_0);
+                var id=il.Create(OpCodes.Ldc_I4,n+1);
+                il.InsertAfter(ins,flag);
+                il.InsertAfter(flag,id);
+                il.InsertAfter(id,il.Create(OpCodes.Call,reference));
+            } else Read(index+1,n+1);
+        }
+        if (!original)
+            Require(!code.Any(x=>x.Operand is Instruction one && added.Contains(one)));
     }
 
     static int Main(string[] args)
@@ -505,6 +578,8 @@ static class Program
                 ObserveStartupHandoff(game,observer,assembly,true);
                 phase="weave_startup_progress_prefix_refused";
                 ObserveStartupProgress(game,observer,assembly,true);
+                phase="weave_cuphead_init_prefix_refused";
+                ObserveFullInit(game,observer,assembly,true);
                 phase="weave_write_refused";
                 using var output=new FileStream(temporary,FileMode.CreateNew,FileAccess.ReadWrite,FileShare.None);
                 created=true;
@@ -526,6 +601,8 @@ static class Program
                 ObserveStartupHandoff(check,null,assembly,false);
                 phase="weave_startup_progress_readback_refused";
                 ObserveStartupProgress(check,null,assembly,false);
+                phase="weave_cuphead_init_readback_refused";
+                ObserveFullInit(check,null,assembly,false);
             }
             phase="weave_replace_refused";
             File.Move(temporary,games,true);

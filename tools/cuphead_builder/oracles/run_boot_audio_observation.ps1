@@ -55,7 +55,8 @@ try {
             'weave_events_predicate_list_refused','weave_events_accessor_refused','weave_events_slot_refused',
             'weave_events_order_refused','weave_fx_prefix_refused','weave_fx_readback_refused','weave_title_prefix_refused','weave_title_readback_refused','weave_readback_refused','weave_replace_refused',
             'weave_startup_handoff_prefix_refused','weave_startup_handoff_readback_refused',
-            'weave_startup_progress_prefix_refused','weave_startup_progress_readback_refused'
+            'weave_startup_progress_prefix_refused','weave_startup_progress_readback_refused',
+            'weave_cuphead_init_prefix_refused','weave_cuphead_init_readback_refused'
         )
         if ($weave.Count -eq 1 -and $weavePhases -ccontains $weave[0]) { $phase = $weave[0] }
         throw 'weave refused'
