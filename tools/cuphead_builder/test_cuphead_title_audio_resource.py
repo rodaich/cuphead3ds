@@ -20,11 +20,10 @@ class Assets:
         self.calls=[]
         self.resolver=SimpleNamespace(load_node=self.load)
 
-    def follow(self,source,ptr,kind):
-        self.calls.append(kind)
-        if kind!=self.kind:
-            raise ValueError("unverified target")
-        return ("resources.assets",5)
+    def resolve_pointer(self,source,ptr):
+        self.calls.append("resolve")
+        return {"status":"resolved_external","target_type":self.kind,
+                "target_file":"resources.assets","path_id":5}
 
     def load(self,source,pid):
         assert (source,pid)==("resources.assets",5)
@@ -42,15 +41,32 @@ class TitleAudioSourceTests(unittest.TestCase):
         r=Assets()
         self.assertEqual(m.resolve_component(r,("globalgamemanagers",1),{}),
                          (("resources.assets",5),("resources.assets",7),("globalgamemanagers.assets",11)))
-        self.assertEqual(r.calls,["MonoBehaviour"])
+        self.assertEqual(r.calls,["resolve"])
 
     def test_does_not_convert_gameobject_or_accept_similarly_named_script(self):
-        for r,reason in [(Assets("GameObject"),"resource_not_component"),
+        for r,reason in [(Assets("GameObject"),"resource_serialized_game_object"),
+                         (Assets("Texture2D"),"resource_serialized_other_type"),
                          (Assets(script="AudioNoiseHandler"),"component_script"),
                          (Assets(namespace="Decoy"),"component_script")]:
             with self.assertRaisesRegex(m.TitleAudioSourceError,reason):
                 m.resolve_component(r,("globalgamemanagers",1),{})
-            self.assertEqual(r.calls,["MonoBehaviour"])
+            self.assertEqual(r.calls,["resolve"])
+
+    def test_unresolved_pointer_failures_are_fixed_and_never_leak_source_values(self):
+        for status,reason,phase in [
+            ("null",None,"resource_pointer_null"),
+            ("invalid_file_id",None,"resource_file_index_invalid"),
+            ("unresolved_local",None,"resource_local_target_missing"),
+            ("unresolved_external","unverified_external_guid_or_type","resource_external_identity_unverified"),
+            ("unresolved_external","missing_external_path_id","resource_external_target_missing"),
+            ("unresolved_external","some private path","resource_external_unresolved"),
+        ]:
+            def reject(*args):
+                return {"status":status,"reason":reason,"target_type":"MonoBehaviour","path_id":5}
+            r=Assets()
+            r.resolve_pointer=reject
+            with self.assertRaisesRegex(m.TitleAudioSourceError,"^"+phase+"$"):
+                m.resolve_component(r,("globalgamemanagers",1),{})
 
     def test_original_start_cil_archive(self):
         if not (root:=os.getenv("CUPHEAD_PRIVATE_AUDIT")):

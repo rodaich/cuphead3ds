@@ -103,12 +103,41 @@ def prove_managed(md,methods):
     return key,name
 
 
+# Fixed public phases only; do not reflect file names, GUIDs, path IDs or
+# arbitrary Unity type labels from original files in CI.
+RESOURCE_EXTERNAL_PHASES={
+    "unsupported_external_path":"resource_external_path_unsupported",
+    "unverified_external_guid_or_type":"resource_external_identity_unverified",
+    "ambiguous_external_file":"resource_external_file_ambiguous",
+    "missing_external_file":"resource_external_file_missing",
+    "unsafe_external_file":"resource_external_file_refused",
+    "unverified_serialized_file":"resource_external_file_unverified",
+    "missing_external_path_id":"resource_external_target_missing",
+}
+RESOURCE_PHASES={
+    "invalid_pointer":"resource_pointer_invalid",
+    "invalid_file_id":"resource_file_index_invalid",
+    "null":"resource_pointer_null",
+    "unresolved_local":"resource_local_target_missing",
+}
+
+
 def resolve_component(resources,source,pointer):
-    # Non-generic Load and Instantiate return Object. The original isinst
-    # succeeds only when that Object is a component, not its owner GameObject.
-    # Do not assume type conversion or extract a component from an owner.
-    with phase("resource_not_component"):
-        component=resources.follow(source,pointer,"MonoBehaviour")
+    # Static PPtr class is not evidence of a live Unity Resources.Load result.
+    # Surface its type/scope without ever reinterpreting an owner GameObject as
+    # the component expected by the original non-generic Instantiate + isinst.
+    with phase("resource_pointer_invalid"):
+        ref=resources.resolve_pointer(source,pointer)
+        status=ref["status"]
+        if status not in ("resolved_local","resolved_external"):
+            failure=RESOURCE_PHASES.get(status,"resource_pointer_unverified")
+            if status=="unresolved_external":
+                failure=RESOURCE_EXTERNAL_PHASES.get(ref.get("reason"),"resource_external_unresolved")
+            raise TitleAudioSourceError(failure)
+        kind=ref.get("target_type")
+        need(kind!="GameObject","resource_serialized_game_object")
+        need(kind=="MonoBehaviour","resource_serialized_other_type")
+        component=(ref.get("target_file",source[0]),ref["path_id"])
     with phase("component_lineage"):
         n=prefab_node(resources.resolver,component)
         need(n["type"]=="MonoBehaviour","component_lineage")

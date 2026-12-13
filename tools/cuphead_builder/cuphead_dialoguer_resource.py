@@ -178,15 +178,18 @@ class Resources:
             self.trees[node]=tree
         return self.trees[node]
 
-    def follow(self,node,pointer,kind):
+    def resolve_pointer(self,node,pointer):
         need(isinstance(pointer,dict),"dialoguer_unverified_pointer")
         fid,pid=pointer.get("m_FileID"),pointer.get("m_PathID")
         r=self.resolver
         p=r.paths_by_name[node[0]]
-        ref=resolve_reference("",fid,pid,r.cache[p],r.external_lists[p],r)
+        return resolve_reference("",fid,pid,r.cache[p],r.external_lists[p],r)
+
+    def follow(self,node,pointer,kind):
+        ref=self.resolve_pointer(node,pointer)
         need(ref["status"] in ("resolved_local","resolved_external") and ref.get("target_type")==kind,
              "dialoguer_unresolved_scoped_pointer")
-        return ref.get("target_file",node[0]),pid
+        return ref.get("target_file",node[0]),ref["path_id"]
 
     def wrapper(self,owner,pointer):
         wrapper=self.follow(owner,pointer,"MonoBehaviour")
