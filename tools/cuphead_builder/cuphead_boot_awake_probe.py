@@ -658,6 +658,22 @@ def probe(assembly,methods_path,boot_scene,prefab,*,first_awake_source=None,pref
                                     print("Original first Start flow: arm11=false scene=false")
                                 else:
                                     print("Original first Start flow: arm11=true through_pc8=true services=fixture scene=false")
+                        if fx_init:
+                            from .cuphead_start_fx_render_arm import prove as prove_fx_render,emit as emit_fx_render,verify_arm11 as verify_fx_render
+                            try:
+                                render_plan=prove_fx_render(md,game,digest,initializer_verified=True)
+                                fx_render=emit_fx_render(*render_plan)
+                            except (ValueError,KeyError,TypeError,AttributeError,OSError):
+                                print("Original first Start FX render commands: phase=unverified scene=false")
+                            else:
+                                original_start+=fx_render
+                                if structure_compiler:
+                                    try:
+                                        verify_fx_render(fx_render,*render_plan[1:],structure_compiler)
+                                    except (ValueError,KeyError,TypeError,ImportError,OSError):
+                                        print("Original first Start FX render commands: arm11=false scene=false")
+                                    else:
+                                        print("Original first Start FX render commands: arm11=true renderer=fixture scene=false")
                         exclusive_write(first_start_source,original_start.encode("ascii"))
                 except (KeyError,ValueError,TypeError,AttributeError,OSError):
                     print("Original first Start FX continuation: phase=unverified execution=false")
