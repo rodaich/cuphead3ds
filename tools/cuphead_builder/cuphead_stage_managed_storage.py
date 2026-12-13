@@ -789,6 +789,41 @@ class RawStorage:
         need(sum(table_name(r)=="TypeDef" and r.row is interfaces[0] for r in implementations)==1,label)
         return token,type_name(generic),end
 
+    def prove_rewired_reference_storage(self,ref,name,arity=0):
+        """Prove only pointer storage for the exact linked Rewired image."""
+        label="unverified_rewired_reference_storage"
+        need(self.assembly==ASSEMBLY and self.digest==ASSET_LOADER_GAME_SHA and
+             name.startswith("Rewired.") and table_name(ref.ResolutionScope)=="AssemblyRef" and
+             ref.ResolutionScope.row is not None and str(ref.ResolutionScope.row.Name)==REWIRED,label)
+        table,target=self.scoped(ref,REWIRED,name)
+        image=self.linked_image(ref.ResolutionScope.row,REWIRED)
+        need(image.net.mdtables is table and
+             hashlib.sha256(bytes(image.__data__)).hexdigest()==AUDITED_REWIRED_SHA,label)
+        types={id(r) for r in rows(table,"TypeDef")}
+        refs={id(r) for r in rows(table,"TypeRef")}
+        params=rows(table,"GenericParam")
+        need(sorted(p.Number for p in params if p.Owner.row is target)==list(range(arity)),label)
+        trail=set()
+        while True:
+            need(id(target) in types and id(target) not in trail and len(trail)<16 and
+                 not target.Flags.tdInterface,label)
+            trail.add(id(target))
+            edge=target.Extends
+            if table_name(edge)=="TypeDef":
+                target=edge.row
+                need(target is not None and not any(g.Owner.row is target for g in params),label)
+                continue
+            need(table_name(edge)=="TypeRef" and edge.row is not None and id(edge.row) in refs,label)
+            parent=type_name(edge.row)
+            if parent in ("System.Object","System.MulticastDelegate"):
+                self.scoped(edge.row,"mscorlib",parent)
+                return
+            if parent in ("UnityEngine.MonoBehaviour","UnityEngine.ScriptableObject"):
+                core,t=self.scoped(edge.row,"UnityEngine.CoreModule",parent)
+                self.prove_engine_object(core,t,"UnityEngine.CoreModule")
+                return
+            raise StageStorageError(label)
+
     def resolve_reference(self,coded):
         row,kind,tok=self.row(coded)
         name=type_name(row)
@@ -807,6 +842,9 @@ class RawStorage:
                 return tok,self.nested_engine_reference(row)
             if self.assembly==ASSEMBLY and name==REWIRED_EMPTY_STORE:
                 self.empty_rewired_store(row)
+                return tok,name
+            if self.assembly==ASSEMBLY and declared==REWIRED:
+                self.prove_rewired_reference_storage(row,name)
                 return tok,name
             module=ENGINE_REF_SCOPES.get(name) or PLAIN_ENGINE_REF_SCOPES.get(name)
             if name in CLR_REFERENCE_TYPES:
@@ -889,6 +927,19 @@ class RawStorage:
             self.prove_local_generic_reference(row,arity)
             return tok,name
         delegate=MONO_CLOSED_DELEGATES.get(name)
+        scope=getattr(row,"ResolutionScope",None)
+        declared=str(scope.row.Name) if table_name(scope)=="AssemblyRef" and scope.row is not None else ""
+        if declared==REWIRED and self.assembly==ASSEMBLY:
+            self.prove_rewired_reference_storage(row,name,arity)
+            return tok,name
+        if not delegate and declared in ("mscorlib","System.Core"):
+            match=re.fullmatch(r"System\.(Action|Func)`([1-4])",name)
+            if match and int(match[2])==arity:
+                action=match[1]=="Action"
+                inputs=arity if action else arity-1
+                result=b"\x01" if action else bytes((0x13,arity-1))
+                signature=bytes((0x20,inputs))+result+b"".join(bytes((0x13,i)) for i in range(inputs))
+                delegate=(declared,None,arity,signature)
         is_hashset=name==MONO_HASHSET
         if delegate:
             module,rid,count,invoke_sig=delegate
@@ -901,8 +952,8 @@ class RawStorage:
         definitions=rows(table,"TypeDef")
         params=sorted(g.Number for g in rows(table,"GenericParam") if g.Owner.row is target)
         parent=target.Extends
-        need(params==list(range(arity)) and not target.Flags.tdInterface and
-             not target.Flags.tdAbstract and (rid is None or
+        need(any(r is target for r in definitions) and params==list(range(arity)) and
+             not target.Flags.tdInterface and not target.Flags.tdAbstract and (rid is None or
              (rid<=len(definitions) and definitions[rid-1] is target)),label)
         if delegate:
             need(target.Flags.tdSealed and not target.FieldList,label)
@@ -1401,6 +1452,11 @@ class RawStorage:
                     row,_,tok=self.row(coded)
                     exc.private.setdefault("type_name",type_name(row))
                     exc.private.setdefault("type_token",tok)
+                    scope=getattr(row,"ResolutionScope",None)
+                    if tag==1 and table_name(scope)=="AssemblyRef" and scope.row is not None:
+                        exc.private.setdefault("assembly",str(scope.row.Name))
+                    exc.private.setdefault("generic_origin","linked" if tag==1 else "local")
+                    exc.private.setdefault("generic_arity",arity)
                 raise
             layout["ref_types"][tok]=label
             if coded&3:
@@ -1523,7 +1579,7 @@ def field_shape(sig,resolve,resolve_container=None,resolve_special=None,resolve_
                 arity,at=coded_index(sig,at)
             except ValueError:
                 raise StageStorageError(label) from None
-            need(1<=arity<=2,label)
+            need(1<=arity<=4,label)
             if resolve_special is not None:
                 special=resolve_special(coded,arity,sig,at)
                 if special is not None:

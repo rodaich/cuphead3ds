@@ -62,6 +62,34 @@ class StageManagedStorageTests(unittest.TestCase):
         self.assertEqual(error.exception.private["opaque_origin"],"linked")
         self.assertEqual(error.exception.private["opaque_module"],"Fixture.Module")
 
+    def test_rewired_class_ref_is_storage_only_and_requires_both_pinned_images(self):
+        from unittest.mock import patch
+        raw,_,_,cls=fixture()
+        cls.TypeNamespace,cls.TypeName="Rewired","Fixture"
+        ref=Row(TypeNamespace="Rewired",TypeName="Fixture",
+                ResolutionScope=link("AssemblyRef",Row(Name=m.REWIRED)))
+        base=Row(TypeNamespace="System",TypeName="Object")
+        cls.Extends=link("TypeRef",base)
+        table=Row(TypeDef=Row(rows=[cls]),TypeRef=Row(rows=[base]))
+        image=Row(__data__=b"selected tested linked fixture",net=Row(mdtables=table))
+        raw.refs.append(ref)
+        def prove(r,module,name):
+            if (r,module,name)==(ref,m.REWIRED,"Rewired.Fixture"): return table,cls
+            if (r,module,name)==(base,"mscorlib","System.Object"): return None,base
+            self.fail("wrong class reference scope")
+        raw.scoped=prove
+        raw.linked_image=lambda scoped,module:image if scoped is ref.ResolutionScope.row and module==m.REWIRED else self.fail("wrong image")
+        coded=(len(raw.refs)<<2)|1
+        with patch.object(m,"ASSET_LOADER_GAME_SHA",raw.digest), patch.object(m,"AUDITED_REWIRED_SHA",hashlib.sha256(image.__data__).hexdigest()):
+            self.assertEqual(raw.resolve_reference(coded),("0x01000002","Rewired.Fixture"))
+            base.TypeName="ValueType"
+            with self.assertRaisesRegex(m.StageStorageError,"unverified_rewired_reference_storage"):
+                raw.resolve_reference(coded)
+            base.TypeName="Object"
+            image.__data__+=b"!"
+            with self.assertRaisesRegex(m.StageStorageError,"unverified_rewired_reference_storage"):
+                raw.resolve_reference(coded)
+
     def test_local_closed_generic_slot_requires_exact_game_and_clr_parent(self):
         from unittest.mock import patch
         raw,_,_,child=fixture()
@@ -329,12 +357,14 @@ class StageManagedStorageTests(unittest.TestCase):
             ("System","Action`2","System.Core",0x5c,2,"20020113001301","MulticastDelegate"),
             ("System","Func`1","System.Core",0x5f,1,"20001300","MulticastDelegate"),
             ("System","Func`2","System.Core",0x60,2,"200113011300","MulticastDelegate"),
+            ("System","Action`3","System.Core",0x72,3,"200301130013011302","MulticastDelegate"),
+            ("System","Func`4","System.Core",0x73,4,"20031303130013011302","MulticastDelegate"),
             ("System.Collections.Generic","HashSet`1","System.Core",0x11,1,None,"Object"),
         )
         for ns,name,mod,rid,n,sig,parent_name in cases:
             with self.subTest(name=name):
                 raw,canon,_,child=fixture()
-                ref=Row(TypeNamespace=ns,TypeName=name)
+                ref=Row(TypeNamespace=ns,TypeName=name,ResolutionScope=link("AssemblyRef",Row(Name=mod)))
                 raw.refs.append(ref)
                 parent=Row(TypeNamespace="System",TypeName=parent_name)
                 kind="TypeDef" if mod=="mscorlib" else "TypeRef"

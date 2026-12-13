@@ -126,6 +126,10 @@ def bind_native_title(graph,scripts,metadata,image,plan,candidates):
         origin=exc.private.get("opaque_origin")
         if origin in ("linked","nested","local_enum","local_struct","local_other"):
             families[scope+"_origin_"+origin]+=1
+        origin=exc.private.get("generic_origin")
+        arity=exc.private.get("generic_arity")
+        if origin in ("linked","local") and type(arity) is int and 1<=arity<=4:
+            families[f"{scope}_generic_{origin}_{arity}"]+=1
 
 
     if candidates:
