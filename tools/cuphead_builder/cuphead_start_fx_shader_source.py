@@ -523,16 +523,18 @@ def main(argv=None):
                   f"{len(buf_rows)} unity={sum(row['provenance']=='unity_2017' for row in buf_rows)} phases={','.join(refused) or 'none'} gpu_draw=false")
             pica_vertices=None
             if args.picasso:
-                from .cuphead_opening_pica_vertex import assemble,emit_vertex,emit_private_pack
+                from .cuphead_opening_pica_vertex import assemble,emit_vertex_with_lanes,emit_private_pack
+                from .cuphead_opening_uniform_source import emit_uniform_source
                 pica_vertices=[]
                 private_programs=[]
+                named_passes=[]
                 for n,shader_pass in enumerate(passes):
                     vertex=vertex_plans[n]
                     if io_links is None or len(vertex)!=1 or vertex[0]["plan"] is None:
                         pica_vertices.append(dict(phase="opening_pica_prerequisites"))
                         continue
                     try:
-                        asm,uniforms=emit_vertex(vertex[0]["plan"],shader_pass["progVertex"][0],io_links[n])
+                        asm,uniforms,live=emit_vertex_with_lanes(vertex[0]["plan"],shader_pass["progVertex"][0],io_links[n])
                         binary=assemble(asm,args.picasso)
                     except ValueError as error:
                         refusal=str(error)
@@ -543,14 +545,21 @@ def main(argv=None):
                         pica_vertices.append(dict(phase=refusal))
                     else:
                         private_programs.append((binary,uniforms))
+                        named_passes.append((uniforms,live,vertex_buffer_routes[n][0]["routes"]))
                         pica_vertices.append(dict(phase=None,sha256=sha256(binary).hexdigest(),
                                                   bytes=len(binary),uniforms=uniforms))
                 pica_phases=sorted({row["phase"] for row in pica_vertices if row["phase"] is not None})
                 print(f"Original opening PICA vertex binaries: assembled={sum(row['phase'] is None for row in pica_vertices)}/"
                       f"{len(pica_vertices)} phases={','.join(pica_phases) or 'none'} gpu_draw=false")
                 if args.private_pica_source and len(private_programs)==3:
-                    exclusive_write(args.private_pica_source,emit_private_pack(private_programs))
-                    print("Original opening PICA vertex pack: generated=true gpu_draw=false")
+                    try:
+                        named=emit_uniform_source(named_passes)
+                    except ValueError:
+                        print("Original opening named routes: generated=false gpu_draw=false")
+                    else:
+                        exclusive_write(args.private_pica_source,emit_private_pack(private_programs)+named)
+                        print("Original opening named routes: generated=true gpu_draw=false")
+                        print("Original opening PICA vertex pack: generated=true gpu_draw=false")
             exclusive_write(args.private_dxbc_index,json.dumps(
                 dict(schema="cuphead-opening-dxbc-v3",shader=receipt["sha256"],passes=passes,bindings=bindings,registers=registers,texture_routes=texture_routes,vertex_plans=vertex_plans,io_links=io_links,pica_vertices=pica_vertices,vertex_buffer_routes=vertex_buffer_routes),
                 allow_nan=False).encode("utf-8")+b"\n")

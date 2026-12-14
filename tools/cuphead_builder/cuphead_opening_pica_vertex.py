@@ -42,6 +42,11 @@ def outputs(program, links, plan):
 
 
 def emit_vertex(plan, program, links):
+    asm, rows, _ = emit_vertex_with_lanes(plan, program, links)
+    return asm, rows
+
+
+def emit_vertex_with_lanes(plan, program, links):
     maps = outputs(program, links, plan)
     nodes = plan["nodes"]
     targets = [(idx, lane, plan["outputs"][slot]["lanes"][lane])
@@ -59,7 +64,8 @@ def emit_vertex(plan, program, links):
             need(all(type(n) is int and 0 <= n < i for n in operands), "graph")
             needed.update(operands)
             use.update(operands)
-    constants = sorted({tuple(nodes[i][1:3]) for i in needed if nodes[i][0] == "constant"})
+    live = {tuple(nodes[i][1:]) for i in needed if nodes[i][0] == "constant"}
+    constants = sorted({(slot, vector) for slot, vector, _ in live})
     literals = sorted({nodes[i][1] for i in needed if nodes[i][0] == "literal"} | {0, 0x3f800000})
     nlit = (len(literals) + 3) // 4
     need(len(constants) + nlit <= 96, "uniforms")
@@ -163,7 +169,7 @@ def emit_vertex(plan, program, links):
     line("end")
     source.append(".end")
     need(len(source) <= 384, "budget")
-    return "\n".join(source) + "\n", constants
+    return "\n".join(source) + "\n", constants, live
 
 
 def assemble(source, picasso):
