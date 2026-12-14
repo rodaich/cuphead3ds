@@ -24,6 +24,19 @@ class OpeningPicaVertexTests(unittest.TestCase):
         self.assertIn(".out - texcoord0 o1.xy", asm)
         self.assertIn("ifc cmp.x", asm)
 
+    def test_clip_depth_uses_homogeneous_w_at_position_output_only(self):
+        plan, stage, links = fixture()
+        plan["nodes"].extend([("input", 0, 2), ("input", 0, 3)])
+        plan["outputs"][4]["lanes"].update({2: 8, 3: 9})
+        plan["outputs"][5]["lanes"][0] = 8
+        asm, _ = p.emit_vertex(plan, stage, links)
+        self.assertIn("mov r15.x, -v0.wwww\n    add o0.z, v0.zzzz, r15.xxxx", asm)
+        self.assertIn("mov o0.w, v0.wwww", asm)
+        self.assertIn("mov o1.x, v0.zzzz", asm)
+        self.assertEqual(sum(" o0.z," in line for line in asm.splitlines()), 1)
+        if os.environ.get("CUPHEAD_PICASSO"):
+            self.assertEqual(p.assemble(asm, os.environ["CUPHEAD_PICASSO"])[:4], b"DVLB")
+
     def test_rejects_unproven_raw_predicate_and_identity(self):
         plan, stage, links = fixture()
         plan["nodes"][5] = ("movc", 0, 1, 3)

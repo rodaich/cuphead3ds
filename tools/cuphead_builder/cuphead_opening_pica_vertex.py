@@ -1,7 +1,7 @@
 """Emit private Picasso assembly from verified opening vertex programs.
 
-This compiles shader arithmetic, not the full graphics path. Clip-space and
-texture-unit integration against the 3DS renderer are separate requirements.
+This compiles shader arithmetic and converts the position depth at the PICA
+output boundary. Viewport, depth-test state and texture integration are separate.
 """
 from collections import Counter
 from pathlib import Path
@@ -148,8 +148,18 @@ def emit_vertex(plan, program, links):
                 need(False, "operation")
             for arg in a:
                 release(arg)
+    # D3D11 DepthClipEnable: 0 <= z <= w. PICA clips at z=-w and
+    # z=0 (Citro3D mtx_ortho.c; Azahar software rasterizer AddTriangle).
+    # Map near -> -w and far -> 0, retaining homogeneous w. Do this at
+    # the output boundary only: VS consumers of the original z and PS
+    # varyings retain their original shader arithmetic.
+    w_node = plan["outputs"][maps[0][1]]["lanes"][3]
     for idx, lane, node in targets:
-        line("mov", f"o{idx}.{LANES[lane]}", f32_input(node))
+        dst = f"o{idx}.{LANES[lane]}"
+        if idx == 0 and lane == 2:
+            pair("add", dst, f32_input(node), "-" + f32_input(w_node))
+        else:
+            line("mov", dst, f32_input(node))
     line("end")
     source.append(".end")
     need(len(source) <= 384, "budget")
