@@ -484,6 +484,8 @@ def main(argv=None):
                 print(f"Original opening shader I/O: passes={len(io_links)} "
                       f"links={sum(len(row['links']) for row in io_links)}; gpu_draw=false")
             from .cuphead_opening_rdef import bind_vertex_buffers
+            from .cuphead_opening_unity_constants import bind_unity_vertex_buffers
+            authored_passes=shader_tree["m_ParsedForm"]["m_SubShaders"][0]["m_Passes"]
             vertex_buffer_routes=[]
             for n,shader_pass in enumerate(passes):
                 stage=[]
@@ -491,17 +493,34 @@ def main(argv=None):
                     plan=vertex_plans[n][k]["plan"]
                     refusal=shader["reflection_phase"]
                     routes=None
-                    if not refusal and registers is not None and plan is not None:
+                    provenance=None
+                    scales=None
+                    if registers is not None and plan is not None:
                         try:
-                            routes=bind_vertex_buffers(shader,registers[n]["progVertex"][k],plan)
-                        except ValueError as error:
-                            refusal=str(error)
-                    stage.append(dict(entry=shader["entry_index"], phase=refusal, routes=routes))
+                            if refusal is None:
+                                routes=bind_vertex_buffers(shader,registers[n]["progVertex"][k],plan)
+                                provenance="rdef"
+                            elif refusal=="opening_rdef_missing":
+                                resolved=bind_unity_vertex_buffers(authored_passes[n],shader,
+                                                                   registers[n]["progVertex"][k],plan)
+                                routes=resolved["routes"]
+                                scales=resolved["index_scales"]
+                                provenance="unity_2017"
+                                refusal=None
+                        except (ValueError,KeyError,TypeError,IndexError) as error:
+                            code=str(error)
+                            safe_phases={"opening_unity_constant_"+suffix for suffix in
+                                         ("identity","bindings","buffers","shape","names","no_layout","ambiguous")}
+                            safe_phases.update({"opening_rdef_"+suffix for suffix in
+                                                ("missing","buffer_read","padding_read")})
+                            refusal=code if code in safe_phases else "opening_constant_metadata"
+                    stage.append(dict(entry=shader["entry_index"],phase=refusal,routes=routes,
+                                      provenance=provenance,index_scales=scales))
                 vertex_buffer_routes.append(stage)
             buf_rows=[row for stage in vertex_buffer_routes for row in stage]
             refused=sorted({row["phase"] for row in buf_rows if row["phase"] is not None})
             print(f"Original opening constant routes: stages={sum(row['routes'] is not None for row in buf_rows)}/"
-                  f"{len(buf_rows)} phases={','.join(refused) or 'none'} gpu_draw=false")
+                  f"{len(buf_rows)} unity={sum(row['provenance']=='unity_2017' for row in buf_rows)} phases={','.join(refused) or 'none'} gpu_draw=false")
             pica_vertices=None
             if args.picasso:
                 from .cuphead_opening_pica_vertex import assemble,emit_vertex,emit_private_pack
