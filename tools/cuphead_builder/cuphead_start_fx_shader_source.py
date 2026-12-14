@@ -503,6 +503,7 @@ def main(argv=None):
             print(f"Original opening pixel reference: passed={sum(row['plan'] is not None for row in pixels)}/"
                   f"{len(pixels)} phases={','.join(pixel_phases) or 'none'} inputs=fixture gpu_draw=false")
             print("Original opening unsupported pixel opcode IDs: "+(",".join(map(str,sorted(pixel_unknown))) or "none"))
+            fragment_buffer_routes=None
             if args.private_fragment_source:
                 from .cuphead_opening_fragment_c import emit_fragment_pack
                 try:
@@ -518,7 +519,19 @@ def main(argv=None):
                         print("Original opening active sample routes: phase=unresolved gpu_draw=false")
                     else:
                         print(f"Original opening active sample routes: sites={sample_count} gpu_draw=false")
-                    exclusive_write(args.private_fragment_source,native_fragment+sample_source)
+                    from .cuphead_opening_fragment_constants import fragment_routes,emit_routes
+                    try:
+                        fragment_buffer_routes=fragment_routes(shader_tree,passes,registers,pixel_plans,required)
+                        constant_source=emit_routes(fragment_buffer_routes)
+                    except (ValueError,KeyError,TypeError,IndexError):
+                        constant_source=b""
+                        print("Original opening fragment constant routes: phase=unresolved gpu_draw=false")
+                    else:
+                        total=sum(len(stage) for stage in fragment_buffer_routes)
+                        owned=sum(row["material_key"] is not None for stage in fragment_buffer_routes for row in stage)
+                        print(f"Original opening fragment constant routes: passes=3 words={total} "
+                              f"material={owned} external={total-owned} gpu_draw=false")
+                    exclusive_write(args.private_fragment_source,native_fragment+sample_source+constant_source)
                     print("Original opening native fragment: generated=true gpu_draw=false")
             from .cuphead_opening_shader_io import opening_links
             try:
@@ -642,7 +655,8 @@ def main(argv=None):
                         print("Original opening named routes: generated=true gpu_draw=false")
                         print("Original opening PICA vertex pack: generated=true gpu_draw=false")
             exclusive_write(args.private_dxbc_index,json.dumps(
-                dict(schema="cuphead-opening-dxbc-v3",shader=receipt["sha256"],passes=passes,bindings=bindings,registers=registers,texture_routes=texture_routes,vertex_plans=vertex_plans,pixel_plans=pixel_plans,io_links=io_links,pica_vertices=pica_vertices,vertex_buffer_routes=vertex_buffer_routes),
+                dict(schema="cuphead-opening-dxbc-v3",shader=receipt["sha256"],passes=passes,bindings=bindings,registers=registers,texture_routes=texture_routes,vertex_plans=vertex_plans,pixel_plans=pixel_plans,io_links=io_links,pica_vertices=pica_vertices,vertex_buffer_routes=vertex_buffer_routes,
+                     fragment_buffer_routes=fragment_buffer_routes),
                 allow_nan=False).encode("utf-8")+b"\n")
         except ValueError as error:
             code=str(error)

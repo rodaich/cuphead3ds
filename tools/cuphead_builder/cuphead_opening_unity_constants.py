@@ -68,10 +68,11 @@ def candidate(model, scale):
     return reflection
 
 
-def bind_unity_vertex_buffers(authored_pass, shader, registers, plan):
+def bind_unity_stage_buffers(authored_pass, shader, registers, plan, stage):
+    need(stage in ("progVertex","progFragment"), "identity")
     need(shader["reflection_phase"] == "opening_rdef_missing" and
          registers["sha256"] == shader["shader_sha256"], "identity")
-    entries = rows(authored_pass["progVertex"],"m_SubPrograms")
+    entries = rows(authored_pass[stage],"m_SubPrograms")
     entry_index = integer(shader,"entry_index",high=len(entries)-1)
     entry = entries[entry_index]
     need((entry["m_BlobIndex"],entry["m_GpuProgramType"],entry["m_ShaderHardwareTier"]) ==
@@ -97,3 +98,7 @@ def bind_unity_vertex_buffers(authored_pass, shader, registers, plan):
     canonical = acceptable[0][1]
     need(all(row[1] == canonical for row in acceptable), "ambiguous")
     return dict(routes=canonical,index_scales=[row[0] for row in acceptable])
+
+
+def bind_unity_vertex_buffers(authored_pass, shader, registers, plan):
+    return bind_unity_stage_buffers(authored_pass, shader, registers, plan, "progVertex")

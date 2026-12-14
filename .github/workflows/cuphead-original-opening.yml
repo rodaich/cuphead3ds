@@ -19,6 +19,8 @@ on:
       - tools/cuphead_builder/native/cuphead_opening_submit_gpu*
       - tools/cuphead_builder/native/cuphead_opening_submit_cpu*
       - tools/cuphead_builder/native/cuphead_opening_fragment.h
+      - tools/cuphead_builder/native/cuphead_opening_fragment_constants*
+      - tools/cuphead_builder/test_cuphead_opening_fragment_constants.py
       - tools/cuphead_builder/native/cuphead_opening_sampler*
       - tools/cuphead_builder/native/cuphead_opening_raster*
       - tools/cuphead_builder/native/cuphead_opening_quad_vertices*
@@ -60,7 +62,7 @@ jobs:
             echo "Optional managed typetree generator unavailable."
           fi
       - name: Test the named opening uniform bridge
-        run: python -m unittest tools.cuphead_builder.test_cuphead_opening_uniform_source tools.cuphead_builder.test_cuphead_opening_pixel_ir tools.cuphead_builder.test_cuphead_opening_vertex_cpu tools.cuphead_builder.test_cuphead_opening_managed_scan
+        run: python -m unittest tools.cuphead_builder.test_cuphead_opening_uniform_source tools.cuphead_builder.test_cuphead_opening_pixel_ir tools.cuphead_builder.test_cuphead_opening_vertex_cpu tools.cuphead_builder.test_cuphead_opening_managed_scan tools.cuphead_builder.test_cuphead_opening_fragment_constants
       - name: Verify native opening texture sampling
         run: |
           set -euo pipefail
