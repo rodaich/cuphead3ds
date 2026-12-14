@@ -1,3 +1,4 @@
+import os
 import shutil
 import subprocess
 import tempfile
@@ -72,7 +73,7 @@ int main(void) {
 }
 ''',encoding="ascii")
             binary=tmp/"test"
-            subprocess.run(["cc","-std=c11","-Werror","-Wall","-Wextra","-fsanitize=undefined",
+            subprocess.run(["cc","-std=c11","-Werror","-Wall","-Wextra",*([] if os.name=="nt" else ["-fsanitize=undefined"]),
                            "-I",str(native),str(native/"cuphead_opening_fragment_constants.c"),
                            str(tmp/"routes.c"),str(tmp/"main.c"),"-o",str(binary)],check=True)
             subprocess.run([str(binary)],check=True)

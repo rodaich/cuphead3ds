@@ -34,7 +34,7 @@ typedef struct {
        substitute values for live words. Vertex and pixel scopes differ. */
     int (*builtin)(void *,const CupOpeningCpuTicket *,unsigned pixel_stage,
                    const char *buffer,const char *variable,uint32_t offset,uint32_t *);
-    int (*material_texture)    int (*material_texture)(void *,const CupOpeningCpuTicket *,const char *,
+    int (*material_texture)(void *,const CupOpeningCpuTicket *,const char *,
                             const unsigned char **);
     int (*view)(void *,const CupOpeningCpuTicket *,const CupOpeningSampleRoute *,
                 const unsigned char *,CupOpeningSampler *);

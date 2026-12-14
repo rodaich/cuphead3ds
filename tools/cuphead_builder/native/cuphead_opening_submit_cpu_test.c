@@ -26,6 +26,7 @@ static const CupOpeningFragmentConstant frag_named[]={ {{1,0,0},{"color","value"
 const CupOpeningFragmentConstants cup_original_opening_fragment_constants[3]={ [1]={frag_named,1} };
 
 uint32_t cup_rt_generation(void) { return generation; }
+uint32_t cup_rt_typeof(const unsigned char *object) { return object==&material ? 1u : 0u; }
 
 static int vertex(const uint32_t *in,const uint32_t *c,CupOpeningFragmentSample sample,
                   void *ctx,uint32_t out[4]) {
