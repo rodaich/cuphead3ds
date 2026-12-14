@@ -412,8 +412,22 @@ def main(argv=None):
             else:
                 print(f"Original opening shader binding: properties={len(required)-len(bindings['unresolved'])}/"
                       f"{len(required)}; gpu_draw=false")
+            from .cuphead_opening_shader_registers import opening_registers
+            try:
+                registers=opening_registers(passes)
+            except ValueError as error:
+                safe=str(error)
+                if safe not in {"opening_register_"+suffix for suffix in
+                    ("extent","operand","slot","model","declaration","duplicate","undeclared")}:
+                    safe="opening_register_shape"
+                print(f"Original opening shader registers: phase={safe}; gpu_draw=false")
+                registers=None
+            else:
+                stages=[row for shader_pass in registers for variants in shader_pass.values() for row in variants]
+                print(f"Original opening shader registers: stages={len(stages)} "
+                      f"sample_sites={sum(len(row['samples']) for row in stages)}; gpu_draw=false")
             exclusive_write(args.private_dxbc_index,json.dumps(
-                dict(schema="cuphead-opening-dxbc-v3",shader=receipt["sha256"],passes=passes,bindings=bindings),
+                dict(schema="cuphead-opening-dxbc-v3",shader=receipt["sha256"],passes=passes,bindings=bindings,registers=registers),
                 allow_nan=False).encode("utf-8")+b"\n")
         except ValueError as error:
             code=str(error)
