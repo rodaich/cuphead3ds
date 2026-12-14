@@ -14,6 +14,7 @@ on:
       - 'tools/cuphead_builder/cuphead_boot_audio_event_sites.py'
       - 'tools/cuphead_builder/cuphead_boot_audio_bgm.py'
       - 'tools/cuphead_builder/cuphead_start_fx_order.py'
+      - 'tools/cuphead_builder/*cuphead_opening_trace.py'
       - 'tools/cuphead_builder/*cuphead_start_fx_payload.py'
       - 'tools/cuphead_builder/*cuphead_start_fx_sampler*.py'
       - 'tools/cuphead_builder/native/cuphead_start_fx_sampler.*'
@@ -45,7 +46,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        launch: [headless, graphical]
+        launch: [headless, graphical, graphical-trace]
     runs-on: windows-latest
     timeout-minutes: 25
     steps:
@@ -59,13 +60,17 @@ jobs:
         with:
           dotnet-version: '8.0.x'
       - name: Test archive scope
-        run: python -m unittest tools.cuphead_builder.test_cuphead_boot_audio_windows_inputs tools.cuphead_builder.test_cuphead_boot_noise_observation tools.cuphead_builder.test_cuphead_boot_audio_launch_status tools.cuphead_builder.test_cuphead_start_fx_source tools.cuphead_builder.test_cuphead_start_fx_payload tools.cuphead_builder.test_cuphead_start_fx_bc3 tools.cuphead_builder.test_cuphead_start_fx_pica tools.cuphead_builder.test_cuphead_title_audio_observation
+        run: python -m unittest tools.cuphead_builder.test_cuphead_boot_audio_windows_inputs tools.cuphead_builder.test_cuphead_boot_noise_observation tools.cuphead_builder.test_cuphead_boot_audio_launch_status tools.cuphead_builder.test_cuphead_start_fx_source tools.cuphead_builder.test_cuphead_start_fx_payload tools.cuphead_builder.test_cuphead_start_fx_bc3 tools.cuphead_builder.test_cuphead_start_fx_pica tools.cuphead_builder.test_cuphead_title_audio_observation tools.cuphead_builder.test_cuphead_opening_trace
       - name: Stage the authorized original privately
         env:
           CUPHEAD_INSTALLATION_URL: ${{ secrets.CUPHEAD_INSTALLATION_URL }}
           CUPHEAD_ASSETBUNDLE_URL: ${{ secrets.CUPHEAD_ASSETBUNDLE_URL }}
         shell: pwsh
         run: python -m tools.cuphead_builder.cuphead_boot_audio_windows_inputs "$env:RUNNER_TEMP/cuphead-audio-private"
+      - name: Prepare pinned graphics diagnostics for the private trial
+        if: matrix.launch == 'graphical-trace'
+        shell: pwsh
+        run: python -m tools.cuphead_builder.cuphead_opening_trace install "$env:RUNNER_TEMP/cuphead-audio-private"
       - name: Prepare the exact authored audio scope before weaving
         continue-on-error: true
         shell: pwsh
@@ -83,7 +88,11 @@ jobs:
         run: python -m tools.cuphead_builder.cuphead_boot_noise_observation prepare-native "$env:RUNNER_TEMP/cuphead-audio-private"
       - name: Observe original pre-Awake callbacks without uploading output
         shell: pwsh
-        run: ./tools/cuphead_builder/oracles/run_boot_audio_observation.ps1 -Root "$env:RUNNER_TEMP/cuphead-audio-private" -Mode "${{ matrix.launch }}"
+        run: |
+          $launch = "${{ matrix.launch }}"
+          $trace = $launch -eq 'graphical-trace'
+          if ($trace) { $launch = 'graphical' }
+          ./tools/cuphead_builder/oracles/run_boot_audio_observation.ps1 -Root "$env:RUNNER_TEMP/cuphead-audio-private" -Mode $launch -OpeningTrace:$trace
       - name: Match complete original observations to the private source
         if: ${{ !cancelled() }}
         shell: pwsh

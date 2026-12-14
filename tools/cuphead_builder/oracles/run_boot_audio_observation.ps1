@@ -1,6 +1,7 @@
 param(
     [Parameter(Mandatory=$true)][string]$Root,
-    [ValidateSet('headless','graphical')][string]$Mode = 'headless'
+    [ValidateSet('headless','graphical')][string]$Mode = 'headless',
+    [switch]$OpeningTrace
 )
 $ErrorActionPreference = 'Stop'
 $player = Join-Path $Root 'player'
@@ -11,6 +12,8 @@ $helper = Join-Path $managed 'CupheadBootAudioObserver.dll'
 $receipt = Join-Path $Root 'receipts'
 $phase = 'configuration_refused'
 $proc = $null
+$gameProc = $null
+$tracePath = Join-Path $Root 'opening.private.trace'
 $rules = @()
 function Test-CompleteReceipt([string]$Path, [int]$MaxBytes, [string]$Prefix) {
     try {
@@ -23,7 +26,21 @@ function Test-CompleteReceipt([string]$Path, [int]$MaxBytes, [string]$Prefix) {
     } catch { return $false }
 }
 
+function Find-TracedGame($Launcher,[string]$Expected) {
+    $rows = @(Get-CimInstance Win32_Process -Filter "Name='Cuphead.exe' OR Name='inject.exe'" -ErrorAction Stop)
+    $matches = @($rows | Where-Object {
+        $directParent = $_.ParentProcessId
+        $_.ExecutablePath -eq $Expected -and
+        ($directParent -eq $Launcher.Id -or
+            ($rows | Where-Object { $_.Name -eq 'inject.exe' -and $_.ParentProcessId -eq $Launcher.Id -and
+                $_.ProcessId -eq $directParent }))
+    })
+    if ($matches.Count -ne 1) { throw 'traced player identity unavailable' }
+    return (Get-Process -Id $matches[0].ProcessId -ErrorAction Stop)
+}
+
 try {
+    if ($OpeningTrace -and $Mode -ne 'graphical') { throw 'trace mode requires graphics' }
     if (!(Test-Path -LiteralPath $exe -PathType Leaf) -or (Test-Path -LiteralPath $helper)) { throw 'unexpected player' }
     New-Item -ItemType Directory -Path $receipt | Out-Null
     $phase = 'observer_compile_refused'
@@ -109,6 +126,17 @@ try {
     } else {
         $launch.Environment['CUPHEAD_GRAPHICAL_READBACK'] = '1'
     }
+    if ($OpeningTrace) {
+        $phase = 'trace_launcher_unavailable'
+        $traceTool = Join-Path $Root 'trace-tool'
+        $traceBinary = Get-Content -LiteralPath (Join-Path $traceTool 'path.txt') -Raw -Encoding utf8
+        if (!(Test-Path -LiteralPath $traceBinary -PathType Leaf) -or
+            !$traceBinary.StartsWith("$traceTool\",[System.StringComparison]::OrdinalIgnoreCase) -or
+            (Test-Path -LiteralPath $tracePath)) { throw 'bad trace launcher' }
+        $launch.FileName = $traceBinary
+        foreach ($arg in @('trace','--api','dxgi','--output',$tracePath,$exe)) { $launch.ArgumentList.Add($arg) }
+        $launch.Environment['FLUSH_EVERY_MS'] = '1000'
+    }
     $launch.ArgumentList.Add('-logFile')
     $launch.ArgumentList.Add((Join-Path $Root 'unity.private.log'))
     Write-Host "Original Windows startup trial: launch_mode=$Mode; azahar=false"
@@ -130,6 +158,11 @@ try {
     $selectionValid = $false
     while (!$proc.HasExited -and [DateTime]::UtcNow -lt $deadline) {
         Start-Sleep -Milliseconds 150
+        if ($OpeningTrace -and (Test-Path -LiteralPath $tracePath -PathType Leaf) -and
+            (Get-Item -LiteralPath $tracePath).Length -gt 2147483648) {
+            $phase = 'trace_size_limit'
+            throw 'private trace too large'
+        }
         $managerValid = Test-CompleteReceipt $manager 262144 'cuphead-boot-audio-preawake-v2 '
         $selectionValid = Test-CompleteReceipt $selection 65536 'cuphead-noise-selection-v5 '
         if ($selectionValid -and ($managerValid -or (Test-Path -LiteralPath "$manager.refused" -PathType Leaf))) {
@@ -145,6 +178,7 @@ try {
                 ((Test-CompleteReceipt $openingBlit 512 'cuphead-opening-material-blit-v1 ') -and
                  ((Test-CompleteReceipt $openingRgba 384 'cuphead-opening-rgba-v1') -or
                   (Test-Path -LiteralPath "$openingRgba.refused" -PathType Leaf)))
+            if ($OpeningTrace -and $blitDone -and $fxDone) { break }
             if (($eventsDone -and $fxDone -and $titleDone -and $blitDone) -or
                 [DateTime]::UtcNow -ge $eventGrace) { break }
         }
@@ -156,7 +190,9 @@ try {
         throw 'startup observations missing'
     }
     $phase = 'loaded_engine_identity_unverified'
-    $loaded = @($proc.Modules | Where-Object { $_.FileName -eq $engine })
+    $gameProc = if ($OpeningTrace) { Find-TracedGame $proc $exe } else { $proc }
+    if ($gameProc.Path -ne $exe) { throw 'unexpected executable identity' }
+    $loaded = @($gameProc.Modules | Where-Object { $_.FileName -eq $engine })
     if ($loaded.Count -ne 1 -or (Get-FileHash -LiteralPath $loaded[0].FileName).Hash -ne $engineHash) {
         throw 'unexpected engine identity'
     }
@@ -175,6 +211,14 @@ try {
         throw 'manager observation missing'
     }
     Write-Host 'Original boot audio player: callbacks_observed=true playability=false scope_admission=false'
+    if ($OpeningTrace) {
+        $phase = 'trace_finish_unverified'
+        if (!$gameProc.HasExited -and $gameProc.CloseMainWindow()) { $null = $gameProc.WaitForExit(6000) }
+        if (!$gameProc.HasExited) { $gameProc.Kill(); $null = $gameProc.WaitForExit(5000) }
+        if (!$proc.WaitForExit(8000)) { throw 'trace writer did not finish' }
+        python -m tools.cuphead_builder.cuphead_opening_trace verify "$Root"
+        if ($LASTEXITCODE -ne 0) { throw 'trace verification failed' }
+    }
     exit 0
 } catch {
     Write-Host "Original boot audio player: phase=$phase; playability=false"
