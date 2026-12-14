@@ -165,7 +165,7 @@ def lower_stage(program, pixel_routes=None):
                        for m in range(4))), "sample_type")
                 coords=tuple(source(coord,i,values,buffers,emit) for i in range(2))
                 sample_index=len(sample_sites)
-                sample_sites.append(dict(texture=t,sampler=a,coordinates=coords,offset=ins["offset"]))
+                sample_sites.append(dict(texture=t,sampler=a,coordinates=coords,offset=ins["offset"],resource=site["route"].get("name")))
                 used_sites.add(ins["offset"])
             for lane in lanes:
                 if name == "sample":

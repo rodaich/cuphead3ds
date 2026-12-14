@@ -16,6 +16,7 @@ on:
       - tools/cuphead_builder/native/cuphead_opening_submit_gpu*
       - tools/cuphead_builder/native/cuphead_opening_fragment.h
       - tools/cuphead_builder/native/cuphead_opening_sampler*
+      - tools/cuphead_builder/native/cuphead_opening_sample_routes*
       - tools/cuphead_builder/test_cuphead_opening_uniform_source.py
       - tools/cuphead_builder/test_cuphead_opening_pixel_ir.py
       - tools/cuphead_builder/native/cuphead_boot_renderer_setup*
@@ -189,6 +190,9 @@ jobs:
             arm-none-eabi-gcc -march=armv6k -marm -mfloat-abi=hard -mfpu=vfp \
               -O2 -fno-fast-math -ffp-contract=off -std=c11 -Wall -Wextra -Werror \
               -I tools/cuphead_builder/native -c "$root/opening-fragment.c" -o "$root/opening-fragment.o" >/dev/null 2>&1
+            arm-none-eabi-gcc -march=armv6k -marm -mfloat-abi=hard -mfpu=vfp \
+              -O2 -std=c11 -Wall -Wextra -Werror -I tools/cuphead_builder/native \
+              -c tools/cuphead_builder/native/cuphead_opening_sample_routes.c -o "$root/opening-sample-routes.o"
             echo "Original opening native fragment: arm11_compile=true gpu_draw=false"
           fi
           phase=verify_index

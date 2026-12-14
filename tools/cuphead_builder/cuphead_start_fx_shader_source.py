@@ -507,7 +507,15 @@ def main(argv=None):
                 except ValueError:
                     print("Original opening native fragment: generated=false gpu_draw=false")
                 else:
-                    exclusive_write(args.private_fragment_source,native_fragment)
+                    from .cuphead_opening_sample_routes import emit_sample_routes
+                    try:
+                        sample_source,sample_count=emit_sample_routes([row["plan"] for row in pixels],required)
+                    except ValueError:
+                        sample_source=b""
+                        print("Original opening active sample routes: phase=unresolved gpu_draw=false")
+                    else:
+                        print(f"Original opening active sample routes: sites={sample_count} gpu_draw=false")
+                    exclusive_write(args.private_fragment_source,native_fragment+sample_source)
                     print("Original opening native fragment: generated=true gpu_draw=false")
             from .cuphead_opening_shader_io import opening_links
             try:

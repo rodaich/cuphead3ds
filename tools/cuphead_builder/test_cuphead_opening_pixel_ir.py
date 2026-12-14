@@ -100,3 +100,64 @@ int main(void) {
                                 *sanitizer,"-I",str(native),str(d/"fragment.c"),
                                 str(d/"test.c"),"-o",str(exe)],check=True)
                 subprocess.run([str(exe)],check=True)
+
+    def test_sample_views_are_opened_only_from_original_roles_and_same_epoch(self):
+        from pathlib import Path
+        import shutil
+        import subprocess
+        import tempfile
+        from tools.cuphead_builder.cuphead_opening_sample_routes import emit_sample_routes
+        keys=tuple("ABCDEFG")
+        plan={"sample_sites":[dict(texture=1,sampler=0,offset=5,resource="_MainTex"),
+                              dict(texture=2,sampler=1,offset=8,resource="C")]}
+        source, count=emit_sample_routes([plan]*3,keys)
+        self.assertEqual(count,6)
+        with self.assertRaisesRegex(ValueError,"opening_fragment_resource_route"):
+            emit_sample_routes([{"sample_sites":[dict(plan["sample_sites"][0],resource="D")]}]*3,keys)
+        if shutil.which("cc"):
+            with tempfile.TemporaryDirectory() as d:
+                d=Path(d)
+                (d/"routes.c").write_bytes(source)
+                (d/"test.c").write_text(r'''
+#include "cuphead_opening_sample_routes.h"
+#include <assert.h>
+#include <string.h>
+static unsigned char src,mat,grain;
+static uint32_t live=7, mode, opened;
+static const CupOpeningMip mip[1]={{0}};
+static uint32_t epoch(void *c) { assert(!c); return live; }
+static int prop(void *c,const unsigned char *m,const char *name,const unsigned char **t) {
+    assert(!c && m==&mat && !strcmp(name,"C"));
+    if (mode==2) return 0;
+    *t=&grain;
+    return 1;
+}
+static int view(void *c,uint32_t pass,const CupOpeningSampleRoute *r,const unsigned char *t,
+                CupOpeningSampler *s) {
+    assert(!c && pass==1);
+    assert(r->role==CUP_OPENING_SOURCE ? t==&src && !strcmp(r->resource,"_MainTex") :
+           t==&grain && !strcmp(r->resource,"C"));
+    if (mode==1) live++;
+    opened++;
+    s->mips=mip;s->count=1;
+    return 1;
+}
+int main(void) {
+    CupOpeningSampleOwner o={0,epoch,prop,view};
+    CupOpeningPreparedSamples out={0};
+    assert(cup_opening_prepare_samples(&o,1,7,&src,&mat,&out));
+    assert(out.count==2 && out.epoch==7 && out.sites[0].texture==1 &&
+           out.sites[1].texture==2 && out.sites[1].sampler==1 && opened==2);
+    out.count=99;
+    mode=1;
+    assert(!cup_opening_prepare_samples(&o,1,7,&src,&mat,&out) && out.count==99 && opened==3);
+    live=7;mode=2;
+    assert(!cup_opening_prepare_samples(&o,1,7,&src,&mat,&out) && out.count==99 && opened==4);
+    return 0;
+}
+''')
+                native=Path(__file__).with_name("native")
+                subprocess.run(["cc","-std=c11","-Wall","-Wextra","-Werror","-fsanitize=undefined",
+                                "-I",str(native),str(native/"cuphead_opening_sample_routes.c"),
+                                str(d/"routes.c"),str(d/"test.c"),"-o",str(d/"test")],check=True)
+                subprocess.run([str(d/"test")],check=True)
