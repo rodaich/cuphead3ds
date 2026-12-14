@@ -349,7 +349,10 @@ def main(argv=None):
     parser.add_argument("--picasso")
     parser.add_argument("--private-pica-source",type=Path)
     parser.add_argument("--private-fragment-source",type=Path)
+    parser.add_argument("--private-cpu-vertex-source",type=Path)
     args=parser.parse_args(argv)
+    if args.private_cpu_vertex_source and not args.private_dxbc_index:
+        parser.error("--private-cpu-vertex-source requires --private-dxbc-index")
     if args.private_fragment_source and not args.private_dxbc_index:
         parser.error("--private-fragment-source requires --private-dxbc-index")
     if args.private_pica_source and not (args.picasso and args.private_dxbc_index):
@@ -529,6 +532,21 @@ def main(argv=None):
             else:
                 print(f"Original opening shader I/O: passes={len(io_links)} "
                       f"links={sum(len(row['links']) for row in io_links)}; gpu_draw=false")
+            if args.private_cpu_vertex_source:
+                from .cuphead_opening_vertex_cpu import emit_cpu_vertices
+                try:
+                    cpu_vertices=emit_cpu_vertices(
+                        [rows[0]["plan"] for rows in vertex_plans],
+                        [rows[0]["plan"] for rows in pixel_plans],
+                        [stage["progVertex"][0] for stage in passes],io_links or [])
+                except (ValueError,KeyError,TypeError,IndexError) as error:
+                    safe={"opening_vertex_cpu_"+why for why in
+                          ("prerequisite","position","varying","interpolation","identity")}
+                    reason=str(error) if str(error) in safe else "opening_vertex_cpu_shape"
+                    print(f"Original opening CPU vertices: phase={reason} gpu_draw=false")
+                else:
+                    exclusive_write(args.private_cpu_vertex_source,cpu_vertices)
+                    print("Original opening CPU vertices: generated=true gpu_draw=false")
             from .cuphead_opening_rdef import bind_vertex_buffers
             from .cuphead_opening_unity_constants import bind_unity_vertex_buffers
             authored_passes=shader_tree["m_ParsedForm"]["m_SubShaders"][0]["m_Passes"]

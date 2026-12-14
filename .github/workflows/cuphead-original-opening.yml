@@ -17,6 +17,8 @@ on:
       - tools/cuphead_builder/native/cuphead_opening_fragment.h
       - tools/cuphead_builder/native/cuphead_opening_sampler*
       - tools/cuphead_builder/native/cuphead_opening_raster*
+      - tools/cuphead_builder/native/cuphead_opening_quad_vertices*
+      - tools/cuphead_builder/test_cuphead_opening_vertex_cpu.py
       - tools/cuphead_builder/native/cuphead_start_fx_sampler*
       - tools/cuphead_builder/native/cuphead_start_fx_linear*
       - tools/cuphead_builder/test_cuphead_start_fx_linear.py
@@ -53,7 +55,7 @@ jobs:
             echo "Optional managed typetree generator unavailable."
           fi
       - name: Test the named opening uniform bridge
-        run: python -m unittest tools.cuphead_builder.test_cuphead_opening_uniform_source tools.cuphead_builder.test_cuphead_opening_pixel_ir
+        run: python -m unittest tools.cuphead_builder.test_cuphead_opening_uniform_source tools.cuphead_builder.test_cuphead_opening_pixel_ir tools.cuphead_builder.test_cuphead_opening_vertex_cpu
       - name: Verify native opening texture sampling
         run: |
           set -euo pipefail
@@ -188,7 +190,7 @@ jobs:
           python -m tools.cuphead_builder.cuphead_start_fx_shader_source "$game" \
             "$root/CUPHEAD-MANAGED-METHODS.jsonl" --private-receipt "$root/opening.json" \
             --private-dxbc-index "$root/dxbc.json" --private-setup-source "$root/setup.c" \
-            --private-pica-source "$root/opening-vertex.c" --private-fragment-source "$root/opening-fragment.c" --arm11-cc arm-none-eabi-gcc --picasso "$RUNNER_TEMP/cuphead-picasso/picasso" 2>/dev/null
+            --private-pica-source "$root/opening-vertex.c" --private-fragment-source "$root/opening-fragment.c" --private-cpu-vertex-source "$root/opening-cpu-vertex.c" --arm11-cc arm-none-eabi-gcc --picasso "$RUNNER_TEMP/cuphead-picasso/picasso" 2>/dev/null
           phase=camera_layout_compile
           arm-none-eabi-gcc -march=armv6k -marm -mfloat-abi=hard -mfpu=vfp \
             -std=c11 -Wall -Wextra -Werror -I tools/cuphead_builder/native \
@@ -213,6 +215,15 @@ jobs:
               -O2 -std=c11 -Wall -Wextra -Werror -I tools/cuphead_builder/native \
               -c tools/cuphead_builder/native/cuphead_opening_sample_routes.c -o "$root/opening-sample-routes.o"
             echo "Original opening native fragment: arm11_compile=true gpu_draw=false"
+          fi
+          phase=cpu_vertex_compile
+          if [[ -f "$root/opening-cpu-vertex.c" ]]; then
+            for source in "$root/opening-cpu-vertex.c" tools/cuphead_builder/native/cuphead_opening_quad_vertices.c; do
+              arm-none-eabi-gcc -march=armv6k -marm -mfloat-abi=hard -mfpu=vfp \
+                -O2 -fno-fast-math -ffp-contract=off -std=c11 -Wall -Wextra -Werror \
+                -I tools/cuphead_builder/native -c "$source" -o "$root/$(basename "$source").o" >/dev/null 2>&1
+            done
+            echo "Original opening CPU vertices: arm11_compile=true gpu_draw=false"
           fi
           phase=verify_index
           python - <<'PY'

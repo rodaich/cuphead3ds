@@ -1,11 +1,48 @@
 """Compile original fragment scalar IR to bounded ARM11-compatible native C."""
 
 
+def output_indices(plan):
+    outputs=plan["outputs"]
+    if set(outputs)!={0} or set(outputs[0]["lanes"])!={0,1,2,3}:
+        raise ValueError("opening_fragment_native_shape")
+    return [outputs[0]["lanes"][k] for k in range(4)]
+
+
+def live_indices(plan, roots):
+    need=set(roots)
+    nodes=plan["nodes"]
+    sites=plan["sample_sites"]
+    for i in range(len(nodes)-1,-1,-1):
+        if i not in need:
+            continue
+        op,*args=nodes[i]
+        if op in ("input","constant","literal"):
+            continue
+        operands=sites[args[0]]["coordinates"] if op=="sample_channel" else args
+        if not all(type(n) is int and 0<=n<i for n in operands):
+            raise ValueError("opening_fragment_native_shape")
+        need.update(operands)
+    if not all(type(n) is int and 0<=n<len(nodes) for n in need):
+        raise ValueError("opening_fragment_native_shape")
+    return need
+
+
+def varying_words(plan,live):
+    return sorted({(a[0],0,a[1]) for i,(op,*a) in enumerate(plan["nodes"])
+                   if i in live and op=="input"})
+
+
 def emit_fragment_pack(plans):
+    return emit_kernel_pack(plans,[output_indices(p) for p in plans] if all(plans) else (),
+                            "cup_original_opening_fragments")
+
+
+def emit_kernel_pack(plans, roots, symbol):
     def need(ok):
         if not ok:
             raise ValueError("opening_fragment_native_shape")
-    need(len(plans)==3 and all(p is not None for p in plans))
+    need(len(plans)==len(roots)==3 and all(p is not None for p in plans) and
+         symbol in ("cup_original_opening_fragments","cup_original_opening_cpu_vertices"))
     source = [r'''
 #include "cuphead_opening_fragment.h"
 #include <float.h>
@@ -26,11 +63,13 @@ static inline int assign(uint32_t *o,float f) {
     for p,plan in enumerate(plans):
         nodes=plan["nodes"]
         sites=plan["sample_sites"]
-        outputs=plan["outputs"]
-        need(0<len(nodes)<=1024 and len(sites)<=32 and set(outputs)=={0}
-             and set(outputs[0]["lanes"])=={0,1,2,3})
-        inputs=sorted({(s,0,l) for op,*args in nodes if op=="input" for s,l in [args]})
-        constants=sorted({tuple(args) for op,*args in nodes if op=="constant"})
+        indices=roots[p]
+        need(0<len(nodes)<=1024 and len(sites)<=32 and 4<=len(indices)<=68)
+        live=live_indices(plan,indices)
+        inputs=varying_words(plan,live)
+        constants=sorted({tuple(args) for i,(op,*args) in enumerate(nodes)
+                          if i in live and op=="constant"})
+        uses_samples=any(nodes[i][0]=="sample_channel" for i in live)
         for label,keys in (("varyings",inputs),("constants",constants)):
             if keys:
                 fields=",".join("{%du,%du,%du}"%key for key in keys)
@@ -38,13 +77,15 @@ static inline int assign(uint32_t *o,float f) {
         specs.append(f"{{{'varyings_'+str(p) if inputs else '0'},"
                      f"{'constants_'+str(p) if constants else '0'},{len(inputs)},{len(constants)},p{p}}}")
         source.append(f"static int p{p}(const uint32_t *v,const uint32_t *c,"
-                      "CupOpeningFragmentSample sample,void *ctx,uint32_t rgba[4]) {")
+                      "CupOpeningFragmentSample sample,void *ctx,uint32_t *rgba) {")
         source.append(f"    uint32_t n[{len(nodes)}];")
         source.append("    (void)v;(void)c;(void)sample;(void)ctx;")
-        cond=["!rgba"]+["!"+name for name,active in (("v",inputs),("c",constants),("sample",sites)) if active]
+        cond=["!rgba"]+["!"+name for name,active in (("v",inputs),("c",constants),("sample",uses_samples)) if active]
         source.append(f"    if ({' || '.join(cond)}) return 0;")
         sampled=set()
         for i,(op,*a) in enumerate(nodes):
+            if i not in live:
+                continue
             out=f"n[{i}]"
             if op in ("input","constant"):
                 key=(a[0],0,a[1]) if op=="input" else tuple(a)
@@ -103,10 +144,8 @@ static inline int assign(uint32_t *o,float f) {
             else:
                 need(False)
             source.append(f"    if (!assign(&{out},{expr})) return 0;")
-        indices=[outputs[0]["lanes"][k] for k in range(4)]
-        need(all(0<=x<len(nodes) for x in indices))
         source.append("    if (!("+" && ".join(f"normal(n[{x}])" for x in indices)+")) return 0;")
         source.extend(f"    rgba[{k}]=n[{x}];" for k,x in enumerate(indices))
         source.extend(("    return 1;","}"))
-    source.append("const CupOpeningFragmentPass cup_original_opening_fragments[3]={"+",".join(specs)+"};")
+    source.append(f"const CupOpeningFragmentPass {symbol}[3]={{"+",".join(specs)+"};")
     return ("\n".join(source)+"\n").encode("ascii")

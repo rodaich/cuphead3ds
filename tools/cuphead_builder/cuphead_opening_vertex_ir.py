@@ -86,6 +86,7 @@ def lower_stage(program, pixel_routes=None):
     pixel = pixel_routes is not None
     pixel_io = {98:(1,0), 99:(1,1), 100:(1,1)}
     sample_sites = []
+    input_modes = {}
     used_sites = set()
     check(program["kind"] == (0 if pixel else 1) and tuple(program["model"]) in {(4, 0), (4, 1), (5, 0)}, "model")
     nodes, values, inputs, outputs, buffers = [], {}, {}, {}, {}
@@ -111,6 +112,8 @@ def lower_stage(program, pixel_routes=None):
             lanes = mask(row)
             table[slot] = (lanes, tuple(args[end:]))
             if kind == 1:
+                if pixel:
+                    input_modes[slot]=control
                 for lane in lanes:
                     values[kind, slot, lane] = emit("input", slot, lane)
         elif op == 89:
@@ -180,7 +183,7 @@ def lower_stage(program, pixel_routes=None):
     check(all((2, slot, lane) in values for slot, (lanes, _) in outputs.items()
               for lane in lanes), "output")
     check(not pixel or used_sites == set(pixel_routes), "sample_route")
-    return dict(nodes=nodes, inputs=inputs, buffers=buffers, sample_sites=sample_sites, outputs={
+    return dict(nodes=nodes, inputs=inputs, buffers=buffers, sample_sites=sample_sites, input_modes=input_modes, outputs={
         slot: dict(semantic=semantic, lanes={lane: values[2, slot, lane] for lane in lanes})
         for slot, (lanes, semantic) in outputs.items()})
 
