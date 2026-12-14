@@ -1,0 +1,147 @@
+{
+  "bundles_scanned": 420,
+  "unity_containers_scanned": 581,
+  "objects_indexed": 268386,
+  "type_counts": {
+    "AssetBundle": 420,
+    "AssetBundleManifest": 1,
+    "Sprite": 173093,
+    "SpriteAtlas": 260,
+    "Texture2D": 1339,
+    "Material": 174,
+    "Font": 41,
+    "AudioClip": 4012,
+    "Shader": 125,
+    "MonoScript": 2226,
+    "MonoBehaviour": 14098,
+    "PlayerSettings": 1,
+    "InputManager": 1,
+    "TagManager": 1,
+    "AudioManager": 1,
+    "ScriptMapper": 1,
+    "MonoManager": 1,
+    "GraphicsSettings": 1,
+    "TimeManager": 1,
+    "DelayedCallManager": 1,
+    "PhysicsManager": 1,
+    "BuildSettings": 1,
+    "QualitySettings": 1,
+    "ResourceManager": 1,
+    "NetworkManager": 1,
+    "MasterServerInterface": 1,
+    "NavMeshProjectSettings": 1,
+    "Physics2DSettings": 1,
+    "RuntimeInitializeOnLoadManager": 1,
+    "PreloadData": 80,
+    "PhysicsMaterial2D": 1,
+    "ShaderVariantCollection": 1,
+    "GameObject": 21183,
+    "Transform": 17736,
+    "Camera": 93,
+    "AudioListener": 79,
+    "GUILayer": 1,
+    "RenderSettings": 79,
+    "FlareLayer": 2,
+    "LightmapSettings": 79,
+    "AudioSource": 4964,
+    "Animator": 2769,
+    "SpriteRenderer": 9059,
+    "CanvasRenderer": 2558,
+    "Canvas": 50,
+    "RectTransform": 3447,
+    "CanvasGroup": 102,
+    "Rigidbody2D": 605,
+    "CircleCollider2D": 545,
+    "BoxCollider2D": 1017,
+    "MeshRenderer": 53,
+    "MeshFilter": 64,
+    "MeshCollider": 4,
+    "PolygonCollider2D": 29,
+    "EdgeCollider2D": 120,
+    "AudioReverbZone": 2,
+    "SpriteMask": 72,
+    "TextAsset": 4,
+    "ComputeShader": 1,
+    "AnimationClip": 6043,
+    "AnimatorController": 1677,
+    "CGProgram": 17,
+    "AudioMixerController": 1,
+    "AudioMixerGroupController": 19,
+    "AudioMixerSnapshotController": 14,
+    "RenderTexture": 8,
+    "CustomRenderTexture": 1
+  },
+  "category_counts": {
+    "other": 4708,
+    "visual_unclassified": 65229,
+    "menu_ui": 7957,
+    "boss": 26767,
+    "player": 21884,
+    "level_environment": 87202,
+    "enemy": 19074,
+    "animation_vfx": 17955,
+    "audio": 4292,
+    "menu_ui_candidate": 20,
+    "object_unclassified": 13298
+  },
+  "managed_assemblies": 61,
+  "managed_classes": 12755,
+  "managed_methods": 104513,
+  "methods_with_il": 91889,
+  "scene_graph_counts": {
+    "gameobjects": 21183,
+    "transforms": 21183,
+    "script_components": 14098,
+    "prefabs": 0
+  },
+  "unity_typetree_dump": "CUPHEAD-UNITY-TYPETREES.jsonl",
+  "script_links": 271,
+  "parse_errors": 13827,
+  "systems": [
+    {
+      "system": "menu_frontend",
+      "status": "candidates_found"
+    },
+    {
+      "system": "world_map",
+      "status": "candidates_found"
+    },
+    {
+      "system": "player",
+      "status": "inventory_found"
+    },
+    {
+      "system": "levels_scenes",
+      "status": "partial_inventory"
+    },
+    {
+      "system": "enemies",
+      "status": "inventory_found"
+    },
+    {
+      "system": "bosses",
+      "status": "inventory_found"
+    },
+    {
+      "system": "animation_vfx",
+      "status": "inventory_found"
+    },
+    {
+      "system": "audio",
+      "status": "inventory_found"
+    },
+    {
+      "system": "managed_game_logic",
+      "status": "cil_methods_extracted"
+    },
+    {
+      "system": "save_pause_progression",
+      "status": "candidates_found"
+    },
+    {
+      "system": "native_3ds_runtime",
+      "status": "not_implemented"
+    }
+  ],
+  "analysis": "completed"
+}
