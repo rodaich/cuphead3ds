@@ -77,6 +77,8 @@ jobs:
           set -euo pipefail
           umask 077
           root="$CUP_OPENING_PRIVATE"
+          phase=scan_assembly
+          trap 'printf "Original opening focused check: phase=%s gpu_draw=false\n" "$phase"' ERR
           python - 2>/dev/null <<'PY'
           import os, pathlib
           from tools.cuphead_builder.cuphead_deep_scan import scan_managed_assemblies
@@ -98,14 +100,17 @@ jobs:
               raise SystemExit("Original assembly was not read.")
           (root / "game-path").write_text(str(data[0].parent), encoding="utf-8")
           PY
+          phase=opening_source
           game="$(cat "$root/game-path")"
           python -m tools.cuphead_builder.cuphead_start_fx_shader_source "$game" \
             "$root/CUPHEAD-MANAGED-METHODS.jsonl" --private-receipt "$root/opening.json" \
             --private-dxbc-index "$root/dxbc.json" --private-setup-source "$root/setup.c" \
             --arm11-cc arm-none-eabi-gcc 2>/dev/null
+          phase=camera_layout_compile
           arm-none-eabi-gcc -march=armv6k -marm -mfloat-abi=hard -mfpu=vfp \
             -std=c11 -Wall -Wextra -Werror -I tools/cuphead_builder/native \
             -c "$root/setup.c" -o "$root/setup.o" >/dev/null 2>&1
+          phase=verify_index
           python - <<'PY'
           import json, os, pathlib
           path = pathlib.Path(os.environ["CUP_OPENING_PRIVATE"]) / "dxbc.json"

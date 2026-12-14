@@ -463,8 +463,20 @@ def main(argv=None):
             phases=sorted({row["phase"] for row in tested if row["phase"] is not None})
             print(f"Original opening vertex reference: passed={sum(row['plan'] is not None for row in tested)}/"
                   f"{len(tested)} phases={','.join(phases) or 'none'} inputs=fixture gpu_draw=false")
+            from .cuphead_opening_shader_io import opening_links
+            try:
+                io_links=opening_links(passes)
+            except ValueError as error:
+                phase=str(error)
+                if phase not in {"opening_shader_io_"+s for s in ("format","link","system","variant")}:
+                    phase="opening_shader_io_shape"
+                print(f"Original opening shader I/O: phase={phase}; gpu_draw=false")
+                io_links=None
+            else:
+                print(f"Original opening shader I/O: passes={len(io_links)} "
+                      f"links={sum(len(row['links']) for row in io_links)}; gpu_draw=false")
             exclusive_write(args.private_dxbc_index,json.dumps(
-                dict(schema="cuphead-opening-dxbc-v3",shader=receipt["sha256"],passes=passes,bindings=bindings,registers=registers,texture_routes=texture_routes,vertex_plans=vertex_plans),
+                dict(schema="cuphead-opening-dxbc-v3",shader=receipt["sha256"],passes=passes,bindings=bindings,registers=registers,texture_routes=texture_routes,vertex_plans=vertex_plans,io_links=io_links),
                 allow_nan=False).encode("utf-8")+b"\n")
         except ValueError as error:
             code=str(error)

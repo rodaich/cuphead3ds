@@ -97,7 +97,13 @@ def dxbc(code, kind, model):
     profile, length = words(payload, 0, 2)
     need(length == len(payload) // 4 and profile >> 16 == kind and
          ((profile >> 4) & 15) == model and (profile & 15) <= 1, "opening_dxbc_shader")
+    from .cuphead_opening_shader_io import shader_signatures
+    try:
+        signatures=shader_signatures(parts)
+    except ValueError:
+        signatures=None
     return dict(sha256=sha256(raw).hexdigest(), shader_sha256=sha256(payload).hexdigest(),
+                signatures=signatures,
                 kind=kind, model=(model, profile & 15), dwords=length,
                 parts=tuple(x.decode("ascii") for x in parts),instructions=instruction_stream(payload))
 
