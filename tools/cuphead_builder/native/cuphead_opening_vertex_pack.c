@@ -35,14 +35,21 @@ static int envelope(const CupOpeningVertexSpec *spec) {
     return 1;
 }
 
+const CupOpeningVertexSpec *cup_opening_vertex_spec(uint32_t pass) {
+    if (pass >= CUP_OPENING_VERTEX_PASSES)
+        return NULL;
+    const CupOpeningVertexSpec *spec = &cup_original_opening_vertex_specs[pass];
+    return envelope(spec) && spec->num_uniforms <= CUP_OPENING_VERTEX_UNIFORMS &&
+           (spec->uniforms || !spec->num_uniforms) ? spec : NULL;
+}
+
 int cup_opening_vertex_stage(uint32_t pass, uint32_t expected_epoch,
                              CupOpeningVertexEpoch epoch, CupOpeningVertexRead read,
                              void *ctx, CupOpeningVertexDraw *out) {
     if (!out || !epoch || !read || !expected_epoch || pass >= CUP_OPENING_VERTEX_PASSES)
         return 0;
-    const CupOpeningVertexSpec *spec = &cup_original_opening_vertex_specs[pass];
-    if (!envelope(spec) || spec->num_uniforms > CUP_OPENING_VERTEX_UNIFORMS ||
-        (!spec->uniforms && spec->num_uniforms) || epoch(ctx) != expected_epoch)
+    const CupOpeningVertexSpec *spec = cup_opening_vertex_spec(pass);
+    if (!spec || epoch(ctx) != expected_epoch)
         return 0;
     CupOpeningVertexDraw draft = {0};
     draft.spec = spec;

@@ -29,6 +29,9 @@ typedef struct {
     uint32_t uniform_words[CUP_OPENING_VERTEX_UNIFORMS][4];
 } CupOpeningVertexDraw;
 
+/* Returns only the corresponding validated static builder entry. */
+const CupOpeningVertexSpec *cup_opening_vertex_spec(uint32_t pass);
+
 /* Resolves every live DXBC uniform to the emitted PICA c-register (row ordinal).
  * Failed/missing/stale opens do not publish any partial draw. No GPU state is
  * touched here; the caller checks the epoch and owns program/draw lifetimes. */

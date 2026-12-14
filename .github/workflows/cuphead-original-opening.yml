@@ -9,6 +9,7 @@ on:
       - tools/cuphead_builder/cuphead_opening_*.py
       - tools/cuphead_builder/cuphead_start_fx_shader_source.py
       - tools/cuphead_builder/cuphead_start_fx_render_arm.py
+      - tools/cuphead_builder/native/cuphead_opening_vertex_*
       - tools/cuphead_builder/native/cuphead_boot_renderer_setup*
       - tools/cuphead_builder/native/cuphead_boot_camera_reset*
 
@@ -31,7 +32,7 @@ jobs:
         run: |
           set -euo pipefail
           sudo apt-get update
-          sudo apt-get install -y --no-install-recommends p7zip-full gcc-arm-none-eabi
+          sudo apt-get install -y --no-install-recommends p7zip-full gcc-arm-none-eabi libnewlib-arm-none-eabi
           python -m pip install UnityPy==1.25.4 Pillow dnfile dncil pyelftools unicorn
           if ! python -m pip install TypeTreeGeneratorAPI==0.0.10; then
             echo "Optional managed typetree generator unavailable."
@@ -46,6 +47,27 @@ jobs:
           test "$(git -C "$sdk" rev-parse HEAD)" = d522455ea59cd5cb9219c699b93eb7750039233c
           g++ -O2 '-DPACKAGE_STRING="picasso-private-ci"' "$sdk/source/picasso_assembler.cpp" \
             "$sdk/source/picasso_frontend.cpp" -o "$sdk/picasso"
+      - name: Verify the SDK opening vertex adapter
+        run: |
+          set -euo pipefail
+          fetch_pinned() {
+            repo="$1"; revision="$2"; folder="$3"
+            git init -q "$folder"
+            git -C "$folder" fetch -q --depth=1 "$repo" "$revision"
+            git -C "$folder" checkout -q --detach FETCH_HEAD
+            test "$(git -C "$folder" rev-parse HEAD)" = "$revision"
+          }
+          export CUPHEAD_CTRU_SRC="$RUNNER_TEMP/cuphead-libctru"
+          export CUPHEAD_CITRO_SRC="$RUNNER_TEMP/cuphead-citro3d"
+          export CUPHEAD_PICASSO="$RUNNER_TEMP/cuphead-picasso/picasso"
+          fetch_pinned https://github.com/devkitPro/libctru.git 0347d0da689131a650edee476022ebc64c6cebba "$CUPHEAD_CTRU_SRC"
+          fetch_pinned https://github.com/devkitPro/citro3d.git 9f21cf7b380ce6f9e01a0420f19f0763e5443ca7 "$CUPHEAD_CITRO_SRC"
+          python -m unittest tools.cuphead_builder.test_cuphead_opening_vertex_gpu
+          arm-none-eabi-gcc -march=armv6k -marm -mfloat-abi=hard -mfpu=vfp \
+            -std=gnu11 -Wall -Wextra -Werror -I tools/cuphead_builder/native \
+            -isystem "$CUPHEAD_CTRU_SRC/libctru/include" -isystem "$CUPHEAD_CITRO_SRC/include" \
+            -c tools/cuphead_builder/native/cuphead_opening_vertex_gpu.c -o "$RUNNER_TEMP/cuphead-opening-gpu.o"
+          echo "Opening SDK vertex adapter: arm11_compile=true gpu_draw=false"
       - name: Get only the original installation
         timeout-minutes: 25
         env:
