@@ -440,8 +440,31 @@ def main(argv=None):
                     reasons=sorted({site["unresolved"] for site in sites if site["unresolved"]})
                     print(f"Original opening texture routes: samples={resolved}/{len(sites)} "
                           f"unresolved={','.join(reasons) or 'none'}; gpu_draw=false")
+            from .cuphead_opening_vertex_ir import lower_vertex,reference_fixture
+            vertex_plans=[]
+            for shader_pass in passes:
+                plans=[]
+                for variant in shader_pass["progVertex"]:
+                    try:
+                        plan=lower_vertex(variant)
+                        reference_fixture(plan)
+                    except ValueError as error:
+                        phase=str(error)
+                        allow=("model","mask","source_selection","source_index","buffer","source_register",
+                               "modifier","budget","instruction","declaration","global_flags","return",
+                               "opcode","controls","destination","output","float_domain","node")
+                        if phase not in {"opening_vertex_"+suffix for suffix in allow}:
+                            phase="opening_vertex_operand"
+                        plans.append(dict(entry=variant["entry_index"],phase=phase,plan=None))
+                    else:
+                        plans.append(dict(entry=variant["entry_index"],phase=None,plan=plan))
+                vertex_plans.append(plans)
+            tested=[row for stage in vertex_plans for row in stage]
+            phases=sorted({row["phase"] for row in tested if row["phase"] is not None})
+            print(f"Original opening vertex reference: passed={sum(row['plan'] is not None for row in tested)}/"
+                  f"{len(tested)} phases={','.join(phases) or 'none'} inputs=fixture gpu_draw=false")
             exclusive_write(args.private_dxbc_index,json.dumps(
-                dict(schema="cuphead-opening-dxbc-v3",shader=receipt["sha256"],passes=passes,bindings=bindings,registers=registers,texture_routes=texture_routes),
+                dict(schema="cuphead-opening-dxbc-v3",shader=receipt["sha256"],passes=passes,bindings=bindings,registers=registers,texture_routes=texture_routes,vertex_plans=vertex_plans),
                 allow_nan=False).encode("utf-8")+b"\n")
         except ValueError as error:
             code=str(error)

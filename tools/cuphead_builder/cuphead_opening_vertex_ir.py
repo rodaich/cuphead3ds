@@ -1,0 +1,202 @@
+"""Executable scalar lowering for straight-line SM4/5 opening vertex shaders.
+
+Uses the DirectX-Headers token format. The serial FP32 host executor is a
+reference for supported ordinary inputs, not PICA200 code or bit-exact GPU
+parity (the GPU may fuse MAD/dot products).
+"""
+import math
+import struct
+
+from .cuphead_opening_dxbc import need
+from .cuphead_opening_shader_registers import operand, slots
+
+OPS = {0: ("add", 2), 15: ("dp2", 2), 16: ("dp3", 2), 17: ("dp4", 2),
+       50: ("mad", 3), 54: ("mov", 1), 56: ("mul", 2)}
+IO = {95: (1, 0), 96: (1, 1), 97: (1, 1), 101: (2, 0), 102: (2, 1), 103: (2, 1)}
+
+
+def check(condition, reason):
+    need(condition, "opening_vertex_" + reason)
+
+
+def mask(row):
+    token = row["token"]
+    check(token & 15 == 2 and not row["extensions"] and token & 0xf0, "mask")
+    return tuple(i for i in range(4) if token & (16 << i))
+
+
+def read_operands(arguments, count):
+    cursor, result = 0, []
+    for _ in range(count):
+        row, cursor = operand(arguments, cursor)
+        result.append(row)
+    return result, cursor
+
+
+def source(row, lane, values, buffers, emit):
+    kind, token = row["kind"], row["token"]
+    comps, sel = token & 3, (token >> 2) & 3
+    if comps == 1:
+        lane = 0
+    elif kind == 4 and comps == 2 and sel == 0:
+        pass  # Immediate vectors retain their inline lane order.
+    elif comps == 2 and sel == 1:
+        lane = (token >> (4 + 2 * lane)) & 3
+    elif comps == 2 and sel == 2:
+        lane = (token >> 4) & 3
+    else:
+        check(False, "source_selection")
+    if kind == 4:
+        node = emit("literal", row["literal"][lane])
+    else:
+        indices = row["indices"]
+        check(len(indices) == (2 if kind == 8 else 1) and all(rep == 0 for rep, _, _ in indices),
+              "source_index")
+        key = tuple(raw[0] for _, raw, _ in indices)
+        if kind == 8:
+            check(key[0] in buffers and key[1] < buffers[key[0]], "buffer")
+            node = emit("constant", *key, lane)
+        else:
+            check(kind in (0, 1) and (kind, key[0], lane) in values, "source_register")
+            node = values[kind, key[0], lane]
+    if row["extensions"]:
+        ext, *rest = row["extensions"]
+        check(not rest and ext in (1, 65, 129, 193), "modifier")
+        mode = (ext >> 6) & 3
+        if mode & 2:
+            node = emit("abs", node)
+        if mode & 1:
+            node = emit("neg", node)
+    return node
+
+
+def lower_vertex(program):
+    check(program["kind"] == 1 and tuple(program["model"]) in {(4, 0), (4, 1), (5, 0)}, "model")
+    nodes, values, inputs, outputs, buffers = [], {}, {}, {}, {}
+    temps = None
+    active = returned = False
+
+    def emit(op, *args):
+        check(len(nodes) < 8192, "budget")
+        nodes.append((op, *args))
+        return len(nodes) - 1
+
+    for ins in program["instructions"]:
+        op, args, control = ins["opcode"], ins["arguments"], ins["control"]
+        check(not returned and not ins["extensions"], "instruction")
+        if op in IO:
+            check(not active and control == 0, "declaration")
+            kind, trailing = IO[op]
+            (row,), end = read_operands(args, 1)
+            slot, = slots(row, kind, 1)
+            table = inputs if kind == 1 else outputs
+            check(end + trailing == len(args) and slot < 32 and slot not in table, "declaration")
+            lanes = mask(row)
+            table[slot] = (lanes, tuple(args[end:]))
+            if kind == 1:
+                for lane in lanes:
+                    values[kind, slot, lane] = emit("input", slot, lane)
+        elif op == 89:
+            (row,), end = read_operands(args, 1)
+            slot, size = slots(row, 8, 2)
+            check(not active and control == 0 and end == len(args) and
+                  slot < 14 and slot not in buffers and 0 < size <= 4096, "buffer")
+            buffers[slot] = size
+        elif op == 104:
+            check(not active and control == 0 and len(args) == 1 and
+                  temps is None and 0 <= args[0] <= 4096, "declaration")
+            temps = args[0]
+        elif op == 106:
+            # No global floating-point/refactoring/precision flags are changed.
+            check(not active and not args and control in (0, 1), "global_flags")
+        elif op == 62:
+            check(control == 0 and not args, "return")
+            returned = True
+        else:
+            active = True
+            check(op in OPS, "opcode")
+            check(control in (0, 4), "controls")  # D3D10 saturate is token bit 13.
+            name, arity = OPS[op]
+            (dst, *src), end = read_operands(args, arity + 1)
+            kind = dst["kind"]
+            check(end == len(args) and kind in (0, 2), "destination")
+            slot, = slots(dst, kind, 1)
+            lanes = mask(dst)
+            check((kind == 0 and temps is not None and slot < temps) or
+                  (kind == 2 and slot in outputs and set(lanes) <= set(outputs[slot][0])),
+                  "destination")
+            writes = {}
+            dot = None
+            if name.startswith("dp"):
+                n = int(name[2])
+                dot = emit(name, *(source(row, lane, values, buffers, emit)
+                                   for row in src for lane in range(n)))
+            for lane in lanes:
+                value = dot if dot is not None else emit(name, *(source(
+                    row, lane, values, buffers, emit) for row in src))
+                writes[kind, slot, lane] = emit("sat", value) if control == 4 else value
+            values.update(writes)  # Every lane reads the pre-instruction register state.
+    check(returned and bool(outputs), "return")
+    check(all((2, slot, lane) in values for slot, (lanes, _) in outputs.items()
+              for lane in lanes), "output")
+    return dict(nodes=nodes, inputs=inputs, buffers=buffers, outputs={
+        slot: dict(semantic=semantic, lanes={lane: values[2, slot, lane] for lane in lanes})
+        for slot, (lanes, semantic) in outputs.items()})
+
+
+def f32(value):
+    check(math.isfinite(value) and abs(value) <= 3.4028234663852886e38, "float_domain")
+    value, = struct.unpack("<f", struct.pack("<f", value))
+    check(value == 0.0 or abs(value) >= 2 ** -126, "float_domain")
+    return value
+
+
+def evaluate(plan, inputs, constants):
+    values = []
+    for op, *ix in plan["nodes"]:
+        if op == "input":
+            value = inputs[ix[0]][ix[1]]
+        elif op == "constant":
+            value = constants[ix[0]][ix[1]][ix[2]]
+        elif op == "literal":
+            value, = struct.unpack("<f", struct.pack("<I", ix[0]))
+        else:
+            a, *rest = (values[x] for x in ix)
+            if op == "mov":
+                value = a
+            elif op == "neg":
+                value = -a
+            elif op == "abs":
+                value = abs(a)
+            elif op == "sat":
+                value = (0.0 if a <= 0.0 else min(a, 1.0))
+            elif op == "add":
+                value = a + rest[0]
+            elif op == "mul":
+                value = a * rest[0]
+            elif op == "mad":
+                value = f32(a * rest[0]) + rest[1]
+            else:
+                check(op in ("dp2", "dp3", "dp4"), "node")
+                n = int(op[2])
+                src = [a, *rest]
+                value = f32(a * src[n])
+                for i in range(1, n):
+                    value = f32(value + f32(src[i] * src[n + i]))
+        values.append(f32(value))
+    return {slot: {lane: values[index] for lane, index in row["lanes"].items()}
+            for slot, row in plan["outputs"].items()}
+
+
+def reference_fixture(plan):
+    """Exercise authenticated instructions with fixture inputs, not scene data."""
+    inputs, constants = {}, {}
+    for op, *key in plan["nodes"]:
+        if op == "input":
+            slot, lane = key
+            inputs.setdefault(slot, {})[lane] = (slot + 1) * (lane + 1) / 8.0
+        elif op == "constant":
+            slot, index, lane = key
+            constants.setdefault(slot, {}).setdefault(index, {})[lane] = (
+                (slot + 1) * (index + 1) + lane) / 32.0
+    return evaluate(plan, inputs, constants)
