@@ -78,7 +78,15 @@ def source(row, lane, values, buffers, emit):
 
 
 def lower_vertex(program):
-    check(program["kind"] == 1 and tuple(program["model"]) in {(4, 0), (4, 1), (5, 0)}, "model")
+    return lower_stage(program)
+
+
+def lower_stage(program, pixel_routes=None):
+    pixel = pixel_routes is not None
+    pixel_io = {98:(1,0), 99:(1,1), 100:(1,1)}
+    sample_sites = []
+    used_sites = set()
+    check(program["kind"] == (0 if pixel else 1) and tuple(program["model"]) in {(4, 0), (4, 1), (5, 0)}, "model")
     nodes, values, inputs, outputs, buffers = [], {}, {}, {}, {}
     temps = None
     active = returned = False
@@ -91,9 +99,10 @@ def lower_vertex(program):
     for ins in program["instructions"]:
         op, args, control = ins["opcode"], ins["arguments"], ins["control"]
         check(not returned and not ins["extensions"], "instruction")
-        if op in IO:
-            check(not active and control == 0, "declaration")
-            kind, trailing = IO[op]
+        if op in IO or (pixel and op in pixel_io):
+            check(not active and (control in range(1,8) if op in pixel_io else control == 0),
+                  "declaration")
+            kind, trailing = (pixel_io if op in pixel_io else IO)[op]
             (row,), end = read_operands(args, 1)
             slot, = slots(row, kind, 1)
             table = inputs if kind == 1 else outputs
@@ -109,6 +118,8 @@ def lower_vertex(program):
             check(not active and control == 0 and end == len(args) and
                   slot < 14 and slot not in buffers and 0 < size <= 4096, "buffer")
             buffers[slot] = size
+        elif pixel and op in (88,90):
+            check(not active, "declaration")  # Exact typed declarations checked by texture routes.
         elif op == 104:
             check(not active and control == 0 and len(args) == 1 and
                   temps is None and 0 <= args[0] <= 4096, "declaration")
@@ -121,9 +132,9 @@ def lower_vertex(program):
             returned = True
         else:
             active = True
-            check(op in OPS, "opcode")
+            check(op in OPS or (pixel and op == 69), "opcode")
             check(control in (0, 4), "controls")  # D3D10 saturate is token bit 13.
-            name, arity = OPS[op]
+            name, arity = ("sample",3) if op == 69 else OPS[op]
             (dst, *src), end = read_operands(args, arity + 1)
             kind = dst["kind"]
             check(end == len(args) and kind in (0, 2), "destination")
@@ -138,15 +149,37 @@ def lower_vertex(program):
                 n = int(name[2])
                 dot = emit(name, *(source(row, lane, values, buffers, emit)
                                    for row in src for lane in range(n)))
+            if name == "sample":
+                coord,tex,sampler = src
+                site = pixel_routes.get(ins["offset"])
+                t, = slots(tex,7,1)
+                a, = slots(sampler,6,1)
+                check(site is not None and site["route"] is not None and site["opcode"]==69 and
+                      (site["texture"],site["sampler"],site["control"])==(t,a,control) and
+                      not site["extensions"] and site["texture_declaration"]["control"]==3 and
+                      site["sampler_declaration"]["control"]==0, "sample_route")
+                token=tex["token"]
+                check(token & 15 == 6 and all((x in (1,2,5)) for x in
+                      ((site["texture_declaration"]["payload"][0] >> (4*m)) & 15
+                       for m in range(4))), "sample_type")
+                coords=tuple(source(coord,i,values,buffers,emit) for i in range(2))
+                sample_index=len(sample_sites)
+                sample_sites.append(dict(texture=t,sampler=a,coordinates=coords,offset=ins["offset"]))
+                used_sites.add(ins["offset"])
             for lane in lanes:
-                value = dot if dot is not None else emit(name, *(source(
-                    row, lane, values, buffers, emit) for row in src))
+                if name == "sample":
+                    channel=(token>>(4+2*lane))&3
+                    value=emit("sample_channel",sample_index,channel)
+                else:
+                    value = dot if dot is not None else emit(name, *(source(
+                        row, lane, values, buffers, emit) for row in src))
                 writes[kind, slot, lane] = emit("sat", value) if control == 4 else value
             values.update(writes)  # Every lane reads the pre-instruction register state.
     check(returned and bool(outputs), "return")
     check(all((2, slot, lane) in values for slot, (lanes, _) in outputs.items()
               for lane in lanes), "output")
-    return dict(nodes=nodes, inputs=inputs, buffers=buffers, outputs={
+    check(not pixel or used_sites == set(pixel_routes), "sample_route")
+    return dict(nodes=nodes, inputs=inputs, buffers=buffers, sample_sites=sample_sites, outputs={
         slot: dict(semantic=semantic, lanes={lane: values[2, slot, lane] for lane in lanes})
         for slot, (lanes, semantic) in outputs.items()})
 
@@ -166,15 +199,25 @@ def from_bits(raw):
     return f32(struct.unpack("<f", struct.pack("<I", raw))[0])
 
 
-def evaluate(plan, inputs, constants):
+def evaluate(plan, inputs, constants, sample=None):
     # D3D registers contain raw DWORDs. LT emits an all-bits-set mask and
     # MOVC tests bits, not floating-point truthiness (including negative zero).
-    values = []
+    values, sampled = [], {}
     for op, *ix in plan["nodes"]:
         if op == "input":
             word = f32_bits(inputs[ix[0]][ix[1]])
         elif op == "constant":
             word = f32_bits(constants[ix[0]][ix[1]][ix[2]])
+        elif op == "sample_channel":
+            site_idx, channel = ix
+            check(sample is not None, "sample_provider")
+            if site_idx not in sampled:
+                site = plan["sample_sites"][site_idx]
+                sample_result = sample(site["texture"],site["sampler"],
+                                       *(from_bits(values[i]) for i in site["coordinates"]))
+                check(isinstance(sample_result,(tuple,list)) and len(sample_result)==4, "sample_value")
+                sampled[site_idx]=tuple(f32_bits(v) for v in sample_result)
+            word=sampled[site_idx][channel]
         elif op == "literal":
             word = ix[0]
         elif op == "mov":
@@ -211,7 +254,7 @@ def evaluate(plan, inputs, constants):
             for slot, row in plan["outputs"].items()}
 
 
-def reference_fixture(plan):
+def reference_fixture(plan, sample=None):
     """Exercise authenticated instructions with fixture inputs, not scene data."""
     inputs, constants = {}, {}
     for op, *key in plan["nodes"]:
@@ -222,4 +265,4 @@ def reference_fixture(plan):
             slot, index, lane = key
             constants.setdefault(slot, {}).setdefault(index, {})[lane] = (
                 (slot + 1) * (index + 1) + lane) / 32.0
-    return evaluate(plan, inputs, constants)
+    return evaluate(plan, inputs, constants, sample)

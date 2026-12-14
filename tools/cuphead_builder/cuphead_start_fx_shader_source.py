@@ -471,6 +471,32 @@ def main(argv=None):
                   f"{len(tested)} phases={','.join(phases) or 'none'} inputs=fixture gpu_draw=false")
             print("Original opening unsupported vertex opcode IDs: "+
                   (",".join(map(str,sorted(pending_opcodes)[:32])) or "none"))
+            from .cuphead_opening_pixel_ir import lower_pixel,pixel_fixture,unknown_pixel_opcodes
+            pixel_plans=[]
+            pixel_unknown=set()
+            for n,shader_pass in enumerate(passes):
+                plans=[]
+                for k,program in enumerate(shader_pass["progFragment"]):
+                    pixel_unknown.update(unknown_pixel_opcodes(program))
+                    try:
+                        plan=lower_pixel(program,None if texture_routes is None else
+                                         texture_routes[n]["progFragment"][k])
+                        pixel_fixture(plan)
+                    except (ValueError,KeyError,TypeError,IndexError) as error:
+                        refusal=str(error)
+                        safe={"opening_vertex_"+s for s in ("opcode","sample_route","sample_type",
+                              "declaration","instruction","controls","model","float_domain","source_register",
+                              "destination","output","global_flags","source_selection","source_index")}
+                        safe.add("opening_pixel_identity")
+                        plans.append(dict(phase=refusal if refusal in safe else "opening_pixel_shape",plan=None))
+                    else:
+                        plans.append(dict(phase=None,plan=plan))
+                pixel_plans.append(plans)
+            pixels=[row for stage in pixel_plans for row in stage]
+            pixel_phases=sorted({row["phase"] for row in pixels if row["phase"] is not None})
+            print(f"Original opening pixel reference: passed={sum(row['plan'] is not None for row in pixels)}/"
+                  f"{len(pixels)} phases={','.join(pixel_phases) or 'none'} inputs=fixture gpu_draw=false")
+            print("Original opening unsupported pixel opcode IDs: "+(",".join(map(str,sorted(pixel_unknown))) or "none"))
             from .cuphead_opening_shader_io import opening_links
             try:
                 io_links=opening_links(passes)
@@ -561,7 +587,7 @@ def main(argv=None):
                         print("Original opening named routes: generated=true gpu_draw=false")
                         print("Original opening PICA vertex pack: generated=true gpu_draw=false")
             exclusive_write(args.private_dxbc_index,json.dumps(
-                dict(schema="cuphead-opening-dxbc-v3",shader=receipt["sha256"],passes=passes,bindings=bindings,registers=registers,texture_routes=texture_routes,vertex_plans=vertex_plans,io_links=io_links,pica_vertices=pica_vertices,vertex_buffer_routes=vertex_buffer_routes),
+                dict(schema="cuphead-opening-dxbc-v3",shader=receipt["sha256"],passes=passes,bindings=bindings,registers=registers,texture_routes=texture_routes,vertex_plans=vertex_plans,pixel_plans=pixel_plans,io_links=io_links,pica_vertices=pica_vertices,vertex_buffer_routes=vertex_buffer_routes),
                 allow_nan=False).encode("utf-8")+b"\n")
         except ValueError as error:
             code=str(error)

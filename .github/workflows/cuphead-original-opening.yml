@@ -15,6 +15,7 @@ on:
       - tools/cuphead_builder/native/cuphead_opening_render_draw*
       - tools/cuphead_builder/native/cuphead_opening_submit_gpu*
       - tools/cuphead_builder/test_cuphead_opening_uniform_source.py
+      - tools/cuphead_builder/test_cuphead_opening_pixel_ir.py
       - tools/cuphead_builder/native/cuphead_boot_renderer_setup*
       - tools/cuphead_builder/native/cuphead_boot_camera_reset*
 
@@ -43,7 +44,7 @@ jobs:
             echo "Optional managed typetree generator unavailable."
           fi
       - name: Test the named opening uniform bridge
-        run: python -m unittest tools.cuphead_builder.test_cuphead_opening_uniform_source
+        run: python -m unittest tools.cuphead_builder.test_cuphead_opening_uniform_source tools.cuphead_builder.test_cuphead_opening_pixel_ir
       - name: Build the pinned public PICA shader assembler
         run: |
           set -euo pipefail
