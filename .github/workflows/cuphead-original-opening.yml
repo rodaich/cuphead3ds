@@ -15,6 +15,7 @@ on:
       - tools/cuphead_builder/native/cuphead_opening_render_draw*
       - tools/cuphead_builder/native/cuphead_opening_submit_gpu*
       - tools/cuphead_builder/native/cuphead_opening_fragment.h
+      - tools/cuphead_builder/native/cuphead_opening_sampler*
       - tools/cuphead_builder/test_cuphead_opening_uniform_source.py
       - tools/cuphead_builder/test_cuphead_opening_pixel_ir.py
       - tools/cuphead_builder/native/cuphead_boot_renderer_setup*
@@ -46,6 +47,17 @@ jobs:
           fi
       - name: Test the named opening uniform bridge
         run: python -m unittest tools.cuphead_builder.test_cuphead_opening_uniform_source tools.cuphead_builder.test_cuphead_opening_pixel_ir
+      - name: Verify native opening texture sampling
+        run: |
+          set -euo pipefail
+          native=tools/cuphead_builder/native
+          cc -std=c11 -O2 -Wall -Wextra -Werror -ffp-contract=off -fsanitize=undefined \
+            "$native"/cuphead_opening_sampler{,_test}.c -lm -o "$RUNNER_TEMP/cuphead-opening-sample-test"
+          "$RUNNER_TEMP/cuphead-opening-sample-test"
+          arm-none-eabi-gcc -march=armv6k -marm -mfloat-abi=hard -mfpu=vfp \
+            -O2 -std=c11 -Wall -Wextra -Werror -ffp-contract=off \
+            -c "$native/cuphead_opening_sampler.c" -o "$RUNNER_TEMP/cuphead-opening-sampler.o"
+          echo "Opening native texture sampler: arm11_compile=true fixture=true gpu_draw=false"
       - name: Build the pinned public PICA shader assembler
         run: |
           set -euo pipefail
