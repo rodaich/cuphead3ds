@@ -7,6 +7,8 @@ import argparse
 import json
 from pathlib import Path
 import shlex
+import subprocess
+import sys
 import tempfile
 
 from . import cuphead_arm11_aot as aot
@@ -42,7 +44,7 @@ def compile_transform(methods,index,output,cc):
             assembly=GAME, fields={}, ref_types={"0x01000003":"UnityEngine.Transform"},
             external_types={"0x01000003":"UnityEngine.Transform","0x01000008":"UnityEngine.Vector3"},
             value_types={"0x01000008":12},unity_registry=True,
-            nullable_float=True,transform_helpers=True)),encoding="utf-8")
+            nullable_float=False,transform_helpers=True)),encoding="utf-8")
         scoped=tmp/"methods.jsonl"
         records=[game[t] for t in (0x06000a11,0x06000a13,0x06000a15,0x06000a17,0x06000a1a)]
         records += [engine[t] for t in (0x060008c4,0x060008f2,0x060008f3,0x06000908)]
@@ -50,9 +52,25 @@ def compile_transform(methods,index,output,cc):
         scoped.write_text("".join(json.dumps(r)+"\n" for r in records),encoding="utf-8")
         scoped_index=tmp/"types.json"
         scoped_index.write_text(json.dumps(selected),encoding="utf-8")
-        result=aot.main([str(scoped),"--type-index",str(scoped_index),"--layout",str(layout),
-                         "--method","0x06000a17","--cc",cc,"--output",str(output)])
-        if result not in (None,0) or not output.is_file():
+        result=subprocess.run([sys.executable,"-m","tools.cuphead_builder.cuphead_arm11_aot",
+                               str(scoped),"--type-index",str(scoped_index),"--layout",str(layout),
+                               "--method","0x06000a17","--cc",cc,"--output",str(output)],
+                              stdout=subprocess.PIPE,stderr=subprocess.PIPE,text=True,check=False)
+        if result.returncode or not output.is_file():
+            # Keep private IL and generated C out of CI logs. Only report a fixed
+            # category, never splice stderr or exception text into the log.
+            diagnostic=result.stderr.lower()
+            if "unused-function" in diagnostic or "unused-variable" in diagnostic:
+                category="compiler_unused"
+            elif "error:" in diagnostic and "arm11 aot:" in diagnostic:
+                category="compiler_error"
+            elif "arm11 aot:" in diagnostic:
+                category="aot_validation"
+            elif "traceback" in diagnostic:
+                category="python_error"
+            else:
+                category="missing_output"
+            print("Private transform compiler diagnostic: "+category)
             raise ValueError("private_transform_export_failed")
 
 
