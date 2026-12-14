@@ -74,7 +74,7 @@ int main(void) {
             (d/"fixture.c").write_text(fixture_c([vs]*3,[ps]*3,[stage]*3,[links]*3))
             native=Path(__file__).with_name("native")
             subprocess.run(["cc","-std=c11","-O2","-Wall","-Wextra","-Werror",
-                            "-ffp-contract=off","-fsanitize=undefined","-I",str(native),
-                            *(str(d/name) for name in ("vs.c","ps.c","fixture.c")),
-                            "-o",str(d/"test")],check=True)
-            subprocess.run([str(d/"test")],check=True)
+                            "-ffp-contract=off",*([] if os.name=="nt" else ["-fsanitize=undefined"]),
+                            "-I",str(native),*(str(d/name) for name in ("vs.c","ps.c","fixture.c")),
+                            "-o",str(d/("test.exe" if os.name=="nt" else "test"))],check=True)
+            subprocess.run([str(d/("test.exe" if os.name=="nt" else "test"))],check=True)

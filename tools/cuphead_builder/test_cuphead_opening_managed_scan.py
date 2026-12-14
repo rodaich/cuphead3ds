@@ -24,7 +24,8 @@ class OpeningManagedScan(unittest.TestCase):
             stage(root,scan)
             record=json.loads((root/"CUPHEAD-MANAGED-TYPE-INDEX.json").read_bytes())
             self.assertEqual(record["type_references"],["scoped"])
-            self.assertEqual((root/"game-path").read_text(),str(data.parent))
+            self.assertEqual(Path((root/"game-path").read_text()).resolve(strict=True),
+                             data.parent.resolve(strict=True))
 
     def test_rejects_a_scoped_assembly_symlink(self):
         with tempfile.TemporaryDirectory() as tmp:
