@@ -14,6 +14,13 @@ OPS = {0: ("add", 2), 15: ("dp2", 2), 16: ("dp3", 2), 17: ("dp4", 2),
        50: ("mad", 3), 54: ("mov", 1), 56: ("mul", 2)}
 IO = {95: (1, 0), 96: (1, 1), 97: (1, 1), 101: (2, 0), 102: (2, 1), 103: (2, 1)}
 
+VERTEX_OPCODES = frozenset(OPS) | frozenset(IO) | {62, 89, 104, 106}
+
+
+def unknown_opcodes(program):
+    """Public SM4/5 opcode identifiers only; never return operands or order."""
+    return tuple(sorted({row["opcode"] for row in program["instructions"]} - VERTEX_OPCODES))
+
 
 def check(condition, reason):
     need(condition, "opening_vertex_" + reason)

@@ -24,6 +24,10 @@ def program(*body):
 
 
 class OpeningVertexIR(unittest.TestCase):
+    def test_public_opcode_summary_has_no_order_counts_or_operands(self):
+        self.assertEqual(v.unknown_opcodes(program(inst(58, 6789), inst(14),
+                                                  inst(58, 9876), inst(62))), (14, 58))
+
     def test_reads_old_temp_and_only_written_output_lanes(self):
         p = program(inst(95, dest(1), 0), inst(103, dest(2, 3), 1, 1),
                     inst(104, 1), inst(54, dest(0), 0, src(1), 0),

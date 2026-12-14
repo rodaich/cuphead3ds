@@ -440,11 +440,13 @@ def main(argv=None):
                     reasons=sorted({site["unresolved"] for site in sites if site["unresolved"]})
                     print(f"Original opening texture routes: samples={resolved}/{len(sites)} "
                           f"unresolved={','.join(reasons) or 'none'}; gpu_draw=false")
-            from .cuphead_opening_vertex_ir import lower_vertex,reference_fixture
+            from .cuphead_opening_vertex_ir import lower_vertex,reference_fixture,unknown_opcodes
             vertex_plans=[]
+            pending_opcodes=set()
             for shader_pass in passes:
                 plans=[]
                 for variant in shader_pass["progVertex"]:
+                    pending_opcodes.update(unknown_opcodes(variant))
                     try:
                         plan=lower_vertex(variant)
                         reference_fixture(plan)
@@ -463,6 +465,8 @@ def main(argv=None):
             phases=sorted({row["phase"] for row in tested if row["phase"] is not None})
             print(f"Original opening vertex reference: passed={sum(row['plan'] is not None for row in tested)}/"
                   f"{len(tested)} phases={','.join(phases) or 'none'} inputs=fixture gpu_draw=false")
+            print("Original opening unsupported vertex opcode IDs: "+
+                  (",".join(map(str,sorted(pending_opcodes)[:32])) or "none"))
             from .cuphead_opening_shader_io import opening_links
             try:
                 io_links=opening_links(passes)
