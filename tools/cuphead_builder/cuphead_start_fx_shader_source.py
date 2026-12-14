@@ -348,7 +348,10 @@ def main(argv=None):
     parser.add_argument("--private-dxbc-index",type=Path)
     parser.add_argument("--picasso")
     parser.add_argument("--private-pica-source",type=Path)
+    parser.add_argument("--private-fragment-source",type=Path)
     args=parser.parse_args(argv)
+    if args.private_fragment_source and not args.private_dxbc_index:
+        parser.error("--private-fragment-source requires --private-dxbc-index")
     if args.private_pica_source and not (args.picasso and args.private_dxbc_index):
         parser.error("--private-pica-source requires --picasso and --private-dxbc-index")
     try:
@@ -497,6 +500,15 @@ def main(argv=None):
             print(f"Original opening pixel reference: passed={sum(row['plan'] is not None for row in pixels)}/"
                   f"{len(pixels)} phases={','.join(pixel_phases) or 'none'} inputs=fixture gpu_draw=false")
             print("Original opening unsupported pixel opcode IDs: "+(",".join(map(str,sorted(pixel_unknown))) or "none"))
+            if args.private_fragment_source:
+                from .cuphead_opening_fragment_c import emit_fragment_pack
+                try:
+                    native_fragment=emit_fragment_pack([row["plan"] for row in pixels])
+                except ValueError:
+                    print("Original opening native fragment: generated=false gpu_draw=false")
+                else:
+                    exclusive_write(args.private_fragment_source,native_fragment)
+                    print("Original opening native fragment: generated=true gpu_draw=false")
             from .cuphead_opening_shader_io import opening_links
             try:
                 io_links=opening_links(passes)

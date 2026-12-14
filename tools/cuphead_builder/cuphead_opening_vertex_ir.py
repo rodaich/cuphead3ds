@@ -12,6 +12,7 @@ from .cuphead_opening_shader_registers import operand, slots
 
 OPS = {0: ("add", 2), 15: ("dp2", 2), 16: ("dp3", 2), 17: ("dp4", 2),
        49: ("lt", 2), 50: ("mad", 3), 54: ("mov", 1), 55: ("movc", 3), 56: ("mul", 2)}
+PIXEL_ARITH = {14: ("div", 2)}
 IO = {95: (1, 0), 96: (1, 1), 97: (1, 1), 101: (2, 0), 102: (2, 1), 103: (2, 1)}
 
 VERTEX_OPCODES = frozenset(OPS) | frozenset(IO) | {62, 89, 104, 106}
@@ -132,9 +133,9 @@ def lower_stage(program, pixel_routes=None):
             returned = True
         else:
             active = True
-            check(op in OPS or (pixel and op == 69), "opcode")
+            check(op in OPS or (pixel and op in (69,*PIXEL_ARITH)), "opcode")
             check(control in (0, 4), "controls")  # D3D10 saturate is token bit 13.
-            name, arity = ("sample",3) if op == 69 else OPS[op]
+            name, arity = ("sample",3) if op == 69 else (PIXEL_ARITH if op in PIXEL_ARITH else OPS)[op]
             (dst, *src), end = read_operands(args, arity + 1)
             kind = dst["kind"]
             check(end == len(args) and kind in (0, 2), "destination")
@@ -237,6 +238,9 @@ def evaluate(plan, inputs, constants, sample=None):
                 value = (0.0 if a <= 0.0 else min(a, 1.0))
             elif op == "add":
                 value = a + rest[0]
+            elif op == "div":
+                check(rest[0] != 0.0, "float_domain")
+                value = a / rest[0]
             elif op == "mul":
                 value = a * rest[0]
             elif op == "mad":

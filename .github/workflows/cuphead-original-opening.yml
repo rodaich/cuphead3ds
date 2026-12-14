@@ -14,6 +14,7 @@ on:
       - tools/cuphead_builder/native/cuphead_opening_material*
       - tools/cuphead_builder/native/cuphead_opening_render_draw*
       - tools/cuphead_builder/native/cuphead_opening_submit_gpu*
+      - tools/cuphead_builder/native/cuphead_opening_fragment.h
       - tools/cuphead_builder/test_cuphead_opening_uniform_source.py
       - tools/cuphead_builder/test_cuphead_opening_pixel_ir.py
       - tools/cuphead_builder/native/cuphead_boot_renderer_setup*
@@ -155,7 +156,7 @@ jobs:
           python -m tools.cuphead_builder.cuphead_start_fx_shader_source "$game" \
             "$root/CUPHEAD-MANAGED-METHODS.jsonl" --private-receipt "$root/opening.json" \
             --private-dxbc-index "$root/dxbc.json" --private-setup-source "$root/setup.c" \
-            --private-pica-source "$root/opening-vertex.c" --arm11-cc arm-none-eabi-gcc --picasso "$RUNNER_TEMP/cuphead-picasso/picasso" 2>/dev/null
+            --private-pica-source "$root/opening-vertex.c" --private-fragment-source "$root/opening-fragment.c" --arm11-cc arm-none-eabi-gcc --picasso "$RUNNER_TEMP/cuphead-picasso/picasso" 2>/dev/null
           phase=camera_layout_compile
           arm-none-eabi-gcc -march=armv6k -marm -mfloat-abi=hard -mfpu=vfp \
             -std=c11 -Wall -Wextra -Werror -I tools/cuphead_builder/native \
@@ -170,6 +171,13 @@ jobs:
             arm-none-eabi-gcc -nostdlib -Wl,-r "$root/opening-vertex.c.o" \
               "$root/cuphead_opening_vertex_pack.c.o" "$root/cuphead_opening_uniform_source.c.o" "$root/cuphead_opening_material.c.o" "$root/cuphead_opening_render_draw.c.o" -o "$root/vertex-pack.o"
             echo "Original opening PICA vertex pack: arm11_link=true gpu_draw=false"
+          fi
+          phase=fragment_compile
+          if [[ -f "$root/opening-fragment.c" ]]; then
+            arm-none-eabi-gcc -march=armv6k -marm -mfloat-abi=hard -mfpu=vfp \
+              -O2 -fno-fast-math -ffp-contract=off -std=c11 -Wall -Wextra -Werror \
+              -I tools/cuphead_builder/native -c "$root/opening-fragment.c" -o "$root/opening-fragment.o" >/dev/null 2>&1
+            echo "Original opening native fragment: arm11_compile=true gpu_draw=false"
           fi
           phase=verify_index
           python - <<'PY'

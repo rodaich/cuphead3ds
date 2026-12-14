@@ -3,9 +3,9 @@
 This is a reference path: actual samplers/derivatives and PICA TexEnv lowering
 are separate. No unmapped texture or implicit render target is substituted.
 """
-from .cuphead_opening_vertex_ir import VERTEX_OPCODES, lower_stage, reference_fixture
+from .cuphead_opening_vertex_ir import PIXEL_ARITH, VERTEX_OPCODES, lower_stage, reference_fixture
 
-PIXEL_OPCODES = VERTEX_OPCODES | {69,88,90,98,99,100}
+PIXEL_OPCODES = VERTEX_OPCODES | PIXEL_ARITH.keys() | {69,88,90,98,99,100}
 
 
 def unknown_pixel_opcodes(program):
