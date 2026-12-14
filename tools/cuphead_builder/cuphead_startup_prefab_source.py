@@ -189,7 +189,7 @@ def prefab_node(resolver,location):
     return {**node,"references":tuple(node["references"])}
 
 
-def graph(resources,root):
+def graph(resources,root,*,root_script="Cuphead"):
     from .cuphead_boot_prefab_ui_state import capture_links
     r=resources.resolver
     stack=[(root,None,None)]
@@ -252,7 +252,7 @@ def graph(resources,root):
             target=resolve(child,one_ref(child_pose,"/m_GameObject"),{"GameObject"})[0]
             children.append((target,child,(transform,owner_index)))
         stack.extend(reversed(children))
-    core=[i for i,(asm,ns,name) in scripts if asm in (GAME,"Assembly-CSharp") and ns=="" and name=="Cuphead"]
+    core=[i for i,(asm,ns,name) in scripts if asm in (GAME,"Assembly-CSharp") and ns=="" and name==root_script]
     need(core==[0],"startup_prefab_cuphead_component_not_unique_at_root")
     return owners
 

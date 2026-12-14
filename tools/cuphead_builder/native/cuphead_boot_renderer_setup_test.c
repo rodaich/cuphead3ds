@@ -1,0 +1,83 @@
+#include "cuphead_boot_renderer_setup.h"
+#include "cuphead_object_arena.h"
+#include "cuphead_unity_objects.h"
+#include "cuphead_unity_create.h"
+
+static _Alignas(8) unsigned char arena[8192];
+static unsigned char *renderer,*asset_source,*clone,*after,*parent,*child,*replacement;
+static uint32_t step,fail_parent;
+static CupBootRendererSetupLayout layout={24u,4u,12u};
+
+static unsigned char *read_ref(const unsigned char *p)
+{
+    uint32_t v=(uint32_t)p[0]|(uint32_t)p[1]<<8|(uint32_t)p[2]<<16|(uint32_t)p[3]<<24;
+    return (unsigned char *)(uintptr_t)v;
+}
+
+static int spawn(uint32_t tag,uint32_t n,unsigned char **receiver,unsigned char **transform)
+{
+    unsigned char *owner=cup_rt_new(CUP_NATIVE_GAMEOBJECT,4u);
+    *receiver=cup_rt_new(tag,n);
+    *transform=cup_rt_new(CUP_NATIVE_TRANSFORM,4u);
+    return owner && *receiver && *transform && cup_u_register(owner,owner) &&
+        cup_u_register(*receiver,owner) && cup_u_register(*transform,owner);
+}
+
+static int instantiate(void *ctx,unsigned char *source,unsigned char **out)
+{
+    if (ctx!=&layout || source!=asset_source || step++!=0u ||
+        read_ref(renderer+layout.renderer_camera_offset)) return 0;
+    *out=clone;
+    return 1;
+}
+
+static int transform(void *ctx,unsigned char *r,uint32_t virt,unsigned char **out)
+{
+    if (ctx!=&layout || read_ref(renderer+layout.renderer_camera_offset)!=(step<4u?clone:after))
+        return 0;
+    switch (step++) {
+        case 1: if (r==clone && virt==1u) {*out=child;return 1;} break;
+        case 2: if (r==renderer && virt==0u) {*out=parent;return 1;} break;
+        case 4: if (r==after && virt==1u) {*out=replacement;return 1;} break;
+        default: break;
+    }
+    return 0;
+}
+
+static int set_parent(void *ctx,unsigned char *a,unsigned char *b)
+{
+    if (ctx!=&layout || a!=child || b!=parent || step++!=3u || fail_parent) return 0;
+    return cup_rt_store_ref(renderer+layout.renderer_camera_offset,after,CUP_BOOT_RENDERER_CAMERA);
+}
+
+static int reset(void *ctx,unsigned char *r)
+{
+    return ctx==&layout && r==replacement && step++==5u;
+}
+
+int test_setup(uint32_t refuse_parent)
+{
+    if (!cup_rt_bind_arena(arena,sizeof arena)) return 1;
+    step=0;
+    fail_parent=refuse_parent;
+    asset_source=cup_rt_new(CUP_BOOT_RENDERER_CAMERA,4u);
+    if (!asset_source || !spawn(CUP_BOOT_RENDERER,layout.renderer_bytes,&renderer,&parent) ||
+        !spawn(CUP_BOOT_RENDERER_CAMERA,4u,&clone,&child) ||
+        !spawn(CUP_BOOT_RENDERER_CAMERA,4u,&after,&replacement) ||
+        !cup_rt_store_ref(renderer+layout.camera_prefab_offset,asset_source,CUP_BOOT_RENDERER_CAMERA)) return 2;
+    const CupBootRendererSetupServices svc={&layout,instantiate,transform,set_parent,reset};
+    const uint32_t old=layout.renderer_camera_offset;
+    layout.renderer_camera_offset=layout.camera_prefab_offset;
+    if (cup_boot_renderer_setup_original(&layout,&svc,renderer) || step) return 3;
+    layout.renderer_camera_offset=old;
+    if (cup_boot_renderer_setup_original(&layout,&svc,renderer)!=(refuse_parent?0:1) ||
+        step!=(refuse_parent?4u:6u) ||
+        read_ref(renderer+layout.renderer_camera_offset)!=(refuse_parent?clone:after)) return 4;
+    return 0;
+}
+
+int main(void)
+{
+    const int worked=test_setup(0u);
+    return worked?worked:test_setup(1u);
+}

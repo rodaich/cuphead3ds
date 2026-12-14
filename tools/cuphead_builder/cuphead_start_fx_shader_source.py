@@ -18,10 +18,14 @@ from .cuphead_stage_index import data_directory
 from .cuphead_start_fx_initialize_arm import FX
 from .cuphead_start_fx_render_arm import prove as render_proof
 from .cuphead_first_start_fx_arm import prove as route_proof
-from .cuphead_startup_prefab_source import bound_resource,lookup_boot_resource,resource_prefab
+from .cuphead_startup_prefab_source import (
+    bound_resource,graph,lookup_boot_resource,one_ref,prefab_node,resolve,resource_prefab,
+)
 from .cuphead_transform_list_proof import GAME,at,exact_body
 
 SCOPE=((GAME,"",FX),("Assembly-CSharp","",FX))
+RENDERER="CupheadRenderer"
+RENDERER_CAMERA="CupheadRendererCamera"
 FIELDS=("shader","intensity","animated","earlyLoopPoint","r","g","b")
 ERRORS=(ValueError,KeyError,IndexError,AttributeError,TypeError,OSError,RuntimeError,ImportError)
 
@@ -45,9 +49,96 @@ def need(ok,label):
         raise ShaderSourceError(label)
 
 
+def camera_route(md,methods,image):
+    """Verify original Awake → Setup → Instantiate of its own cameraPrefab."""
+    t=md.game.net.mdtables
+    for owner,rid,name,signature in (
+        (0x3ed,0x170f,"renderer","0612abe4"),
+        (0xaf9,0x49b9,"cameraPrefab","0612abec"),
+        (0xaf9,0x49ba,"rendererCamera","0612abec"),
+    ):
+        cls,field=at(t,"TypeDef",owner),at(t,"Field",rid)
+        need(str(field.Name)==name and blob(field.Signature).hex()==signature and
+             not field.Flags.fdStatic and sum(x.row is field for x in cls.FieldList)==1,"camera_route_fields")
+    need(type_name(at(t,"TypeDef",0xaf9))==RENDERER and
+         type_name(at(t,"TypeDef",0xafb))==RENDERER_CAMERA,"camera_route_fields")
+    for tok,name,digest,edges,branches in (
+        (0x4411,"Awake","ab1a84d76556bf7f3f60998f6d2b52e6365ce491fddefc8f6c813527d0c1438d",
+         {1:0x0600095f,2:0x040049b8,4:0x0a000003,7:0x040049b8,10:0x0a00015c,11:0x0a00016e,14:0x06004413},
+         {5:9,8:13}),
+        (0x4413,"Setup","9672b765c7241678e47009384750f05a2d9e47d5bde89b9954363bbbb7caac14",
+         {2:0x040049b9,3:0x2b0002c7,4:0x040049ba,6:0x040049ba,7:0x06000956,9:0x06000956,
+          10:0x0a00041e,12:0x040049ba,13:0x06000956,14:0x06000a17},{}),
+    ):
+        code,_=exact_body(md.game,methods,0xaf9,tok,name,"200001",edges=edges,branches=branches)
+        need(sha256(b"".join(x.get_bytes() for x in code)).hexdigest()==digest,"camera_route_cil")
+    spec=at(t,"MethodSpec",0x2c7)
+    need(table_name(spec.Method)=="MemberRef" and blob(spec.Instantiation).hex()=="0a0112abec",
+         "camera_route_instantiate")
+    method=spec.Method.row
+    need(str(method.Name)=="Instantiate" and blob(method.Signature).hex()=="1001011e001e00" and
+         table_name(method.Class)=="TypeRef" and type_name(method.Class.row)=="UnityEngine.Object",
+         "camera_route_instantiate")
+    _,engine,module=md.resolve_ref(t,method.Class.row)
+    need(module=="UnityEngine.CoreModule" and sum(str(x.row.Name)=="Instantiate" and
+         blob(x.row.Signature).hex()=="1001011e001e00" and x.row.Flags.mdStatic for x in engine.MethodList)==1,
+         "camera_route_instantiate")
+
+    from .cuphead_playerinput_layout import playerinput_layout_from_metadata
+    from .cuphead_stage_managed_storage import RawStorage
+    storage=RawStorage(md,image).build((GAME,"",RENDERER),(playerinput_layout_from_metadata(md,image),))
+    size=storage["object_sizes"]["0x02000af9"]
+    offsets=[]
+    for token in ("0x040049b9","0x040049ba"):
+        f=storage["fields"][token]
+        ref=storage["reference_slot_shapes"][token]
+        need(f["owner_token"]=="0x02000af9" and f["signature_hex"]=="0612abec" and
+             ref["width"]==4 and ref["raw_type_token"]=="0x02000afb" and f["offset"]%4==0 and 0<=f["offset"]<=size-4,"camera_route_layout")
+        offsets.append(f["offset"])
+    need(offsets[0]!=offsets[1],"camera_route_layout")
+    return (size,*offsets)
+
+
+def mono_identity(resources,component):
+    candidate=prefab_node(resources.resolver,component)
+    need(candidate["type"]=="MonoBehaviour","camera_prefab_script")
+    script,_=resolve(component,one_ref(candidate,"/m_Script"),{"MonoScript"})
+    ident=resources.read(script)
+    return tuple(ident.get(k) for k in ("m_AssemblyName","m_Namespace","m_ClassName")),script
+
+
+def match_script(identity,name):
+    return tuple(identity) in ((GAME,"",name),("Assembly-CSharp","",name))
+
+
+def camera_prefab(resources,owners,startup):
+    with phase("camera_renderer_pointer"):
+        source=prefab_node(resources.resolver,startup)
+        renderer,_=resolve(startup,one_ref(source,"/renderer"),{"MonoBehaviour"})
+        slots=[c for o in owners for c in o["components"] if c["scope"]==renderer and
+               c.get("script") and match_script(c["script"],RENDERER)]
+        need(len(slots)==1,"camera_renderer_pointer")
+    with phase("camera_prefab_pointer"):
+        n=prefab_node(resources.resolver,renderer)
+        camera,_=resolve(renderer,one_ref(n,"/cameraPrefab"),{"MonoBehaviour"})
+        signature,script=mono_identity(resources,camera)
+        need(match_script(signature,RENDERER_CAMERA),"camera_prefab_script")
+        c=prefab_node(resources.resolver,camera)
+        root,_=resolve(camera,one_ref(c,"/m_GameObject"),{"GameObject"})
+        before=source_digests(resources,(startup,renderer,camera,script,root))
+    with phase("camera_prefab_hierarchy"):
+        forest=graph(resources,root,root_script=RENDERER_CAMERA)
+        need(sum(tuple(x["scope"])==camera for x in forest[0]["components"])==1,
+             "camera_prefab_hierarchy")
+        merge_sources(before,source_digests(resources,[o["scope"] for o in forest]+
+                      [x["scope"] for o in forest for x in o["components"]]))
+    return {"renderer":renderer,"camera_component":camera,"root":root,"owners":forest,"sources":before}
+
+
 def prove(md,game,image):
     route_proof(md,game)
     keys,_,_=render_proof(md,game,image)
+    native_setup=camera_route(md,game,image)
     t=md.game.net.mdtables
     cls=at(t,"TypeDef",0x3e2)
     field=at(t,"Field",0x16cc)
@@ -61,11 +152,11 @@ def prove(md,game,image):
          module=="UnityEngine.CoreModule","shader_field")
     exact_body(md.game,game,0x3e2,0xd56,"CheckResources","200002",
                edges={7:0x040016cc,9:0x040016cd,11:0x040016cd})
-    return keys,bound_resource(md,game)
+    return keys,bound_resource(md,game),native_setup
 
 
-def select_group(scene,prefab):
-    found=[x for x in (*scene,*prefab) if tuple(x["script"]) in SCOPE]
+def select_group(scene,prefab,instanced_camera=()):
+    found=[x for x in (*scene,*prefab,*instanced_camera) if tuple(x["script"]) in SCOPE]
     need(len(found)==1,"effect_site")
     return found[0]
 
@@ -82,11 +173,15 @@ def inventory(resources,data,prefab_key):
     need(all(r["script"] for r in scene_scripts),"startup_scene")
     scene_rows=tuple(dict(component=(root.name,r["component_path_id"]),
                           owner=(root.name,r["owner_path_id"]),script=r["script"],site=0) for r in scene_scripts)
-    source,pointer=lookup_boot_resource(resources.manager_trees(),prefab_key)
-    _,owners,_=resource_prefab(resources,source,pointer)
-    prefab_rows=tuple(dict(component=c["scope"],owner=o["scope"],script=c["script"],site=1)
-                      for o in owners for c in o["components"] if c["kind"]=="MonoBehaviour")
-    return select_group(scene_rows,prefab_rows)
+    with phase("startup_prefab"):
+        source,pointer=lookup_boot_resource(resources.manager_trees(),prefab_key)
+        _,owners,startup=resource_prefab(resources,source,pointer)
+    def entries(forest,site):
+        return tuple(dict(component=c["scope"],owner=o["scope"],script=c["script"],site=site)
+                     for o in forest for c in o["components"] if c["kind"]=="MonoBehaviour")
+    authored=camera_prefab(resources,owners,startup)
+    selected=select_group(scene_rows,entries(owners,1),entries(authored["owners"],2))
+    return selected,authored
 
 
 def source_digests(resources,nodes):
@@ -174,12 +269,24 @@ def shader_layout(tree,required):
     return {"subshaders":len(subshaders),"passes":tuple(map(len,passes)),"declared_cil_properties":len(matched),
             "properties":tuple(names),"required":tuple(required)}
 
+def verify_native_camera_setup(layout,cc):
+    from .cuphead_player_template_native import run_private_arm11
+    need(type(layout) is tuple and len(layout)==3 and
+         all(type(x) is int and 0<=x<=65532 for x in layout),"camera_setup_arm11")
+    fixture=Path(__file__).with_name("native")/"cuphead_boot_renderer_setup_test.c"
+    raw=fixture.read_text(encoding="ascii")
+    template="{24u,4u,12u}"
+    need(raw.count(template)==1,"camera_setup_arm11")
+    program=raw.replace(template,"{"+",".join(f"{x}u" for x in layout)+"}")
+    run_private_arm11(program,cc,extra_sources=("cuphead_boot_renderer_setup.c",))
+
 
 def main(argv=None):
     parser=ArgumentParser(description=__doc__)
     parser.add_argument("installation",type=Path)
     parser.add_argument("methods",type=Path)
     parser.add_argument("--private-receipt",type=Path,required=True)
+    parser.add_argument("--arm11-cc")
     args=parser.parse_args(argv)
     try:
         with phase("managed_route"):
@@ -190,13 +297,17 @@ def main(argv=None):
             image=file_sha(asm)
             metadata=Metadata(asm)
             try:
-                required,prefab=prove(metadata,read_methods(args.methods,GAME),image)
+                required,prefab,setup=prove(metadata,read_methods(args.methods,GAME),image)
             finally:
                 metadata.close()
+        if args.arm11_cc:
+            with phase("camera_setup_arm11"):
+                verify_native_camera_setup(setup,args.arm11_cc)
+            print("Original opening renderer setup: arm11=true services=fixture gpu_draw=false")
         with phase("effect_site"):
             resources=Resources(data,UnityPy.load)
             roots={p.name:file_sha(p) for p in (*resources.manager_paths,data/"level0")}
-            row=inventory(resources,data,prefab)
+            row,camera_source=inventory(resources,data,prefab)
         payload,shader,camera,sources=read_effect(resources,data,row)
         with phase("shader_layout"):
             shape=shader_layout(resources.read(shader),required)
@@ -206,12 +317,16 @@ def main(argv=None):
             need(type(raw) is bytes and len(raw)==reader.byte_size,"shader_extent")
         with phase("source_stability"):
             merge_sources(sources,roots)
+            merge_sources(sources,camera_source["sources"])
             need(image==file_sha(asm) and all(file_sha(data/name)==digest for name,digest in sources.items()),
                  "source_stability")
         with phase("private_receipt"):
             receipt=dict(schema="cuphead-original-opening-shader-v1",image=image,site=row["site"],
                          component=row["component"],camera=camera,shader=shader,sha256=sha256(raw).hexdigest(),
-                         sources=sources,shape=shape,authored=payload)
+                         sources=sources,shape=shape,authored=payload,
+                         renderer=camera_source["renderer"],camera_prefab=camera_source["camera_component"],
+                         camera_prefab_root=camera_source["root"],camera_prefab_owners=len(camera_source["owners"]),
+                         setup_layout=setup)
             exclusive_write(args.private_receipt,json.dumps(receipt,allow_nan=False).encode("utf-8")+b"\n")
     except ShaderSourceError as error:
         print(f"Original opening FX shader: phase={error}; gpu_draw=false")

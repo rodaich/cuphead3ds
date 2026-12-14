@@ -1,0 +1,28 @@
+#ifndef CUPHEAD_BOOT_RENDERER_SETUP_H
+#define CUPHEAD_BOOT_RENDERER_SETUP_H
+#include <stdint.h>
+
+#define CUP_BOOT_RENDERER UINT32_C(0x02000af9)
+#define CUP_BOOT_RENDERER_CAMERA UINT32_C(0x02000afb)
+
+typedef struct {
+    uint32_t renderer_bytes,camera_prefab_offset,renderer_camera_offset;
+} CupBootRendererSetupLayout;
+
+typedef struct {
+    void *context;
+    /* Exact typed Instantiate<CupheadRendererCamera> must clone the private
+       authored camera forest and dispatch its required Unity lifecycle. */
+    int (*instantiate)(void *,unsigned char *,unsigned char **);
+    /* Call the authenticated AbstractMonoBehaviour getter (virt=0 base, 1 virtual). */
+    int (*transform)(void *,unsigned char *,uint32_t,unsigned char **);
+    int (*set_parent_one)(void *,unsigned char *,unsigned char *);
+    int (*reset_local_transforms)(void *,unsigned char *);
+} CupBootRendererSetupServices;
+
+/* Original Setup slice after verified Awake. No fake camera, automatic
+   activation, or transform replacement. Private setup layout comes from
+   the original linked builder proof. */
+int cup_boot_renderer_setup_original(const CupBootRendererSetupLayout *,
+                                     const CupBootRendererSetupServices *,unsigned char *);
+#endif

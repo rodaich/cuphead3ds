@@ -70,6 +70,8 @@ on:
       - tools/cuphead_builder/cuphead_start_fx_initialize_arm.py
       - tools/cuphead_builder/cuphead_start_fx_render_arm.py
       - tools/cuphead_builder/cuphead_start_fx_shader_source.py
+      - tools/cuphead_builder/native/cuphead_boot_renderer_setup.c
+      - tools/cuphead_builder/native/cuphead_boot_renderer_setup_test.c
       - tools/cuphead_builder/native/cuphead_start_fx_render.h
       - tools/cuphead_builder/cuphead_start_fx_animation_arm.py
       - tools/cuphead_builder/native/cuphead_start_fx_animation.h
@@ -690,7 +692,7 @@ jobs:
           trap 'rm -rf -- "$dir"' EXIT
           python -m tools.cuphead_builder.cuphead_start_fx_shader_source "$game" \
             build/cuphead-full-runtime-audit/CUPHEAD-MANAGED-METHODS.jsonl \
-            --private-receipt "$dir/opening-shader.json" 2>/dev/null
+            --private-receipt "$dir/opening-shader.json" --arm11-cc arm-none-eabi-gcc 2>/dev/null
 
       - name: Resolve the original title audio resource and prefab privately
         continue-on-error: true

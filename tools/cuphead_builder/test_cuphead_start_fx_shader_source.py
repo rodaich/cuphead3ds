@@ -1,3 +1,8 @@
+import os
+from pathlib import Path
+import shutil
+import subprocess
+import tempfile
 import unittest
 
 from tools.cuphead_builder import cuphead_start_fx_shader_source as fx
@@ -11,6 +16,34 @@ class OpeningShaderTests(unittest.TestCase):
         for scene,prefab in (((),(foreign,)),((match,),(match,))):
             with self.assertRaisesRegex(fx.ShaderSourceError,"^effect_site$"):
                 fx.select_group(scene,prefab)
+
+    def test_nested_camera_is_in_the_original_find_scope(self):
+        match={"script":fx.SCOPE[0],"site":2}
+        self.assertIs(fx.select_group((),(),(match,)),match)
+        with self.assertRaisesRegex(fx.ShaderSourceError,"^effect_site$"):
+            fx.select_group((match,),(),(match,))
+
+    def test_native_setup_has_exact_callback_and_field_order(self):
+        cc=shutil.which("cc")
+        native=Path(__file__).with_name("native")
+        fixture=native/"cuphead_boot_renderer_setup_test.c"
+        files=("cuphead_boot_renderer_setup.c","cuphead_unity_objects.c","cuphead_object_arena.c")
+        ran=False
+        if cc and os.name!="nt":
+            with tempfile.TemporaryDirectory() as d:
+                exe=Path(d)/"renderer-setup"
+                subprocess.run([cc,"-Werror","-Wall","-Wextra","-O2","-std=c11","-no-pie",
+                                "-fsanitize=undefined","-I",str(native),str(fixture),
+                                *(str(native/name) for name in files),"-o",str(exe)],check=True)
+                subprocess.run([str(exe)],check=True)
+            ran=True
+        compiler=os.getenv("ARM11_CC")
+        if compiler:
+            from tools.cuphead_builder.cuphead_player_template_native import run_private_arm11
+            run_private_arm11(fixture.read_text(encoding="ascii"),compiler,extra_sources=(files[0],))
+            ran=True
+        if not ran:
+            self.skipTest("requires host C or ARM11 compiler")
 
     def test_declared_uniforms_do_not_claim_all_shader_registers_or_draw(self):
         form={"m_PropInfo":{"m_Props":[{"m_Name":"_Fixture"}]},
