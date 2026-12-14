@@ -15,12 +15,24 @@ from tools.cuphead_builder import cuphead_arm11_runtime_link as link
 class Arm11RuntimeLinkTests(unittest.TestCase):
     def test_preferences_adapters_are_not_part_of_freestanding_core(self):
         units={p.name for p in link.sources(link.NATIVE)}
+        self.assertNotIn("cuphead_opening_vertex_gpu.c",units)
+        self.assertIn("cuphead_opening_vertex_pack.c",units)
+        self.assertIn("cuphead_opening_uniform_source.c",units)
+        self.assertIn("cuphead_opening_material.c",units)
         self.assertNotIn("cuphead_settings_pref_store.c",units)
         self.assertNotIn("cuphead_boot_settings_session.c",units)
         self.assertNotIn("cuphead_start_fx_payload_stdio.c",units)
         self.assertIn("cuphead_start_fx_payload.c",units)
         self.assertIn("cuphead_start_title_coroutine.c",units)
         self.assertIn("cuphead_boot_prefab_structure.c",units)
+
+    def test_opening_tables_are_explicit_private_inputs(self):
+        self.assertEqual(link.PRIVATE_OPENING_INPUTS, {
+            "cup_original_opening_material_keys", "cup_original_opening_material_passes",
+            "cup_original_opening_named", "cup_original_opening_vertex_specs",
+        })
+        self.assertTrue(link.PRIVATE_OPENING_INPUTS <= link.PRIVATE_INPUTS)
+        self.assertNotIn("cup_original_opening_unknown", link.PRIVATE_INPUTS)
 
     def test_specialization_requires_both_source_and_receipt(self):
         for arg in ("--installation", "--private-levels-receipt"):

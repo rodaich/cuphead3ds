@@ -15,13 +15,22 @@ NATIVE = Path(__file__).resolve().parent / "native"
 PLATFORM_ONLY = {"cuphead_pica_sprite_draw.c", "cuphead_pica_tex_citro3d.c",
                  "cuphead_pica_page_archive.c", "cuphead_start_fx_payload_stdio.c", "cuphead_ndsp_pcm16_3ds.c",
                  "cuphead_stage_pcm_file_3ds.c","cuphead_hid_3ds.c",
+                 "cuphead_opening_vertex_gpu.c",  # Citro3D SDK adapter, not portable CPU code
                  # SDK stdio adapter and the session that binds it to generated CIL.
                  "cuphead_settings_pref_store.c", "cuphead_boot_settings_session.c"}
 PRIVATE_LEVELS_INPUTS = {"cup_levels_verified_source"}
 # Resolved by the authenticated original-methods unit at final startup link,
 # not by the optional levels-data specialization below.
 PRIVATE_METHOD_INPUTS = {"cup_aot_06000a17"}
-PRIVATE_INPUTS = PRIVATE_LEVELS_INPUTS | PRIVATE_METHOD_INPUTS
+# These four declared tables are generated separately from the installation.
+# The relocatable CPU core may report them as unresolved, not invent values.
+PRIVATE_OPENING_INPUTS = {
+    "cup_original_opening_material_keys",
+    "cup_original_opening_material_passes",
+    "cup_original_opening_named",
+    "cup_original_opening_vertex_specs",
+}
+PRIVATE_INPUTS = PRIVATE_LEVELS_INPUTS | PRIVATE_METHOD_INPUTS | PRIVATE_OPENING_INPUTS
 LIBC_INPUTS = {
     "memcpy", "memmove", "memset", "memcmp",
     "__aeabi_memcpy", "__aeabi_memcpy4", "__aeabi_memcpy8",

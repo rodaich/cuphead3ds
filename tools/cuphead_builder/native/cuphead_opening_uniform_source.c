@@ -1,5 +1,4 @@
 #include "cuphead_opening_uniform_source.h"
-#include <string.h>
 
 uint32_t cup_opening_named_epoch(void *source) {
     CupOpeningNamedSource *s = source;
@@ -33,7 +32,7 @@ int cup_opening_named_read(void *source, uint32_t pass, uint32_t buffer,
                 (words[j] & UINT32_C(0x7f800000)) == UINT32_C(0x7f800000))
                 goto done;
         }
-        memcpy(out_xyzw, words, sizeof(words));
+        for (uint32_t j = 0; j < 4; ++j) out_xyzw[j] = words[j];
         ok = 1;
         break;
     }
