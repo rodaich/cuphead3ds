@@ -603,6 +603,41 @@ public static class CupheadUnityBootAudioObservation
     public static void CaptureTitleAudioClone(UnityEngine.Object obj) { CaptureTitleObject("clone",obj); }
     public static void CaptureTitleAudioCast(UnityEngine.Object obj) { CaptureTitleObject("cast",obj); }
 
+    private static int OpeningBlitCaptured;
+
+    private static void WriteOpeningSurface(TextWriter writer,RenderTexture surface)
+    {
+        writer.Write("R");
+        Word(writer,surface.width);
+        Word(writer,surface.height);
+        Word(writer,(int)surface.format);
+        Word(writer,surface.antiAliasing);
+        Word(writer,surface.sRGB?1:0);
+        Word(writer,surface.useMipMap?1:0);
+        writer.WriteLine();
+    }
+
+    public static void ObserveOpeningMaterialBlit(Texture source,RenderTexture destination,Material material,int pass)
+    {
+        // Keep the original synchronous API call and its exceptions intact.
+        Graphics.Blit(source,destination,material,pass);
+        if (System.Threading.Interlocked.Exchange(ref OpeningBlitCaptured,1)!=0) return;
+        Capture("opening-material-blit.private.txt",writer=>{
+            var sourceTarget=source as RenderTexture;
+            Check(sourceTarget!=null && material!=null && pass>=0 && pass<3,"opening_blit_source");
+            int destinationKind=ReferenceEquals(destination,null)?0:destination==null?2:1;
+            writer.Write("cuphead-opening-material-blit-v1");
+            Word(writer,UnityEngine.SceneManagement.SceneManager.GetActiveScene().buildIndex);
+            Word(writer,SystemInfo.graphicsDeviceType==UnityEngine.Rendering.GraphicsDeviceType.Direct3D11?1:0);
+            Word(writer,pass);
+            Word(writer,destinationKind);
+            writer.WriteLine();
+            WriteOpeningSurface(writer,sourceTarget);
+            if (destinationKind==1) WriteOpeningSurface(writer,destination);
+            writer.WriteLine("end");
+        });
+    }
+
     public static void CaptureFxTextures(Texture2D[] textures)
     {
         Capture("screen-fx.private.txt",writer=> {

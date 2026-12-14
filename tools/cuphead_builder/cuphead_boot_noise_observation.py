@@ -448,6 +448,44 @@ def verify_join(root, authored, *, partial=False):
     return out
 
 
+def opening_blit_phase(raw):
+    """Classify a bounded managed observation; never infer D3D pipeline state."""
+    phase="opening_material_blit_unverified"
+    _need(len(raw)<=512,phase)
+    lines=raw.decode("ascii").splitlines()
+    _need(3<=len(lines)<=4 and lines[-1]=="end",phase)
+    header=lines[0].split(" ")
+    _need(len(header)==5 and header[0]=="cuphead-opening-material-blit-v1" and
+          all(re.fullmatch(r"-?[0-9]{1,4}",v) for v in header[1:]),phase)
+    scene,d3d,shader_pass,dest=map(int,header[1:])
+    _need(-1<=scene<1024 and d3d in (0,1) and shader_pass in range(3) and
+          dest in (0,1,2) and len(lines)==(4 if dest==1 else 3),phase)
+    for line in lines[1:-1]:
+        row=line.split(" ")
+        _need(len(row)==7 and row[0]=="R" and all(re.fullmatch(r"[0-9]{1,5}",v) for v in row[1:]),phase)
+        w,h,fmt,aa,srgb,mips=map(int,row[1:])
+        _need(0<w<=16384 and 0<h<=16384 and fmt<256 and aa in (1,2,4,8) and
+              srgb in (0,1) and mips in (0,1),phase)
+    return ("opening_scene0" if scene==0 else "title_scene1" if scene==1 else "other_scene",
+            "d3d11" if d3d else "other_api",
+            ("implicit","explicit","destroyed")[dest])
+
+
+def report_opening_blit(records):
+    file=records/"opening-material-blit.private.txt"
+    markers=[file.with_name(file.name+x) for x in (".entered",".refused",".duplicate")]
+    try:
+        _need(markers[0].is_file() and not any(p.exists() for p in markers[1:]),
+              "opening_material_blit_unverified")
+        scene,api,dst=opening_blit_phase(_read_bounded(file,512))
+    except (OSError,ValueError):
+        phase="unverified" if file.exists() or any(p.exists() for p in markers) else "not_reached"
+        print(f"Original Windows opening material Blit: phase={phase} gpu_state=false azahar=false")
+    else:
+        print(f"Original Windows opening material Blit: phase={scene} api={api} "
+              f"destination={dst} call_returned=true gpu_state=false azahar=false")
+
+
 def event_receipt(raw,manager):
     """Ordered post-AddEvents witnesses. No delegate details leave the job."""
     label="boot_audio_events_observation_unverified"
@@ -511,6 +549,7 @@ def main():
             return 0
         joined=verify_join(root,authored,partial=True)
         records=root/"receipts"
+        report_opening_blit(records)
         fx=records/"screen-fx.private.txt"
         from .cuphead_start_fx_order import emit_plan,join_order,parse_order,LIMIT as FX_LIMIT
         try:

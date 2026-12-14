@@ -284,3 +284,20 @@ class BootEventReceiptTests(unittest.TestCase):
         for bad in ("E 25 3 1","E 24 3 2","E 25 127 2","E 25 03 2"):
             with self.assertRaisesRegex(ValueError,"boot_audio_events_observation_unverified"):
                 event_receipt(receipt("1 1",rows+[bad]),manager)
+
+
+class OpeningMaterialBlitTests(unittest.TestCase):
+    def test_phase_bounded_and_no_implied_backbuffer(self):
+        from tools.cuphead_builder.cuphead_boot_noise_observation import opening_blit_phase
+        input_row=b"R 400 240 0 1 0 0\n"
+        prefix=b"cuphead-opening-material-blit-v1 "
+        end=b"end\n"
+        self.assertEqual(opening_blit_phase(prefix+b"0 1 2 0\n"+input_row+end),
+                         ("opening_scene0","d3d11","implicit"))
+        self.assertEqual(opening_blit_phase(prefix+b"1 0 1 1\n"+input_row*2+end),
+                         ("title_scene1","other_api","explicit"))
+        for head,rows in ((b"0 1 3 0",input_row),(b"0 1 0 1",input_row),
+                          (b"0 1 0 0",input_row*2),(b"0 1 0 0",b"R 0 240 0 1 0 0\n"),
+                          (b"0 1 0 0",b"R 400 240 0 3 0 0\n")):
+            with self.subTest(head=head,rows=rows),self.assertRaises(ValueError):
+                opening_blit_phase(prefix+head+b"\n"+rows+end)

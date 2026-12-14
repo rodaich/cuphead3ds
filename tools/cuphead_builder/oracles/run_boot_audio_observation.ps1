@@ -57,7 +57,8 @@ try {
             'weave_startup_handoff_prefix_refused','weave_startup_handoff_readback_refused',
             'weave_startup_progress_prefix_refused','weave_startup_progress_readback_refused',
             'weave_cuphead_init_prefix_refused','weave_cuphead_init_readback_refused',
-            'weave_online_boundary_prefix_refused','weave_online_boundary_readback_refused'
+            'weave_online_boundary_prefix_refused','weave_online_boundary_readback_refused',
+            'weave_opening_blit_refused','weave_opening_blit_readback_refused'
         )
         if ($weave.Count -eq 1 -and $weavePhases -ccontains $weave[0]) { $phase = $weave[0] }
         throw 'weave refused'
@@ -117,6 +118,7 @@ try {
     $fx = Join-Path $receipt 'screen-fx.private.txt'
     $titleCast = Join-Path $receipt 'title-cast.private.txt'
     $titleBranch = Join-Path $receipt 'title-branch.private.txt'
+    $openingBlit = Join-Path $receipt 'opening-material-blit.private.txt'
     $eventGrace = $null
     $deadline = [DateTime]::UtcNow.AddSeconds(125)
     $managerValid = $false
@@ -133,7 +135,11 @@ try {
                       (Test-Path -LiteralPath "$fx.refused" -PathType Leaf)
             $titleDone = (Test-CompleteReceipt $titleCast 160 'cuphead-title-object-v1 ') -or
                 (Test-CompleteReceipt $titleBranch 160 'cuphead-title-branch-v1 0')
-            if (($eventsDone -and $fxDone -and $titleDone) -or [DateTime]::UtcNow -ge $eventGrace) { break }
+            $blitDone = $Mode -eq 'headless' -or
+                (Test-CompleteReceipt $openingBlit 512 'cuphead-opening-material-blit-v1 ') -or
+                (Test-Path -LiteralPath "$openingBlit.refused" -PathType Leaf)
+            if (($eventsDone -and $fxDone -and $titleDone -and $blitDone) -or
+                [DateTime]::UtcNow -ge $eventGrace) { break }
         }
     }
     if (!$selectionValid -or $proc.HasExited) {

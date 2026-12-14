@@ -451,6 +451,42 @@ static class Program
         }
     }
 
+    // Only the exact four-argument stock material Blit. The observation
+    // trampoline forwards unchanged arguments and calls Graphics.Blit once.
+    static void ObserveOpeningMaterialBlit(ModuleDefinition game,TypeDefinition observer,string assembly,bool original)
+    {
+        string[] args={"UnityEngine.Texture","UnityEngine.RenderTexture","UnityEngine.Material","System.Int32"};
+        var type=game.Types.Single(t=>t.FullName=="ChromaticAberrationFilmGrain");
+        var method=type.Methods.Single(m=>m.Name=="OnRenderImage" && !m.IsStatic && m.HasBody);
+        var code=method.Body.Instructions;
+        Require(code.Count==171 && !method.Body.HasExceptionHandlers &&
+                method.ReturnType.FullName=="System.Void" &&
+                method.Parameters.Select(p=>p.ParameterType.FullName)
+                    .SequenceEqual(new[]{"UnityEngine.RenderTexture","UnityEngine.RenderTexture"}));
+        bool Signature(MethodReference m) => !m.HasThis && m.ReturnType.FullName=="System.Void" &&
+            m.Parameters.Select(p=>p.ParameterType.FullName).SequenceEqual(args);
+        var site=code[169];
+        Require(site.OpCode==OpCodes.Call && site.Operand is MethodReference && code[170].OpCode==OpCodes.Ret);
+        var call=(MethodReference)site.Operand;
+        Require(Signature(call));
+        if (original) {
+            Require(type.MetadataToken.ToUInt32()==0x020003e2 && method.MetadataToken.ToUInt32()==0x06000d57 &&
+                    call.MetadataToken.ToUInt32()==0x0a00063c && call.Name=="Blit" &&
+                    call.DeclaringType.FullName=="UnityEngine.Graphics" &&
+                    call.DeclaringType.Scope.Name=="UnityEngine.CoreModule");
+            var hook=observer.Methods.Single(m=>m.Name=="ObserveOpeningMaterialBlit" && m.IsPublic && m.IsStatic);
+            Require(Signature(hook) && hook.HasBody &&
+                    hook.Body.Instructions.Count(ins=>ins.OpCode==OpCodes.Call && ins.Operand is MethodReference m &&
+                        m.Name=="Blit" && m.DeclaringType.FullName=="UnityEngine.Graphics" &&
+                        m.DeclaringType.Scope.Name=="UnityEngine.CoreModule" && Signature(m))==1);
+            site.Operand=game.ImportReference(hook);
+        } else {
+            Require(call.Name=="ObserveOpeningMaterialBlit" &&
+                    call.DeclaringType.FullName=="CupheadUnityBootAudioObservation" &&
+                    call.DeclaringType.Scope is AssemblyNameReference scope && scope.Name==assembly);
+        }
+    }
+
     static void ObserveFullInit(ModuleDefinition game,TypeDefinition observer,string assembly,bool original)
     {
         var cup=game.Types.Single(t=>t.FullName=="Cuphead");
@@ -658,6 +694,8 @@ static class Program
                 ObserveFullInit(game,observer,assembly,true);
                 phase="weave_online_boundary_prefix_refused";
                 ObserveOnlineBoundary(game,observer,assembly,true);
+                phase="weave_opening_blit_refused";
+                ObserveOpeningMaterialBlit(game,observer,assembly,true);
                 phase="weave_write_refused";
                 using var output=new FileStream(temporary,FileMode.CreateNew,FileAccess.ReadWrite,FileShare.None);
                 created=true;
@@ -683,6 +721,8 @@ static class Program
                 ObserveFullInit(check,null,assembly,false);
                 phase="weave_online_boundary_readback_refused";
                 ObserveOnlineBoundary(check,null,assembly,false);
+                phase="weave_opening_blit_readback_refused";
+                ObserveOpeningMaterialBlit(check,null,assembly,false);
             }
             phase="weave_replace_refused";
             File.Move(temporary,games,true);
