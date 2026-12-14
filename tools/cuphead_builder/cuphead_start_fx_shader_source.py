@@ -401,19 +401,22 @@ def main(argv=None):
         try:
             passes=variant_map(shader_tree,decompress_lz4)
             exclusive_write(args.private_dxbc_index,json.dumps(
-                dict(schema="cuphead-opening-dxbc-v1",shader=receipt["sha256"],passes=passes),
+                dict(schema="cuphead-opening-dxbc-v2",shader=receipt["sha256"],passes=passes),
                 allow_nan=False).encode("utf-8")+b"\n")
         except ValueError as error:
             code=str(error)
             safe=code if code in {"opening_dxbc_"+suffix for suffix in
                 ("platform","storage","passes","variant","subprogram_header","subprogram_version",
                  "subprogram_type","subprogram_code","channels","parameter_span","keywords",
-                 "header","chunk","shader")} else "opening_dxbc_shape"
+                 "header","chunk","shader","instruction_extent","instruction_length",
+                 "instruction_extension","instruction_budget","dynamic_linkage")} else "opening_dxbc_shape"
             print(f"Original opening shader bytecode: phase={safe}; gpu_draw=false")
         except (KeyError,IndexError,TypeError,OSError,RuntimeError,struct.error):
             print("Original opening shader bytecode: phase=opening_dxbc_shape; gpu_draw=false")
         else:
-            print(f"Original opening shader bytecode: passes={len(passes)} d3d11=true gpu_draw=false")
+            streams=sum(len(stage) for shader_pass in passes for stage in shader_pass.values())
+            print(f"Original opening shader bytecode: passes={len(passes)} streams={streams} "
+                  "d3d11=true instruction_framing=true gpu_draw=false")
     return 0
 
 

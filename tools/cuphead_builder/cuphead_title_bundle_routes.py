@@ -1,4 +1,5 @@
 """Resolve title preload requests to original typed base-game AssetBundles."""
+from contextlib import contextmanager
 import json
 import re
 from hashlib import sha256
@@ -24,9 +25,32 @@ BUNDLE_MOVE=0x06005aa0
 SAFE_NAME=re.compile(r"[A-Za-z0-9_]{1,160}",re.ASCII)
 
 
-def need(ok):
+ROUTE_PHASES=frozenset({
+    "bundle_namespace","bundle_manifest","bundle_container_key","bundle_preload_span","bundle_pointer",
+    "bundle_typed_object","bundle_root","bundle_catalog_row","bundle_dlc_route","bundle_filename",
+    "bundle_route_alias","bundle_file","bundle_budget","bundle_decode","bundle_changed",
+})
+
+
+class RouteError(ValueError):
+    pass
+
+
+def need(ok,phase=None):
     if not ok:
+        if phase in ROUTE_PHASES:
+            raise RouteError(phase)
         raise ValueError("title_bundle_route_unverified")
+
+
+@contextmanager
+def route_phase(phase):
+    try:
+        yield
+    except RouteError:
+        raise
+    except (ValueError,KeyError,TypeError,AttributeError,OSError,IndexError,RuntimeError,ImportError):
+        raise RouteError(phase) from None
 
 
 def body(md,methods,token,owner,name,sig,expected,edges,branches=None):
@@ -142,7 +166,7 @@ def stem(prefix,asset):
 
 def object_for(members,name,kind):
     need(type(members) is dict and 0<len(members)<=128 and
-         sum(len(file.objects) for file in members.values())<=65536)
+         sum(len(file.objects) for file in members.values())<=65536,"bundle_namespace")
     candidates=set()
     manifests=0
     for cab,member in members.items():
@@ -151,62 +175,66 @@ def object_for(members,name,kind):
                 continue
             manifests+=1
             public=obj.read()
-            need(obj.assets_file is member and not getattr(public,"m_IsStreamedSceneAssetBundle",False))
+            need(obj.assets_file is member and not getattr(public,"m_IsStreamedSceneAssetBundle",False),"bundle_manifest")
             entries=public.m_Container
             preload=public.m_PreloadTable
-            need(isinstance(entries,list) and 0<len(entries)<=32768 and len(preload)<=65536)
+            need(isinstance(entries,list) and 0<len(entries)<=32768 and len(preload)<=65536,"bundle_manifest")
             for key,item in entries:
                 need(type(key) is str and key.isascii() and "\\" not in key and
                      ":" not in key and not key.startswith("/") and
-                     all(p not in ("",".","..") for p in key.split("/")))
+                     all(p not in ("",".","..") for p in key.split("/")),"bundle_container_key")
                 p=PurePosixPath(key)
                 if not (p.stem.lower()==name.lower() or key.lower()==name.lower()):
                     continue
                 lo,n=item.preloadIndex,item.preloadSize
-                need(type(lo) is int and type(n) is int and 0<=lo<=len(preload) and 0<=n<=len(preload)-lo)
-                target,reader=resolve(item.asset,cab,members)
+                need(type(lo) is int and type(n) is int and 0<=lo<=len(preload) and 0<=n<=len(preload)-lo,"bundle_preload_span")
+                with route_phase("bundle_pointer"):
+                    target,reader=resolve(item.asset,cab,members)
                 if reader.type.name==kind:
                     candidates.add((target,reader.path_id))
-    need(manifests==1 and len(candidates)==1)
+    need(manifests==1,"bundle_manifest")
+    need(len(candidates)==1,"bundle_typed_object")
     return next(iter(candidates))
 
 
 def prepare(root,prefixes,catalog,dlc_banks,output,*,loader=read_payload_bundle):
     root=Path(root)
     need(root.is_dir() and not root.is_symlink() and root.resolve(strict=True)==root and
-         len(prefixes)==len(catalog)==len(dlc_banks)==2)
+         len(prefixes)==len(catalog)==len(dlc_banks)==2,"bundle_root")
     bank=[]
     unique={}
     consumed=0
     for prefix,(tag,entries),dlc,kind in zip(prefixes,catalog,dlc_banks,("SpriteAtlas","AudioClip"),strict=True):
-        need(entries is None or type(entries) is tuple)
+        need(entries is None or type(entries) is tuple,"bundle_catalog_row")
         rows=[]
         for units in entries or ():
             key="".join(chr(word) for word in units)
-            need(key not in dlc) # DLC path has a separate provider; never use base files for it.
-            filename=stem(prefix,key)
+            need(key not in dlc,"bundle_dlc_route") # DLC path has a separate provider; never use base files for it.
+            with route_phase("bundle_filename"):
+                filename=stem(prefix,key)
             path=root/filename
             reused=unique.get(filename)
             if reused is not None:
-                need(reused["key"]==key and reused["kind"]==kind)
+                need(reused["key"]==key and reused["kind"]==kind,"bundle_route_alias")
                 rows.append(reused)
                 continue
-            need(path.is_file() and not path.is_symlink() and path.resolve(strict=True)==path)
+            need(path.is_file() and not path.is_symlink() and path.resolve(strict=True)==path,"bundle_file")
             st=path.stat(follow_symlinks=False)
-            need(0<st.st_size<=MAX_BUNDLE_FILE and st.st_size<=(2<<30)-consumed)
+            need(0<st.st_size<=MAX_BUNDLE_FILE and st.st_size<=(2<<30)-consumed,"bundle_budget")
             consumed+=st.st_size
             stamp=_stamp(st)
             digest=sha256()
             with path.open("rb") as fp:
                 for chunk in iter(lambda:fp.read(1<<20),b""):
                     digest.update(chunk)
-            cab,pid=loader(path,stamp,lambda members,_:object_for(members,key,kind))
-            need(_stamp(path.stat(follow_symlinks=False))==stamp)
+            with route_phase("bundle_decode"):
+                cab,pid=loader(path,stamp,lambda members,_:object_for(members,key,kind))
+            need(_stamp(path.stat(follow_symlinks=False))==stamp,"bundle_changed")
             again=sha256()
             with path.open("rb") as fp:
                 for chunk in iter(lambda:fp.read(1<<20),b""):
                     again.update(chunk)
-            need(again.digest()==digest.digest() and _stamp(path.stat(follow_symlinks=False))==stamp)
+            need(again.digest()==digest.digest() and _stamp(path.stat(follow_symlinks=False))==stamp,"bundle_changed")
             row=dict(key=key,bundle=filename,kind=kind,cab=cab,path_id=pid,sha256=digest.hexdigest())
             unique[filename]=row
             rows.append(row)

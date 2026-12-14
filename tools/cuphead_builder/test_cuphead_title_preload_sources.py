@@ -250,3 +250,26 @@ class TitleBundleTests(unittest.TestCase):
         payload.m_Container[1][1].preloadSize=2
         with self.assertRaises(ValueError):
             routes.object_for({"CAB-mock":file},"Title","SpriteAtlas")
+
+    def test_missing_file_dlc_and_container_refusal_have_separate_safe_codes(self):
+        from tools.cuphead_builder import cuphead_title_bundle_routes as routes
+        with tempfile.TemporaryDirectory() as d:
+            root=Path(d).resolve()
+            catalog=((1,(source.units("Fixture"),)),(2,None))
+            out=root/"receipt.json"
+            read=Mock()
+            for dlc,phase in (({"Fixture"},"bundle_dlc_route"),(set(),"bundle_file")):
+                with self.assertRaisesRegex(source.SourceError,"^"+phase+"$"):
+                    with source.source_phase("bundle_objects"):
+                        routes.prepare(root,("atlas_","music_"),catalog,(dlc,set()),out,loader=read)
+                self.assertFalse(out.exists())
+            read.assert_not_called()
+
+            (root/"atlas_fixture").write_bytes(b"fixture")
+            def loader(path,stamp,select):
+                with routes.route_phase("bundle_pointer"):
+                    raise ValueError("private object name not for logs")
+            with self.assertRaisesRegex(source.SourceError,"^bundle_pointer$"):
+                with source.source_phase("bundle_objects"):
+                    routes.prepare(root,("atlas_","music_"),catalog,(set(),set()),out,loader=loader)
+            self.assertFalse(out.exists())

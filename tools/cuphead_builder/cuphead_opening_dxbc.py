@@ -22,6 +22,50 @@ def words(raw, offset, count=1):
     return struct.unpack_from("<" + "I" * count, raw, offset)
 
 
+def instruction_stream(payload):
+    """Frame exact ordered SM4/5 instructions without interpreting operands."""
+    # https://github.com/microsoft/DirectX-Headers/blob/main/include/directx/D3D12TokenizedProgramFormat.hpp
+    need(len(payload)%4==0 and 12<=len(payload)<=1024*1024,"opening_dxbc_instruction_extent")
+    tokens=words(payload,0,len(payload)//4)
+    need(tokens[1]==len(tokens),"opening_dxbc_instruction_extent")
+    out=[]
+    cursor=2
+    while cursor<len(tokens):
+        token=tokens[cursor]
+        opcode=token&0x7ff
+        start=cursor+1
+        control=(token>>11)&0x1fff
+        extensions=()
+        if opcode==53:  # CUSTOMDATA uses a second complete DWORD for its extent.
+            control=token>>11
+            need(start<len(tokens),"opening_dxbc_instruction_length")
+            count=tokens[start]
+            start+=1
+        elif opcode in (144,145,146,120) and token>>31:
+            # Function-body, function-table, interface and interface call forms
+            # can have a distinct full-width length. The opening translator
+            # does not bind dynamic linkage dispatch or its declarations.
+            raise ValueError("opening_dxbc_dynamic_linkage")
+        else:
+            count=(token>>24)&0x7f
+        end=cursor+count
+        need(start<=end<=len(tokens),"opening_dxbc_instruction_length")
+        if opcode!=53 and token>>31:
+            ext=[]
+            more=True
+            while more:
+                need(start<end and len(ext)<8,"opening_dxbc_instruction_extension")
+                ex=tokens[start]
+                ext.append(ex)
+                start+=1
+                more=bool(ex>>31)
+            extensions=tuple(ext)
+        out.append(dict(offset=cursor,opcode=opcode,control=control,extensions=extensions,
+                        arguments=tokens[start:end]))
+        cursor=end
+    return out
+
+
 def dxbc(code, kind, model):
     # Unity can prefix the Direct3D container with backend metadata. Never
     # search a different subprogram or accept an ambiguous container signature.
@@ -55,7 +99,7 @@ def dxbc(code, kind, model):
          ((profile >> 4) & 15) == model and (profile & 15) <= 1, "opening_dxbc_shader")
     return dict(sha256=sha256(raw).hexdigest(), shader_sha256=sha256(payload).hexdigest(),
                 kind=kind, model=(model, profile & 15), dwords=length,
-                parts=tuple(x.decode("ascii") for x in parts))
+                parts=tuple(x.decode("ascii") for x in parts),instructions=instruction_stream(payload))
 
 
 def program(raw, extent, kind, model, unity_type):
@@ -130,6 +174,7 @@ def variant_map(tree, decompress):
          "opening_dxbc_passes")
     passes = []
     cache = {}
+    stream_words = 0
     for authored_pass in subshaders[0]["m_Passes"]:
         result = {}
         for stage, kinds in STAGES.items():
@@ -146,6 +191,8 @@ def variant_map(tree, decompress):
                 key = (index, gpu)
                 if key not in cache:
                     cache[key] = program(raw, rows[index], *kinds[gpu], gpu)
+                stream_words+=cache[key]["dwords"]
+                need(stream_words<=262144,"opening_dxbc_instruction_budget")
                 variants.append(dict(index=index, unity_type=gpu, tier=tier, **cache[key]))
             need(variants, "opening_dxbc_variant")
             result[stage] = variants

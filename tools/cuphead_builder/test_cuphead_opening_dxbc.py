@@ -66,6 +66,21 @@ class OpeningDxbcTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError,"^opening_dxbc_shader$"):
             d.dxbc(container(1),0,4)
 
+    def test_token_ir_preserves_stream_order_extended_opcode_and_custom_class(self):
+        row=d.instruction_stream(u(0x40,10,53|(3<<11),3,0x1234,
+                                   0x83000045,0x00000001,0x00300021,0x0100003e,0x0100003e))
+        self.assertEqual([x["offset"] for x in row],[2,5,8,9])
+        self.assertEqual([x["opcode"] for x in row],[53,69,62,62])
+        self.assertEqual(row[0]["control"],3)
+        self.assertEqual(row[0]["arguments"],(0x1234,))
+        self.assertEqual(row[1]["extensions"],(1,))
+        self.assertEqual(row[1]["arguments"],(0x00300021,))
+        for raw,phase in ((u(0x40,3,0),"length"),(u(0x40,4,53,1),"length"),
+                          (u(0x40,4,0x82000045,0x80000001),"extension"),
+                          (u(0x40,4,0x80000091,2),"linkage")):
+            with self.assertRaisesRegex(ValueError,phase):
+                d.instruction_stream(raw)
+
     def test_bad_extents_refused_before_decompression_and_at_every_layer(self):
         tree=shader_tree()
         tree["compressedLengths"][1]+=1

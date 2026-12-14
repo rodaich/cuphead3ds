@@ -53,7 +53,7 @@ SOURCE_PHASES=frozenset({
         "database_script", "database_payload", "database_local_header",
         "database_local_extent", "database_owner", "dictionary_rows")),
 })
-SAFE_REPORT_PHASES=SOURCE_PHASES | {"managed_route","emit_private","serialized_databases"}
+SAFE_REPORT_PHASES=SOURCE_PHASES | bundle_routes.ROUTE_PHASES | {"managed_route","emit_private","serialized_databases"}
 SOURCE_ERRORS=(ValueError,KeyError,AttributeError,TypeError,OSError,IndexError,RuntimeError,ImportError)
 
 
@@ -67,6 +67,9 @@ def source_phase(label):
         yield
     except SourceError:
         raise
+    except bundle_routes.RouteError as error:
+        detail=str(error)
+        raise SourceError(detail if detail in bundle_routes.ROUTE_PHASES else label) from None
     except SOURCE_ERRORS:
         raise SourceError(label) from None
 
@@ -419,7 +422,7 @@ def main(argv=None):
                 verified=bundle_routes.prepare(root,prefixes,rows,dlc,args.private_routes)
             print(f"Original title bundle routes: atlas={verified[0]} music={verified[1]} loaded=false")
     except SOURCE_ERRORS as exc:
-        if isinstance(exc,SourceError) and str(exc) in SOURCE_PHASES:
+        if isinstance(exc,SourceError) and str(exc) in SAFE_REPORT_PHASES:
             phase=str(exc)
         print(f"Original title scene preload catalogs: phase={phase} loaded=false")
         return 1
