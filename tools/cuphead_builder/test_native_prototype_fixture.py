@@ -114,10 +114,14 @@ class PrototypeTests(unittest.TestCase):
             # The runtime stores 32-bit pointers; a non-PIE host fixture models
             # the target address width without modifying arena semantics.
             (root/"main.c").write_text("int run(void); int main(void){return run();}")
-            subprocess.run(["cc","-std=c11","-O2","-Wall","-Wextra","-Werror","-fno-pie","-no-pie",
-                "-fsanitize=undefined","-I",str(NATIVE),str(root/"generated.c"),str(root/"harness.c"),
-                str(NATIVE/"cuphead_object_arena.c"),str(root/"main.c"),"-o",str(root/"run")],check=True)
-            self.assertEqual(subprocess.run([str(root/"run")]).returncode,0)
+            # PE64 needs an explicit low image base, and MinGW CI has no libubsan.
+            flags = (["-Wl,--disable-dynamicbase,--image-base,0x400000"]
+                     if os.name == "nt" else ["-fno-pie","-no-pie","-fsanitize=undefined"])
+            exe = root / ("run.exe" if os.name == "nt" else "run")
+            subprocess.run(["cc","-std=c11","-O2","-Wall","-Wextra","-Werror",*flags,
+                "-I",str(NATIVE),str(root/"generated.c"),str(root/"harness.c"),
+                str(NATIVE/"cuphead_object_arena.c"),str(root/"main.c"),"-o",str(exe)],check=True)
+            self.assertEqual(subprocess.run([str(exe)]).returncode,0)
     def test_arm1176_factory(self):
         cc=shlex.split(os.environ.get("ARM_CC","arm-none-eabi-gcc"))
         qemu=os.environ.get("ARM_QEMU","qemu-arm")
