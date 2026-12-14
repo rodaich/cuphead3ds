@@ -39,8 +39,10 @@ TITLE_SCENE=frozenset({"cup_title_scene_source_info","cup_title_scene_forest_con
                       "cup_original_title_sprites","cup_original_title_bind_sprites",
                       "cup_original_title_preload_catalog"})
 CAMERA_METHODS=frozenset({"cup_aot_06000a17"})
-CAMERA_ENGINE=frozenset({"cup_boot_camera_reset_original","cup_boot_renderer_setup_original"})
-CAMERA_LAYOUT="cup_original_opening_renderer_setup_layout"
+CAMERA_ENGINE=frozenset({"cup_boot_camera_reset_original","cup_boot_renderer_setup_original",
+                         "cup_boot_renderer_awake_original","cup_boot_renderer_base_awake",
+                         "cup_boot_renderer_transform_cached"})
+CAMERA_LAYOUT=frozenset({"cup_original_opening_renderer_setup_layout","cup_original_opening_renderer_cache_layout"})
 DEVICE_BOOT=frozenset({"cup_original_device_boot_open","cup_original_device_boot_tick",
                        "cup_original_device_boot_load"})
 TITLE_LOADER=frozenset({"cup_original_title_loader_bind","cup_original_title_loader_step"})
@@ -51,7 +53,7 @@ RUNTIME=frozenset({"cup_rt_generation","cup_scene_destination_start","cup_scene_
                    "cup_scene_destination_publish_forest","cup_u_first_awake_read_frame_rate",BOOT_MATERIALIZER,BOOT_ADMISSION,
                    CLONE_ADMISSION,CLONE_STRUCTURE,CLONE_RESOURCE,
                    "cup_title_sprites_bind","cup_boot_start_pipeline_bind","cup_u_apply_known_transform_local_position"}) | BOOT_SESSION
-SUPPORT=frozenset({"cup_levels_verified_source","cup_root_pack_forest_contract"}) | BOOT_SCENE | TITLE_SCENE | {CAMERA_LAYOUT}
+SUPPORT=frozenset({"cup_levels_verified_source","cup_root_pack_forest_contract"}) | BOOT_SCENE | TITLE_SCENE | CAMERA_LAYOUT
 PROVIDER=frozenset({"cup_original_startup_open","cup_original_startup_tick","cup_original_startup_close",
                     "cup_original_loader_step"})
 ROLES={
@@ -65,7 +67,7 @@ ROLES={
         (MANAGED-{"cup_aot_06000d9b","cup_aot_06000d9c","cup_boot_start_pipeline_bind_original"}) |
         {"cup_scene_destination_start","cup_scene_destination_step","cup_scene_destination_publish_forest",
          CLONE_BIND,"cup_root_pack_forest_contract","cup_original_title_bind_sprites"} |
-        SETTINGS_SESSION | DEVICE_BOOT | CAMERA_ENGINE | {CAMERA_LAYOUT}),
+        SETTINGS_SESSION | DEVICE_BOOT | CAMERA_ENGINE | CAMERA_LAYOUT),
 }
 SCHEMA="cuphead-original-startup-link-v1"
 ARM_EXPORT=re.compile(r"^(?:[0-9a-fA-F]+\s+)?([A-Za-z])\s+([A-Za-z_.$][\w.$@]*)$")

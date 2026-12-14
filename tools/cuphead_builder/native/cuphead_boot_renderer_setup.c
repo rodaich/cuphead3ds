@@ -83,3 +83,42 @@ int cup_boot_renderer_awake_original(CupBootRendererAwakeState *state,
     state->instance=receiver;
     return cup_boot_renderer_setup_original(l,s->setup,receiver) && state->generation==g;
 }
+
+int cup_boot_renderer_base_awake(void *context,unsigned char *receiver)
+{
+    (void)context;
+    return registered(receiver,CUP_BOOT_RENDERER) &&
+        cup_u_set_monobehaviour_use_gui_layout(receiver,0u);
+}
+
+int cup_boot_renderer_transform_cached(const CupBootRendererCacheLayout *layout,
+    unsigned char *receiver,uint32_t virtual_call,unsigned char **out)
+{
+    /* Verified original call sites: the direct renderer call and the camera's
+       callvirt both use the same nonvirtual AbstractMonoBehaviour.get_transform. */
+    if (!layout || !out || virtual_call>1u || layout->prefix_bytes<5u ||
+        layout->transform_offset>layout->prefix_bytes-4u || layout->transform_offset%4u ||
+        layout->cached_offset>=layout->prefix_bytes ||
+        (layout->cached_offset>=layout->transform_offset &&
+         layout->cached_offset-layout->transform_offset<4u)) return 0;
+    const uint32_t tag=virtual_call?CUP_BOOT_RENDERER_CAMERA:CUP_BOOT_RENDERER;
+    uint32_t bytes=0;
+    if (!registered(receiver,tag) || !cup_rt_read_payload_size(receiver,tag,&bytes) ||
+        bytes<layout->prefix_bytes) return 0;
+    unsigned char *slot=receiver+layout->transform_offset;
+    unsigned char *cached=receiver+layout->cached_offset;
+    unsigned char *t=0;
+    if (!*cached) {
+        t=cup_u_get_unique_exact_component(receiver,CUP_NATIVE_TRANSFORM);
+        if (!t || !own_transform(receiver,t) ||
+            !cup_rt_store_ref(slot,t,CUP_NATIVE_TRANSFORM)) return 0;
+        *cached=1u;
+    } else {
+        /* The original flag is tested as a Boolean. No refresh when true,
+           including an already cached CLR reference to a Unity tombstone. */
+        t=read_ref(slot);
+        if (t && !cup_u_is_known_component(t,CUP_NATIVE_TRANSFORM)) return 0;
+    }
+    *out=t;
+    return 1;
+}

@@ -112,8 +112,33 @@ int test_setup(uint32_t refuse_parent)
     return 0;
 }
 
+static int test_cache(void)
+{
+    const CupBootRendererCacheLayout cache={8u,0u,4u};
+    unsigned char *main_renderer=0,*t=0,*camera=0,*ct=0,*out=0;
+    uint32_t gui=1;
+    if (!cup_rt_bind_arena(arena,sizeof arena) ||
+        !spawn(CUP_BOOT_RENDERER,cache.prefix_bytes,&main_renderer,&t) ||
+        !spawn(CUP_BOOT_RENDERER_CAMERA,cache.prefix_bytes,&camera,&ct)) return 11;
+    if (cup_boot_renderer_base_awake(0,main_renderer) ||
+        !cup_u_publish_monobehaviour_provenance(main_renderer) ||
+        !cup_boot_renderer_base_awake(0,main_renderer) ||
+        !cup_u_read_monobehaviour_use_gui_layout(main_renderer,&gui) || gui) return 12;
+    if (cup_boot_renderer_transform_cached(&cache,main_renderer,1u,&out) || out ||
+        !cup_boot_renderer_transform_cached(&cache,main_renderer,0u,&out) || out!=t ||
+        main_renderer[cache.cached_offset]!=1u ||
+        read_ref(main_renderer+cache.transform_offset)!=t ||
+        !cup_boot_renderer_transform_cached(&cache,camera,1u,&out) || out!=ct) return 13;
+    if (!cup_u_finalize_destroy(ct) ||
+        !cup_boot_renderer_transform_cached(&cache,camera,1u,&out) || out!=ct ||
+        !cup_u_equal(ct,0)) return 14;
+    return 0;
+}
+
 int main(void)
 {
     const int worked=test_setup(0u);
-    return worked?worked:test_setup(1u);
+    if (worked) return worked;
+    const int failure=test_setup(1u);
+    return failure?failure:test_cache();
 }

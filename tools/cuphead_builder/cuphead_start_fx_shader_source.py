@@ -108,7 +108,35 @@ def camera_route(md,methods,image):
              ref["width"]==4 and ref["raw_type_token"]=="0x02000afb" and f["offset"]%4==0 and 0<=f["offset"]<=size-4,"camera_route_layout")
         offsets.append(f["offset"])
     need(offsets[0]!=offsets[1],"camera_route_layout")
-    return (size,*offsets)
+    prefix=at(t,"TypeDef",0x35c)
+    need(type_name(prefix)=="AbstractMonoBehaviour" and all(
+         table_name(cls.Extends)=="TypeDef" and cls.Extends.row is prefix
+         for cls in (owner,at(t,"TypeDef",0xafb))),"camera_cache_inheritance")
+    for rid,name,sig,body_hash,edges,branches in (
+        (0x955,"get_baseTransform","2000120d","4abe7c659fec55dc7123a50f25883b98a063a815f663db732bcac43acaf636e9",
+         {1:0x0a00017f},{}),
+        (0x956,"get_transform","2000120d","66551117baf8f25d60bf46b7ae36a6bc64ec694f116c424b44857d4d2a151187",
+         {1:0x0400142a,5:0x06000955,6:0x04001429,9:0x0400142a,11:0x04001429},{2:10}),
+        (0x95f,"Awake","200001","d0d58ab1f941cccc2918f1718f5e048404ea99ec4e6c99be909cd45c662d55f9",
+         {2:0x0a000429},{}),
+    ):
+        code,_=exact_body(md.game,methods,0x35c,rid,name,sig,edges=edges,branches=branches)
+        need(sha256(b"".join(i.get_bytes() for i in code)).hexdigest()==body_hash and
+             bool(at(t,"MethodDef",rid).Flags.mdVirtual)==(rid==0x95f),"camera_cache_body")
+    for rid,cls,name,sig in ((0x17f,"UnityEngine.Component","get_transform","2000120d"),
+                              (0x429,"UnityEngine.MonoBehaviour","set_useGUILayout","20010102")):
+        m=at(t,"MemberRef",rid)
+        need(table_name(m.Class)=="TypeRef" and type_name(m.Class.row)==cls and
+             str(m.Name)==name and blob(m.Signature).hex()==sig and
+             md.resolve_ref(t,m.Class.row)[2]=="UnityEngine.CoreModule","camera_cache_body")
+    x,y=(storage["fields"][token] for token in ("0x04001429","0x0400142a"))
+    pbytes=storage["object_sizes"]["0x0200035c"]
+    need(x["owner_token"]==y["owner_token"]=="0x0200035c" and
+         x["signature_hex"]=="06120d" and y["signature_hex"]=="0602" and
+         storage["reference_slot_shapes"]["0x04001429"]["width"]==4 and
+         x["offset"]%4==0 and 0<=x["offset"]<=pbytes-4 and 0<=y["offset"]<pbytes and
+         not x["offset"]<=y["offset"]<x["offset"]+4,"camera_cache_layout")
+    return (size,*offsets),(pbytes,x["offset"],y["offset"])
 
 
 def mono_identity(resources,component):
@@ -280,18 +308,22 @@ def shader_layout(tree,required):
     matched=tuple(k for k in required if k in names)
     return {"subshaders":len(subshaders),"passes":tuple(map(len,passes)),"declared_cil_properties":len(matched),
             "properties":tuple(names),"required":tuple(required)}
-def emit_setup_layout(layout):
+def emit_setup_layout(layout,cache):
     need(type(layout) is tuple and len(layout)==3 and all(type(x) is int for x in layout),
          "camera_route_layout")
     size,source,dest=layout
     need(8<=size<=65532 and size%4==0 and 0<=source<=size-4 and 0<=dest<=size-4 and
          source!=dest and (source|dest)%4==0,"camera_route_layout")
+    need(type(cache) is tuple and len(cache)==3 and all(type(v) is int and 0<=v<=65532 for v in cache),
+         "camera_cache_layout")
     return ('#include "cuphead_boot_renderer_setup.h"\n'
             'const CupBootRendererSetupLayout cup_original_opening_renderer_setup_layout={'+
-            ",".join(f"{x}u" for x in layout)+"};\n").encode("ascii")
+            ",".join(f"{x}u" for x in layout)+"};\n"+
+            "const CupBootRendererCacheLayout cup_original_opening_renderer_cache_layout={"+
+            ",".join(f"{x}u" for x in cache)+"};\n").encode("ascii")
 
 
-def verify_native_camera_setup(layout,cc):
+def verify_native_camera_setup(layout,cache,cc):
     from .cuphead_player_template_native import run_private_arm11
     need(type(layout) is tuple and len(layout)==3 and
          all(type(x) is int and 0<=x<=65532 for x in layout),"camera_setup_arm11")
@@ -300,6 +332,9 @@ def verify_native_camera_setup(layout,cc):
     template="{24u,4u,12u}"
     need(raw.count(template)==1,"camera_setup_arm11")
     program=raw.replace(template,"{"+",".join(f"{x}u" for x in layout)+"}")
+    cache_fixture="cache={8u,0u,4u}"
+    need(raw.count(cache_fixture)==1,"camera_cache_layout")
+    program=program.replace(cache_fixture,"cache={"+",".join(f"{x}u" for x in cache)+"}")
     run_private_arm11(program,cc,extra_sources=("cuphead_boot_renderer_setup.c",))
 
 
@@ -321,12 +356,12 @@ def main(argv=None):
             image=file_sha(asm)
             metadata=Metadata(asm)
             try:
-                required,prefab,setup=prove(metadata,read_methods(args.methods,GAME),image)
+                required,prefab,(setup,cache)=prove(metadata,read_methods(args.methods,GAME),image)
             finally:
                 metadata.close()
         if args.arm11_cc:
             with phase("camera_setup_arm11"):
-                verify_native_camera_setup(setup,args.arm11_cc)
+                verify_native_camera_setup(setup,cache,args.arm11_cc)
             print("Original opening renderer setup: arm11=true services=fixture gpu_draw=false")
         with phase("effect_site"):
             resources=Resources(data,UnityPy.load)
@@ -351,10 +386,10 @@ def main(argv=None):
                          sources=sources,shape=shape,authored=payload,
                          renderer=camera_source["renderer"],camera_prefab=camera_source["camera_component"],
                          camera_prefab_root=camera_source["root"],camera_prefab_owners=len(camera_source["owners"]),
-                         setup_layout=setup)
+                         setup_layout=setup,cache_layout=cache)
             exclusive_write(args.private_receipt,json.dumps(receipt,allow_nan=False).encode("utf-8")+b"\n")
             if args.private_setup_source:
-                exclusive_write(args.private_setup_source,emit_setup_layout(setup))
+                exclusive_write(args.private_setup_source,emit_setup_layout(setup,cache))
     except ShaderSourceError as error:
         print(f"Original opening FX shader: phase={error}; gpu_draw=false")
         return 1

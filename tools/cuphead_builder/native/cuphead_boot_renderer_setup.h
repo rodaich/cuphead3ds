@@ -44,4 +44,11 @@ typedef struct {
    schedule owner destruction and never call Setup. Generation-local state. */
 int cup_boot_renderer_awake_original(CupBootRendererAwakeState *,
     const CupBootRendererSetupLayout *,const CupBootRendererAwakeServices *,unsigned char *);
+typedef struct {
+    uint32_t prefix_bytes,transform_offset,cached_offset;
+} CupBootRendererCacheLayout;
+extern const CupBootRendererCacheLayout cup_original_opening_renderer_cache_layout;
+int cup_boot_renderer_base_awake(void *context,unsigned char *receiver);
+int cup_boot_renderer_transform_cached(const CupBootRendererCacheLayout *,
+    unsigned char *receiver,uint32_t virtual_call,unsigned char **out);
 #endif
