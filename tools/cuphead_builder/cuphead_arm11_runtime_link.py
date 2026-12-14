@@ -79,7 +79,9 @@ def build(cc, nm, output=None, directory=NATIVE, *, specialize=None):
                             "-I", str(NATIVE), "-c", str(unit), "-o", str(object_file)], check=True)
             objects.append(str(object_file))
         linked = tmp / "runtime.o"
-        subprocess.run([*cc, *FLAGS, "-nostdlib", "-r", *objects, "-o", str(linked)], check=True)
+        # ARMv6 division and other compiler-generated helpers come from libgcc.
+        # Resolve them now rather than loosening the undefined-symbol contract.
+        subprocess.run([*cc, *FLAGS, "-nostdlib", "-r", *objects, "-lgcc", "-o", str(linked)], check=True)
         undefined = undefined_symbols(nm, linked)
         if not undefined <= PRIVATE_INPUTS | LIBC_INPUTS:
             raise ValueError("unresolved_arm11_core_symbols: " + ", ".join(sorted(undefined - PRIVATE_INPUTS - LIBC_INPUTS)))

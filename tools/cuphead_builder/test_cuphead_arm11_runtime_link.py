@@ -82,3 +82,13 @@ class Arm11RuntimeLinkTests(unittest.TestCase):
                                       "void entry(void) { cup_aot_06000a18(); }\n")
             with self.assertRaisesRegex(ValueError,"unresolved_arm11_core_symbols: cup_aot_06000a18"):
                 link.build(("arm-none-eabi-gcc",),("arm-none-eabi-nm",),directory=path)
+
+    @unittest.skipUnless(shutil.which("arm-none-eabi-gcc") and shutil.which("arm-none-eabi-nm"),
+                         "requires ARM GNU cross tools")
+    def test_armv6_variable_division_links_compiler_runtime(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path=Path(tmp)
+            (path/"unit.c").write_text("unsigned divide(unsigned a, unsigned b) { return a / b; }\n")
+            out=path/"runtime.o"
+            link.build(("arm-none-eabi-gcc",),("arm-none-eabi-nm",),out,directory=path)
+            self.assertNotIn("__aeabi_uidiv",link.undefined_symbols(("arm-none-eabi-nm",),out))
