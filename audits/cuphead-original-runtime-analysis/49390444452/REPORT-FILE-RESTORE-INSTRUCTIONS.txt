@@ -1,0 +1,3 @@
+Large report files may be stored as .gz.
+Files ending in .gz.part-NNN are consecutive pieces of one gzip stream.
+To restore split files: cat NAME.gz.part-* > NAME.gz && gzip -d NAME.gz
