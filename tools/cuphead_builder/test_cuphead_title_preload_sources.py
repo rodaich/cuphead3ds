@@ -58,8 +58,13 @@ class TitlePreloadSourceTests(unittest.TestCase):
                 source.parsed_script(resources,component,object(),"SpriteAtlasLoader",tuple(data),"atlas_loader")
 
     def test_database_stock_wire_consumes_all_arrays_from_authenticated_header(self):
-        from UnityPy.helpers.UnityVersion import UnityVersion
-        version=UnityVersion.from_str("2017.4.9f1")
+        def node(kind,name,*children,align=0):
+            return SimpleNamespace(m_Type=kind,m_Name=name,m_Children=children,m_MetaFlag=align)
+        def pointer_node(name):
+            return node("PPtr",name,node("SInt32","m_FileID"),node("SInt64","m_PathID"))
+        stock=node("MonoBehaviour","Base",pointer_node("m_GameObject"),node("UInt8","m_Enabled",align=0x4000),
+                   pointer_node("m_Script"),node("string","m_Name"))
+        version=(2017,4,9)
         def pointer(file,id_):
             return struct.pack("<iq",file,id_)
         def text(value):
@@ -77,7 +82,8 @@ class TitlePreloadSourceTests(unittest.TestCase):
                              byte_start=4,byte_size=len(raw),reader=SimpleNamespace(endian="<"),
                              get_raw_data=lambda:raw)
         def decode(header=head,wire=source.DB_WIRE):
-            return source.decode_original_db(mock,header,wire,"atlas_database")
+            with patch.object(source,"mono_stock",return_value=stock):
+                return source.decode_original_db(mock,header,wire,"atlas_database")
         decoded=decode()
         self.assertEqual(source.title_names("scene_title",decoded["INTERNAL_sceneAssetMappings"]),
                          tuple(map(source.units,("á","b","á"))))
@@ -137,3 +143,32 @@ int main(void) {
 """
         run_private_arm11(fixture,os.environ["ARM11_CC"],extra_sources=(
             "cuphead_title_preload_names.c","cuphead_managed_string.c"))
+
+
+class TitleBundleTests(unittest.TestCase):
+    def test_exact_ascii_bundle_name_and_reject_path_components(self):
+        from tools.cuphead_builder import cuphead_title_bundle_routes as routes
+        self.assertEqual(routes.stem("bank_","Title_I"),"bank_title_i")
+        for name in ("../Title","nested/title","title.wav","á",""):
+            with self.assertRaises(ValueError):
+                routes.stem("bank_",name)
+
+    def test_same_key_is_typed_and_assetbundle_preload_span_is_checked(self):
+        from tools.cuphead_builder import cuphead_title_bundle_routes as routes
+        file=SimpleNamespace(objects={})
+        def entry(kind,pid):
+            return SimpleNamespace(type=SimpleNamespace(name=kind),path_id=pid,assets_file=file)
+        payload=SimpleNamespace(m_PreloadTable=[object()],m_Container=[
+            ("assets/test/title.png",SimpleNamespace(asset=SimpleNamespace(m_FileID=0,m_PathID=2),
+                                                     preloadIndex=0,preloadSize=1)),
+            ("assets/test/title.spriteatlas",SimpleNamespace(asset=SimpleNamespace(m_FileID=0,m_PathID=3),
+                                                             preloadIndex=0,preloadSize=1))])
+        container=entry("AssetBundle",1)
+        container.read=lambda:payload
+        file.objects.update({1:container,2:entry("Texture2D",2),3:entry("SpriteAtlas",3)})
+        self.assertEqual(routes.object_for({"CAB-mock":file},"Title","SpriteAtlas"),("CAB-mock",3))
+        with self.assertRaises(ValueError):
+            routes.object_for({"CAB-mock":file},"Title","AudioClip")
+        payload.m_Container[1][1].preloadSize=2
+        with self.assertRaises(ValueError):
+            routes.object_for({"CAB-mock":file},"Title","SpriteAtlas")

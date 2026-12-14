@@ -1,0 +1,185 @@
+"""Resolve title preload requests to original typed base-game AssetBundles."""
+import json
+import re
+from hashlib import sha256
+from pathlib import Path,PurePosixPath
+
+from .cuphead_collision_layout import blob,identity,table_name,type_name
+from .cuphead_start_font_sources import resolve
+from .cuphead_bundle_texture_payload import _stamp,MAX_BUNDLE_FILE,read_payload_bundle
+from .cuphead_stage_forest_binding import exclusive_write
+from .cuphead_transform_list_proof import at,exact_body
+
+BUNDLES=(
+    (0x06000b68,"GetSpriteAtlasBundleName",0x04001500,"82eb6cc88370d35878924819e3009e95d625d397627385dcd380dacc204f1d02"),
+    (0x06000b69,"GetMusicBundleName",0x04001501,"024eecdc9acb896e19e0d86f3da458e3fd75b2f65d80d5275f579ae62bb0b3d5"),
+)
+CCTOR=0x06000b6d
+BLOCKS=((0x06000b5c,"LoadSpriteAtlas","000212450e15125d01128085",0x04001506,0x06000b68,
+         "f76c6a35e69fdb4f989bc0cc5e20127cc4fd5a50dcaa6eff7924a26d8becff72"),
+        (0x06000b5d,"LoadMusic","000212450e15125d01128121",0x04001507,0x06000b69,
+         "d412c097fa8db888334403434a476da869cf57a38790ae124d8103dd4eaaa870"))
+LOC=0x06000b93
+BUNDLE_MOVE=0x06005aa0
+SAFE_NAME=re.compile(r"[A-Za-z0-9_]{1,160}",re.ASCII)
+
+
+def need(ok):
+    if not ok:
+        raise ValueError("title_bundle_route_unverified")
+
+
+def body(md,methods,token,owner,name,sig,expected,edges,branches=None):
+    code,_=exact_body(md.game,methods,owner,token&0xffffff,name,sig,edges=edges,branches=branches)
+    need(sha256(b"".join(i.get_bytes() for i in code)).hexdigest()==expected)
+    raw=at(md.game.net.mdtables,"MethodDef",token&0xffffff)
+    need(raw.Flags.mdStatic==(token not in (LOC,BUNDLE_MOVE)) and raw.ImplFlags.miManaged and raw.ImplFlags.miIL)
+    return code
+
+
+def prove(md,methods):
+    t=md.game.net.mdtables
+    for tok,name,field,digest in BUNDLES:
+        body(md,methods,tok,0x3a1,name,"00010e0e",digest,{0:field,2:0x0a00051e,3:0x0a00019f})
+    for tok,name,sig,location,bundle,digest in BLOCKS:
+        body(md,methods,tok,0x3a1,name,sig,digest,{2:0x04001505,3:location,4:LOC,6:0x0a00051d,11:bundle},
+             {7:10})
+    body(md,methods,LOC,0x3a9,"get_dlcAssets","200015123d010e",
+         "5fe036427a13b91d1a4203f9197fab31835db384b57b0f7d14ad96734f886551",
+         {1:0x04001521,5:0x04001520,6:0x0a0005a3,7:0x04001521,9:0x04001521},{2:8})
+    body(md,methods,0x06000b67,0x3a1,"getBasePath","00010e118e88",
+         "57f52d723485620b484d74d7eeb2e3511be920e8eabd65061c9a2ecfc1aca510",
+         {3:0x06003a4d,5:0x0a00052f},{2:5})
+    path=body(md,methods,BUNDLE_MOVE,0xe6b,"MoveNext","200002",
+              "3bdba59baa210977177da6ccc7577e132eb58b485d2a53a9dcf72fc7653753ae",
+              {16:0x06000b67,22:0x0a00051f,29:0x0a00051f,62:0x0a000532})
+    literal=path[21].operand.value
+    need(path[21].opcode.name=="ldstr" and literal>>24==0x70 and
+         getattr(md.game.net.user_strings.get(literal&0xffffff),"value",None)=="AssetBundles")
+    for rid,owner,name,shared in ((0x51f,"System.IO.Path","Combine","mscorlib"),
+                                  (0x52f,"UnityEngine.Application","get_streamingAssetsPath","UnityEngine.CoreModule"),
+                                  (0x532,"UnityEngine.AssetBundle","LoadFromFileAsync","UnityEngine.CoreModule")):
+        m=at(t,"MemberRef",rid)
+        need(str(m.Name)==name and table_name(m.Class)=="TypeRef" and type_name(m.Class.row)==owner and
+             md.resolve_ref(t,m.Class.row)[2]==shared)
+    core=md.load(md.directory/"mscorlib.dll")
+    for rid,name,sig in ((0x51e,"ToLowerInvariant","20000e"),(0x19f,"Concat","00020e0e0e")):
+        member=at(t,"MemberRef",rid)
+        need(str(member.Name)==name and blob(member.Signature).hex()==sig and
+             table_name(member.Class)=="TypeRef" and type_name(member.Class.row)=="System.String" and
+             table_name(member.Class.row.ResolutionScope)=="AssemblyRef")
+        scope=member.Class.row.ResolutionScope.row
+        rt,clr,module=md.resolve_ref(t,member.Class.row)
+        need(module=="mscorlib" and rt is core.net.mdtables and
+             identity(scope)[-1]==bytes.fromhex("b77a5c561934e089") and
+             sum(str(x.row.Name)==name and blob(x.row.Signature).hex()==sig for x in clr.MethodList)==1)
+    for rid,name,sig in ((0x51d,"Contains","2001021300"),(0x5a3,".ctor","20010115128299011300")):
+        # Exact raw body fingerprints prove the call sites. Resolve the
+        # constructed type by its exact generic representation.
+        m=at(t,"MemberRef",rid)
+        need(str(m.Name)==name and table_name(m.Class)=="TypeSpec" and
+             blob(m.Class.row.Signature).hex()=="15123d010e")
+        need(blob(m.Signature).hex()==sig)
+    for rid,element,mod in ((0x21,"UnityEngine.U2D.SpriteAtlas","UnityEngine.CoreModule"),
+                            (0x48,"UnityEngine.AudioClip","UnityEngine.AudioModule")):
+        ref=at(t,"TypeRef",rid)
+        _,loaded,module=md.resolve_ref(t,ref)
+        need(type_name(ref)==type_name(loaded)==element and module==mod)
+    owner=at(t,"TypeDef",0x3a1)
+    need(type_name(owner)=="AssetBundleLoader")
+    code=body(md,methods,CCTOR,0x3a1,".cctor","000001",
+              "2ebdb845120a917c79570caf8b66b5c6c5232dafa328a70c5a46a2a5c13f4286",
+              {1:0x04001500,3:0x04001501,5:0x04001502,7:0x04001503,9:0x04001504})
+    out=[]
+    for i in (0,2):
+        inst=code[i]
+        tok=inst.operand.value
+        need(inst.opcode.name=="ldstr" and tok>>24==0x70)
+        value=getattr(md.game.net.user_strings.get(tok&0xffffff),"value",None)
+        need(type(value) is str and SAFE_NAME.fullmatch(value))
+        out.append(value)
+    return tuple(out)
+
+
+def stem(prefix,asset):
+    need(type(prefix) is str and SAFE_NAME.fullmatch(prefix) and
+         type(asset) is str and SAFE_NAME.fullmatch(asset))
+    # Original ToLowerInvariant on the accepted ASCII subset. Never use
+    # locale-sensitive arbitrary Unicode folding or substitute a file path.
+    return prefix+asset.lower()
+
+
+def object_for(members,name,kind):
+    need(type(members) is dict and 0<len(members)<=128 and
+         sum(len(file.objects) for file in members.values())<=65536)
+    candidates=set()
+    manifests=0
+    for cab,member in members.items():
+        for obj in member.objects.values():
+            if obj.type.name!="AssetBundle":
+                continue
+            manifests+=1
+            public=obj.read()
+            need(obj.assets_file is member and not getattr(public,"m_IsStreamedSceneAssetBundle",False))
+            entries=public.m_Container
+            preload=public.m_PreloadTable
+            need(isinstance(entries,list) and 0<len(entries)<=32768 and len(preload)<=65536)
+            for key,item in entries:
+                need(type(key) is str and key.isascii() and "\\" not in key and
+                     ":" not in key and not key.startswith("/") and
+                     all(p not in ("",".","..") for p in key.split("/")))
+                p=PurePosixPath(key)
+                if not (p.stem.lower()==name.lower() or key.lower()==name.lower()):
+                    continue
+                lo,n=item.preloadIndex,item.preloadSize
+                need(type(lo) is int and type(n) is int and 0<=lo<=len(preload) and 0<=n<=len(preload)-lo)
+                target,reader=resolve(item.asset,cab,members)
+                if reader.type.name==kind:
+                    candidates.add((target,reader.path_id))
+    need(manifests==1 and len(candidates)==1)
+    return next(iter(candidates))
+
+
+def prepare(root,prefixes,catalog,dlc_banks,output,*,loader=read_payload_bundle):
+    root=Path(root)
+    need(root.is_dir() and not root.is_symlink() and root.resolve(strict=True)==root and
+         len(prefixes)==len(catalog)==len(dlc_banks)==2)
+    bank=[]
+    unique={}
+    consumed=0
+    for prefix,(tag,entries),dlc,kind in zip(prefixes,catalog,dlc_banks,("SpriteAtlas","AudioClip"),strict=True):
+        need(entries is None or type(entries) is tuple)
+        rows=[]
+        for units in entries or ():
+            key="".join(chr(word) for word in units)
+            need(key not in dlc) # DLC path has a separate provider; never use base files for it.
+            filename=stem(prefix,key)
+            path=root/filename
+            reused=unique.get(filename)
+            if reused is not None:
+                need(reused["key"]==key and reused["kind"]==kind)
+                rows.append(reused)
+                continue
+            need(path.is_file() and not path.is_symlink() and path.resolve(strict=True)==path)
+            st=path.stat(follow_symlinks=False)
+            need(0<st.st_size<=MAX_BUNDLE_FILE and st.st_size<=(2<<30)-consumed)
+            consumed+=st.st_size
+            stamp=_stamp(st)
+            digest=sha256()
+            with path.open("rb") as fp:
+                for chunk in iter(lambda:fp.read(1<<20),b""):
+                    digest.update(chunk)
+            cab,pid=loader(path,stamp,lambda members,_:object_for(members,key,kind))
+            need(_stamp(path.stat(follow_symlinks=False))==stamp)
+            again=sha256()
+            with path.open("rb") as fp:
+                for chunk in iter(lambda:fp.read(1<<20),b""):
+                    again.update(chunk)
+            need(again.digest()==digest.digest() and _stamp(path.stat(follow_symlinks=False))==stamp)
+            row=dict(key=key,bundle=filename,kind=kind,cab=cab,path_id=pid,sha256=digest.hexdigest())
+            unique[filename]=row
+            rows.append(row)
+        bank.append(dict(loader=tag,rows=rows))
+    exclusive_write(output,json.dumps(dict(schema="cuphead-original-title-bundles-v1",banks=bank),
+                                       ensure_ascii=True).encode("ascii")+b"\n")
+    return tuple(len(x["rows"]) for x in bank)

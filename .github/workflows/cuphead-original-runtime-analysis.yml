@@ -80,6 +80,7 @@ on:
       - tools/cuphead_builder/cuphead_start_loaded_arm.py
       - tools/cuphead_builder/cuphead_start_preload_arm.py
       - tools/cuphead_builder/cuphead_title_preload_sources.py
+      - tools/cuphead_builder/cuphead_title_bundle_routes.py
       - tools/cuphead_builder/test_cuphead_title_preload_sources.py
       - tools/cuphead_builder/cuphead_strict_tree_bytes.py
       - tools/cuphead_builder/native/cuphead_start_preload.h
@@ -668,6 +669,17 @@ jobs:
             exit 1
           fi
           echo "::notice title=Original title preload sources::Original title scene preload catalogs: native_compile=true loaded=false"
+
+      - name: Resolve original title preloads to typed bundle objects privately
+        continue-on-error: true
+        run: |
+          set -euo pipefail
+          game="$(cat /tmp/cuphead-game-path.txt)"
+          dir="$(mktemp -d "$RUNNER_TEMP/private-title-bundles-XXXXXX")"
+          trap 'rm -rf -- "$dir"' EXIT
+          python -m tools.cuphead_builder.cuphead_title_preload_sources "$game" \
+            build/cuphead-full-runtime-audit/CUPHEAD-MANAGED-METHODS.jsonl \
+            --private-source "$dir/title-names.c" --private-routes "$dir/title-routes.json" 2>/dev/null
 
       - name: Bind the original opening camera effect to its authored shader privately
         continue-on-error: true

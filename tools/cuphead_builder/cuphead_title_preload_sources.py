@@ -17,6 +17,7 @@ from .cuphead_stage_index import create_index,data_directory,select_scene
 from .cuphead_stage_managed_storage import RawStorage
 from .cuphead_start_preload_arm import verify_archive as verify_preload_archive
 from .cuphead_stage_forest_binding import exclusive_write
+from . import cuphead_title_bundle_routes as bundle_routes
 from .cuphead_startup_prefab_source import bound_resource,lookup_boot_resource,resource_prefab
 from .cuphead_transform_list_proof import GAME,at,exact_body
 
@@ -42,6 +43,9 @@ DB_WIRE=object()
 
 SOURCE_PHASES=frozenset({
     "resource_index", "startup_resource", "startup_forest", "source_stability",
+    "bundle_managed_route", "bundle_loader_scope", "bundle_objects",
+    *(f"{bank}_location{suffix}" for bank in ("atlas","music") for suffix in (
+        "_script","_payload","_pointer","_names")),
     *(f"{bank}_{step}" for bank in ("atlas","music") for step in (
         "singleton_site", "loader_script", "loader_payload", "database_pointer",
         "database_script", "database_payload", "database_local_header",
@@ -106,15 +110,19 @@ def wire_tree(stock):
     return node("MonoBehaviour","Base",*stock.m_Children,strings(DB_FIELDS[0][1]),strings(DB_FIELDS[1][1]),db_rows)
 
 
+def mono_stock(version):
+    from UnityPy.enums import ClassIDType
+    from UnityPy.helpers.Tpk import get_typetree_node
+    return get_typetree_node(ClassIDType.MonoBehaviour,version)
+
+
 def decode_original_db(obj,header,wire,label):
     with source_phase(label+"_local_header"):
-        from UnityPy.enums import ClassIDType
-        from UnityPy.helpers.Tpk import get_typetree_node
         version=getattr(obj.assets_file,"unity_version",None)
         need(wire is DB_WIRE and obj.type.name=="MonoBehaviour" and isinstance(version,str) and
              VERSION.fullmatch(version) and type(obj.byte_start) is int and obj.byte_start>=0 and
              obj.byte_start%4==0 and type(obj.byte_size) is int and 0<obj.byte_size<=8*1024*1024)
-        tree=wire_tree(get_typetree_node(ClassIDType.MonoBehaviour,obj.version))
+        tree=wire_tree(mono_stock(obj.version))
     with source_phase(label+"_local_extent"):
         data=obj.get_raw_data()
         need(type(data) is bytes and len(data)==obj.byte_size)
@@ -226,7 +234,7 @@ def title_names(key,rows):
     return result
 
 
-def source_inputs(data,prefab_key,title_key,loader,wire=None):
+def source_inputs(data,prefab_key,title_key,loader,wire=None,route_context=None):
     with source_phase("resource_index"):
         resources=Resources(data,loader)
         schemas=ManagedScriptSchemas(data)
@@ -259,7 +267,53 @@ def source_inputs(data,prefab_key,title_key,loader,wire=None):
         results.append((tag,result))
     with source_phase("source_stability"):
         need(all(file_sha(data/file)==digest for file,digest in managers.items()))
+    if route_context is not None:
+        route_context.update(resources=resources,nodes=nodes,checksums=managers,schemas=schemas)
     return tuple(results)
+
+
+def location_banks(data,ctx):
+    r=ctx["resources"]
+    digests=ctx["checksums"]
+    with source_phase("bundle_loader_scope"):
+        from .cuphead_original_boot_scene import script_rows
+        from .cuphead_stage_graph import stage_graph
+        matches=[tuple(c["scope"]) for c in ctx["nodes"]
+                 if tuple(c.get("script",())) in ((GAME,"","AssetBundleLoader"),("Assembly-CSharp","","AssetBundleLoader"))]
+        scope={}
+        path=data/"level0"
+        original=file_sha(path)
+        graph=stage_graph(data,"0",generate_script_fields=True,private_scene_scripts=scope)
+        scene=script_rows(graph,scope)
+        need(all(x["script"] for x in scene) and r.resolver._load(path) is not None)
+        r.resolver.paths_by_name[path.name]=path
+        need(digests.setdefault(path.name,original)==original)
+        matches.extend(("level0",x["component_path_id"]) for x in scene
+                      if tuple(x["script"]) in ((GAME,"","AssetBundleLoader"),("Assembly-CSharp","","AssetBundleLoader")))
+        need(len(matches)==1)
+        node=matches[0]
+    banks=[]
+    for pre in ("atlas","music"):
+        field=pre+"LocationDatabase"
+        # Authenticate both central loader fields from the original clone or
+        # scene, not from an unrelated loader with a similarly named DB.
+        tree,source=parsed_script(r,node,ctx["schemas"],"AssetBundleLoader",(field,),pre+"_location")
+        with source_phase(pre+"_location_pointer"):
+            db=r.follow(node,tree[field],"MonoBehaviour")
+        mapped,db_sources=parsed_script(r,db,ctx["schemas"],"AssetLocationDatabase",("dlcAssetNames",),
+                                       pre+"_location")
+        with source_phase(pre+"_location_names"):
+            names=mapped["dlcAssetNames"]
+            need(mapped.get("m_GameObject")=={"m_FileID":0,"m_PathID":0} and type(names) is list and len(names)<=2048)
+            for n in names:
+                units(n)
+            banks.append(frozenset(names))
+        with source_phase("source_stability"):
+            for filename,digest in (*source.items(),*db_sources.items()):
+                need(digests.setdefault(filename,digest)==digest)
+    with source_phase("source_stability"):
+        need(all(file_sha(data/file)==digest for file,digest in digests.items()))
+    return tuple(banks)
 
 
 def emit(key,rows):
@@ -294,6 +348,7 @@ def main(argv=None):
     p.add_argument("installation",type=Path)
     p.add_argument("methods",type=Path)
     p.add_argument("--private-source",type=Path,required=True)
+    p.add_argument("--private-routes",type=Path)
     args=p.parse_args(argv)
     phase="managed_route"
     try:
@@ -304,16 +359,28 @@ def main(argv=None):
         image=file_sha(assembly)
         md=Metadata(assembly)
         try:
-            title,prefab,wire=proof(md,read_methods(args.methods,GAME),image)
+            methods=read_methods(args.methods,GAME)
+            title,prefab,wire=proof(md,methods,image)
+            prefixes=None
+            if args.private_routes is not None:
+                with source_phase("bundle_managed_route"):
+                    prefixes=bundle_routes.prove(md,methods)
         finally:
             md.close()
         selection=select_scene(create_index(data),"1",require_level=True)
         need(selection["serialized_level"]=="level1" and PurePosixPath(selection["scene_path"]).stem==title)
         phase="serialized_databases"
-        rows=source_inputs(data,prefab,title,UnityPy.load,wire)
+        ctx={} if args.private_routes is not None else None
+        rows=source_inputs(data,prefab,title,UnityPy.load,wire,ctx)
         phase="emit_private"
         need(file_sha(assembly)==image)
         exclusive_write(args.private_source,emit(title,rows))
+        if ctx is not None:
+            dlc=location_banks(data,ctx)
+            with source_phase("bundle_objects"):
+                root=data.resolve(strict=True)/"StreamingAssets"/"AssetBundles"
+                verified=bundle_routes.prepare(root,prefixes,rows,dlc,args.private_routes)
+            print(f"Original title bundle routes: atlas={verified[0]} music={verified[1]} loaded=false")
     except SOURCE_ERRORS as exc:
         if isinstance(exc,SourceError) and str(exc) in SOURCE_PHASES:
             phase=str(exc)
