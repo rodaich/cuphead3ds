@@ -13,6 +13,7 @@ from .cuphead_bundle_texture_payload import _stamp,read_payload_bundle,MAX_BUNDL
 from .cuphead_original_boot_scene import file_sha
 from .cuphead_prefab_pica_textures import _level_bytes,_payload,MAX_ATLAS_PAYLOAD
 from .cuphead_start_fx_order import emit_plan,need
+from .cuphead_start_fx_sampler_source import settings
 from .cuphead_start_fx_source import data_directory
 
 MAX_ARCHIVE=768 << 20
@@ -149,6 +150,9 @@ def prepare_payload(player, source, order, output, *, loader=read_payload_bundle
                     need(stream.write(raw)==n)
                     rows.append(dict(offset=offset,bytes=n,base_bytes=base_size,format=fmt,
                                      sha256=sha256(raw).hexdigest()))
+                    sampler=settings(tree)
+                    if sampler is not None:
+                        rows[-1]["sampler"]=sampler
                     offset+=n
             loader(bundle,stamp,visit)
             need(len(rows)==len(order) and _stamp(bundle.stat(follow_symlinks=False))==stamp and
