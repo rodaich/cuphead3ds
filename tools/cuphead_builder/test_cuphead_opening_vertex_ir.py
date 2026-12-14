@@ -46,6 +46,23 @@ class OpeningVertexIR(unittest.TestCase):
         self.assertEqual(v.evaluate(plan, {0: [1, 2, 3, 4]}, {0: [[5, 0, 0, 0]]}), {0: {0: 1.0}})
         self.assertIn(0, v.reference_fixture(plan))
 
+    def test_lt_movc_preserve_dword_masks_and_select_from_old_lane(self):
+        imm = reg(4, 1, 0)
+        p = program(inst(95, dest(1, 3), 0), inst(101, dest(2, 3), 0), inst(104, 1),
+                    inst(49, dest(0, 3), 0, src(1, 4), 0, imm, 0),
+                    inst(55, dest(2, 3), 0, src(0, 4), 0, imm, 0x3f800000, imm, 0x40000000),
+                    inst(62))
+        r = v.lower_vertex(p)
+        self.assertEqual(v.evaluate(r, {0: [-1, 1]}, {}), {0: {0: 1., 1: 2.}})
+        self.assertEqual(v.evaluate(r, {0: [1, -1]}, {}), {0: {0: 2., 1: 1.}})
+
+    def test_movc_negative_zero_is_a_set_condition_bit(self):
+        imm = reg(4, 1, 0)
+        p = program(inst(101, dest(2, 1), 0),
+                    inst(55, dest(2, 1), 0, imm, 0x80000000, imm, 0x3f800000, imm, 0x40000000),
+                    inst(62))
+        self.assertEqual(v.evaluate(v.lower_vertex(p), {}, {}), {0: {0: 1.}})
+
     def test_refuses_partial_output_unsupported_op_and_unwritten_temp(self):
         for suffix, instructions in [
             ("output", [inst(54, dest(2, 1), 0, src(1), 0), inst(62)]),

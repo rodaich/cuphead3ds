@@ -11,7 +11,7 @@ from .cuphead_opening_dxbc import need
 from .cuphead_opening_shader_registers import operand, slots
 
 OPS = {0: ("add", 2), 15: ("dp2", 2), 16: ("dp3", 2), 17: ("dp4", 2),
-       50: ("mad", 3), 54: ("mov", 1), 56: ("mul", 2)}
+       49: ("lt", 2), 50: ("mad", 3), 54: ("mov", 1), 55: ("movc", 3), 56: ("mul", 2)}
 IO = {95: (1, 0), 96: (1, 1), 97: (1, 1), 101: (2, 0), 102: (2, 1), 103: (2, 1)}
 
 VERTEX_OPCODES = frozenset(OPS) | frozenset(IO) | {62, 89, 104, 106}
@@ -158,24 +158,39 @@ def f32(value):
     return value
 
 
+def f32_bits(value):
+    return struct.unpack("<I", struct.pack("<f", f32(value)))[0]
+
+
+def from_bits(raw):
+    return f32(struct.unpack("<f", struct.pack("<I", raw))[0])
+
+
 def evaluate(plan, inputs, constants):
+    # D3D registers contain raw DWORDs. LT emits an all-bits-set mask and
+    # MOVC tests bits, not floating-point truthiness (including negative zero).
     values = []
     for op, *ix in plan["nodes"]:
         if op == "input":
-            value = inputs[ix[0]][ix[1]]
+            word = f32_bits(inputs[ix[0]][ix[1]])
         elif op == "constant":
-            value = constants[ix[0]][ix[1]][ix[2]]
+            word = f32_bits(constants[ix[0]][ix[1]][ix[2]])
         elif op == "literal":
-            value, = struct.unpack("<f", struct.pack("<I", ix[0]))
+            word = ix[0]
+        elif op == "mov":
+            word = values[ix[0]]
+        elif op == "movc":
+            word = values[ix[1] if values[ix[0]] != 0 else ix[2]]
+        elif op == "neg":
+            word = values[ix[0]] ^ 0x80000000
+        elif op == "abs":
+            word = values[ix[0]] & 0x7fffffff
         else:
-            a, *rest = (values[x] for x in ix)
-            if op == "mov":
-                value = a
-            elif op == "neg":
-                value = -a
-            elif op == "abs":
-                value = abs(a)
-            elif op == "sat":
+            a, *rest = (from_bits(values[x]) for x in ix)
+            if op == "lt":
+                values.append(0xffffffff if a < rest[0] else 0)
+                continue
+            if op == "sat":
                 value = (0.0 if a <= 0.0 else min(a, 1.0))
             elif op == "add":
                 value = a + rest[0]
@@ -190,8 +205,9 @@ def evaluate(plan, inputs, constants):
                 value = f32(a * src[n])
                 for i in range(1, n):
                     value = f32(value + f32(src[i] * src[n + i]))
-        values.append(f32(value))
-    return {slot: {lane: values[index] for lane, index in row["lanes"].items()}
+            word = f32_bits(value)
+        values.append(word)
+    return {slot: {lane: from_bits(values[index]) for lane, index in row["lanes"].items()}
             for slot, row in plan["outputs"].items()}
 
 
