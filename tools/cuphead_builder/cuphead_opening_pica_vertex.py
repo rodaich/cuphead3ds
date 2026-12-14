@@ -171,3 +171,31 @@ def assemble(source, picasso):
         need(magic == b"DVLB" and count == 1 and raw[12:16] == b"DVLP" and
              16 <= offset <= len(raw)-4 and raw[offset:offset+4] == b"DVLE", "binary")
         return raw
+
+
+def emit_private_pack(programs):
+    """Generate the static native ABI from all three ordered private binaries."""
+    need(len(programs) == 3, "pack")
+    output = ['#include "cuphead_opening_vertex_pack.h"']
+    records = []
+    for i, (binary, uniforms) in enumerate(programs):
+        need(type(binary) is bytes and 120 <= len(binary) <= 65536 and len(binary) % 4 == 0 and
+             binary[:4] == b"DVLB" and len(uniforms) <= 96 and
+             sorted(set(uniforms)) == uniforms and
+             all(0 <= slot < 14 and 0 <= row < 4096 for slot, row in uniforms), "pack")
+        words = struct.unpack("<" + "I" * (len(binary) // 4), binary)
+        output.append(f"static const uint32_t program_{i}[] = {{")
+        for j in range(0, len(words), 8):
+            output.append("    " + ",".join(f"0x{w:08x}u" for w in words[j:j + 8]) + ",")
+        output.append("};")
+        name = "0"
+        if uniforms:
+            name = f"uniforms_{i}"
+            values = ",".join(f"{{{slot}u,{row}u}}" for slot, row in uniforms)
+            output.append(f"static const CupOpeningVertexUniform {name}[] = {{{values}}};")
+        records.append(f"{{program_{i},{name},{len(words)}u,{len(uniforms)}u}}")
+    output.append("const CupOpeningVertexSpec cup_original_opening_vertex_specs"
+                  "[CUP_OPENING_VERTEX_PASSES] = {")
+    output.extend("    " + row + "," for row in records)
+    output.append("};")
+    return ("\n".join(output) + "\n").encode("ascii")

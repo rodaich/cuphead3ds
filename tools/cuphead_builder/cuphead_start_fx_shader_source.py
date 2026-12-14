@@ -347,7 +347,10 @@ def main(argv=None):
     parser.add_argument("--private-setup-source",type=Path)
     parser.add_argument("--private-dxbc-index",type=Path)
     parser.add_argument("--picasso")
+    parser.add_argument("--private-pica-source",type=Path)
     args=parser.parse_args(argv)
+    if args.private_pica_source and not (args.picasso and args.private_dxbc_index):
+        parser.error("--private-pica-source requires --picasso and --private-dxbc-index")
     try:
         with phase("managed_route"):
             import UnityPy
@@ -482,8 +485,9 @@ def main(argv=None):
                       f"links={sum(len(row['links']) for row in io_links)}; gpu_draw=false")
             pica_vertices=None
             if args.picasso:
-                from .cuphead_opening_pica_vertex import assemble,emit_vertex
+                from .cuphead_opening_pica_vertex import assemble,emit_vertex,emit_private_pack
                 pica_vertices=[]
+                private_programs=[]
                 for n,shader_pass in enumerate(passes):
                     vertex=vertex_plans[n]
                     if io_links is None or len(vertex)!=1 or vertex[0]["plan"] is None:
@@ -500,11 +504,15 @@ def main(argv=None):
                             refusal="opening_pica_shape"
                         pica_vertices.append(dict(phase=refusal))
                     else:
+                        private_programs.append((binary,uniforms))
                         pica_vertices.append(dict(phase=None,sha256=sha256(binary).hexdigest(),
                                                   bytes=len(binary),uniforms=uniforms))
                 pica_phases=sorted({row["phase"] for row in pica_vertices if row["phase"] is not None})
                 print(f"Original opening PICA vertex binaries: assembled={sum(row['phase'] is None for row in pica_vertices)}/"
                       f"{len(pica_vertices)} phases={','.join(pica_phases) or 'none'} gpu_draw=false")
+                if args.private_pica_source and len(private_programs)==3:
+                    exclusive_write(args.private_pica_source,emit_private_pack(private_programs))
+                    print("Original opening PICA vertex pack: generated=true gpu_draw=false")
             exclusive_write(args.private_dxbc_index,json.dumps(
                 dict(schema="cuphead-opening-dxbc-v3",shader=receipt["sha256"],passes=passes,bindings=bindings,registers=registers,texture_routes=texture_routes,vertex_plans=vertex_plans,io_links=io_links,pica_vertices=pica_vertices),
                 allow_nan=False).encode("utf-8")+b"\n")
