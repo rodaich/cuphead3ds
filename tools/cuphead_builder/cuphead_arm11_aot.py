@@ -569,9 +569,10 @@ def unity_vector2_zero(operand, externals, value_types):
 
 def lower_method(token, record, get_sig, methods, fields, enum32, ref_types, method_owners,
                  local_signatures, factories, object_sizes, arena_ref_writes, base_prefixes, test_types,
-                 unity_registry, lookup_types, store_types, value_types, closed_lists, externals, array_types, virtual_dispatch=None, static_fields=None, resource_types=None):
+                 unity_registry, lookup_types, store_types, value_types, closed_lists, externals, array_types, virtual_dispatch=None, static_fields=None, resource_types=None, interface_returns=None):
     static_fields = static_fields or {}
     resource_types = resource_types or set()
+    interface_returns = interface_returns or set()
     virtual_dispatch = virtual_dispatch or {}
     require(record.get("body_status") == "decoded", "method body was not decoded")
     require(record.get("exception_handlers") == [], "exception handlers or unknown exception metadata")
@@ -1177,7 +1178,11 @@ def lower_method(token, record, get_sig, methods, fields, enum32, ref_types, met
                 if actual == "null":
                     return True
                 token = own_token if actual == "self" else actual[4:] if is_ref(actual) else None
-                return reachable_base(token, expected[4:], base_prefixes)
+                if reachable_base(token, expected[4:], base_prefixes):
+                    return True
+                # Interface assignability does not promise a inherited field layout
+                # or a dispatch slot. Only pointer-preserving returns use this proof.
+                return op == "ret" and (token,expected[4:]) in interface_returns
 
             require(all(compatible(x, y) for x, y in zip(types[height-drops:], required))
                     and len(required) == drops, "evaluation stack type mismatch")
@@ -1312,7 +1317,7 @@ def static_field_type(operand, bindings, enum32, ref_types):
     require(end==len(blob) and marker!=1,"invalid static field type")
     return token,owner,marker
 
-def emit_c(methods, roots, fields=None, enum32=None, ref_types=None, method_owners=None, local_signatures=None, factories=(), object_sizes=None, arena_ref_writes=False, base_prefixes=None, unity_registry=False, value_types=None, closed_lists=None, external_types=None, array_types=None, proven_collision_arrays=None, virtual_dispatch=None, static_fields=None, resource_types=None):
+def emit_c(methods, roots, fields=None, enum32=None, ref_types=None, method_owners=None, local_signatures=None, factories=(), object_sizes=None, arena_ref_writes=False, base_prefixes=None, unity_registry=False, value_types=None, closed_lists=None, external_types=None, array_types=None, proven_collision_arrays=None, virtual_dispatch=None, static_fields=None, resource_types=None, interface_returns=None):
     """Lower selected methods and their same-module call closure."""
     signatures = {}
     definitions = {}
@@ -1326,6 +1331,11 @@ def emit_c(methods, roots, fields=None, enum32=None, ref_types=None, method_owne
     array_types = array_types or {}
     virtual_dispatch = {} if virtual_dispatch is None else virtual_dispatch
     require(isinstance(virtual_dispatch, dict), "virtual dispatch bindings must be a mapping")
+    interface_returns = set() if interface_returns is None else interface_returns
+    require(isinstance(interface_returns, (set, frozenset)) and all(
+        isinstance(pair,tuple) and len(pair)==2 and pair[0] in ref_types and pair[1] in ref_types
+        and pair[0].startswith("0x02") and pair[0] not in value_types and pair[0]!=pair[1]
+        for pair in interface_returns), "invalid audited interface return bindings")
     for element, binding in array_types.items():
         require(re.fullmatch(r"0x02[0-9a-f]{6}", element) and element in value_types
                 and isinstance(binding, dict) and set(binding) == {"name", "tag"}
@@ -1383,7 +1393,7 @@ def emit_c(methods, roots, fields=None, enum32=None, ref_types=None, method_owne
             get_sig(token)
             definitions[token], deps = lower_method(token, methods[token], get_sig, methods, fields or {}, enum32,
                                                       ref_types, method_owners, local_signatures, all_factories,
-                                                      object_sizes or {}, arena_ref_writes, base_prefixes, test_types, unity_registry, lookup_types, store_types, value_types, closed_lists, externals, array_types, virtual_dispatch, static_fields, resource_types)
+                                                      object_sizes or {}, arena_ref_writes, base_prefixes, test_types, unity_registry, lookup_types, store_types, value_types, closed_lists, externals, array_types, virtual_dispatch, static_fields, resource_types, interface_returns)
         except Unsupported as exc:
             record = methods.get(token, {})
             raise Unsupported(f"{token:#010x} {record.get('type', '')}::{record.get('name', '')}: {exc}") from exc

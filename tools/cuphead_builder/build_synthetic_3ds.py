@@ -18,6 +18,7 @@ from native_coroutine_fixture import coroutine_source, COROUTINE_RUNTIME
 from native_object_fixture import object_source, OBJECT_RUNTIME
 from native_string_fixture import string_source, STRING_RUNTIME
 from native_resource_fixture import resource_source, RESOURCE_RUNTIME
+from native_interface_fixture import interface_source, INTERFACE_RUNTIME
 from native_static_fixture import static_source, STATIC_RUNTIME
 from synthetic_sprite_runtime import SPRITE_RUNTIME, SPRITES, sprite_bytes
 
@@ -87,6 +88,7 @@ int main(void) {
     if (status == 0) status = verify_objects();
     if (status == 0) status = verify_strings();
     if (status == 0) status = verify_resources();
+    if (status == 0) status = verify_interfaces();
     if (status == 0) status = verify_statics();
     if (status == 0) status = verify_router(
         "sdmc:/synthetic-route-10.bin","sdmc:/synthetic-route-20.bin",
@@ -104,14 +106,14 @@ int main(void) {
     }
     printf("Synthetic CIL / ARM11 smoke test\n\n");
     if (status == 0) {
-        static const char marker[] = "SYNTHETIC_RESOURCE_ROUTER_PASS_67";
+        static const char marker[] = "SYNTHETIC_INTERFACE_RETURN_PASS_69";
         svcOutputDebugString(marker, sizeof(marker) - 1);
         FILE *proof = fopen("sdmc:/synthetic-arm11-pass.txt", "wb");
         if (proof) {
             fputs(marker, proof);
             fclose(proof);
         }
-        printf("PASS: 67 functions + typed resources and scene routing\n");
+        printf("PASS: 69 functions + interface returns and scene routing\n");
     } else {
         printf("FAIL: fixture %d\n", status);
     }
@@ -150,6 +152,7 @@ def build(output):
     objects = output / "objects.o"
     strings = output / "strings.o"
     resources = output / "resources.o"
+    interfaces = output / "interfaces.o"
     statics = output / "statics.o"
     main_c = output / "main.c"
     elf = output / "synthetic-smoke.elf"
@@ -163,8 +166,9 @@ def build(output):
     aot.compile_object(object_source(), objects, common)
     aot.compile_object(string_source(), strings, common)
     aot.compile_object(resource_source(), resources, common)
+    aot.compile_object(interface_source(), interfaces, common)
     aot.compile_object(static_source(), statics, common)
-    main_c.write_text(PACKAGE_READER + SCENE_RUNTIME + ROUTER_RUNTIME + ROUTER_FIXTURE + native_scene_fixture() + API_RUNTIME + COROUTINE_RUNTIME + OBJECT_RUNTIME + STRING_RUNTIME + RESOURCE_RUNTIME + STATIC_RUNTIME + SPRITE_RUNTIME + MAIN, encoding="utf-8")
+    main_c.write_text(PACKAGE_READER + SCENE_RUNTIME + ROUTER_RUNTIME + ROUTER_FIXTURE + native_scene_fixture() + API_RUNTIME + COROUTINE_RUNTIME + OBJECT_RUNTIME + STRING_RUNTIME + RESOURCE_RUNTIME + INTERFACE_RUNTIME + STATIC_RUNTIME + SPRITE_RUNTIME + MAIN, encoding="utf-8")
     (output / "synthetic-input.bin").write_bytes(package_bytes())
     (output / "synthetic-scene.bin").write_bytes(scene_bytes(FIXTURE_ROWS))
     (output / "synthetic-sprites.bin").write_bytes(sprite_bytes(SPRITES))
@@ -173,7 +177,7 @@ def build(output):
                     "-mfloat-abi=hard", "-mfpu=vfp", "-O2", "-Wall",
                     "-Wextra", "-Werror", "-D__3DS__", "-specs=3dsx.specs",
                     "-I" + str(ctru / "include"), str(main_c), str(generated),
-                    str(harness), str(callbacks), str(api), str(coroutine), str(objects), str(strings), str(resources), str(statics), "-L" + str(ctru / "lib"), "-lctru", "-lm",
+                    str(harness), str(callbacks), str(api), str(coroutine), str(objects), str(strings), str(resources), str(interfaces), str(statics), "-L" + str(ctru / "lib"), "-lctru", "-lm",
                     "-o", str(elf)], check=True)
     subprocess.run([converter, str(elf), str(app)], check=True)
     with app.open("rb") as f:

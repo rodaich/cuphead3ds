@@ -242,6 +242,29 @@ def static_field_inventory(records):
                        "symbol":name+"::"+str(row.Name),"signature_hex":blob_hex(row.Signature)}
     return result
 
+def direct_interface_returns(records):
+    """Accept exact InterfaceImpl rows for pointer representations only."""
+    local={id(row):(f"0x{0x02000000|i:08x}",row) for i,row in enumerate(records.types,1)}
+    external={id(row):(f"0x{0x01000000|i:08x}",row) for i,row in enumerate(records.tables.TypeRef.rows,1)}
+    result=set()
+    for impl in getattr(getattr(records.tables,"InterfaceImpl",None),"rows",()):
+        owner=local.get(id(getattr(getattr(impl,"Class",None),"row",None)))
+        interface_row=getattr(getattr(impl,"Interface",None),"row",None)
+        if not owner or interface_row is None: continue
+        source,row=owner
+        parent=getattr(getattr(row,"Extends",None),"row",None)
+        if row.Flags.tdInterface or full_name(parent) in ("System.ValueType","System.Enum"): continue
+        target=local.get(id(interface_row))
+        if target and not target[1].Flags.tdInterface: continue
+        if not target:
+            target=external.get(id(interface_row))
+            if not target or full_name(interface_row) not in {"System.Collections.IEnumerator","System.IDisposable"}: continue
+            scope=getattr(getattr(interface_row,"ResolutionScope",None),"row",None)
+            if str(getattr(scope,"Name",""))!="mscorlib" or blob_hex(getattr(scope,"PublicKey",None))!="b77a5c561934e089": continue
+        if source in records.refs and target[0] in records.refs:
+            result.add((source,target[0]))
+    return result
+
 def probe_native_translation(path,identity):
     import dnfile
     from dncil.cil.body.reader import read_method_body_from_bytes
@@ -257,18 +280,19 @@ def probe_native_translation(path,identity):
                 roots[str(row.Name)]=0x06000000|records.method_ids[id(row)]
         sizes,fields=derive_direct_class_layouts(records)
         static_fields=static_field_inventory(records)
+        interface_returns=direct_interface_returns(records)
         result={}
         for name,token in roots.items():
             try:
                 source=aot.emit_c(records,[token],ref_types=records.refs,fields=fields,object_sizes=sizes,
-                                  external_types=records.externals,unity_registry=True,static_fields=static_fields,arena_ref_writes=True)
+                                  external_types=records.externals,unity_registry=True,static_fields=static_fields,arena_ref_writes=True,interface_returns=interface_returns)
                 # Source remains ephemeral; no private method body or native output is published.
                 result[name]={"status":"translated_not_linked","generated_bytes":len(source.encode())}
             except aot.Unsupported as exc:
                 result[name]={"status":"blocked","reason":classify(exc),**public_reference_details(exc,records),**constructor_layout_details(exc,records,sizes),**blocked_operand_details(exc,records,fields)}
             except Exception as exc:
                 result[name]={"status":"adapter_error","error_type":type(exc).__name__}
-        result["layout_summary"]={"planned_classes":len(sizes),"accessible_fields":len(fields),"static_metadata_fields":len(static_fields)}
+        result["layout_summary"]={"planned_classes":len(sizes),"accessible_fields":len(fields),"static_metadata_fields":len(static_fields),"direct_interface_returns":len(interface_returns)}
         return result
     finally:
         pe.close()

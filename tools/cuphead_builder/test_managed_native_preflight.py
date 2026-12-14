@@ -33,3 +33,20 @@ class MethodSpecTests(unittest.TestCase):
         records.row=lambda table,rid: NS(Method=NS(row=NS(Name="Local")),Instantiation=NS(value=b""))
         result=records.operand(NS(table=43,rid=1))
         self.assertNotIn("declaring_symbol",result)
+
+class InterfaceMetadataTests(unittest.TestCase):
+    def test_exact_direct_interface_rows_only(self):
+        from managed_native_preflight import direct_interface_returns
+        root=NS(TypeNamespace="System",TypeName="Object")
+        boxed=NS(TypeNamespace="System",TypeName="ValueType")
+        cls=NS(Flags=NS(tdInterface=False),Extends=NS(row=root))
+        val=NS(Flags=NS(tdInterface=False),Extends=NS(row=boxed))
+        iface=NS(Flags=NS(tdInterface=True))
+        wrong=NS(Flags=NS(tdInterface=False))
+        scope=NS(Name="mscorlib",PublicKey=NS(value=bytes.fromhex("b77a5c561934e089")))
+        ext=NS(TypeNamespace="System.Collections",TypeName="IEnumerator",ResolutionScope=NS(row=scope))
+        rows=[NS(Class=NS(row=x),Interface=NS(row=y)) for x,y in [(cls,iface),(cls,ext),(cls,wrong),(val,iface)]]
+        refs={f"0x0200000{i}":str(i) for i in range(1,5)}
+        refs["0x01000001"]="System.Collections.IEnumerator"
+        r=NS(types=[cls,val,iface,wrong],tables=NS(TypeRef=NS(rows=[ext]),InterfaceImpl=NS(rows=rows)),refs=refs)
+        self.assertEqual(direct_interface_returns(r),{("0x02000001","0x02000003"),("0x02000001","0x01000001")})
