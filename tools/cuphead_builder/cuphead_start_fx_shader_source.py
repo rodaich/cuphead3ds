@@ -346,6 +346,7 @@ def main(argv=None):
     parser.add_argument("--arm11-cc")
     parser.add_argument("--private-setup-source",type=Path)
     parser.add_argument("--private-dxbc-index",type=Path)
+    parser.add_argument("--picasso")
     args=parser.parse_args(argv)
     try:
         with phase("managed_route"):
@@ -479,8 +480,33 @@ def main(argv=None):
             else:
                 print(f"Original opening shader I/O: passes={len(io_links)} "
                       f"links={sum(len(row['links']) for row in io_links)}; gpu_draw=false")
+            pica_vertices=None
+            if args.picasso:
+                from .cuphead_opening_pica_vertex import assemble,emit_vertex
+                pica_vertices=[]
+                for n,shader_pass in enumerate(passes):
+                    vertex=vertex_plans[n]
+                    if io_links is None or len(vertex)!=1 or vertex[0]["plan"] is None:
+                        pica_vertices.append(dict(phase="opening_pica_prerequisites"))
+                        continue
+                    try:
+                        asm,uniforms=emit_vertex(vertex[0]["plan"],shader_pass["progVertex"][0],io_links[n])
+                        binary=assemble(asm,args.picasso)
+                    except ValueError as error:
+                        refusal=str(error)
+                        allowed=("signature","position","varying","graph","uniforms","predicate","inputs",
+                                 "register_pressure","operation","budget","assembler","binary","float_domain")
+                        if refusal not in {"opening_pica_"+suffix for suffix in allowed}:
+                            refusal="opening_pica_shape"
+                        pica_vertices.append(dict(phase=refusal))
+                    else:
+                        pica_vertices.append(dict(phase=None,sha256=sha256(binary).hexdigest(),
+                                                  bytes=len(binary),uniforms=uniforms))
+                pica_phases=sorted({row["phase"] for row in pica_vertices if row["phase"] is not None})
+                print(f"Original opening PICA vertex binaries: assembled={sum(row['phase'] is None for row in pica_vertices)}/"
+                      f"{len(pica_vertices)} phases={','.join(pica_phases) or 'none'} gpu_draw=false")
             exclusive_write(args.private_dxbc_index,json.dumps(
-                dict(schema="cuphead-opening-dxbc-v3",shader=receipt["sha256"],passes=passes,bindings=bindings,registers=registers,texture_routes=texture_routes,vertex_plans=vertex_plans,io_links=io_links),
+                dict(schema="cuphead-opening-dxbc-v3",shader=receipt["sha256"],passes=passes,bindings=bindings,registers=registers,texture_routes=texture_routes,vertex_plans=vertex_plans,io_links=io_links,pica_vertices=pica_vertices),
                 allow_nan=False).encode("utf-8")+b"\n")
         except ValueError as error:
             code=str(error)

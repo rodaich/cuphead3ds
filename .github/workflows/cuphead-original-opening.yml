@@ -36,6 +36,16 @@ jobs:
           if ! python -m pip install TypeTreeGeneratorAPI==0.0.10; then
             echo "Optional managed typetree generator unavailable."
           fi
+      - name: Build the pinned public PICA shader assembler
+        run: |
+          set -euo pipefail
+          sdk="$RUNNER_TEMP/cuphead-picasso"
+          git init -q "$sdk"
+          git -C "$sdk" fetch -q --depth=1 https://github.com/devkitPro/picasso.git d522455ea59cd5cb9219c699b93eb7750039233c
+          git -C "$sdk" checkout -q --detach FETCH_HEAD
+          test "$(git -C "$sdk" rev-parse HEAD)" = d522455ea59cd5cb9219c699b93eb7750039233c
+          g++ -O2 '-DPACKAGE_STRING="picasso-private-ci"' "$sdk/source/picasso_assembler.cpp" \
+            "$sdk/source/picasso_frontend.cpp" -o "$sdk/picasso"
       - name: Get only the original installation
         timeout-minutes: 25
         env:
@@ -105,7 +115,7 @@ jobs:
           python -m tools.cuphead_builder.cuphead_start_fx_shader_source "$game" \
             "$root/CUPHEAD-MANAGED-METHODS.jsonl" --private-receipt "$root/opening.json" \
             --private-dxbc-index "$root/dxbc.json" --private-setup-source "$root/setup.c" \
-            --arm11-cc arm-none-eabi-gcc 2>/dev/null
+            --arm11-cc arm-none-eabi-gcc --picasso "$RUNNER_TEMP/cuphead-picasso/picasso" 2>/dev/null
           phase=camera_layout_compile
           arm-none-eabi-gcc -march=armv6k -marm -mfloat-abi=hard -mfpu=vfp \
             -std=c11 -Wall -Wextra -Werror -I tools/cuphead_builder/native \
