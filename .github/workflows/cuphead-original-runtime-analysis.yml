@@ -695,7 +695,7 @@ jobs:
           trap 'rm -rf -- "$dir"' EXIT
           python -m tools.cuphead_builder.cuphead_start_fx_shader_source "$game" \
             build/cuphead-full-runtime-audit/CUPHEAD-MANAGED-METHODS.jsonl \
-            --private-receipt "$dir/opening-shader.json" --private-setup-source "$dir/opening-setup.c" \
+            --private-receipt "$dir/opening-shader.json" --private-setup-source "$dir/opening-setup.c" --private-dxbc-index "$dir/opening-dxbc.json" \
             --arm11-cc arm-none-eabi-gcc 2>/dev/null
           arm-none-eabi-gcc -march=armv6k -marm -mfloat-abi=hard -mfpu=vfp \
             -std=c11 -Wall -Wextra -Werror -I tools/cuphead_builder/native \

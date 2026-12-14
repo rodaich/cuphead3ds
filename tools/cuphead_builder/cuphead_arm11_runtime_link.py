@@ -17,7 +17,11 @@ PLATFORM_ONLY = {"cuphead_pica_sprite_draw.c", "cuphead_pica_tex_citro3d.c",
                  "cuphead_stage_pcm_file_3ds.c","cuphead_hid_3ds.c",
                  # SDK stdio adapter and the session that binds it to generated CIL.
                  "cuphead_settings_pref_store.c", "cuphead_boot_settings_session.c"}
-PRIVATE_INPUTS = {"cup_levels_verified_source"}
+PRIVATE_LEVELS_INPUTS = {"cup_levels_verified_source"}
+# Resolved by the authenticated original-methods unit at final startup link,
+# not by the optional levels-data specialization below.
+PRIVATE_METHOD_INPUTS = {"cup_aot_06000a17"}
+PRIVATE_INPUTS = PRIVATE_LEVELS_INPUTS | PRIVATE_METHOD_INPUTS
 LIBC_INPUTS = {
     "memcpy", "memmove", "memset", "memcmp",
     "__aeabi_memcpy", "__aeabi_memcpy4", "__aeabi_memcpy8",
@@ -70,7 +74,7 @@ def build(cc, nm, output=None, directory=NATIVE, *, specialize=None):
         undefined = undefined_symbols(nm, linked)
         if not undefined <= PRIVATE_INPUTS | LIBC_INPUTS:
             raise ValueError("unresolved_arm11_core_symbols: " + ", ".join(sorted(undefined - PRIVATE_INPUTS - LIBC_INPUTS)))
-        if specialize is not None and undefined & PRIVATE_INPUTS:
+        if specialize is not None and undefined & PRIVATE_LEVELS_INPUTS:
             raise ValueError("private_arm11_input_not_linked")
         if output is not None:
             # A specialized object includes original data, even though

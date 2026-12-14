@@ -298,6 +298,7 @@ def main(argv=None):
     parser.add_argument("--private-receipt",type=Path,required=True)
     parser.add_argument("--arm11-cc")
     parser.add_argument("--private-setup-source",type=Path)
+    parser.add_argument("--private-dxbc-index",type=Path)
     args=parser.parse_args(argv)
     try:
         with phase("managed_route"):
@@ -321,7 +322,8 @@ def main(argv=None):
             row,camera_source=inventory(resources,data,prefab)
         payload,shader,camera,sources=read_effect(resources,data,row)
         with phase("shader_layout"):
-            shape=shader_layout(resources.read(shader),required)
+            shader_tree=resources.read(shader)
+            shape=shader_layout(shader_tree,required)
             _,reader=resources.reader(shader)
             need(type(reader.byte_size) is int and 0<reader.byte_size<=32*1024*1024,"shader_extent")
             raw=reader.get_raw_data()
@@ -346,6 +348,24 @@ def main(argv=None):
         return 1
     print(f"Original opening FX shader: subshaders={shape['subshaders']} passes={sum(shape['passes'])} "
           f"declared_properties={shape['declared_cil_properties']}; gpu_draw=false")
+    if args.private_dxbc_index:
+        from UnityPy.helpers.CompressionHelper import decompress_lz4
+        from .cuphead_opening_dxbc import variant_map
+        try:
+            passes=variant_map(shader_tree,decompress_lz4)
+            exclusive_write(args.private_dxbc_index,json.dumps(
+                dict(schema="cuphead-opening-dxbc-v1",shader=receipt["sha256"],passes=passes),
+                allow_nan=False).encode("utf-8")+b"\n")
+        except ValueError as error:
+            code=str(error)
+            safe=code if code in {"opening_dxbc_"+suffix for suffix in
+                ("platform","storage","passes","variant","subprogram","keywords",
+                 "header","chunk","shader")} else "opening_dxbc_shape"
+            print(f"Original opening shader bytecode: phase={safe}; gpu_draw=false")
+        except (KeyError,IndexError,TypeError,OSError,RuntimeError,struct.error):
+            print("Original opening shader bytecode: phase=opening_dxbc_shape; gpu_draw=false")
+        else:
+            print(f"Original opening shader bytecode: passes={len(passes)} d3d11=true gpu_draw=false")
     return 0
 
 

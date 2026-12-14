@@ -35,10 +35,12 @@ class Arm11RuntimeLinkTests(unittest.TestCase):
             path=Path(tmp)
             file=path/"unit.c"
             file.write_text("extern const unsigned int cup_levels_verified_source[];\n"
-                            "int entry(void) { return cup_levels_verified_source[0]; }\n")
+                            "extern void cup_aot_06000a17(unsigned char *);\n"
+                            "int entry(unsigned char *t) { cup_aot_06000a17(t); "
+                            "return cup_levels_verified_source[0]; }\n")
             cc=shlex.split(os.environ.get("ARM11_RUNTIME_CC","arm-none-eabi-gcc"))
             nm=("arm-none-eabi-nm",)
-            self.assertEqual(link.build(cc,nm,directory=path),(1,1,0))
+            self.assertEqual(link.build(cc,nm,directory=path),(1,2,0))
 
             def verified(original,receipt,output):
                 self.assertEqual((original,receipt),(path/"original",path/"receipt"))
@@ -47,8 +49,9 @@ class Arm11RuntimeLinkTests(unittest.TestCase):
             out=path/"private.o"
             with patch("tools.cuphead_builder.cuphead_levels_private_data.generate",side_effect=verified):
                 self.assertEqual(link.build(cc,nm,out,path,specialize=(path/"original",path/"receipt")),
-                                 (2,0,0))
+                                 (2,1,0))
                 self.assertEqual(out.read_bytes()[:4],b"\x7fELF")
+                self.assertEqual(link.undefined_symbols(nm,out),{"cup_aot_06000a17"})
                 with self.assertRaises(FileExistsError):
                     link.build(cc,nm,out,path,specialize=(path/"original",path/"receipt"))
             out.unlink()
@@ -57,3 +60,13 @@ class Arm11RuntimeLinkTests(unittest.TestCase):
                 with self.assertRaisesRegex(ValueError,"invalid_fixture_receipt"):
                     link.build(cc,nm,out,path,specialize=(path/"original",path/"receipt"))
                 self.assertFalse(out.exists())
+
+    @unittest.skipUnless(shutil.which("arm-none-eabi-gcc") and shutil.which("arm-none-eabi-nm"),
+                         "requires ARM GNU cross tools")
+    def test_other_unbound_aot_methods_are_rejected(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path=Path(tmp)
+            (path/"unit.c").write_text("extern void cup_aot_06000a18(void);\n"
+                                      "void entry(void) { cup_aot_06000a18(); }\n")
+            with self.assertRaisesRegex(ValueError,"unresolved_arm11_core_symbols: cup_aot_06000a18"):
+                link.build(("arm-none-eabi-gcc",),("arm-none-eabi-nm",),directory=path)
