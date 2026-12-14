@@ -67,20 +67,29 @@ int cup_opening_material_seal(CupOpeningMaterial *s, const unsigned char *mat,
     return 1;
 }
 
-int cup_opening_material_word(void *context, uint32_t pass, const char *buffer,
-                              const char *variable, uint32_t offset, uint32_t *word) {
-    const CupOpeningMaterial *s = context;
-    if (!current(s) || !s->sealed || pass >= 3 || (offset & 3) || !buffer || !variable || !word)
-        return 0;
+static const CupOpeningMaterialBinding *binding(uint32_t pass,const char *buffer,
+                                                 const char *variable) {
+    if (pass >= 3 || !buffer || !variable) return 0;
     const CupOpeningMaterialPass *p = &cup_original_opening_material_passes[pass];
     for (uint32_t i=0;i<p->count;i++) {
         const CupOpeningMaterialBinding *b = &p->bindings[i];
-        if (!text_equal(buffer,b->buffer) || !text_equal(variable,b->variable)) continue;
-        if (b->key >= CUP_OPENING_MATERIAL_KEYS || offset/4 >= b->width ||
-            b->width > cup_original_opening_material_keys[b->key].words ||
-            !(s->written & (1u<<b->key))) return 0;
-        *word = s->values[b->key][offset/4];
-        return 1;
+        if (text_equal(buffer,b->buffer) && text_equal(variable,b->variable)) return b;
     }
     return 0;
+}
+
+int cup_opening_material_owns(uint32_t pass,const char *buffer,const char *variable) {
+    return binding(pass,buffer,variable) != 0;
+}
+
+int cup_opening_material_word(const void *context, uint32_t pass, const char *buffer,
+                              const char *variable, uint32_t offset, uint32_t *word) {
+    const CupOpeningMaterial *s = context;
+    if (!current(s) || !s->sealed || (offset & 3) || !word) return 0;
+    const CupOpeningMaterialBinding *b = binding(pass,buffer,variable);
+    if (!b || b->key >= CUP_OPENING_MATERIAL_KEYS || offset/4 >= b->width ||
+        b->width > cup_original_opening_material_keys[b->key].words ||
+        !(s->written & (1u<<b->key))) return 0;
+    *word = s->values[b->key][offset/4];
+    return 1;
 }

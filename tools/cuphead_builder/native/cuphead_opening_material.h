@@ -33,6 +33,7 @@ int cup_opening_material_float(void *, unsigned char *, const unsigned char *, u
 int cup_opening_material_seal(CupOpeningMaterial *, const unsigned char *, uint32_t epoch);
 /* CupOpeningNamedWord provider only for authenticated managed writes. Return
  * false for globals, textures or unavailable words. Those need other services. */
-int cup_opening_material_word(void *, uint32_t pass, const char *buffer,
+int cup_opening_material_owns(uint32_t pass,const char *buffer,const char *variable);
+int cup_opening_material_word(const void *, uint32_t pass, const char *buffer,
                              const char *variable, uint32_t offset, uint32_t *word);
 #endif

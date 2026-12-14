@@ -13,6 +13,7 @@ on:
       - tools/cuphead_builder/native/cuphead_opening_uniform_*
       - tools/cuphead_builder/native/cuphead_opening_material*
       - tools/cuphead_builder/native/cuphead_opening_render_draw*
+      - tools/cuphead_builder/native/cuphead_opening_submit_gpu*
       - tools/cuphead_builder/test_cuphead_opening_uniform_source.py
       - tools/cuphead_builder/native/cuphead_boot_renderer_setup*
       - tools/cuphead_builder/native/cuphead_boot_camera_reset*
@@ -73,7 +74,17 @@ jobs:
             -std=gnu11 -Wall -Wextra -Werror -I tools/cuphead_builder/native \
             -isystem "$CUPHEAD_CTRU_SRC/libctru/include" -isystem "$CUPHEAD_CITRO_SRC/include" \
             -c tools/cuphead_builder/native/cuphead_opening_vertex_gpu.c -o "$RUNNER_TEMP/cuphead-opening-gpu.o"
-          echo "Opening SDK vertex adapter: arm11_compile=true gpu_draw=false"
+          native=tools/cuphead_builder/native
+          arm-none-eabi-gcc -march=armv6k -marm -mfloat-abi=hard -mfpu=vfp \
+            -std=gnu11 -Wall -Wextra -Werror \
+            -isystem "$CUPHEAD_CTRU_SRC/libctru/include" -isystem "$CUPHEAD_CITRO_SRC/include" \
+            -c "$native/cuphead_opening_submit_gpu.c" -o "$RUNNER_TEMP/cuphead-opening-submit.o"
+          cc -std=gnu11 -Wall -Wextra -Werror -fsanitize=undefined \
+            -isystem "$CUPHEAD_CTRU_SRC/libctru/include" -isystem "$CUPHEAD_CITRO_SRC/include" \
+            "$native"/cuphead_opening_{material,uniform_source,submit_gpu,submit_gpu_test}.c \
+            -o "$RUNNER_TEMP/cuphead-opening-submit-test"
+          "$RUNNER_TEMP/cuphead-opening-submit-test"
+          echo "Opening SDK vertex adapter: arm11_compile=true named_submit=true gpu_draw=false"
       - name: Get only the original installation
         timeout-minutes: 25
         env:
