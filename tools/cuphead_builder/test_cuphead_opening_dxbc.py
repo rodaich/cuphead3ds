@@ -106,3 +106,42 @@ class OpeningDxbcTests(unittest.TestCase):
         tree["m_ParsedForm"]["m_SubShaders"][0]["m_Passes"].pop()
         with self.assertRaisesRegex(ValueError,"^opening_dxbc_passes$"):
             d.variant_map(tree,lambda src,n:src)
+
+
+class OpeningBindingTests(unittest.TestCase):
+    def test_pass_scoped_constant_and_texture_bindings_preserve_distinct_slots(self):
+        from tools.cuphead_builder import cuphead_opening_shader_bindings as b
+
+        def vector(name_index,index,dim):
+            return dict(m_NameIndex=name_index,m_Index=index,m_ArraySize=0,m_Dim=dim,m_Type=0)
+
+        tree=shader_tree()
+        fixed=("Color","Amount","Grain","SourceSize","Red","Green","Blue")
+        authored=tree["m_ParsedForm"]["m_SubShaders"][0]["m_Passes"]
+        for i,p in enumerate(authored):
+            p["m_NameIndices"]=[(n,v) for v,n in enumerate((*fixed,"Material"),10)]
+            for stage in ("progVertex","progFragment"):
+                for e in p[stage]["m_SubPrograms"]:
+                    e.update(m_VectorParams=[],m_ConstantBuffers=[],m_ConstantBufferBindings=[],
+                             m_TextureParams=[])
+            frag=p["progFragment"]["m_SubPrograms"][0]
+            frag["m_ConstantBufferBindings"]=[dict(m_NameIndex=17,m_Index=i+1)]
+            frag["m_ConstantBuffers"]=[dict(m_NameIndex=17,m_Size=64,m_VectorParams=[
+                vector(10,0,4),vector(11,16,1),vector(13,20,2),vector(14,32,2),
+                vector(15,40,2),vector(16,48,2)])]
+            frag["m_TextureParams"]=[dict(m_NameIndex=12,m_Index=3,m_SamplerIndex=-1,m_Dim=2,
+                                          m_MultiSampled=False)]
+        compiled=d.variant_map(tree,lambda src,n:src)
+        out=b.bind(tree,compiled,fixed)
+        self.assertEqual(out["unresolved"],())
+        self.assertEqual([p["progFragment"][0]["properties"]["Red"]["buffer"]["slot"]
+                          for p in out["passes"]],[1,2,3])
+        self.assertEqual(out["passes"][0]["progFragment"][0]["properties"]["Grain"]["sampler"],-1)
+        self.assertEqual(out["passes"][0]["progVertex"][0]["properties"],{})
+        # Reusing a blob index never licenses another pass's symbol table.
+        authored[1]["m_NameIndices"][1]=("Unrelated",11)
+        out=b.bind(tree,compiled,fixed)
+        self.assertNotIn("Amount",out["passes"][1]["progFragment"][0]["properties"])
+        authored[0]["progFragment"]["m_SubPrograms"][0]["m_ConstantBuffers"][0]["m_VectorParams"][0]["m_Dim"]=1
+        with self.assertRaisesRegex(ValueError,"^opening_shader_binding_type$"):
+            b.bind(tree,compiled,fixed)

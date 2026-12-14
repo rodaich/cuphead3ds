@@ -400,8 +400,20 @@ def main(argv=None):
         from .cuphead_opening_dxbc import variant_map
         try:
             passes=variant_map(shader_tree,decompress_lz4)
+            from .cuphead_opening_shader_bindings import bind
+            try:
+                bindings=bind(shader_tree,passes,required)
+            except (ValueError,KeyError,TypeError,IndexError) as error:
+                code=str(error)
+                suffixes=("names","scope","row","duplicate","type","properties","passes","variant")
+                safe=code if code in {"opening_shader_binding_"+x for x in suffixes} else "opening_shader_binding_shape"
+                print(f"Original opening shader binding: phase={safe}; gpu_draw=false")
+                bindings=None
+            else:
+                print(f"Original opening shader binding: properties={len(required)-len(bindings['unresolved'])}/"
+                      f"{len(required)}; gpu_draw=false")
             exclusive_write(args.private_dxbc_index,json.dumps(
-                dict(schema="cuphead-opening-dxbc-v2",shader=receipt["sha256"],passes=passes),
+                dict(schema="cuphead-opening-dxbc-v3",shader=receipt["sha256"],passes=passes,bindings=bindings),
                 allow_nan=False).encode("utf-8")+b"\n")
         except ValueError as error:
             code=str(error)

@@ -181,7 +181,7 @@ def variant_map(tree, decompress):
             entries = authored_pass[stage]["m_SubPrograms"]
             need(type(entries) is list and 1 <= len(entries) <= 256, "opening_dxbc_passes")
             variants = []
-            for entry in entries:
+            for entry_index,entry in enumerate(entries):
                 gpu, index, tier = (entry[k] for k in ("m_GpuProgramType", "m_BlobIndex",
                                                         "m_ShaderHardwareTier"))
                 if gpu not in kinds:
@@ -193,7 +193,7 @@ def variant_map(tree, decompress):
                     cache[key] = program(raw, rows[index], *kinds[gpu], gpu)
                 stream_words+=cache[key]["dwords"]
                 need(stream_words<=262144,"opening_dxbc_instruction_budget")
-                variants.append(dict(index=index, unity_type=gpu, tier=tier, **cache[key]))
+                variants.append(dict(entry_index=entry_index, index=index, unity_type=gpu, tier=tier, **cache[key]))
             need(variants, "opening_dxbc_variant")
             result[stage] = variants
         passes.append(result)
