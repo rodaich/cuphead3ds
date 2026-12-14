@@ -112,3 +112,21 @@ class Arm11RuntimeLinkTests(unittest.TestCase):
                               "float entry(float v) { return missing_math(v); }\n")
             with self.assertRaisesRegex(ValueError,"unresolved_arm11_core_symbols: missing_math"):
                 link.build(cc,nm,directory=path)
+
+    @unittest.skipUnless(shutil.which("arm-none-eabi-gcc") and shutil.which("arm-none-eabi-nm"),
+                         "requires ARM GNU cross tools")
+    def test_generated_render_provider_remains_a_private_requirement(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path=Path(tmp)
+            source=path/"unit.c"
+            source.write_text("extern int cup_start_fx_render_original(void);\n"
+                              "int entry(void) { return cup_start_fx_render_original(); }\n")
+            out=path/"runtime.o"
+            cc=("arm-none-eabi-gcc",)
+            nm=("arm-none-eabi-nm",)
+            self.assertEqual(link.build(cc,nm,out,directory=path),(1,1,0))
+            self.assertEqual(link.undefined_symbols(nm,out),{"cup_start_fx_render_original"})
+            source.write_text("extern int cup_start_fx_render_unknown(void);\n"
+                              "int entry(void) { return cup_start_fx_render_unknown(); }\n")
+            with self.assertRaisesRegex(ValueError,"unresolved_arm11_core_symbols: cup_start_fx_render_unknown"):
+                link.build(cc,nm,directory=path)
