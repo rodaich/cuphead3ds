@@ -1,0 +1,117 @@
+name: Private levels provider verification
+on:
+  workflow_dispatch:
+  push:
+    branches: [feat/cuphead-diagnostic-driven-builder]
+    paths:
+      - ".github/workflows/cuphead-private-levels-provider.yml"
+      - "tools/cuphead_builder/cuphead_levels_mono_runtime_probe.py"
+      - "tools/cuphead_builder/cuphead_levels_private_data.py"
+permissions:
+  contents: read
+jobs:
+  private-levels:
+    runs-on: windows-latest
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+          architecture: x64
+      - name: Load original installation privately
+        shell: pwsh
+        env:
+          CUPHEAD_INSTALLATION_URL: ${{ secrets.CUPHEAD_INSTALLATION_URL }}
+        run: |
+          $root = Join-Path $env:RUNNER_TEMP ("cuphead-levels-" + [guid]::NewGuid().ToString("N"))
+          New-Item -ItemType Directory -Path $root | Out-Null
+          "CUP_LEVELS_PRIVATE=$root" >> $env:GITHUB_ENV
+          $env:CUP_LEVELS_PRIVATE=$root
+          @'
+          import os,pathlib,time,urllib.request
+          root=pathlib.Path(os.environ["CUP_LEVELS_PRIVATE"])
+          try:
+              req=urllib.request.Request(os.environ["CUPHEAD_INSTALLATION_URL"].strip(),
+                  headers={"User-Agent":"Private-runtime-check/1.0"})
+              total=0
+              deadline=time.monotonic()+22*60
+              with urllib.request.urlopen(req,timeout=90) as r,(root/"install.archive").open("xb") as f:
+                  while True:
+                      if time.monotonic()>deadline: raise TimeoutError()
+                      b=r.read(4<<20)
+                      if not b: break
+                      total+=len(b)
+                      if total>16<<30: raise ValueError()
+                      f.write(b)
+              if not total: raise ValueError()
+          except Exception:
+              raise SystemExit("Private source transfer failed.") from None
+          '@ | python -
+          if ($LASTEXITCODE -ne 0) { throw "Private source transfer failed" }
+          $seven = Join-Path $env:ProgramFiles "7-Zip\7z.exe"
+          & $seven x -y "-o$root\install" "$root\install.archive" *> $null
+          if ($LASTEXITCODE -ne 0) { throw "Private source extraction failed" }
+          Remove-Item -LiteralPath "$root\install.archive" -Force
+          $data = @(Get-ChildItem -LiteralPath "$root\install" -Directory -Recurse -Filter Cuphead_Data | Where-Object {
+            (Test-Path -LiteralPath (Join-Path $_.FullName "Managed\Assembly-CSharp.dll")) -and
+            (Test-Path -LiteralPath (Join-Path $_.FullName "Managed\mscorlib.dll"))
+          })
+          if ($data.Count -ne 1) { throw "Expected one original installation" }
+          "CUP_LEVELS_GAME=$($data[0].Parent.FullName)" >> $env:GITHUB_ENV
+      - name: Determine original Mono architecture
+        id: arch
+        shell: pwsh
+        run: |
+          python -m pip install dnfile dncil
+          if ($LASTEXITCODE -ne 0) { throw "Probe dependencies unavailable" }
+          $arch = python -m tools.cuphead_builder.cuphead_levels_mono_runtime_probe "$env:CUP_LEVELS_GAME" --architecture
+          if ($LASTEXITCODE -ne 0 -or $arch -notin @("x86","x64")) { throw "Original Mono architecture unavailable" }
+          "arch=$arch" >> $env:GITHUB_OUTPUT
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+          architecture: ${{ steps.arch.outputs.arch }}
+      - name: Verify existing Mono receipt and export provider privately
+        shell: pwsh
+        run: |
+          python -m pip install dnfile dncil
+          if ($LASTEXITCODE -ne 0) { throw "Probe dependencies unavailable" }
+          $receipt = Join-Path $env:CUP_LEVELS_PRIVATE "receipt-v2.json"
+          python -m tools.cuphead_builder.cuphead_levels_mono_runtime_probe "$env:CUP_LEVELS_GAME" --receipt "$receipt"
+          if ($LASTEXITCODE -ne 0) {
+            $receipt = Join-Path $env:CUP_LEVELS_PRIVATE "receipt-v4.json"
+            python -m tools.cuphead_builder.cuphead_levels_mono_runtime_probe "$env:CUP_LEVELS_GAME" --framework v4.0.30319 --receipt "$receipt"
+            if ($LASTEXITCODE -ne 0) { throw "Original Mono receipt not verified" }
+          }
+          $source = Join-Path $env:CUP_LEVELS_PRIVATE "levels.c"
+          python -m tools.cuphead_builder.cuphead_levels_private_data "$env:CUP_LEVELS_GAME" "$receipt" "$source"
+          if ($LASTEXITCODE -ne 0) { throw "Private provider export failed" }
+          $clang = Get-Command clang.exe -ErrorAction SilentlyContinue
+          if ($null -eq $clang) { $clang = Join-Path $env:ProgramFiles "LLVM\bin\clang.exe" } else { $clang = $clang.Source }
+          $object = Join-Path $env:CUP_LEVELS_PRIVATE "levels.o"
+          & $clang --target=armv6k-none-eabi -marm -mfloat-abi=hard -mfpu=vfp -ffreestanding -std=c11 -O2 -I tools/cuphead_builder/native -c "$source" -o "$object" *> $null
+          if ($LASTEXITCODE -ne 0) { throw "Private provider ARM compile failed" }
+          $env:CUP_LEVELS_OBJECT=$object
+          $nm = Get-Command llvm-nm.exe -ErrorAction SilentlyContinue
+          if ($null -eq $nm) { $nm = Join-Path $env:ProgramFiles "LLVM\bin\llvm-nm.exe" } else { $nm = $nm.Source }
+          $env:CUP_LEVELS_NM=$nm
+          @'
+          import os,pathlib
+          from tools.cuphead_builder.cuphead_private_object_bind import arm_object,definitions
+          p=pathlib.Path(os.environ["CUP_LEVELS_OBJECT"])
+          arm_object(p)
+          strong,_=definitions((os.environ["CUP_LEVELS_NM"],),p)
+          if "cup_levels_verified_source" not in strong: raise SystemExit("Missing expected private export")
+          print("Private levels provider: ARM relocatable verified; not linked to the game.")
+          '@ | python -
+          if ($LASTEXITCODE -ne 0) { throw "Private ARM object verification failed" }
+      - name: Remove originals, receipts and generated objects
+        if: ${{ always() }}
+        shell: pwsh
+        run: |
+          if ($env:CUP_LEVELS_PRIVATE -and $env:CUP_LEVELS_PRIVATE.StartsWith((Join-Path $env:RUNNER_TEMP "cuphead-levels-"))) {
+            Remove-Item -LiteralPath $env:CUP_LEVELS_PRIVATE -Force -Recurse -ErrorAction SilentlyContinue
+          }
