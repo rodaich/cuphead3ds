@@ -11,7 +11,7 @@ import struct
 import subprocess
 import tempfile
 
-from .cuphead_arm11_runtime_link import FLAGS, NATIVE
+from .cuphead_arm11_runtime_link import FLAGS, NATIVE, PRIVATE_OPENING_INPUTS
 
 PLATFORM=Path(__file__).with_name("platform")
 EXE="cuphead-original-startup"
@@ -39,6 +39,10 @@ TITLE_SCENE=frozenset({"cup_title_scene_source_info","cup_title_scene_forest_con
                       "cup_original_title_sprites","cup_original_title_bind_sprites",
                       "cup_original_title_preload_catalog"})
 CAMERA_METHODS=frozenset({"cup_aot_06000a17"})
+# The privately generated render entry belongs to original-methods, not a
+# platform fallback. Keep it mandatory even if final section GC could hide it.
+RENDER_METHODS=frozenset({"cup_start_fx_render_original"})
+RENDER_DATA=frozenset(PRIVATE_OPENING_INPUTS)
 CAMERA_ENGINE=frozenset({"cup_boot_camera_reset_original","cup_boot_renderer_setup_original",
                          "cup_boot_renderer_awake_original","cup_boot_renderer_base_awake",
                          "cup_boot_renderer_transform_cached"})
@@ -53,12 +57,12 @@ RUNTIME=frozenset({"cup_rt_generation","cup_scene_destination_start","cup_scene_
                    "cup_scene_destination_publish_forest","cup_u_first_awake_read_frame_rate",BOOT_MATERIALIZER,BOOT_ADMISSION,
                    CLONE_ADMISSION,CLONE_STRUCTURE,CLONE_RESOURCE,
                    "cup_title_sprites_bind","cup_boot_start_pipeline_bind","cup_u_apply_known_transform_local_position"}) | BOOT_SESSION
-SUPPORT=frozenset({"cup_levels_verified_source","cup_root_pack_forest_contract"}) | BOOT_SCENE | TITLE_SCENE | CAMERA_LAYOUT
+SUPPORT=frozenset({"cup_levels_verified_source","cup_root_pack_forest_contract"}) | BOOT_SCENE | TITLE_SCENE | CAMERA_LAYOUT | RENDER_DATA
 PROVIDER=frozenset({"cup_original_startup_open","cup_original_startup_tick","cup_original_startup_close",
                     "cup_original_loader_step"})
 ROLES={
-    "runtime":(RUNTIME,{"cup_levels_verified_source"}),
-    "original-methods":(MANAGED | SETTINGS_METHODS | CLONE_METHODS | CAMERA_METHODS,
+    "runtime":(RUNTIME,{"cup_levels_verified_source"} | RENDER_METHODS | RENDER_DATA),
+    "original-methods":(MANAGED | SETTINGS_METHODS | CLONE_METHODS | CAMERA_METHODS | RENDER_METHODS,
                         {CLONE_ADMISSION,CLONE_STRUCTURE,CLONE_RESOURCE,"cup_boot_start_pipeline_bind"}),
     # The generator also emits a standalone structural test entry. The
     # device uses the boot session instead, so that function may be GC'd.
@@ -176,7 +180,7 @@ def load_inputs(directory,assembly):
     return paths
 
 
-LINK_REQUIRED=MANAGED | SETTINGS_METHODS | SETTINGS_SESSION | CLONE_METHODS | RUNTIME | SUPPORT | PROVIDER | TITLE_LOADER | DEVICE_BOOT | CAMERA_METHODS | CAMERA_ENGINE | {"main","aptMainLoop","cup_3ds_hid_poll"}
+LINK_REQUIRED=MANAGED | SETTINGS_METHODS | SETTINGS_SESSION | CLONE_METHODS | RUNTIME | SUPPORT | PROVIDER | TITLE_LOADER | DEVICE_BOOT | CAMERA_METHODS | CAMERA_ENGINE | RENDER_METHODS | {"main","aptMainLoop","cup_3ds_hid_poll"}
 
 
 def check_link(elf,link_map,nm):

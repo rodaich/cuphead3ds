@@ -117,6 +117,37 @@ class OriginalStartupLinkTests(unittest.TestCase):
             with self.assertRaisesRegex(link.StartupLinkError,"startup_startup_provider_incomplete"):
                 link.validate_roles(roles,"nm")
 
+
+    def test_required_private_render_entry_cannot_be_disconnected_or_collected(self):
+        roles={role:Path(role) for role in link.ROLES}
+        def table(role):
+            defs,refs=link.ROLES[role]
+            return ("\n".join(f"00000000 T {x}" for x in defs)+"\n"+
+                    "\n".join(f"         U {x}" for x in refs)+"\n").encode("ascii")
+        symbols={role:table(role) for role in roles}
+        with patch.object(link,"invoke",side_effect=lambda command,_:symbols[command[-1].name]):
+            link.validate_roles(roles,"nm")
+            symbols["original-methods"]=symbols["original-methods"].replace(
+                b"00000000 T cup_start_fx_render_original\n",b"")
+            with self.assertRaisesRegex(link.StartupLinkError,"startup_original_methods_incomplete"):
+                link.validate_roles(roles,"nm")
+            symbols["original-methods"]=table("original-methods")
+            symbols["runtime"]=symbols["runtime"].replace(
+                b"         U cup_start_fx_render_original\n",b"")
+            with self.assertRaisesRegex(link.StartupLinkError,"startup_runtime_incomplete"):
+                link.validate_roles(roles,"nm")
+        with tempfile.TemporaryDirectory() as tmp:
+            root=Path(tmp)
+            elf,link_map=root/"startup.elf",root/"startup.map"
+            elf.write_bytes(elf_header(2))
+            required=link.LINK_REQUIRED
+            self.assertTrue(link.RENDER_METHODS | link.RENDER_DATA <= required)
+            missing=required-link.RENDER_METHODS
+            listed="\n".join(f"00010000 T {name}" for name in missing).encode("ascii")
+            with patch.object(link,"invoke",return_value=listed):
+                with self.assertRaisesRegex(link.StartupLinkError,"startup_original_exports_not_linked"):
+                    link.check_link(elf,link_map,"nm")
+
     def test_final_map_must_confirm_actual_executable_exports(self):
         with tempfile.TemporaryDirectory() as tmp:
             root=Path(tmp)
