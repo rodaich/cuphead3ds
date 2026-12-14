@@ -6,6 +6,8 @@ static unsigned char *arena;
 static uint32_t capacity;
 static uint32_t used;
 static uint32_t generation;
+static const CupRtPrototype *prototypes;
+static uint32_t prototype_count, prototype_generation;
 
 static void put_u32(unsigned char *p, uint32_t v)
 {
@@ -23,6 +25,8 @@ int cup_rt_bind_arena(void *storage, uint32_t bytes)
     capacity = bytes;
     used = 0;
     ++generation;
+    prototypes = 0;
+    prototype_count = 0;
     return 1;
 }
 
@@ -158,4 +162,103 @@ unsigned char *cup_rt_array_reference_slot(unsigned char *array, uint32_t type_t
         return 0;
     uint32_t offset = get_u32(array + 8), width = get_u32(array + 4);
     return width >= 4 && !(offset & 3u) && offset <= width - 4 ? element + offset : 0;
+}
+
+/* The descriptor is immutable for the duration of validation and cloning.
+ * Preflight sizes and fixups before allocating; only explicit internal edges
+ * are rewritten. The input templates never become live mutable instances. */
+static int graph_valid(const CupRtGraph *g, uint32_t *needed)
+{
+    if (!g || !g->nodes || !g->node_count || g->node_count > CUP_RT_GRAPH_NODES
+        || g->result_node >= g->node_count || g->ref_count > CUP_RT_GRAPH_REFS
+        || (g->ref_count && !g->refs))
+        return 0;
+    uint32_t total = 0;
+    for (uint32_t i = 0; i < g->node_count; ++i) {
+        const CupRtGraphNode *n = &g->nodes[i];
+        if (n->type <= 0x02000000u || n->type > 0x02cfffffu || !n->size
+            || n->size > UINT32_MAX - HEADER_BYTES - (ALIGNMENT - 1u))
+            return 0;
+        uint32_t span = (HEADER_BYTES + n->size + (ALIGNMENT - 1u)) & ~(ALIGNMENT - 1u);
+        if (span > UINT32_MAX - total)
+            return 0;
+        total += span;
+    }
+    for (uint32_t i = 0; i < g->ref_count; ++i) {
+        const CupRtGraphRef *r = &g->refs[i];
+        if (r->owner >= g->node_count || r->target >= g->node_count)
+            return 0;
+        const CupRtGraphNode *n = &g->nodes[r->owner];
+        if ((r->offset & 3u) || n->size < 4u || r->offset > n->size - 4u
+            || (n->bytes && get_u32(n->bytes + r->offset)))
+            return 0;
+        if (i && (g->refs[i-1].owner > r->owner ||
+            (g->refs[i-1].owner == r->owner && g->refs[i-1].offset >= r->offset)))
+            return 0;
+    }
+    *needed = total;
+    return 1;
+}
+
+unsigned char *cup_rt_clone_graph(const CupRtGraph *g)
+{
+    uint32_t needed;
+    if (!arena || !graph_valid(g, &needed) || needed > capacity - used)
+        return 0;
+    /* The runtime's reference slots encode 32-bit native addresses. */
+    uintptr_t base = (uintptr_t)(arena + used);
+    if (base > UINT32_MAX || needed - 1u > UINT32_MAX - base)
+        return 0;
+    uint32_t checkpoint = used;
+    unsigned char *objects[CUP_RT_GRAPH_NODES];
+    for (uint32_t i = 0; i < g->node_count; ++i) {
+        const CupRtGraphNode *n = &g->nodes[i];
+        objects[i] = cup_rt_new(n->type, n->size);
+        if (!objects[i])
+            goto reject;
+        if (n->bytes)
+            for (uint32_t j = 0; j < n->size; ++j)
+                objects[i][j] = n->bytes[j];
+    }
+    for (uint32_t i = 0; i < g->ref_count; ++i) {
+        const CupRtGraphRef *r = &g->refs[i];
+        if (!cup_rt_store_ref(objects[r->owner] + r->offset, objects[r->target],
+                              g->nodes[r->target].type))
+            goto reject;
+    }
+    return objects[g->result_node];
+reject:
+    /* No pointers have escaped; allocations after the checkpoint are private. */
+    used = checkpoint;
+    return 0;
+}
+
+int cup_rt_bind_prototypes(const CupRtPrototype *entries, uint32_t count)
+{
+    if (!arena || count > CUP_RT_GRAPH_NODES || (count && !entries))
+        return 0;
+    for (uint32_t i = 0; i < count; ++i) {
+        const CupRtPrototype *p = &entries[i];
+        uint32_t needed;
+        if (!p->key || !graph_valid(p->graph, &needed)
+            || p->type != p->graph->nodes[p->graph->result_node].type)
+            return 0;
+        for (uint32_t j = 0; j < i; ++j)
+            if (entries[j].key == p->key)
+                return 0;
+    }
+    prototypes = entries;
+    prototype_count = count;
+    prototype_generation = generation;
+    return 1;
+}
+
+unsigned char *cup_rt_instantiate(uint32_t type, unsigned char *prototype)
+{
+    if (!prototype || prototype_generation != generation)
+        return 0;
+    for (uint32_t i = 0; i < prototype_count; ++i)
+        if (prototypes[i].key == prototype && prototypes[i].type == type)
+            return cup_rt_clone_graph(prototypes[i].graph);
+    return 0;
 }

@@ -530,6 +530,21 @@ def unity_resource_type(operand, ref_types, resource_types):
             "Resources.Load requires an audited resource reference type")
     return token
 
+def unity_instantiate_type(operand, ref_types, instantiate_types):
+    """Only lower the exact generic one-argument overload and registered factories."""
+    if not (isinstance(operand,dict) and operand.get("kind")=="metadata_token"
+            and operand.get("table")=="MethodSpec"
+            and operand.get("declaring_symbol")=="UnityEngine.Object::Instantiate"
+            and operand.get("scope_assembly")=="UnityEngine.CoreModule"
+            and operand.get("signature_hex")=="1001011e001e00"):
+        return None
+    blob=bytes.fromhex(operand.get("instantiation_hex") or "")
+    require(blob[:3]==b"\x0a\x01\x12","Instantiate requires one class type argument")
+    token,end=class_token_at(blob,3,allow_external=False)
+    require(end==len(blob) and token in ref_types and token in instantiate_types,
+            "Instantiate requires a registered typed factory")
+    return token
+
 def list_element(type_spec):
     blob = bytes.fromhex(type_spec)
     require(blob[:2] == b"\x15\x12", "expected a closed generic class")
@@ -569,9 +584,10 @@ def unity_vector2_zero(operand, externals, value_types):
 
 def lower_method(token, record, get_sig, methods, fields, enum32, ref_types, method_owners,
                  local_signatures, factories, object_sizes, arena_ref_writes, base_prefixes, test_types,
-                 unity_registry, lookup_types, store_types, value_types, closed_lists, externals, array_types, virtual_dispatch=None, static_fields=None, resource_types=None, interface_returns=None):
+                 unity_registry, lookup_types, store_types, value_types, closed_lists, externals, array_types, virtual_dispatch=None, static_fields=None, resource_types=None, interface_returns=None, instantiate_types=None):
     static_fields = static_fields or {}
     resource_types = resource_types or set()
+    instantiate_types = instantiate_types or set()
     interface_returns = interface_returns or set()
     virtual_dispatch = virtual_dispatch or {}
     require(record.get("body_status") == "decoded", "method body was not decoded")
@@ -1010,6 +1026,14 @@ def lower_method(token, record, get_sig, methods, fields, enum32, ref_types, met
                 drops=adds=1
                 pushed=(result_kind,)
                 statement=f"{stack(1,result_kind)} = cup_rt_resource_load({resource_type}u, {stack(1,types[-1])});"
+            elif unity_registry and op == "call" and (clone_type := unity_instantiate_type(operand, ref_types, instantiate_types)):
+                kind = "ref:" + clone_type
+                require(height and types[-1] == kind,
+                        "Instantiate requires an exact typed prototype reference")
+                drops = adds = 1
+                required = pushed = (kind,)
+                dest = stack(1, kind)
+                statement = f"{dest} = cup_rt_instantiate({clone_type}u, {dest}); if (!{dest}) __builtin_trap();"
             elif unity_registry and op in {"call", "callvirt"} and (game_type := unity_game_object_type(operand, externals)):
                 require(height and (types[-1] == "self" or is_ref(types[-1])), "gameObject requires a registered component")
                 required = (types[-1],)
@@ -1317,7 +1341,7 @@ def static_field_type(operand, bindings, enum32, ref_types):
     require(end==len(blob) and marker!=1,"invalid static field type")
     return token,owner,marker
 
-def emit_c(methods, roots, fields=None, enum32=None, ref_types=None, method_owners=None, local_signatures=None, factories=(), object_sizes=None, arena_ref_writes=False, base_prefixes=None, unity_registry=False, value_types=None, closed_lists=None, external_types=None, array_types=None, proven_collision_arrays=None, virtual_dispatch=None, static_fields=None, resource_types=None, interface_returns=None):
+def emit_c(methods, roots, fields=None, enum32=None, ref_types=None, method_owners=None, local_signatures=None, factories=(), object_sizes=None, arena_ref_writes=False, base_prefixes=None, unity_registry=False, value_types=None, closed_lists=None, external_types=None, array_types=None, proven_collision_arrays=None, virtual_dispatch=None, static_fields=None, resource_types=None, interface_returns=None, instantiate_types=None):
     """Lower selected methods and their same-module call closure."""
     signatures = {}
     definitions = {}
@@ -1331,6 +1355,12 @@ def emit_c(methods, roots, fields=None, enum32=None, ref_types=None, method_owne
     array_types = array_types or {}
     virtual_dispatch = {} if virtual_dispatch is None else virtual_dispatch
     require(isinstance(virtual_dispatch, dict), "virtual dispatch bindings must be a mapping")
+    instantiate_types = set() if instantiate_types is None else instantiate_types
+    require(isinstance(instantiate_types, (set, frozenset)) and all(
+        isinstance(token,str) and re.fullmatch(r"0x02[0-9a-f]{6}",token) and token in ref_types
+        and 0x02000000 < int(token,16) <= 0x02cfffff
+        and token not in value_types and token not in enum32 for token in instantiate_types),
+        "invalid typed factory bindings")
     interface_returns = set() if interface_returns is None else interface_returns
     require(isinstance(interface_returns, (set, frozenset)) and all(
         isinstance(pair,tuple) and len(pair)==2 and pair[0] in ref_types and pair[1] in ref_types
@@ -1393,7 +1423,7 @@ def emit_c(methods, roots, fields=None, enum32=None, ref_types=None, method_owne
             get_sig(token)
             definitions[token], deps = lower_method(token, methods[token], get_sig, methods, fields or {}, enum32,
                                                       ref_types, method_owners, local_signatures, all_factories,
-                                                      object_sizes or {}, arena_ref_writes, base_prefixes, test_types, unity_registry, lookup_types, store_types, value_types, closed_lists, externals, array_types, virtual_dispatch, static_fields, resource_types, interface_returns)
+                                                      object_sizes or {}, arena_ref_writes, base_prefixes, test_types, unity_registry, lookup_types, store_types, value_types, closed_lists, externals, array_types, virtual_dispatch, static_fields, resource_types, interface_returns, instantiate_types)
         except Unsupported as exc:
             record = methods.get(token, {})
             raise Unsupported(f"{token:#010x} {record.get('type', '')}::{record.get('name', '')}: {exc}") from exc
@@ -1475,6 +1505,8 @@ def emit_c(methods, roots, fields=None, enum32=None, ref_types=None, method_owne
         if any(symbol+"(" in x for x in bodies): header.append(prototype)
     if any("cup_rt_resource_load(" in x for x in bodies):
         header.append("extern unsigned char *cup_rt_resource_load(u32 type_token, unsigned char *path);")
+    if any("cup_rt_instantiate(" in x for x in bodies):
+        header.append("extern unsigned char *cup_rt_instantiate(u32 type_token, unsigned char *prototype);")
     if any("cup_rt_get_string(" in x for x in bodies):
         header.append("extern unsigned char *cup_rt_get_string(u32 token);")
     if any("cup_u_equal(" in x for x in bodies):

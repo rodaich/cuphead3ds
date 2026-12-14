@@ -22,4 +22,32 @@ unsigned char *cup_rt_array_reference_slot(unsigned char *array, uint32_t type_t
 /* The array pointer must be live in the same arena generation. */
 unsigned char *cup_rt_array_element(unsigned char *array, uint32_t type_token, uint32_t index);
 
+/* Bounded, immutable graph templates. Reference slots must be sorted by (owner, offset), declared and
+ * initially zero. Only exact local type tags are supported. No lifecycle
+ * callbacks, external references, asset decoding or scene activation here. */
+#define CUP_RT_GRAPH_NODES 256u
+#define CUP_RT_GRAPH_REFS 4096u
+typedef struct {
+    uint32_t type, size;
+    const unsigned char *bytes;
+} CupRtGraphNode;
+typedef struct {
+    uint32_t owner, offset, target;
+} CupRtGraphRef;
+typedef struct {
+    const CupRtGraphNode *nodes;
+    uint32_t node_count;
+    const CupRtGraphRef *refs;
+    uint32_t ref_count, result_node;
+} CupRtGraph;
+typedef struct {
+    uint32_t type;
+    const unsigned char *key;
+    const CupRtGraph *graph;
+} CupRtPrototype;
+/* Bind immutable, caller-owned entries for this arena generation. */
+int cup_rt_bind_prototypes(const CupRtPrototype *entries, uint32_t count);
+unsigned char *cup_rt_instantiate(uint32_t type, unsigned char *prototype);
+/* Clone one graph atomically. No partial allocations on invalid input or OOM. */
+unsigned char *cup_rt_clone_graph(const CupRtGraph *graph);
 #endif

@@ -19,7 +19,7 @@ jobs:
       - name: Validate original synthetic Unity serialized binary and hierarchy
         working-directory: tools/cuphead_builder
         run: |
-          python -m unittest test_unity_scene_bridge test_native_lifecycle_fixture test_native_unity_api_fixture test_native_coroutine_fixture test_native_object_fixture test_managed_native_layout test_native_string_fixture test_native_static_fixture test_synthetic_scene_router test_native_resource_fixture test_native_interface_fixture
+          python -m unittest test_unity_scene_bridge test_native_lifecycle_fixture test_native_unity_api_fixture test_native_coroutine_fixture test_native_object_fixture test_managed_native_layout test_native_string_fixture test_native_static_fixture test_synthetic_scene_router test_native_resource_fixture test_native_interface_fixture test_native_prototype_fixture
           python unity_scene_fixture.py unity-output
       - uses: actions/upload-artifact@v4
         with:
@@ -52,6 +52,7 @@ jobs:
           name: synthetic-arm11-smoke
           path: |
             tools/cuphead_builder/synthetic-output/synthetic-smoke.3dsx
+            tools/cuphead_builder/synthetic-output/synthetic-prototype-smoke.3dsx
             tools/cuphead_builder/synthetic-output/synthetic-input.bin
             tools/cuphead_builder/synthetic-output/synthetic-scene.bin
             tools/cuphead_builder/synthetic-output/synthetic-sprites.bin
@@ -110,6 +111,32 @@ jobs:
             tail -60 evidence/emulator.log
             exit 1
           '
+      - name: Verify typed graph factory on a standalone ARM11 app in Azahar
+        shell: bash
+        run: |
+          export XDG_CONFIG_HOME="$PWD/evidence/config"
+          export XDG_DATA_HOME="$PWD/evidence/data"
+          export LIBGL_ALWAYS_SOFTWARE=1
+          export APPIMAGE_EXTRACT_AND_RUN=1
+          export SDL_AUDIODRIVER=dummy
+          rm -f "$XDG_DATA_HOME/azahar-emu/sdmc/synthetic-prototype-pass.txt"
+          xvfb-run -a --server-args="-screen 0 1280x900x24" bash -e -c '
+            ./azahar.AppImage "$PWD/smoke/synthetic-prototype-smoke.3dsx" > evidence/prototype-emulator.log 2>&1 &
+            pid=$!
+            trap "kill $pid 2>/dev/null || true" EXIT
+            for attempt in $(seq 1 45); do
+              sleep 2
+              import -window root evidence/prototype-screen.png || true
+              if grep -Fxq "SYNTHETIC_PROTOTYPE_GRAPH_PASS" "$XDG_DATA_HOME/azahar-emu/sdmc/synthetic-prototype-pass.txt" 2>/dev/null; then
+                cat "$XDG_DATA_HOME/azahar-emu/sdmc/synthetic-prototype-pass.txt"
+                echo "Verified actual typed graph factory: clone, internal references and OOM rollback"
+                exit 0
+              fi
+              if ! kill -0 "$pid" 2>/dev/null; then break; fi
+            done
+            tail -60 evidence/prototype-emulator.log
+            exit 1
+          '
       - name: Upload emulator evidence
         if: always()
         uses: actions/upload-artifact@v4
@@ -117,6 +144,9 @@ jobs:
           name: synthetic-azahar-evidence
           path: |
             evidence/emulator.log
+            evidence/prototype-emulator.log
+            evidence/prototype-screen.png
+            evidence/data/**/synthetic-prototype-pass.txt
             evidence/screen.png
             evidence/screen.txt
             evidence/data/**/log/*

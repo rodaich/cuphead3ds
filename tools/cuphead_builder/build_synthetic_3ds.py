@@ -19,6 +19,7 @@ from native_object_fixture import object_source, OBJECT_RUNTIME
 from native_string_fixture import string_source, STRING_RUNTIME
 from native_resource_fixture import resource_source, RESOURCE_RUNTIME
 from native_interface_fixture import interface_source, INTERFACE_RUNTIME
+from test_native_prototype_fixture import generated as prototype_source, HARNESS as PROTOTYPE_HARNESS
 from native_static_fixture import static_source, STATIC_RUNTIME
 from synthetic_sprite_runtime import SPRITE_RUNTIME, SPRITES, sprite_bytes
 
@@ -131,6 +132,64 @@ int main(void) {
 """
 
 
+PROTOTYPE_MAIN = r"""
+#include <3ds.h>
+#include <stdio.h>
+extern int run(void);
+int main(void) {
+    gfxInitDefault();
+    consoleInit(GFX_BOTTOM, NULL);
+    int status = run();
+    printf("Synthetic typed graph factory / ARM11\n");
+    if (!status) {
+        static const char marker[] = "SYNTHETIC_PROTOTYPE_GRAPH_PASS";
+        FILE *proof = fopen("sdmc:/synthetic-prototype-pass.txt", "wb");
+        if (proof) {
+            fputs(marker, proof);
+            fclose(proof);
+        }
+        printf("PASS: resource to clone, references, rollback\n");
+    } else {
+        printf("FAIL: fixture %d\n", status);
+    }
+    while (aptMainLoop()) {
+        hidScanInput();
+        if (hidKeysDown() & KEY_START) break;
+        gfxFlushBuffers();
+        gfxSwapBuffers();
+        gspWaitForVBlank();
+    }
+    gfxExit();
+    return status;
+}
+"""
+
+def build_prototype_demo(output, common, ctru, converter):
+    # Independent executable: the main historical smoke fixture has its own
+    # mocked object arena. This one links the actual generic graph allocator.
+    native = Path(__file__).resolve().parent / "native"
+    generated = output / "prototype-generated.o"
+    harness = output / "prototype-harness.c"
+    main_c = output / "prototype-main.c"
+    elf = output / "synthetic-prototype-smoke.elf"
+    app = output / "synthetic-prototype-smoke.3dsx"
+    aot.compile_object(prototype_source(), generated, common)
+    harness.write_text(PROTOTYPE_HARNESS, encoding="utf-8")
+    main_c.write_text(PROTOTYPE_MAIN, encoding="utf-8")
+    subprocess.run([*common, "-march=armv6k", "-mtune=mpcore", "-marm",
+                    "-mfloat-abi=hard", "-mfpu=vfp", "-O2", "-Wall",
+                    "-Wextra", "-Werror", "-D__3DS__", "-specs=3dsx.specs",
+                    "-I" + str(ctru / "include"), "-I" + str(native),
+                    str(main_c), str(generated), str(harness),
+                    str(native / "cuphead_object_arena.c"), "-L" + str(ctru / "lib"), "-lctru", "-lm",
+                    "-o", str(elf)], check=True)
+    subprocess.run([converter, str(elf), str(app)], check=True)
+    with app.open("rb") as f:
+        if f.read(4) != b"3DSX":
+            raise SystemExit("Invalid prototype 3DSX magic")
+    print(f"Verified prototype 3DSX: {app} ({app.stat().st_size} bytes)")
+
+
 def build(output):
     devkitpro = Path(os.environ.get("DEVKITPRO", "/opt/devkitpro"))
     devkitarm = Path(os.environ.get("DEVKITARM", str(devkitpro / "devkitARM")))
@@ -184,6 +243,7 @@ def build(output):
         if f.read(4) != b"3DSX":
             raise SystemExit("Invalid 3DSX magic")
     print(f"Verified 3DSX header: {app} ({app.stat().st_size} bytes)")
+    build_prototype_demo(output, common, ctru, converter)
 
 
 if __name__ == "__main__":
