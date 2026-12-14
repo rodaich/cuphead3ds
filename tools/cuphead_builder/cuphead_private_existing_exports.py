@@ -23,14 +23,34 @@ def compile_transform(methods,index,output,cc):
     """Use the original-source transform audit's existing layout contract."""
     if output.exists() or output.is_symlink():
         raise FileExistsError(output)
+    # Match the existing original-source regression's scoped audit inputs.
+    game=aot.read_methods(methods,GAME)
+    engine=aot.read_methods(methods,"UnityEngine.CoreModule.dll")
+    clr=aot.read_methods(methods,"mscorlib.dll")
+    types=json.loads(index.read_text(encoding="utf-8"))
+    selected={
+        "classes":[c for c in types["classes"] if
+                   (c["assembly"],c["full_name"]) in
+                   (("UnityEngine.CoreModule.dll","UnityEngine.Vector3"),("mscorlib.dll","System.Nullable`1"))],
+        "type_references":[r for r in types["type_references"] if r["assembly"]==GAME and
+                           r["metadata_token"] in ("0x01000003","0x01000008","0x0100009c")],
+    }
     with tempfile.TemporaryDirectory(dir=output.parent) as d:
-        layout=Path(d)/"layout.json"
+        tmp=Path(d)
+        layout=tmp/"layout.json"
         layout.write_text(json.dumps(dict(
             assembly=GAME, fields={}, ref_types={"0x01000003":"UnityEngine.Transform"},
             external_types={"0x01000003":"UnityEngine.Transform","0x01000008":"UnityEngine.Vector3"},
             value_types={"0x01000008":12},unity_registry=True,
             nullable_float=True,transform_helpers=True)),encoding="utf-8")
-        result=aot.main([str(methods),"--type-index",str(index),"--layout",str(layout),
+        scoped=tmp/"methods.jsonl"
+        records=[game[t] for t in (0x06000a11,0x06000a13,0x06000a15,0x06000a17,0x06000a1a)]
+        records += [engine[t] for t in (0x060008c4,0x060008f2,0x060008f3,0x06000908)]
+        records += [clr[t] for t in (0x060006b3,0x060006b4,0x060006b5)]
+        scoped.write_text("".join(json.dumps(r)+"\n" for r in records),encoding="utf-8")
+        scoped_index=tmp/"types.json"
+        scoped_index.write_text(json.dumps(selected),encoding="utf-8")
+        result=aot.main([str(scoped),"--type-index",str(scoped_index),"--layout",str(layout),
                          "--method","0x06000a17","--cc",cc,"--output",str(output)])
         if result not in (None,0) or not output.is_file():
             raise ValueError("private_transform_export_failed")

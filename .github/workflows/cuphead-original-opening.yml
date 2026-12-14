@@ -232,14 +232,24 @@ jobs:
             done
             echo "Original opening CPU vertices: arm11_compile=true gpu_draw=false"
           fi
+          extra=()
+          failed=0
           phase=compile_existing_transform
-          python -m tools.cuphead_builder.cuphead_private_existing_exports transform \
+          if python -m tools.cuphead_builder.cuphead_private_existing_exports transform \
             --installation "$game" --methods "$root/CUPHEAD-MANAGED-METHODS.jsonl" \
-            --type-index "$root/CUPHEAD-MANAGED-TYPE-INDEX.json" --output "$root/transform.o" 2>/dev/null
+            --type-index "$root/CUPHEAD-MANAGED-TYPE-INDEX.json" --output "$root/transform.o" 2>/dev/null; then
+            extra+=(--object "$root/transform.o" --require cup_aot_06000a17)
+          else
+            failed=1
+          fi
           phase=compile_existing_renderer
-          python -m tools.cuphead_builder.cuphead_private_existing_exports renderer \
+          if python -m tools.cuphead_builder.cuphead_private_existing_exports renderer \
             --installation "$game" --methods "$root/CUPHEAD-MANAGED-METHODS.jsonl" \
-            --type-index "$root/CUPHEAD-MANAGED-TYPE-INDEX.json" --output "$root/render.o" 2>/dev/null
+            --type-index "$root/CUPHEAD-MANAGED-TYPE-INDEX.json" --output "$root/render.o" 2>/dev/null; then
+            extra+=(--object "$root/render.o" --require cup_start_fx_render_original)
+          else
+            failed=1
+          fi
           phase=bind_generated_objects
           python -m tools.cuphead_builder.cuphead_arm11_runtime_link \
             --output "$root/portable-core.o"
@@ -248,17 +258,14 @@ jobs:
             --object "$root/opening-vertex.c.o" \
             --object "$root/opening-fragment.o" \
             --object "$root/opening-cpu-vertex.c.o" \
-            --object "$root/transform.o" \
-            --object "$root/render.o" \
             --require cup_original_opening_material_keys \
             --require cup_original_opening_material_passes \
             --require cup_original_opening_named \
             --require cup_original_opening_vertex_specs \
             --require cup_original_opening_cpu_vertices \
             --require cup_original_opening_fragments \
-            --require cup_original_opening_sample_programs \
-            --require cup_aot_06000a17 \
-            --require cup_start_fx_render_original
+            --require cup_original_opening_sample_programs "${extra[@]}"
+          test "$failed" -eq 0
           phase=verify_index
           python - <<'PY'
           import json, os, pathlib
