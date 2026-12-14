@@ -1,8 +1,12 @@
 from pathlib import Path
+import os
 import shutil
 import subprocess
 import tempfile
 import unittest
+
+# The Windows MinGW runner does not ship libubsan.
+SANITIZER_FLAGS = [] if os.name == "nt" else ["-fsanitize=undefined"]
 
 from tools.cuphead_builder.cuphead_opening_uniform_source import emit_uniform_source
 
@@ -63,7 +67,7 @@ int main(void) {
 }
 ''')
             subprocess.run(["cc", "-std=c11", "-Wall", "-Wextra", "-Werror",
-                            "-fsanitize=undefined", "-I", str(native),
+                            *SANITIZER_FLAGS, "-I", str(native),
                             str(native/"cuphead_opening_uniform_source.c"),
                             str(d/"generated.c"), str(d/"check.c"), "-o", str(d/"check")], check=True)
             subprocess.run([str(d/"check")], check=True)
@@ -118,7 +122,7 @@ int main(void) {
     return 0;
 }
 ''')
-            subprocess.run(["cc","-std=c11","-Wall","-Wextra","-Werror","-fsanitize=undefined",
+            subprocess.run(["cc","-std=c11","-Wall","-Wextra","-Werror",*SANITIZER_FLAGS,
                             "-I",str(native),str(native/"cuphead_opening_material.c"),
                             str(d/"material.c"),str(d/"check.c"),"-o",str(d/"check")],check=True)
             subprocess.run([str(d/"check")],check=True)

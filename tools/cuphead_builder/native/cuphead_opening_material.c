@@ -1,7 +1,15 @@
 #include "cuphead_opening_material.h"
 #include "cuphead_managed_string.h"
 #include "cuphead_object_arena.h"
-#include <string.h>
+/* Keep this bridge usable in freestanding ARM builds. */
+static int text_equal(const char *a, const char *b) {
+    if (!a || !b) return 0;
+    while (*a && *a == *b) {
+        ++a;
+        ++b;
+    }
+    return *a == *b;
+}
 
 int cup_opening_material_begin(CupOpeningMaterial *s, const unsigned char *material,
                                uint32_t epoch) {
@@ -33,7 +41,7 @@ static int set(CupOpeningMaterial *s, const unsigned char *material,
     for (uint32_t i=0; i<CUP_OPENING_MATERIAL_KEYS; i++) {
         if (s->keys[i] != key || cup_original_opening_material_keys[i].words != count)
             continue;
-        memcpy(s->values[i], words, count*sizeof *words);
+        for (uint32_t j = 0; j < count; ++j) s->values[i][j] = words[j];
         s->written |= (uint8_t)(1u<<i);
         return 1;
     }
@@ -67,7 +75,7 @@ int cup_opening_material_word(void *context, uint32_t pass, const char *buffer,
     const CupOpeningMaterialPass *p = &cup_original_opening_material_passes[pass];
     for (uint32_t i=0;i<p->count;i++) {
         const CupOpeningMaterialBinding *b = &p->bindings[i];
-        if (strcmp(buffer,b->buffer) || strcmp(variable,b->variable)) continue;
+        if (!text_equal(buffer,b->buffer) || !text_equal(variable,b->variable)) continue;
         if (b->key >= CUP_OPENING_MATERIAL_KEYS || offset/4 >= b->width ||
             b->width > cup_original_opening_material_keys[b->key].words ||
             !(s->written & (1u<<b->key))) return 0;
