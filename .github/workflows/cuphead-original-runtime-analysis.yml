@@ -69,6 +69,7 @@ on:
       - tools/cuphead_builder/test_cuphead_title_scene_request.py
       - tools/cuphead_builder/cuphead_start_fx_initialize_arm.py
       - tools/cuphead_builder/cuphead_start_fx_render_arm.py
+      - tools/cuphead_builder/cuphead_start_fx_shader_source.py
       - tools/cuphead_builder/native/cuphead_start_fx_render.h
       - tools/cuphead_builder/cuphead_start_fx_animation_arm.py
       - tools/cuphead_builder/native/cuphead_start_fx_animation.h
@@ -667,6 +668,17 @@ jobs:
             exit 1
           fi
           echo "::notice title=Original title preload sources::Original title scene preload catalogs: native_compile=true loaded=false"
+
+      - name: Bind the original opening camera effect to its authored shader privately
+        continue-on-error: true
+        run: |
+          set -euo pipefail
+          game="$(cat /tmp/cuphead-game-path.txt)"
+          dir="$(mktemp -d "$RUNNER_TEMP/private-opening-shader-XXXXXX")"
+          trap 'rm -rf -- "$dir"' EXIT
+          python -m tools.cuphead_builder.cuphead_start_fx_shader_source "$game" \
+            build/cuphead-full-runtime-audit/CUPHEAD-MANAGED-METHODS.jsonl \
+            --private-receipt "$dir/opening-shader.json" 2>/dev/null
 
       - name: Resolve the original title audio resource and prefab privately
         continue-on-error: true
