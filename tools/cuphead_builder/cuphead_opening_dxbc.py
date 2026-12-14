@@ -102,7 +102,18 @@ def dxbc(code, kind, model):
         signatures=shader_signatures(parts)
     except ValueError:
         signatures=None
+    from .cuphead_opening_rdef import parse as parse_rdef
+    reflection=None
+    reflection_phase="opening_rdef_missing"
+    if b"RDEF" in parts:
+        try:
+            reflection=parse_rdef(parts[b"RDEF"],(model,profile & 15))
+        except ValueError as error:
+            reflection_phase=str(error)
+        else:
+            reflection_phase=None
     return dict(sha256=sha256(raw).hexdigest(), shader_sha256=sha256(payload).hexdigest(),
+                reflection=reflection,reflection_phase=reflection_phase,
                 signatures=signatures,
                 kind=kind, model=(model, profile & 15), dwords=length,
                 parts=tuple(x.decode("ascii") for x in parts),instructions=instruction_stream(payload))

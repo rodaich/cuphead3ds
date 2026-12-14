@@ -483,6 +483,25 @@ def main(argv=None):
             else:
                 print(f"Original opening shader I/O: passes={len(io_links)} "
                       f"links={sum(len(row['links']) for row in io_links)}; gpu_draw=false")
+            from .cuphead_opening_rdef import bind_vertex_buffers
+            vertex_buffer_routes=[]
+            for n,shader_pass in enumerate(passes):
+                stage=[]
+                for k,shader in enumerate(shader_pass["progVertex"]):
+                    plan=vertex_plans[n][k]["plan"]
+                    refusal=shader["reflection_phase"]
+                    routes=None
+                    if not refusal and registers is not None and plan is not None:
+                        try:
+                            routes=bind_vertex_buffers(shader,registers[n]["progVertex"][k],plan)
+                        except ValueError as error:
+                            refusal=str(error)
+                    stage.append(dict(entry=shader["entry_index"], phase=refusal, routes=routes))
+                vertex_buffer_routes.append(stage)
+            buf_rows=[row for stage in vertex_buffer_routes for row in stage]
+            refused=sorted({row["phase"] for row in buf_rows if row["phase"] is not None})
+            print(f"Original opening constant routes: stages={sum(row['routes'] is not None for row in buf_rows)}/"
+                  f"{len(buf_rows)} phases={','.join(refused) or 'none'} gpu_draw=false")
             pica_vertices=None
             if args.picasso:
                 from .cuphead_opening_pica_vertex import assemble,emit_vertex,emit_private_pack
@@ -514,7 +533,7 @@ def main(argv=None):
                     exclusive_write(args.private_pica_source,emit_private_pack(private_programs))
                     print("Original opening PICA vertex pack: generated=true gpu_draw=false")
             exclusive_write(args.private_dxbc_index,json.dumps(
-                dict(schema="cuphead-opening-dxbc-v3",shader=receipt["sha256"],passes=passes,bindings=bindings,registers=registers,texture_routes=texture_routes,vertex_plans=vertex_plans,io_links=io_links,pica_vertices=pica_vertices),
+                dict(schema="cuphead-opening-dxbc-v3",shader=receipt["sha256"],passes=passes,bindings=bindings,registers=registers,texture_routes=texture_routes,vertex_plans=vertex_plans,io_links=io_links,pica_vertices=pica_vertices,vertex_buffer_routes=vertex_buffer_routes),
                 allow_nan=False).encode("utf-8")+b"\n")
         except ValueError as error:
             code=str(error)
