@@ -273,3 +273,27 @@ class TitleBundleTests(unittest.TestCase):
                 with source.source_phase("bundle_objects"):
                     routes.prepare(root,("atlas_","music_"),catalog,(set(),set()),out,loader=loader)
             self.assertFalse(out.exists())
+
+    def test_proven_shared_directory_preserves_both_original_locations(self):
+        import json
+        from tools.cuphead_builder import cuphead_title_bundle_routes as routes
+        with tempfile.TemporaryDirectory() as d:
+            root=Path(d).resolve()
+            (root/"atlas_fixture").write_bytes(b"original mock archive A")
+            (root/"music_fixture").write_bytes(b"original mock archive B")
+            output=root/"receipt.json"
+            catalog=((1,(source.units("Fixture"),)),(2,(source.units("Fixture"),)))
+            loader=Mock(side_effect=[("CAB-mock-A",3),("CAB-mock-B",4)])
+            for absent in (None,True):
+                with self.assertRaisesRegex(ValueError,"^bundle_dlc_route$"):
+                    routes.prepare(root,("atlas_","music_"),catalog,({"Fixture"},set()),output,
+                                   dlc_source=absent,loader=loader)
+                self.assertFalse(output.exists())
+            loader.assert_not_called()
+            self.assertEqual(routes.prepare(root,("atlas_","music_"),catalog,({"Fixture"},set()),output,
+                                            dlc_source=routes.DLC_STREAMING_ASSETS,loader=loader),(1,1))
+            doc=json.loads(output.read_text())
+            self.assertEqual(doc["schema"],"cuphead-original-title-bundles-v2")
+            self.assertEqual([(r["bundle"],r["location"],r["kind"]) for bank in doc["banks"] for r in bank["rows"]],
+                             [("atlas_fixture",1,"SpriteAtlas"),("music_fixture",0,"AudioClip")])
+            self.assertEqual([args[0].name for args,_ in loader.call_args_list],["atlas_fixture","music_fixture"])

@@ -1,4 +1,4 @@
-"""Resolve title preload requests to original typed base-game AssetBundles."""
+"""Resolve original typed title bundles with the verified Windows edition route."""
 from contextlib import contextmanager
 import json
 import re
@@ -22,6 +22,7 @@ BLOCKS=((0x06000b5c,"LoadSpriteAtlas","000212450e15125d01128085",0x04001506,0x06
          "d412c097fa8db888334403434a476da869cf57a38790ae124d8103dd4eaaa870"))
 LOC=0x06000b93
 BUNDLE_MOVE=0x06005aa0
+DLC_STREAMING_ASSETS=object()
 SAFE_NAME=re.compile(r"[A-Za-z0-9_]{1,160}",re.ASCII)
 
 
@@ -96,6 +97,35 @@ def linked_method(md,t,rid,owner,name,sig,module):
         need(any(str(e.row.Name)==name and e.row.Flags.mdStatic for e in target.MethodList))
 
 
+def prove_dlc_streaming_assets(md,methods):
+    """The original edition routes DLC to the same directory, not the same state.
+
+    This is a private builder filesystem decision only. Do not infer installed
+    DLC, entitlement, campaign availability, or SDK initialization from it.
+    """
+    t=md.game.net.mdtables
+    need(type_name(at(t,"TypeDef",0x9b6))=="DLCManager")
+    for token,name,sig,locals_,fingerprint,edges in (
+        (0x06003a4d,"AssetBundlePath","00000e","07010e",
+         "3c76d38915755ef618927060dfc7226728b5cdda7361e051e1ad8e5a3788b23a",{3:0x06003a5d}),
+        (0x06003a5d,"assetBundlePath","000101100e","",
+         "af6be287078bf61d7ddf5d3d71a9d1cefa5f606c516e30773a1d95a49edd1a37",{1:0x0a00052f}),
+        (0x06003a4e,"UsesAlternateBundleLoadingMechanism","000002","070102",
+         "487f54064e893e2488af88c3b26826a1f93def2bf4f6180cf56ec9daf712cd01",{3:0x06003a5e}),
+        (0x06003a5e,"usesAlternateBundleLoadingMechanism","0001011002","",
+         "e75bf468f90e7e25ab30c6b55fa7fd2f478cfc4fa024949ee3263e84ae22bffd",{}),
+        (0x06003a50,"UnloadBundlesImmediately","000002","070102",
+         "ec40fb46f7680c385fb619a6189e1bdaedcd9b599134a0cc0af0ece9338ff2b0",{3:0x06003a5f}),
+        (0x06003a5f,"unloadBundlesImmediately","0001011002","",
+         "e75bf468f90e7e25ab30c6b55fa7fd2f478cfc4fa024949ee3263e84ae22bffd",{}),
+    ):
+        body(md,methods,token,0x9b6,name,sig,fingerprint,edges)
+        need((methods[token].get("local_signature_hex") or "")==locals_)
+    linked_method(md,t,0x52f,"UnityEngine.Application","get_streamingAssetsPath","00000e",
+                  "UnityEngine.CoreModule")
+    return DLC_STREAMING_ASSETS
+
+
 def prove(md,methods):
     t=md.game.net.mdtables
     for tok,name,field,digest in BUNDLES:
@@ -111,7 +141,8 @@ def prove(md,methods):
          {3:0x06003a4d,5:0x0a00052f},{2:5})
     path=body(md,methods,BUNDLE_MOVE,0xe6b,"MoveNext","200002",
               "3bdba59baa210977177da6ccc7577e132eb58b485d2a53a9dcf72fc7653753ae",
-              {16:0x06000b67,22:0x0a00051f,29:0x0a00051f,62:0x0a000532})
+              {16:0x06000b67,22:0x0a00051f,29:0x0a00051f,35:0x06003a4e,62:0x0a000532},
+              {34:59,36:59})
     literal=path[21].operand.value
     need(path[21].opcode.name=="ldstr" and literal>>24==0x70 and
          getattr(md.game.net.user_strings.get(literal&0xffffff),"value",None)=="AssetBundles")
@@ -197,7 +228,7 @@ def object_for(members,name,kind):
     return next(iter(candidates))
 
 
-def prepare(root,prefixes,catalog,dlc_banks,output,*,loader=read_payload_bundle):
+def prepare(root,prefixes,catalog,dlc_banks,output,*,dlc_source=None,loader=read_payload_bundle):
     root=Path(root)
     need(root.is_dir() and not root.is_symlink() and root.resolve(strict=True)==root and
          len(prefixes)==len(catalog)==len(dlc_banks)==2,"bundle_root")
@@ -209,13 +240,17 @@ def prepare(root,prefixes,catalog,dlc_banks,output,*,loader=read_payload_bundle)
         rows=[]
         for units in entries or ():
             key="".join(chr(word) for word in units)
-            need(key not in dlc,"bundle_dlc_route") # DLC path has a separate provider; never use base files for it.
+            location=int(key in dlc)
+            # Only this proven original edition can resolve both locations
+            # under one directory. Preserve the original location in the row.
+            need(not location or dlc_source is DLC_STREAMING_ASSETS,"bundle_dlc_route")
             with route_phase("bundle_filename"):
                 filename=stem(prefix,key)
             path=root/filename
             reused=unique.get(filename)
             if reused is not None:
-                need(reused["key"]==key and reused["kind"]==kind,"bundle_route_alias")
+                need(reused["key"]==key and reused["kind"]==kind and reused["location"]==location,
+                     "bundle_route_alias")
                 rows.append(reused)
                 continue
             need(path.is_file() and not path.is_symlink() and path.resolve(strict=True)==path,"bundle_file")
@@ -235,10 +270,10 @@ def prepare(root,prefixes,catalog,dlc_banks,output,*,loader=read_payload_bundle)
                 for chunk in iter(lambda:fp.read(1<<20),b""):
                     again.update(chunk)
             need(again.digest()==digest.digest() and _stamp(path.stat(follow_symlinks=False))==stamp,"bundle_changed")
-            row=dict(key=key,bundle=filename,kind=kind,cab=cab,path_id=pid,sha256=digest.hexdigest())
+            row=dict(key=key,bundle=filename,kind=kind,location=location,cab=cab,path_id=pid,sha256=digest.hexdigest())
             unique[filename]=row
             rows.append(row)
         bank.append(dict(loader=tag,rows=rows))
-    exclusive_write(output,json.dumps(dict(schema="cuphead-original-title-bundles-v1",banks=bank),
+    exclusive_write(output,json.dumps(dict(schema="cuphead-original-title-bundles-v2",banks=bank),
                                        ensure_ascii=True).encode("ascii")+b"\n")
     return tuple(len(x["rows"]) for x in bank)

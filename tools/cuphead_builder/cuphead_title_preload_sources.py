@@ -45,7 +45,7 @@ LOCATION_FIELDS=((0x1520,"dlcAssetNames","061d0e"),(0x1521,"_dlcAssets","0615123
 
 SOURCE_PHASES=frozenset({
     "resource_index", "startup_resource", "startup_forest", "source_stability",
-    "bundle_managed_route", "bundle_location_schema", "bundle_loader_scope", "bundle_objects",
+    "bundle_managed_route", "bundle_location_schema", "bundle_dlc_platform", "bundle_loader_scope", "bundle_objects",
     *(f"{bank}_location{suffix}" for bank in ("atlas","music") for suffix in (
         "_script","_payload","_pointer","_names","_local_header","_local_extent")),
     *(f"{bank}_{step}" for bank in ("atlas","music") for step in (
@@ -399,12 +399,14 @@ def main(argv=None):
             methods=read_methods(args.methods,GAME)
             title,prefab,wire=proof(md,methods,image)
             prefixes=None
-            location_wire=None
+            location_wire=dlc_source=None
             if args.private_routes is not None:
                 with source_phase("bundle_managed_route"):
                     prefixes=bundle_routes.prove(md,methods)
                 with source_phase("bundle_location_schema"):
                     location_wire=prove_location_wire(md)
+                with source_phase("bundle_dlc_platform"):
+                    dlc_source=bundle_routes.prove_dlc_streaming_assets(md,methods)
         finally:
             md.close()
         selection=select_scene(create_index(data),"1",require_level=True)
@@ -419,8 +421,11 @@ def main(argv=None):
             dlc=location_banks(data,ctx,location_wire)
             with source_phase("bundle_objects"):
                 root=data.resolve(strict=True)/"StreamingAssets"/"AssetBundles"
-                verified=bundle_routes.prepare(root,prefixes,rows,dlc,args.private_routes)
-            print(f"Original title bundle routes: atlas={verified[0]} music={verified[1]} loaded=false")
+                verified=bundle_routes.prepare(root,prefixes,rows,dlc,args.private_routes,dlc_source=dlc_source)
+            dlc_count=sum("".join(chr(v) for v in name) in bank
+                          for (_,entries),bank in zip(rows,dlc,strict=True) for name in entries or ())
+            print(f"Original title bundle routes: atlas={verified[0]} music={verified[1]} loaded=false "
+                  f"dlc_locations={dlc_count}")
     except SOURCE_ERRORS as exc:
         if isinstance(exc,SourceError) and str(exc) in SAFE_REPORT_PHASES:
             phase=str(exc)
