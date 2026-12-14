@@ -1,0 +1,21 @@
+#ifndef CUPHEAD_OPENING_RENDER_DRAW_H
+#define CUPHEAD_OPENING_RENDER_DRAW_H
+#include "cuphead_opening_material.h"
+#include "cuphead_start_fx_render.h"
+
+typedef struct { uint8_t busy; } CupOpeningRenderDraw;
+typedef int (*CupOpeningRenderActive)(void *, uint32_t generation, uint32_t epoch);
+typedef int (*CupOpeningRenderBlit)(void *, uint32_t generation, uint32_t epoch,
+    unsigned char *src, unsigned char *dst, unsigned char *material, uint32_t pass,
+    const CupOpeningMaterial *numeric);
+
+/* Invoke the compiled original OnRenderImage. Use the ordinary backend for
+ * original service calls; its blit_material member is REPLACED by submit.
+ * submit gets a sealed view only for the duration of this synchronous call;
+ * the render owner supplies texture bindings, camera built-ins and geometry.
+ * A successful submission can't be undone if the owner invalidates the frame
+ * from inside submit. The owner must not do so or retain numeric. */
+int cup_opening_render_draw(CupOpeningRenderDraw *, const CupStartFxRender *,
+    CupOpeningRenderActive, CupOpeningRenderBlit, uint32_t epoch,
+    unsigned char *effect, unsigned char *src, unsigned char *dst);
+#endif

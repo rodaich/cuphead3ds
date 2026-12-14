@@ -12,6 +12,7 @@ on:
       - tools/cuphead_builder/native/cuphead_opening_vertex_*
       - tools/cuphead_builder/native/cuphead_opening_uniform_*
       - tools/cuphead_builder/native/cuphead_opening_material*
+      - tools/cuphead_builder/native/cuphead_opening_render_draw*
       - tools/cuphead_builder/test_cuphead_opening_uniform_source.py
       - tools/cuphead_builder/native/cuphead_boot_renderer_setup*
       - tools/cuphead_builder/native/cuphead_boot_camera_reset*
@@ -149,13 +150,13 @@ jobs:
             -c "$root/setup.c" -o "$root/setup.o" >/dev/null 2>&1
           phase=vertex_pack_compile
           if [[ -f "$root/opening-vertex.c" ]]; then
-            for source in "$root/opening-vertex.c" tools/cuphead_builder/native/cuphead_opening_vertex_pack.c tools/cuphead_builder/native/cuphead_opening_uniform_source.c tools/cuphead_builder/native/cuphead_opening_material.c; do
+            for source in "$root/opening-vertex.c" tools/cuphead_builder/native/cuphead_opening_vertex_pack.c tools/cuphead_builder/native/cuphead_opening_uniform_source.c tools/cuphead_builder/native/cuphead_opening_material.c tools/cuphead_builder/native/cuphead_opening_render_draw.c; do
               arm-none-eabi-gcc -march=armv6k -marm -mfloat-abi=hard -mfpu=vfp \
                 -std=c11 -Wall -Wextra -Werror -I tools/cuphead_builder/native \
                 -c "$source" -o "$root/$(basename "$source").o" >/dev/null 2>&1
             done
             arm-none-eabi-gcc -nostdlib -Wl,-r "$root/opening-vertex.c.o" \
-              "$root/cuphead_opening_vertex_pack.c.o" "$root/cuphead_opening_uniform_source.c.o" "$root/cuphead_opening_material.c.o" -o "$root/vertex-pack.o"
+              "$root/cuphead_opening_vertex_pack.c.o" "$root/cuphead_opening_uniform_source.c.o" "$root/cuphead_opening_material.c.o" "$root/cuphead_opening_render_draw.c.o" -o "$root/vertex-pack.o"
             echo "Original opening PICA vertex pack: arm11_link=true gpu_draw=false"
           fi
           phase=verify_index
