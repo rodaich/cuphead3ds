@@ -203,11 +203,14 @@ def from_bits(raw):
     return f32(struct.unpack("<f", struct.pack("<I", raw))[0])
 
 
-def evaluate(plan, inputs, constants, sample=None):
+def evaluate_words(plan, inputs, constants, sample=None, live=None):
     # D3D registers contain raw DWORDs. LT emits an all-bits-set mask and
     # MOVC tests bits, not floating-point truthiness (including negative zero).
     values, sampled = [], {}
-    for op, *ix in plan["nodes"]:
+    for i,(op,*ix) in enumerate(plan["nodes"]):
+        if live is not None and i not in live:
+            values.append(None)
+            continue
         if op == "input":
             word = f32_bits(inputs[ix[0]][ix[1]])
         elif op == "constant":
@@ -257,6 +260,11 @@ def evaluate(plan, inputs, constants, sample=None):
                     value = f32(value + f32(src[i] * src[n + i]))
             word = f32_bits(value)
         values.append(word)
+    return values
+
+
+def evaluate(plan, inputs, constants, sample=None):
+    values=evaluate_words(plan,inputs,constants,sample)
     return {slot: {lane: from_bits(values[index]) for lane, index in row["lanes"].items()}
             for slot, row in plan["outputs"].items()}
 

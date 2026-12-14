@@ -547,6 +547,23 @@ def main(argv=None):
                 else:
                     exclusive_write(args.private_cpu_vertex_source,cpu_vertices)
                     print("Original opening CPU vertices: generated=true gpu_draw=false")
+                    if args.arm11_cc:
+                        from .cuphead_opening_native_execution import verify
+                        try:
+                            verify([rows[0]["plan"] for rows in vertex_plans],
+                                   [rows[0]["plan"] for rows in pixel_plans],
+                                   [stage["progVertex"][0] for stage in passes],io_links,args.arm11_cc)
+                        except (ValueError,RuntimeError,ImportError) as error:
+                            sentinel=getattr(error,"fixture_exit",None)
+                            safe=str(error) if str(error) in {
+                                "private_player_arm11_compile_unavailable","private_player_arm11_compile_failed",
+                                "private_player_arm11_invalid_elf","private_player_arm11_execution_failed",
+                                "opening_vertex_float_domain"} else "opening_execution_unverified"
+                            category=("vertex" if sentinel in (10,11,12) else
+                                      "fragment" if sentinel in (20,21,22) else "boundary")
+                            print(f"Original opening native shader execution: phase={safe} stage={category} gpu_draw=false")
+                        else:
+                            print("Original opening native shader execution: passes=3 arm11=true inputs=fixture gpu_draw=false")
             from .cuphead_opening_rdef import bind_vertex_buffers
             from .cuphead_opening_unity_constants import bind_unity_vertex_buffers
             authored_passes=shader_tree["m_ParsedForm"]["m_SubShaders"][0]["m_Passes"]

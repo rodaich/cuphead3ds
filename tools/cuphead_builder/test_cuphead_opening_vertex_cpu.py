@@ -62,3 +62,19 @@ int main(void) {
                             *([] if os.name=="nt" else ["-fsanitize=undefined"]),"-I",str(native),str(native/"cuphead_opening_quad_vertices.c"),
                             str(d/"vs.c"),str(d/"ps.c"),str(d/"test.c"),"-o",str(d/("test.exe" if os.name=="nt" else "test"))],check=True)
             subprocess.run([str(d/("test.exe" if os.name=="nt" else "test"))],check=True)
+
+    @unittest.skipUnless(shutil.which("cc"),"C compiler unavailable")
+    def test_private_differential_fixture_runs_two_stages(self):
+        from tools.cuphead_builder.cuphead_opening_native_execution import fixture_c
+        vs,ps,stage,links=drawing()
+        with tempfile.TemporaryDirectory() as tmp:
+            d=Path(tmp)
+            (d/"vs.c").write_bytes(emit_cpu_vertices([vs]*3,[ps]*3,[stage]*3,[links]*3))
+            (d/"ps.c").write_bytes(emit_fragment_pack([ps]*3))
+            (d/"fixture.c").write_text(fixture_c([vs]*3,[ps]*3,[stage]*3,[links]*3))
+            native=Path(__file__).with_name("native")
+            subprocess.run(["cc","-std=c11","-O2","-Wall","-Wextra","-Werror",
+                            "-ffp-contract=off","-fsanitize=undefined","-I",str(native),
+                            *(str(d/name) for name in ("vs.c","ps.c","fixture.c")),
+                            "-o",str(d/"test")],check=True)
+            subprocess.run([str(d/"test")],check=True)
