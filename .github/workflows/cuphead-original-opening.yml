@@ -17,6 +17,8 @@ on:
       - tools/cuphead_builder/native/cuphead_opening_fragment.h
       - tools/cuphead_builder/native/cuphead_opening_sampler*
       - tools/cuphead_builder/native/cuphead_start_fx_sampler*
+      - tools/cuphead_builder/native/cuphead_start_fx_linear*
+      - tools/cuphead_builder/test_cuphead_start_fx_linear.py
       - tools/cuphead_builder/cuphead_start_fx_sampler_source.py
       - tools/cuphead_builder/test_cuphead_start_fx_sampler.py
       - tools/cuphead_builder/native/cuphead_opening_sample_routes*
@@ -65,6 +67,11 @@ jobs:
           arm-none-eabi-gcc -march=armv6k -marm -mfloat-abi=hard -mfpu=vfp \
             -O2 -std=c11 -Wall -Wextra -Werror \
             -c "$native/cuphead_start_fx_sampler.c" -o "$RUNNER_TEMP/cuphead-fx-sampler.o"
+          python -m unittest tools.cuphead_builder.test_cuphead_start_fx_linear
+          arm-none-eabi-gcc -march=armv6k -marm -mfloat-abi=hard -mfpu=vfp \
+            -O2 -std=c11 -Wall -Wextra -Werror \
+            -c "$native/cuphead_start_fx_linear.c" -o "$RUNNER_TEMP/cuphead-fx-linear.o"
+          echo "Opening native linear texture: arm11_compile=true fixture=true gpu_draw=false"
           echo "Opening native texture sampler: arm11_compile=true fixture=true gpu_draw=false"
       - name: Build the pinned public PICA shader assembler
         run: |
