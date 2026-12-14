@@ -8,6 +8,8 @@ on:
       - .github/workflows/cuphead-original-opening.yml
       - tools/cuphead_builder/cuphead_opening_*.py
       - tools/cuphead_builder/cuphead_start_fx_shader_source.py
+      - tools/cuphead_builder/cuphead_private_object_bind.py
+      - tools/cuphead_builder/cuphead_arm11_runtime_link.py
       - tools/cuphead_builder/cuphead_start_fx_render_arm.py
       - tools/cuphead_builder/native/cuphead_opening_vertex_*
       - tools/cuphead_builder/native/cuphead_opening_uniform_*
@@ -225,6 +227,21 @@ jobs:
             done
             echo "Original opening CPU vertices: arm11_compile=true gpu_draw=false"
           fi
+          phase=bind_generated_objects
+          python -m tools.cuphead_builder.cuphead_arm11_runtime_link \
+            --output "$root/portable-core.o"
+          python -m tools.cuphead_builder.cuphead_private_object_bind \
+            --core "$root/portable-core.o" \
+            --object "$root/opening-vertex.c.o" \
+            --object "$root/opening-fragment.o" \
+            --object "$root/opening-cpu-vertex.c.o" \
+            --require cup_original_opening_material_keys \
+            --require cup_original_opening_material_passes \
+            --require cup_original_opening_named \
+            --require cup_original_opening_vertex_specs \
+            --require cup_original_opening_cpu_vertices \
+            --require cup_original_opening_fragments \
+            --require cup_original_opening_sample_programs
           phase=verify_index
           python - <<'PY'
           import json, os, pathlib

@@ -57,7 +57,7 @@ jobs:
       - name: Link the whole portable ARM11 runtime
         run: |
           python tools/builder_cli.py cuphead runtime-object
-          python -m unittest tools.cuphead_builder.test_cuphead_arm11_runtime_link -v
+          python -m unittest tools.cuphead_builder.test_cuphead_arm11_runtime_link -v tools.cuphead_builder.test_cuphead_private_object_bind
       - name: Check native reference list semantics
         run: |
           gcc -std=c11 -O2 -Wall -Wextra -Werror -fsanitize=undefined \
