@@ -104,6 +104,8 @@ try {
     if ($Mode -eq 'headless') {
         $launch.ArgumentList.Add('-batchmode')
         $launch.ArgumentList.Add('-nographics')
+    } else {
+        $launch.Environment['CUPHEAD_GRAPHICAL_READBACK'] = '1'
     }
     $launch.ArgumentList.Add('-logFile')
     $launch.ArgumentList.Add((Join-Path $Root 'unity.private.log'))
@@ -119,6 +121,7 @@ try {
     $titleCast = Join-Path $receipt 'title-cast.private.txt'
     $titleBranch = Join-Path $receipt 'title-branch.private.txt'
     $openingBlit = Join-Path $receipt 'opening-material-blit.private.txt'
+    $openingRgba = Join-Path $receipt 'opening-rgba.private.txt'
     $eventGrace = $null
     $deadline = [DateTime]::UtcNow.AddSeconds(125)
     $managerValid = $false
@@ -136,8 +139,10 @@ try {
             $titleDone = (Test-CompleteReceipt $titleCast 160 'cuphead-title-object-v1 ') -or
                 (Test-CompleteReceipt $titleBranch 160 'cuphead-title-branch-v1 0')
             $blitDone = $Mode -eq 'headless' -or
-                (Test-CompleteReceipt $openingBlit 512 'cuphead-opening-material-blit-v1 ') -or
-                (Test-Path -LiteralPath "$openingBlit.refused" -PathType Leaf)
+                (Test-Path -LiteralPath "$openingBlit.refused" -PathType Leaf) -or
+                ((Test-CompleteReceipt $openingBlit 512 'cuphead-opening-material-blit-v1 ') -and
+                 ((Test-CompleteReceipt $openingRgba 384 'cuphead-opening-rgba-v1') -or
+                  (Test-Path -LiteralPath "$openingRgba.refused" -PathType Leaf)))
             if (($eventsDone -and $fxDone -and $titleDone -and $blitDone) -or
                 [DateTime]::UtcNow -ge $eventGrace) { break }
         }

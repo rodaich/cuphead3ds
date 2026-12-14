@@ -471,19 +471,54 @@ def opening_blit_phase(raw):
             ("implicit","explicit","destroyed")[dest])
 
 
+def opening_readback(records, blit):
+    """Check one private Unity RGBA pair against the successful stock call."""
+    from hashlib import sha256
+    phase="opening_readback_unverified"
+    _need(opening_blit_phase(blit)==("opening_scene0","d3d11","explicit"),phase)
+    path=records/"opening-rgba.private.txt"
+    _need(path.with_name(path.name+".entered").is_file() and
+          not any(path.with_name(path.name+suffix).exists() for suffix in (".refused",".duplicate")),phase)
+    lines=_read_bounded(path,384).decode("ascii").splitlines()
+    _need(len(lines)==4 and lines[0]=="cuphead-opening-rgba-v1" and lines[3]=="end",phase)
+    shapes=[tuple(map(int,row.split(" ")[1:3])) for row in blit.decode("ascii").splitlines()[1:3]]
+    labels=[]
+    for label,line,shape in zip(("source","destination"),lines[1:3],shapes):
+        fields=line.split(" ")
+        _need(len(fields)==4 and fields[0]==label and
+              all(re.fullmatch(r"[1-9][0-9]{0,3}",v) for v in fields[1:3]) and
+              re.fullmatch(r"[0-9a-f]{64}",fields[3]),phase)
+        w,h=map(int,fields[1:3])
+        pixels=w*h
+        _need((w,h)==shape and 0<w<=4096 and 0<h<=4096 and pixels<=4194304,phase)
+        data=_read_bounded(records/("opening-"+label+".private.rgba"),pixels*4)
+        _need(len(data)==pixels*4 and sha256(data).hexdigest()==fields[3],phase)
+        labels.append("varied" if any(data[i::4].count(data[i])!=pixels for i in range(4)) else "uniform")
+    return tuple(labels)
+
+
 def report_opening_blit(records):
     file=records/"opening-material-blit.private.txt"
     markers=[file.with_name(file.name+x) for x in (".entered",".refused",".duplicate")]
     try:
         _need(markers[0].is_file() and not any(p.exists() for p in markers[1:]),
               "opening_material_blit_unverified")
-        scene,api,dst=opening_blit_phase(_read_bounded(file,512))
+        raw=_read_bounded(file,512)
+        scene,api,dst=opening_blit_phase(raw)
     except (OSError,ValueError):
         phase="unverified" if file.exists() or any(p.exists() for p in markers) else "not_reached"
         print(f"Original Windows opening material Blit: phase={phase} gpu_state=false azahar=false")
     else:
         print(f"Original Windows opening material Blit: phase={scene} api={api} "
               f"destination={dst} call_returned=true gpu_state=false azahar=false")
+        if (records/"opening-rgba.private.txt.entered").is_file():
+            try:
+                source,destination=opening_readback(records,raw)
+            except (OSError,ValueError):
+                print("Original Windows opening readback: phase=unverified api=unity azahar=false")
+            else:
+                print(f"Original Windows opening readback: phase=verified api=unity source={source} "
+                      f"destination={destination} azahar=false")
 
 
 def event_receipt(raw,manager):

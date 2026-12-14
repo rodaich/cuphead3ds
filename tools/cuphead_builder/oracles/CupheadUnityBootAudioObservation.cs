@@ -617,6 +617,59 @@ public static class CupheadUnityBootAudioObservation
         writer.WriteLine();
     }
 
+    private static byte[] ReadOpeningRgba(RenderTexture surface)
+    {
+        int w=surface.width,h=surface.height;
+        Check(w>0 && h>0 && w<=4096 && h<=4096 && (long)w*h<=4194304 &&
+              surface.antiAliasing==1 && surface.IsCreated(),"opening_readback_surface");
+        var saved=RenderTexture.active;
+        Texture2D staging=null;
+        try {
+            staging=new Texture2D(w,h,TextureFormat.RGBA32,false,true);
+            RenderTexture.active=surface;
+            staging.ReadPixels(new Rect(0,0,w,h),0,0,false);
+            var pixels=staging.GetRawTextureData();
+            Check(pixels!=null && pixels.Length==w*h*4,"opening_readback_span");
+            return pixels;
+        } finally {
+            RenderTexture.active=saved;
+            if (staging!=null) UnityEngine.Object.Destroy(staging);
+        }
+    }
+
+    private static void ExportOpeningRgba(TextWriter writer,string dir,string label,
+                                           RenderTexture surface,byte[] bytes)
+    {
+        using(var raw=new FileStream(Path.Combine(dir,"opening-"+label+".private.rgba"),
+                                     FileMode.CreateNew,FileAccess.Write,FileShare.None))
+            raw.Write(bytes,0,bytes.Length);
+        string digest;
+        using(var sha=System.Security.Cryptography.SHA256.Create())
+            digest=BitConverter.ToString(sha.ComputeHash(bytes)).Replace("-","").ToLowerInvariant();
+        writer.Write(label);
+        Word(writer,surface.width);
+        Word(writer,surface.height);
+        writer.Write(" ");
+        writer.WriteLine(digest);
+    }
+
+    private static void CaptureOpeningReadback(RenderTexture source,RenderTexture destination)
+    {
+        Capture("opening-rgba.private.txt",writer=>{
+            Check(source!=null && destination!=null && !ReferenceEquals(source,destination) &&
+                  UnityEngine.SceneManagement.SceneManager.GetActiveScene().buildIndex==0 &&
+                  SystemInfo.graphicsDeviceType==UnityEngine.Rendering.GraphicsDeviceType.Direct3D11,
+                  "opening_readback_scope");
+            string dir=Environment.GetEnvironmentVariable("CUPHEAD_AUDIO_PROBE_PRIVATE");
+            var input=ReadOpeningRgba(source);
+            var output=ReadOpeningRgba(destination);
+            writer.WriteLine("cuphead-opening-rgba-v1");
+            ExportOpeningRgba(writer,dir,"source",source,input);
+            ExportOpeningRgba(writer,dir,"destination",destination,output);
+            writer.WriteLine("end");
+        });
+    }
+
     public static void ObserveOpeningMaterialBlit(Texture source,RenderTexture destination,Material material,int pass)
     {
         // Keep the original synchronous API call and its exceptions intact.
@@ -636,6 +689,8 @@ public static class CupheadUnityBootAudioObservation
             if (destinationKind==1) WriteOpeningSurface(writer,destination);
             writer.WriteLine("end");
         });
+        if (Environment.GetEnvironmentVariable("CUPHEAD_GRAPHICAL_READBACK")=="1")
+            CaptureOpeningReadback(source as RenderTexture,destination);
     }
 
     public static void CaptureFxTextures(Texture2D[] textures)

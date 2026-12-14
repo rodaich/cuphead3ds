@@ -301,3 +301,27 @@ class OpeningMaterialBlitTests(unittest.TestCase):
                           (b"0 1 0 0",b"R 400 240 0 3 0 0\n")):
             with self.subTest(head=head,rows=rows),self.assertRaises(ValueError):
                 opening_blit_phase(prefix+head+b"\n"+rows+end)
+
+
+    def test_private_readback_pair_validates_exact_dimensions_hash_and_order(self):
+        from hashlib import sha256
+        from tools.cuphead_builder.cuphead_boot_noise_observation import opening_readback
+        blit=b"cuphead-opening-material-blit-v1 0 1 2 1\nR 2 1 0 1 0 0\nR 1 2 0 1 0 0\nend\n"
+        with TemporaryDirectory() as d:
+            root=Path(d)
+            (root/"opening-rgba.private.txt.entered").touch()
+            content={"source":b"abcdabcd","destination":b"abcddcba"}
+            for label,rgba in content.items():
+                (root/f"opening-{label}.private.rgba").write_bytes(rgba)
+            receipt=root/"opening-rgba.private.txt"
+            src,dst=(sha256(data).hexdigest() for data in content.values())
+            raw=f"cuphead-opening-rgba-v1\nsource 2 1 {src}\ndestination 1 2 {dst}\nend\n"
+            receipt.write_text(raw,encoding="ascii")
+            self.assertEqual(opening_readback(root,blit),("uniform","varied"))
+            for corrupt in (raw.replace("source 2 1","source 1 2"),raw.replace(dst,src),
+                            raw.replace("destination","source")):
+                receipt.write_text(corrupt,encoding="ascii")
+                with self.assertRaises(ValueError): opening_readback(root,blit)
+            receipt.write_text(raw,encoding="ascii")
+            (root/"opening-destination.private.rgba").write_bytes(b"abcddcb")
+            with self.assertRaises(ValueError): opening_readback(root,blit)
