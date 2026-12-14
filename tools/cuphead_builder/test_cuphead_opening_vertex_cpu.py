@@ -1,3 +1,4 @@
+import os
 from pathlib import Path
 import shutil
 import subprocess
@@ -58,6 +59,6 @@ int main(void) {
 ''')
             native=Path(__file__).with_name("native")
             subprocess.run(["cc","-std=c11","-Wall","-Wextra","-Werror","-O2","-ffp-contract=off",
-                            "-fsanitize=undefined","-I",str(native),str(native/"cuphead_opening_quad_vertices.c"),
-                            str(d/"vs.c"),str(d/"ps.c"),str(d/"test.c"),"-o",str(d/"test")],check=True)
-            subprocess.run([str(d/"test")],check=True)
+                            *([] if os.name=="nt" else ["-fsanitize=undefined"]),"-I",str(native),str(native/"cuphead_opening_quad_vertices.c"),
+                            str(d/"vs.c"),str(d/"ps.c"),str(d/"test.c"),"-o",str(d/("test.exe" if os.name=="nt" else "test"))],check=True)
+            subprocess.run([str(d/("test.exe" if os.name=="nt" else "test"))],check=True)

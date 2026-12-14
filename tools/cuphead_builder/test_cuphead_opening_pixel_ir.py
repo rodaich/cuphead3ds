@@ -1,3 +1,4 @@
+import os
 import unittest
 
 from tools.cuphead_builder.cuphead_opening_pixel_ir import lower_pixel
@@ -157,10 +158,10 @@ int main(void) {
 }
 ''')
                 native=Path(__file__).with_name("native")
-                subprocess.run(["cc","-std=c11","-Wall","-Wextra","-Werror","-fsanitize=undefined",
+                subprocess.run(["cc","-std=c11","-Wall","-Wextra","-Werror",*([] if os.name=="nt" else ["-fsanitize=undefined"]),
                                 "-I",str(native),str(native/"cuphead_opening_sample_routes.c"),
-                                str(d/"routes.c"),str(d/"test.c"),"-o",str(d/"test")],check=True)
-                subprocess.run([str(d/"test")],check=True)
+                                str(d/"routes.c"),str(d/"test.c"),"-o",str(d/("test.exe" if os.name=="nt" else "test"))],check=True)
+                subprocess.run([str(d/("test.exe" if os.name=="nt" else "test"))],check=True)
 
     def test_native_sample_fragment_rasterizes_a_complete_controlled_quad(self):
         from pathlib import Path
@@ -205,7 +206,7 @@ int main(void) {
 ''')
             native=Path(__file__).with_name("native")
             subprocess.run(["cc","-std=c11","-Wall","-Wextra","-Werror","-O2","-ffp-contract=off",
-                            "-fsanitize=undefined","-I",str(native),str(native/"cuphead_opening_raster.c"),
+                            *([] if os.name=="nt" else ["-fsanitize=undefined"]),"-I",str(native),str(native/"cuphead_opening_raster.c"),
                             str(native/"cuphead_opening_sampler.c"),str(d/"kernel.c"),str(d/"test.c"),
-                            "-lm","-o",str(d/"test")],check=True)
-            subprocess.run([str(d/"test")],check=True)
+                            "-lm","-o",str(d/("test.exe" if os.name=="nt" else "test"))],check=True)
+            subprocess.run([str(d/("test.exe" if os.name=="nt" else "test"))],check=True)

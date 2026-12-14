@@ -1,3 +1,4 @@
+import os
 from pathlib import Path
 import shutil
 import subprocess
@@ -51,7 +52,7 @@ int main(void){
 }
 ''')
                 native=Path(__file__).with_name("native")
-                subprocess.run(["cc","-std=c11","-Wall","-Wextra","-Werror","-fsanitize=undefined",
+                subprocess.run(["cc","-std=c11","-Wall","-Wextra","-Werror",*([] if os.name=="nt" else ["-fsanitize=undefined"]),
                                 "-I",str(native),str(native/"cuphead_start_fx_sampler.c"),
-                                str(d/"catalog.c"),str(d/"test.c"),"-o",str(d/"test")],check=True)
-                subprocess.run([str(d/"test")],check=True)
+                                str(d/"catalog.c"),str(d/"test.c"),"-o",str(d/("test.exe" if os.name=="nt" else "test"))],check=True)
+                subprocess.run([str(d/("test.exe" if os.name=="nt" else "test"))],check=True)

@@ -27,13 +27,18 @@ PRIVATE_METHOD_INPUTS = {
     # absent from a portable core by design and mandatory at final linkage.
     "cup_start_fx_render_original",
 }
-# These four declared tables are generated separately from the installation.
+# These declared tables are generated separately from the installation.
 # The relocatable CPU core may report them as unresolved, not invent values.
 PRIVATE_OPENING_INPUTS = {
     "cup_original_opening_material_keys",
     "cup_original_opening_material_passes",
     "cup_original_opening_named",
     "cup_original_opening_vertex_specs",
+    # Further generated catalogs used by the raster/vertex adapter. No stubs.
+    "cup_original_opening_cpu_vertices",
+    "cup_original_opening_fragments",
+    "cup_original_opening_sample_programs",
+    "cup_original_screen_fx_samplers",
 }
 PRIVATE_INPUTS = PRIVATE_LEVELS_INPUTS | PRIVATE_METHOD_INPUTS | PRIVATE_OPENING_INPUTS
 LIBC_INPUTS = {
