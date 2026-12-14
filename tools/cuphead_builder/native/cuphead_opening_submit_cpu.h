@@ -15,22 +15,26 @@ typedef struct {
     const unsigned char *source,*destination,*material;
 } CupOpeningCpuTicket;
 typedef struct {
-    CupOpeningBlitVertexInputs vertices;
-    const uint32_t *fragment_constants;
+    const uint32_t *corner_inputs[4];
+    uint32_t input_count;
     CupOpeningRasterSurface scratch;
-    uint32_t fragment_count,proof;
+    uint32_t proof;
     uint8_t diagonal;
 } CupOpeningCpuDraw;
 typedef struct {
     void *context;
     uint32_t frame;
     /* These services are synchronous and belong to the same owning render
-       thread. Capture must return exact packed original IA/same-draw constants
+       thread. Capture must return exact packed original IA
        and prove target state. No synthesized matrix, pixels or material values. */
     int (*active)(void *,const CupOpeningCpuTicket *);
     int (*capture)(void *,const CupOpeningCpuTicket *,const CupOpeningMaterial *,
                    CupOpeningCpuDraw *);
-    int (*material_texture)(void *,const CupOpeningCpuTicket *,const char *,
+    /* Read real same-draw built-ins in the requested shader stage; no
+       substitute values for live words. Vertex and pixel scopes differ. */
+    int (*builtin)(void *,const CupOpeningCpuTicket *,unsigned pixel_stage,
+                   const char *buffer,const char *variable,uint32_t offset,uint32_t *);
+    int (*material_texture)    int (*material_texture)(void *,const CupOpeningCpuTicket *,const char *,
                             const unsigned char **);
     int (*view)(void *,const CupOpeningCpuTicket *,const CupOpeningSampleRoute *,
                 const unsigned char *,CupOpeningSampler *);

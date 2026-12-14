@@ -645,6 +645,26 @@ def main(argv=None):
                 pica_phases=sorted({row["phase"] for row in pica_vertices if row["phase"] is not None})
                 print(f"Original opening PICA vertex binaries: assembled={sum(row['phase'] is None for row in pica_vertices)}/"
                       f"{len(pica_vertices)} phases={','.join(pica_phases) or 'none'} gpu_draw=false")
+                if len(named_passes)==3 and io_links is not None and all(
+                        len(rows)==1 and rows[0]["plan"] is not None for rows in pixel_plans):
+                    from .cuphead_opening_vertex_cpu import vertex_roots
+                    from .cuphead_opening_fragment_c import live_indices
+                    try:
+                        cpu_word_count=0
+                        for i,(_uniforms,named_live,routes) in enumerate(named_passes):
+                            vs=vertex_plans[i][0]["plan"]
+                            roots=vertex_roots(vs,pixel_plans[i][0]["plan"],passes[i]["progVertex"][0],io_links[i])
+                            cpu_live=live_indices(vs,roots)
+                            words={tuple(op[1:]) for n,op in enumerate(vs["nodes"])
+                                   if n in cpu_live and op[0]=="constant"}
+                            named={(row["buffer_slot"],row["vector"],row["lane"]) for row in (routes or [])}
+                            if not words <= named_live & named:
+                                raise ValueError("opening_cpu_vertex_named_word")
+                            cpu_word_count+=len(words)
+                    except (KeyError,IndexError,TypeError,ValueError):
+                        print("Original opening CPU vertex constant coverage: phase=unresolved gpu_draw=false")
+                    else:
+                        print(f"Original opening CPU vertex constant coverage: passes=3 words={cpu_word_count} gpu_draw=false")
                 if args.private_pica_source and len(private_programs)==3:
                     try:
                         named=emit_uniform_source(named_passes)+emit_material_source(required,bindings)

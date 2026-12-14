@@ -33,6 +33,7 @@ class Arm11RuntimeLinkTests(unittest.TestCase):
             "cup_original_opening_material_keys", "cup_original_opening_material_passes",
             "cup_original_opening_named", "cup_original_opening_vertex_specs",
             "cup_original_opening_cpu_vertices", "cup_original_opening_fragments",
+            "cup_original_opening_fragment_constants",
             "cup_original_opening_sample_programs", "cup_original_screen_fx_samplers",
         })
         self.assertTrue(link.PRIVATE_OPENING_INPUTS <= link.PRIVATE_INPUTS)

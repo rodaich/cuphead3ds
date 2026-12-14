@@ -37,6 +37,7 @@ PRIVATE_OPENING_INPUTS = {
     # Further generated catalogs used by the raster/vertex adapter. No stubs.
     "cup_original_opening_cpu_vertices",
     "cup_original_opening_fragments",
+    "cup_original_opening_fragment_constants",
     "cup_original_opening_sample_programs",
     "cup_original_screen_fx_samplers",
 }

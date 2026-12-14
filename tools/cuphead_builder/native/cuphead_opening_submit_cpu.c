@@ -1,5 +1,6 @@
 #include "cuphead_opening_submit_cpu.h"
 #include "cuphead_object_arena.h"
+#include "cuphead_opening_fragment_constants.h"
 
 typedef struct {
     CupOpeningSubmitCpu *owner;
@@ -31,6 +32,41 @@ static int view(void *ctx,uint32_t pass,const CupOpeningSampleRoute *route,
            s->config.view(s->config.context,&s->ticket,route,image,out)==1;
 }
 
+static int vertex_words(Submission *s,const CupOpeningFragmentPass *vertex,uint32_t *packed) {
+    const uint32_t pass=s->ticket.pass;
+    const CupOpeningNamedPass *p=&cup_original_opening_named[pass];
+    if (vertex->constant_count>CUP_OPENING_RASTER_WORDS ||
+        (vertex->constant_count && (!vertex->constants || !p->rows ||
+         p->count>CUP_OPENING_VERTEX_UNIFORMS))) return 0;
+    for (uint32_t i=0;i<vertex->constant_count;++i) {
+        const CupOpeningFragmentWord *w=vertex->constants+i;
+        const CupOpeningNamedLane *found=0;
+        if (w->lane>=4u || !active(s)) return 0;
+        for (uint32_t j=0;j<p->count;++j) {
+            const CupOpeningNamedRow *row=p->rows+j;
+            if (row->buffer!=w->slot || row->vector!=w->vector) continue;
+            if (found) return 0;
+            found=row->lanes+w->lane;
+        }
+        if (!found || !found->buffer || !found->variable || (found->byte_offset&3u)) return 0;
+        if (cup_opening_material_owns(pass,found->buffer,found->variable)) {
+            if (!cup_opening_material_word(s->numbers,pass,found->buffer,found->variable,
+                                          found->byte_offset,packed+i)) return 0;
+        } else if (!s->config.builtin ||
+                   s->config.builtin(s->config.context,&s->ticket,0u,found->buffer,found->variable,
+                                     found->byte_offset,packed+i)!=1) return 0;
+        if (!active(s)) return 0;
+    }
+    return 1;
+}
+
+static int pixel_builtin(void *ctx,uint32_t pass,const char *buffer,const char *variable,
+                         uint32_t offset,uint32_t *out) {
+    const Submission *s=ctx;
+    return pass==s->ticket.pass && s->config.builtin && active(s) &&
+           s->config.builtin(s->config.context,&s->ticket,1u,buffer,variable,offset,out)==1;
+}
+
 static int draw(Submission *s) {
     const CupOpeningCpuTicket *t=&s->ticket;
     CupOpeningCpuDraw d={0};
@@ -38,15 +74,24 @@ static int draw(Submission *s) {
     CupOpeningPreparedSamples samples;
     const CupOpeningSampleOwner owner={s,sample_epoch,texture,view};
     const CupOpeningFragmentPass *p=&cup_original_opening_fragments[t->pass];
+    const CupOpeningFragmentPass *vertex=&cup_original_opening_cpu_vertices[t->pass];
+    uint32_t vs[CUP_OPENING_RASTER_WORDS],ps[CUP_OPENING_RASTER_WORDS];
     if (!active(s) || s->config.capture(s->config.context,t,s->numbers,&d)!=1 ||
         !active(s) || d.proof!=CUP_OPENING_CPU_STATE || d.diagonal>1 ||
-        d.fragment_count!=p->constant_count ||
-        !cup_opening_eval_blit_vertices(t->pass,&d.vertices,&v) ||
+        !vertex_words(s,vertex,vs) ||
+        !cup_opening_pack_fragment_constants(p,&cup_original_opening_fragment_constants[t->pass],
+            s->numbers,t->pass,t->epoch,sample_epoch,pixel_builtin,s,ps,p->constant_count))
+        return 0;
+    const CupOpeningBlitVertexInputs in={
+        {d.corner_inputs[0],d.corner_inputs[1],d.corner_inputs[2],d.corner_inputs[3]},
+        vs,d.input_count,vertex->constant_count
+    };
+    if (!cup_opening_eval_blit_vertices(t->pass,&in,&v) ||
         !cup_opening_prepare_samples(&owner,t->pass,t->epoch,t->source,t->material,&samples))
         return 0;
     const CupOpeningScreenQuad quad={
-        {v.corners[0],v.corners[1],v.corners[2],v.corners[3]},d.fragment_constants,
-        v.count,d.fragment_count,d.diagonal
+        {v.corners[0],v.corners[1],v.corners[2],v.corners[3]},ps,
+        v.count,p->constant_count,d.diagonal
     };
     if (!cup_opening_raster_quad(p,&quad,&samples,t->epoch,&d.scratch) || !active(s))
         return 0;

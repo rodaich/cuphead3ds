@@ -1,4 +1,5 @@
 #include "cuphead_opening_submit_cpu.h"
+#include "cuphead_opening_fragment_constants.h"
 #include <assert.h>
 #include <string.h>
 
@@ -16,13 +17,20 @@ static const uint32_t ia[4][4]={
     {0xbf800000,0xbf800000,0,0x3f800000},
     {0x3f800000,0xbf800000,0,0x3f800000}
 };
-static const uint32_t color[]={0x3f800000};
+static const CupOpeningFragmentWord vertex_slot[]={ {2,3,1} },fragment_slot[]={ {1,0,0} };
+static const CupOpeningNamedRow vertex_named[]={ {2,3,{{0},{"unity","draw",12},{0},{0}}} };
+const CupOpeningNamedPass cup_original_opening_named[3]={ [1]={vertex_named,1} };
+const CupOpeningMaterialPass cup_original_opening_material_passes[3]={ {0} };
+const CupOpeningMaterialKey cup_original_opening_material_keys[7]={[1]={0,0,1}};
+static const CupOpeningFragmentConstant frag_named[]={ {{1,0,0},{"color","value",0},1} };
+const CupOpeningFragmentConstants cup_original_opening_fragment_constants[3]={ [1]={frag_named,1} };
 
 uint32_t cup_rt_generation(void) { return generation; }
 
 static int vertex(const uint32_t *in,const uint32_t *c,CupOpeningFragmentSample sample,
                   void *ctx,uint32_t out[4]) {
-    (void)c;(void)sample;(void)ctx;
+    (void)sample;(void)ctx;
+    if (!c || c[0]!=UINT32_C(0x80000000)) return 0;
     memcpy(out,in,16);
     return 1;
 }
@@ -31,17 +39,17 @@ static int fragment(const uint32_t *in,const uint32_t *c,CupOpeningFragmentSampl
     (void)in;
     uint32_t fx[4];
     if (mode==7) { ++generation; mode=0; }
-    if (c!=color || !sample(ctx,0,4,5,0.5f,0.5f,out) ||
+    if (!c || c[0]!=0x3f800000 || !sample(ctx,0,4,5,0.5f,0.5f,out) ||
         !sample(ctx,1,7,6,0.5f,0.5f,fx)) return 0;
     out[1]=fx[0];
     out[2]=c[0];
     return 1;
 }
 const CupOpeningFragmentPass cup_original_opening_cpu_vertices[3]={
-    [1]={.varying_count=4,.eval=vertex}
+    [1]={.constants=vertex_slot,.varying_count=4,.constant_count=1,.eval=vertex}
 };
 const CupOpeningFragmentPass cup_original_opening_fragments[3]={
-    [1]={.constant_count=1,.eval=fragment}
+    [1]={.constants=fragment_slot,.constant_count=1,.eval=fragment}
 };
 static const CupOpeningSampleRoute sites[]={
     {"src",4,5,CUP_OPENING_SOURCE},{"grain",7,6,CUP_OPENING_MATERIAL}
@@ -58,14 +66,19 @@ static int capture(void *ctx,const CupOpeningCpuTicket *t,const CupOpeningMateri
     ++captures;
     assert(!cup_opening_submit_cpu(ctx,generation,epoch,&source,&destination,&material,1,n));
     *out=(CupOpeningCpuDraw){
-        .vertices={.corner_inputs={ia[0],ia[1],ia[2],ia[3]},.input_count=4},
-        .fragment_constants=color,.fragment_count=1,.proof=CUP_OPENING_CPU_STATE,
+        .corner_inputs={ia[0],ia[1],ia[2],ia[3]},.input_count=4,.proof=CUP_OPENING_CPU_STATE,
         .scratch={scratch,2,1,8,8}
     };
     if (mode==1) out->proof &= ~CUP_OPENING_CPU_NO_OUTPUT_TESTS;
-    if (mode==2) out->vertices.corner_inputs[3]=ia[1];
+    if (mode==2) out->corner_inputs[3]=ia[1];
     if (mode==3) ++backend.frame;
-    if (mode==6) out->fragment_count=0;
+    return 1;
+}
+static int builtin(void *ctx,const CupOpeningCpuTicket *t,unsigned pixel,
+                   const char *buffer,const char *variable,uint32_t off,uint32_t *out) {
+    assert(active(ctx,t) && !pixel && strcmp(buffer,"unity")==0 && strcmp(variable,"draw")==0 && off==12);
+    if (mode==6) return 0;
+    *out=0x80000000;
     return 1;
 }
 static int resolve(void *ctx,const CupOpeningCpuTicket *t,const char *name,
@@ -94,21 +107,24 @@ static int publish(void *ctx,const CupOpeningCpuTicket *t,const CupOpeningRaster
 }
 int main(void) {
     backend=(CupOpeningSubmitCpu){.context=&backend,.frame=20,.active=active,.capture=capture,
-                                 .material_texture=resolve,.view=view,.publish=publish};
-    numeric=(CupOpeningMaterial){.material=&material,.generation=7,.epoch=9,.sealed=1};
+                                 .builtin=builtin,.material_texture=resolve,.view=view,.publish=publish};
+    numeric=(CupOpeningMaterial){.material=&material,.generation=7,.epoch=9,.sealed=1,
+                                 .keys={[1]=&material},.written=2,.values={[1]={0x3f800000}}};
     assert(!cup_opening_submit_cpu(&backend,7,8,&source,&destination,&material,1,&numeric));
     assert(!captures);
-    for (unsigned i=1;i<=7;i++) {
+    for (unsigned i=1;i<=8;i++) {
         mode=i;
+        if (mode==8) numeric.written=0;
         assert(!cup_opening_submit_cpu(&backend,7,9,&source,&destination,&material,1,&numeric));
         assert(!publishes && !target[0] && !backend.busy);
         backend.frame=20;
         generation=7;
+        numeric.written=2;
     }
     mode=0;
     assert(cup_opening_submit_cpu(&backend,7,9,&source,&destination,&material,1,&numeric));
     const uint8_t expected[]={11,44,255,255,11,44,255,255};
-    assert(captures==8 && views>=2 && publishes==1 && !backend.busy &&
+    assert(captures==9 && views>=2 && publishes==1 && !backend.busy &&
            memcmp(target,expected,sizeof target)==0);
     return 0;
 }

@@ -85,7 +85,8 @@ jobs:
             -O2 -std=c11 -Wall -Wextra -Werror -ffp-contract=off \
             -c "$native/cuphead_opening_raster.c" -o "$RUNNER_TEMP/cuphead-fx-raster.o"
           cc -std=c11 -O2 -Wall -Wextra -Werror -ffp-contract=off -fsanitize=undefined \
-            "$native"/cuphead_opening_{submit_cpu,submit_cpu_test,raster,sampler,quad_vertices,sample_routes}.c \
+            -ffunction-sections -Wl,--gc-sections \
+            "$native"/cuphead_opening_{submit_cpu,submit_cpu_test,raster,sampler,quad_vertices,sample_routes,fragment_constants,material}.c \
             -lm -o "$RUNNER_TEMP/cuphead-opening-submit-cpu-test"
           "$RUNNER_TEMP/cuphead-opening-submit-cpu-test"
           arm-none-eabi-gcc -march=armv6k -marm -mfloat-abi=hard -mfpu=vfp \
@@ -252,6 +253,7 @@ jobs:
             --require cup_original_opening_vertex_specs \
             --require cup_original_opening_cpu_vertices \
             --require cup_original_opening_fragments \
+            --require cup_original_opening_fragment_constants \
             --require cup_original_opening_sample_programs "${extra[@]}"
           phase=verify_existing_exports
           test "$failed" -eq 0
