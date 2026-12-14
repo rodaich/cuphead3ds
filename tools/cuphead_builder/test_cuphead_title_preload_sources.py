@@ -100,6 +100,61 @@ class TitlePreloadSourceTests(unittest.TestCase):
                 with self.assertRaisesRegex(source.SourceError,"^atlas_database_local_extent$"):
                     decode()
 
+    def test_location_database_binds_exact_private_serialize_field_and_complete_wire(self):
+        def index(kind,row):
+            return SimpleNamespace(table=SimpleNamespace(name=kind),row=row)
+        options=SimpleNamespace(fdPrivate=True,fdStatic=False,fdInitOnly=False,
+                                fdNotSerialized=False,fdLiteral=False)
+        fields={rid:SimpleNamespace(Name=name,Signature=bytes.fromhex(sig),Flags=options)
+                for rid,name,sig in source.LOCATION_FIELDS}
+        def named(name,ns="UnityEngine",**kw):
+            return SimpleNamespace(TypeName=name,TypeNamespace=ns,**kw)
+        base=named("ScriptableObject")
+        ctor=SimpleNamespace(Name=".ctor",Signature=bytes.fromhex("200001"),
+                             Flags=SimpleNamespace(mdStatic=False))
+        annotation=named("SerializeField",MethodList=[index("MethodDef",ctor)])
+        owner=named("AssetLocationDatabase","",Extends=index("TypeRef",base),
+                    Flags=SimpleNamespace(tdAutoLayout=True,tdInterface=False,tdAbstract=False),
+                    FieldList=[index("Field",f) for f in fields.values()])
+        ctor_ref=SimpleNamespace(Name=ctor.Name,Signature=ctor.Signature,Class=index("TypeRef",annotation))
+        attr=SimpleNamespace(Parent=index("Field",fields[0x1520]),Type=index("MemberRef",ctor_ref),
+                             Value=bytes.fromhex("01000000"))
+        table=SimpleNamespace(CustomAttribute=SimpleNamespace(rows=[attr]))
+        meta=SimpleNamespace(game=SimpleNamespace(net=SimpleNamespace(mdtables=table)),
+                             resolve_ref=Mock(side_effect=lambda t,r:(t,r,"UnityEngine.CoreModule")))
+        lookup=lambda t,k,r:owner if k=="TypeDef" and r==0x3a9 else fields[r]
+        with patch.object(source,"at",side_effect=lookup):
+            self.assertIs(source.prove_location_wire(meta),source.LOCATION_WIRE)
+            attr.Parent=index("Field",fields[0x1521])
+            with self.assertRaises(ValueError):
+                source.prove_location_wire(meta)
+            attr.Parent=index("Field",fields[0x1520])
+            meta.resolve_ref.side_effect=lambda t,r:(t,r,"same-name-decoy")
+            with self.assertRaises(ValueError):
+                source.prove_location_wire(meta)
+
+        def node(kind,name,*children,align=0):
+            return SimpleNamespace(m_Type=kind,m_Name=name,m_Children=children,m_MetaFlag=align)
+        def pointer_node(name):
+            return node("PPtr",name,node("SInt32","m_FileID"),node("SInt64","m_PathID"))
+        stock=node("MonoBehaviour","Base",pointer_node("m_GameObject"),node("UInt8","m_Enabled",align=0x4000),
+                   pointer_node("m_Script"),node("string","m_Name"))
+        head={"m_GameObject":{"m_FileID":0,"m_PathID":0},"m_Script":{"m_FileID":1,"m_PathID":19},"m_Enabled":1}
+        raw=struct.pack("<iqB3xiqi",0,0,1,1,19,0)+struct.pack("<ii",1,3)+b"BaZ\0"
+        obj=SimpleNamespace(assets_file=SimpleNamespace(unity_version="2017.4.9f1"),
+                            version=(2017,4,9),type=SimpleNamespace(name="MonoBehaviour"),
+                            byte_start=0,byte_size=len(raw),reader=SimpleNamespace(endian="<"),
+                            get_raw_data=lambda:raw)
+        with patch.object(source,"mono_stock",return_value=stock):
+            decoded=source.decode_original_db(obj,head,source.LOCATION_WIRE,"atlas_location")
+            self.assertEqual(decoded["dlcAssetNames"],["BaZ"])
+            self.assertNotIn("_dlcAssets",decoded)
+            for bad in (raw[:-1],raw+b"\0"*4):
+                obj.byte_size=len(bad)
+                obj.get_raw_data=lambda:bad
+                with self.assertRaisesRegex(source.SourceError,"^atlas_location_local_extent$"):
+                    source.decode_original_db(obj,head,source.LOCATION_WIRE,"atlas_location")
+
     @unittest.skipUnless(os.getenv("ARM11_CC"),"requires ARM11 compiler")
     def test_original_preload_shape_preserves_present_array_and_fresh_empty_miss(self):
         fixture=source.emit("fixture_title",((0x020003b2,tuple(map(source.units,("A","B","A")))),

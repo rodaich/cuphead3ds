@@ -39,13 +39,15 @@ DB_FIELDS=(
 )
 MAP_FIELDS=((0x1568,"sceneName","060e"),(0x1569,"assetNames","061d0e"))
 DB_WIRE=object()
+LOCATION_WIRE=object()
+LOCATION_FIELDS=((0x1520,"dlcAssetNames","061d0e"),(0x1521,"_dlcAssets","0615123d010e"))
 
 
 SOURCE_PHASES=frozenset({
     "resource_index", "startup_resource", "startup_forest", "source_stability",
-    "bundle_managed_route", "bundle_loader_scope", "bundle_objects",
+    "bundle_managed_route", "bundle_location_schema", "bundle_loader_scope", "bundle_objects",
     *(f"{bank}_location{suffix}" for bank in ("atlas","music") for suffix in (
-        "_script","_payload","_pointer","_names")),
+        "_script","_payload","_pointer","_names","_local_header","_local_extent")),
     *(f"{bank}_{step}" for bank in ("atlas","music") for step in (
         "singleton_site", "loader_script", "loader_payload", "database_pointer",
         "database_script", "database_payload", "database_local_header",
@@ -99,12 +101,43 @@ def prove_db_wire(md,raw,db,mapping):
     return DB_WIRE
 
 
-def wire_tree(stock):
+def prove_location_wire(md):
+    t=md.game.net.mdtables
+    owner=at(t,"TypeDef",0x3a9)
+    need(type_name(owner)=="AssetLocationDatabase" and table_name(owner.Extends)=="TypeRef" and
+         owner.Flags.tdAutoLayout and not owner.Flags.tdInterface and not owner.Flags.tdAbstract)
+    _,base,module=md.resolve_ref(t,owner.Extends.row)
+    need(type_name(base)=="UnityEngine.ScriptableObject" and module=="UnityEngine.CoreModule")
+    needs=[]
+    for (rid,name,sig),slot in zip(LOCATION_FIELDS,owner.FieldList):
+        f=at(t,"Field",rid)
+        need(slot.row is f and str(f.Name)==name and blob(f.Signature).hex()==sig and f.Flags.fdPrivate and
+             not (f.Flags.fdStatic or f.Flags.fdNotSerialized or f.Flags.fdInitOnly or f.Flags.fdLiteral))
+        needs.append(f)
+    need(len(owner.FieldList)==len(needs)==2)
+    attrs=[a for a in rows(t,"CustomAttribute") if table_name(a.Parent)=="Field" and
+           any(a.Parent.row is f for f in needs)]
+    need(len(attrs)==1 and attrs[0].Parent.row is needs[0] and table_name(attrs[0].Type)=="MemberRef" and
+         blob(attrs[0].Value)==bytes.fromhex("01000000"))
+    attr=attrs[0].Type.row
+    need(table_name(attr.Class)=="TypeRef" and type_name(attr.Class.row)=="UnityEngine.SerializeField" and
+         str(attr.Name)==".ctor" and blob(attr.Signature)==bytes.fromhex("200001"))
+    _,definition,module=md.resolve_ref(t,attr.Class.row)
+    need(type_name(definition)=="UnityEngine.SerializeField" and module=="UnityEngine.CoreModule" and
+         sum(str(m.row.Name)==".ctor" and blob(m.row.Signature)==bytes.fromhex("200001") and
+             not m.row.Flags.mdStatic for m in definition.MethodList)==1)
+    return LOCATION_WIRE
+
+
+def wire_tree(stock,wire=DB_WIRE):
     def node(kind,name,*children):
         return SimpleNamespace(m_Type=kind,m_Name=name,m_Children=children,m_MetaFlag=0)
     def strings(name):
         return node("vector",name,node("Array","Array",node("int","size"),node("string","data")))
     need(stock.m_Type=="MonoBehaviour" and tuple(n.m_Name for n in stock.m_Children)==HEADER)
+    if wire is LOCATION_WIRE:
+        return node("MonoBehaviour","Base",*stock.m_Children,strings(LOCATION_FIELDS[0][1]))
+    need(wire is DB_WIRE)
     db_rows=node("vector",DB_FIELDS[2][1],node("Array","Array",node("int","size"),
                  node("SceneAssetMapping","data",node("string",MAP_FIELDS[0][1]),strings(MAP_FIELDS[1][1]))))
     return node("MonoBehaviour","Base",*stock.m_Children,strings(DB_FIELDS[0][1]),strings(DB_FIELDS[1][1]),db_rows)
@@ -119,16 +152,16 @@ def mono_stock(version):
 def decode_original_db(obj,header,wire,label):
     with source_phase(label+"_local_header"):
         version=getattr(obj.assets_file,"unity_version",None)
-        need(wire is DB_WIRE and obj.type.name=="MonoBehaviour" and isinstance(version,str) and
+        need(wire in (DB_WIRE,LOCATION_WIRE) and obj.type.name=="MonoBehaviour" and isinstance(version,str) and
              VERSION.fullmatch(version) and type(obj.byte_start) is int and obj.byte_start>=0 and
              obj.byte_start%4==0 and type(obj.byte_size) is int and 0<obj.byte_size<=8*1024*1024)
-        tree=wire_tree(mono_stock(obj.version))
+        tree=wire_tree(mono_stock(obj.version),wire)
     with source_phase(label+"_local_extent"):
         data=obj.get_raw_data()
         need(type(data) is bytes and len(data)==obj.byte_size)
         parsed=exact_tree_bytes(tree,data,obj.reader.endian)
         need(isinstance(parsed,dict) and all(parsed.get(key)==value for key,value in header.items()))
-        for _,name,_ in DB_FIELDS[:2]:
+        for _,name,_ in DB_FIELDS[:2] if wire is DB_WIRE else LOCATION_FIELDS[:1]:
             bank=parsed.get(name)
             need(type(bank) is list and len(bank)<=2048)
             for entry in bank:
@@ -197,7 +230,8 @@ def parsed_script(resources,node,schemas,expected,required,label,wire=None):
                                                  resolver.readers[path],resolver,schemas)
                 need(all(k in keys for k in required) and valid(tree))
             except SOURCE_ERRORS:
-                if expected!="RuntimeSceneAssetDatabase" or wire is not DB_WIRE:
+                if not ((expected=="RuntimeSceneAssetDatabase" and wire is DB_WIRE) or
+                        (expected=="AssetLocationDatabase" and wire is LOCATION_WIRE)):
                     raise
                 tree=decode_original_db(obj,head,wire,label)
                 need(valid(tree))
@@ -272,7 +306,7 @@ def source_inputs(data,prefab_key,title_key,loader,wire=None,route_context=None)
     return tuple(results)
 
 
-def location_banks(data,ctx):
+def location_banks(data,ctx,wire):
     r=ctx["resources"]
     digests=ctx["checksums"]
     with source_phase("bundle_loader_scope"):
@@ -301,7 +335,7 @@ def location_banks(data,ctx):
         with source_phase(pre+"_location_pointer"):
             db=r.follow(node,tree[field],"MonoBehaviour")
         mapped,db_sources=parsed_script(r,db,ctx["schemas"],"AssetLocationDatabase",("dlcAssetNames",),
-                                       pre+"_location")
+                                       pre+"_location",wire)
         with source_phase(pre+"_location_names"):
             names=mapped["dlcAssetNames"]
             need(mapped.get("m_GameObject")=={"m_FileID":0,"m_PathID":0} and type(names) is list and len(names)<=2048)
@@ -362,9 +396,12 @@ def main(argv=None):
             methods=read_methods(args.methods,GAME)
             title,prefab,wire=proof(md,methods,image)
             prefixes=None
+            location_wire=None
             if args.private_routes is not None:
                 with source_phase("bundle_managed_route"):
                     prefixes=bundle_routes.prove(md,methods)
+                with source_phase("bundle_location_schema"):
+                    location_wire=prove_location_wire(md)
         finally:
             md.close()
         selection=select_scene(create_index(data),"1",require_level=True)
@@ -376,7 +413,7 @@ def main(argv=None):
         need(file_sha(assembly)==image)
         exclusive_write(args.private_source,emit(title,rows))
         if ctx is not None:
-            dlc=location_banks(data,ctx)
+            dlc=location_banks(data,ctx,location_wire)
             with source_phase("bundle_objects"):
                 root=data.resolve(strict=True)/"StreamingAssets"/"AssetBundles"
                 verified=bundle_routes.prepare(root,prefixes,rows,dlc,args.private_routes)
