@@ -12,7 +12,7 @@ permissions:
 jobs:
   private-levels:
     runs-on: windows-latest
-    timeout-minutes: 45
+    timeout-minutes: 55
     steps:
       - uses: actions/checkout@v4
         with:
@@ -28,7 +28,32 @@ jobs:
           msystem: UCRT64
           update: true
           cache: false
-          install: mingw-w64-ucrt-x86_64-arm-none-eabi-gcc
+          install: >-
+            mingw-w64-ucrt-x86_64-arm-none-eabi-gcc
+            mingw-w64-ucrt-x86_64-gcc
+      - name: Build pinned public shader assembler
+        shell: pwsh
+        env:
+          MSYS2_LOCATION: ${{ steps.armtools.outputs.msys2-location }}
+        run: |
+          @'
+          import os,pathlib,subprocess
+          root=pathlib.Path(os.environ["RUNNER_TEMP"])/"cuphead-picasso"
+          tools=pathlib.Path(os.environ["MSYS2_LOCATION"])/"ucrt64"/"bin"
+          os.environ["PATH"]=str(tools)+os.pathsep+os.environ["PATH"]
+          rev="d522455ea59cd5cb9219c699b93eb7750039233c"
+          def git(*args):
+              return subprocess.check_output(["git","-C",str(root),*args],text=True).strip()
+          root.mkdir()
+          git("init","-q")
+          git("fetch","-q","--depth=1","https://github.com/devkitPro/picasso.git",rev)
+          git("checkout","-q","--detach","FETCH_HEAD")
+          if git("rev-parse","HEAD")!=rev: raise SystemExit("Unexpected public assembler revision")
+          subprocess.run([str(tools/"g++.exe"),"-O2",'-DPACKAGE_STRING="picasso-private-ci"',
+                          str(root/"source/picasso_assembler.cpp"),str(root/"source/picasso_frontend.cpp"),
+                          "-o",str(root/"picasso.exe")],check=True)
+          '@ | python -
+          if ($LASTEXITCODE -ne 0) { throw "Public shader assembler build failed" }
       - name: Load original installation privately
         shell: pwsh
         env:
@@ -147,6 +172,77 @@ jobs:
           print(f"Private levels linkage: units={units} resolved={len(resolved)} pending={len(pending)} link=true executable=false")
           '@ | python -
           if ($LASTEXITCODE -ne 0) { throw "Private portable runtime link failed" }
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+          architecture: x64
+      - name: Validate the existing private exports in one ARM link
+        shell: pwsh
+        env:
+          MSYS2_LOCATION: ${{ steps.armtools.outputs.msys2-location }}
+        run: |
+          python -m pip install UnityPy==1.25.4 Pillow dnfile dncil pyelftools unicorn
+          if ($LASTEXITCODE -ne 0) { throw "Private compiler dependencies unavailable" }
+          python -m pip install TypeTreeGeneratorAPI==0.0.10
+          if ($LASTEXITCODE -ne 0) { Write-Host "Optional managed typetree generator unavailable." }
+          @'
+          import os,pathlib,subprocess,sys
+          from tools.cuphead_builder import cuphead_arm11_runtime_link as core
+          from tools.cuphead_builder import cuphead_private_object_bind as binder
+          root=pathlib.Path(os.environ["CUP_LEVELS_PRIVATE"])
+          toolchain=pathlib.Path(os.environ["MSYS2_LOCATION"])/"ucrt64"/"bin"
+          os.environ["PATH"]=str(toolchain)+os.pathsep+os.environ["PATH"]
+          cc=(str(toolchain/"arm-none-eabi-gcc.exe"),)
+          nm=(str(toolchain/"arm-none-eabi-nm.exe"),)
+          picasso=pathlib.Path(os.environ["RUNNER_TEMP"])/"cuphead-picasso"/"picasso.exe"
+          def run(*args):
+              subprocess.run([str(a) for a in args],capture_output=True,check=True)
+          def module(name,*args):
+              run(sys.executable,"-m","tools.cuphead_builder."+name,*args)
+          phase="managed_scan"
+          try:
+              module("cuphead_opening_managed_scan",root)
+              game=pathlib.Path((root/"game-path").read_text(encoding="utf-8"))
+              methods=root/"CUPHEAD-MANAGED-METHODS.jsonl"
+              index=root/"CUPHEAD-MANAGED-TYPE-INDEX.json"
+              phase="existing_graphics_export"
+              module("cuphead_start_fx_shader_source",game,methods,
+                     "--private-receipt",root/"opening.json",
+                     "--private-dxbc-index",root/"dxbc.json",
+                     "--private-setup-source",root/"setup.c",
+                     "--private-pica-source",root/"opening-vertex.c",
+                     "--private-fragment-source",root/"opening-fragment.c",
+                     "--private-cpu-vertex-source",root/"opening-cpu-vertex.c",
+                     "--picasso",picasso)
+              inputs=[root/"levels.o"]
+              for name in ("opening-vertex","opening-fragment","opening-cpu-vertex"):
+                  phase="compile_"+name
+                  obj=root/(name+".o")
+                  run(*cc,*core.FLAGS,"-std=c11","-O2","-Wall","-Wextra","-Werror",
+                      "-fno-fast-math","-ffp-contract=off","-I",core.NATIVE,
+                      "-c",root/(name+".c"),"-o",obj)
+                  inputs.append(obj)
+              for kind in ("transform","renderer"):
+                  phase="existing_"+kind+"_export"
+                  obj=root/(kind+".o")
+                  module("cuphead_private_existing_exports",kind,"--installation",game,
+                         "--methods",methods,"--type-index",index,"--output",obj,
+                         "--cc","arm-none-eabi-gcc")
+                  inputs.append(obj)
+              phase="combined_private_link"
+              # Require every approved provider except the unresolved sampler.
+              # Keep the private linked object inside this runner; no artifact.
+              sampler="cup_original_screen_fx_samplers"
+              expected=core.PRIVATE_INPUTS-{sampler}
+              resolved,pending,system=binder.bind(cc,nm,root/"portable-core.o",inputs,
+                  required=expected,output=root/"combined-core.o")
+              if resolved!=expected or pending!={sampler}:
+                  raise ValueError("combined_private_import_contract")
+          except (ValueError,OSError,subprocess.CalledProcessError):
+              raise SystemExit("Combined private linkage failed: "+phase) from None
+          print(f"Combined private linkage: resolved={len(resolved)} pending={len(pending)} system={len(system)} executable=false")
+          '@ | python -
+          if ($LASTEXITCODE -ne 0) { throw "Combined private runtime link failed" }
       - name: Remove originals, receipts and generated objects
         if: ${{ always() }}
         shell: pwsh
