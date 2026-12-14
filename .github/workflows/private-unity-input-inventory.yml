@@ -5,6 +5,8 @@ on:
     branches: [fix/cil-reference-ops]
     paths:
       - .github/workflows/private-unity-input-inventory.yml
+      - tools/cuphead_builder/managed_native_preflight.py
+      - tools/cuphead_builder/test_managed_native_preflight.py
 permissions:
   contents: read
 jobs:
@@ -15,7 +17,7 @@ jobs:
       - uses: actions/checkout@v4
       - name: Install generic metadata reader
         run: python3 -m pip install 'UnityPy>=1.20,<2' dnfile dncil
-      - name: Run generic reference, value ABI, MethodSpec and interface return metadata tests
+      - name: Run generic ABI, interface and resource ancestry tests
         working-directory: tools/cuphead_builder
         run: python3 -m unittest test_unity_reference_index test_unity_scene_bridge test_managed_script_index test_callback_dependency_audit test_managed_call_graph test_managed_native_preflight test_managed_native_layout test_native_string_fixture test_native_static_fixture test_native_object_fixture
       - name: Check configured archive and scene metadata only
@@ -131,6 +133,7 @@ jobs:
                           callback_audits=[]
                           call_graphs=[]
                           native_preflights=[]
+                          core_cached=None
                           def load_external(reference):
                               member=select_archive_member(reference,[rec['Path'] for rec in records],entry['Path'])
                               if member in external_cache:
@@ -177,6 +180,30 @@ jobs:
                                               subprocess.run(["7z","x","-so","-spd",sys.argv[2],"--",member],stdout=f,stderr=subprocess.DEVNULL,check=True,timeout=180)
                                           if dll.stat().st_size!=dll_size:
                                               raise ValueError("assembly size mismatch")
+                                          # Audit type inheritance from the matching local engine assembly.
+                                          # Keep the engine module ephemeral; never publish its bytes.
+                                          managed_dir=member.replace(chr(92),"/").rsplit("/",1)[0].lower()
+                                          core_candidates=[rec for rec in records
+                                              if rec["Path"].replace(chr(92),"/").lower()
+                                              ==managed_dir+"/unityengine.coremodule.dll"]
+                                          core=pathlib.Path(tmp)/"UnityEngine.CoreModule.dll"
+                                          if len(core_candidates)==1:
+                                              core_entry=core_candidates[0]
+                                              core_size=int(core_entry.get("Size","0") or "0")
+                                              if 0<core_size<=256*1024*1024:
+                                                  if core_cached!=core_entry["Path"]:
+                                                      core_cached=None
+                                                      with core.open("wb") as f:
+                                                          subprocess.run(["7z","x","-so","-spd",sys.argv[2],"--",core_entry["Path"]],stdout=f,stderr=subprocess.DEVNULL,check=True,timeout=180)
+                                                      if core.stat().st_size!=core_size:
+                                                          raise ValueError("framework assembly size mismatch")
+                                                      core_cached=core_entry["Path"]
+                                              else:
+                                                  core.unlink(missing_ok=True)
+                                                  core_cached=None
+                                          else:
+                                              core.unlink(missing_ok=True)
+                                              core_cached=None
                                           methods=inspect_assembly(dll,identity)
                                           callback_audits.append(audit_lifecycle(dll,identity))
                                           call_graphs.append(audit_closure(dll,identity))
