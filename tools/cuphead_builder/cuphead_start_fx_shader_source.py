@@ -426,8 +426,22 @@ def main(argv=None):
                 stages=[row for shader_pass in registers for variants in shader_pass.values() for row in variants]
                 print(f"Original opening shader registers: stages={len(stages)} "
                       f"sample_sites={sum(len(row['samples']) for row in stages)}; gpu_draw=false")
+            texture_routes=None
+            if registers is not None:
+                from .cuphead_opening_texture_routes import opening_texture_routes
+                try:
+                    texture_routes=opening_texture_routes(shader_tree,passes,registers)
+                except (ValueError,KeyError,TypeError,IndexError):
+                    print("Original opening texture routes: phase=opening_texture_route_shape; gpu_draw=false")
+                else:
+                    sites=[site for shader_pass in texture_routes for stages in shader_pass.values()
+                           for row in stages for site in row["sites"]]
+                    resolved=sum(site["route"] is not None for site in sites)
+                    reasons=sorted({site["unresolved"] for site in sites if site["unresolved"]})
+                    print(f"Original opening texture routes: samples={resolved}/{len(sites)} "
+                          f"unresolved={','.join(reasons) or 'none'}; gpu_draw=false")
             exclusive_write(args.private_dxbc_index,json.dumps(
-                dict(schema="cuphead-opening-dxbc-v3",shader=receipt["sha256"],passes=passes,bindings=bindings,registers=registers),
+                dict(schema="cuphead-opening-dxbc-v3",shader=receipt["sha256"],passes=passes,bindings=bindings,registers=registers,texture_routes=texture_routes),
                 allow_nan=False).encode("utf-8")+b"\n")
         except ValueError as error:
             code=str(error)

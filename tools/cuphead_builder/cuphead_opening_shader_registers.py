@@ -79,7 +79,8 @@ def shader_registers(program):
             tex, = slots(parsed[2], 7, 1)
             sampler, = slots(parsed[3], 6, 1)
             samples.append(dict(offset=inst["offset"], opcode=op, texture=tex,
-                                sampler=sampler, operands=parsed))
+                                sampler=sampler, control=inst["control"],
+                                extensions=inst["extensions"], operands=parsed))
     need(all(row["texture"] in result["textures"] and row["sampler"] in result["samplers"]
              for row in samples), "opening_register_undeclared")
     result["samples"] = samples
