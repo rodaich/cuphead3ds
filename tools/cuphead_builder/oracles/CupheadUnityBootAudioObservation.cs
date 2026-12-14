@@ -670,11 +670,65 @@ public static class CupheadUnityBootAudioObservation
         });
     }
 
+    private static WeakReference[] OpeningTextureOrder;
+
+    private static void CaptureOpeningMaterial(Material material,int pass)
+    {
+        Capture("opening-material-values.private.txt",writer=>{
+            Check(material!=null && pass>=0 && pass<3 &&
+                  UnityEngine.SceneManagement.SceneManager.GetActiveScene().buildIndex==0 &&
+                  SystemInfo.graphicsDeviceType==UnityEngine.Rendering.GraphicsDeviceType.Direct3D11,
+                  "opening_material_scope");
+            string dir=Environment.GetEnvironmentVariable("CUPHEAD_AUDIO_PROBE_PRIVATE");
+            string file=Path.Combine(dir,"opening-keys.private.txt");
+            Check(new FileInfo(file).Length<=512,"opening_material_keys");
+            string[] keys=File.ReadAllLines(file);
+            Check(keys.Length==7,"opening_material_keys");
+            writer.Write("cuphead-opening-material-values-v1");
+            Word(writer,pass);
+            writer.WriteLine();
+            for(int i=0;i<keys.Length;i++) {
+                string key=keys[i];
+                Check(key.Length>0 && key.Length<=64,"opening_material_property");
+                if (i==1) {
+                    writer.Write("F");
+                    Word(writer,FloatWord(material.GetFloat(key)));
+                } else if (i==2) {
+                    var match=material.GetTexture(key);
+                    int index=-1;
+                    WeakReference[] ordered=OpeningTextureOrder;
+                    if (ordered!=null && match!=null) {
+                        for(int j=0;j<ordered.Length;j++) {
+                            var candidate=ordered[j].Target as Texture2D;
+                            if (candidate==null || candidate!=match) continue;
+                            Check(index<0,"opening_material_texture_identity");
+                            index=j;
+                        }
+                    }
+                    writer.Write("T");
+                    Word(writer,index);
+                } else {
+                    Vector4 value=material.GetVector(key);
+                    writer.Write("V");
+                    Word(writer,FloatWord(value.x));
+                    Word(writer,FloatWord(value.y));
+                    Word(writer,FloatWord(value.z));
+                    Word(writer,FloatWord(value.w));
+                }
+                writer.WriteLine();
+            }
+            writer.WriteLine("end");
+        });
+    }
+
     public static void ObserveOpeningMaterialBlit(Texture source,RenderTexture destination,Material material,int pass)
     {
+        bool first=System.Threading.Interlocked.Exchange(ref OpeningBlitCaptured,1)==0;
+        if (first && Environment.GetEnvironmentVariable("CUPHEAD_GRAPHICAL_READBACK")=="1")
+            CaptureOpeningMaterial(material,pass);
         // Keep the original synchronous API call and its exceptions intact.
         Graphics.Blit(source,destination,material,pass);
-        if (System.Threading.Interlocked.Exchange(ref OpeningBlitCaptured,1)!=0) return;
+        if (!first) return;
         Capture("opening-material-blit.private.txt",writer=>{
             var sourceTarget=source as RenderTexture;
             Check(sourceTarget!=null && material!=null && pass>=0 && pass<3,"opening_blit_source");
@@ -699,6 +753,7 @@ public static class CupheadUnityBootAudioObservation
             Check(textures!=null && textures.GetType()==typeof(Texture2D[]) &&
                   textures.Length>0 && textures.Length<=4096,"screen_fx_array");
             var instances=new List<int>();
+            var ordered=new WeakReference[textures.Length];
             writer.Write("cuphead-screen-fx-order-v1");
             Word(writer,textures.Length);
             writer.WriteLine();
@@ -707,6 +762,7 @@ public static class CupheadUnityBootAudioObservation
                 Check(texture!=null && texture.GetType()==typeof(Texture2D) &&
                       !instances.Contains(texture.GetInstanceID()),"screen_fx_object");
                 instances.Add(texture.GetInstanceID());
+                ordered[i]=new WeakReference(texture);
                 Check(texture.width>0 && texture.width<=32768 && texture.height>0 && texture.height<=32768 &&
                       texture.mipmapCount>0 && texture.mipmapCount<=32,"screen_fx_texture");
                 writer.Write("T");
@@ -718,6 +774,7 @@ public static class CupheadUnityBootAudioObservation
                 writer.WriteLine();
             }
             writer.WriteLine("end");
+            OpeningTextureOrder=ordered;
         });
     }
 

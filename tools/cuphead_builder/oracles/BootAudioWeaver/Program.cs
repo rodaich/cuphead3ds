@@ -453,6 +453,24 @@ static class Program
 
     // Only the exact four-argument stock material Blit. The observation
     // trampoline forwards unchanged arguments and calls Graphics.Blit once.
+    static void WriteOpeningKeys(ModuleDefinition game,string path)
+    {
+        var method=game.Types.Single(t=>t.FullName=="ChromaticAberrationFilmGrain")
+            .Methods.Single(m=>m.Name=="OnRenderImage" && m.MetadataToken.ToUInt32()==0x06000d57);
+        var indices=new[]{9,15,39,114,126,132,138};
+        var keys=indices.Select(i=>{
+            var op=method.Body.Instructions[i];
+            Require(op.OpCode==OpCodes.Ldstr && op.Operand is string);
+            var key=(string)op.Operand;
+            Require(System.Text.RegularExpressions.Regex.IsMatch(key,@"\A[A-Za-z_][A-Za-z0-9_]{0,63}\z"));
+            return key;
+        }).ToArray();
+        Require(keys.Distinct(StringComparer.Ordinal).Count()==7);
+        using var stream=new FileStream(path,FileMode.CreateNew,FileAccess.Write,FileShare.None);
+        using var writer=new StreamWriter(stream,System.Text.Encoding.ASCII);
+        foreach(var key in keys) writer.WriteLine(key);
+    }
+
     static void ObserveOpeningMaterialBlit(ModuleDefinition game,TypeDefinition observer,string assembly,bool original)
     {
         string[] args={"UnityEngine.Texture","UnityEngine.RenderTexture","UnityEngine.Material","System.Int32"};
@@ -640,7 +658,7 @@ static class Program
         string temporary=null;
         bool created=false;
         try {
-            Require(args.Length==2);
+            Require(args.Length==2 || args.Length==3);
             string managed=Path.GetFullPath(args[0]),games=Path.Combine(managed,"Assembly-CSharp.dll");
             string helper=Path.GetFullPath(args[1]);
             Require(string.Equals(managed,Path.GetDirectoryName(helper),StringComparison.OrdinalIgnoreCase));
@@ -696,6 +714,12 @@ static class Program
                 ObserveOnlineBoundary(game,observer,assembly,true);
                 phase="weave_opening_blit_refused";
                 ObserveOpeningMaterialBlit(game,observer,assembly,true);
+                if (args.Length==3) {
+                    phase="weave_opening_keys_refused";
+                    string keyFile=Path.GetFullPath(args[2]);
+                    Require(Path.GetFileName(keyFile)=="opening-keys.private.txt");
+                    WriteOpeningKeys(game,keyFile);
+                }
                 phase="weave_write_refused";
                 using var output=new FileStream(temporary,FileMode.CreateNew,FileAccess.ReadWrite,FileShare.None);
                 created=true;

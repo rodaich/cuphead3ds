@@ -497,6 +497,48 @@ def opening_readback(records, blit):
     return tuple(labels)
 
 
+def opening_material_values(raw, blit, order_count):
+    """Join managed material values to the same completed call and texture bank."""
+    import struct
+    phase="opening_material_values_unverified"
+    _need(opening_blit_phase(blit)==("opening_scene0","d3d11","explicit") and
+          0<order_count<=4096 and len(raw)<=1024,phase)
+    header,*rest=blit.decode("ascii").splitlines()
+    width,height=map(int,rest[0].split(" ")[1:3])
+    lines=raw.decode("ascii").splitlines()
+    _need(len(lines)==9 and lines[0]=="cuphead-opening-material-values-v1 "+header.split(" ")[3]
+          and lines[-1]=="end",phase)
+    values=[]
+    for line,tag,count in zip(lines[1:-1],("V","F","T","V","V","V","V"),(4,1,1,4,4,4,4)):
+        fields=line.split(" ")
+        _need(len(fields)==count+1 and fields[0]==tag and
+              all(re.fullmatch(r"-?[0-9]{1,10}",x) for x in fields[1:]),phase)
+        words=tuple(map(int,fields[1:]))
+        _need(all(-(1<<31)<=w<(1<<31) for w in words),phase)
+        values.append(words)
+    def bits(x):
+        return struct.unpack("<i",struct.pack("<f",x))[0]
+    _need(values[3]==(bits(width),bits(height),0,0) and -1<=values[2][0]<order_count,phase)
+    return values
+
+
+def report_opening_material(records, order_count):
+    data=records/"opening-material-values.private.txt"
+    if not data.with_name(data.name+".entered").is_file():
+        return
+    blit=records/"opening-material-blit.private.txt"
+    try:
+        _need(not any(p.with_name(p.name+x).exists() for p in (data,blit)
+                      for x in (".refused",".duplicate")),"opening_material_values_unverified")
+        values=opening_material_values(_read_bounded(data,1024),_read_bounded(blit,512),order_count)
+    except (OSError,ValueError):
+        print("Original Windows opening material values: phase=unverified gpu_constants=false azahar=false")
+    else:
+        texture="ordered" if values[2][0]>=0 else "unresolved"
+        print(f"Original Windows opening material values: phase=verified numeric_properties=6 "
+              f"texture={texture} gpu_constants=false azahar=false")
+
+
 def report_opening_blit(records):
     file=records/"opening-material-blit.private.txt"
     markers=[file.with_name(file.name+x) for x in (".entered",".refused",".duplicate")]
@@ -605,6 +647,7 @@ def main():
                                         "ordered_cab_path_ids":order},
                                        separators=(",",":")).encode("ascii"))
             exclusive_write(root/"screen-fx-plan.private.c",fx_plan.encode("ascii"))
+            report_opening_material(records,len(order))
             print(f"Original first Start FX Windows: textures={len(order)} order_verified=true "
                   "ordered_texture_plan=true execution_3ds=false")
             from .cuphead_start_fx_payload import OpeningTextureFormat,emit_payload_catalog,prepare_payload

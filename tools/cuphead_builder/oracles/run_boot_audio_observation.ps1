@@ -44,7 +44,9 @@ try {
     if ($LASTEXITCODE -ne 0) { throw 'weaver build' }
     $phase = 'edition_or_weave_refused'
     $original = (Get-FileHash -LiteralPath (Join-Path $managed 'Assembly-CSharp.dll')).Hash
-    $weave = @(& dotnet (Join-Path $build 'BootAudioWeaver.dll') "$managed" "$helper" 2>$null)
+    $openingArgs = @()
+    if ($Mode -eq 'graphical') { $openingArgs += (Join-Path $receipt 'opening-keys.private.txt') }
+    $weave = @(& dotnet (Join-Path $build 'BootAudioWeaver.dll') "$managed" "$helper" @openingArgs 2>$null)
     if ($LASTEXITCODE -ne 0 -or $weave.Count -ne 1 -or $weave[0] -cne 'weave_complete') {
         $weavePhases = @(
             'weave_configuration_refused','weave_game_digest_refused','weave_module_read_refused',
@@ -58,7 +60,7 @@ try {
             'weave_startup_progress_prefix_refused','weave_startup_progress_readback_refused',
             'weave_cuphead_init_prefix_refused','weave_cuphead_init_readback_refused',
             'weave_online_boundary_prefix_refused','weave_online_boundary_readback_refused',
-            'weave_opening_blit_refused','weave_opening_blit_readback_refused'
+            'weave_opening_blit_refused','weave_opening_blit_readback_refused','weave_opening_keys_refused'
         )
         if ($weave.Count -eq 1 -and $weavePhases -ccontains $weave[0]) { $phase = $weave[0] }
         throw 'weave refused'

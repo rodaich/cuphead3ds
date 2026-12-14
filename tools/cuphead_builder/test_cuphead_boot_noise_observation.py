@@ -325,3 +325,17 @@ class OpeningMaterialBlitTests(unittest.TestCase):
             receipt.write_text(raw,encoding="ascii")
             (root/"opening-destination.private.rgba").write_bytes(b"abcddcb")
             with self.assertRaises(ValueError): opening_readback(root,blit)
+
+
+    def test_opening_material_joins_pass_dimensions_and_ordered_texture(self):
+        from tools.cuphead_builder.cuphead_boot_noise_observation import opening_material_values
+        blit=(b"cuphead-opening-material-blit-v1 0 1 2 1\n"
+              b"R 2 1 0 1 0 0\nR 1 2 0 1 0 0\nend\n")
+        raw=(b"cuphead-opening-material-values-v1 2\nV 0 -2147483648 3 4\nF -9\nT 6\n"
+             b"V 1073741824 1065353216 0 0\nV 1 2 3 4\nV 1 2 3 4\nV 0 0 0 0\nend\n")
+        values=opening_material_values(raw,blit,7)
+        self.assertEqual(values[0][1],-(1<<31))
+        self.assertEqual(values[2],(6,))
+        for corrupt in (raw.replace(b"T 6",b"V 6"),raw.replace(b"T 6",b"T 7"),
+                        raw.replace(b"v1 2",b"v1 1"),raw.replace(b"1073741824",b"1065353216")):
+            with self.assertRaises(ValueError): opening_material_values(corrupt,blit,7)
