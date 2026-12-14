@@ -161,3 +161,51 @@ int main(void) {
                                 "-I",str(native),str(native/"cuphead_opening_sample_routes.c"),
                                 str(d/"routes.c"),str(d/"test.c"),"-o",str(d/"test")],check=True)
                 subprocess.run([str(d/"test")],check=True)
+
+    def test_native_sample_fragment_rasterizes_a_complete_controlled_quad(self):
+        from pathlib import Path
+        import shutil
+        import subprocess
+        import tempfile
+        from tools.cuphead_builder.cuphead_opening_fragment_c import emit_fragment_pack
+        if not shutil.which("cc"):
+            self.skipTest("needs C compiler")
+        with tempfile.TemporaryDirectory() as tmp:
+            d=Path(tmp)
+            plan=lower_pixel(*fixture())
+            (d/"kernel.c").write_bytes(emit_fragment_pack([plan]*3))
+            (d/"test.c").write_text(r'''
+#include "cuphead_opening_raster.h"
+#include <assert.h>
+#include <string.h>
+
+int main(void) {
+    const uint8_t src[]={255,0,0,255, 0,255,0,255, 0,0,255,255, 64,96,128,192};
+    uint8_t pixels[20]; memset(pixels,112,sizeof pixels);
+    const CupOpeningMip mip={src,sizeof src,8,2,2};
+    const uint32_t tl[]={0,0},tr[]={0x3f800000u,0},bl[]={0,0x3f800000u},
+                   br[]={0x3f800000u,0x3f800000u};
+    const CupOpeningScreenQuad q={{tl,tr,bl,br},0,2,0,1};
+    CupOpeningPreparedSamples s={.count=1,.epoch=2,.sites={
+        {{&mip,1,CUP_OPENING_CLAMP,CUP_OPENING_CLAMP,CUP_OPENING_POINT,
+           CUP_OPENING_POINT,CUP_OPENING_POINT},3,1}}};
+    const CupOpeningFragmentPass *p=&cup_original_opening_fragments[0];
+    CupOpeningRasterSurface r={pixels,2,2,12,sizeof pixels};
+    assert(!cup_opening_raster_quad(p,&q,&s,1,&r));
+    assert(pixels[0]==112);
+    assert(cup_opening_raster_quad(p,&q,&s,2,&r));
+    const uint8_t want[]={0,0,255,255, 0,255,0,255, 112,112,112,112, 255,0,0,255,128,96,64,192};
+    assert(!memcmp(pixels,want,sizeof want));
+    s.sites[0].view.mag_filter=CUP_OPENING_LINEAR;
+    pixels[0]=112;
+    assert(!cup_opening_raster_quad(p,&q,&s,2,&r));
+    assert(pixels[0]==112);
+    return 0;
+}
+''')
+            native=Path(__file__).with_name("native")
+            subprocess.run(["cc","-std=c11","-Wall","-Wextra","-Werror","-O2","-ffp-contract=off",
+                            "-fsanitize=undefined","-I",str(native),str(native/"cuphead_opening_raster.c"),
+                            str(native/"cuphead_opening_sampler.c"),str(d/"kernel.c"),str(d/"test.c"),
+                            "-lm","-o",str(d/"test")],check=True)
+            subprocess.run([str(d/"test")],check=True)
