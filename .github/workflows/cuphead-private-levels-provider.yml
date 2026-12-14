@@ -12,7 +12,7 @@ permissions:
 jobs:
   private-levels:
     runs-on: windows-latest
-    timeout-minutes: 35
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@v4
         with:
@@ -21,6 +21,14 @@ jobs:
         with:
           python-version: "3.11"
           architecture: x64
+      - name: Install native Windows ARM cross toolchain
+        id: armtools
+        uses: msys2/setup-msys2@v2
+        with:
+          msystem: UCRT64
+          update: true
+          cache: false
+          install: mingw-w64-ucrt-x86_64-arm-none-eabi-gcc
       - name: Load original installation privately
         shell: pwsh
         env:
@@ -108,6 +116,37 @@ jobs:
           print("Private levels provider: ARM relocatable verified; not linked to the game.")
           '@ | python -
           if ($LASTEXITCODE -ne 0) { throw "Private ARM object verification failed" }
+      - name: Link verified private object against the portable ARM runtime
+        shell: pwsh
+        env:
+          MSYS2_LOCATION: ${{ steps.armtools.outputs.msys2-location }}
+        run: |
+          @'
+          import os,pathlib,subprocess
+          from tools.cuphead_builder import cuphead_arm11_runtime_link as core
+          from tools.cuphead_builder import cuphead_private_object_bind as binder
+          root=pathlib.Path(os.environ["CUP_LEVELS_PRIVATE"])
+          toolchain=pathlib.Path(os.environ["MSYS2_LOCATION"])/"ucrt64"/"bin"
+          os.environ["PATH"]=str(toolchain)+os.pathsep+os.environ["PATH"]
+          cc=(str(toolchain/"arm-none-eabi-gcc.exe"),)
+          nm=(str(toolchain/"arm-none-eabi-nm.exe"),)
+          phase="toolchain"
+          try:
+              for tool in (*cc,*nm):
+                  subprocess.run([tool,"--version"],capture_output=True,check=True)
+              phase="portable_core"
+              units,private,system=core.build(cc,nm,root/"portable-core.o")
+              phase="private_link"
+              resolved,pending,system=binder.bind(cc,nm,root/"portable-core.o",
+                  [root/"levels.o"],required=core.PRIVATE_LEVELS_INPUTS,
+                  output=root/"levels-core.o")
+              if resolved!=core.PRIVATE_LEVELS_INPUTS or resolved&pending:
+                  raise ValueError("verified_provider_link_contract")
+          except (ValueError,OSError,subprocess.CalledProcessError):
+              raise SystemExit("Private levels linkage failed: "+phase) from None
+          print(f"Private levels linkage: units={units} resolved={len(resolved)} pending={len(pending)} link=true executable=false")
+          '@ | python -
+          if ($LASTEXITCODE -ne 0) { throw "Private portable runtime link failed" }
       - name: Remove originals, receipts and generated objects
         if: ${{ always() }}
         shell: pwsh
