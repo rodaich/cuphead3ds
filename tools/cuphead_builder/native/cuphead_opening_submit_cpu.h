@@ -15,11 +15,9 @@ typedef struct {
     const unsigned char *source,*destination,*material;
 } CupOpeningCpuTicket;
 typedef struct {
-    const uint32_t *corner_inputs[4];
-    uint32_t input_count;
+    CupOpeningBlitTopology ia;
     CupOpeningRasterSurface scratch;
     uint32_t proof;
-    uint8_t diagonal;
 } CupOpeningCpuDraw;
 typedef struct {
     void *context;

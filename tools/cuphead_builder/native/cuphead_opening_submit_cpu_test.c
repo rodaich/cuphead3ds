@@ -67,11 +67,12 @@ static int capture(void *ctx,const CupOpeningCpuTicket *t,const CupOpeningMateri
     ++captures;
     assert(!cup_opening_submit_cpu(ctx,generation,epoch,&source,&destination,&material,1,n));
     *out=(CupOpeningCpuDraw){
-        .corner_inputs={ia[0],ia[1],ia[2],ia[3]},.input_count=4,.proof=CUP_OPENING_CPU_STATE,
+        .ia={.vertices={ia[2],ia[0],ia[3],ia[1]},.vertex_count=4,.input_count=4,
+             .triangles={0,3,2,1,3,0}},.proof=CUP_OPENING_CPU_STATE,
         .scratch={scratch,2,1,8,8}
     };
     if (mode==1) out->proof &= ~CUP_OPENING_CPU_NO_OUTPUT_TESTS;
-    if (mode==2) out->corner_inputs[3]=ia[1];
+    if (mode==2) out->ia.triangles[4]=1;
     if (mode==3) ++backend.frame;
     return 1;
 }
@@ -106,7 +107,29 @@ static int publish(void *ctx,const CupOpeningCpuTicket *t,const CupOpeningRaster
     memcpy(target,d->rgba,d->bytes);
     return 1;
 }
+static void topology(void) {
+    const uint32_t constants[]={0x80000000};
+    CupOpeningBlitTopology data={
+        .vertices={ia[0],ia[3],ia[2],ia[0],ia[1],ia[3]},.vertex_count=6,
+        .input_count=4,.triangles={0,1,2,3,4,5}
+    };
+    CupOpeningRasterGeometry result={0};
+    assert(cup_opening_eval_blit_ia(1,&data,constants,1,&result));
+    assert(result.diagonal==1);
+    assert(!cup_opening_eval_blit_ia(1,&data,constants,0,&result));
+    const uint32_t different_depth[]={0x3f800000,0xbf800000,0x3f000000,0x3f800000};
+    data.vertices[5]=different_depth;
+    assert(!cup_opening_eval_blit_ia(1,&data,constants,1,&result));
+    assert(result.diagonal==1);
+    data.vertices[5]=ia[2];
+    assert(!cup_opening_eval_blit_ia(1,&data,constants,1,&result));
+    assert(result.diagonal==1);
+    data.triangles[5]=6;
+    assert(!cup_opening_eval_blit_ia(1,&data,constants,1,&result));
+}
+
 int main(void) {
+    topology();
     backend=(CupOpeningSubmitCpu){.context=&backend,.frame=20,.active=active,.capture=capture,
                                  .builtin=builtin,.material_texture=resolve,.view=view,.publish=publish};
     numeric=(CupOpeningMaterial){.material=&material,.generation=7,.epoch=9,.sealed=1,

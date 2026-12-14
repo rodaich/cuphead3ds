@@ -14,6 +14,22 @@ typedef struct {
     uint32_t corners[4][CUP_OPENING_RASTER_WORDS];
     uint32_t count;
 } CupOpeningBlitVaryings;
+typedef struct {
+    const uint32_t *vertices[6];
+    uint32_t vertex_count,input_count;
+    uint8_t triangles[6];  /* two original triangle-list primitives; local indices */
+} CupOpeningBlitTopology;
+typedef struct {
+    CupOpeningBlitVaryings varyings;
+    uint8_t diagonal;
+} CupOpeningRasterGeometry;
+
+/* Evaluate actual IA rows first, then reorder exact clip-space corners.
+ * Verify two nondegenerate triangles and their common diagonal. Duplicate
+ * unindexed corners must have identical post-vertex live lanes and depth. */
+int cup_opening_eval_blit_ia(uint32_t pass,const CupOpeningBlitTopology *,
+    const uint32_t *constants,uint32_t constant_count,CupOpeningRasterGeometry *);
+
 /* Uses original input assembly data provided by the Blit owner; no synthetic
  * quad positions, default matrices or near-edge orthographic guesses. */
 int cup_opening_eval_blit_vertices(uint32_t pass,const CupOpeningBlitVertexInputs *,

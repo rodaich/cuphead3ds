@@ -70,28 +70,25 @@ static int pixel_builtin(void *ctx,uint32_t pass,const char *buffer,const char *
 static int draw(Submission *s) {
     const CupOpeningCpuTicket *t=&s->ticket;
     CupOpeningCpuDraw d={0};
-    CupOpeningBlitVaryings v;
+    CupOpeningRasterGeometry geometry;
     CupOpeningPreparedSamples samples;
     const CupOpeningSampleOwner owner={s,sample_epoch,texture,view};
     const CupOpeningFragmentPass *p=&cup_original_opening_fragments[t->pass];
     const CupOpeningFragmentPass *vertex=&cup_original_opening_cpu_vertices[t->pass];
     uint32_t vs[CUP_OPENING_RASTER_WORDS],ps[CUP_OPENING_RASTER_WORDS];
     if (!active(s) || s->config.capture(s->config.context,t,s->numbers,&d)!=1 ||
-        !active(s) || d.proof!=CUP_OPENING_CPU_STATE || d.diagonal>1 ||
+        !active(s) || d.proof!=CUP_OPENING_CPU_STATE ||
         !vertex_words(s,vertex,vs) ||
         !cup_opening_pack_fragment_constants(p,&cup_original_opening_fragment_constants[t->pass],
             s->numbers,t->pass,t->epoch,sample_epoch,pixel_builtin,s,ps,p->constant_count))
         return 0;
-    const CupOpeningBlitVertexInputs in={
-        {d.corner_inputs[0],d.corner_inputs[1],d.corner_inputs[2],d.corner_inputs[3]},
-        vs,d.input_count,vertex->constant_count
-    };
-    if (!cup_opening_eval_blit_vertices(t->pass,&in,&v) ||
+    if (!cup_opening_eval_blit_ia(t->pass,&d.ia,vs,vertex->constant_count,&geometry) ||
         !cup_opening_prepare_samples(&owner,t->pass,t->epoch,t->source,t->material,&samples))
         return 0;
+    const CupOpeningBlitVaryings *v=&geometry.varyings;
     const CupOpeningScreenQuad quad={
-        {v.corners[0],v.corners[1],v.corners[2],v.corners[3]},ps,
-        v.count,p->constant_count,d.diagonal
+        {v->corners[0],v->corners[1],v->corners[2],v->corners[3]},ps,
+        v->count,p->constant_count,geometry.diagonal
     };
     if (!cup_opening_raster_quad(p,&quad,&samples,t->epoch,&d.scratch) || !active(s))
         return 0;
