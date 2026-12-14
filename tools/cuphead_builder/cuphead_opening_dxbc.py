@@ -60,9 +60,10 @@ def dxbc(code, kind, model):
 
 def program(raw, extent, kind, model, unity_type):
     offset, end = extent
-    need(end - offset >= 32, "opening_dxbc_subprogram")
+    need(end - offset >= 32, "opening_dxbc_subprogram_header")
     version, actual = words(raw, offset, 2)
-    need(version == 201708220 and actual == unity_type, "opening_dxbc_subprogram")
+    need(version == 201708220, "opening_dxbc_subprogram_version")
+    need(actual == unity_type, "opening_dxbc_subprogram_type")
     size, = words(raw, offset + 24)
     need(size <= 256, "opening_dxbc_keywords")
     cursor = offset + 28
@@ -77,12 +78,26 @@ def program(raw, extent, kind, model, unity_type):
         need(key.isidentifier() and key not in keys, "opening_dxbc_keywords")
         keys.append(key)
         cursor += padded
-    need(cursor + 4 <= end, "opening_dxbc_subprogram")
+    need(cursor + 4 <= end, "opening_dxbc_subprogram_code")
     length, = words(raw, cursor)
     cursor += 4
-    need(0 < length <= end - cursor and cursor + ((length + 3) & ~3) == end,
-         "opening_dxbc_subprogram")
-    return dict(keywords=keys, **dxbc(raw[cursor:cursor + length], kind, model))
+    tail = cursor + ((length + 3) & ~3)
+    need(offset % 4 == 0 and 0 < length <= end - cursor and tail <= end - 16,
+         "opening_dxbc_subprogram_code")
+    # Unity 2017 appends source-map/channels and parameter records after the code:
+    # https://github.com/AssetRipper/AssetRipper/blob/612d389/Source/AssetRipper.Export.Modules.Shader/ShaderBlob/ShaderSubProgram.cs
+    # Keep the parameter span separate: it has not been interpreted or bound.
+    source, count = words(raw, tail, 2)
+    need(count <= 32 and tail + 8 + 8 * count <= end - 8, "opening_dxbc_channels")
+    channels = [words(raw, tail + 8 + 8 * i, 2) for i in range(count)]
+    need(all(channel < 32 for channel, _ in channels) and
+         len({channel for channel, _ in channels}) == count, "opening_dxbc_channels")
+    params = raw[tail + 8 + 8 * count:end]
+    groups, = words(params, 0)
+    need(1 <= groups <= 1024, "opening_dxbc_parameter_span")
+    return dict(keywords=keys, source_map=source, channels=channels,
+                parameter_sha256=sha256(params).hexdigest(), parameter_bytes=len(params),
+                **dxbc(raw[cursor:cursor + length], kind, model))
 
 
 def variant_map(tree, decompress):

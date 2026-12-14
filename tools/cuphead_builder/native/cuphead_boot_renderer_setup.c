@@ -57,3 +57,29 @@ int cup_boot_renderer_setup_original(const CupBootRendererSetupLayout *l,
         own_transform(cloned,child) &&
         s->reset_local_transforms(s->context,child)==1 && g==cup_rt_generation();
 }
+
+int cup_boot_renderer_awake_original(CupBootRendererAwakeState *state,
+    const CupBootRendererSetupLayout *l,const CupBootRendererAwakeServices *s,
+    unsigned char *receiver)
+{
+    const uint32_t g=cup_rt_generation();
+    if (!g || !state || !s || !s->base_awake || !s->schedule_destroy || !s->setup || !l ||
+        !cup_rt_matches_payload(receiver,CUP_BOOT_RENDERER,l->renderer_bytes) ||
+        !registered(receiver,CUP_BOOT_RENDERER)) return 0;
+    if (state->generation!=g) {
+        state->generation=g;
+        state->instance=0;
+    }
+    if (s->base_awake(s->context,receiver)!=1 || g!=cup_rt_generation() || state->generation!=g ||
+        !registered(receiver,CUP_BOOT_RENDERER)) return 0;
+    unsigned char *previous=state->instance;
+    if (previous && !cup_u_is_known_component(previous,CUP_BOOT_RENDERER)) return 0;
+    if (!cup_u_equal(previous,0)) {
+        unsigned char *owner=0;
+        return cup_u_read_component_gameobject(receiver,&owner) &&
+               s->schedule_destroy(s->context,owner)==1 && g==cup_rt_generation() &&
+               state->generation==g;
+    }
+    state->instance=receiver;
+    return cup_boot_renderer_setup_original(l,s->setup,receiver) && state->generation==g;
+}

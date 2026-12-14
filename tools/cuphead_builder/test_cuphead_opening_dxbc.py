@@ -14,10 +14,12 @@ def container(kind):
     return b"DXBC"+bytes(16)+u(1,36+8+len(shader),1,36)+b"SHDR"+u(len(shader))+shader
 
 
-def serialized(gpu,kind):
+def serialized(gpu,kind,channels=((0,1),)):
     # Unity's backend-specific prefix is not part of the DXBC envelope.
     payload=b"prefix"+container(kind)
-    return u(201708220,gpu,0,0,0,0,1,3)+b"KEY\0"+u(len(payload))+payload+b"\0"*((-len(payload))%4)
+    return (u(201708220,gpu,0,0,0,0,1,3)+b"KEY\0"+u(len(payload))+payload+
+            b"\0"*((-len(payload))%4)+u(1,len(channels))+
+            b"".join(u(*c) for c in channels)+u(1,0,0,0,0,0))
 
 
 def shader_tree():
@@ -45,11 +47,21 @@ class OpeningDxbcTests(unittest.TestCase):
         self.assertEqual(p["progVertex"][0]["kind"],1)
         self.assertNotEqual(p["progVertex"][0]["sha256"],p["progFragment"][0]["sha256"])
 
+    def test_unity_channel_tail_is_not_part_of_dxbc(self):
+        raw=serialized(15,1,((2,1),(6,3)))
+        row=d.program(raw,(0,len(raw)),1,4,15)
+        self.assertEqual(row["channels"],[(2,1),(6,3)])
+        self.assertEqual(row["parameter_bytes"],24)
+        self.assertEqual(row["sha256"],d.dxbc(container(1),1,4)["sha256"])
+        raw=serialized(15,1,((2,1),(2,3)))
+        with self.assertRaisesRegex(ValueError,"^opening_dxbc_channels$"):
+            d.program(raw,(0,len(raw)),1,4,15)
+
     def test_cross_stage_type_mismatch_is_not_a_valid_variant(self):
         tree=shader_tree()
         p=tree["m_ParsedForm"]["m_SubShaders"][0]["m_Passes"][0]
         p["progFragment"]["m_SubPrograms"][0]["m_BlobIndex"]=0
-        with self.assertRaisesRegex(ValueError,"^opening_dxbc_subprogram$"):
+        with self.assertRaisesRegex(ValueError,"^opening_dxbc_subprogram_type$"):
             d.variant_map(tree,lambda src,n:src)
         with self.assertRaisesRegex(ValueError,"^opening_dxbc_shader$"):
             d.dxbc(container(1),0,4)

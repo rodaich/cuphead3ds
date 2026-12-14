@@ -60,7 +60,19 @@ def camera_route(md,methods,image):
         cls,field=at(t,"TypeDef",owner),at(t,"Field",rid)
         need(str(field.Name)==name and blob(field.Signature).hex()==signature and
              not field.Flags.fdStatic and sum(x.row is field for x in cls.FieldList)==1,"camera_route_fields")
-    need(type_name(at(t,"TypeDef",0xaf9))==RENDERER and
+    owner=at(t,"TypeDef",0xaf9)
+    static=at(t,"Field",0x49b8)
+    need(str(static.Name)=="Instance" and blob(static.Signature).hex()=="0612abe4" and
+         static.Flags.fdStatic and not static.Flags.fdInitOnly and not static.Flags.fdLiteral and
+         sum(x.row is static for x in owner.FieldList)==1,"camera_route_fields")
+    for rid,cls,name,sig in ((3,"UnityEngine.Object","op_Equality","000202128205128205"),
+                              (0x15c,"UnityEngine.Component","get_gameObject","20001249"),
+                              (0x16e,"UnityEngine.Object","Destroy","000101128205")):
+        m=at(t,"MemberRef",rid)
+        need(table_name(m.Class)=="TypeRef" and type_name(m.Class.row)==cls and
+             str(m.Name)==name and blob(m.Signature).hex()==sig and
+             md.resolve_ref(t,m.Class.row)[2]=="UnityEngine.CoreModule","camera_route_awake")
+    need(type_name(owner)==RENDERER and
          type_name(at(t,"TypeDef",0xafb))==RENDERER_CAMERA,"camera_route_fields")
     for tok,name,digest,edges,branches in (
         (0x4411,"Awake","ab1a84d76556bf7f3f60998f6d2b52e6365ce491fddefc8f6c813527d0c1438d",
@@ -359,7 +371,8 @@ def main(argv=None):
         except ValueError as error:
             code=str(error)
             safe=code if code in {"opening_dxbc_"+suffix for suffix in
-                ("platform","storage","passes","variant","subprogram","keywords",
+                ("platform","storage","passes","variant","subprogram_header","subprogram_version",
+                 "subprogram_type","subprogram_code","channels","parameter_span","keywords",
                  "header","chunk","shader")} else "opening_dxbc_shape"
             print(f"Original opening shader bytecode: phase={safe}; gpu_draw=false")
         except (KeyError,IndexError,TypeError,OSError,RuntimeError,struct.error):

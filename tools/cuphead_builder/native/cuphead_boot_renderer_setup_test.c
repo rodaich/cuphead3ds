@@ -5,7 +5,9 @@
 
 static _Alignas(8) unsigned char arena[8192];
 static unsigned char *renderer,*asset_source,*clone,*after,*parent,*child,*replacement;
-static uint32_t step,fail_parent;
+static uint32_t step,fail_parent,awakes,destroys;
+static unsigned char *expected_destroy;
+static CupBootRendererAwakeState awake_state;
 static CupBootRendererSetupLayout layout={24u,4u,12u};
 
 static unsigned char *read_ref(const unsigned char *p)
@@ -25,7 +27,8 @@ static int spawn(uint32_t tag,uint32_t n,unsigned char **receiver,unsigned char 
 
 static int instantiate(void *ctx,unsigned char *source,unsigned char **out)
 {
-    if (ctx!=&layout || source!=asset_source || step++!=0u ||
+    if (ctx!=&layout || awake_state.instance!=renderer || !awakes ||
+        source!=asset_source || step++!=0u ||
         read_ref(renderer+layout.renderer_camera_offset)) return 0;
     *out=clone;
     return 1;
@@ -55,10 +58,24 @@ static int reset(void *ctx,unsigned char *r)
     return ctx==&layout && r==replacement && step++==5u;
 }
 
+static int base_awake(void *ctx,unsigned char *self)
+{
+    if (ctx!=&layout || !self) return 0;
+    awakes++;
+    return 1;
+}
+
+static int destroy(void *ctx,unsigned char *owner)
+{
+    if (ctx!=&layout || owner!=expected_destroy || awakes!=2u) return 0;
+    destroys++;
+    return 1; /* Scheduled, not finalized during Awake. */
+}
+
 int test_setup(uint32_t refuse_parent)
 {
     if (!cup_rt_bind_arena(arena,sizeof arena)) return 1;
-    step=0;
+    step=awakes=destroys=0;
     fail_parent=refuse_parent;
     asset_source=cup_rt_new(CUP_BOOT_RENDERER_CAMERA,4u);
     if (!asset_source || !spawn(CUP_BOOT_RENDERER,layout.renderer_bytes,&renderer,&parent) ||
@@ -70,9 +87,28 @@ int test_setup(uint32_t refuse_parent)
     layout.renderer_camera_offset=layout.camera_prefab_offset;
     if (cup_boot_renderer_setup_original(&layout,&svc,renderer) || step) return 3;
     layout.renderer_camera_offset=old;
-    if (cup_boot_renderer_setup_original(&layout,&svc,renderer)!=(refuse_parent?0:1) ||
-        step!=(refuse_parent?4u:6u) ||
+    const CupBootRendererAwakeServices callbacks={&layout,base_awake,destroy,&svc};
+    if (cup_boot_renderer_awake_original(&awake_state,&layout,&callbacks,renderer)!=(refuse_parent?0:1) ||
+        step!=(refuse_parent?4u:6u) || awakes!=1u || destroys ||
+        awake_state.instance!=renderer ||
         read_ref(renderer+layout.renderer_camera_offset)!=(refuse_parent?clone:after)) return 4;
+    unsigned char *duplicate=0,*unused=0;
+    if (!spawn(CUP_BOOT_RENDERER,layout.renderer_bytes,&duplicate,&unused) ||
+        !cup_u_read_component_gameobject(duplicate,&expected_destroy) ||
+        !cup_boot_renderer_awake_original(&awake_state,&layout,&callbacks,duplicate) ||
+        destroys!=1u || awakes!=2u || awake_state.instance!=renderer ||
+        step!=(refuse_parent?4u:6u) || !cup_u_read_component_gameobject(duplicate,&unused) ||
+        read_ref(duplicate+layout.renderer_camera_offset)) return 5;
+    /* A finalized Unity tombstone compares equal to null. The next real
+       original Awake must publish again, not destroy the incoming owner. */
+    if (!cup_u_finalize_destroy(renderer)) return 6;
+    renderer=duplicate;
+    parent=cup_u_get_transform(duplicate,CUP_NATIVE_TRANSFORM);
+    if (!parent || !cup_rt_store_ref(renderer+layout.camera_prefab_offset,asset_source,CUP_BOOT_RENDERER_CAMERA)) return 7;
+    step=0;
+    if (cup_boot_renderer_awake_original(&awake_state,&layout,&callbacks,renderer)!=(refuse_parent?0:1) ||
+        awakes!=3u || destroys!=1u || awake_state.instance!=renderer ||
+        step!=(refuse_parent?4u:6u)) return 8;
     return 0;
 }
 

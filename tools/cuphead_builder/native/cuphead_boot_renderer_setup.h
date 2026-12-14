@@ -26,4 +26,22 @@ typedef struct {
    the original linked builder proof. */
 int cup_boot_renderer_setup_original(const CupBootRendererSetupLayout *,
                                      const CupBootRendererSetupServices *,unsigned char *);
+typedef struct {
+    uint32_t generation;
+    unsigned char *instance;
+} CupBootRendererAwakeState;
+
+typedef struct {
+    void *context;
+    /* Exact nonvirtual AbstractMonoBehaviour.Awake. */
+    int (*base_awake)(void *,unsigned char *);
+    /* Original Destroy(GameObject), scheduled by the Unity lifecycle provider. */
+    int (*schedule_destroy)(void *,unsigned char *);
+    const CupBootRendererSetupServices *setup;
+} CupBootRendererAwakeServices;
+
+/* Instance publication precedes Setup and survives its failure. Duplicates
+   schedule owner destruction and never call Setup. Generation-local state. */
+int cup_boot_renderer_awake_original(CupBootRendererAwakeState *,
+    const CupBootRendererSetupLayout *,const CupBootRendererAwakeServices *,unsigned char *);
 #endif
