@@ -1,0 +1,125 @@
+name: Cuphead original opening
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - feat/cuphead-diagnostic-driven-builder
+    paths:
+      - .github/workflows/cuphead-original-opening.yml
+      - tools/cuphead_builder/cuphead_opening_*.py
+      - tools/cuphead_builder/cuphead_start_fx_shader_source.py
+      - tools/cuphead_builder/cuphead_start_fx_render_arm.py
+      - tools/cuphead_builder/native/cuphead_boot_renderer_setup*
+      - tools/cuphead_builder/native/cuphead_boot_camera_reset*
+
+permissions:
+  contents: read
+
+concurrency:
+  group: cuphead-original-opening-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  validate-opening:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Install validation tools
+        run: |
+          set -euo pipefail
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends p7zip-full gcc-arm-none-eabi
+          python -m pip install UnityPy==1.25.4 Pillow dnfile dncil pyelftools unicorn
+          if ! python -m pip install TypeTreeGeneratorAPI==0.0.10; then
+            echo "Optional managed typetree generator unavailable."
+          fi
+      - name: Get only the original installation
+        timeout-minutes: 25
+        env:
+          CUPHEAD_INSTALLATION_URL: ${{ secrets.CUPHEAD_INSTALLATION_URL }}
+        run: |
+          set -euo pipefail
+          umask 077
+          root="$(mktemp -d "$RUNNER_TEMP/cuphead-opening-XXXXXX")"
+          echo "CUP_OPENING_PRIVATE=$root" >> "$GITHUB_ENV"
+          export CUP_OPENING_PRIVATE="$root"
+          python - <<'PY'
+          import os, pathlib, time, urllib.request
+          deadline = time.monotonic() + 22 * 60
+          target = pathlib.Path(os.environ["CUP_OPENING_PRIVATE"]) / "install.archive"
+          total = 0
+          try:
+              url = os.environ["CUPHEAD_INSTALLATION_URL"].strip()
+              request = urllib.request.Request(url, headers={"User-Agent": "Cuphead3DS-opening-check/1.0"})
+              with urllib.request.urlopen(request, timeout=90) as response, target.open("xb") as output:
+                  while time.monotonic() < deadline:
+                      chunk = response.read(4 << 20)
+                      if not chunk:
+                          break
+                      total += len(chunk)
+                      if total > 16 << 30:
+                          raise ValueError()
+                      output.write(chunk)
+                  else:
+                      raise TimeoutError()
+          except (OSError, ValueError):
+              raise SystemExit("Private original installation transfer failed.") from None
+          if not total:
+              raise SystemExit("Private original installation was empty.")
+          PY
+          7z x -y "-o$root/install" "$root/install.archive" >/dev/null 2>&1
+          rm -- "$root/install.archive"
+      - name: Read only the original game assembly and opening sources
+        run: |
+          set -euo pipefail
+          umask 077
+          root="$CUP_OPENING_PRIVATE"
+          python - 2>/dev/null <<'PY'
+          import os, pathlib
+          from tools.cuphead_builder.cuphead_deep_scan import scan_managed_assemblies
+          root = pathlib.Path(os.environ["CUP_OPENING_PRIVATE"])
+          install = root / "install"
+          data = [p for p in install.rglob("Cuphead_Data")
+                  if p.is_dir() and not p.is_symlink() and
+                  (p / "Managed" / "Assembly-CSharp.dll").is_file() and (p / "level0").is_file()]
+          if len(data) != 1 or not data[0].resolve(strict=True).is_relative_to(install):
+              raise SystemExit("Expected one original installation.")
+          assembly = data[0] / "Managed" / "Assembly-CSharp.dll"
+          if assembly.is_symlink() or not assembly.resolve(strict=True).is_relative_to(install):
+              raise SystemExit("Invalid original assembly location.")
+          managed = root / "managed"
+          managed.mkdir()
+          os.link(assembly, managed / assembly.name)
+          audit = scan_managed_assemblies(managed, root)
+          if audit["methods_with_il"] <= 0:
+              raise SystemExit("Original assembly was not read.")
+          (root / "game-path").write_text(str(data[0].parent), encoding="utf-8")
+          PY
+          game="$(cat "$root/game-path")"
+          python -m tools.cuphead_builder.cuphead_start_fx_shader_source "$game" \
+            "$root/CUPHEAD-MANAGED-METHODS.jsonl" --private-receipt "$root/opening.json" \
+            --private-dxbc-index "$root/dxbc.json" --private-setup-source "$root/setup.c" \
+            --arm11-cc arm-none-eabi-gcc 2>/dev/null
+          arm-none-eabi-gcc -march=armv6k -marm -mfloat-abi=hard -mfpu=vfp \
+            -std=c11 -Wall -Wextra -Werror -I tools/cuphead_builder/native \
+            -c "$root/setup.c" -o "$root/setup.o" >/dev/null 2>&1
+          python - <<'PY'
+          import json, os, pathlib
+          path = pathlib.Path(os.environ["CUP_OPENING_PRIVATE"]) / "dxbc.json"
+          if not path.is_file():
+              raise SystemExit("Original opening instruction streams were not validated.")
+          index = json.loads(path.read_text(encoding="utf-8"))
+          if index.get("schema") != "cuphead-opening-dxbc-v3" or len(index.get("passes", [])) != 3:
+              raise SystemExit("Original opening program set did not validate.")
+          print("Original opening focused check: camera_layout=true dxbc_passes=3 gpu_draw=false")
+          PY
+      - name: Remove private inputs and work files
+        if: ${{ always() }}
+        run: |
+          set -euo pipefail
+          if [[ "${CUP_OPENING_PRIVATE:-}" == "$RUNNER_TEMP"/cuphead-opening-* ]]; then
+            rm -rf -- "$CUP_OPENING_PRIVATE"
+          fi
