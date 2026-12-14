@@ -1,0 +1,94 @@
+name: SDK platform loop integration
+on:
+  workflow_dispatch:
+  push:
+    branches: [feat/cuphead-diagnostic-driven-builder]
+    paths:
+      - ".github/workflows/sdk-platform-azahar.yml"
+      - "tools/cuphead_builder/platform_entry_sdk_test.py"
+      - "tools/cuphead_builder/cuphead_original_startup_link.py"
+      - "tools/cuphead_builder/cuphead_arm11_runtime_link.py"
+      - "tools/cuphead_builder/platform/**"
+      - "tools/cuphead_builder/native/**"
+permissions:
+  contents: read
+jobs:
+  sdk:
+    runs-on: ubuntu-latest
+    container: devkitpro/devkitarm:latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - name: SDK dependencies
+        run: |
+          dkp-pacman -S --needed --noconfirm citro2d picasso
+          if ! command -v python3 >/dev/null; then
+            apt-get update
+            apt-get install -y python3
+          fi
+      - name: Verify partition and compile the shared entry with a test-only provider
+        run: |
+          python3 -m unittest tools.cuphead_builder.test_cuphead_original_startup_link
+          python3 -m tools.cuphead_builder.platform_entry_sdk_test "$PWD/sdk-integration"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: sdk-platform-test-only
+          path: sdk-integration/sdk-platform-test.3dsx
+          if-no-files-found: error
+  azahar:
+    needs: sdk
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: sdk-platform-test-only
+          path: smoke
+      - name: Install emulator test tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends xvfb xauth libxcb-cursor0 libgl1-mesa-dri libegl1 libopengl0 libxkbcommon-x11-0 libxcb-xinerama0 libxcb-icccm4 libxcb-image0 libxcb-keysyms1 libxcb-render-util0 libpulse0 libjack-jackd2-0 libasound2t64 libvulkan1 libusb-1.0-0 libxrandr2 libxi6 imagemagick
+          curl -fsSL https://api.github.com/repos/azahar-emu/azahar/releases/latest > release.json
+          url=$(jq -er '.assets[] | select(.name=="azahar.AppImage") | .browser_download_url' release.json)
+          curl -fL --retry 3 "$url" -o azahar.AppImage
+          chmod +x azahar.AppImage
+      - name: Verify actual platform loop and GPU output on the emulator
+        shell: bash
+        run: |
+          mkdir -p evidence
+          export XDG_CONFIG_HOME="$PWD/evidence/config"
+          export XDG_DATA_HOME="$PWD/evidence/data"
+          export LIBGL_ALWAYS_SOFTWARE=1
+          export APPIMAGE_EXTRACT_AND_RUN=1
+          export SDL_AUDIODRIVER=dummy
+          mkdir -p "$XDG_DATA_HOME/azahar-emu/sdmc"
+          xvfb-run -a --server-args="-screen 0 1280x900x24" bash -e -c '
+            ./azahar.AppImage "$PWD/smoke/sdk-platform-test.3dsx" > evidence/emulator.log 2>&1 &
+            pid=$!
+            trap "kill $pid 2>/dev/null || true" EXIT
+            for attempt in $(seq 1 45); do
+              sleep 2
+              if import -window root evidence/screen.png &&
+                 grep -Fxq "SDK_PLATFORM_LOOP_PASS" "$XDG_DATA_HOME/azahar-emu/sdmc/sdk-platform-pass.txt" 2>/dev/null; then
+                m=$(convert evidence/screen.png -fuzz 5% -fill black +opaque "#ff00ff" -fill white -opaque "#ff00ff" -colorspace gray -format "%[fx:mean*w*h]" info:)
+                g=$(convert evidence/screen.png -fuzz 5% -fill black +opaque "#00ff00" -fill white -opaque "#00ff00" -colorspace gray -format "%[fx:mean*w*h]" info:)
+                if awk -v m="$m" -v g="$g" "BEGIN { exit !(m >= 500 && g >= 500) }"; then
+                  printf "SDK_PLATFORM_LOOP_PASS magenta=%s green=%s\n" "$m" "$g" | tee evidence/pixels.txt
+                  exit 0
+                fi
+              fi
+              if ! kill -0 "$pid" 2>/dev/null; then break; fi
+            done
+            tail -60 evidence/emulator.log
+            exit 1
+          '
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: sdk-platform-azahar-evidence
+          path: |
+            evidence/screen.png
+            evidence/pixels.txt
+            evidence/emulator.log
+            evidence/data/**/sdk-platform-pass.txt
+            evidence/data/**/log/*

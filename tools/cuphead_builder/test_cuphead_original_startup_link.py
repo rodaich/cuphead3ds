@@ -33,6 +33,16 @@ class OriginalStartupLinkTests(unittest.TestCase):
         (root/"original-startup.json").write_text(json.dumps(manifest),encoding="utf-8")
         return assembly,files,manifest
 
+    def test_sdk_and_portable_core_partition_is_disjoint(self):
+        units=link.sdk_units()
+        native={p.name for p in units if p.parent==link.NATIVE}
+        self.assertEqual(native,link.PLATFORM_ONLY)
+        self.assertFalse(set(units)&set(link.sources(link.NATIVE)))
+        self.assertIn(link.PLATFORM/"cuphead_title_pica_session.c",units)
+        self.assertNotIn(link.NATIVE/"cuphead_boot_camera_reset.c",units)
+        self.assertNotIn(link.NATIVE/"cuphead_boot_renderer_setup.c",units)
+        self.assertNotIn(link.NATIVE/"cuphead_title_preload_names.c",units)
+
     def test_missing_inputs_cannot_produce_fallback_or_touch_output(self):
         with tempfile.TemporaryDirectory() as tmp:
             root=Path(tmp)

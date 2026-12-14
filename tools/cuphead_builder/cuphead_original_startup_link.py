@@ -11,7 +11,7 @@ import struct
 import subprocess
 import tempfile
 
-from .cuphead_arm11_runtime_link import FLAGS, NATIVE, PRIVATE_OPENING_INPUTS
+from .cuphead_arm11_runtime_link import FLAGS, NATIVE, PRIVATE_OPENING_INPUTS, PLATFORM_ONLY, sources
 
 PLATFORM=Path(__file__).with_name("platform")
 EXE="cuphead-original-startup"
@@ -194,6 +194,38 @@ def check_link(elf,link_map,nm):
              "startup_original_symbol_missing_from_link_map")
 
 
+def sdk_units():
+    """The portable core owns all other native translation units.
+
+    Include SDK-only adapters exactly once, plus the device entry and loader
+    glue. Never compile test providers into a production package.
+    """
+    platform = tuple(PLATFORM / name for name in (
+        "cuphead_original_startup_3ds.c", "cuphead_original_title_loader.c",
+        "cuphead_original_device_boot.c", "cuphead_title_pica_session.c"))
+    units = platform + tuple(NATIVE / name for name in sorted(PLATFORM_ONLY))
+    need(len({p.stem for p in units}) == len(units), "startup_duplicate_sdk_unit")
+    need(not (set(units) & set(sources(NATIVE))), "startup_duplicate_core_unit")
+    need(all(p.is_file() for p in units), "startup_missing_sdk_unit")
+    return units
+
+
+def compile_sdk_units(cc, arch, ctrulib, portlibs, tmp, env, *, diagnostic=False):
+    objs=[]
+    for unit in sdk_units():
+        obj=tmp/(unit.stem+".o")
+        command=(cc,*arch,"-D__3DS__","-O2","-std=gnu11","-Wall","-Wextra","-Werror",
+                 "-mword-relocations","-ffunction-sections","-fdata-sections",
+                 "-I",NATIVE,"-I",PLATFORM,"-isystem",ctrulib/"include",
+                 "-isystem",portlibs/"include","-c",unit,"-o",obj)
+        if diagnostic:
+            subprocess.run(command,check=True,env=env)
+        else:
+            invoke(command,"startup_platform_compile_failed",env)
+        objs.append(obj)
+    return objs
+
+
 def build(directory,assembly,output,devkitpro):
     need(not output.exists() and not output.is_symlink(),"startup_output_already_exists")
     inputs=load_inputs(directory,assembly)
@@ -209,18 +241,7 @@ def build(directory,assembly,output,devkitpro):
     arch=(*FLAGS,"-mtp=soft")
     with tempfile.TemporaryDirectory(prefix="cuphead-private-startup-") as temporary:
         tmp=Path(temporary)
-        objs=[]
-        for unit in (PLATFORM/"cuphead_original_startup_3ds.c",PLATFORM/"cuphead_original_title_loader.c",
-                     PLATFORM/"cuphead_original_device_boot.c",
-                     NATIVE/"cuphead_hid_3ds.c",NATIVE/"cuphead_title_preload_names.c",
-                     NATIVE/"cuphead_boot_camera_reset.c",NATIVE/"cuphead_boot_renderer_setup.c",
-                     NATIVE/"cuphead_settings_pref_store.c",NATIVE/"cuphead_boot_settings_session.c"):
-            obj=tmp/(unit.stem+".o")
-            invoke((cc,*arch,"-D__3DS__","-O2","-std=gnu11","-Wall","-Wextra","-Werror",
-                    "-mword-relocations","-ffunction-sections","-fdata-sections",
-                    "-I",NATIVE,"-isystem",ctrulib/"include","-c",unit,"-o",obj),
-                   "startup_platform_compile_failed",env)
-            objs.append(obj)
+        objs=compile_sdk_units(cc,arch,ctrulib,portlibs,tmp,env)
         elf,link_map,image=(tmp/(EXE+x) for x in (".elf",".map",".3dsx"))
         invoke((cc,*arch,"-specs=3dsx.specs",f"-Wl,-Map,{link_map},--gc-sections",
                 *objs,*inputs.values(),"-L",portlibs/"lib","-L",ctrulib/"lib",
