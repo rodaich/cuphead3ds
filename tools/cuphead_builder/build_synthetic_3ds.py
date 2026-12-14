@@ -20,6 +20,7 @@ from native_string_fixture import string_source, STRING_RUNTIME
 from native_resource_fixture import resource_source, RESOURCE_RUNTIME
 from native_interface_fixture import interface_source, INTERFACE_RUNTIME
 from test_native_prototype_fixture import generated as prototype_source, HARNESS as PROTOTYPE_HARNESS
+from test_native_lifecycle_graph_fixture import callback_source as lifecycle_callback_source, HARNESS as LIFECYCLE_HARNESS
 from native_static_fixture import static_source, STATIC_RUNTIME
 from synthetic_sprite_runtime import SPRITE_RUNTIME, SPRITES, sprite_bytes
 
@@ -190,6 +191,102 @@ def build_prototype_demo(output, common, ctru, converter):
     print(f"Verified prototype 3DSX: {app} ({app.stat().st_size} bytes)")
 
 
+LIFECYCLE_MAIN = r"""
+#include <3ds.h>
+#include <citro2d.h>
+#include <stdint.h>
+#include <stdio.h>
+
+extern int run_lifecycle(void), demo_begin(void), demo_step(void), demo_active(int);
+extern uint32_t demo_value(void);
+
+int main(void) {
+    gfxInitDefault();
+    consoleInit(GFX_BOTTOM, NULL);
+    if (!C3D_Init(C3D_DEFAULT_CMDBUF_SIZE)) { gfxExit(); return 80; }
+    if (!C2D_Init(C2D_DEFAULT_MAX_OBJECTS)) {
+        C3D_Fini(); gfxExit(); return 81;
+    }
+    C2D_Prepare();
+    C3D_RenderTarget *target = C2D_CreateScreenTarget(GFX_TOP, GFX_LEFT);
+    if (!target) { C2D_Fini(); C3D_Fini(); gfxExit(); return 82; }
+    int status = run_lifecycle();
+    if (!status && !demo_begin()) status = 83;
+    uint32_t initial = demo_value();
+    unsigned frames = 0;
+    int shift = 0, active = 1, proof_written = 0;
+    printf("Synthetic graph lifecycle + PICA200\nA: toggle activity; D-pad: move; START: exit\n");
+    if (status) printf("Fixture failed: %d\n", status);
+    while (aptMainLoop()) {
+        hidScanInput();
+        u32 down = hidKeysDown(), held = hidKeysHeld();
+        if (down & KEY_START) break;
+        if (!status && (down & KEY_A)) {
+            active = !active;
+            if (!demo_active(active)) status = 84;
+        }
+        if ((held & KEY_LEFT) && shift > -60) --shift;
+        if ((held & KEY_RIGHT) && shift < 60) ++shift;
+        if (!status && !demo_step()) status = 85;
+        if (C3D_FrameBegin(C3D_FRAME_SYNCDRAW)) {
+            C2D_TargetClear(target, C2D_Color32(18,25,38,255));
+            C2D_SceneBegin(target);
+            int first = C2D_DrawRectSolid(30.0f,40.0f,0.5f,80.0f,65.0f,
+                                          C2D_Color32(255,0,255,255));
+            int second = C2D_DrawRectSolid(170.0f+(float)(demo_value()%60u)+shift,
+                                           120.0f,0.5f,70.0f,50.0f,
+                                           C2D_Color32(0,255,0,255));
+            C3D_FrameEnd(0);
+            if (!first || !second) status = 86;
+            else ++frames;
+        }
+        if (!status && !proof_written && frames >= 12 && demo_value() != initial) {
+            FILE *proof = fopen("sdmc:/synthetic-lifecycle-pass.txt", "wb");
+            if (proof) {
+                int wrote = fputs("SYNTHETIC_LIFECYCLE_GPU_PASS\n", proof);
+                if (fclose(proof) == 0 && wrote >= 0) {
+                    proof_written = 1;
+                    printf("PASS: compiled lifecycle ticks + GPU submissions\n");
+                }
+            }
+        }
+    }
+    C2D_Fini();
+    C3D_Fini();
+    gfxExit();
+    return status;
+}
+"""
+
+
+def build_lifecycle_demo(output, common, ctru, converter):
+    native = Path(__file__).resolve().parent / "native"
+    generated = output / "lifecycle-generated.o"
+    callbacks = output / "lifecycle-callbacks.o"
+    harness = output / "lifecycle-harness.c"
+    main_c = output / "lifecycle-main.c"
+    elf = output / "synthetic-lifecycle-smoke.elf"
+    app = output / "synthetic-lifecycle-smoke.3dsx"
+    aot.compile_object(prototype_source(), generated, common)
+    aot.compile_object(lifecycle_callback_source(), callbacks, common)
+    harness.write_text(LIFECYCLE_HARNESS, encoding="utf-8")
+    main_c.write_text(LIFECYCLE_MAIN, encoding="utf-8")
+    subprocess.run([*common, "-march=armv6k", "-mtune=mpcore", "-marm",
+                    "-mfloat-abi=hard", "-mfpu=vfp", "-O2", "-Wall",
+                    "-Wextra", "-Werror", "-D__3DS__", "-specs=3dsx.specs",
+                    "-I" + str(ctru / "include"), "-I" + str(native),
+                    str(main_c), str(generated), str(callbacks), str(harness),
+                    str(native / "cuphead_object_arena.c"),
+                    str(native / "cuphead_lifecycle.c"), "-L" + str(ctru / "lib"),
+                    "-lcitro2d", "-lcitro3d", "-lctru", "-lm",
+                    "-o", str(elf)], check=True)
+    subprocess.run([converter, str(elf), str(app)], check=True)
+    with app.open("rb") as f:
+        if f.read(4) != b"3DSX":
+            raise SystemExit("Invalid lifecycle 3DSX magic")
+    print(f"Verified lifecycle GPU 3DSX: {app} ({app.stat().st_size} bytes)")
+
+
 def build(output):
     devkitpro = Path(os.environ.get("DEVKITPRO", "/opt/devkitpro"))
     devkitarm = Path(os.environ.get("DEVKITARM", str(devkitpro / "devkitARM")))
@@ -244,6 +341,7 @@ def build(output):
             raise SystemExit("Invalid 3DSX magic")
     print(f"Verified 3DSX header: {app} ({app.stat().st_size} bytes)")
     build_prototype_demo(output, common, ctru, converter)
+    build_lifecycle_demo(output, common, ctru, converter)
 
 
 if __name__ == "__main__":

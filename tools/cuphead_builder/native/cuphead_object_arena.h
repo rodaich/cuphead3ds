@@ -47,7 +47,15 @@ typedef struct {
 } CupRtPrototype;
 /* Bind immutable, caller-owned entries for this arena generation. */
 int cup_rt_bind_prototypes(const CupRtPrototype *entries, uint32_t count);
+/* Optional checked provider takes ownership of instantiation for a table.
+ * The graph-only default remains valid for explicit data-only prototypes. */
+typedef unsigned char *(*CupRtPrototypeFactory)(void *ctx, const CupRtPrototype *entry);
+int cup_rt_bind_prototypes_with_factory(const CupRtPrototype *entries, uint32_t count,
+                                       CupRtPrototypeFactory factory, void *ctx);
 unsigned char *cup_rt_instantiate(uint32_t type, unsigned char *prototype);
 /* Clone one graph atomically. No partial allocations on invalid input or OOM. */
 unsigned char *cup_rt_clone_graph(const CupRtGraph *graph);
+/* On success, expose all nodes after fixups; on failure out_nodes is untouched. */
+unsigned char *cup_rt_clone_graph_into(const CupRtGraph *graph,
+                                       unsigned char **out_nodes, uint32_t out_count);
 #endif

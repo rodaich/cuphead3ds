@@ -8,6 +8,8 @@ static uint32_t used;
 static uint32_t generation;
 static const CupRtPrototype *prototypes;
 static uint32_t prototype_count, prototype_generation;
+static CupRtPrototypeFactory prototype_factory;
+static void *prototype_context;
 
 static void put_u32(unsigned char *p, uint32_t v)
 {
@@ -27,6 +29,8 @@ int cup_rt_bind_arena(void *storage, uint32_t bytes)
     ++generation;
     prototypes = 0;
     prototype_count = 0;
+    prototype_factory = 0;
+    prototype_context = 0;
     return 1;
 }
 
@@ -200,10 +204,11 @@ static int graph_valid(const CupRtGraph *g, uint32_t *needed)
     return 1;
 }
 
-unsigned char *cup_rt_clone_graph(const CupRtGraph *g)
+static unsigned char *clone_graph(const CupRtGraph *g, unsigned char **out, uint32_t out_count)
 {
     uint32_t needed;
-    if (!arena || !graph_valid(g, &needed) || needed > capacity - used)
+    if (!arena || !graph_valid(g, &needed) || needed > capacity - used
+        || (out && out_count < g->node_count))
         return 0;
     /* The runtime's reference slots encode 32-bit native addresses. */
     uintptr_t base = (uintptr_t)(arena + used);
@@ -226,6 +231,9 @@ unsigned char *cup_rt_clone_graph(const CupRtGraph *g)
                               g->nodes[r->target].type))
             goto reject;
     }
+    if (out)
+        for (uint32_t i = 0; i < g->node_count; ++i)
+            out[i] = objects[i];
     return objects[g->result_node];
 reject:
     /* No pointers have escaped; allocations after the checkpoint are private. */
@@ -233,7 +241,21 @@ reject:
     return 0;
 }
 
-int cup_rt_bind_prototypes(const CupRtPrototype *entries, uint32_t count)
+unsigned char *cup_rt_clone_graph(const CupRtGraph *g)
+{
+    return clone_graph(g, 0, 0);
+}
+
+unsigned char *cup_rt_clone_graph_into(const CupRtGraph *g,
+                                       unsigned char **out_nodes, uint32_t out_count)
+{
+    if (!out_nodes)
+        return 0;
+    return clone_graph(g, out_nodes, out_count);
+}
+
+int cup_rt_bind_prototypes_with_factory(const CupRtPrototype *entries, uint32_t count,
+                                       CupRtPrototypeFactory factory, void *ctx)
 {
     if (!arena || count > CUP_RT_GRAPH_NODES || (count && !entries))
         return 0;
@@ -250,7 +272,14 @@ int cup_rt_bind_prototypes(const CupRtPrototype *entries, uint32_t count)
     prototypes = entries;
     prototype_count = count;
     prototype_generation = generation;
+    prototype_factory = factory;
+    prototype_context = ctx;
     return 1;
+}
+
+int cup_rt_bind_prototypes(const CupRtPrototype *entries, uint32_t count)
+{
+    return cup_rt_bind_prototypes_with_factory(entries, count, 0, 0);
 }
 
 unsigned char *cup_rt_instantiate(uint32_t type, unsigned char *prototype)
@@ -258,7 +287,12 @@ unsigned char *cup_rt_instantiate(uint32_t type, unsigned char *prototype)
     if (!prototype || prototype_generation != generation)
         return 0;
     for (uint32_t i = 0; i < prototype_count; ++i)
-        if (prototypes[i].key == prototype && prototypes[i].type == type)
-            return cup_rt_clone_graph(prototypes[i].graph);
+        if (prototypes[i].key == prototype && prototypes[i].type == type) {
+            uint32_t initial_generation = generation;
+            unsigned char *result = prototype_factory ?
+                prototype_factory(prototype_context, &prototypes[i]) :
+                cup_rt_clone_graph(prototypes[i].graph);
+            return initial_generation == generation && cup_rt_typeof(result) == type ? result : 0;
+        }
     return 0;
 }
