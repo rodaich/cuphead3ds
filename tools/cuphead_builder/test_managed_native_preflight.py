@@ -50,3 +50,45 @@ class InterfaceMetadataTests(unittest.TestCase):
         refs["0x01000001"]="System.Collections.IEnumerator"
         r=NS(types=[cls,val,iface,wrong],tables=NS(TypeRef=NS(rows=[ext]),InterfaceImpl=NS(rows=rows)),refs=refs)
         self.assertEqual(direct_interface_returns(r),{("0x02000001","0x02000003"),("0x02000001","0x01000001")})
+
+class ResourceMetadataTests(unittest.TestCase):
+    def test_exact_framework_ancestry_and_scope_only(self):
+        from managed_native_preflight import resource_reference_types
+        def cls(name, parent=None, interface=False, namespace="UnityEngine"):
+            return NS(TypeNamespace=namespace, TypeName=name, Flags=NS(tdInterface=interface),
+                      Extends=NS(row=parent))
+        core_assembly=NS(Name="UnityEngine.CoreModule", MajorVersion=0)
+        root=cls("Object")
+        asset=cls("GameObject",root)
+        unrelated=cls("Plain")
+        core=NS(Assembly=NS(rows=[core_assembly]),TypeDef=NS(rows=[root,asset,unrelated]))
+        ref_scope=NS(Name="UnityEngine.CoreModule",MajorVersion=0)
+        wrong_scope=NS(Name="Other",MajorVersion=0)
+        bad_version=NS(Name="UnityEngine.CoreModule",MajorVersion=9)
+        def ref(name,scope):
+            return NS(TypeNamespace="UnityEngine",TypeName=name,ResolutionScope=NS(row=scope))
+        ext=ref("GameObject",ref_scope)
+        forged=ref("GameObject",wrong_scope)
+        wrong_version=ref("GameObject",bad_version)
+        unsupported=ref("Plain",ref_scope)
+        local1=cls("A",ext,namespace="Example")
+        local2=cls("B",local1,namespace="Example")
+        local3=cls("C",forged,namespace="Example")
+        cyclic=cls("Cycle",namespace="Example")
+        cyclic.Extends.row=cyclic
+        interface=cls("I",ext,True,namespace="Example")
+        local4=cls("D",wrong_version,namespace="Example")
+        local5=cls("E",unsupported,namespace="Example")
+        types=[local1,local2,local3,cyclic,interface,local4,local5]
+        refs={f"0x020000{i:02x}":str(i) for i in range(1,len(types)+1)}
+        refs.update({f"0x010000{i:02x}":str(i) for i in range(1,5)})
+        records=NS(types=types,refs=refs,tables=NS(
+            TypeRef=NS(rows=[ext,forged,wrong_version,unsupported]),
+            AssemblyRef=NS(rows=[ref_scope,wrong_scope,bad_version])))
+        self.assertEqual(resource_reference_types(records,core),
+                         {"0x02000001","0x02000002","0x01000001"})
+        del refs["0x01000001"]
+        self.assertEqual(resource_reference_types(records,core),
+                         {"0x02000001","0x02000002"})
+        core.Assembly.rows[0].Name="Untrusted"
+        self.assertEqual(resource_reference_types(records,core),set())

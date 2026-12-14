@@ -6,6 +6,7 @@ translation is not evidence of a linked or executing application.
 """
 import cuphead_arm11_aot as aot
 import re
+from pathlib import Path
 from managed_native_layout import derive_direct_class_layouts
 
 TABLES={1:"TypeRef",2:"TypeDef",4:"Field",6:"MethodDef",10:"MemberRef",
@@ -46,6 +47,7 @@ def public_reference_details(exc,records):
         if name.startswith(("System.","UnityEngine.")):
             matched.append({"type":name,"registered":tok.lower() in records.externals})
     patterns=(
+        ("audited resource reference type","unproven_resource_type"),
         ("unbound class signature","unbound_class_signature"),
         ("unbound local reference type","unbound_local_reference"),
         ("unverified coroutine reference ABI","coroutine_signature"),
@@ -265,6 +267,70 @@ def direct_interface_returns(records):
             result.add((source,target[0]))
     return result
 
+def resource_reference_types(records, core_tables):
+    """Prove resource handle types from exact local and CoreModule ancestry.
+
+    This does not attest that any resource exists, that a resource provider is
+    registered, or that loading it will succeed on a target runtime.
+    """
+    def rows(tables, name):
+        return getattr(getattr(tables, name, None), "rows", ()) or ()
+
+    assemblies = rows(core_tables, "Assembly")
+    if len(assemblies) != 1 or str(assemblies[0].Name) != "UnityEngine.CoreModule":
+        return set()
+    core = list(rows(core_tables, "TypeDef"))
+    core_by_id = {id(row): row for row in core}
+    core_by_name = {}
+    for row in core:
+        core_by_name.setdefault(full_name(row), []).append(row)
+    roots = core_by_name.get("UnityEngine.Object", [])
+    if len(roots) != 1 or roots[0].Flags.tdInterface:
+        return set()
+    root = roots[0]
+
+    def reaches(row, members, external, seen=None):
+        seen = set() if seen is None else seen
+        while row is not None:
+            marker = id(row)
+            if marker in seen:
+                return False
+            if marker not in members:
+                return external(row)
+            seen.add(marker)
+            if row.Flags.tdInterface:
+                return False
+            if row is root:
+                return True
+            row = getattr(getattr(row, "Extends", None), "row", None)
+        return False
+
+    core_names = {name for name, candidates in core_by_name.items()
+                  if len(candidates) == 1 and reaches(candidates[0], core_by_id, lambda _: False)}
+    assembly_refs = {id(row): row for row in rows(records.tables, "AssemblyRef")}
+    type_refs = list(rows(records.tables, "TypeRef"))
+    external_by_id = {id(row): row for row in type_refs}
+
+    def core_reference(row):
+        if id(row) not in external_by_id:
+            return False
+        scope = getattr(getattr(row, "ResolutionScope", None), "row", None)
+        if id(scope) not in assembly_refs or str(scope.Name) != "UnityEngine.CoreModule":
+            return False
+        version = ("MajorVersion", "MinorVersion", "BuildNumber", "RevisionNumber")
+        if any(getattr(scope, field, None) != getattr(assemblies[0], field, None) for field in version):
+            return False
+        return full_name(row) in core_names
+
+    local = {id(row): row for row in records.types}
+    proven = {f"0x{0x02000000|i:08x}" for i, row in enumerate(records.types, 1)
+              if reaches(row, local, core_reference)}
+    proven.update(f"0x{0x01000000|i:08x}" for i, row in enumerate(type_refs, 1)
+                  if core_reference(row))
+    # Resource handles use the already-audited reference ABI, not new layouts.
+    return proven.intersection(records.refs)
+
+
 def probe_native_translation(path,identity):
     import dnfile
     from dncil.cil.body.reader import read_method_body_from_bytes
@@ -281,18 +347,26 @@ def probe_native_translation(path,identity):
         sizes,fields=derive_direct_class_layouts(records)
         static_fields=static_field_inventory(records)
         interface_returns=direct_interface_returns(records)
+        resource_types=set()
+        core_path=Path(path).parent / "UnityEngine.CoreModule.dll"
+        if core_path.is_file():
+            core_pe=dnfile.dnPE(str(core_path))
+            try:
+                resource_types=resource_reference_types(records,core_pe.net.mdtables)
+            finally:
+                core_pe.close()
         result={}
         for name,token in roots.items():
             try:
                 source=aot.emit_c(records,[token],ref_types=records.refs,fields=fields,object_sizes=sizes,
-                                  external_types=records.externals,unity_registry=True,static_fields=static_fields,arena_ref_writes=True,interface_returns=interface_returns)
+                                  external_types=records.externals,unity_registry=True,static_fields=static_fields,arena_ref_writes=True,interface_returns=interface_returns,resource_types=resource_types)
                 # Source remains ephemeral; no private method body or native output is published.
                 result[name]={"status":"translated_not_linked","generated_bytes":len(source.encode())}
             except aot.Unsupported as exc:
                 result[name]={"status":"blocked","reason":classify(exc),**public_reference_details(exc,records),**constructor_layout_details(exc,records,sizes),**blocked_operand_details(exc,records,fields)}
             except Exception as exc:
                 result[name]={"status":"adapter_error","error_type":type(exc).__name__}
-        result["layout_summary"]={"planned_classes":len(sizes),"accessible_fields":len(fields),"static_metadata_fields":len(static_fields),"direct_interface_returns":len(interface_returns)}
+        result["layout_summary"]={"planned_classes":len(sizes),"accessible_fields":len(fields),"static_metadata_fields":len(static_fields),"direct_interface_returns":len(interface_returns),"resource_reference_types":len(resource_types)}
         return result
     finally:
         pe.close()
