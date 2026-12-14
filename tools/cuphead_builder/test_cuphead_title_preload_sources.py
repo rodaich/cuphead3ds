@@ -1,4 +1,5 @@
 import os
+import struct
 import unittest
 from pathlib import Path
 from types import SimpleNamespace
@@ -55,6 +56,42 @@ class TitlePreloadSourceTests(unittest.TestCase):
             generated.return_value=({**header,**data,"m_Enabled":0},tuple(data))
             with self.assertRaisesRegex(source.SourceError,"^atlas_loader_payload$"):
                 source.parsed_script(resources,component,object(),"SpriteAtlasLoader",tuple(data),"atlas_loader")
+
+    def test_database_stock_wire_consumes_all_arrays_from_authenticated_header(self):
+        from UnityPy.helpers.UnityVersion import UnityVersion
+        version=UnityVersion.from_str("2017.4.9f1")
+        def pointer(file,id_):
+            return struct.pack("<iq",file,id_)
+        def text(value):
+            raw=value.encode("utf-8")
+            return struct.pack("<i",len(raw))+raw+b"\0"*((-len(raw))%4)
+        def names(*values):
+            return struct.pack("<i",len(values))+b"".join(map(text,values))
+        prefix=pointer(0,0)+b"\x01\0\0\0"+pointer(1,19)+text("db")
+        body=names("persistent")+names()+struct.pack("<i",2)
+        body+=text("scene_title")+names("á","b","á")+text("Scene_title")+names()
+        raw=prefix+body
+        head={"m_GameObject":{"m_FileID":0,"m_PathID":0},"m_Script":{"m_FileID":1,"m_PathID":19},"m_Enabled":1}
+        mock=SimpleNamespace(assets_file=SimpleNamespace(unity_version="2017.4.9f1"),
+                             version=version,type=SimpleNamespace(name="MonoBehaviour"),
+                             byte_start=4,byte_size=len(raw),reader=SimpleNamespace(endian="<"),
+                             get_raw_data=lambda:raw)
+        def decode(header=head,wire=source.DB_WIRE):
+            return source.decode_original_db(mock,header,wire,"atlas_database")
+        decoded=decode()
+        self.assertEqual(source.title_names("scene_title",decoded["INTERNAL_sceneAssetMappings"]),
+                         tuple(map(source.units,("á","b","á"))))
+        self.assertEqual(source.title_names("Scene_title",decoded["INTERNAL_sceneAssetMappings"]),())
+        with self.assertRaisesRegex(source.SourceError,"^atlas_database_local_header$"):
+            decode(wire=None)
+        with self.assertRaisesRegex(source.SourceError,"^atlas_database_local_extent$"):
+            decode({**head,"m_Enabled":0})
+        for wrong in (raw+b"\0\0\0\0",raw[:-1],prefix+struct.pack("<i",-1)+body):
+            with self.subTest(length=len(wrong)):
+                mock.get_raw_data=lambda:wrong
+                mock.byte_size=len(wrong)
+                with self.assertRaisesRegex(source.SourceError,"^atlas_database_local_extent$"):
+                    decode()
 
     @unittest.skipUnless(os.getenv("ARM11_CC"),"requires ARM11 compiler")
     def test_original_preload_shape_preserves_present_array_and_fresh_empty_miss(self):

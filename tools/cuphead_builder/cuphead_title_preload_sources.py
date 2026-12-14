@@ -3,12 +3,15 @@ import argparse
 from contextlib import contextmanager
 from hashlib import sha256
 from pathlib import Path, PurePosixPath
+from types import SimpleNamespace
 
 from .cuphead_arm11_aot import read_methods
-from .cuphead_collision_layout import Metadata,blob,table_name,type_name
+from .cuphead_collision_layout import Metadata,blob,rows,table_name,type_name
 from .cuphead_dialoguer_resource import Resources
 from .cuphead_original_boot_scene import file_sha
-from .cuphead_script_schema import ManagedScriptSchemas
+from .cuphead_script_schema import HEADER,VERSION,ManagedScriptSchemas
+from .cuphead_strict_tree_bytes import exact_tree_bytes
+from .cuphead_playerdata_layout import signed_mscorlib
 from .cuphead_stage_graph import generate_script_payload,script_header
 from .cuphead_stage_index import create_index,data_directory,select_scene
 from .cuphead_stage_managed_storage import RawStorage
@@ -25,13 +28,24 @@ GET_NAMES=0x06000b73
 AWAKE=0x06000b70
 AWAKE_BYTES="889a44f6a113ed6d522800223881ff136a9f29f20066e1e9256d1dc9b68fdfa4"
 DICT="151225020e1d0e"
+DB_FIELDS=(
+    (0x1562,"INTERNAL_persistentAssetNames","061d0e"),
+    (0x1563,"INTERNAL_persistentAssetNamesDLC","061d0e"),
+    (0x1564,"INTERNAL_sceneAssetMappings","061d128ec4"),
+    (0x1565,"_persistentAssets","0615123d010e"),
+    (0x1566,"_persistentAssetsDLC","0615123d010e"),
+    (0x1567,"_sceneAssetMappings","06"+DICT),
+)
+MAP_FIELDS=((0x1568,"sceneName","060e"),(0x1569,"assetNames","061d0e"))
+DB_WIRE=object()
 
 
 SOURCE_PHASES=frozenset({
     "resource_index", "startup_resource", "startup_forest", "source_stability",
     *(f"{bank}_{step}" for bank in ("atlas","music") for step in (
         "singleton_site", "loader_script", "loader_payload", "database_pointer",
-        "database_script", "database_payload", "database_owner", "dictionary_rows")),
+        "database_script", "database_payload", "database_local_header",
+        "database_local_extent", "database_owner", "dictionary_rows")),
 })
 SAFE_REPORT_PHASES=SOURCE_PHASES | {"managed_route","emit_private","serialized_databases"}
 SOURCE_ERRORS=(ValueError,KeyError,AttributeError,TypeError,OSError,IndexError,RuntimeError,ImportError)
@@ -54,6 +68,64 @@ def source_phase(label):
 def need(ok):
     if not ok:
         raise ValueError("title_preload_source_unverified")
+
+
+def prove_db_wire(md,raw,db,mapping):
+    # A Unity 2017 ScriptableObject owns exactly three public serialized
+    # arrays. The three private cache fields are CLR-only and must carry no
+    # custom attribute that could change serialization eligibility.
+    t=raw.tables
+    need(str(db.TypeNamespace or "")==str(mapping.TypeNamespace or "")=="" and
+         mapping.Flags.tdSerializable and mapping.Flags.tdAutoLayout and
+         not mapping.Flags.tdExplicitLayout and not mapping.Flags.tdSequentialLayout and
+         not mapping.Flags.tdInterface and not mapping.Flags.tdAbstract and
+         table_name(mapping.Extends)=="TypeRef")
+    signed_mscorlib(md,mapping.Extends.row,"System.Object")
+    attrs={id(a.Parent.row) for a in rows(t,"CustomAttribute") if table_name(a.Parent)=="Field"}
+    for owner,field_spec,visible in ((db,DB_FIELDS,3),(mapping,MAP_FIELDS,2)):
+        need(tuple(raw.row_fields(owner))==tuple(
+             (f"0x{0x04000000|rid:08x}",name,bytes.fromhex(sig)) for rid,name,sig in field_spec))
+        for i,(rid,_,_) in enumerate(field_spec):
+            field=at(t,"Field",rid)
+            f=field.Flags
+            need(not (f.fdStatic or f.fdLiteral or f.fdNotSerialized or f.fdInitOnly) and
+                 f.fdPublic==(i<visible) and f.fdPrivate==(i>=visible))
+            if i>=visible:
+                need(id(field) not in attrs)
+    return DB_WIRE
+
+
+def wire_tree(stock):
+    def node(kind,name,*children):
+        return SimpleNamespace(m_Type=kind,m_Name=name,m_Children=children,m_MetaFlag=0)
+    def strings(name):
+        return node("vector",name,node("Array","Array",node("int","size"),node("string","data")))
+    need(stock.m_Type=="MonoBehaviour" and tuple(n.m_Name for n in stock.m_Children)==HEADER)
+    db_rows=node("vector",DB_FIELDS[2][1],node("Array","Array",node("int","size"),
+                 node("SceneAssetMapping","data",node("string",MAP_FIELDS[0][1]),strings(MAP_FIELDS[1][1]))))
+    return node("MonoBehaviour","Base",*stock.m_Children,strings(DB_FIELDS[0][1]),strings(DB_FIELDS[1][1]),db_rows)
+
+
+def decode_original_db(obj,header,wire,label):
+    with source_phase(label+"_local_header"):
+        from UnityPy.enums import ClassIDType
+        from UnityPy.helpers.Tpk import get_typetree_node
+        version=getattr(obj.assets_file,"unity_version",None)
+        need(wire is DB_WIRE and obj.type.name=="MonoBehaviour" and isinstance(version,str) and
+             VERSION.fullmatch(version) and type(obj.byte_start) is int and obj.byte_start>=0 and
+             obj.byte_start%4==0 and type(obj.byte_size) is int and 0<obj.byte_size<=8*1024*1024)
+        tree=wire_tree(get_typetree_node(ClassIDType.MonoBehaviour,obj.version))
+    with source_phase(label+"_local_extent"):
+        data=obj.get_raw_data()
+        need(type(data) is bytes and len(data)==obj.byte_size)
+        parsed=exact_tree_bytes(tree,data,obj.reader.endian)
+        need(isinstance(parsed,dict) and all(parsed.get(key)==value for key,value in header.items()))
+        for _,name,_ in DB_FIELDS[:2]:
+            bank=parsed.get(name)
+            need(type(bank) is list and len(bank)<=2048)
+            for entry in bank:
+                units(entry)
+        return parsed
 
 
 def proof(md,methods,image):
@@ -89,10 +161,10 @@ def proof(md,methods,image):
         ref=at(t,"MemberRef",rid)
         need(str(ref.Name)==name and blob(ref.Signature).hex()==sig and
              table_name(ref.Class)=="TypeSpec" and blob(ref.Class.row.Signature).hex()==DICT)
-    return key,bound_resource(md,methods)
+    return key,bound_resource(md,methods),prove_db_wire(md,raw,db,mapping)
 
 
-def parsed_script(resources,node,schemas,expected,required,label):
+def parsed_script(resources,node,schemas,expected,required,label,wire=None):
     resolver=resources.resolver
     with source_phase(label+"_script"):
         path,obj=resources.reader(node)
@@ -112,9 +184,15 @@ def parsed_script(resources,node,schemas,expected,required,label):
             tree=obj.read_typetree(check_read=True)
             need(valid(tree))
         except SOURCE_ERRORS:
-            tree,keys=generate_script_payload(obj,head,resolver.cache[path],resolver.external_lists[path],
-                                             resolver.readers[path],resolver,schemas)
-            need(all(k in keys for k in required) and valid(tree))
+            try:
+                tree,keys=generate_script_payload(obj,head,resolver.cache[path],resolver.external_lists[path],
+                                                 resolver.readers[path],resolver,schemas)
+                need(all(k in keys for k in required) and valid(tree))
+            except SOURCE_ERRORS:
+                if expected!="RuntimeSceneAssetDatabase" or wire is not DB_WIRE:
+                    raise
+                tree=decode_original_db(obj,head,wire,label)
+                need(valid(tree))
     # The MonoScript may live in the same file. Check both reads agree.
     with source_phase("source_stability"):
         need(path.name!=script_path.name or digest==script_digest)
@@ -148,7 +226,7 @@ def title_names(key,rows):
     return result
 
 
-def source_inputs(data,prefab_key,title_key,loader):
+def source_inputs(data,prefab_key,title_key,loader,wire=None):
     with source_phase("resource_index"):
         resources=Resources(data,loader)
         schemas=ManagedScriptSchemas(data)
@@ -170,7 +248,7 @@ def source_inputs(data,prefab_key,title_key,loader):
         with source_phase(bank+"_database_pointer"):
             db=resources.follow(component,fields["sceneAssetDatabase"],"MonoBehaviour")
         values,db_sources=parsed_script(resources,db,schemas,"RuntimeSceneAssetDatabase",
-                                          ("INTERNAL_sceneAssetMappings",),bank+"_database")
+                                          ("INTERNAL_sceneAssetMappings",),bank+"_database",wire)
         with source_phase(bank+"_database_owner"):
             need(values.get("m_GameObject")=={"m_FileID":0,"m_PathID":0})
         with source_phase(bank+"_dictionary_rows"):
@@ -226,13 +304,13 @@ def main(argv=None):
         image=file_sha(assembly)
         md=Metadata(assembly)
         try:
-            title,prefab=proof(md,read_methods(args.methods,GAME),image)
+            title,prefab,wire=proof(md,read_methods(args.methods,GAME),image)
         finally:
             md.close()
         selection=select_scene(create_index(data),"1",require_level=True)
         need(selection["serialized_level"]=="level1" and PurePosixPath(selection["scene_path"]).stem==title)
         phase="serialized_databases"
-        rows=source_inputs(data,prefab,title,UnityPy.load)
+        rows=source_inputs(data,prefab,title,UnityPy.load,wire)
         phase="emit_private"
         need(file_sha(assembly)==image)
         exclusive_write(args.private_source,emit(title,rows))

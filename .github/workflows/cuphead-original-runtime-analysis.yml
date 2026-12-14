@@ -78,6 +78,9 @@ on:
       - tools/cuphead_builder/cuphead_start_fonts_arm.py
       - tools/cuphead_builder/cuphead_start_loaded_arm.py
       - tools/cuphead_builder/cuphead_start_preload_arm.py
+      - tools/cuphead_builder/cuphead_title_preload_sources.py
+      - tools/cuphead_builder/test_cuphead_title_preload_sources.py
+      - tools/cuphead_builder/cuphead_strict_tree_bytes.py
       - tools/cuphead_builder/native/cuphead_start_preload.h
       - tools/cuphead_builder/native/cuphead_start_loaded.h
       - tools/cuphead_builder/cuphead_start_font_dispatch_arm.py
