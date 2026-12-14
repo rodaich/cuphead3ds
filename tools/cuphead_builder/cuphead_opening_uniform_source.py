@@ -39,3 +39,42 @@ def emit_uniform_source(passes):
     out.extend(["const CupOpeningNamedPass cup_original_opening_named[CUP_OPENING_VERTEX_PASSES] = {",
                 *specs, "};"])
     return ("\n".join(out) + "\n").encode("ascii")
+
+
+def emit_material_source(keys, bindings):
+    """Authorize only exact pass-local vertex bindings of original CIL writes."""
+    from .cuphead_opening_shader_bindings import KINDS
+    if bindings is None or len(keys) != len(KINDS) or len(bindings["passes"]) != 3:
+        raise ValueError("opening_material_routes")
+    out = ['#include "cuphead_opening_material.h"']
+    catalog = []
+    for i, (name, kind) in enumerate(zip(keys, KINDS, strict=True)):
+        units = name.encode("utf-16-le")
+        words = {"vector":4,"scalar":1,"texture":0}[kind]
+        if not 0 < len(units) <= 512:
+            raise ValueError("opening_material_routes")
+        catalog.append(f"    {{key_{i},{len(units)//2}u,{words}u}},")
+        out.append(f"static const uint16_t key_{i}[] = {{" +
+                   ",".join(str(int.from_bytes(units[j:j+2],"little"))+"u"
+                            for j in range(0,len(units),2)) + "};")
+    out.extend(["const CupOpeningMaterialKey cup_original_opening_material_keys[7] = {",
+                *catalog, "};"])
+    specs = []
+    for i,p in enumerate(bindings["passes"]):
+        vertex = p["progVertex"]
+        if len(vertex) != 1:
+            raise ValueError("opening_material_routes")
+        entries = []
+        for j,name in enumerate(keys):
+            b = vertex[0]["properties"].get(name)
+            if not b or not b.get("buffer") or KINDS[j] == "texture":
+                continue
+            def esc(s):
+                return '"' + ''.join(f"\\{v:03o}" for v in s.encode("utf-8")) + '"'
+            entries.append(f"    {{{esc(b['buffer']['name'])},{esc(name)},{j}u,{b['dimension']}u}},")
+        if entries:
+            out.extend([f"static const CupOpeningMaterialBinding mat_{i}[] = {{", *entries, "};"])
+        specs.append(f"    {{{'mat_'+str(i) if entries else '0'},{len(entries)}u}},")
+    out.extend(["const CupOpeningMaterialPass cup_original_opening_material_passes[3] = {",
+                *specs, "};"])
+    return ("\n".join(out)+"\n").encode("ascii")

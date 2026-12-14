@@ -524,7 +524,7 @@ def main(argv=None):
             pica_vertices=None
             if args.picasso:
                 from .cuphead_opening_pica_vertex import assemble,emit_vertex_with_lanes,emit_private_pack
-                from .cuphead_opening_uniform_source import emit_uniform_source
+                from .cuphead_opening_uniform_source import emit_material_source,emit_uniform_source
                 pica_vertices=[]
                 private_programs=[]
                 named_passes=[]
@@ -553,7 +553,7 @@ def main(argv=None):
                       f"{len(pica_vertices)} phases={','.join(pica_phases) or 'none'} gpu_draw=false")
                 if args.private_pica_source and len(private_programs)==3:
                     try:
-                        named=emit_uniform_source(named_passes)
+                        named=emit_uniform_source(named_passes)+emit_material_source(required,bindings)
                     except ValueError:
                         print("Original opening named routes: generated=false gpu_draw=false")
                     else:
