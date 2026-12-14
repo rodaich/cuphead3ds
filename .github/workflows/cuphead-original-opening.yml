@@ -9,6 +9,7 @@ on:
       - tools/cuphead_builder/cuphead_opening_*.py
       - tools/cuphead_builder/cuphead_start_fx_shader_source.py
       - tools/cuphead_builder/cuphead_private_object_bind.py
+      - tools/cuphead_builder/cuphead_private_existing_exports.py
       - tools/cuphead_builder/cuphead_arm11_runtime_link.py
       - tools/cuphead_builder/cuphead_start_fx_render_arm.py
       - tools/cuphead_builder/native/cuphead_opening_vertex_*
@@ -181,7 +182,11 @@ jobs:
               raise SystemExit("Invalid original assembly location.")
           managed = root / "managed"
           managed.mkdir()
-          os.link(assembly, managed / assembly.name)
+          for name in (assembly.name, "UnityEngine.CoreModule.dll", "mscorlib.dll"):
+              source = assembly.parent / name
+              if not source.is_file() or source.is_symlink() or not source.resolve(strict=True).is_relative_to(install):
+                  raise SystemExit("Missing private compiler source image.")
+              os.link(source, managed / name)
           audit = scan_managed_assemblies(managed, root)
           if audit["methods_with_il"] <= 0:
               raise SystemExit("Original assembly was not read.")
@@ -227,6 +232,14 @@ jobs:
             done
             echo "Original opening CPU vertices: arm11_compile=true gpu_draw=false"
           fi
+          phase=compile_existing_transform
+          python -m tools.cuphead_builder.cuphead_private_existing_exports transform \
+            --installation "$game" --methods "$root/CUPHEAD-MANAGED-METHODS.jsonl" \
+            --type-index "$root/CUPHEAD-MANAGED-TYPE-INDEX.json" --output "$root/transform.o" 2>/dev/null
+          phase=compile_existing_renderer
+          python -m tools.cuphead_builder.cuphead_private_existing_exports renderer \
+            --installation "$game" --methods "$root/CUPHEAD-MANAGED-METHODS.jsonl" \
+            --type-index "$root/CUPHEAD-MANAGED-TYPE-INDEX.json" --output "$root/render.o" 2>/dev/null
           phase=bind_generated_objects
           python -m tools.cuphead_builder.cuphead_arm11_runtime_link \
             --output "$root/portable-core.o"
@@ -235,13 +248,17 @@ jobs:
             --object "$root/opening-vertex.c.o" \
             --object "$root/opening-fragment.o" \
             --object "$root/opening-cpu-vertex.c.o" \
+            --object "$root/transform.o" \
+            --object "$root/render.o" \
             --require cup_original_opening_material_keys \
             --require cup_original_opening_material_passes \
             --require cup_original_opening_named \
             --require cup_original_opening_vertex_specs \
             --require cup_original_opening_cpu_vertices \
             --require cup_original_opening_fragments \
-            --require cup_original_opening_sample_programs
+            --require cup_original_opening_sample_programs \
+            --require cup_aot_06000a17 \
+            --require cup_start_fx_render_original
           phase=verify_index
           python - <<'PY'
           import json, os, pathlib

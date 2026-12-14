@@ -1,0 +1,80 @@
+"""Private object export using existing verified compiler/proof entry points.
+
+No handwritten managed behavior, texture data or substitute engine calls are
+introduced here. This is orchestration for the caller's local source images.
+"""
+import argparse
+import json
+from pathlib import Path
+import shlex
+import tempfile
+
+from . import cuphead_arm11_aot as aot
+from . import cuphead_start_fx_render_arm as render
+from .cuphead_collision_layout import Metadata
+from .cuphead_original_boot_scene import file_sha
+from .cuphead_stage_index import data_directory
+
+GAME="Assembly-CSharp.dll"
+NATIVE=Path(__file__).resolve().with_name("native")
+
+
+def compile_transform(methods,index,output,cc):
+    """Use the original-source transform audit's existing layout contract."""
+    if output.exists() or output.is_symlink():
+        raise FileExistsError(output)
+    with tempfile.TemporaryDirectory(dir=output.parent) as d:
+        layout=Path(d)/"layout.json"
+        layout.write_text(json.dumps(dict(
+            assembly=GAME, fields={}, ref_types={"0x01000003":"UnityEngine.Transform"},
+            external_types={"0x01000003":"UnityEngine.Transform","0x01000008":"UnityEngine.Vector3"},
+            value_types={"0x01000008":12},unity_registry=True,
+            nullable_float=True,transform_helpers=True)),encoding="utf-8")
+        result=aot.main([str(methods),"--type-index",str(index),"--layout",str(layout),
+                         "--method","0x06000a17","--cc",cc,"--output",str(output)])
+        if result not in (None,0) or not output.is_file():
+            raise ValueError("private_transform_export_failed")
+
+
+def compile_renderer(installation,methods,output,cc):
+    """Bind the existing authenticated provider, never create a substitute."""
+    if output.exists() or output.is_symlink():
+        raise FileExistsError(output)
+    asm=data_directory(installation)/"Managed"/GAME
+    image=file_sha(asm)
+    metadata=Metadata(asm)
+    try:
+        params=render.prove(metadata,aot.read_methods(methods,GAME),image)
+    finally:
+        metadata.close()
+    source=render.emit(*params)
+    render.verify_arm11(source,params[1],params[2],cc)
+    if file_sha(asm)!=image:
+        raise ValueError("private_renderer_source_changed")
+    aot.compile_object(source,output,[*shlex.split(cc),"-I"+str(NATIVE)])
+
+
+def main(argv=None):
+    p=argparse.ArgumentParser(description=__doc__)
+    p.add_argument("kind",choices=("transform","renderer"))
+    p.add_argument("--installation",type=Path,required=True)
+    p.add_argument("--methods",type=Path,required=True)
+    p.add_argument("--type-index",type=Path,required=True)
+    p.add_argument("--output",type=Path,required=True)
+    p.add_argument("--cc",default="arm-none-eabi-gcc")
+    a=p.parse_args(argv)
+    try:
+        if a.kind=="transform":
+            compile_transform(a.methods,a.type_index,a.output,a.cc)
+        else:
+            compile_renderer(a.installation,a.methods,a.output,a.cc)
+    except (Exception,SystemExit):
+        # Object inputs and generated code are private; CI emits only the phase.
+        print("Private existing object export: kind="+a.kind+" status=failed")
+        return 1
+    print("Private existing object export: kind="+a.kind+" status=compiled")
+    return 0
+
+
+if __name__=="__main__":
+    raise SystemExit(main())
