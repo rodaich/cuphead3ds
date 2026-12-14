@@ -16,6 +16,8 @@ class Arm11RuntimeLinkTests(unittest.TestCase):
     def test_preferences_adapters_are_not_part_of_freestanding_core(self):
         units={p.name for p in link.sources(link.NATIVE)}
         self.assertNotIn("cuphead_opening_vertex_gpu.c",units)
+        self.assertNotIn("cuphead_opening_submit_gpu.c",units)
+        self.assertIn("cuphead_opening_sampler.c",units)
         self.assertIn("cuphead_opening_vertex_pack.c",units)
         self.assertIn("cuphead_opening_uniform_source.c",units)
         self.assertIn("cuphead_opening_material.c",units)
@@ -92,3 +94,21 @@ class Arm11RuntimeLinkTests(unittest.TestCase):
             out=path/"runtime.o"
             link.build(("arm-none-eabi-gcc",),("arm-none-eabi-nm",),out,directory=path)
             self.assertNotIn("__aeabi_uidiv",link.undefined_symbols(("arm-none-eabi-nm",),out))
+
+    @unittest.skipUnless(shutil.which("arm-none-eabi-gcc") and shutil.which("arm-none-eabi-nm"),
+                         "requires ARM GNU cross tools")
+    def test_freestanding_math_requirements_are_explicit(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path=Path(tmp)
+            source=path/"unit.c"
+            source.write_text("extern float floorf(float); extern float fabsf(float);\n"
+                              "float entry(float v) { return floorf(v)+fabsf(v); }\n")
+            out=path/"runtime.o"
+            cc=("arm-none-eabi-gcc",)
+            nm=("arm-none-eabi-nm",)
+            self.assertEqual(link.build(cc,nm,out,directory=path),(1,0,2))
+            self.assertEqual(link.undefined_symbols(nm,out),{"floorf","fabsf"})
+            source.write_text("extern float missing_math(float);\n"
+                              "float entry(float v) { return missing_math(v); }\n")
+            with self.assertRaisesRegex(ValueError,"unresolved_arm11_core_symbols: missing_math"):
+                link.build(cc,nm,directory=path)

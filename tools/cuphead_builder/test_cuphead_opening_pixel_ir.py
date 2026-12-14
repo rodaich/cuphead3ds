@@ -49,6 +49,7 @@ class OpeningPixel(unittest.TestCase):
 
     def test_division_and_native_fragment_pack_preserve_swizzles(self):
         from pathlib import Path
+        import os
         import shutil
         import subprocess
         import tempfile
@@ -91,7 +92,11 @@ int main(void) {
 }
 ''')
                 native=Path(__file__).with_name("native")
+                # MinGW on this CI does not ship libubsan, but the native
+                # fragment assertions must still run. Linux retains UBSan.
+                sanitizer=[] if os.name=="nt" else ["-fsanitize=undefined"]
+                exe=d/("test.exe" if os.name=="nt" else "test")
                 subprocess.run(["cc","-std=c11","-Wall","-Wextra","-Werror","-O2","-ffp-contract=off",
-                                "-fsanitize=undefined","-I",str(native),str(d/"fragment.c"),
-                                str(d/"test.c"),"-o",str(d/"test")],check=True)
-                subprocess.run([str(d/"test")],check=True)
+                                *sanitizer,"-I",str(native),str(d/"fragment.c"),
+                                str(d/"test.c"),"-o",str(exe)],check=True)
+                subprocess.run([str(exe)],check=True)
