@@ -38,6 +38,9 @@ TITLE_SCENE=frozenset({"cup_title_scene_source_info","cup_title_scene_forest_con
                       "cup_title_scene_materialize_structure",
                       "cup_original_title_sprites","cup_original_title_bind_sprites",
                       "cup_original_title_preload_catalog"})
+CAMERA_METHODS=frozenset({"cup_aot_06000a17"})
+CAMERA_ENGINE=frozenset({"cup_boot_camera_reset_original","cup_boot_renderer_setup_original"})
+CAMERA_LAYOUT="cup_original_opening_renderer_setup_layout"
 DEVICE_BOOT=frozenset({"cup_original_device_boot_open","cup_original_device_boot_tick",
                        "cup_original_device_boot_load"})
 TITLE_LOADER=frozenset({"cup_original_title_loader_bind","cup_original_title_loader_step"})
@@ -47,13 +50,13 @@ BOOT_SESSION=frozenset({"cup_original_boot_session_open","cup_original_boot_sess
 RUNTIME=frozenset({"cup_rt_generation","cup_scene_destination_start","cup_scene_destination_step",
                    "cup_scene_destination_publish_forest","cup_u_first_awake_read_frame_rate",BOOT_MATERIALIZER,BOOT_ADMISSION,
                    CLONE_ADMISSION,CLONE_STRUCTURE,CLONE_RESOURCE,
-                   "cup_title_sprites_bind","cup_boot_start_pipeline_bind"}) | BOOT_SESSION
-SUPPORT=frozenset({"cup_levels_verified_source","cup_root_pack_forest_contract"}) | BOOT_SCENE | TITLE_SCENE
+                   "cup_title_sprites_bind","cup_boot_start_pipeline_bind","cup_u_apply_known_transform_local_position"}) | BOOT_SESSION
+SUPPORT=frozenset({"cup_levels_verified_source","cup_root_pack_forest_contract"}) | BOOT_SCENE | TITLE_SCENE | {CAMERA_LAYOUT}
 PROVIDER=frozenset({"cup_original_startup_open","cup_original_startup_tick","cup_original_startup_close",
                     "cup_original_loader_step"})
 ROLES={
     "runtime":(RUNTIME,{"cup_levels_verified_source"}),
-    "original-methods":(MANAGED | SETTINGS_METHODS | CLONE_METHODS,
+    "original-methods":(MANAGED | SETTINGS_METHODS | CLONE_METHODS | CAMERA_METHODS,
                         {CLONE_ADMISSION,CLONE_STRUCTURE,CLONE_RESOURCE,"cup_boot_start_pipeline_bind"}),
     # The generator also emits a standalone structural test entry. The
     # device uses the boot session instead, so that function may be GC'd.
@@ -62,7 +65,7 @@ ROLES={
         (MANAGED-{"cup_aot_06000d9b","cup_aot_06000d9c","cup_boot_start_pipeline_bind_original"}) |
         {"cup_scene_destination_start","cup_scene_destination_step","cup_scene_destination_publish_forest",
          CLONE_BIND,"cup_root_pack_forest_contract","cup_original_title_bind_sprites"} |
-        SETTINGS_SESSION | DEVICE_BOOT),
+        SETTINGS_SESSION | DEVICE_BOOT | CAMERA_ENGINE | {CAMERA_LAYOUT}),
 }
 SCHEMA="cuphead-original-startup-link-v1"
 ARM_EXPORT=re.compile(r"^(?:[0-9a-fA-F]+\s+)?([A-Za-z])\s+([A-Za-z_.$][\w.$@]*)$")
@@ -171,7 +174,7 @@ def load_inputs(directory,assembly):
     return paths
 
 
-LINK_REQUIRED=MANAGED | SETTINGS_METHODS | SETTINGS_SESSION | CLONE_METHODS | RUNTIME | SUPPORT | PROVIDER | TITLE_LOADER | DEVICE_BOOT | {"main","aptMainLoop","cup_3ds_hid_poll"}
+LINK_REQUIRED=MANAGED | SETTINGS_METHODS | SETTINGS_SESSION | CLONE_METHODS | RUNTIME | SUPPORT | PROVIDER | TITLE_LOADER | DEVICE_BOOT | CAMERA_METHODS | CAMERA_ENGINE | {"main","aptMainLoop","cup_3ds_hid_poll"}
 
 
 def check_link(elf,link_map,nm):
@@ -204,6 +207,7 @@ def build(directory,assembly,output,devkitpro):
         for unit in (PLATFORM/"cuphead_original_startup_3ds.c",PLATFORM/"cuphead_original_title_loader.c",
                      PLATFORM/"cuphead_original_device_boot.c",
                      NATIVE/"cuphead_hid_3ds.c",NATIVE/"cuphead_title_preload_names.c",
+                     NATIVE/"cuphead_boot_camera_reset.c",NATIVE/"cuphead_boot_renderer_setup.c",
                      NATIVE/"cuphead_settings_pref_store.c",NATIVE/"cuphead_boot_settings_session.c"):
             obj=tmp/(unit.stem+".o")
             invoke((cc,*arch,"-D__3DS__","-O2","-std=gnu11","-Wall","-Wextra","-Werror",

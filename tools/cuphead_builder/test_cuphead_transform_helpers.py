@@ -143,3 +143,12 @@ int main(void) {
                             *[str(NATIVE/n) for n in ("cuphead_object_arena.c","cuphead_unity_objects.c")],
                             "-o",str(work/"test.elf")],check=True)
             arm.FixedTimeTests.run_elf(self,work/"test.elf")
+            # Same generated original method, now writing checked native
+            # camera transform storage rather than recording setter calls.
+            subprocess.run([*shlex.split(cc),"-march=armv6k","-marm","-mfloat-abi=hard","-mfpu=vfp",
+                            "-ffreestanding","-fno-sanitize=all","-nostdlib","-O2",f"-I{NATIVE}",
+                            f"-Wl,-e,main,-T,{work/'test.ld'}",str(work/"helpers.o"),
+                            *(str(NATIVE/n) for n in ("cuphead_boot_camera_reset_test.c",
+                               "cuphead_boot_camera_reset.c","cuphead_object_arena.c","cuphead_unity_objects.c")),
+                            "-o",str(work/"camera.elf")],check=True)
+            arm.FixedTimeTests.run_elf(self,work/"camera.elf")

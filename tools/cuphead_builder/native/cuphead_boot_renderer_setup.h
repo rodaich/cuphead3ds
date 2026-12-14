@@ -8,6 +8,7 @@
 typedef struct {
     uint32_t renderer_bytes,camera_prefab_offset,renderer_camera_offset;
 } CupBootRendererSetupLayout;
+extern const CupBootRendererSetupLayout cup_original_opening_renderer_setup_layout;
 
 typedef struct {
     void *context;

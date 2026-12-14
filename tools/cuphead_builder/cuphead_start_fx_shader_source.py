@@ -268,6 +268,16 @@ def shader_layout(tree,required):
     matched=tuple(k for k in required if k in names)
     return {"subshaders":len(subshaders),"passes":tuple(map(len,passes)),"declared_cil_properties":len(matched),
             "properties":tuple(names),"required":tuple(required)}
+def emit_setup_layout(layout):
+    need(type(layout) is tuple and len(layout)==3 and all(type(x) is int for x in layout),
+         "camera_route_layout")
+    size,source,dest=layout
+    need(8<=size<=65532 and size%4==0 and 0<=source<=size-4 and 0<=dest<=size-4 and
+         source!=dest and (source|dest)%4==0,"camera_route_layout")
+    return ('#include "cuphead_boot_renderer_setup.h"\n'
+            'const CupBootRendererSetupLayout cup_original_opening_renderer_setup_layout={'+
+            ",".join(f"{x}u" for x in layout)+"};\n").encode("ascii")
+
 
 def verify_native_camera_setup(layout,cc):
     from .cuphead_player_template_native import run_private_arm11
@@ -287,6 +297,7 @@ def main(argv=None):
     parser.add_argument("methods",type=Path)
     parser.add_argument("--private-receipt",type=Path,required=True)
     parser.add_argument("--arm11-cc")
+    parser.add_argument("--private-setup-source",type=Path)
     args=parser.parse_args(argv)
     try:
         with phase("managed_route"):
@@ -328,6 +339,8 @@ def main(argv=None):
                          camera_prefab_root=camera_source["root"],camera_prefab_owners=len(camera_source["owners"]),
                          setup_layout=setup)
             exclusive_write(args.private_receipt,json.dumps(receipt,allow_nan=False).encode("utf-8")+b"\n")
+            if args.private_setup_source:
+                exclusive_write(args.private_setup_source,emit_setup_layout(setup))
     except ShaderSourceError as error:
         print(f"Original opening FX shader: phase={error}; gpu_draw=false")
         return 1

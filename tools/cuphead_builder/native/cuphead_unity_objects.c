@@ -773,6 +773,23 @@ int cup_u_apply_known_transform_local_scale(const unsigned char *transform, cons
     return 1;
 }
 
+int cup_u_apply_known_transform_local_position(const unsigned char *transform, const uint32_t xyz[3])
+{
+    Entry *e=verified_plain_local(transform);
+    if (!e || !xyz || !pose_vector_finite(xyz,3))
+        return 0;
+    unsigned changed=0;
+    for (unsigned d=0; d<3; ++d)
+        changed |= xyz[d]!=e->local_pose.position[d];
+    if (!changed)
+        return 1;
+    for (unsigned d=0; d<3; ++d)
+        e->local_pose.position[d]=xyz[d];
+    e->has_world_position=e->has_complete_world_pose=0;
+    invalidate_descendant_world((unsigned)(e-entries));
+    return 1;
+}
+
 static int exact_identity(const CupTransformPoseWords *pose)
 {
     for (unsigned n = 0; n < 3; ++n)

@@ -2,6 +2,7 @@ import os
 import struct
 import unittest
 from pathlib import Path
+import tempfile
 from types import SimpleNamespace
 from unittest.mock import Mock,patch
 
@@ -146,6 +147,28 @@ int main(void) {
 
 
 class TitleBundleTests(unittest.TestCase):
+    def test_clr_links_do_not_use_unity_only_resolver_and_require_signed_assembly(self):
+        from tools.cuphead_builder import cuphead_title_bundle_routes as routes
+        def assembly(version=4):
+            return SimpleNamespace(Name="mscorlib",MajorVersion=version,MinorVersion=0,BuildNumber=0,
+                                   RevisionNumber=0,Culture="",Flags=SimpleNamespace(afPublicKey=False),
+                                   PublicKey=bytes.fromhex("b77a5c561934e089"))
+        target=SimpleNamespace(TypeNamespace="System.IO",TypeName="Path")
+        ref=SimpleNamespace(TypeNamespace=target.TypeNamespace,TypeName=target.TypeName,
+                            ResolutionScope=SimpleNamespace(table=SimpleNamespace(name="AssemblyRef"),row=assembly()))
+        types=SimpleNamespace(Assembly=SimpleNamespace(rows=[assembly()]),
+                              TypeDef=SimpleNamespace(rows=[target]))
+        with tempfile.TemporaryDirectory() as d:
+            root=Path(d)
+            (root/"mscorlib.dll").touch()
+            meta=SimpleNamespace(directory=root,load=Mock(return_value=SimpleNamespace(net=SimpleNamespace(mdtables=types))),
+                                 resolve_ref=Mock(side_effect=AssertionError("Unity-only resolver used for CLR")))
+            self.assertIs(routes.linked_clr_type(meta,ref,"mscorlib"),target)
+            meta.resolve_ref.assert_not_called()
+            types.Assembly.rows=[assembly(3)]
+            with self.assertRaises(ValueError):
+                routes.linked_clr_type(meta,ref,"mscorlib")
+
     def test_exact_ascii_bundle_name_and_reject_path_components(self):
         from tools.cuphead_builder import cuphead_title_bundle_routes as routes
         self.assertEqual(routes.stem("bank_","Title_I"),"bank_title_i")

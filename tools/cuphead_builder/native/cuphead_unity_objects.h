@@ -105,6 +105,9 @@ int cup_u_read_verified_local_pose(const unsigned char *transform, CupTransformP
  * dependent world snapshots; engine propagation and callbacks are separate. */
 int cup_u_read_transform_local_scale(const unsigned char *transform, uint32_t out_xyz[3]);
 int cup_u_apply_known_transform_local_scale(const unsigned char *transform, const uint32_t xyz[3]);
+/* Authoritative local coordinates only; invalidate stale world translation
+ * and descendant projections, without inventing a world transform. */
+int cup_u_apply_known_transform_local_position(const unsigned char *transform, const uint32_t xyz[3]);
 
 /* Geometry-only worldPositionStays primitive for a verified plain, unparented leaf
  * and a destination whose entire current, authoritative basis is exact identity.

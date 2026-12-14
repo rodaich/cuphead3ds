@@ -4,7 +4,7 @@ import re
 from hashlib import sha256
 from pathlib import Path,PurePosixPath
 
-from .cuphead_collision_layout import blob,identity,table_name,type_name
+from .cuphead_collision_layout import blob,identity,rows,table_name,type_name
 from .cuphead_start_font_sources import resolve
 from .cuphead_bundle_texture_payload import _stamp,MAX_BUNDLE_FILE,read_payload_bundle
 from .cuphead_stage_forest_binding import exclusive_write
@@ -37,6 +37,41 @@ def body(md,methods,token,owner,name,sig,expected,edges,branches=None):
     return code
 
 
+def linked_clr_type(md,ref,module):
+    # Metadata.resolve_ref is deliberately Unity-only. CLR types need an
+    # independent exact signed AssemblyRef/Assembly match, not a scope bypass.
+    scope=ref.ResolutionScope
+    need(module in ("mscorlib","System.Core") and table_name(scope)=="AssemblyRef" and
+         str(scope.row.Name)==module and identity(scope.row)[-1]==bytes.fromhex("b77a5c561934e089"))
+    path=md.directory/(module+".dll")
+    need(path.is_file() and not path.is_symlink())
+    tables=md.load(path).net.mdtables
+    definitions=rows(tables,"Assembly")
+    need(len(definitions)==1 and identity(definitions[0])==identity(scope.row))
+    found=[r for r in rows(tables,"TypeDef") if type_name(r)==type_name(ref)]
+    need(len(found)==1)
+    return found[0]
+
+
+def linked_method(md,t,rid,owner,name,sig,module):
+    m=at(t,"MemberRef",rid)
+    need(str(m.Name)==name and blob(m.Signature).hex()==sig and
+         table_name(m.Class)=="TypeRef" and type_name(m.Class.row)==owner)
+    if module=="mscorlib":
+        target=linked_clr_type(md,m.Class.row,module)
+    else:
+        _,target,actual=md.resolve_ref(t,m.Class.row)
+        need(actual==module)
+    candidates=[e.row for e in target.MethodList if str(e.row.Name)==name and blob(e.row.Signature).hex()==sig]
+    if module=="mscorlib" or owner=="UnityEngine.Application":
+        # Primitive signatures do not depend on module-specific type indices.
+        need(len(candidates)==1 and bool(candidates[0].Flags.mdStatic)==sig.startswith("00"))
+    else:
+        # Engine return-reference coded indices are module-local, so verify
+        # the raw MemberRef signature and exact engine type, not number equality.
+        need(any(str(e.row.Name)==name and e.row.Flags.mdStatic for e in target.MethodList))
+
+
 def prove(md,methods):
     t=md.game.net.mdtables
     for tok,name,field,digest in BUNDLES:
@@ -56,23 +91,14 @@ def prove(md,methods):
     literal=path[21].operand.value
     need(path[21].opcode.name=="ldstr" and literal>>24==0x70 and
          getattr(md.game.net.user_strings.get(literal&0xffffff),"value",None)=="AssetBundles")
-    for rid,owner,name,shared in ((0x51f,"System.IO.Path","Combine","mscorlib"),
-                                  (0x52f,"UnityEngine.Application","get_streamingAssetsPath","UnityEngine.CoreModule"),
-                                  (0x532,"UnityEngine.AssetBundle","LoadFromFileAsync","UnityEngine.CoreModule")):
-        m=at(t,"MemberRef",rid)
-        need(str(m.Name)==name and table_name(m.Class)=="TypeRef" and type_name(m.Class.row)==owner and
-             md.resolve_ref(t,m.Class.row)[2]==shared)
-    core=md.load(md.directory/"mscorlib.dll")
-    for rid,name,sig in ((0x51e,"ToLowerInvariant","20000e"),(0x19f,"Concat","00020e0e0e")):
-        member=at(t,"MemberRef",rid)
-        need(str(member.Name)==name and blob(member.Signature).hex()==sig and
-             table_name(member.Class)=="TypeRef" and type_name(member.Class.row)=="System.String" and
-             table_name(member.Class.row.ResolutionScope)=="AssemblyRef")
-        scope=member.Class.row.ResolutionScope.row
-        rt,clr,module=md.resolve_ref(t,member.Class.row)
-        need(module=="mscorlib" and rt is core.net.mdtables and
-             identity(scope)[-1]==bytes.fromhex("b77a5c561934e089") and
-             sum(str(x.row.Name)==name and blob(x.row.Signature).hex()==sig for x in clr.MethodList)==1)
+    for rid,owner,name,sig,module in (
+        (0x51f,"System.IO.Path","Combine","00020e0e0e","mscorlib"),
+        (0x52f,"UnityEngine.Application","get_streamingAssetsPath","00000e","UnityEngine.CoreModule"),
+        (0x532,"UnityEngine.AssetBundle","LoadFromFileAsync","000112835d0e","UnityEngine.CoreModule"),
+        (0x51e,"System.String","ToLowerInvariant","20000e","mscorlib"),
+        (0x19f,"System.String","Concat","00020e0e0e","mscorlib"),
+    ):
+        linked_method(md,t,rid,owner,name,sig,module)
     for rid,name,sig in ((0x51d,"Contains","2001021300"),(0x5a3,".ctor","20010115128299011300")):
         # Exact raw body fingerprints prove the call sites. Resolve the
         # constructed type by its exact generic representation.
@@ -80,6 +106,11 @@ def prove(md,methods):
         need(str(m.Name)==name and table_name(m.Class)=="TypeSpec" and
              blob(m.Class.row.Signature).hex()=="15123d010e")
         need(blob(m.Signature).hex()==sig)
+    h=at(t,"TypeRef",0x3d>>2)
+    need(type_name(h)=="System.Collections.Generic.HashSet`1")
+    hset=linked_clr_type(md,h,"System.Core")
+    need(sum(str(e.row.Name)=="Contains" and blob(e.row.Signature).hex()=="2001021300" and
+             not e.row.Flags.mdStatic for e in hset.MethodList)==1)
     for rid,element,mod in ((0x21,"UnityEngine.U2D.SpriteAtlas","UnityEngine.CoreModule"),
                             (0x48,"UnityEngine.AudioClip","UnityEngine.AudioModule")):
         ref=at(t,"TypeRef",rid)
