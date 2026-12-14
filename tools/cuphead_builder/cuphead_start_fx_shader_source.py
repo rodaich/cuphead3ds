@@ -449,13 +449,13 @@ def main(argv=None):
                         plan=lower_vertex(variant)
                         reference_fixture(plan)
                     except ValueError as error:
-                        phase=str(error)
+                        refusal=str(error)
                         allow=("model","mask","source_selection","source_index","buffer","source_register",
                                "modifier","budget","instruction","declaration","global_flags","return",
                                "opcode","controls","destination","output","float_domain","node")
-                        if phase not in {"opening_vertex_"+suffix for suffix in allow}:
-                            phase="opening_vertex_operand"
-                        plans.append(dict(entry=variant["entry_index"],phase=phase,plan=None))
+                        if refusal not in {"opening_vertex_"+suffix for suffix in allow}:
+                            refusal="opening_vertex_operand"
+                        plans.append(dict(entry=variant["entry_index"],phase=refusal,plan=None))
                     else:
                         plans.append(dict(entry=variant["entry_index"],phase=None,plan=plan))
                 vertex_plans.append(plans)
@@ -467,10 +467,10 @@ def main(argv=None):
             try:
                 io_links=opening_links(passes)
             except ValueError as error:
-                phase=str(error)
-                if phase not in {"opening_shader_io_"+s for s in ("format","link","system","variant")}:
-                    phase="opening_shader_io_shape"
-                print(f"Original opening shader I/O: phase={phase}; gpu_draw=false")
+                refusal=str(error)
+                if refusal not in {"opening_shader_io_"+s for s in ("format","link","system","variant")}:
+                    refusal="opening_shader_io_shape"
+                print(f"Original opening shader I/O: phase={refusal}; gpu_draw=false")
                 io_links=None
             else:
                 print(f"Original opening shader I/O: passes={len(io_links)} "

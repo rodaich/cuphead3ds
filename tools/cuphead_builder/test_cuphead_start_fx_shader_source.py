@@ -1,14 +1,27 @@
 import os
+from contextlib import redirect_stdout
+from io import StringIO
 from pathlib import Path
 import shutil
 import subprocess
 import tempfile
 import unittest
+from unittest.mock import patch
 
 from tools.cuphead_builder import cuphead_start_fx_shader_source as fx
 
 
 class OpeningShaderTests(unittest.TestCase):
+    def test_cli_reports_missing_install_at_managed_route(self):
+        stdout = StringIO()
+        with patch.dict("sys.modules", {"UnityPy": object()}), patch.object(
+            fx, "data_directory", side_effect=ValueError("fixture private path")
+        ), redirect_stdout(stdout):
+            result = fx.main(["missing", "unused", "--private-receipt", "unused",
+                              "--private-dxbc-index", "unused"])
+        self.assertEqual(result, 1)
+        self.assertEqual(stdout.getvalue(), "Original opening FX shader: phase=managed_route; gpu_draw=false\n")
+
     def test_original_search_requires_a_unique_exact_script_across_both_worlds(self):
         match={"script":fx.SCOPE[0],"component":("test",123)}
         foreign={"script":("wrong.dll","",fx.FX)}
