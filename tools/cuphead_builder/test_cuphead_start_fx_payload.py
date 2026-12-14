@@ -218,3 +218,13 @@ int main(void) {
 """
         run_private_arm11(source,environ["ARM11_CC"],extra_sources=("cuphead_start_fx_payload.c",
                               "cuphead_start_fx_cache.c","cuphead_sha256.c","cuphead_managed_string.c"))
+
+    @unittest.skipUnless(environ.get("ARM11_CC"),"ARM11 compiler not configured")
+    def test_ordered_payload_sampler_binding_arm11(self):
+        from tools.cuphead_builder.cuphead_start_fx_sampler_source import verify_sampler_arm11
+        for i, (_,pid) in enumerate(self.order):
+            self.member.objects[pid].tree.update(
+                m_ColorSpace=i,
+                m_TextureSettings=dict(m_FilterMode=2-i,m_Aniso=1,m_WrapU=3-i,
+                                       m_WrapV=i,m_WrapW=0,m_MipBias=-0.0 if i else 0.5))
+        verify_sampler_arm11(emit_plan(self.source,self.order),self.prepare(),environ["ARM11_CC"])

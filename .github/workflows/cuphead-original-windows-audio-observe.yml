@@ -15,6 +15,8 @@ on:
       - 'tools/cuphead_builder/cuphead_boot_audio_bgm.py'
       - 'tools/cuphead_builder/cuphead_start_fx_order.py'
       - 'tools/cuphead_builder/*cuphead_start_fx_payload.py'
+      - 'tools/cuphead_builder/*cuphead_start_fx_sampler*.py'
+      - 'tools/cuphead_builder/native/cuphead_start_fx_sampler.*'
       - 'tools/cuphead_builder/*cuphead_start_fx_bc3.py'
       - 'tools/cuphead_builder/*cuphead_start_fx_pica.py'
       - 'tools/cuphead_builder/native/cuphead_start_fx_pica.h'

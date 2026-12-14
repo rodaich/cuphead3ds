@@ -556,7 +556,7 @@ def main():
             else:
                 print(f"Original first Start FX payload: textures={len(catalog['rows'])} "
                       "full_mip_chains=true rendering=false")
-                from .cuphead_start_fx_sampler_source import emit_sampler_catalog
+                from .cuphead_start_fx_sampler_source import emit_sampler_catalog,verify_sampler_arm11
                 try:
                     sampler_source=emit_sampler_catalog(catalog)
                     exclusive_write(root/"screen-fx-samplers.private.c",sampler_source.encode("ascii"))
@@ -564,6 +564,14 @@ def main():
                     print("Original first Start FX sampler settings: phase=unverified rendering=false")
                 else:
                     print(f"Original first Start FX sampler settings: textures={len(catalog['rows'])} rendering=false")
+                    if args.prove_native:
+                        try:
+                            verify_sampler_arm11(fx_plan,catalog)
+                        except (OSError,ValueError,ImportError):
+                            print("Original first Start FX sampler binding: arm11=false rendering=false")
+                        else:
+                            print(f"Original first Start FX sampler binding: textures={len(catalog['rows'])} "
+                                  "arm11=true provider=fixture rendering=false")
                 if args.crunch_decoder is not None:
                     from .cuphead_start_fx_bc3 import restore,RestoreError
                     try:
