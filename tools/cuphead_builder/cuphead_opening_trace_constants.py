@@ -155,7 +155,8 @@ def recover_constants(required,bindings,plan,blob):
     return result
 
 
-def run(root,index):
+def run(root,index,phase):
+    phase[:]=["receipt"]
     root=root.resolve(strict=True)
     trace,exe=trace_inputs(root)
     with (root/"opening-draw-binding.private.json").open("rb") as f:
@@ -163,23 +164,30 @@ def run(root,index):
     need(0<len(data)<=4096)
     receipt=json.loads(data)
     draw,context,shader_pass=(receipt[k] for k in ("draw_call","context","shader_pass"))
+    phase[:]=["shader_words"]
     required=require_words(index,shader_pass)
     work=root/"opening-constant-buffers-private"
     work.mkdir()
+    phase[:]=["binding_dump"]
     dump(trace,exe,work/"bindings.private.txt",CB_METHODS)
+    phase[:]=["binding_parse"]
     with (work/"bindings.private.txt").open("rb") as f:
         bindings=constant_bindings(f.read(REPORT_MAX+1),draw,context,required)
     if bindings is None:
         print("Original Windows DXGI opening constants: phase=bindings constants_recovered=false azahar=false")
         return
     births={ptr:born for ptr,born,_,_ in bindings.values()}
+    phase[:]=["write_dump"]
     dump(trace,exe,work/"writes.private.txt",METHODS,memcpy=True)
+    phase[:]=["write_parse"]
     with (work/"writes.private.txt").open("rb") as f:
         plan=plan_writes(f.read(REPORT_MAX+1),draw,births)
+    phase[:]=["blob_dump"]
     blob=load_blobs(trace,exe,work,plan)
     if blob is None:
         print("Original Windows DXGI opening constants: phase=write_history constants_recovered=false azahar=false")
         return
+    phase[:]=["word_coverage"]
     words=recover_constants(required,bindings,plan,blob)
     (work/"constants.private.json").write_text(
         json.dumps({"draw_call":draw,"shader_pass":shader_pass,"words":words}),encoding="utf-8")
@@ -193,10 +201,11 @@ def main():
     parser.add_argument("root",type=Path)
     parser.add_argument("private_dxbc_index",type=Path)
     args=parser.parse_args()
+    phase=["start"]
     try:
-        run(args.root,args.private_dxbc_index)
+        run(args.root,args.private_dxbc_index,phase)
     except (OSError,ValueError,TypeError,IndexError,KeyError,subprocess.SubprocessError):
-        print("Original Windows DXGI opening constants: phase=unverified constants_recovered=false azahar=false")
+        print(f"Original Windows DXGI opening constants: phase={phase[0]}_unverified constants_recovered=false azahar=false")
         return 1
     return 0
 
