@@ -1,6 +1,6 @@
 import unittest
 
-from .cuphead_opening_trace_target import target_at_draw, typed_view, viewport_target
+from tools.cuphead_builder.cuphead_opening_trace_target import target_at_draw, typed_view, viewport_target
 
 
 TEXTURE=(b"{Width = 1280, Height = 720, MipLevels = 1, ArraySize = 1, Format = DXGI_FORMAT_R8G8B8A8_UNORM, "

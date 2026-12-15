@@ -1,7 +1,7 @@
 import struct
 import unittest
 
-from .cuphead_opening_trace_ia_words import decode_ia
+from tools.cuphead_builder.cuphead_opening_trace_ia_words import decode_ia
 
 
 class OpeningInputWordsTests(unittest.TestCase):
@@ -38,7 +38,7 @@ class OpeningInputWordsTests(unittest.TestCase):
             decode_ia(ia,geometry,sig)
 
     def test_normalized_and_half_formats_use_float32_conversion(self):
-        from .cuphead_opening_trace_ia_words import fetch_word
+        from tools.cuphead_builder.cuphead_opening_trace_ia_words import fetch_word
         self.assertEqual(fetch_word(b"\xff",0,1,"unorm"),0x3f800000)
         self.assertEqual(fetch_word(b"\x80",0,1,"snorm"),0xbf800000)
         self.assertEqual(fetch_word(b"\x00\x80",0,2,"half"),0x80000000)

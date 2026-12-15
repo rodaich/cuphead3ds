@@ -55,7 +55,9 @@ static int set_parent(void *ctx,unsigned char *a,unsigned char *b)
 
 static int reset(void *ctx,unsigned char *r)
 {
-    return ctx==&layout && r==replacement && step++==5u;
+    unsigned char *out=asset_source;
+    return ctx==&layout && r==replacement && step++==5u &&
+        !cup_boot_renderer_live_camera(&awake_state,&layout,&out) && out==asset_source;
 }
 
 static int base_awake(void *ctx,unsigned char *self)
@@ -92,6 +94,14 @@ int test_setup(uint32_t refuse_parent)
         step!=(refuse_parent?4u:6u) || awakes!=1u || destroys ||
         awake_state.instance!=renderer ||
         read_ref(renderer+layout.renderer_camera_offset)!=(refuse_parent?clone:after)) return 4;
+    unsigned char *camera=asset_source;
+    if (cup_boot_renderer_live_camera(&awake_state,&layout,&camera)==(refuse_parent!=0) ||
+        camera!=(refuse_parent?asset_source:after)) return 20;
+    if (!refuse_parent) {
+        if (!cup_rt_store_ref(renderer+layout.renderer_camera_offset,clone,CUP_BOOT_RENDERER_CAMERA) ||
+            cup_boot_renderer_live_camera(&awake_state,&layout,&camera) || camera!=after ||
+            !cup_rt_store_ref(renderer+layout.renderer_camera_offset,after,CUP_BOOT_RENDERER_CAMERA)) return 21;
+    }
     unsigned char *duplicate=0,*unused=0;
     if (!spawn(CUP_BOOT_RENDERER,layout.renderer_bytes,&duplicate,&unused) ||
         !cup_u_read_component_gameobject(duplicate,&expected_destroy) ||
@@ -101,7 +111,8 @@ int test_setup(uint32_t refuse_parent)
         read_ref(duplicate+layout.renderer_camera_offset)) return 5;
     /* A finalized Unity tombstone compares equal to null. The next real
        original Awake must publish again, not destroy the incoming owner. */
-    if (!cup_u_finalize_destroy(renderer)) return 6;
+    if (!cup_u_finalize_destroy(renderer) || cup_boot_renderer_live_camera(&awake_state,&layout,&camera))
+        return 6;
     renderer=duplicate;
     parent=cup_u_get_transform(duplicate,CUP_NATIVE_TRANSFORM);
     if (!parent || !cup_rt_store_ref(renderer+layout.camera_prefab_offset,asset_source,CUP_BOOT_RENDERER_CAMERA)) return 7;

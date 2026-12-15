@@ -1,6 +1,6 @@
 import unittest
 
-from .cuphead_opening_trace_raster import profile, raster_at_draw
+from tools.cuphead_builder.cuphead_opening_trace_raster import profile, raster_at_draw
 
 
 VP=b"{TopLeftX = 0, TopLeftY = 0, Width = 1280, Height = 720, MinDepth = 0, MaxDepth = 1}"

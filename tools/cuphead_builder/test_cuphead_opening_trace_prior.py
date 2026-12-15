@@ -3,7 +3,7 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 import unittest
 
-from .cuphead_opening_trace_prior import verify_prior
+from tools.cuphead_builder.cuphead_opening_trace_prior import verify_prior
 
 
 class TracePriorTest(unittest.TestCase):

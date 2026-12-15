@@ -1,6 +1,6 @@
 import unittest
 
-from .cuphead_opening_trace_orientation import HEIGHT,SPAN,WIDTH,copies,orientation
+from tools.cuphead_builder.cuphead_opening_trace_orientation import HEIGHT,SPAN,WIDTH,copies,orientation
 
 
 class OrientationTest(unittest.TestCase):

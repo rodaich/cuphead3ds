@@ -301,7 +301,9 @@ int main(int argc,char **argv)
     svc.input=input;
     svc.draw_before_effect=before_effect;
     svc.draw_title=title_draw;
-    cpu=(CupOpeningSubmitCpu){.active=cpu_active,.capture=cpu_capture,.publish=cpu_publish};
+    cpu.active=cpu_active;
+    cpu.capture=cpu_capture;
+    cpu.publish=cpu_publish;
     svc.opening=(CupOpeningSceneFrameServices){&fx_count,compose,frame_active,finish,&unity,&cpu};
     svc.excluded_by_dontsave=excluded;
     svc.root_slots=root_order;

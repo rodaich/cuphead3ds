@@ -1,7 +1,7 @@
 import unittest
 
-from .cuphead_opening_trace_output import desc, output_at_draw, qualify
-from .cuphead_opening_trace_raster import DEFAULT_RASTER
+from tools.cuphead_builder.cuphead_opening_trace_output import desc, output_at_draw, qualify
+from tools.cuphead_builder.cuphead_opening_trace_raster import DEFAULT_RASTER
 
 
 FIRST=(b"{BlendEnable = FALSE, SrcBlend = D3D11_BLEND_ONE, DestBlend = D3D11_BLEND_ZERO, "

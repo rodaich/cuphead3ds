@@ -3,8 +3,8 @@ import copy
 import json
 import unittest
 
-from .cuphead_opening_trace_replay import fullscreen_quad, replay
-from .cuphead_opening_vertex_ir import f32_bits
+from tools.cuphead_builder.cuphead_opening_trace_replay import fullscreen_quad, replay
+from tools.cuphead_builder.cuphead_opening_vertex_ir import f32_bits
 
 
 def fixture():
@@ -54,8 +54,8 @@ class TraceArm11Test(unittest.TestCase):
     def test_original_shape_on_arm11(self):
         import os
         import shlex
-        from .cuphead_opening_trace_arm11 import verify
-        from .cuphead_player_template_native import PlayerTemplateNativeError
+        from tools.cuphead_builder.cuphead_opening_trace_arm11 import verify
+        from tools.cuphead_builder.cuphead_player_template_native import PlayerTemplateNativeError
         compiler=os.environ.get("CUPHEAD_TRACE_ARM11_CC")
         if not compiler:
             self.skipTest("requires an ARM11 toolchain and Unicorn")

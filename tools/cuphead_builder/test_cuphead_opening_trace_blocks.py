@@ -1,6 +1,6 @@
 import unittest
 
-from .cuphead_opening_trace_blocks import live_block_write, packed_blocks
+from tools.cuphead_builder.cuphead_opening_trace_blocks import live_block_write, packed_blocks
 
 VIEW=dict(format="DXGI_FORMAT_BC3_UNORM",mip=0,levels=1,width=7,height=5,samples=1,quality="0")
 SELECT=dict(view=VIEW,resource_creation=5,view_creation=7)

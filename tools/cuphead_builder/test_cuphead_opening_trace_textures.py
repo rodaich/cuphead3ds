@@ -1,7 +1,7 @@
 import unittest
 
-from .cuphead_opening_trace_textures import live_routes, sampled_at_draw, texture_kind
-from .test_cuphead_opening_trace_target import BINDING, MARKER, TEXTURE, calls
+from tools.cuphead_builder.cuphead_opening_trace_textures import live_routes, sampled_at_draw, texture_kind
+from tools.cuphead_builder.test_cuphead_opening_trace_target import BINDING, MARKER, TEXTURE, calls
 
 
 ROUTES={0:dict(name="_MainTex",samplers={1}),4:dict(name="_Grain",samplers={2})}

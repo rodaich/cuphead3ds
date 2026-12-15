@@ -23,15 +23,39 @@ static int own_transform(unsigned char *receiver,unsigned char *transform)
         cup_u_read_component_gameobject(transform,&b) && a==b;
 }
 
-int cup_boot_renderer_setup_original(const CupBootRendererSetupLayout *l,
-                                     const CupBootRendererSetupServices *s,unsigned char *receiver)
+static int valid_layout(const CupBootRendererSetupLayout *l)
+{
+    return l && l->renderer_bytes>=8u &&
+        l->camera_prefab_offset<=l->renderer_bytes-4u && l->renderer_camera_offset<=l->renderer_bytes-4u &&
+        l->camera_prefab_offset!=l->renderer_camera_offset &&
+        !((l->camera_prefab_offset|l->renderer_camera_offset)&3u);
+}
+
+static unsigned char *bound_camera(const CupBootRendererSetupLayout *l,unsigned char *renderer)
+{
+    if (!valid_layout(l) || !cup_rt_matches_payload(renderer,CUP_BOOT_RENDERER,l->renderer_bytes) ||
+        !registered(renderer,CUP_BOOT_RENDERER)) return 0;
+    unsigned char *camera=read_ref(renderer+l->renderer_camera_offset);
+    return camera!=read_ref(renderer+l->camera_prefab_offset) &&
+        registered(camera,CUP_BOOT_RENDERER_CAMERA)?camera:0;
+}
+
+int cup_boot_renderer_live_camera(const CupBootRendererAwakeState *state,
+    const CupBootRendererSetupLayout *layout,unsigned char **out)
+{
+    const uint32_t g=cup_rt_generation();
+    if (!state || !out || !g || state->generation!=g || !state->camera ||
+        bound_camera(layout,state->instance)!=state->camera) return 0;
+    *out=state->camera;
+    return 1;
+}
+
+static int setup(const CupBootRendererSetupLayout *l,
+    const CupBootRendererSetupServices *s,unsigned char *receiver,unsigned char **used)
 {
     const uint32_t g=cup_rt_generation();
     if (!g || !s || !s->instantiate || !s->transform || !s->set_parent_one ||
-        !s->reset_local_transforms || !l || l->renderer_bytes<8u ||
-        l->camera_prefab_offset>l->renderer_bytes-4u || l->renderer_camera_offset>l->renderer_bytes-4u ||
-        l->camera_prefab_offset==l->renderer_camera_offset ||
-        ((l->camera_prefab_offset|l->renderer_camera_offset)&3u) ||
+        !s->reset_local_transforms || !valid_layout(l) ||
         !cup_rt_matches_payload(receiver,CUP_BOOT_RENDERER,l->renderer_bytes) ||
         !registered(receiver,CUP_BOOT_RENDERER)) return 0;
     unsigned char *prefab=read_ref(receiver+l->camera_prefab_offset),*cloned=0;
@@ -52,10 +76,18 @@ int cup_boot_renderer_setup_original(const CupBootRendererSetupLayout *l,
        the field before its last getter, rather than relying on the old local. */
     cloned=read_ref(receiver+l->renderer_camera_offset);
     child=0;
-    return registered(cloned,CUP_BOOT_RENDERER_CAMERA) &&
+    const int ok=registered(cloned,CUP_BOOT_RENDERER_CAMERA) &&
         s->transform(s->context,cloned,1u,&child)==1 && g==cup_rt_generation() &&
         own_transform(cloned,child) &&
         s->reset_local_transforms(s->context,child)==1 && g==cup_rt_generation();
+    if (ok && used) *used=cloned;
+    return ok;
+}
+
+int cup_boot_renderer_setup_original(const CupBootRendererSetupLayout *l,
+                                     const CupBootRendererSetupServices *s,unsigned char *receiver)
+{
+    return setup(l,s,receiver,0);
 }
 
 int cup_boot_renderer_awake_original(CupBootRendererAwakeState *state,
@@ -68,7 +100,7 @@ int cup_boot_renderer_awake_original(CupBootRendererAwakeState *state,
         !registered(receiver,CUP_BOOT_RENDERER)) return 0;
     if (state->generation!=g) {
         state->generation=g;
-        state->instance=0;
+        state->instance=state->camera=0;
     }
     if (s->base_awake(s->context,receiver)!=1 || g!=cup_rt_generation() || state->generation!=g ||
         !registered(receiver,CUP_BOOT_RENDERER)) return 0;
@@ -81,7 +113,14 @@ int cup_boot_renderer_awake_original(CupBootRendererAwakeState *state,
                state->generation==g;
     }
     state->instance=receiver;
-    return cup_boot_renderer_setup_original(l,s->setup,receiver) && state->generation==g;
+    state->camera=0;
+    unsigned char *used=0;
+    if (!setup(l,s->setup,receiver,&used) ||
+        state->generation!=g) return 0;
+    if (state->instance==receiver && bound_camera(l,receiver)==used) state->camera=used;
+    /* Do not turn an otherwise successful original Awake into a failure
+       if callbacks retired or rewrote the camera. Rendering cannot use it. */
+    return 1;
 }
 
 int cup_boot_renderer_base_awake(void *context,unsigned char *receiver)

@@ -28,7 +28,7 @@ int cup_boot_renderer_setup_original(const CupBootRendererSetupLayout *,
                                      const CupBootRendererSetupServices *,unsigned char *);
 typedef struct {
     uint32_t generation;
-    unsigned char *instance;
+    unsigned char *instance,*camera;
 } CupBootRendererAwakeState;
 
 typedef struct {
@@ -44,6 +44,11 @@ typedef struct {
    schedule owner destruction and never call Setup. Generation-local state. */
 int cup_boot_renderer_awake_original(CupBootRendererAwakeState *,
     const CupBootRendererSetupLayout *,const CupBootRendererAwakeServices *,unsigned char *);
+/* Resolve the exact instantiated camera only after original Setup completed.
+   Never return the prefab asset, a pre-Setup field, or a retired camera. */
+int cup_boot_renderer_live_camera(const CupBootRendererAwakeState *,
+    const CupBootRendererSetupLayout *,unsigned char **out);
+
 typedef struct {
     uint32_t prefix_bytes,transform_offset,cached_offset;
 } CupBootRendererCacheLayout;

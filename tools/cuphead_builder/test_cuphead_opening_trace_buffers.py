@@ -1,7 +1,7 @@
 import struct
 import unittest
 
-from . import cuphead_opening_trace_buffers as buffers
+from tools.cuphead_builder import cuphead_opening_trace_buffers as buffers
 
 
 class OpeningBufferTraceTests(unittest.TestCase):

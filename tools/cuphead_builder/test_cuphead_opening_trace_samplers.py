@@ -1,6 +1,6 @@
 import unittest
 
-from .cuphead_opening_trace_samplers import live_slots, sampler_at_draw
+from tools.cuphead_builder.cuphead_opening_trace_samplers import live_slots, sampler_at_draw
 
 
 DESC=(b"{Filter = D3D11_FILTER_MIN_MAG_MIP_LINEAR, AddressU = D3D11_TEXTURE_ADDRESS_CLAMP, "

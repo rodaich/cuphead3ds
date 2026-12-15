@@ -1,7 +1,7 @@
 import unittest
 
-from .cuphead_opening_trace_pixels import compare,fetch,sampler_profile,scaled_axis
-from .cuphead_opening_vertex_ir import f32_bits
+from tools.cuphead_builder.cuphead_opening_trace_pixels import compare,fetch,sampler_profile,scaled_axis
+from tools.cuphead_builder.cuphead_opening_vertex_ir import f32_bits
 
 
 class PixelTraceTest(unittest.TestCase):
@@ -51,8 +51,8 @@ class PixelTraceTest(unittest.TestCase):
     def test_sparse_arm11_fragment_and_recorded_samples(self):
         import os
         import shlex
-        from .cuphead_opening_trace_pixel_arm import verify
-        from .cuphead_player_template_native import PlayerTemplateNativeError
+        from tools.cuphead_builder.cuphead_opening_trace_pixel_arm import verify
+        from tools.cuphead_builder.cuphead_player_template_native import PlayerTemplateNativeError
         compiler=os.environ.get("CUPHEAD_TRACE_ARM11_CC")
         if not compiler:
             self.skipTest("requires an ARM11 toolchain and Unicorn")

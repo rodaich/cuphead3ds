@@ -1,6 +1,6 @@
 import unittest
 
-from . import cuphead_opening_trace_constants as constants
+from tools.cuphead_builder import cuphead_opening_trace_constants as constants
 
 
 class OpeningConstantTraceTests(unittest.TestCase):
