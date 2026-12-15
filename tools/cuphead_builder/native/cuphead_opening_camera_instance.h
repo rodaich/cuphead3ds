@@ -37,4 +37,9 @@ int cup_opening_camera_instantiate(void *,unsigned char *,unsigned char **);
  * Rendering still needs live camera state, render targets and composition. */
 int cup_opening_camera_instance_read(const CupOpeningCameraInstance *,const CupBootRendererAwakeState *,
     const CupBootRendererSetupLayout *,CupOpeningCameraComponents *);
+/* Serialized defaults bound to the live original clone. Not proof the
+ * runtime has not changed Camera.rect, clearFlags, or targetTexture. */
+int cup_opening_camera_instance_authored_render(const CupOpeningCameraInstance *,
+    const CupBootRendererAwakeState *,const CupBootRendererSetupLayout *,
+    const unsigned char *camera,const CupOpeningCameraRenderAuthored **);
 #endif

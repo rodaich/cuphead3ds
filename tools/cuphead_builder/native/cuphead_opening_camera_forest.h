@@ -7,9 +7,17 @@ typedef struct {
     uint32_t owner,transform;
 } CupOpeningCameraAncestor;
 typedef struct {
+    uint32_t clear_flags,target_display,target_file,target_path_low,target_path_high;
+    /* Exact binary32, not color-transformed or pixel-rounded. Viewport is
+       Unity's normalized x/y (bottom-left), width, height. Target file/path
+       stays scoped to the source Camera asset; all zero means display. */
+    uint32_t background[4],viewport[4];
+} CupOpeningCameraRenderAuthored;
+typedef struct {
     uint32_t owner_count,component_count,renderer_camera,camera,effect,ancestor_count;
     const CupOpeningCameraAncestor *ancestors;
     CupCameraAuthoredState state;
+    CupOpeningCameraRenderAuthored render;
 } CupOpeningCameraForestPlan;
 typedef struct {
     unsigned char *renderer_camera,*camera,*effect;

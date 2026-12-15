@@ -5,7 +5,7 @@ import subprocess
 import tempfile
 import unittest
 
-from tools.cuphead_builder.cuphead_opening_camera_forest import emit, emit_clone, plan
+from tools.cuphead_builder.cuphead_opening_camera_forest import emit, emit_clone, plan, render_words
 from tools.cuphead_builder.cuphead_opening_grain_source import emit as emit_grain, layout as grain_layout
 
 ROOT=("a",1)
@@ -13,6 +13,12 @@ LEAF=("b",1)
 WRAPPER=("a",4)
 GRAIN=("b",4)
 CAMERA=("b",5)
+
+def render_fields():
+    return {"m_ClearFlags":2, "m_TargetDisplay":0,
+            "m_BackGroundColor":{"r":-0.0,"g":0.5,"b":1.0,"a":0.25},
+            "m_NormalizedViewPortRect":{"x":0.0,"y":0.125,"width":1.0,"height":0.875},
+            "m_TargetTexture":{"m_FileID":0,"m_PathID":0}}
 
 def record(camera=CAMERA):
     def owner(scope,parent,rows):
@@ -23,7 +29,7 @@ def record(camera=CAMERA):
     return plan(owners,WRAPPER,dict(component=GRAIN,owner=LEAF,site=2),camera,
                 {"m_Enabled":1,"orthographic":1,"orthographic size":-0.0,"field of view":50.0,
                  "near clip plane":1.0,"far clip plane":100.0,"m_Depth":-1.0,
-                 "m_CullingMask":{"m_Bits":0x80000003}})
+                 "m_CullingMask":{"m_Bits":0x80000003},**render_fields()})
 
 FIXTURE=r"""
 #include "cuphead_opening_camera_forest.h"
@@ -187,7 +193,14 @@ int run_instance(void)
     if (!cup_boot_renderer_awake_original(&awake,&layout,&hooks,renderer)) return activated?36:37;
     if (!cup_opening_camera_instance_read(&instance,&awake,&layout,&out) ||
         out.camera!=acomponents[4] || activated!=1) return 38;
-    if (!cup_u_finalize_destroy(out.effect) || cup_opening_camera_instance_read(&instance,&awake,&layout,&out))
+    const CupOpeningCameraRenderAuthored *render=0;
+    if (cup_opening_camera_instance_authored_render(&instance,&awake,&layout,out.effect,&render) ||
+        render || !cup_opening_camera_instance_authored_render(&instance,&awake,&layout,out.camera,&render) ||
+        render->clear_flags!=2u || render->background[0]!=0x80000000u ||
+        render->background[3]!=0x3e800000u || render->viewport[1]!=0x3e000000u ||
+        render->target_file || render->target_path_low || render->target_path_high) return 39;
+    if (!cup_u_finalize_destroy(out.effect) || cup_opening_camera_instance_read(&instance,&awake,&layout,&out) ||
+        cup_opening_camera_instance_authored_render(&instance,&awake,&layout,out.camera,&render))
         return 35;
     return 0;
 }
@@ -195,13 +208,31 @@ int run_instance(void)
 
 class OpeningCameraForestTests(unittest.TestCase):
     def test_exact_nested_path_and_no_type_guess(self):
-        ids,path,bits=record()
+        ids,path,bits,render=record()
         self.assertEqual(ids,(2,5,1,4,3))
         self.assertEqual(path,((0,0),(1,2)))
         self.assertEqual(bits[2],0x80000000)
+        self.assertEqual(render[:5],(2,0,0,0,0))
         for camera in (WRAPPER,("c",5)):
             with self.assertRaises(ValueError):
                 record(camera)
+
+    def test_missing_or_ambiguous_render_fields_fail(self):
+        for field in render_fields():
+            fields=render_fields()
+            del fields[field]
+            with self.assertRaises(ValueError):
+                render_words(fields)
+        fields=render_fields()
+        fields["m_TargetTexture"]={"m_FileID":2,"m_PathID":-0x100000002}
+        self.assertEqual(render_words(fields)[2:5],(2,0xfffffffe,0xfffffffe))
+        fields["m_TargetTexture"]["m_PathID"]=0
+        with self.assertRaises(ValueError):
+            render_words(fields)
+        fields=render_fields()
+        fields["m_BackGroundColor"]["g"]=float("nan")
+        with self.assertRaises(ValueError):
+            render_words(fields)
 
     def test_native_hydration_keeps_identity_and_binary32(self):
         program=emit(record()).decode("ascii")+FIXTURE

@@ -1,7 +1,37 @@
 """Build the private Camera hydration record from the verified original prefab."""
-from .cuphead_stage_view_state import view_words
+from .cuphead_stage_view_state import f32_word, view_words
 
 UINT32 = (1 << 32) - 1
+
+
+def render_words(values):
+    """Recover the authored target and clear policy, not a guessed live camera."""
+    def scalar(name, lo, hi):
+        x = values.get(name)
+        if type(x) is not int or not lo <= x <= hi:
+            raise ValueError("camera_render_scalar")
+        return x
+
+    def vector(name, keys):
+        v = values.get(name)
+        if type(v) is not dict or set(v) != set(keys):
+            raise ValueError("camera_render_vector")
+        return tuple(f32_word(v[k]) for k in keys)
+
+    clear = scalar("m_ClearFlags", 1, 4)
+    display = scalar("m_TargetDisplay", 0, 0x7fffffff)
+    background = vector("m_BackGroundColor", ("r", "g", "b", "a"))
+    viewport = vector("m_NormalizedViewPortRect", ("x", "y", "width", "height"))
+    target = values.get("m_TargetTexture")
+    if type(target) is not dict or set(target) != {"m_FileID", "m_PathID"}:
+        raise ValueError("camera_render_target")
+    file_id, path_id = target["m_FileID"], target["m_PathID"]
+    if (type(file_id) is not int or not 0 <= file_id <= 0x7fffffff or
+        type(path_id) is not int or not -(1 << 63) <= path_id < 1 << 63 or
+        (not path_id and file_id)):
+        raise ValueError("camera_render_target")
+    return (clear, display, file_id, path_id & UINT32, path_id >> 32 & UINT32,
+            *background, *viewport)
 
 
 def plan(owners, renderer, row, camera, values):
@@ -36,14 +66,14 @@ def plan(owners, renderer, row, camera, values):
         need(kind == "Transform")
         path.append((i, slot))
         i = parents[i]
-    return (len(owners), slots, wrapper[1], imaging[1], grain[1]), tuple(reversed(path)), view_words("Camera", values)
+    return (len(owners), slots, wrapper[1], imaging[1], grain[1]), tuple(reversed(path)), view_words("Camera", values), render_words(values)
 
 
 def emit(record):
-    ids, path, state = record
-    if len(ids) != 5 or not path or len(state) != 8 or any(
+    ids, path, state, render = record
+    if len(ids) != 5 or not path or len(state) != 8 or len(render) != 13 or any(
         type(v) is not int or not 0 <= v <= UINT32
-        for v in (*ids, *state, *(v for row in path for v in row))
+        for v in (*ids, *state, *render, *(v for row in path for v in row))
     ) or any(len(row) != 2 for row in path):
         raise ValueError("camera_forest_record")
     def nums(values):
@@ -52,7 +82,9 @@ def emit(record):
     return ('#include "cuphead_opening_camera_forest.h"\n'
             'static const CupOpeningCameraAncestor ancestry[]={' + ancestry + '};\n'
             'const CupOpeningCameraForestPlan cup_original_opening_camera_forest={' +
-            nums((*ids, len(path))) + ',ancestry,{' + nums(state) + '}};\n').encode("ascii")
+            nums((*ids, len(path))) + ',ancestry,{' + nums(state) + '},{' +
+            nums(render[:5]) + ',{' + nums(render[5:9]) + '},{' + nums(render[9:]) +
+            '}}};\n').encode("ascii")
 
 
 def clone_plan(resources, owners, managed):
@@ -87,7 +119,7 @@ def clone_plan(resources, owners, managed):
 def emit_clone(camera, body, *, bind_grain=False):
     """An unpublished clone with exact allocated type/pose and Camera state."""
     spatial, owner_size, components = body
-    ids, _, _ = camera
+    ids, _, _, _ = camera
     if len(spatial) != ids[0] or len(components) != ids[1]:
         raise ValueError("camera_clone_plan_mismatch")
 

@@ -111,3 +111,21 @@ int cup_opening_camera_instance_read(const CupOpeningCameraInstance *s,const Cup
     *out=s->ready;
     return 1;
 }
+
+int cup_opening_camera_instance_authored_render(const CupOpeningCameraInstance *s,
+    const CupBootRendererAwakeState *a,const CupBootRendererSetupLayout *l,
+    const unsigned char *camera,const CupOpeningCameraRenderAuthored **out)
+{
+    CupOpeningCameraComponents bound;
+    if (!out || !camera || !cup_opening_camera_instance_read(s,a,l,&bound) ||
+        camera!=bound.camera) return 0;
+    const CupOpeningCameraRenderAuthored *render=&s->services->plan->render;
+    if (!render->clear_flags || render->clear_flags>4u || render->target_display>0x7fffffffu ||
+        render->target_file>0x7fffffffu ||
+        (render->target_file && !(render->target_path_low|render->target_path_high))) return 0;
+    for (uint32_t i=0;i<4u;++i)
+        if ((render->background[i]&0x7f800000u)==0x7f800000u ||
+            (render->viewport[i]&0x7f800000u)==0x7f800000u) return 0;
+    *out=render;
+    return 1;
+}

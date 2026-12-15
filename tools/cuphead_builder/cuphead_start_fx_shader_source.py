@@ -427,6 +427,7 @@ def main(argv=None):
             if camera_forest is not None:
                 exclusive_write(args.private_camera_forest_source,emit(camera_forest))
                 print(f"Original opening camera prefab: ancestors={len(camera_forest[1])} typed_state=true rendering=false")
+                print("Original opening camera render source: clear=true viewport=true target=true live=false")
                 if args.private_camera_clone_source:
                     from .cuphead_opening_camera_forest import clone_plan,emit_clone
                     from .cuphead_playerinput_layout import playerinput_layout_from_metadata
