@@ -26,7 +26,7 @@ static int bind(uint32_t index,CupTitleSpriteBindings *s,const CupTitleSpriteCat
 {
     const uint32_t g=cup_rt_generation();
     if (!s || s->owner || s->busy || s->broken || !g || !catalog || (catalog->count && !catalog->rows) ||
-        !scene || scene->generation!=g || !scene->loader_handle || !scene->owners || !scene->components ||
+        !scene || scene->generation!=g || (index==1u ? !scene->loader_handle : scene->loader_handle!=0u) || !scene->owners || !scene->components ||
         !p || p->build_index!=index || !p->components || !p->owners ||
         (catalog->count && (!resolve || !links)) || (index==1u && !catalog->count) ||
         catalog->count>capacity || catalog->count>256u ||
@@ -70,6 +70,7 @@ static int bind(uint32_t index,CupTitleSpriteBindings *s,const CupTitleSpriteCat
     }
     s->generation=g;
     s->ticket=scene->loader_handle;
+    s->scene_index=index;
     s->catalog=catalog;
     s->links=links;
     s->completed=filled;
@@ -99,11 +100,11 @@ int cup_boot_sprites_bind(CupTitleSpriteBindings *s,const CupTitleSpriteCatalog 
     return bind(0u,s,catalog,scene,p,links,capacity,resolve,context);
 }
 
-const CupBoundSpriteLinks *cup_title_sprites_read(const CupTitleSpriteBindings *s,
+static const CupBoundSpriteLinks *read(const CupTitleSpriteBindings *s,uint32_t index,
     uint32_t ticket,const unsigned char *renderer)
 {
     if (!s || s->owner!=s || s->busy || s->broken || s->generation!=cup_rt_generation() ||
-        !ticket || ticket!=s->ticket || !renderer || !s->catalog || !s->links ||
+        s->scene_index!=index || ticket!=s->ticket || !renderer || !s->catalog || !s->links ||
         s->completed!=s->catalog->count) return 0;
     for (uint32_t i=0;i<s->completed;++i) {
         const CupBoundSpriteLinks *r=&s->links[i];
@@ -112,4 +113,16 @@ const CupBoundSpriteLinks *cup_title_sprites_read(const CupTitleSpriteBindings *
         if (r->renderer==renderer && cup_u_read_sprite_link(r,renderer,&sprite,&count)) return r;
     }
     return 0;
+}
+
+const CupBoundSpriteLinks *cup_title_sprites_read(const CupTitleSpriteBindings *s,
+    uint32_t ticket,const unsigned char *renderer)
+{
+    return ticket ? read(s,1u,ticket,renderer) : 0;
+}
+
+const CupBoundSpriteLinks *cup_boot_sprites_read(const CupTitleSpriteBindings *s,
+    const unsigned char *renderer)
+{
+    return read(s,0u,0u,renderer);
 }

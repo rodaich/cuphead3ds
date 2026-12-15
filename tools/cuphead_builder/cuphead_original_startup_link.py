@@ -33,7 +33,7 @@ CLONE_RESOURCE="cup_u_bind_boot_prefab_source_resource"
 CLONE_BIND="cup_boot_prefab_bind_source_resource"
 CLONE_METHODS=frozenset({CLONE_BIND,"cup_boot_prefab_materialize_source_structure","cup_boot_prefab_awake_source_clone"})
 BOOT_SCENE=frozenset({"cup_boot_scene_source_info","cup_boot_scene_forest_contract",
-                     "cup_boot_scene_materialize_structure"})
+                     "cup_boot_scene_materialize_structure","cup_original_boot_sprites","cup_original_boot_bind_sprites"})
 TITLE_SCENE=frozenset({"cup_title_scene_source_info","cup_title_scene_forest_contract",
                       "cup_title_scene_materialize_structure",
                       "cup_original_title_sprites","cup_original_title_bind_sprites",
@@ -56,7 +56,7 @@ BOOT_SESSION=frozenset({"cup_original_boot_session_open","cup_original_boot_sess
 RUNTIME=frozenset({"cup_rt_generation","cup_scene_destination_start","cup_scene_destination_step",
                    "cup_scene_destination_publish_forest","cup_u_first_awake_read_frame_rate",BOOT_MATERIALIZER,BOOT_ADMISSION,
                    CLONE_ADMISSION,CLONE_STRUCTURE,CLONE_RESOURCE,
-                   "cup_title_sprites_bind","cup_boot_start_pipeline_bind","cup_u_apply_known_transform_local_position"}) | BOOT_SESSION
+                   "cup_title_sprites_bind","cup_boot_sprites_bind","cup_boot_start_pipeline_bind","cup_u_apply_known_transform_local_position"}) | BOOT_SESSION
 SUPPORT=frozenset({"cup_levels_verified_source","cup_root_pack_forest_contract"}) | BOOT_SCENE | TITLE_SCENE | CAMERA_LAYOUT | RENDER_DATA
 PROVIDER=frozenset({"cup_original_startup_open","cup_original_startup_tick","cup_original_startup_close",
                     "cup_original_loader_step"})
@@ -66,7 +66,7 @@ ROLES={
                         {CLONE_ADMISSION,CLONE_STRUCTURE,CLONE_RESOURCE,"cup_boot_start_pipeline_bind"}),
     # The generator also emits a standalone structural test entry. The
     # device uses the boot session instead, so that function may be GC'd.
-    "original-data":(SUPPORT | {"cup_boot_scene_publish"},{BOOT_MATERIALIZER,BOOT_ADMISSION,"cup_title_sprites_bind"}),
+    "original-data":(SUPPORT | {"cup_boot_scene_publish"},{BOOT_MATERIALIZER,BOOT_ADMISSION,"cup_title_sprites_bind","cup_boot_sprites_bind"}),
     "startup-provider":(PROVIDER,
         (MANAGED-{"cup_aot_06000d9b","cup_aot_06000d9c","cup_boot_start_pipeline_bind_original"}) |
         {"cup_scene_destination_start","cup_scene_destination_step","cup_scene_destination_publish_forest",

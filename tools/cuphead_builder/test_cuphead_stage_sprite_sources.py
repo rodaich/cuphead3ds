@@ -206,6 +206,8 @@ int main(void)
 """
         if not index:
             fixture=(fixture.replace("cup_original_title_bind_sprites","cup_original_boot_bind_sprites")
+                     .replace("{g,12,1,3,os,cs", "{g,0,1,3,os,cs")
+                     .replace("cup_title_sprites_read(&state,12,", "cup_boot_sprites_read(&state,")
                      .replace("cup_title_scene_forest_contract={1,", "cup_boot_scene_forest_contract={0,"))
         code=generate(forest,(one,two)).decode("ascii")+fixture
         run_private_arm11(code,os.environ["ARM11_CC"],extra_sources=("cuphead_title_sprite_bindings.c",

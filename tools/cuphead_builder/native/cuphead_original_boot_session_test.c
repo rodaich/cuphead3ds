@@ -17,7 +17,8 @@ static uint32_t awake_count, inputs, draws, label, activated, delta_calls, hydra
 static unsigned char *wait;
 static unsigned mode;
 static uint32_t before_count,fx_count,commits;
-static unsigned char *effect;
+static unsigned char *effect,*boot_renderer,*boot_sprite;
+static CupBoundSpriteLinks boot_links;
 static unsigned char src,dst,mat;
 static CupOpeningSubmitCpu cpu;
 static const CupStartFxRender unity={0};
@@ -43,7 +44,8 @@ int cup_aot_06000d9b(unsigned char *receiver)
 }
 static int input(void *opaque,const Cup3dsHidSample *sample)
 {
-    if (opaque!=&inputs || ++inputs!=sample->frame || cup_original_boot_session_step(&session,sample))
+    if (opaque!=&inputs || ++inputs!=sample->frame || cup_original_boot_session_step(&session,sample) ||
+        cup_original_device_boot_opening_sprite(&device,sample->generation,1u,sample->frame,boot_renderer))
         return 0;
     /* Model effect registration by the original flow; rendering contracts
      * below are fixtures, not an activation or graphics result. */
@@ -62,7 +64,12 @@ static int draw(void *opaque,uint32_t g,uint32_t epoch,uint32_t frame,uint32_t s
 static int before_effect(void *opaque,uint32_t g,uint32_t epoch,uint32_t frame)
 {
     ++before_count;
-    return frame==1u && draw(opaque,g,epoch,frame,0);
+    return frame==1u &&
+        cup_original_device_boot_opening_sprite(&device,g,epoch,frame,boot_renderer)==&boot_links &&
+        !cup_original_device_boot_opening_sprite(&device,g,epoch+1u,frame,boot_renderer) &&
+        !cup_original_device_boot_opening_sprite(&device,g,epoch,frame+1u,boot_renderer) &&
+        !cup_original_device_boot_opening_sprite(&device,g,epoch,frame,boot_transform) &&
+        draw(opaque,g,epoch,frame,0);
 }
 static int title_draw(void *opaque,uint32_t g,uint32_t epoch,uint32_t frame)
 {
@@ -200,18 +207,36 @@ static int init_world(unsigned char **owner,unsigned char **transform)
 
 /* Test-only original-code/scene counterparts, linked only into this fixture. */
 static const CupPrefabOwnerSpec boot_owners[]={{.payload_bytes=4u,.parent_owner_index=UINT32_MAX,.active_self=1u}};
-static const CupPrefabComponentSpec boot_comps[]={{0,CUP_NATIVE_TRANSFORM,4u},{0,CUP_FIRST_START_RECEIVER,4u}};
-const CupBootSceneStructureInfo cup_boot_scene_source_info={1u,1u,2u,1u};
-const CupSceneForestContract cup_boot_scene_forest_contract={0u,1u,1u,2u,boot_owners,boot_comps};
+static const CupPrefabComponentSpec boot_comps[]={{0,CUP_NATIVE_TRANSFORM,4u},{0,CUP_FIRST_START_RECEIVER,4u},
+    {0,CUP_NATIVE_SPRITE_RENDERER,28u}};
+const CupBootSceneStructureInfo cup_boot_scene_source_info={1u,1u,3u,1u};
+const CupSceneForestContract cup_boot_scene_forest_contract={0u,1u,1u,3u,boot_owners,boot_comps};
+static const CupTitleSpriteRow boot_rows[]={
+    {0,2,{{1,3,0},{2,9,0},0,0},{1,0,0,0,0,0,{0x3f800000u,0x3f800000u,0x3f800000u,0x3f800000u}}}};
+const CupTitleSpriteCatalog cup_original_boot_sprites={1,3,1,boot_rows};
+int cup_original_boot_bind_sprites(CupTitleSpriteBindings *state,const CupVerifiedSceneForestInstance *scene,
+    CupBoundSpriteLinks *links,uint32_t cap,CupResolveRenderAsset resolve,void *ctx)
+{
+    return cup_boot_sprites_bind(state,&cup_original_boot_sprites,scene,&cup_boot_scene_forest_contract,
+                                links,cap,resolve,ctx);
+}
+static const unsigned char *resolve_boot(void *ctx,uint32_t type,CupRenderObjectKey key)
+{
+    return ctx==&boot_sprite && type==CUP_U_SPRITE_ASSET && key.file==2 && key.path_lo==9 &&
+        !key.path_hi && !awake_count ? boot_sprite : 0;
+}
 int cup_boot_scene_materialize_structure(uint32_t g,unsigned char **owners,uint32_t n,
                                         unsigned char **components,uint32_t c)
 {
-    if (g!=cup_rt_generation() || n!=1u || c!=2u || !init_world(&boot_owner,&boot_transform)) return 0;
+    if (g!=cup_rt_generation() || n!=1u || c!=3u || !init_world(&boot_owner,&boot_transform)) return 0;
     boot=cup_rt_new(CUP_FIRST_START_RECEIVER,4u);
-    if (!boot || !cup_u_register(boot,boot_owner)) return 0;
+    boot_renderer=cup_rt_new(CUP_NATIVE_SPRITE_RENDERER,28u);
+    if (!boot || !boot_renderer || !cup_u_register(boot,boot_owner) ||
+        !cup_u_register(boot_renderer,boot_owner)) return 0;
     owners[0]=boot_owner;
     components[0]=boot_transform;
     components[1]=boot;
+    components[2]=boot_renderer;
     return 1;
 }
 int cup_boot_start_pipeline_bind_original(CupBootStartPipeline *p,uint32_t g,const CupBootStartPipelineServices *svc)
@@ -231,7 +256,9 @@ int cup_boot_start_pipeline_bind_original(CupBootStartPipeline *p,uint32_t g,con
 static int prepare_opening(void *opaque,const CupVerifiedSceneForestInstance *scene)
 {
     return opaque==&inputs && scene->owners[0]==boot_owner && scene->components[0]==boot_transform &&
-        scene->components[1]==boot && !scene->loader_handle && !awake_count &&
+        scene->components[1]==boot && scene->components[2]==boot_renderer && !scene->loader_handle &&
+        cup_boot_sprites_read(&device.opening_sprites,boot_renderer)==&boot_links &&
+        !cup_title_sprites_read(&device.opening_sprites,1,boot_renderer) && !awake_count &&
         !cup_u_scene_membership_world_epoch(scene->generation);
 }
 
@@ -264,7 +291,7 @@ static int hydrate_title(void *opaque,const CupVerifiedSceneForestInstance *scen
 static int retire_opening(void *opaque,uint32_t g,uint32_t epoch)
 {
     return opaque==&hydration && g==cup_rt_generation() && epoch==1u && hydration==2u &&
-        ++retired==1u && cup_u_finalize_destroy(boot) &&
+        ++retired==1u && cup_u_finalize_destroy(boot_renderer) && cup_u_finalize_destroy(boot) &&
         cup_u_finalize_destroy(boot_transform) && cup_u_finalize_destroy(boot_owner);
 }
 static int activate_title(void *opaque,const CupVerifiedSceneForestInstance *scene)
@@ -282,7 +309,7 @@ int main(int argc,char **argv)
     mode=(unsigned)(argc-1);
     if (!cup_rt_bind_arena(arena,sizeof arena)) return 1;
     const uint32_t g=cup_rt_generation();
-    static const uint8_t excluded[]={0,0};
+    static const uint8_t excluded[]={0,0,0};
     static const uint32_t root_order[]={0};
     const CupOriginalTitleLoaderServices title_services={&hydration,hydrate_title,retire_opening,
         activate_title,excluded,root_order,1u,1u,order,0};
@@ -298,6 +325,12 @@ int main(int argc,char **argv)
     svc.title=title_services;
     svc.context=&inputs;
     svc.prepare=prepare_opening;
+    boot_sprite=cup_u_new_render_asset_identity(CUP_U_SPRITE_ASSET,(CupRenderObjectKey){2,9,0});
+    if (!boot_sprite) return 31;
+    svc.opening_sprite_links=&boot_links;
+    svc.opening_sprite_capacity=1u;
+    svc.opening_resolve_asset=resolve_boot;
+    svc.opening_resolve_context=&boot_sprite;
     svc.input=input;
     svc.draw_before_effect=before_effect;
     svc.draw_title=title_draw;
@@ -307,11 +340,12 @@ int main(int argc,char **argv)
     svc.opening=(CupOpeningSceneFrameServices){&fx_count,compose,frame_active,finish,&unity,&cpu};
     svc.excluded_by_dontsave=excluded;
     svc.root_slots=root_order;
-    svc.component_count=2u;
+    svc.component_count=3u;
     svc.root_count=1u;
     svc.order=order;
     if (!cup_original_device_boot_open(&device,&svc) || cup_original_device_boot_open(&device,&svc) ||
-        !cup_original_device_boot_load(&device)) return 3;
+        !cup_original_device_boot_load(&device) ||
+        cup_original_device_boot_opening_sprite(&device,g,1u,1u,boot_renderer)) return 3;
     effect=cup_rt_new(CUP_START_FX_COMPONENT,96u);
     if (!effect || !cup_u_register(effect,boot_owner)) return 18;
     unsigned char *op=0;

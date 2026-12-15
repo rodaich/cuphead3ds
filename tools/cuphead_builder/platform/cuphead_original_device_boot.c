@@ -1,6 +1,8 @@
 #include "cuphead_original_device_boot.h"
 #include "cuphead_first_awake.h"
 #include "cuphead_object_arena.h"
+#include "cuphead_unity_create.h"
+#include "cuphead_unity_objects.h"
 
 static int live(const CupOriginalDeviceBoot *d)
 {
@@ -38,17 +40,19 @@ static int frame_input(void *opaque,const Cup3dsHidSample *sample)
 static int frame_draw(void *opaque,uint32_t g,uint32_t epoch,uint32_t frame,uint32_t scene)
 {
     CupOriginalDeviceBoot *d=opaque;
-    if (!live(d) || !d->session.busy || g!=d->generation || frame!=d->session.frame ||
+    if (!live(d) || !d->session.busy || d->opening_drawing || g!=d->generation || frame!=d->session.frame ||
         epoch!=cup_u_scene_membership_world_epoch(g)) return 0;
     int ok=0;
     if (scene==0u && d->session.phase==CUP_ORIGINAL_BOOT_OPENING) {
         const CupBootStartFlow *flow=&d->pipeline.flow;
         if (flow->owner!=flow || flow->failed || flow->busy || flow->generation!=g ||
             flow->frame!=frame || flow->parent_frame!=frame || flow->grain.failed) return 0;
+        d->opening_drawing=1;
         if (flow->grain.receiver || d->opening_frame.last_frame)
             ok=cup_opening_scene_frame_draw(&d->opening_frame,g,epoch,frame,scene);
         else
             ok=d->draw_before_effect(d->frame_context,g,epoch,frame)==1 && !flow->grain.receiver;
+        d->opening_drawing=0;
     } else if (scene==1u && d->session.phase==CUP_ORIGINAL_BOOT_TITLE) {
         ok=d->draw_title(d->frame_context,g,epoch,frame)==1;
     }
@@ -89,7 +93,10 @@ int cup_original_device_boot_open(CupOriginalDeviceBoot *d,const CupOriginalDevi
     const CupVerifiedSceneForestInstance scene={g,0u,info->owner_count,info->component_count,d->owners,d->components,
         v->excluded_by_dontsave,v->order,v->order_context,v->root_slots,v->root_count};
     const CupOriginalBootFrameServices frames={d,cup_aot_06000d9b,frame_input,frame_draw};
-    if (cup_rt_generation()!=g || v->prepare(v->context,&scene)!=1 || cup_rt_generation()!=g ||
+    if (cup_rt_generation()!=g ||
+        !cup_original_boot_bind_sprites(&d->opening_sprites,&scene,v->opening_sprite_links,
+            v->opening_sprite_capacity,v->opening_resolve_asset,v->opening_resolve_context) ||
+        v->prepare(v->context,&scene)!=1 || cup_rt_generation()!=g ||
         !cup_original_boot_session_open(&d->session,&d->pipeline,forest,&scene,
                                          info->receiver_component_index,&backend,&frames))
         return 0;
@@ -108,4 +115,17 @@ int cup_original_device_boot_load(CupOriginalDeviceBoot *d)
     if (!live(d)) return 0;
     const CupOriginalTitleLoadStep step=cup_original_title_loader_step(&d->title);
     return step==CUP_TITLE_LOADER_WAIT || step==CUP_TITLE_LOADER_ACTIVE;
+}
+
+const CupBoundSpriteLinks *cup_original_device_boot_opening_sprite(const CupOriginalDeviceBoot *d,
+    uint32_t g,uint32_t epoch,uint32_t frame,const unsigned char *renderer)
+{
+    unsigned char *owner=0;
+    if (!live(d) || !d->opening_drawing || !d->session.busy || d->session.phase!=CUP_ORIGINAL_BOOT_OPENING ||
+        !g || g!=d->generation || !epoch || epoch!=d->session.boot_epoch ||
+        epoch!=cup_u_scene_membership_world_epoch(g) || !frame || frame!=d->session.frame ||
+        !cup_u_read_component_gameobject(renderer,&owner) || !owner ||
+        !cup_u_scene_contains_live(g,renderer,CUP_NATIVE_SPRITE_RENDERER,
+                                   cup_u_get_transform(owner,CUP_NATIVE_TRANSFORM))) return 0;
+    return cup_boot_sprites_read(&d->opening_sprites,renderer);
 }

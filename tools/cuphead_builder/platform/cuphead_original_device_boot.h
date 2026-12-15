@@ -4,6 +4,7 @@
 #include "cuphead_opening_scene_frame.h"
 #include "cuphead_original_title_loader.h"
 #include "cuphead_title_preload_names.h"
+#include "cuphead_title_sprite_bindings.h"
 
 typedef struct {
     CupBootStartPipelineServices pipeline;
@@ -24,6 +25,12 @@ typedef struct {
     int (*draw_before_effect)(void *,uint32_t,uint32_t,uint32_t);
     int (*draw_title)(void *,uint32_t,uint32_t,uint32_t);
     CupOpeningSceneFrameServices opening;
+    /* Private scene-0 catalog hydrates before prepare and first Awake.
+       Owner holds these asset handles and storage through the opening. */
+    CupBoundSpriteLinks *opening_sprite_links;
+    uint32_t opening_sprite_capacity;
+    CupResolveRenderAsset opening_resolve_asset;
+    void *opening_resolve_context;
     const uint8_t *excluded_by_dontsave;
     const uint32_t *root_slots;
     uint32_t component_count,root_count;
@@ -37,6 +44,7 @@ typedef struct CupOriginalDeviceBoot {
     CupBootStartPipeline pipeline;
     CupOriginalTitleLoader title;
     CupOpeningSceneFrame opening_frame;
+    CupTitleSpriteBindings opening_sprites;
     CupOpeningSceneFrameServices opening_services;
     void *frame_context;
     int (*frame_input)(void *,const Cup3dsHidSample *);
@@ -47,7 +55,7 @@ typedef struct CupOriginalDeviceBoot {
     int (*preload_ready)(void *,uint32_t,const CupTitlePreloadCatalog *);
     unsigned char *owners[CUP_TITLE_FOREST_LIMIT],*components[CUP_TITLE_FOREST_LIMIT];
     uint32_t generation;
-    uint8_t attempted;
+    uint8_t attempted,opening_drawing;
 } CupOriginalDeviceBoot;
 
 /* Requires a fresh live arena plus already bound original resource services.
@@ -55,4 +63,8 @@ typedef struct CupOriginalDeviceBoot {
 int cup_original_device_boot_open(CupOriginalDeviceBoot *,const CupOriginalDeviceBootServices *);
 int cup_original_device_boot_tick(CupOriginalDeviceBoot *,const Cup3dsHidSample *);
 int cup_original_device_boot_load(CupOriginalDeviceBoot *);
+/* Only the exact current scene-0 draw may borrow its SpriteRenderer links.
+ * A catalog link is not a claim about a dynamically changed sprite/page. */
+const CupBoundSpriteLinks *cup_original_device_boot_opening_sprite(const CupOriginalDeviceBoot *,
+    uint32_t generation,uint32_t epoch,uint32_t frame,const unsigned char *renderer);
 #endif

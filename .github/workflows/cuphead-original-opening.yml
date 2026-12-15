@@ -9,6 +9,9 @@ on:
       - tools/cuphead_builder/cuphead_opening_*.py
       - tools/cuphead_builder/cuphead_start_fx_shader_source.py
       - tools/cuphead_builder/cuphead_original_boot_scene.py
+      - tools/cuphead_builder/platform/cuphead_original_device_boot*
+      - tools/cuphead_builder/native/cuphead_original_boot_session_test.c
+      - tools/cuphead_builder/test_cuphead_original_boot_session.py
       - tools/cuphead_builder/cuphead_stage_sprite_sources.py
       - tools/cuphead_builder/test_cuphead_stage_sprite_sources.py
       - tools/cuphead_builder/native/cuphead_title_sprite_bindings*
@@ -79,7 +82,7 @@ jobs:
       - name: Test the named opening uniform bridge
         run: python -m unittest tools.cuphead_builder.test_cuphead_opening_uniform_source tools.cuphead_builder.test_cuphead_opening_pixel_ir tools.cuphead_builder.test_cuphead_opening_vertex_cpu tools.cuphead_builder.test_cuphead_opening_managed_scan tools.cuphead_builder.test_cuphead_opening_fragment_constants
       - name: Verify native nested Camera ownership and authored state
-        run: ARM11_CC=arm-none-eabi-gcc python -m unittest tools.cuphead_builder.test_cuphead_opening_camera_forest tools.cuphead_builder.test_cuphead_sprite_projection tools.cuphead_builder.test_cuphead_stage_sprite_sources
+        run: ARM11_CC=arm-none-eabi-gcc python -m unittest tools.cuphead_builder.test_cuphead_opening_camera_forest tools.cuphead_builder.test_cuphead_sprite_projection tools.cuphead_builder.test_cuphead_stage_sprite_sources tools.cuphead_builder.test_cuphead_original_boot_session
       - name: Verify native opening texture sampling
         run: |
           set -euo pipefail

@@ -23,7 +23,7 @@ typedef struct CupTitleSpriteBindings {
     const struct CupTitleSpriteBindings *owner;
     const CupTitleSpriteCatalog *catalog;
     CupBoundSpriteLinks *links;
-    uint32_t generation,ticket,completed;
+    uint32_t generation,ticket,completed,scene_index;
     uint8_t busy,broken;
 } CupTitleSpriteBindings;
 
@@ -44,6 +44,7 @@ int cup_boot_sprites_bind(CupTitleSpriteBindings *,const CupTitleSpriteCatalog *
     CupBoundSpriteLinks *,uint32_t capacity,CupResolveRenderAsset,void *);
 int cup_original_boot_bind_sprites(CupTitleSpriteBindings *,const CupVerifiedSceneForestInstance *,
     CupBoundSpriteLinks *,uint32_t capacity,CupResolveRenderAsset,void *);
+const CupBoundSpriteLinks *cup_boot_sprites_read(const CupTitleSpriteBindings *,const unsigned char *renderer);
 const CupBoundSpriteLinks *cup_title_sprites_read(const CupTitleSpriteBindings *,
     uint32_t ticket,const unsigned char *renderer);
 
