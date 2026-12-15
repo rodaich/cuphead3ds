@@ -6,6 +6,7 @@
 
 static uint8_t pixels[CUP_OPENING_SCANOUT_W*CUP_OPENING_SCANOUT_H*4u],staging[CUP_OPENING_SCANOUT_BYTES],
                top[CUP_OPENING_SCANOUT_BYTES];
+static uint8_t raw[CUP_OPENING_SCANOUT_RGBA_BYTES],padded[1616u*240u];
 static unsigned char camera,fx,src,dst,mat;
 static uint32_t g=1,epoch=2,swaps,flushes,format_ok=1,flush_ok=1,camera_live=1;
 static CupOpeningSceneFrame scene;
@@ -44,8 +45,32 @@ static void write_pixel(uint32_t x,uint32_t y,uint8_t r,uint8_t b)
     uint8_t *p=pixels+(y*400u+x)*4u;
     p[0]=r; p[1]=23; p[2]=b; p[3]=89;
 }
+static void unpack_fixture(void)
+{
+    for (uint32_t row=0;row<400u;++row)
+        for (uint32_t col=0;col<240u;++col) {
+            uint8_t *p=raw+(row*240u+col)*4u;
+            p[0]=89; p[1]=(uint8_t)col; p[2]=(uint8_t)(row>>8); p[3]=(uint8_t)row;
+        }
+    CupOpeningRasterSurface s={padded,400,240,1616,sizeof padded};
+    padded[1600]=255;
+    assert(!cup_opening_unpack_tilted_gx(raw,sizeof raw-1,&s));
+    s.bytes=1616u*239u+1599u;
+    assert(!cup_opening_unpack_tilted_gx(raw,sizeof raw,&s) && !padded[0]);
+    s.bytes=sizeof padded;
+    CupOpeningRasterSurface alias={raw,400,240,1600,sizeof raw};
+    assert(!cup_opening_unpack_tilted_gx(raw,sizeof raw,&alias));
+    assert(cup_opening_unpack_tilted_gx(raw,sizeof raw,&s));
+    for (uint32_t y=0;y<240u;++y)
+        for (uint32_t x=0;x<400u;++x) {
+            const uint8_t *p=padded+y*1616u+x*4u;
+            assert(p[0]==(uint8_t)x && p[1]==(x>>8) && p[2]==239u-y && p[3]==89);
+        }
+    assert(padded[1600]==255);
+}
 int main(void)
 {
+    unpack_fixture();
     scene.owner=&scene;
     scene.busy=1;
     assert(cup_opening_scanout_3ds_bind(&out,&scene,&instance,&awake,&layout,staging,sizeof staging));

@@ -20,3 +20,23 @@ int cup_opening_pack_bgr_top(const CupOpeningRasterSurface *s,uint8_t *out,size_
         }
     return 1;
 }
+
+int cup_opening_unpack_tilted_gx(const uint8_t *raw,size_t bytes,CupOpeningRasterSurface *s)
+{
+    if (!raw || bytes!=CUP_OPENING_SCANOUT_RGBA_BYTES || !s || !s->rgba ||
+        s->width!=CUP_OPENING_SCANOUT_W || s->height!=CUP_OPENING_SCANOUT_H ||
+        s->stride<s->width*4u || (size_t)s->stride>(SIZE_MAX-s->width*4u)/(s->height-1u)) return 0;
+    const size_t extent=(size_t)s->stride*(s->height-1u)+s->width*4u;
+    const uintptr_t input=(uintptr_t)raw,dest=(uintptr_t)s->rgba;
+    if (extent>s->bytes || extent>UINTPTR_MAX-dest || bytes>UINTPTR_MAX-input ||
+        (input<dest+extent && dest<input+bytes)) return 0;
+    for (uint32_t y=0;y<s->height;++y) {
+        const uint8_t *row=raw+(s->height-1u-y)*4u;
+        uint8_t *out=s->rgba+(size_t)y*s->stride;
+        for (uint32_t x=0;x<s->width;++x) {
+            const uint8_t *p=row+x*s->height*4u;
+            *out++=p[3]; *out++=p[2]; *out++=p[1]; *out++=p[0];
+        }
+    }
+    return 1;
+}
