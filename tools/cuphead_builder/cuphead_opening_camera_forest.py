@@ -53,3 +53,86 @@ def emit(record):
             'static const CupOpeningCameraAncestor ancestry[]={' + ancestry + '};\n'
             'const CupOpeningCameraForestPlan cup_original_opening_camera_forest={' +
             nums((*ids, len(path))) + ',ancestry,{' + nums(state) + '}};\n').encode("ascii")
+
+
+def clone_plan(resources, owners, managed):
+    """Use exact serialized local transforms and independently verified layouts."""
+    from .cuphead_boot_prefab_spatial import spatial_state
+    from .cuphead_prefab_binding import ENGINE_TAGS, size_ok
+    from .cuphead_prefab_engine_abi import probe_native_prefab_engine_sizes
+    from .cuphead_transform_list_proof import GAME
+
+    sizes = probe_native_prefab_engine_sizes()
+    spatial = spatial_state(resources, owners)
+    if any(row["rect"] for row in spatial):
+        raise ValueError("camera_clone_rect_unsupported")
+
+    components = []
+    for i, owner in enumerate(owners):
+        for component in owner["components"]:
+            kind = component["kind"]
+            if kind == "MonoBehaviour":
+                asm, namespace, name = component["script"]
+                if asm not in (GAME, "Assembly-CSharp"):
+                    raise ValueError("camera_clone_foreign_script")
+                tag, size = managed(namespace, name)
+            else:
+                tag, size = ENGINE_TAGS.get(kind), sizes.get(kind)
+            if type(tag) is not int or not size_ok(size):
+                raise ValueError("camera_clone_unknown_abi")
+            components.append((i, tag, size))
+    return spatial, sizes["GameObject"], components
+
+
+def emit_clone(camera, body):
+    """An unpublished clone with exact allocated type/pose and Camera state."""
+    spatial, owner_size, components = body
+    ids, _, _ = camera
+    if len(spatial) != ids[0] or len(components) != ids[1]:
+        raise ValueError("camera_clone_plan_mismatch")
+
+    def tree(value):
+        if isinstance(value, (list, tuple)):
+            return "{" + ",".join(tree(x) for x in value) + "}"
+        if type(value) is not int or not 0 <= value <= UINT32:
+            raise ValueError("camera_clone_bad_word")
+        return f"{value}u"
+
+    def name(row):
+        data = row["name"].encode("utf-16-le", "strict")
+        return [int.from_bytes(data[i:i+2], "little") for i in range(0, len(data), 2)]
+
+    layout, names, spans = [], [], []
+    for row in spatial:
+        if row["rect"]:
+            raise ValueError("camera_clone_rect_unsupported")
+        parent = UINT32 if row["parent"] is None else row["parent"]
+        layout.append((owner_size, parent, row["active"], 1, row["layer"], row["pose"]))
+        units = name(row)
+        spans.append((len(names),len(units)))
+        names.extend(units)
+    return f'''#include "cuphead_opening_camera_forest.h"
+#include "cuphead_prefab_materialize.h"
+#include "cuphead_managed_string.h"
+#include "cuphead_object_arena.h"
+static const CupPrefabOwnerSpec camera_owners[]={tree(layout)};
+static const CupPrefabComponentSpec camera_components[]={tree(components)};
+static const uint16_t camera_names[]={tree(names or [0])};
+static const uint32_t camera_name_spans[][2]={tree(spans)};
+int cup_original_opening_camera_materialize(uint32_t g,unsigned char **owners,uint32_t n,
+    unsigned char **components,uint32_t count,CupOpeningCameraComponents *out)
+{{
+    if (!g || g!=cup_rt_generation() || n!={ids[0]}u || count!={ids[1]}u ||
+        !owners || !components || !out) return 0;
+    const unsigned char *names_bound[{ids[0]}];
+    for (uint32_t i=0;i<n;++i) {{
+        const uint32_t length=camera_name_spans[i][1];
+        names_bound[i]=cup_rt_intern_string(camera_names+camera_name_spans[i][0],length);
+        if (!names_bound[i]) return 0;
+    }}
+    return cup_u_materialize_scene_forest_with_names(g,camera_owners,n,camera_components,count,1,
+                0,0,0,0,0,0,0,0,names_bound,owners,components) &&
+           cup_opening_camera_forest_hydrate(&cup_original_opening_camera_forest,g,
+                owners,n,components,count,out);
+}}
+'''.encode("ascii")

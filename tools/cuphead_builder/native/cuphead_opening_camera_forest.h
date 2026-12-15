@@ -19,4 +19,9 @@ extern const CupOpeningCameraForestPlan cup_original_opening_camera_forest;
  * parenting its root under the renderer. No Camera search or fallback. */
 int cup_opening_camera_forest_hydrate(const CupOpeningCameraForestPlan *,uint32_t,
     unsigned char *const *,uint32_t,unsigned char *const *,uint32_t,CupOpeningCameraComponents *);
+/* The private builder emits this structural constructor. Registered wrappers
+ * are not scene-admitted or Awake yet. A partial failure requires discarding
+ * the staging arena; no incomplete clone may enter the original lifecycle. */
+int cup_original_opening_camera_materialize(uint32_t,unsigned char **,uint32_t,
+    unsigned char **,uint32_t,CupOpeningCameraComponents *);
 #endif

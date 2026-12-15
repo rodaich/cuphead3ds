@@ -346,12 +346,15 @@ def main(argv=None):
     parser.add_argument("--arm11-cc")
     parser.add_argument("--private-setup-source",type=Path)
     parser.add_argument("--private-camera-forest-source",type=Path)
+    parser.add_argument("--private-camera-clone-source",type=Path)
     parser.add_argument("--private-dxbc-index",type=Path)
     parser.add_argument("--picasso")
     parser.add_argument("--private-pica-source",type=Path)
     parser.add_argument("--private-fragment-source",type=Path)
     parser.add_argument("--private-cpu-vertex-source",type=Path)
     args=parser.parse_args(argv)
+    if args.private_camera_clone_source and not args.private_camera_forest_source:
+        parser.error("--private-camera-clone-source requires --private-camera-forest-source")
     if args.private_cpu_vertex_source and not args.private_dxbc_index:
         parser.error("--private-cpu-vertex-source requires --private-dxbc-index")
     if args.private_fragment_source and not args.private_dxbc_index:
@@ -408,6 +411,28 @@ def main(argv=None):
             if camera_forest is not None:
                 exclusive_write(args.private_camera_forest_source,emit(camera_forest))
                 print(f"Original opening camera prefab: ancestors={len(camera_forest[1])} typed_state=true rendering=false")
+                if args.private_camera_clone_source:
+                    from .cuphead_opening_camera_forest import clone_plan,emit_clone
+                    from .cuphead_playerinput_layout import playerinput_layout_from_metadata
+                    from .cuphead_stage_managed_storage import RawStorage
+                    with phase("camera_clone_abi"):
+                        linked=Metadata(asm)
+                        try:
+                            raw_storage=RawStorage(linked,image)
+                            canonical=(playerinput_layout_from_metadata(linked,image),)
+                            def managed(namespace,name):
+                                abi=raw_storage.build((GAME,namespace,name),canonical)["authoritative_component"]
+                                need(abi["assembly_sha256"]==image and abi["inherits_verified_engine_monobehaviour"],
+                                     "camera_clone_abi")
+                                return abi["typedef_token"],abi["instance_payload_bytes"]
+                            clone=clone_plan(resources,camera_source["owners"],managed)
+                            need(image==file_sha(asm) and
+                                 all(file_sha(data/name)==digest for name,digest in sources.items()),
+                                 "camera_clone_source_stability")
+                        finally:
+                            linked.close()
+                        exclusive_write(args.private_camera_clone_source,emit_clone(camera_forest,clone))
+                    print(f"Original opening camera clone: owners={len(clone[0])} components={len(clone[2])} awake=false")
             if args.private_setup_source:
                 exclusive_write(args.private_setup_source,emit_setup_layout(setup,cache))
     except ShaderSourceError as error:

@@ -5,7 +5,7 @@ import subprocess
 import tempfile
 import unittest
 
-from tools.cuphead_builder.cuphead_opening_camera_forest import emit, plan
+from tools.cuphead_builder.cuphead_opening_camera_forest import emit, emit_clone, plan
 
 ROOT=("a",1)
 LEAF=("b",1)
@@ -69,6 +69,25 @@ int main(void)
 }
 """
 
+CLONE_FIXTURE=r"""
+int main(void)
+{
+    if (!cup_rt_bind_arena(arena,sizeof arena)) return 1;
+    const uint32_t g=cup_rt_generation();
+    unsigned char *owners[2],*components[5];
+    CupOpeningCameraComponents out;
+    if (cup_original_opening_camera_materialize(g,owners,1,components,5,&out) ||
+        !cup_original_opening_camera_materialize(g,owners,2,components,5,&out)) return 2;
+    unsigned char *parent=0,*owner=0;
+    CupCameraAuthoredState state;
+    if (out.camera!=components[4] || out.effect!=components[3] || out.renderer_camera!=components[1] ||
+        !cup_u_read_transform_parent(components[2],CUP_NATIVE_TRANSFORM,&parent) || parent!=components[0] ||
+        !cup_u_read_component_gameobject(out.camera,&owner) || owner!=owners[1] ||
+        !cup_u_read_camera_state(out.camera,&state) || state.orthographic_size!=0x80000000u) return 3;
+    return 0;
+}
+"""
+
 class OpeningCameraForestTests(unittest.TestCase):
     def test_exact_nested_path_and_no_type_guess(self):
         ids,path,bits=record()
@@ -82,6 +101,20 @@ class OpeningCameraForestTests(unittest.TestCase):
     def test_native_hydration_keeps_identity_and_binary32(self):
         program=emit(record()).decode("ascii")+FIXTURE
         units=("cuphead_opening_camera_forest.c","cuphead_unity_scene_view_state.c")
+        self.check_program(program,units)
+
+    def test_generated_clone_materializes_authored_structure(self):
+        pose=((0,0,0),(0,0,0,0x3f800000),(0x3f800000,)*3)
+        source=[dict(parent=i-1 if i else None,active=1,layer=i,pose=pose,rect=False,name=name)
+                for i,name in enumerate(("root","camera"))]
+        components=((0,0x02fffffe,4),(0,0x02000afb,8),(1,0x02fffffe,4),
+                    (1,0x020003e2,96),(1,0x02fffff1,28))
+        generated=(emit(record())+emit_clone(record(),(source,4,components))).decode("ascii")
+        fixture=FIXTURE[:FIXTURE.index("int main")] + CLONE_FIXTURE
+        self.check_program(generated+fixture,("cuphead_opening_camera_forest.c","cuphead_unity_scene_view_state.c",
+            "cuphead_prefab_materialize.c","cuphead_prefab_reference_boot.c","cuphead_managed_string.c"))
+
+    def check_program(self,program,units):
         compiler=os.getenv("ARM11_CC")
         if compiler:
             from tools.cuphead_builder.cuphead_player_template_native import run_private_arm11

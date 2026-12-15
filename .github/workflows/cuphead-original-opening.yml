@@ -160,28 +160,42 @@ jobs:
           echo "CUP_OPENING_PRIVATE=$root" >> "$GITHUB_ENV"
           export CUP_OPENING_PRIVATE="$root"
           python - <<'PY'
-          import os, pathlib, time, urllib.request
+          import http.client, os, pathlib, time, urllib.error, urllib.request
           deadline = time.monotonic() + 22 * 60
           target = pathlib.Path(os.environ["CUP_OPENING_PRIVATE"]) / "install.archive"
-          total = 0
           try:
               url = os.environ["CUPHEAD_INSTALLATION_URL"].strip()
               request = urllib.request.Request(url, headers={"User-Agent": "Cuphead3DS-opening-check/1.0"})
-              with urllib.request.urlopen(request, timeout=90) as response, target.open("xb") as output:
-                  while time.monotonic() < deadline:
-                      chunk = response.read(4 << 20)
-                      if not chunk:
-                          break
-                      total += len(chunk)
-                      if total > 16 << 30:
+              for attempt in range(3):
+                  try:
+                      total = 0
+                      with urllib.request.urlopen(request, timeout=90) as response, target.open("xb") as output:
+                          while time.monotonic() < deadline:
+                              chunk = response.read(4 << 20)
+                              if not chunk:
+                                  break
+                              total += len(chunk)
+                              if total > 16 << 30:
+                                  raise ValueError()
+                              output.write(chunk)
+                          else:
+                              raise TimeoutError()
+                          advertised = response.headers.get("Content-Length")
+                          if advertised is not None and total != int(advertised):
+                              raise http.client.IncompleteRead(b"")
+                      if not total:
                           raise ValueError()
-                      output.write(chunk)
-                  else:
-                      raise TimeoutError()
-          except (OSError, ValueError):
+                      break
+                  except (OSError, http.client.IncompleteRead) as error:
+                      target.unlink(missing_ok=True)
+                      if (attempt == 2 or time.monotonic() >= deadline or
+                          isinstance(error, urllib.error.HTTPError) and
+                          error.code not in (408, 425, 429, 500, 502, 503, 504)):
+                          raise
+                      print(f"Retrying private original installation transfer ({attempt + 1}/2).")
+                      time.sleep(4 << attempt)
+          except (OSError, ValueError, http.client.IncompleteRead):
               raise SystemExit("Private original installation transfer failed.") from None
-          if not total:
-              raise SystemExit("Private original installation was empty.")
           PY
           7z x -y "-o$root/install" "$root/install.archive" >/dev/null 2>&1
           rm -- "$root/install.archive"
@@ -197,7 +211,7 @@ jobs:
           game="$(cat "$root/game-path")"
           python -m tools.cuphead_builder.cuphead_start_fx_shader_source "$game" \
             "$root/CUPHEAD-MANAGED-METHODS.jsonl" --private-receipt "$root/opening.json" \
-            --private-dxbc-index "$root/dxbc.json" --private-setup-source "$root/setup.c" --private-camera-forest-source "$root/camera-forest.c" \
+            --private-dxbc-index "$root/dxbc.json" --private-setup-source "$root/setup.c" --private-camera-forest-source "$root/camera-forest.c" --private-camera-clone-source "$root/camera-clone.c" \
             --private-pica-source "$root/opening-vertex.c" --private-fragment-source "$root/opening-fragment.c" --private-cpu-vertex-source "$root/opening-cpu-vertex.c" --arm11-cc arm-none-eabi-gcc --picasso "$RUNNER_TEMP/cuphead-picasso/picasso" 2>/dev/null
           phase=camera_layout_compile
           arm-none-eabi-gcc -march=armv6k -marm -mfloat-abi=hard -mfpu=vfp \
@@ -205,7 +219,7 @@ jobs:
             -c "$root/setup.c" -o "$root/setup.o" >/dev/null 2>&1
           phase=camera_forest_compile
           if [[ -f "$root/camera-forest.c" ]]; then
-            for source in "$root/camera-forest.c" tools/cuphead_builder/native/cuphead_opening_camera_forest.c; do
+            for source in "$root/camera-forest.c" "$root/camera-clone.c" tools/cuphead_builder/native/cuphead_opening_camera_forest.c; do
               arm-none-eabi-gcc -march=armv6k -marm -mfloat-abi=hard -mfpu=vfp \
                 -std=c11 -Wall -Wextra -Werror -I tools/cuphead_builder/native \
                 -c "$source" -o "$root/$(basename "$source").o" >/dev/null 2>&1
