@@ -7,9 +7,30 @@ import struct
 from .cuphead_opening_trace import REPORT_MAX, need
 
 FLOAT_FORMATS={
-    "DXGI_FORMAT_R32_FLOAT":1,"DXGI_FORMAT_R32G32_FLOAT":2,
-    "DXGI_FORMAT_R32G32B32_FLOAT":3,"DXGI_FORMAT_R32G32B32A32_FLOAT":4,
+    "DXGI_FORMAT_R32_FLOAT":(1,4,"float"),"DXGI_FORMAT_R32G32_FLOAT":(2,4,"float"),
+    "DXGI_FORMAT_R32G32B32_FLOAT":(3,4,"float"),"DXGI_FORMAT_R32G32B32A32_FLOAT":(4,4,"float"),
+    "DXGI_FORMAT_R16_FLOAT":(1,2,"half"),"DXGI_FORMAT_R16G16_FLOAT":(2,2,"half"),
+    "DXGI_FORMAT_R16G16B16A16_FLOAT":(4,2,"half"),
+    "DXGI_FORMAT_R8G8B8A8_UNORM":(4,1,"unorm"),"DXGI_FORMAT_R16G16_UNORM":(2,2,"unorm"),
+    "DXGI_FORMAT_R16G16B16A16_UNORM":(4,2,"unorm"),
+    "DXGI_FORMAT_R8G8B8A8_SNORM":(4,1,"snorm"),"DXGI_FORMAT_R16G16_SNORM":(2,2,"snorm"),
+    "DXGI_FORMAT_R16G16B16A16_SNORM":(4,2,"snorm"),
 }
+
+
+def fetch_word(raw,at,width,kind):
+    if kind=="float":
+        return struct.unpack_from("<I",raw,at)[0]
+    if kind=="half":
+        bits=struct.unpack_from("<H",raw,at)[0]
+        need(bits&0x7c00!=0x7c00) # avoid silently choosing a NaN/Inf policy
+        value=struct.unpack_from("<e",raw,at)[0]
+    else:
+        signed=kind=="snorm"
+        integer=int.from_bytes(raw[at:at+width],"little",signed=signed)
+        high=(1<<(width*8-int(signed)))-1
+        value=max(-1.0,integer/high) if signed else integer/high
+    return struct.unpack("<I",struct.pack("<f",value))[0]
 
 
 def load(path,limit):
@@ -19,8 +40,9 @@ def load(path,limit):
     return json.loads(raw)
 
 
-def decode_ia(ia,geometry,signature):
-    """Keep original DWORDs; fail closed for packed/converted or system inputs."""
+def decode_ia(ia,geometry,signature,*,label=lambda value:None):
+    """Preserve original DWORDs or apply audited ordinary float-format conversion."""
+    label("indices")
     source=geometry["source_vertex_indices"]
     indices=geometry["draw_indices"]
     need(3<=len(source)<=6 and all(type(i) is int and i>=0 for i in source) and
@@ -33,6 +55,7 @@ def decode_ia(ia,geometry,signature):
     else:
         need(ia["topology"]=="triangle_list" and len(indices)==6)
     need(all(len(set(indices[i:i+3]))==3 for i in (0,3)))
+    label("streams")
     sizes={row[0]:row[3] for row in ia["vertex_streams"]}
     stream={}
     for item in geometry["streams"]:
@@ -44,14 +67,18 @@ def decode_ia(ia,geometry,signature):
     need(set(stream)==set(sizes))
     fields,end={},{}
     for name,index,fmt,slot,offset in ia["layout_elements"]:
-        n=FLOAT_FORMATS.get(fmt)
-        need(n is not None and slot in sizes)
+        label("element_format")
+        desc=FLOAT_FORMATS.get(fmt)
+        need(desc is not None and slot in sizes)
+        n,width,kind=desc
+        label("element_extent")
         at=end.get(slot,0) if offset==0xffffffff else offset
-        need(type(at) is int and 0<=at and at%4==0 and at+4*n<=sizes[slot])
-        end[slot]=at+4*n
+        # Only accept APPEND when the preceding extent already meets alignment.
+        need(type(at) is int and 0<=at and at%width==0 and at+width*n<=sizes[slot])
+        end[slot]=at+width*n
         key=(name.upper(),index)
         need(key not in fields)
-        fields[key]=(slot,at,n)
+        fields[key]=(slot,at,n,width,kind)
     routes={}
     for entry in signature:
         used=entry["used"]
@@ -59,20 +86,24 @@ def decode_ia(ia,geometry,signature):
             continue
         key=entry["name"],entry["index"]
         mask=entry["mask"]
-        need(key in fields and entry["system"]==0 and entry["kind"]==3 and
+        label("semantic")
+        need(key in fields)
+        label("signature")
+        need(entry["system"]==0 and entry["kind"]==3 and
              mask in (1,3,7,15) and used&~mask==0 and 0<=entry["register"]<32)
-        slot,at,n=fields[key]
+        slot,at,n,width,kind=fields[key]
         for lane in range(4):
             if used&(1<<lane):
                 identity=entry["register"],lane
                 need(identity not in routes)
-                routes[identity]=(slot,at+lane*4) if lane<n else (None,0x3f800000 if lane==3 else 0)
+                routes[identity]=(slot,at+lane*width,width,kind) if lane<n else (None,0x3f800000 if lane==3 else 0,0,None)
     need(bool(routes))
     ordered=sorted(routes)
+    label("component_conversion")
     rows=[]
     for i in range(len(source)):
-        rows.append([value if slot is None else struct.unpack_from("<I",stream[slot][i],value)[0]
-                     for slot,value in (routes[key] for key in ordered)])
+        rows.append([value if slot is None else fetch_word(stream[slot][i],value,width,kind)
+                     for slot,value,width,kind in (routes[key] for key in ordered)])
     return {"lanes":ordered,"vertex_words":rows,"triangle_indices":indices}
 
 
@@ -82,6 +113,9 @@ def main():
     p.add_argument("private_dxbc_index",type=Path)
     a=p.parse_args()
     phase="receipts"
+    def update(label):
+        nonlocal phase
+        phase=label
     try:
         root=a.root.resolve(strict=True)
         binding=load(root/"opening-draw-binding.private.json",4096)
@@ -95,7 +129,7 @@ def main():
         reg=index["registers"][shader_pass]["progVertex"]
         need(len(stage)==len(reg)==1 and stage[0]["shader_sha256"]==reg[0]["sha256"])
         phase="vertex_layout"
-        packet=decode_ia(buffers["input_assembly"],buffers["geometry"],stage[0]["signatures"]["inputs"])
+        packet=decode_ia(buffers["input_assembly"],buffers["geometry"],stage[0]["signatures"]["inputs"],label=update)
         phase="private_packet"
         with (root/"opening-ia-words.private.json").open("x",encoding="utf-8") as f:
             json.dump({"draw_call":binding["draw_call"],"shader_pass":shader_pass,"input":packet},f)

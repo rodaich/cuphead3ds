@@ -96,7 +96,7 @@ jobs:
           $root = "$env:RUNNER_TEMP/cuphead-audio-private"
           python -m tools.cuphead_builder.cuphead_opening_managed_scan "$root" --player
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          python -m tools.cuphead_builder.cuphead_start_fx_shader_source "$root/player" "$root/CUPHEAD-MANAGED-METHODS.jsonl" --private-receipt "$root/opening-shader-source.private.json" --private-dxbc-index "$root/opening-dxbc.private.json"
+          python -m tools.cuphead_builder.cuphead_start_fx_shader_source "$root/player" "$root/CUPHEAD-MANAGED-METHODS.jsonl" --private-receipt "$root/opening-shader-source.private.json" --private-dxbc-index "$root/opening-dxbc.private.json" --private-fragment-source "$root/opening-fragment.private.c"
       - name: Observe original pre-Awake callbacks without uploading output
         shell: pwsh
         run: |

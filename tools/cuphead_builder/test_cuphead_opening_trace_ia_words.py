@@ -36,3 +36,12 @@ class OpeningInputWordsTests(unittest.TestCase):
         geometry["streams"][0]["rows"][0]="00000000"
         with self.assertRaises(ValueError):
             decode_ia(ia,geometry,sig)
+
+    def test_normalized_and_half_formats_use_float32_conversion(self):
+        from .cuphead_opening_trace_ia_words import fetch_word
+        self.assertEqual(fetch_word(b"\xff",0,1,"unorm"),0x3f800000)
+        self.assertEqual(fetch_word(b"\x80",0,1,"snorm"),0xbf800000)
+        self.assertEqual(fetch_word(b"\x00\x80",0,2,"half"),0x80000000)
+        self.assertEqual(fetch_word(b"\x00\x38",0,2,"half"),0x3f000000)
+        with self.assertRaises(ValueError):
+            fetch_word(b"\x00\x7e",0,2,"half")
