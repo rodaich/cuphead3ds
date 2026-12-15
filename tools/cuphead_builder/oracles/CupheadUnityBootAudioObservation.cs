@@ -721,14 +721,43 @@ public static class CupheadUnityBootAudioObservation
         });
     }
 
+    // GetNativeTexturePtr can synchronize with the render thread. Use it only
+    // during the opt-in trace trial, never in the regular Windows reference.
+    private static void CaptureOpeningSurfaceIds(string point,Texture source,RenderTexture destination,int pass)
+    {
+        Capture("opening-surfaces-"+point+".private.txt",writer=>{
+            var input=source as RenderTexture;
+            Check(input!=null && destination!=null && input!=destination &&
+                  input.IsCreated() && destination.IsCreated() && pass>=0 && pass<3 &&
+                  UnityEngine.SceneManagement.SceneManager.GetActiveScene().buildIndex==0 &&
+                  SystemInfo.graphicsDeviceType==UnityEngine.Rendering.GraphicsDeviceType.Direct3D11,
+                  "opening_surfaces_scope");
+            int frame=Time.frameCount;
+            ulong src=unchecked((ulong)input.GetNativeTexturePtr().ToInt64());
+            ulong dst=unchecked((ulong)destination.GetNativeTexturePtr().ToInt64());
+            if (IntPtr.Size==4) { src&=UInt32.MaxValue; dst&=UInt32.MaxValue; }
+            Check(src!=0 && dst!=0 && src!=dst && frame>=0 && Time.frameCount==frame,
+                  "opening_surfaces_identity");
+            writer.Write("cuphead-opening-surface-ids-v1");
+            Word(writer,frame);
+            Word(writer,pass);
+            writer.Write(" "+src.ToString("x16",CultureInfo.InvariantCulture));
+            writer.WriteLine(" "+dst.ToString("x16",CultureInfo.InvariantCulture));
+            writer.WriteLine("end");
+        });
+    }
+
     public static void ObserveOpeningMaterialBlit(Texture source,RenderTexture destination,Material material,int pass)
     {
         bool first=System.Threading.Interlocked.Exchange(ref OpeningBlitCaptured,1)==0;
         if (first && Environment.GetEnvironmentVariable("CUPHEAD_GRAPHICAL_READBACK")=="1")
             CaptureOpeningMaterial(material,pass);
+        bool traceSurfaceIds=first && Environment.GetEnvironmentVariable("CUPHEAD_OPENING_TRACE_SURFACES")=="1";
+        if (traceSurfaceIds) CaptureOpeningSurfaceIds("before",source,destination,pass);
         // Keep the original synchronous API call and its exceptions intact.
         Graphics.Blit(source,destination,material,pass);
         if (!first) return;
+        if (traceSurfaceIds) CaptureOpeningSurfaceIds("after",source,destination,pass);
         Capture("opening-material-blit.private.txt",writer=>{
             var sourceTarget=source as RenderTexture;
             Check(sourceTarget!=null && material!=null && pass>=0 && pass<3,"opening_blit_source");

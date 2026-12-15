@@ -136,6 +136,7 @@ try {
         $launch.FileName = $traceBinary
         foreach ($arg in @('trace','--api','dxgi','--output',$tracePath,$exe)) { $launch.ArgumentList.Add($arg) }
         $launch.Environment['FLUSH_EVERY_MS'] = '1000'
+        $launch.Environment['CUPHEAD_OPENING_TRACE_SURFACES'] = '1'
     }
     $launch.ArgumentList.Add('-logFile')
     $launch.ArgumentList.Add((Join-Path $Root 'unity.private.log'))

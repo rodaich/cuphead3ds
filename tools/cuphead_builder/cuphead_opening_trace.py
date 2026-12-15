@@ -276,6 +276,69 @@ def match_pairs(data,pairs,blob,*,coverage=None):
     return pending
 
 
+SURFACE_IDS=re.compile(rb"cuphead-opening-surface-ids-v1 ([0-9]{1,10}) ([012]) ([0-9a-f]{16}) ([0-9a-f]{16})\nend\n")
+VIEWS={"CreateShaderResourceView":("ppSRView",0),
+       "CreateShaderResourceView1":("ppSRView1",0),
+       "CreateRenderTargetView":("ppRTView",1),
+       "CreateRenderTargetView1":("ppRTView1",1)}
+
+
+def read_surface_identity(before,after):
+    a,b=(SURFACE_IDS.fullmatch(x.replace(b"\r\n",b"\n")) for x in (before,after))
+    need(a is not None and b is not None and a.groups()==b.groups())
+    frame,shader_pass,source,destination=a.groups()
+    src,dst=int(source,16),int(destination,16)
+    need(int(frame)<(1<<31) and src>0 and dst>0 and src!=dst)
+    return int(shader_pass),src,dst
+
+
+def surface_view_evidence(data,surfaces):
+    """Check namespace overlap only; this is not same-draw view state."""
+    need(0<len(data)<=REPORT_MAX)
+    views=[set(),set()]
+    seen=set()
+    for line in data.splitlines():
+        if not line.strip():
+            continue
+        match=CALL.fullmatch(line)
+        need(match is not None)
+        call,owner,method,args,ret=match.groups()
+        call=int(call)
+        need(call not in seen)
+        seen.add(call)
+        if not owner.startswith(b"ID3D11Device") or ret not in SUCCESS:
+            continue
+        output,role=VIEWS[method.decode("ascii")]
+        resource=re.search(rb"(?:^|, )pResource = ("+PTR+rb"),",args)
+        view=re.search(rb", "+output.encode()+rb" = &("+PTR+rb")$",args)
+        if resource and view and int(resource[1],16)==surfaces[role]:
+            addr=int(view[1],16)
+            need(addr>0)
+            views[role].add(addr)
+    return tuple(bool(v) for v in views)
+
+
+def locate_surfaces(root):
+    root=root.resolve(strict=True)
+    trace,exe=trace_inputs(root)
+    receipts=root/"receipts"
+    need((receipts/"identity.private.txt").is_file())
+    data=[]
+    for point in ("before","after"):
+        path=receipts/f"opening-surfaces-{point}.private.txt"
+        need(not any(path.with_name(path.name+suffix).exists() for suffix in (".refused",".duplicate")))
+        with path.open("rb") as f:
+            data.append(f.read(257))
+    _,src,dst=read_surface_identity(*data)
+    report=root/"opening-surface-views.private.txt"
+    dump(trace,exe,report,tuple(VIEWS))
+    with report.open("rb") as f:
+        source,destination=surface_view_evidence(f.read(REPORT_MAX+1),(src,dst))
+    print("Original Windows DXGI opening surfaces: stable=true "
+          f"source_view_seen={str(source).lower()} destination_view_seen={str(destination).lower()} "
+          "draw_bound=false azahar=false")
+
+
 def locate_pairs(root,index):
     root=root.resolve(strict=True)
     trace,exe=trace_inputs(root)
@@ -308,7 +371,7 @@ def locate_pairs(root,index):
 
 def main(argv=None):
     p=argparse.ArgumentParser(description=__doc__)
-    p.add_argument("mode",choices=("install","verify","pairs"))
+    p.add_argument("mode",choices=("install","verify","pairs","surfaces"))
     p.add_argument("root",type=Path)
     p.add_argument('--private-dxbc-index',type=Path)
     a=p.parse_args(argv)
@@ -318,7 +381,7 @@ def main(argv=None):
         if a.mode=="pairs":
             locate_pairs(a.root,a.private_dxbc_index)
         else:
-            {"install":install,"verify":verify}[a.mode](a.root)
+            {"install":install,"verify":verify,"surfaces":locate_surfaces}[a.mode](a.root)
     except (OSError,ValueError,KeyError,TypeError,subprocess.SubprocessError):
         print(f"Original Windows DXGI capture: phase={a.mode}_unverified azahar=false")
         return 1

@@ -114,3 +114,26 @@ class OpeningTraceScope(unittest.TestCase):
         data="\n".join(rows).replace("pClassLinkage = NULL","pClassLinkage = 0x987").encode()
         self.assertEqual(trace.match_pairs(data,pairs,blob,coverage=coverage),[])
         self.assertEqual(coverage,{("Vertex","class_linkage",vs),("Pixel","class_linkage",ps)})
+
+    def test_surface_identity_requires_same_frame_and_both_live_targets(self):
+        before=b"cuphead-opening-surface-ids-v1 42 2 0000000000000abc 0000000000000def\nend\n"
+        self.assertEqual(trace.read_surface_identity(before,before.replace(b"\n",b"\r\n")),(2,0xabc,0xdef))
+        for changed in (before.replace(b"42",b"43"),before.replace(b"42 2",b"42 1"),
+                        before.replace(b"def",b"abc"), before.replace(b"0def",b"0000"),
+                        before.replace(b"end\n",b"end\nextra\n")):
+            with self.assertRaises(ValueError):
+                trace.read_surface_identity(before,changed)
+            if not (b"43 " in changed or b"42 1 " in changed):
+                with self.assertRaises(ValueError):
+                    trace.read_surface_identity(changed,changed)
+
+    def test_surface_view_only_checks_successful_exact_resource_roles(self):
+        rows=b"\n".join((
+            b"1 ID3D11Device::CreateShaderResourceView(this = 0x100, pResource = 0xabc, pDesc = NULL, ppSRView = &0x300) = S_OK",
+            b"2 ID3D11Device::CreateRenderTargetView(this = 0x100, pResource = 0xdef, pDesc = &{Format = DXGI_FORMAT_R8G8B8A8_UNORM}, ppRTView = &0x400) = S_OK",
+        ))
+        self.assertEqual(trace.surface_view_evidence(rows,(0xabc,0xdef)),(True,True))
+        self.assertEqual(trace.surface_view_evidence(rows,(0xdef,0xabc)),(False,False))
+        self.assertEqual(trace.surface_view_evidence(rows.replace(b"S_OK",b"E_FAIL"),(0xabc,0xdef)),(False,False))
+        with self.assertRaises(ValueError):
+            trace.surface_view_evidence(rows+b"\n"+rows,(0xabc,0xdef))
