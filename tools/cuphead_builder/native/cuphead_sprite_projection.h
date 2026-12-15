@@ -59,6 +59,20 @@ typedef struct {
     uint32_t vertices,index_count;
 } CupOpeningPageMesh;
 
+typedef struct {
+    CupOpeningPageMesh mesh;
+    uint32_t material_ordinal;
+} CupOpeningPageMeshRow;
+
+typedef struct {
+    uint32_t count;
+    const CupOpeningPageMeshRow *rows;
+} CupOpeningPageMeshCatalog;
+
+/* Defined only by the privately generated optional opening mesh unit.
+ * This catalog identifies asset/material inputs, not frame draw order. */
+extern const CupOpeningPageMeshCatalog cup_original_boot_page_meshes;
+
 /* Join one privately verified single-page mesh with current poses and exact
  * renderer tint. Only for a material independently verified to use this
  * direct vertex tint and a single color plane. Inputs, out and vertex

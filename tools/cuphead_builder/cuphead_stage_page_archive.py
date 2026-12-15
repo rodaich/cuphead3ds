@@ -106,7 +106,7 @@ def c_native_geometry(pages,geometry,requests):
     return "{\n"+",\n".join(lines)+"\n}"
 
 
-def write_bundle(directory,requests,bindings,resolver,bundle_source,check_source=None,*,native_routes=None,build_index=12):
+def write_bundle(directory,requests,bindings,resolver,bundle_source,check_source=None,*,native_routes=None,build_index=12,opening_mesh_emitter=None):
     """Use a fresh output directory inside the user's own private workspace."""
     need(type(build_index) is int and build_index in (0,1,12),"stage_pages_invalid_scene")
     need(all(typed_identity(renderer,"SpriteRenderer")[0]==f"level{build_index}"
@@ -117,18 +117,19 @@ def write_bundle(directory,requests,bindings,resolver,bundle_source,check_source
     prefix,label={0:("boot","boot"),1:("title","title"),12:("root-pack","root_pack")}[build_index]
     def named(name):
         return directory/name.replace("root-pack",prefix,1)
+    need(opening_mesh_emitter is None or (build_index==0 and callable(opening_mesh_emitter)),
+         "stage_pages_wrong_mesh_scope")
     directory.mkdir(mode=0o700,exist_ok=False)
     archive,catalog,routes=map(named,FILES)
     native=named(ROUTE_FILE)
     shape=named(GEOMETRY_FILE)
+    mesh=directory/"boot-page-meshes.c"
     try:
         geometry=[]
         def observe(key,page):
             geometry.append((key,page.source_rect,page.core_rect,page.sampling_halo,page.clipped_halo_lrtb))
         pages=(write_original_atlas_archive(archive,requests,resolver,bundle_source,observe_page=observe)
                if requests else ())
-        if check_source is not None:
-            check_source()
         if requests:
             native_geometry=c_native_geometry(pages,geometry,requests)
             exclusive_write(catalog,c_catalog(pages).encode("ascii"))
@@ -141,8 +142,12 @@ def write_bundle(directory,requests,bindings,resolver,bundle_source,check_source
                            separators=(",",":")).encode("ascii"))
         if native_routes is not None and pages:
             exclusive_write(native,native_routes.encode("ascii"))
+        if opening_mesh_emitter is not None:
+            exclusive_write(mesh,opening_mesh_emitter(geometry).encode("ascii"))
+        if check_source is not None:
+            check_source()
     except BaseException:
-        for path in (archive,catalog,routes,native,shape):
+        for path in (archive,catalog,routes,native,shape,mesh):
             path.unlink(missing_ok=True)
         directory.rmdir()
         raise
@@ -165,7 +170,7 @@ def collect(installation,world,bundle_root,loader=None):
     return rows,LocalExternalResolver(data_directory(installation),loader),bundle
 
 
-def prepare_collected(installation,world,directory,rows,resolver,bundle):
+def prepare_collected(installation,world,directory,rows,resolver,bundle,*,opening_mesh_observations=None):
     index,level,_=scene_scope(world)
     requests,bindings=texture_inputs(rows,resolver,bundle,allow_empty=index==0)
     def checked_scene():
@@ -173,8 +178,14 @@ def prepare_collected(installation,world,directory,rows,resolver,bundle):
         need(path.is_file() and not path.is_symlink(),"stage_pages_invalid_scene")
         with path.open("rb") as f:
             need(file_digest(f,"sha256").hexdigest()==world.get("serialized_sha256"),"stage_pages_scene_changed")
+    emitter=None
+    if opening_mesh_observations is not None:
+        from .cuphead_opening_page_mesh import emit_c, original_mesh_loader
+        def emitter(geometry):
+            return emit_c(world,rows,bindings,geometry,opening_mesh_observations,original_mesh_loader(resolver))
     return write_bundle(directory,requests,bindings,resolver,bundle,checked_scene,
-                        native_routes=c_native_routes(rows,bindings) if requests else None,build_index=index)
+                        native_routes=c_native_routes(rows,bindings) if requests else None,
+                        build_index=index,opening_mesh_emitter=emitter)
 
 
 def prepare(installation,world,directory,bundle_root,loader=None):

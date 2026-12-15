@@ -224,10 +224,12 @@ def bind_native_boot_scene(graph,scripts,receipt,layout,*,engine_sizes=None):
     return batch,receiver
 
 
-def emit_native(installation,path,arm11_cc=None,*,receipt_path=None,sprite_path=None,bundle_root=None,page_dir=None):
+def emit_native(installation,path,arm11_cc=None,*,receipt_path=None,sprite_path=None,bundle_root=None,page_dir=None,
+                opening_mesh_observations=None):
     from .cuphead_levels_private_data import exclusive_write
     from .cuphead_stage_forest_binding import render_private_forest_source,verify_scene_forest_arm11
     need(page_dir is None or sprite_path is not None,"boot_scene_pages_require_sprite_catalog")
+    need(opening_mesh_observations is None or page_dir is not None,"boot_scene_meshes_require_page_archive")
     world=[] if sprite_path is not None else None
     receipt,batch,receiver=read_source(installation,native=True,sprite_world=world)
     sprite_source=None
@@ -240,7 +242,8 @@ def emit_native(installation,path,arm11_cc=None,*,receipt_path=None,sprite_path=
             sprites=load_original_stage_renderers(installation,world[0],bundle_root=bundle_root)
         sprite_source=render_private_boot_sprite_catalog(batch,sprites)
         if page_dir is not None:
-            summary=prepare_collected(installation,world[0],page_dir,sprites,resolver,bundle)
+            summary=prepare_collected(installation,world[0],page_dir,sprites,resolver,bundle,
+                                      opening_mesh_observations=opening_mesh_observations)
             print("Original boot texture archive:",
                   f"source_textures={summary['source_textures']} pages={summary['packed_pages']} gpu_draw=false")
     if arm11_cc:

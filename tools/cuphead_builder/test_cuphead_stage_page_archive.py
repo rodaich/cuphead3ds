@@ -126,6 +126,14 @@ class StagePageArchiveTests(unittest.TestCase):
                 self.assertEqual(empty["packed_pages"],0)
                 self.assertFalse(empty["covers_gpu_draw"])
                 self.assertEqual([f.name for f in out.iterdir()],["boot-textures.json"])
+            paired=install/"empty-paired"
+            stage.prepare_collected(install,world,paired,(),None,bundle,opening_mesh_observations=())
+            self.assertIn("cup_original_boot_page_meshes={0u,0}",(paired/"boot-page-meshes.c").read_text())
+            rolled_back=install/"unjoined-mesh"
+            with self.assertRaisesRegex(SpriteLinkError,"unverified_inventory"):
+                stage.prepare_collected(install,world,rolled_back,rows,None,bundle,
+                                        opening_mesh_observations=(object(),))
+            self.assertFalse(rolled_back.exists())
             scene.write_bytes(b"changed")
             with self.assertRaisesRegex(SpriteLinkError,"scene_changed"):
                 stage.prepare_collected(install,world,install/"changed",(),None,bundle)
