@@ -1,6 +1,7 @@
 #ifndef CUPHEAD_ORIGINAL_DEVICE_BOOT_H
 #define CUPHEAD_ORIGINAL_DEVICE_BOOT_H
 #include "cuphead_boot_scene_source.h"
+#include "cuphead_opening_scene_frame.h"
 #include "cuphead_original_title_loader.h"
 #include "cuphead_title_preload_names.h"
 
@@ -17,7 +18,12 @@ typedef struct {
     void *context;
     int (*prepare)(void *,const CupVerifiedSceneForestInstance *);
     int (*input)(void *,const Cup3dsHidSample *);
-    int (*draw)(void *,uint32_t,uint32_t,uint32_t,uint32_t);
+    /* Real scene-0 camera draw before the original effect has registered.
+     * The owner must verify that the effect is not attached/enabled yet.
+     * No fallback to this callback once the original effect is registered. */
+    int (*draw_before_effect)(void *,uint32_t,uint32_t,uint32_t);
+    int (*draw_title)(void *,uint32_t,uint32_t,uint32_t);
+    CupOpeningSceneFrameServices opening;
     const uint8_t *excluded_by_dontsave;
     const uint32_t *root_slots;
     uint32_t component_count,root_count;
@@ -30,6 +36,12 @@ typedef struct CupOriginalDeviceBoot {
     CupOriginalBootSession session;
     CupBootStartPipeline pipeline;
     CupOriginalTitleLoader title;
+    CupOpeningSceneFrame opening_frame;
+    CupOpeningSceneFrameServices opening_services;
+    void *frame_context;
+    int (*frame_input)(void *,const Cup3dsHidSample *);
+    int (*draw_before_effect)(void *,uint32_t,uint32_t,uint32_t);
+    int (*draw_title)(void *,uint32_t,uint32_t,uint32_t);
     CupTitlePreloadNames preload_names;
     CupStartPreload assets;
     int (*preload_ready)(void *,uint32_t,const CupTitlePreloadCatalog *);

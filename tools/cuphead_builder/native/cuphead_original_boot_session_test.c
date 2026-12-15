@@ -15,7 +15,12 @@ static CupOriginalDeviceBoot device;
 static unsigned char *boot,*boot_owner,*boot_transform,*title_owner,*title_transform;
 static uint32_t awake_count, inputs, draws, label, activated, delta_calls, hydration, retired, materialized;
 static unsigned char *wait;
-static unsigned fail_activation;
+static unsigned mode;
+static uint32_t before_count,fx_count,commits;
+static unsigned char *effect;
+static unsigned char src,dst,mat;
+static CupOpeningSubmitCpu cpu;
+static const CupStartFxRender unity={0};
 static uint32_t authored_preloads,ready_calls;
 static const uint16_t title_key[]={'s','c','e','n','e','_','t','i','t','l','e'}, atlas_key[]={'z',0x00e1};
 static const CupAuthoredPreloadString fixture_names[]={{atlas_key,2u}};
@@ -38,7 +43,13 @@ int cup_aot_06000d9b(unsigned char *receiver)
 }
 static int input(void *opaque,const Cup3dsHidSample *sample)
 {
-    return opaque==&inputs && ++inputs==sample->frame && !cup_original_boot_session_step(&session,sample);
+    if (opaque!=&inputs || ++inputs!=sample->frame || cup_original_boot_session_step(&session,sample))
+        return 0;
+    /* Model effect registration by the original flow; rendering contracts
+     * below are fixtures, not an activation or graphics result. */
+    if (sample->frame==2u) device_pipeline.flow.grain.receiver=effect;
+    if (sample->frame==3u && mode==3u) device_pipeline.flow.grain.receiver=0;
+    return 1;
 }
 static int draw(void *opaque,uint32_t g,uint32_t epoch,uint32_t frame,uint32_t scene)
 {
@@ -47,6 +58,53 @@ static int draw(void *opaque,uint32_t g,uint32_t epoch,uint32_t frame,uint32_t s
     ++draws;
     label=scene;
     return 1;
+}
+static int before_effect(void *opaque,uint32_t g,uint32_t epoch,uint32_t frame)
+{
+    ++before_count;
+    return frame==1u && draw(opaque,g,epoch,frame,0);
+}
+static int title_draw(void *opaque,uint32_t g,uint32_t epoch,uint32_t frame)
+{
+    return draw(opaque,g,epoch,frame,1);
+}
+static int compose(void *opaque,uint32_t g,uint32_t epoch,uint32_t frame,unsigned char *fx,CupOpeningSceneTargets *t)
+{
+    if (opaque!=&fx_count || fx!=effect || (frame!=2u && frame!=3u)) return 0;
+    ++fx_count;
+    *t=(CupOpeningSceneTargets){g,epoch,frame,fx,&src,&dst};
+    return 1;
+}
+static int frame_active(void *opaque,const CupOpeningSceneTargets *t)
+{
+    return opaque==&fx_count && t->frame==session.frame && t->effect==effect;
+}
+static int finish(void *opaque,const CupOpeningSceneTargets *t,int commit)
+{
+    if (!frame_active(opaque,t)) return 0;
+    if (!commit) return mode==2u;
+    ++commits;
+    return draw(&inputs,t->generation,t->epoch,t->frame,0);
+}
+static int cpu_active(void *c,const CupOpeningCpuTicket *t) { (void)c;(void)t;return 1; }
+static int cpu_capture(void *c,const CupOpeningCpuTicket *t,const CupOpeningMaterial *m,
+                       CupOpeningCpuDraw *d) { (void)c;(void)t;(void)m;(void)d;return 1; }
+static int cpu_publish(void *c,const CupOpeningCpuTicket *t,const CupOpeningRasterSurface *d)
+{ (void)c;(void)t;(void)d;return 1; }
+
+int cup_opening_render_draw_with_submission(CupOpeningRenderDraw *d,const CupStartFxRender *v,
+    void *c,CupOpeningRenderActive active,CupOpeningRenderBlit submit,uint32_t e,
+    unsigned char *fx,unsigned char *s,unsigned char *t)
+{
+    const uint32_t g=cup_rt_generation();
+    return d==&device.opening_frame.draw && v==&unity && fx==effect && s==&src && t==&dst &&
+        active(c,g,e) && submit(c,g,e,s,t,&mat,0,0);
+}
+int cup_opening_submit_cpu(void *c,uint32_t g,uint32_t e,unsigned char *s,unsigned char *t,
+    unsigned char *m,uint32_t pass,const CupOpeningMaterial *data)
+{
+    return mode!=2u && c==&cpu && cpu.frame==session.frame && g==cup_rt_generation() &&
+        e==1u && s==&src && t==&dst && m==&mat && !pass && !data;
 }
 static int dlc(void *opaque,unsigned char **out)
 {
@@ -215,13 +273,13 @@ static int activate_title(void *opaque,const CupVerifiedSceneForestInstance *sce
         session.frame==6u && scene->loader_handle==title_loader.ticket &&
         cup_u_scene_membership_world_epoch(scene->generation)==2u &&
         !cup_title_scene_request_is_active(&session.title) &&
-        cup_original_title_loader_step(&title_loader)==CUP_TITLE_LOADER_REJECT && !fail_activation;
+        cup_original_title_loader_step(&title_loader)==CUP_TITLE_LOADER_REJECT && mode!=1u;
 }
 
 int main(int argc,char **argv)
 {
     (void)argv;
-    fail_activation=argc>1;
+    mode=(unsigned)(argc-1);
     if (!cup_rt_bind_arena(arena,sizeof arena)) return 1;
     const uint32_t g=cup_rt_generation();
     static const uint8_t excluded[]={0,0};
@@ -241,7 +299,10 @@ int main(int argc,char **argv)
     svc.context=&inputs;
     svc.prepare=prepare_opening;
     svc.input=input;
-    svc.draw=draw;
+    svc.draw_before_effect=before_effect;
+    svc.draw_title=title_draw;
+    cpu=(CupOpeningSubmitCpu){.active=cpu_active,.capture=cpu_capture,.publish=cpu_publish};
+    svc.opening=(CupOpeningSceneFrameServices){&fx_count,compose,frame_active,finish,&unity,&cpu};
     svc.excluded_by_dontsave=excluded;
     svc.root_slots=root_order;
     svc.component_count=2u;
@@ -249,6 +310,8 @@ int main(int argc,char **argv)
     svc.order=order;
     if (!cup_original_device_boot_open(&device,&svc) || cup_original_device_boot_open(&device,&svc) ||
         !cup_original_device_boot_load(&device)) return 3;
+    effect=cup_rt_new(CUP_START_FX_COMPONENT,96u);
+    if (!effect || !cup_u_register(effect,boot_owner)) return 18;
     unsigned char *op=0;
     if (device_pipeline.services.preload.dlc_load(device_pipeline.services.preload.context,&op) ||
         cup_original_boot_session_request_title(&session,1,0,&op) ||
@@ -256,10 +319,20 @@ int main(int argc,char **argv)
     Cup3dsHidSample sample={.generation=g,.frame=1u};
     if (!cup_original_device_boot_tick(&device,&sample) || draws!=1u || label!=0u ||
         cup_original_device_boot_tick(&device,&sample) || title_loader.ticket) return 5;
+    if (mode>=2u) {
+        sample.frame=2u;
+        if (mode==3u) {
+            if (!cup_original_device_boot_tick(&device,&sample)) return 19;
+            sample.frame=3u;
+        }
+        return !cup_original_device_boot_tick(&device,&sample) && session.failed && before_count==1u &&
+            fx_count==1u && commits==(mode==3u) ? 0 : 20;
+    }
     for (sample.frame=2u;sample.frame<4u;++sample.frame)
         if (!cup_original_device_boot_tick(&device,&sample) || draws!=sample.frame || title_loader.ticket ||
             delta_calls!=sample.frame-1u || session.phase!=CUP_ORIGINAL_BOOT_OPENING) return 14;
-    if (!cup_original_device_boot_tick(&device,&sample) || draws!=3u || !title_loader.ticket ||
+    if (before_count!=1u || fx_count!=2u || commits!=2u ||
+        !cup_original_device_boot_tick(&device,&sample) || draws!=3u || !title_loader.ticket ||
         delta_calls!=3u || authored_preloads!=3u || session.phase!=CUP_ORIGINAL_BOOT_LOADING ||
         cup_original_title_loader_step(&title_loader)!=CUP_TITLE_LOADER_WAIT || materialized || hydration) return 6;
     sample.frame=5u;
@@ -270,7 +343,7 @@ int main(int argc,char **argv)
     if (!cup_original_device_boot_tick(&device,&sample) || draws!=3u) return 10;
     const CupOriginalTitleLoadStep step=cup_original_title_loader_step(&title_loader);
     if (materialized!=1u || hydration!=2u || retired!=1u || activated!=1u) return 10;
-    if (fail_activation) {
+    if (mode==1u) {
         sample.frame=7u;
         return step==CUP_TITLE_LOADER_FAIL && session.failed && !cup_title_scene_request_is_active(&session.title) &&
             !cup_original_device_boot_tick(&device,&sample) && draws==3u &&

@@ -29,13 +29,39 @@ static int asset(void *opaque,uint32_t type,const unsigned char *key,unsigned ch
     return live(d) && d->assets.load_asset(d->assets.context,type,key,option,out)==1;
 }
 
+static int frame_input(void *opaque,const Cup3dsHidSample *sample)
+{
+    CupOriginalDeviceBoot *d=opaque;
+    return live(d) && d->session.busy && d->frame_input(d->frame_context,sample)==1 && live(d);
+}
+
+static int frame_draw(void *opaque,uint32_t g,uint32_t epoch,uint32_t frame,uint32_t scene)
+{
+    CupOriginalDeviceBoot *d=opaque;
+    if (!live(d) || !d->session.busy || g!=d->generation || frame!=d->session.frame ||
+        epoch!=cup_u_scene_membership_world_epoch(g)) return 0;
+    int ok=0;
+    if (scene==0u && d->session.phase==CUP_ORIGINAL_BOOT_OPENING) {
+        const CupBootStartFlow *flow=&d->pipeline.flow;
+        if (flow->owner!=flow || flow->failed || flow->busy || flow->generation!=g ||
+            flow->frame!=frame || flow->parent_frame!=frame || flow->grain.failed) return 0;
+        if (flow->grain.receiver || d->opening_frame.last_frame)
+            ok=cup_opening_scene_frame_draw(&d->opening_frame,g,epoch,frame,scene);
+        else
+            ok=d->draw_before_effect(d->frame_context,g,epoch,frame)==1 && !flow->grain.receiver;
+    } else if (scene==1u && d->session.phase==CUP_ORIGINAL_BOOT_TITLE) {
+        ok=d->draw_title(d->frame_context,g,epoch,frame)==1;
+    }
+    return ok && live(d) && epoch==cup_u_scene_membership_world_epoch(g);
+}
+
 int cup_original_device_boot_open(CupOriginalDeviceBoot *d,const CupOriginalDeviceBootServices *v)
 {
     const uint32_t g=cup_rt_generation();
     const CupBootSceneStructureInfo *info=&cup_boot_scene_source_info;
     const CupSceneForestContract *forest=&cup_boot_scene_forest_contract;
     if (!d || d->owner || d->attempted || d->generation || !g || !v || !v->prepare || !v->input ||
-        !v->draw || !v->preload_ready || !v->pipeline.preload.dlc_load || !v->pipeline.preload.load_asset ||
+        !v->draw_before_effect || !v->draw_title || !v->preload_ready || !v->pipeline.preload.dlc_load || !v->pipeline.preload.load_asset ||
         v->pipeline.preload.preload_names || v->pipeline.preload.load_scene_async || !v->excluded_by_dontsave || !v->root_slots || !v->order ||
         !info->root_count || info->root_count>info->owner_count || info->owner_count>info->component_count ||
         info->component_count>CUP_TITLE_FOREST_LIMIT || info->receiver_component_index>=info->component_count ||
@@ -47,16 +73,22 @@ int cup_original_device_boot_open(CupOriginalDeviceBoot *d,const CupOriginalDevi
     CupTitleSceneBackend backend;
     d->assets=v->pipeline.preload;
     d->preload_ready=v->preload_ready;
+    d->opening_services=v->opening;
+    d->frame_context=v->context;
+    d->frame_input=v->input;
+    d->draw_before_effect=v->draw_before_effect;
+    d->draw_title=v->draw_title;
     const CupStartPreload authored={d,dlc,names,asset,0};
     if (!cup_title_preload_names_open(&d->preload_names,&cup_original_title_preload_catalog) ||
         !cup_original_boot_session_bind_preloads(&d->session,&authored,&pipe.preload) ||
         !cup_boot_start_pipeline_bind_original(&d->pipeline,g,&pipe) ||
+        !cup_opening_scene_frame_bind(&d->opening_frame,&d->pipeline.flow,&d->opening_services) ||
         !cup_original_title_loader_bind(&d->title,&d->session,&v->title,&backend) ||
         !cup_boot_scene_materialize_structure(g,d->owners,info->owner_count,d->components,info->component_count))
         return 0;
     const CupVerifiedSceneForestInstance scene={g,0u,info->owner_count,info->component_count,d->owners,d->components,
         v->excluded_by_dontsave,v->order,v->order_context,v->root_slots,v->root_count};
-    const CupOriginalBootFrameServices frames={v->context,cup_aot_06000d9b,v->input,v->draw};
+    const CupOriginalBootFrameServices frames={d,cup_aot_06000d9b,frame_input,frame_draw};
     if (cup_rt_generation()!=g || v->prepare(v->context,&scene)!=1 || cup_rt_generation()!=g ||
         !cup_original_boot_session_open(&d->session,&d->pipeline,forest,&scene,
                                          info->receiver_component_index,&backend,&frames))
