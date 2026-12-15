@@ -48,3 +48,23 @@ class TraceReplayTest(unittest.TestCase):
             if mode=="missing_lane": ia["input"]["lanes"][1][1]=2
             with self.subTest(mode=mode), self.assertRaises(ValueError):
                 replay(index,binding,ia,cb)
+
+
+class TraceArm11Test(unittest.TestCase):
+    def test_original_shape_on_arm11(self):
+        import os
+        import shlex
+        from .cuphead_opening_trace_arm11 import verify
+        from .cuphead_player_template_native import PlayerTemplateNativeError
+        compiler=os.environ.get("CUPHEAD_TRACE_ARM11_CC")
+        if not compiler:
+            self.skipTest("requires an ARM11 toolchain and Unicorn")
+        index,*records=fixture()
+        result=replay(index,*records)
+        for key in ("vertex_plans","pixel_plans","passes","io_links"):
+            index[key]*=3
+        verify(index,result,shlex.split(compiler))
+        result["outputs"][0][2]=f32_bits(0.5)
+        with self.assertRaises(PlayerTemplateNativeError) as failure:
+            verify(index,result,shlex.split(compiler))
+        self.assertEqual(failure.exception.fixture_exit,12)
