@@ -203,3 +203,29 @@ class OpeningTraceScope(unittest.TestCase):
             write()
             with self.assertRaises(ValueError):
                 trace.source_slot(index,0)
+
+    def test_exact_draw_input_layout_and_binding_lifetimes(self):
+        rows=[
+            '1 ID3D11Device::CreateInputLayout(this = 0x100, pInputElementDescs = &{SemanticName = "POSITION", SemanticIndex = 0, Format = DXGI_FORMAT_R32G32B32_FLOAT, InputSlot = 0, AlignedByteOffset = 0, InputSlotClass = D3D11_INPUT_PER_VERTEX_DATA, InstanceDataStepRate = 0}, NumElements = 1, pShaderBytecodeWithInputSignature = blob(100), BytecodeLength = 100, ppInputLayout = &0x201) = S_OK',
+            '2 ID3D11Device::CreateBuffer(this = 0x100, pDesc = &{ByteWidth = 128, Usage = D3D11_USAGE_DYNAMIC, BindFlags = D3D11_BIND_VERTEX_BUFFER, CPUAccessFlags = D3D11_CPU_ACCESS_WRITE}, pInitialData = NULL, ppBuffer = &0x202) = S_OK',
+            '3 ID3D11Device::CreateBuffer(this = 0x100, pDesc = &{ByteWidth = 32, Usage = D3D11_USAGE_DEFAULT, BindFlags = D3D11_BIND_INDEX_BUFFER, CPUAccessFlags = 0}, pInitialData = NULL, ppBuffer = &0x203) = S_OK',
+            '4 ID3D11DeviceContext::IASetInputLayout(this = 0x99, pInputLayout = 0x201)',
+            '5 ID3D11DeviceContext::IASetVertexBuffers(this = 0x99, StartSlot = 0, NumBuffers = 1, ppVertexBuffers = &0x202, pStrides = &12, pOffsets = &0)',
+            '6 ID3D11DeviceContext::IASetIndexBuffer(this = 0x99, pIndexBuffer = 0x203, Format = DXGI_FORMAT_R16_UINT, Offset = 0)',
+            '7 ID3D11DeviceContext::IASetPrimitiveTopology(this = 0x99, Topology = D3D11_PRIMITIVE_TOPOLOGY_TRIANGLELIST)',
+        ]
+        indexed='9 ID3D11DeviceContext::DrawIndexed(this = 0x99, IndexCount = 6, StartIndexLocation = 2, BaseVertexLocation = -1)'
+        def parse(sequence,draw=indexed):
+            return trace.opening_draw_ia("\n".join(sequence+[draw]).encode(),9,0x99)
+        result=parse(rows)
+        self.assertEqual(result["index"],(0x203,3,2,0))
+        self.assertEqual(result["vertex_streams"],[(0,0x202,2,12,0,128)])
+        self.assertEqual(result["layout_elements"],[("POSITION",0,"DXGI_FORMAT_R32G32B32_FLOAT",0,0)])
+        self.assertEqual(result["base_vertex"],-1)
+        for event in ('8 ID3D11Buffer::Release(this = 0x202) = 0',
+                      '8 ID3D11DeviceContext::ClearState(this = 0x99)',
+                      '8 ID3D11DeviceContext::IASetInputLayout(this = 0x99, pInputLayout = NULL)'):
+            self.assertIsNone(parse(rows+[event]))
+        self.assertIsNone(parse(rows,indexed.replace("Location = 2","Location = 12")))
+        strip=rows[:-1]+[rows[-1].replace("TRIANGLELIST","TRIANGLESTRIP")]
+        self.assertEqual(parse(strip,'9 ID3D11DeviceContext::Draw(this = 0x99, VertexCount = 4, StartVertexLocation = 0)')["topology"],"triangle_strip")

@@ -605,9 +605,212 @@ def locate_pairs(root,index):
           f"draw_candidates={len(found)} managed_call_bound=false azahar=false")
 
 
+IA_METHODS=("CreateInputLayout","CreateBuffer","Release","IASetInputLayout","IASetVertexBuffers",
+            "IASetIndexBuffer","IASetPrimitiveTopology","ClearState","SwapDeviceContextState",
+            "ExecuteCommandList","FinishCommandList","Draw","DrawIndexed")
+LAYOUT_ELEMENT=re.compile(rb'\{SemanticName = "([A-Za-z_][A-Za-z_0-9]{0,63})", SemanticIndex = ([0-9]+), '
+                          rb'Format = (DXGI_FORMAT_[A-Z0-9_]+), InputSlot = ([0-9]+), '
+                          rb'AlignedByteOffset = ([0-9]+|D3D11_APPEND_ALIGNED_ELEMENT), '
+                          rb'InputSlotClass = D3D11_INPUT_PER_VERTEX_DATA, InstanceDataStepRate = 0\}')
+VB_ARGS=re.compile(rb", StartSlot = ([0-9]+), NumBuffers = ([0-9]+), ppVertexBuffers = (.+?), pStrides = (.+?), pOffsets = (.+)$")
+IB_ARGS=re.compile(rb", pIndexBuffer = ("+PTR+rb"), Format = (DXGI_FORMAT_R16_UINT|DXGI_FORMAT_R32_UINT), Offset = ([0-9]+)$")
+
+
+def ia_array(value,count,element):
+    if value.startswith(b"&") and count==1:
+        rows=[value[1:]]
+    elif value.startswith(b"{") and value.endswith(b"}"):
+        rows=value[1:-1].split(b", ") if value!=b"{}" else []
+    else:
+        return None
+    return rows if len(rows)==count and all(re.fullmatch(element,r) for r in rows) else None
+
+
+def opening_layout(args):
+    row=re.search(rb", pInputElementDescs = (.+?), NumElements = ([0-9]+), pShaderBytecodeWithInputSignature = ",args)
+    if not row:
+        return None
+    raw,count=row[1],int(row[2])
+    if not 1<=count<=32:
+        return None
+    if count==1 and raw.startswith(b"&"):
+        raw=raw[1:]
+    elif raw.startswith(b"{{") and raw.endswith(b"}}"):
+        raw=raw[1:-1]
+    else:
+        return None
+    elements=[]
+    at=0
+    for _ in range(count):
+        found=LAYOUT_ELEMENT.match(raw,at)
+        if found is None:
+            return None
+        name,index,fmt,slot,offset=found.groups()
+        idx,n=int(index),int(slot)
+        off=4294967295 if offset==b"D3D11_APPEND_ALIGNED_ELEMENT" else int(offset)
+        if idx>31 or n>31 or off>4294967295:
+            return None
+        elements.append((name.decode("ascii"),idx,fmt.decode("ascii"),n,off))
+        at=found.end()
+        if len(elements)<count:
+            if raw[at:at+2]!=b", ":
+                return None
+            at+=2
+    if at!=len(raw) or len({(name,idx) for name,idx,_,_,_ in elements})!=count:
+        return None
+    return elements
+
+
+def opening_draw_ia(data,target,context,*,phase=None):
+    need(0<len(data)<=REPORT_MAX and target>=0 and context>0)
+    layouts,buffers,vertices={},{},{}
+    layout=index=topology=None
+    last=-1
+    def label(value):
+        if phase is not None:
+            phase[:] = [value]
+    label("draw_context")
+    for line in data.splitlines():
+        if not line.strip():
+            continue
+        row=CALL.fullmatch(line)
+        need(row is not None)
+        num,owner,method,args,ret=row.groups()
+        call=int(num)
+        need(call>last)
+        last=call
+        if call>target:
+            break
+        name=method.decode("ascii")
+        if owner.startswith(b"ID3D11Device") and name in ("CreateInputLayout","CreateBuffer") and ret in SUCCESS:
+            out=re.search(rb", pp(?:InputLayout|Buffer) = &("+PTR+rb")$",args)
+            if not out:
+                continue
+            ptr=int(out[1],16)
+            need(ptr>0)
+            layouts.pop(ptr,None)
+            buffers.pop(ptr,None)
+            if name=="CreateInputLayout":
+                items=opening_layout(args)
+                if items:
+                    layouts[ptr]=(call,items)
+            else:
+                desc=re.search(rb", pDesc = &?\{ByteWidth = ([0-9]+), Usage = [A-Z0-9_]+, BindFlags = ([A-Z0-9_| ]+),",args)
+                if desc and 0<int(desc[1])<=1<<29:
+                    buffers[ptr]=(call,int(desc[1]),desc[2].split(b" | "))
+        elif name=="Release" and ret in (b"0",b"0x0"):
+            ptr=THIS.search(args)
+            if ptr:
+                obj=int(ptr[1],16)
+                layouts.pop(obj,None)
+                buffers.pop(obj,None)
+                if obj==context:
+                    vertices.clear()
+                    layout=index=topology=None
+        elif owner.startswith(b"ID3D11DeviceContext"):
+            obj=THIS.search(args)
+            if not obj or int(obj[1],16)!=context:
+                continue
+            if name in ("ClearState","SwapDeviceContextState","ExecuteCommandList","FinishCommandList"):
+                vertices.clear()
+                layout=index=topology=None
+            elif name=="IASetInputLayout":
+                identity=re.search(rb", pInputLayout = ("+PTR+rb")$",args)
+                ptr=int(identity[1],16) if identity else None
+                layout=(ptr,layouts[ptr][0]) if ptr in layouts else None
+            elif name=="IASetPrimitiveTopology":
+                topology=next((value for suffix,value in (
+                    (b"TRIANGLELIST","triangle_list"),(b"TRIANGLESTRIP","triangle_strip"))
+                    if args.endswith(b", Topology = D3D11_PRIMITIVE_TOPOLOGY_"+suffix)),None)
+            elif name=="IASetVertexBuffers":
+                vb=VB_ARGS.search(args)
+                if not vb or not 0<=int(vb[1])<32 or not 0<=int(vb[2])<=32-int(vb[1]):
+                    vertices.clear()
+                    continue
+                start,count=int(vb[1]),int(vb[2])
+                for slot in range(start,start+count):
+                    vertices.pop(slot,None)
+                ids=ia_array(vb[3],count,PTR+b"|NULL")
+                strides=ia_array(vb[4],count,rb"[0-9]+")
+                offsets=ia_array(vb[5],count,rb"[0-9]+")
+                if ids is None or strides is None or offsets is None:
+                    continue
+                for slot,ptr,stride,offset in zip(range(start,start+count),ids,strides,offsets,strict=True):
+                    entry=int(ptr,16) if ptr!=b"NULL" else None
+                    step,off=int(stride),int(offset)
+                    if entry in buffers and b"D3D11_BIND_VERTEX_BUFFER" in buffers[entry][2] and 0<step<=2048 and off<buffers[entry][1]:
+                        vertices[slot]=(entry,buffers[entry][0],step,off)
+            elif name=="IASetIndexBuffer":
+                ib=IB_ARGS.search(args)
+                index=None
+                if ib:
+                    ptr=int(ib[1],16)
+                    size=2 if ib[2]==b"DXGI_FORMAT_R16_UINT" else 4
+                    off=int(ib[3])
+                    if ptr in buffers and b"D3D11_BIND_INDEX_BUFFER" in buffers[ptr][2] and off%size==0 and off<buffers[ptr][1]:
+                        index=(ptr,buffers[ptr][0],size,off)
+            elif call==target and name in ("Draw","DrawIndexed"):
+                label("layout_topology")
+                if not topology or layout is None or layout[0] not in layouts or layouts[layout[0]][0]!=layout[1]:
+                    return None
+                elements=layouts[layout[0]][1]
+                label("draw_shape")
+                count=re.search(rb", IndexCount = ([0-9]+), StartIndexLocation = ([0-9]+), BaseVertexLocation = (-?[0-9]+)$"
+                                if name=="DrawIndexed" else rb", VertexCount = ([0-9]+), StartVertexLocation = ([0-9]+)$",args)
+                if not count or int(count[1])!=(6 if topology=="triangle_list" else 4):
+                    return None
+                draw_count=int(count[1])
+                start=int(count[2])
+                base=int(count[3]) if name=="DrawIndexed" else 0
+                if start>0xffffffff or not -(1<<31)<=base<(1<<31):
+                    return None
+                label("index_binding")
+                if name=="DrawIndexed":
+                    if not index or index[0] not in buffers or buffers[index[0]][0]!=index[1] or index[3]+(start+draw_count)*index[2]>buffers[index[0]][1]:
+                        return None
+                label("vertex_binding")
+                streams=[]
+                for slot in sorted({item[3] for item in elements}):
+                    if slot not in vertices:
+                        return None
+                    ptr,born,stride,offset=vertices[slot]
+                    if (ptr not in buffers or buffers[ptr][0]!=born or
+                       (name=="Draw" and offset+(start+draw_count-1)*stride>=buffers[ptr][1])):
+                        return None
+                    streams.append((slot,ptr,born,stride,offset,buffers[ptr][1]))
+                label("verified")
+                return {"vertex_streams":streams,"index":index if name=="DrawIndexed" else None,
+                        "layout_created":layout[1],"layout_elements":elements,"topology":topology,
+                        "start":start,"base_vertex":base,"count":draw_count}
+    return None
+
+
+def locate_ia(root):
+    root=root.resolve(strict=True)
+    trace,exe=trace_inputs(root)
+    with (root/"opening-draw-binding.private.json").open("rb") as f:
+        raw=f.read(4097)
+    need(0<len(raw)<=4096)
+    bound=json.loads(raw)
+    call,context=bound["draw_call"],bound["context"]
+    need(type(call) is int and type(context) is int)
+    report=root/"opening-ia.private.txt"
+    dump(trace,exe,report,IA_METHODS)
+    phase=[]
+    with report.open("rb") as f:
+        result=opening_draw_ia(f.read(REPORT_MAX+1),call,context,phase=phase)
+    print(f"Original Windows DXGI opening input assembly: phase={phase[0]} layout_bound={str(result is not None).lower()} "
+          f"vertex_streams={len(result['vertex_streams']) if result else 0} "
+          f"indexed={str(result is not None and result['index'] is not None).lower()} buffers_recovered=false azahar=false")
+    if result:
+        (root/"opening-ia-binding.private.json").write_text(
+            json.dumps({"draw_call":call,"context":context,"input_assembly":result}),encoding="utf-8")
+
+
+
 def main(argv=None):
     p=argparse.ArgumentParser(description=__doc__)
-    p.add_argument("mode",choices=("install","verify","pairs","surfaces"))
+    p.add_argument("mode",choices=("install","verify","pairs","surfaces","draw-ia"))
     p.add_argument("root",type=Path)
     p.add_argument('--private-dxbc-index',type=Path)
     a=p.parse_args(argv)
@@ -619,7 +822,7 @@ def main(argv=None):
         elif a.mode=="surfaces":
             locate_surfaces(a.root,a.private_dxbc_index)
         else:
-            {"install":install,"verify":verify}[a.mode](a.root)
+            {"install":install,"verify":verify,"draw-ia":locate_ia}[a.mode](a.root)
     except (OSError,ValueError,KeyError,IndexError,TypeError,subprocess.SubprocessError):
         print(f"Original Windows DXGI capture: phase={a.mode}_unverified azahar=false")
         return 1

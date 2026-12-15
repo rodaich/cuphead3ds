@@ -133,6 +133,11 @@ jobs:
         continue-on-error: true
         shell: pwsh
         run: python -m tools.cuphead_builder.cuphead_opening_trace surfaces "$env:RUNNER_TEMP/cuphead-audio-private" --private-dxbc-index "$env:RUNNER_TEMP/cuphead-audio-private/opening-dxbc.private.json"
+      - name: Decode input assembly for the exact private opening draw
+        if: ${{ !cancelled() && matrix.launch == 'graphical-trace' }}
+        continue-on-error: true
+        shell: pwsh
+        run: python -m tools.cuphead_builder.cuphead_opening_trace draw-ia "$env:RUNNER_TEMP/cuphead-audio-private"
       - name: Remove all private inputs and observations
         if: always()
         shell: pwsh
