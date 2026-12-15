@@ -82,7 +82,7 @@ bool cup_original_device_boot_prepare_sprite_page(CupOriginalDeviceBoot *,uint32
     uint32_t epoch,uint32_t frame,const unsigned char *transform,const CupStageSpritePageRoute *,
     uint32_t page,const CupPicaSpriteDraw *,CupOpeningSpriteAuthority,void *,
     CupPicaPageCache *,CupPicaPageTicket *);
-#ifdef __3DS__
+#if defined(__3DS__) || defined(CUPHEAD_PICA_SPRITE_HOST_TEST)
 /* Inside an already active C3D pass, submit only the exact admitted page. */
 bool cup_original_device_boot_submit_sprite(CupOriginalDeviceBoot *,uint32_t generation,
     uint32_t epoch,uint32_t frame,const unsigned char *transform,const CupStageSpritePageRoute *,

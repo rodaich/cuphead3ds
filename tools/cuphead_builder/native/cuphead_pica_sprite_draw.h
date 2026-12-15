@@ -21,8 +21,13 @@ typedef struct {
 /* Only packet bounds, identity and PICA binary32-to-float24 range. */
 bool cup_pica_sprite_check_draw(const CupPicaSpriteDraw *);
 
-#ifdef __3DS__
+#if defined(__3DS__) || defined(CUPHEAD_PICA_SPRITE_HOST_TEST)
+#ifdef CUPHEAD_PICA_SPRITE_HOST_TEST
+#include <3ds/gpu/shaderProgram.h>
+#include <c3d/texture.h>
+#else
 #include <citro3d.h>
+#endif
 
 /* The producer verifies original triangle order, UV, projection and color;
  * authorize must additionally verify that those exact inputs, the authentic

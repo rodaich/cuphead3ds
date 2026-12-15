@@ -32,6 +32,7 @@ on:
       - tools/cuphead_builder/platform/cuphead_opening_scanout_3ds*
       - tools/cuphead_builder/platform/cuphead_opening_offscreen_3ds*
       - tools/cuphead_builder/platform/cuphead_opening_camera_pass_3ds*
+      - tools/cuphead_builder/platform/cuphead_opening_draw_3ds*
       - tools/cuphead_builder/native/cuphead_opening_camera_forest*
       - tools/cuphead_builder/native/cuphead_opening_camera_instance*
       - tools/cuphead_builder/native/cuphead_opening_camera_projection*
@@ -170,6 +171,14 @@ jobs:
             "$native/cuphead_opening_scanout.c" "$platform"/cuphead_opening_camera_pass_3ds{,_test}.c \
             -o "$RUNNER_TEMP/cuphead-opening-camera-pass-test"
           "$RUNNER_TEMP/cuphead-opening-camera-pass-test"
+          cc -DCUPHEAD_PICA_SPRITE_HOST_TEST -std=gnu11 -Wall -Wextra -Werror -fsanitize=undefined \
+            -I "$native" -isystem "$CUPHEAD_CTRU_SRC/libctru/include" -isystem "$CUPHEAD_CITRO_SRC/include" \
+            "$platform"/cuphead_opening_draw_3ds{,_test}.c -o "$RUNNER_TEMP/cuphead-opening-draw-test"
+          "$RUNNER_TEMP/cuphead-opening-draw-test"
+          arm-none-eabi-gcc -DCUPHEAD_PICA_SPRITE_HOST_TEST -march=armv6k -marm -mfloat-abi=hard -mfpu=vfp \
+            -std=gnu11 -Wall -Wextra -Werror -I "$native" -isystem "$CUPHEAD_CTRU_SRC/libctru/include" \
+            -isystem "$CUPHEAD_CITRO_SRC/include" -c "$platform/cuphead_opening_draw_3ds.c" \
+            -o "$RUNNER_TEMP/cuphead-opening-draw-3ds.o"
           for source in "$platform/cuphead_opening_camera_pass_3ds.c" "$native/cuphead_opening_scanout.c" "$platform/cuphead_opening_scanout_3ds.c" "$platform/cuphead_opening_offscreen_3ds.c"; do
             arm-none-eabi-gcc -march=armv6k -marm -mfloat-abi=hard -mfpu=vfp \
               -std=gnu11 -Wall -Wextra -Werror -I "$native" -isystem "$CUPHEAD_CTRU_SRC/libctru/include" \

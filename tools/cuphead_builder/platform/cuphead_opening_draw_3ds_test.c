@@ -1,0 +1,126 @@
+#include "cuphead_opening_draw_3ds.h"
+#include <assert.h>
+
+static unsigned char camera_obj,effect_obj,render_obj,renderer[2];
+static CupOriginalDeviceBoot boot;
+static CupOpeningCameraInstance camera;
+static CupOpeningOffscreen3ds offscreen;
+static CupPicaPageCache cache;
+static C3D_RenderTarget target;
+static u32 gpu_color,gpu_depth;
+static CupPicaSpriteVertex scratch[3];
+static CupOpeningDraw3ds draw;
+static CupBoundSpriteLinks links;
+static CupSpriteOrthoProjection views[2];
+static const CupOpeningPageMeshRow mesh_rows[2]={{{.vertices=3u,.index_count=3u},0},{{.vertices=3u,.index_count=3u},1}};
+static const CupStageSpritePageRoute routes[2]={{{1,2,0},{2,3,0},{3,4,0},{0,0,0}},
+    {{1,5,0},{2,6,0},{3,7,0},{0,0,0}}};
+static const CupOpeningDrawRow3ds rows[2]={{&views[0],&mesh_rows[0],&routes[0]},
+    {&views[1],&mesh_rows[1],&routes[1]}};
+static const CupOpeningCameraComponents components={&render_obj,&camera_obj,&effect_obj};
+static uint32_t generation=1,epoch=2,revision=3,calls,cleared,sealed,fail_second,no_rows;
+
+uint32_t cup_rt_generation(void) { return generation; }
+uint32_t cup_u_scene_membership_world_epoch(uint32_t g) { return g==generation ? epoch : 0; }
+uint32_t cup_u_scene_membership_world_revision(uint32_t g) { return g==generation ? revision : 0; }
+int cup_opening_camera_instance_read(const CupOpeningCameraInstance *i,const CupBootRendererAwakeState *a,
+    const CupBootRendererSetupLayout *l,CupOpeningCameraComponents *out)
+{
+    assert(i==&camera && !a && !l);
+    *out=components;
+    return 1;
+}
+const CupBoundSpriteLinks *cup_original_device_boot_opening_sprite(const CupOriginalDeviceBoot *b,
+    uint32_t g,uint32_t e,uint32_t frame,const unsigned char *r)
+{
+    return b==&boot && g==generation && e==epoch && frame==boot.session.frame &&
+        (r==&renderer[0] || r==&renderer[1]) ? &links : NULL;
+}
+bool cup_pica_pages_begin(CupPicaPageCache *c,uint32_t g,uint64_t frame)
+{
+    assert(c==&cache && g==generation && frame==boot.session.frame && !c->open);
+    c->open=true;
+    return true;
+}
+bool cup_pica_pages_seal(CupPicaPageCache *c,uint32_t g)
+{
+    assert(c==&cache && g==generation && c->open && !draw.render.owner);
+    c->open=false;
+    ++sealed;
+    return true;
+}
+bool cup_pica_sprite_begin(CupPicaSpriteFrame *r,const CupPicaSpriteDrawOps *ops,void *context,uint32_t order)
+{
+    assert(r==&draw.render && ops && context==&draw && order==0);
+    r->owner=r;
+    r->next_order=order;
+    return true;
+}
+bool cup_pica_sprite_end(CupPicaSpriteFrame *r)
+{
+    assert(r->owner==r);
+    r->owner=NULL;
+    return true;
+}
+void C3D_FrameBufClear(C3D_FrameBuf *t,C3D_ClearBits flags,u32 color,u32 depth)
+{
+    assert(t==&target.frameBuf && flags==C3D_CLEAR_ALL && color==0x11223344u && depth==0x55667788u &&
+        cache.open && draw.render.owner==&draw.render);
+    ++cleared;
+}
+
+bool cup_original_device_boot_submit_opening_mesh(CupOriginalDeviceBoot *b,uint32_t g,uint32_t e,uint32_t frame,
+    const CupSpriteOrthoProjection *v,uint32_t aspect,const CupOpeningPageMesh *m,
+    const CupStageSpritePageRoute *route,uint32_t ordinal,uint32_t order,CupPicaSpriteVertex *verts,
+    uint32_t capacity,CupOpeningSpriteAuthority auth,void *context,CupPicaPageCache *pages,CupPicaSpriteFrame *r)
+{
+    assert(b==&boot && g==generation && e==epoch && frame==boot.session.frame &&
+        order<2 && order==r->next_order && v==&views[order] && route==&routes[order] &&
+        m==&mesh_rows[order].mesh && aspect==0x3f800000u && ordinal==order &&
+        verts==scratch && capacity==3 && auth && context==&draw && pages==&cache &&
+        r==&draw.render && cleared==sealed+1 && draw.busy);
+    ++calls;
+    if (order==1 && fail_second) return false;
+    ++r->next_order;
+    return true;
+}
+static int capture(void *ctx,const CupOpeningCameraComponents *cam,uint32_t g,uint32_t e,
+    uint32_t frame,uint32_t rev,CupOpeningDrawPlan3ds *p)
+{
+    assert(ctx==&draw && g==generation && e==epoch && frame==boot.session.frame &&
+        rev==revision && cam->camera==&camera_obj && draw.busy);
+    assert(!cup_opening_draw_3ds_render(&draw,cam));
+    *p=(CupOpeningDrawPlan3ds){rows,no_rows?0u:2u,0x3f800000u,0x11223344u,0x55667788u};
+    return 1;
+}
+static bool sprite_auth(void *c,uint32_t g,uint32_t e,uint32_t f,uint32_t r,
+    const CupStageSpritePageRoute *route,uint32_t p,const CupPicaSpriteDraw *d)
+{ (void)c;(void)g;(void)e;(void)f;(void)r;(void)route;(void)p;(void)d;return false; }
+static bool pipeline(void *c,const CupPicaSpriteDraw *d,CupPicaSpritePipeline *p)
+{ (void)c;(void)d;(void)p;return false; }
+static void configure(void *c,const CupPicaSpriteDraw *d,C3D_Tex *t)
+{ (void)c;(void)d;(void)t; }
+int main(void)
+{
+    const CupOpeningDrawOps3ds ops={&draw,capture,sprite_auth,{pipeline,configure}};
+    assert(cup_opening_draw_3ds_bind(&draw,&boot,&offscreen,&cache,scratch,3,&ops));
+    boot.owner=&boot;boot.generation=generation;boot.opening_drawing=1;boot.session.busy=1;
+    boot.session.phase=CUP_ORIGINAL_BOOT_OPENING;boot.session.boot_epoch=epoch;boot.session.frame=1;
+    target.frameBuf.width=CUP_OPENING_RT_WIDTH;target.frameBuf.height=CUP_OPENING_RT_HEIGHT;
+    target.frameBuf.colorFmt=GPU_RB_RGBA8;target.frameBuf.depthFmt=GPU_RB_DEPTH24_STENCIL8;
+    target.frameBuf.colorBuf=&gpu_color;target.frameBuf.depthBuf=&gpu_depth;
+    offscreen.owner=&offscreen;offscreen.camera=&camera;offscreen.target=&target;
+    offscreen.generation=generation;offscreen.last_frame=1;offscreen.busy=1;
+    for (uint32_t i=0;i<2;++i) {
+        views[i].camera=&camera_obj;views[i].renderer=&renderer[i];views[i].generation=generation;views[i].frame=1;
+    }
+    no_rows=1;
+    assert(!cup_opening_draw_3ds_render(&draw,&components) && !cleared && !sealed);
+    no_rows=0;
+    assert(cup_opening_draw_3ds_render(&draw,&components) && cleared==1 && sealed==1 && calls==2);
+    boot.session.frame=2;offscreen.last_frame=2;views[0].frame=2;views[1].frame=2;fail_second=1;
+    assert(!cup_opening_draw_3ds_render(&draw,&components) && cleared==2 && sealed==2 && calls==4);
+    ++epoch;
+    assert(!cup_opening_draw_3ds_render(&draw,&components) && cleared==2 && sealed==2);
+    return 0;
+}

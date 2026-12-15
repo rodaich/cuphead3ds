@@ -1,0 +1,51 @@
+#ifndef CUPHEAD_OPENING_DRAW_3DS_H
+#define CUPHEAD_OPENING_DRAW_3DS_H
+#include "cuphead_opening_offscreen_3ds.h"
+#include "cuphead_original_device_boot.h"
+
+typedef struct {
+    const CupSpriteOrthoProjection *projection;
+    const CupOpeningPageMeshRow *mesh;
+    const CupStageSpritePageRoute *route;
+} CupOpeningDrawRow3ds;
+
+typedef struct {
+    const CupOpeningDrawRow3ds *rows;
+    uint32_t count,aspect_binary32;
+    uint32_t clear_color,clear_depth_stencil; /* verified Citro3D packed words */
+} CupOpeningDrawPlan3ds;
+
+typedef struct {
+    void *context;
+    /* Observe the complete original ordered draws for this exact active
+     * camera. Must certify full viewport, full color/depth/stencil clear,
+     * supported one-plane sprite geometry and material-only submission.
+     * Canvas, overlays, other draw modes or guessed values are not allowed.
+     * Row records and GPU inputs remain immutable through this callback. */
+    int (*capture)(void *,const CupOpeningCameraComponents *,uint32_t,uint32_t,uint32_t,uint32_t,
+                   CupOpeningDrawPlan3ds *);
+    CupOpeningSpriteAuthority authorize;
+    CupPicaSpriteDrawOps pipeline;
+} CupOpeningDrawOps3ds;
+
+typedef struct CupOpeningDraw3ds {
+    const struct CupOpeningDraw3ds *owner;
+    CupOriginalDeviceBoot *boot;
+    CupOpeningOffscreen3ds *offscreen;
+    CupPicaPageCache *pages;
+    CupPicaSpriteVertex *scratch;
+    uint32_t scratch_capacity;
+    CupOpeningDrawOps3ds ops;
+    CupPicaSpriteFrame render;
+    uint8_t busy;
+} CupOpeningDraw3ds;
+
+/* Cache and scratch are exclusive to this compositor during draw. The
+ * provider explicitly acknowledges sealed cache frames after a real fence;
+ * this unit never assumes GPU completion. */
+int cup_opening_draw_3ds_bind(CupOpeningDraw3ds *,CupOriginalDeviceBoot *,CupOpeningOffscreen3ds *,
+    CupPicaPageCache *,CupPicaSpriteVertex *,uint32_t,const CupOpeningDrawOps3ds *);
+/* Actual draw callback for cup_opening_offscreen_3ds_render. Only submits
+ * inside the already begun frame; errors never authorize presentation. */
+int cup_opening_draw_3ds_render(void *,const CupOpeningCameraComponents *);
+#endif
