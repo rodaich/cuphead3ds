@@ -110,8 +110,14 @@ def trace_inputs(root):
     return path,exe
 
 
-def dump(path,exe,report,methods,*,blobs=False):
-    command=[str(exe),"dump","--color=never","--grep=::("+"|".join(methods)+")$"]
+def dump(path,exe,report,methods,*,blobs=False,memcpy=False,calls=None):
+    expression="::("+"|".join(methods)+")$"
+    if memcpy:
+        expression+="|^memcpy$"
+    command=[str(exe),"dump","--color=never","--grep="+expression]
+    if calls is not None:
+        need(0<len(calls)<=128 and all(type(x) is int and 0<=x<=0xffffffff for x in calls))
+        command.append("--calls="+",".join(map(str,calls)))
     if blobs:
         command.append("--blobs")
     command.append(str(path))

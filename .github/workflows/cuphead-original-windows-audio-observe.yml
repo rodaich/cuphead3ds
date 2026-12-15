@@ -14,7 +14,7 @@ on:
       - 'tools/cuphead_builder/cuphead_boot_audio_event_sites.py'
       - 'tools/cuphead_builder/cuphead_boot_audio_bgm.py'
       - 'tools/cuphead_builder/cuphead_start_fx_order.py'
-      - 'tools/cuphead_builder/*cuphead_opening_trace.py'
+      - 'tools/cuphead_builder/*cuphead_opening_trace*.py'
       - 'tools/cuphead_builder/cuphead_opening_managed_scan.py'
       - 'tools/cuphead_builder/cuphead_start_fx_shader_source.py'
       - 'tools/cuphead_builder/*cuphead_start_fx_payload.py'
@@ -62,7 +62,7 @@ jobs:
         with:
           dotnet-version: '8.0.x'
       - name: Test archive scope
-        run: python -m unittest tools.cuphead_builder.test_cuphead_boot_audio_windows_inputs tools.cuphead_builder.test_cuphead_boot_noise_observation tools.cuphead_builder.test_cuphead_boot_audio_launch_status tools.cuphead_builder.test_cuphead_start_fx_source tools.cuphead_builder.test_cuphead_start_fx_payload tools.cuphead_builder.test_cuphead_start_fx_bc3 tools.cuphead_builder.test_cuphead_start_fx_pica tools.cuphead_builder.test_cuphead_title_audio_observation tools.cuphead_builder.test_cuphead_opening_trace
+        run: python -m unittest tools.cuphead_builder.test_cuphead_boot_audio_windows_inputs tools.cuphead_builder.test_cuphead_boot_noise_observation tools.cuphead_builder.test_cuphead_boot_audio_launch_status tools.cuphead_builder.test_cuphead_start_fx_source tools.cuphead_builder.test_cuphead_start_fx_payload tools.cuphead_builder.test_cuphead_start_fx_bc3 tools.cuphead_builder.test_cuphead_start_fx_pica tools.cuphead_builder.test_cuphead_title_audio_observation tools.cuphead_builder.test_cuphead_opening_trace tools.cuphead_builder.test_cuphead_opening_trace_buffers
       - name: Stage the authorized original privately
         env:
           CUPHEAD_INSTALLATION_URL: ${{ secrets.CUPHEAD_INSTALLATION_URL }}
@@ -138,6 +138,11 @@ jobs:
         continue-on-error: true
         shell: pwsh
         run: python -m tools.cuphead_builder.cuphead_opening_trace draw-ia "$env:RUNNER_TEMP/cuphead-audio-private"
+      - name: Recover selected opening index and vertex bytes privately
+        if: ${{ !cancelled() && matrix.launch == 'graphical-trace' }}
+        continue-on-error: true
+        shell: pwsh
+        run: python -m tools.cuphead_builder.cuphead_opening_trace_buffers "$env:RUNNER_TEMP/cuphead-audio-private"
       - name: Remove all private inputs and observations
         if: always()
         shell: pwsh
