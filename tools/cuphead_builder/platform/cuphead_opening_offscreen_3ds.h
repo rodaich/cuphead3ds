@@ -1,0 +1,40 @@
+#ifndef CUPHEAD_OPENING_OFFSCREEN_3DS_H
+#define CUPHEAD_OPENING_OFFSCREEN_3DS_H
+#include <3ds/types.h>
+#include <3ds/gfx.h>
+#include <3ds/gpu/enums.h>
+#include <3ds/gpu/gx.h>
+#include <c3d/renderqueue.h>
+#include "cuphead_opening_camera_instance.h"
+
+enum { CUP_OPENING_RT_WIDTH=240, CUP_OPENING_RT_HEIGHT=400,
+       CUP_OPENING_RT_BYTES=CUP_OPENING_RT_WIDTH*CUP_OPENING_RT_HEIGHT*4 };
+typedef struct CupOpeningOffscreen3ds {
+    const struct CupOpeningOffscreen3ds *owner;
+    const CupOpeningCameraInstance *camera;
+    const CupBootRendererAwakeState *awake;
+    const CupBootRendererSetupLayout *layout;
+    C3D_RenderTarget *target;
+    u32 *linear;
+    uint32_t generation,last_frame;
+    uint8_t busy;
+} CupOpeningOffscreen3ds;
+
+/* Called by the exclusive Citro3D owner on its render thread, after C3D_Init
+ * and outside any frame. Storage must initially be zero. The offscreen target
+ * is never attached to an LCD. Close before C3D_Fini. */
+int cup_opening_offscreen_3ds_open(CupOpeningOffscreen3ds *,
+    const CupOpeningCameraInstance *,const CupBootRendererAwakeState *,
+    const CupBootRendererSetupLayout *);
+int cup_opening_offscreen_3ds_close(CupOpeningOffscreen3ds *);
+
+/* Render the actual authored camera, including its clear state. The callback
+ * may emit draw commands but must not begin/end frames or change the target.
+ * Raw readback is GX linear RGBA8 in rotated target coordinates, NOT a CPU
+ * RasterSurface. The owner must calibrate/map its order before sampling it.
+ * The borrowed range is valid until the next render or close. */
+typedef int (*CupOpeningOffscreenDraw)(void *,const CupOpeningCameraComponents *);
+int cup_opening_offscreen_3ds_render(CupOpeningOffscreen3ds *,uint32_t generation,
+    uint32_t epoch,uint32_t frame,const unsigned char *effect,
+    CupOpeningOffscreenDraw,void *,const uint8_t **raw);
+#endif

@@ -19,6 +19,7 @@ on:
       - tools/cuphead_builder/native/cuphead_opening_scene_frame*
       - tools/cuphead_builder/native/cuphead_opening_scanout*
       - tools/cuphead_builder/platform/cuphead_opening_scanout_3ds*
+      - tools/cuphead_builder/platform/cuphead_opening_offscreen_3ds*
       - tools/cuphead_builder/native/cuphead_opening_camera_forest*
       - tools/cuphead_builder/native/cuphead_opening_camera_instance*
       - tools/cuphead_builder/native/cuphead_opening_grain_source*
@@ -145,11 +146,17 @@ jobs:
             "$native/cuphead_opening_scanout.c" "$platform"/cuphead_opening_scanout_3ds{,_test}.c \
             -o "$RUNNER_TEMP/cuphead-opening-scanout-test"
           "$RUNNER_TEMP/cuphead-opening-scanout-test"
-          for source in "$native/cuphead_opening_scanout.c" "$platform/cuphead_opening_scanout_3ds.c"; do
+          cc -std=gnu11 -Wall -Wextra -Werror -fsanitize=undefined \
+            -I "$native" -isystem "$CUPHEAD_CTRU_SRC/libctru/include" -isystem "$CUPHEAD_CITRO_SRC/include" \
+            "$platform"/cuphead_opening_offscreen_3ds{,_test}.c -o "$RUNNER_TEMP/cuphead-opening-offscreen-test"
+          "$RUNNER_TEMP/cuphead-opening-offscreen-test"
+          for source in "$native/cuphead_opening_scanout.c" "$platform/cuphead_opening_scanout_3ds.c" "$platform/cuphead_opening_offscreen_3ds.c"; do
             arm-none-eabi-gcc -march=armv6k -marm -mfloat-abi=hard -mfpu=vfp \
               -std=gnu11 -Wall -Wextra -Werror -I "$native" -isystem "$CUPHEAD_CTRU_SRC/libctru/include" \
+              -isystem "$CUPHEAD_CITRO_SRC/include" \
               -c "$source" -o "$RUNNER_TEMP/$(basename "$source").o"
           done
+          echo "Opening offscreen camera target: arm11_compile=true fixture=true azahar=false"
           echo "Opening native CPU scanout: arm11_compile=true fixture=true azahar=false"
           arm-none-eabi-gcc -march=armv6k -marm -mfloat-abi=hard -mfpu=vfp \
             -std=gnu11 -Wall -Wextra -Werror -I tools/cuphead_builder/native \
