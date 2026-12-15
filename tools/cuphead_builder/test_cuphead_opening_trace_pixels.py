@@ -1,6 +1,6 @@
 import unittest
 
-from .cuphead_opening_trace_pixels import compare,fetch,sampler_profile
+from .cuphead_opening_trace_pixels import compare,fetch,sampler_profile,scaled_axis
 from .cuphead_opening_vertex_ir import f32_bits
 
 
@@ -14,6 +14,15 @@ class PixelTraceTest(unittest.TestCase):
         state["filter"]="D3D11_FILTER_MIN_POINT_MAG_LINEAR_MIP_POINT"
         with self.assertRaises(ValueError):
             sampler_profile(state)
+
+    def test_d3d_minimum_precision_and_range_reduction(self):
+        self.assertEqual(scaled_axis(0.5004,2,"WRAP",0.5,8),0.5)
+        self.assertEqual(scaled_axis(-0.5004,2,"WRAP",0.5,8),0.5)
+        self.assertEqual(scaled_axis(0.5009765625,2,"CLAMP",0.5,8),0.5) # exact half, even
+        self.assertEqual(scaled_axis(3.0,2,"MIRROR",0.5,8),1.5)
+        image=bytes([0,0,0,255, 255,0,0,255])
+        self.assertEqual(fetch(image,2,1,("POINT","CLAMP","CLAMP"),0.4999,0.5,
+                               subtexel_bits=8),(1.,0.,0.,1.))
 
     def test_full_viewport_origin_and_preserved_alpha(self):
         c=lambda x,y,u,v: list(map(f32_bits,(x,y,0,1,u,v)))
@@ -37,3 +46,4 @@ class PixelTraceTest(unittest.TestCase):
         n,exact,near,max_error=compare(plan,replay,w,h,prior,bytes(post),flipped)
         self.assertGreater(max_error,0)
         self.assertLess(exact,n)
+        self.assertLess(compare(plan,replay,w,h,prior,bytes(post),submit,bottom_origin=False)[1],n)

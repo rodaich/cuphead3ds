@@ -37,16 +37,35 @@ def sampler_profile(state):
     return (m[1] or m[2]),*modes
 
 
-def fetch(data,w,h,profile,u,v):
+def scaled_axis(u,n,mode,offset,subtexel_bits):
+    if subtexel_bits:
+        # D3D11.3 sections 3.2.4.1 and 7.18.5–8: reduce the repeating
+        # coordinate first, then scale, offset for linear and snap.
+        if mode=="WRAP":
+            u=f32(u-floor(u))
+        elif mode=="MIRROR":
+            u=f32(u-2*floor(u/2))
+        elif mode=="CLAMP":
+            u=max(0.,min(1.,u))
+    pos=f32(f32(u*n)-offset)
+    if subtexel_bits:
+        scale=1<<subtexel_bits
+        pos=round(pos*scale)/scale
+    return pos
+
+
+def fetch(data,w,h,profile,u,v,*,subtexel_bits=0):
     kind,wrap_u,wrap_v=profile
-    need(abs(u)<=65536 and abs(v)<=65536)
+    need(abs(u)<=65536 and abs(v)<=65536 and subtexel_bits in (0,8))
     def point(x,y):
         a=4*(address(y,h,wrap_v)*w+address(x,w,wrap_u))
         return tuple(f32(i/255) for i in data[a:a+4])
-    if kind=="POINT":
-        return point(floor(f32(u*w)),floor(f32(v*h)))
-    x,y=f32(f32(u*w)-0.5),f32(f32(v*h)-0.5)
+    offset=0. if kind=="POINT" else 0.5
+    x=scaled_axis(u,w,wrap_u,offset,subtexel_bits)
+    y=scaled_axis(v,h,wrap_v,offset,subtexel_bits)
     ix,iy=floor(x),floor(y)
+    if kind=="POINT":
+        return point(ix,iy)
     fx,fy=f32(x-ix),f32(y-iy)
     def mix(a,b,t):
         return f32(a+f32(f32(b-a)*t))
@@ -75,7 +94,7 @@ def weights(diagonal,x,y,w,h):
     return (f32(f32(1-u)-v),u,v,0.) if s<=1 else (0.,f32(1-v),f32(1-u),f32(s-1))
 
 
-def compare(plan,replay,w,h,prior,post,sample):
+def compare(plan,replay,w,h,prior,post,sample,*,bottom_origin=True):
     corners,diagonal=clip_corners(replay)
     roots=output_indices(plan)
     live=live_indices(plan,roots)
@@ -100,7 +119,7 @@ def compare(plan,replay,w,h,prior,post,sample):
             inputs.setdefault(slot,{})[lane]=f
         out=evaluate_words(plan,inputs,constants,sample=sample,live=live)
         # Unity ReadPixels starts at lower-left; D3D target origin is top-left.
-        addr=4*((h-1-y)*w+x)
+        addr=4*((h-1-y if bottom_origin else y)*w+x)
         rgb=[round(max(0.,min(1.,from_bits(out[k])))*255) for k in roots[:3]]
         expect=post[addr:addr+4]
         error=max(abs(a-b) for a,b in zip(rgb,expect[:3],strict=True))
@@ -160,12 +179,15 @@ def trial(root,set_phase):
         for sid in row["samplers"]:
             state=sampler["samplers"][str(sid)]
             profiles[int(slot),sid]=sampler_profile(state)
-    def sample(texture,sid,u,v):
-        profile=profiles[texture,sid]
-        if texture==source_slot:
-            return source_value
-        need(texture==mat_slot)
-        return fetch(pixels,m["width"],m["height"],profile,u,v)
+    def sampler(bits,flip):
+        def sample(texture,sid,u,v):
+            profile=profiles[texture,sid]
+            if texture==source_slot:
+                return source_value
+            need(texture==mat_slot)
+            return fetch(pixels,m["width"],m["height"],profile,u,f32(1.-v) if flip else v,
+                         subtexel_bits=bits)
+        return sample
     set_phase("pixel_compare")
     p=binding["shader_pass"]
     pixel,=index["pixel_plans"][p]
@@ -173,7 +195,17 @@ def trial(root,set_phase):
     w,h=dst["width"],dst["height"]
     prior=bounded(records/"opening-prior.private.rgba",4*w*h)
     post=bounded(records/"opening-destination.private.rgba",4*w*h)
-    return compare(restore_plan(pixel["plan"]),replay,w,h,prior,post,sample)
+    plan=restore_plan(pixel["plan"])
+    results={}
+    # Do not use the best-fitting orientation to claim correctness. These
+    # controlled variants isolate a discrepancy for a later raw readback.
+    for name,bits,flip,bottom in (
+        ("baseline",0,False,True),("d3d_min_precision",8,False,True),
+        ("probe_target_origin",8,False,False),("probe_material_origin",8,True,True),
+        ("probe_both_origins",8,True,False),
+    ):
+        results[name]=compare(plan,replay,w,h,prior,post,sampler(bits,flip),bottom_origin=bottom)
+    return results
 
 
 def main():
@@ -185,12 +217,16 @@ def main():
         nonlocal phase
         phase=p
     try:
-        n,exact,near,max_error=trial(a.root.resolve(strict=True),mark)
+        results=trial(a.root.resolve(strict=True),mark)
     except (OSError,ValueError,TypeError,KeyError,IndexError,InvalidOperation,ImportError):
         print(f"Original Windows DXGI opening sparse pixels: phase={phase}_unverified azahar=false")
         return 1
+    n,exact,near,max_error=results.pop("baseline")
     print(f"Original Windows DXGI opening sparse pixels: phase=compared pixels={n} exact={exact} "
           f"within_one={near} max_rgb_error={max_error} arm11=false azahar=false")
+    for model,(n,exact,near,max_error) in results.items():
+        print(f"Original Windows DXGI opening pixel discrepancy: model={model} pixels={n} exact={exact} "
+              f"within_one={near} max_rgb_error={max_error} diagnostic=true azahar=false")
     return 0
 
 
