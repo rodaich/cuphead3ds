@@ -170,6 +170,28 @@ def profile(packet):
     return "simple_rs"
 
 
+
+def raster_classes(desc):
+    if desc is None:
+        return "state_unresolved"
+    codes=[]
+    if desc["fill"]!="D3D11_FILL_SOLID":
+        codes.append("wireframe")
+    if desc["cull"]!="D3D11_CULL_NONE":
+        codes.append("cull_front" if desc["cull"]=="D3D11_CULL_FRONT" else "cull_back")
+    codes.append("front_ccw" if desc["front_ccw"] else "front_cw")
+    for key in ("scissor","multisample","antialias_lines","forced_samples"):
+        if desc[key]:
+            codes.append(key)
+    if not desc["depth_clip"]:
+        codes.append("depth_clip_off")
+    if abs(desc["depth_bias"]) or Decimal(desc["depth_bias_clamp"]) or Decimal(desc["slope_depth_bias"]):
+        codes.append("depth_bias")
+    if desc["conservative"]!=DEFAULT_RASTER["conservative"]:
+        codes.append("conservative")
+    return ",".join(codes)
+
+
 def main():
     p=ArgumentParser(description=__doc__)
     p.add_argument("root",type=Path)
@@ -195,7 +217,8 @@ def main():
         print(f"Original Windows DXGI opening rasterizer: phase={phase}_unverified azahar=false")
         return 1
     print(f"Original Windows DXGI opening rasterizer: phase={state} "
-          f"origin={result['rasterizer_origin']} viewport_count={len(result['viewports'] or [])} azahar=false")
+          f"origin={result['rasterizer_origin']} viewport_count={len(result['viewports'] or [])} "
+          f"classes={raster_classes(result['rasterizer'])} azahar=false")
     return 0
 
 
