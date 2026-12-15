@@ -1,0 +1,42 @@
+#ifndef CUPHEAD_OPENING_SCENE_FRAME_H
+#define CUPHEAD_OPENING_SCENE_FRAME_H
+#include "cuphead_boot_start_flow.h"
+#include "cuphead_opening_submit_cpu.h"
+
+typedef struct {
+    uint32_t generation,epoch,frame;
+    unsigned char *effect,*source,*destination;
+} CupOpeningSceneTargets;
+
+typedef struct {
+    void *context;
+    /* Render the actual assigned camera into the source surface and reserve
+       its destination. Certify the registered original effect belongs to
+       that camera, and keep both unpublished until finish commits. A refused
+       compose must release its own partial state. */
+    int (*compose)(void *,uint32_t,uint32_t,uint32_t,unsigned char *,CupOpeningSceneTargets *);
+    int (*active)(void *,const CupOpeningSceneTargets *);
+    /* A failed or invalid draw is discarded. The platform must never reuse
+       the previous image as a successful original frame. */
+    int (*finish)(void *,const CupOpeningSceneTargets *,int commit);
+    const CupStartFxRender *unity;
+    CupOpeningSubmitCpu *cpu;
+} CupOpeningSceneFrameServices;
+
+typedef struct CupOpeningSceneFrame {
+    const struct CupOpeningSceneFrame *owner;
+    CupBootStartFlow *flow;
+    const CupOpeningSceneFrameServices *services;
+    CupOpeningRenderDraw draw;
+    CupOpeningSceneTargets targets;
+    uint32_t generation,last_frame;
+    uint8_t busy,failed;
+} CupOpeningSceneFrame;
+
+int cup_opening_scene_frame_bind(CupOpeningSceneFrame *,CupBootStartFlow *,
+                                 const CupOpeningSceneFrameServices *);
+/* Called only after the original flow advanced for the same live scene-0
+   frame. Camera render/presentation and Unity services are real providers. */
+int cup_opening_scene_frame_draw(void *,uint32_t generation,uint32_t epoch,
+                                 uint32_t frame,uint32_t scene);
+#endif

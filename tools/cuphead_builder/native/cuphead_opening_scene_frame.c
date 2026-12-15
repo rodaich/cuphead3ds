@@ -1,0 +1,78 @@
+#include "cuphead_opening_scene_frame.h"
+#include "cuphead_object_arena.h"
+#include "cuphead_scene_membership.h"
+#include "cuphead_unity_objects.h"
+
+static int current(const CupOpeningSceneFrame *s,uint32_t g,uint32_t epoch,uint32_t frame) {
+    return s && s->owner==s && !s->failed && g && g==s->generation && g==cup_rt_generation() &&
+        epoch && epoch==cup_u_scene_membership_world_epoch(g) &&
+        s->flow->owner==s->flow && !s->flow->busy && !s->flow->failed &&
+        s->flow->generation==g && s->flow->frame==frame && s->flow->parent_frame==frame;
+}
+
+static int effect_live(const CupOpeningSceneFrame *s,const unsigned char *effect) {
+    unsigned char *go=0;
+    return effect && s->flow->grain.owner==&s->flow->grain && s->flow->grain.receiver==effect && !s->flow->grain.failed &&
+        s->flow->grain.generation==s->generation &&
+        cup_rt_typeof(effect)==CUP_START_FX_COMPONENT &&
+        cup_u_read_component_gameobject(effect,&go) && go;
+}
+
+static int render_active(void *context,uint32_t g,uint32_t epoch) {
+    CupOpeningSceneFrame *s=context;
+    const CupOpeningSceneTargets *t=&s->targets;
+    return s->busy && t->generation==g && t->epoch==epoch && t->frame==s->last_frame &&
+        current(s,g,epoch,t->frame) && effect_live(s,t->effect) &&
+        s->services->active(s->services->context,t)==1 &&
+        current(s,g,epoch,t->frame);
+}
+
+static int render_cpu(void *context,uint32_t g,uint32_t epoch,unsigned char *src,
+    unsigned char *dst,unsigned char *mat,uint32_t pass,const CupOpeningMaterial *data) {
+    CupOpeningSceneFrame *s=context;
+    CupOpeningSubmitCpu *cpu=s->services->cpu;
+    return render_active(s,g,epoch) && src==s->targets.source && dst==s->targets.destination &&
+        cpu->frame==s->targets.frame && cup_opening_submit_cpu(cpu,g,epoch,src,dst,mat,pass,data)==1 &&
+        render_active(s,g,epoch);
+}
+
+int cup_opening_scene_frame_bind(CupOpeningSceneFrame *s,CupBootStartFlow *flow,
+                                 const CupOpeningSceneFrameServices *v) {
+    const uint32_t g=cup_rt_generation();
+    if (!s || s->owner || s->generation || s->busy || s->failed || !g ||
+        !flow || flow->owner!=flow || flow->generation!=g || flow->failed ||
+        !v || !v->compose || !v->active || !v->finish || !v->unity || !v->cpu ||
+        v->cpu->busy || !v->cpu->active || !v->cpu->capture || !v->cpu->publish) return 0;
+    s->flow=flow;
+    s->services=v;
+    s->generation=g;
+    s->owner=s;
+    return 1;
+}
+
+int cup_opening_scene_frame_draw(void *context,uint32_t g,uint32_t epoch,
+                                 uint32_t frame,uint32_t scene) {
+    CupOpeningSceneFrame *s=context;
+    if (scene || !current(s,g,epoch,frame) || s->busy || !frame || frame<=s->last_frame ||
+        !effect_live(s,s->flow->grain.receiver) || s->services->cpu->busy) return 0;
+    s->busy=1;
+    s->last_frame=frame;
+    unsigned char *effect=s->flow->grain.receiver;
+    const CupOpeningSceneFrameServices *v=s->services;
+    CupOpeningSceneTargets *t=&s->targets;
+    t->generation=t->epoch=t->frame=0;
+    t->effect=t->source=t->destination=0;
+    const int composed=v->compose(v->context,g,epoch,frame,effect,t)==1;
+    int ok=composed && t->frame==frame && t->effect==effect && t->source && t->destination &&
+        t->source!=t->destination && render_active(s,g,epoch);
+    if (ok) {
+        v->cpu->frame=frame;
+        ok=cup_opening_render_draw_with_submission(&s->draw,v->unity,s,render_active,render_cpu,
+                                                    epoch,t->effect,t->source,t->destination)==1 &&
+            render_active(s,g,epoch);
+    }
+    if (composed && v->finish(v->context,t,ok)!=1) ok=0;
+    if (!ok || !current(s,g,epoch,frame)) s->failed=1;
+    s->busy=0;
+    return !s->failed;
+}

@@ -18,4 +18,7 @@ typedef int (*CupOpeningRenderBlit)(void *, uint32_t generation, uint32_t epoch,
 int cup_opening_render_draw(CupOpeningRenderDraw *, const CupStartFxRender *,
     CupOpeningRenderActive, CupOpeningRenderBlit, uint32_t epoch,
     unsigned char *effect, unsigned char *src, unsigned char *dst);
+/* Separate synchronous submission context from the Unity service context. */
+int cup_opening_render_draw_with_submission(CupOpeningRenderDraw *,const CupStartFxRender *,void *,
+    CupOpeningRenderActive,CupOpeningRenderBlit,uint32_t,unsigned char *,unsigned char *,unsigned char *);
 #endif

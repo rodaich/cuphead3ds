@@ -1,0 +1,86 @@
+#include "cuphead_opening_scene_frame.h"
+#include <assert.h>
+
+static CupOpeningSceneFrame owner;
+static CupBootStartFlow flow;
+static CupOpeningSubmitCpu cpu;
+static unsigned char effect,object,source,dest,material,services_cookie;
+static unsigned mode,composed,finals,commits,submitted;
+static uint32_t generation=7, epoch=11;
+static const CupStartFxRender unity={.context=&services_cookie};
+
+uint32_t cup_rt_generation(void) { return generation; }
+uint32_t cup_u_scene_membership_world_epoch(uint32_t g) { return g==generation?epoch:0; }
+uint32_t cup_rt_typeof(const unsigned char *p) { return p==&effect ? CUP_START_FX_COMPONENT : 0; }
+int cup_u_read_component_gameobject(const unsigned char *p,unsigned char **go) {
+    if (p!=&effect) return 0;
+    *go=&object;
+    return 1;
+}
+
+static int compose(void *ctx,uint32_t g,uint32_t e,uint32_t frame,unsigned char *fx,CupOpeningSceneTargets *t) {
+    assert(ctx==&owner && fx==&effect);
+    assert(!cup_opening_scene_frame_draw(ctx,g,e,frame,0));
+    ++composed;
+    *t=(CupOpeningSceneTargets){g,e,frame,fx,&source,&dest};
+    if (mode==1) t->destination=&source;
+    if (mode==2) ++epoch;
+    return 1;
+}
+static int active(void *ctx,const CupOpeningSceneTargets *t) {
+    return ctx==&owner && t->frame==flow.frame && t->source==&source && t->destination==&dest;
+}
+static int finish(void *ctx,const CupOpeningSceneTargets *t,int commit) {
+    assert(ctx==&owner && t->frame==flow.frame && owner.busy);
+    ++finals;
+    commits+=commit!=0;
+    return 1;
+}
+static int cpu_active(void *ctx,const CupOpeningCpuTicket *t) { (void)ctx;(void)t;return 1; }
+static int cpu_capture(void *ctx,const CupOpeningCpuTicket *t,const CupOpeningMaterial *m,
+                       CupOpeningCpuDraw *d) { (void)ctx;(void)t;(void)m;(void)d;return 1; }
+static int cpu_publish(void *ctx,const CupOpeningCpuTicket *t,const CupOpeningRasterSurface *d) {
+    (void)ctx;(void)t;(void)d;return 1;
+}
+
+int cup_opening_render_draw_with_submission(CupOpeningRenderDraw *draw,const CupStartFxRender *backend,
+    void *ctx,CupOpeningRenderActive bound,CupOpeningRenderBlit submit,uint32_t e,
+    unsigned char *fx,unsigned char *src,unsigned char *dst) {
+    assert(draw==&owner.draw && ctx==&owner && backend==&unity && backend->context==&services_cookie &&
+           fx==&effect && src==&source && dst==&dest && bound(ctx,generation,e)==1);
+    return submit(ctx,generation,e,src,dst,&material,1,0);
+}
+int cup_opening_submit_cpu(void *ctx,uint32_t g,uint32_t e,unsigned char *src,unsigned char *dst,
+    unsigned char *mat,uint32_t pass,const CupOpeningMaterial *numeric) {
+    assert(ctx==&cpu && cpu.frame==flow.frame && src==&source && dst==&dest &&
+           mat==&material && g==generation && e==epoch && pass==1 && !numeric);
+    ++submitted;
+    if (mode==3) ++generation;
+    return 1;
+}
+
+static void reset(void) {
+    owner=(CupOpeningSceneFrame){0};
+    flow=(CupBootStartFlow){.owner=&flow,.generation=generation,.frame=3,.parent_frame=3,
+        .grain={.owner=&flow.grain,.receiver=&effect,.generation=generation}};
+    cpu=(CupOpeningSubmitCpu){.active=cpu_active,.capture=cpu_capture,.publish=cpu_publish};
+    static const CupOpeningSceneFrameServices services={&owner,compose,active,finish,&unity,&cpu};
+    assert(cup_opening_scene_frame_bind(&owner,&flow,&services));
+}
+
+int main(void) {
+    reset();
+    assert(!cup_opening_scene_frame_draw(&owner,7,11,3,1));
+    assert(!cup_opening_scene_frame_draw(&owner,7,11,4,0));
+    assert(!composed);
+    assert(cup_opening_scene_frame_draw(&owner,7,11,3,0));
+    assert(!cup_opening_scene_frame_draw(&owner,7,11,3,0));
+    assert(composed==1 && finals==1 && submitted==1 && commits==1);
+    for (mode=1;mode<=3;++mode) {
+        reset();
+        assert(!cup_opening_scene_frame_draw(&owner,generation,epoch,3,0));
+        assert(owner.failed && !owner.busy);
+    }
+    assert(composed==4 && finals==4 && submitted==2 && commits==1);
+    return 0;
+}
