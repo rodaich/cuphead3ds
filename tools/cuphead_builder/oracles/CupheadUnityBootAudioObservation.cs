@@ -775,12 +775,45 @@ public static class CupheadUnityBootAudioObservation
         });
     }
 
+    // In the trace trial, capture the old target outside the two draw markers.
+    // Any color blending or write mask can depend on its original contents.
+    private static void CaptureOpeningPrior(Texture source,RenderTexture destination,int pass)
+    {
+        Capture("opening-prior.private.txt",writer=>{
+            var input=source as RenderTexture;
+            Check(input!=null && destination!=null && input!=destination &&
+                  input.IsCreated() && destination.IsCreated() && pass>=0 && pass<3 &&
+                  UnityEngine.SceneManagement.SceneManager.GetActiveScene().buildIndex==0 &&
+                  SystemInfo.graphicsDeviceType==UnityEngine.Rendering.GraphicsDeviceType.Direct3D11,
+                  "opening_prior_scope");
+            int frame=Time.frameCount;
+            IntPtr srcPointer=input.GetNativeTexturePtr(),dstPointer=destination.GetNativeTexturePtr();
+            ulong src=unchecked((ulong)srcPointer.ToInt64());
+            ulong dst=unchecked((ulong)dstPointer.ToInt64());
+            if (IntPtr.Size==4) { src&=UInt32.MaxValue; dst&=UInt32.MaxValue; }
+            Check(src!=0 && dst!=0 && src!=dst && frame>=0,"opening_prior_identity");
+            var pixels=ReadOpeningRgba(destination);
+            Check(Time.frameCount==frame && input.GetNativeTexturePtr()==srcPointer &&
+                  destination.GetNativeTexturePtr()==dstPointer,"opening_prior_stability");
+            writer.Write("cuphead-opening-surface-ids-v1");
+            Word(writer,frame);
+            Word(writer,pass);
+            writer.Write(" "+src.ToString("x16",CultureInfo.InvariantCulture));
+            writer.WriteLine(" "+dst.ToString("x16",CultureInfo.InvariantCulture));
+            string dir=Environment.GetEnvironmentVariable("CUPHEAD_AUDIO_PROBE_PRIVATE");
+            ExportOpeningRgba(writer,dir,"prior",destination,pixels);
+            writer.WriteLine("end");
+        });
+    }
+
     public static void ObserveOpeningMaterialBlit(Texture source,RenderTexture destination,Material material,int pass)
     {
         bool first=System.Threading.Interlocked.Exchange(ref OpeningBlitCaptured,1)==0;
         if (first && Environment.GetEnvironmentVariable("CUPHEAD_GRAPHICAL_READBACK")=="1")
             CaptureOpeningMaterial(material,pass);
         bool traceSurfaceIds=first && Environment.GetEnvironmentVariable("CUPHEAD_OPENING_TRACE_SURFACES")=="1";
+        if (traceSurfaceIds && Environment.GetEnvironmentVariable("CUPHEAD_GRAPHICAL_READBACK")=="1")
+            CaptureOpeningPrior(source,destination,pass);
         if (traceSurfaceIds) CaptureOpeningSurfaceIds("before",source,destination,pass);
         // Keep the original synchronous API call and its exceptions intact.
         Graphics.Blit(source,destination,material,pass);

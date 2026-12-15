@@ -157,6 +157,28 @@ def qualify(target,raster,output):
     return "single_sample_overwrite"
 
 
+def classes(output):
+    if not output:
+        return "state_unresolved"
+    d=output["desc"]
+    flags=[]
+    for key in ("blend","logic","alpha_coverage"):
+        if d[key]:
+            flags.append(key)
+    if d["blend"]:
+        for key in ("color_src","color_dst","color_op","alpha_src","alpha_dst","alpha_op"):
+            value=d[key]
+            if value.startswith("D3D11_BLEND_"):
+                flags.append(key+"_"+value.removeprefix("D3D11_BLEND_").lower())
+            else:
+                flags.append(key+"_enum_unresolved")
+    if d["write_mask"]!=15:
+        flags.append("partial_color_write")
+    if not output["sample_mask"]&1:
+        flags.append("sample_disabled")
+    return ",".join(flags) or "full_color_write"
+
+
 def main():
     p=ArgumentParser(description=__doc__)
     p.add_argument("root",type=Path)
@@ -184,7 +206,7 @@ def main():
     except (OSError,ValueError,TypeError,KeyError,IndexError,subprocess.SubprocessError):
         print(f"Original Windows DXGI opening output: phase={phase}_unverified azahar=false")
         return 1
-    print(f"Original Windows DXGI opening output: phase={state} origin={output.get('origin','unresolved')} azahar=false")
+    print(f"Original Windows DXGI opening output: phase={state} origin={output.get('origin','unresolved')} classes={classes(output)} azahar=false")
     return 0
 
 
