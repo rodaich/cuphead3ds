@@ -135,7 +135,7 @@ def managed_startup_hooks(tables,resolve_scope):
     return hooks
 
 
-def read_source(installation, *, native=False):
+def read_source(installation, *, native=False, sprite_world=None):
     data=data_directory(installation)
     generated={}
     asm=data/"Managed"/GAME
@@ -172,6 +172,9 @@ def read_source(installation, *, native=False):
     finally:
         md.close()
     need(image==file_sha(asm) and scene_digest==file_sha(serialized),"boot_scene_source_changed")
+    if sprite_world is not None:
+        from .cuphead_stage_world_plan import build_plan
+        sprite_world.append(build_plan(graph,boot=True)|{"serialized_sha256":scene_digest})
     return receipt,batch,receiver
 
 
@@ -221,13 +224,22 @@ def bind_native_boot_scene(graph,scripts,receipt,layout,*,engine_sizes=None):
     return batch,receiver
 
 
-def emit_native(installation,path,arm11_cc=None,*,receipt_path=None):
+def emit_native(installation,path,arm11_cc=None,*,receipt_path=None,sprite_path=None,bundle_root=None):
     from .cuphead_levels_private_data import exclusive_write
     from .cuphead_stage_forest_binding import render_private_forest_source,verify_scene_forest_arm11
-    receipt,batch,receiver=read_source(installation,native=True)
+    world=[] if sprite_path is not None else None
+    receipt,batch,receiver=read_source(installation,native=True,sprite_world=world)
+    sprite_source=None
+    if world is not None:
+        from .cuphead_stage_sprite_sources import load_original_stage_renderers,render_private_boot_sprite_catalog
+        sprites=load_original_stage_renderers(installation,world[0],bundle_root=bundle_root)
+        sprite_source=render_private_boot_sprite_catalog(batch,sprites)
     if arm11_cc:
         verify_scene_forest_arm11(batch,arm11_cc,boot_receiver=receiver)
     exclusive_write(path,render_private_forest_source(batch,boot_receiver=receiver))
+    if sprite_source is not None:
+        exclusive_write(sprite_path,sprite_source)
+        print(f"Original boot sprite catalog: source_rows={len(sprites)} drawing=false")
     if receipt_path:
         exclusive_write(receipt_path,json.dumps(receipt,indent=2).encode("utf-8")+b"\n")
     return receipt,batch,receiver
@@ -238,12 +250,17 @@ def main(argv=None):
     cli.add_argument("installation",type=Path)
     cli.add_argument("--private-output",type=Path)
     cli.add_argument("--private-native-source",type=Path)
+    cli.add_argument("--private-sprite-native-source",type=Path)
+    cli.add_argument("--bundle-root",type=Path)
     cli.add_argument("--arm11-cc",default=os.getenv("ARM11_CC"))
     args=cli.parse_args(argv)
+    if args.private_sprite_native_source and not args.private_native_source:
+        cli.error("sprite catalog requires the exact private boot materializer")
     try:
         if args.private_native_source:
             item,batch,_=emit_native(args.installation,args.private_native_source,args.arm11_cc,
-                                     receipt_path=args.private_output)
+                                     receipt_path=args.private_output,
+                                     sprite_path=args.private_sprite_native_source,bundle_root=args.bundle_root)
             print("Original boot materializer:",
                   f"roots={batch.roots} owners={len(batch.owners)} components={len(batch.components)} "
                   f"arm11_structure={'passed' if args.arm11_cc else 'not_run'} activation_verified=false")

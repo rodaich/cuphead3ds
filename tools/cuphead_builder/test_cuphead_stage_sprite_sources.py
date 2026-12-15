@@ -9,7 +9,7 @@ import unittest
 from tools.cuphead_builder.cuphead_prefab_sprite_links import LocalExternalResolver, SpriteLinkError
 from tools.cuphead_builder.cuphead_player_template_native import run_private_arm11
 from tools.cuphead_builder.cuphead_stage_sprite_sources import (
-    bind_stage_renderer_indices, load_original_stage_renderers, render_private_title_sprite_catalog,
+    bind_stage_renderer_indices, load_original_stage_renderers, render_private_boot_sprite_catalog, render_private_title_sprite_catalog,
     stage_renderer_sources)
 
 
@@ -104,23 +104,51 @@ class StageSpriteSourceTests(unittest.TestCase):
         with self.assertRaisesRegex(SpriteLinkError,"wrong_scene"):
             load_original_stage_renderers(self.root.parent,p|{"serialized_file":"level12"},loader=load)
 
+    def test_opening_uses_exact_level0_slots_and_can_represent_no_sprite(self):
+        old=self.tables["level12"]
+        self.table("level0",[(r.path_id,r.type.name,r.parse_as_dict(check_read=True))
+                             for r in old.objects],old.file.externals)
+        p=self.plan|{"build_index":0,"serialized_file":"level0","status":"verified_original_boot_structure",
+                     "serialized_sha256":hashlib.sha256(b"").hexdigest()}
+        rows=load_original_stage_renderers(self.root.parent,p,loader=lambda p:self.tables[Path(p).name])
+        self.assertEqual(rows[0].links.renderer,("level0",3,"SpriteRenderer"))
+        fixture=SimpleNamespace(build_index=0,owners=(None,),member_paths=(1,2,3),components=(
+            (0,0x02fffffe,4),(0,0x02fffff6,28)))
+        self.assertIn(b"cup_boot_scene_forest_contract",render_private_boot_sprite_catalog(fixture,rows))
+        with self.assertRaisesRegex(SpriteLinkError,"inventory_incomplete"):
+            render_private_boot_sprite_catalog(fixture,())
+        fixture.components=((0,0x02fffffe,4),)
+        fixture.member_paths=(1,2)
+        self.assertIn(b"cup_original_boot_sprites={1u,1u,0u,0}",render_private_boot_sprite_catalog(fixture,()))
+        with self.assertRaisesRegex(SpriteLinkError,"wrong_scene"):
+            render_private_title_sprite_catalog(fixture,())
+
     @unittest.skipUnless(os.getenv("ARM11_CC"),"set ARM11_CC")
     def test_title_catalog_hydrates_before_any_renderer_appears(self):
+        self.verify_catalog(1)
+
+    @unittest.skipUnless(os.getenv("ARM11_CC"),"set ARM11_CC")
+    def test_boot_catalog_hydrates_before_any_renderer_appears(self):
+        self.verify_catalog(0)
+
+    def verify_catalog(self,index):
+        scope=f"level{index}"
         one,=self.rows()
         orig=one.links
         def title_scope(link):
             if not link.target or link.target[0]!="level12":
                 return link
-            return replace(link,target=("level1",*link.target[1:]))
-        one=replace(one,owner=("level1",1,"GameObject"),links=replace(orig,
-            renderer=("level1",3,"SpriteRenderer"),materials=tuple(map(title_scope,orig.materials))))
+            return replace(link,target=(scope,*link.target[1:]))
+        one=replace(one,owner=(scope,1,"GameObject"),links=replace(orig,
+            renderer=(scope,3,"SpriteRenderer"),materials=tuple(map(title_scope,orig.materials))))
         # Two renderers share assets, but the last original material in the
         # second row is unavailable at first. No renderer publishes early.
-        two=replace(one,ordinal=2,links=replace(one.links,renderer=("level1",4,"SpriteRenderer"),
+        two=replace(one,ordinal=2,links=replace(one.links,renderer=(scope,4,"SpriteRenderer"),
             materials=(replace(one.links.materials[0],target=("sharedassets12.assets",55,"Material")),)))
-        forest=SimpleNamespace(build_index=1,owners=(None,),member_paths=(1,2,3,4),components=(
+        forest=SimpleNamespace(build_index=index,owners=(None,),member_paths=(1,2,3,4),components=(
             (0,0x02fffffe,4),(0,0x02fffff6,28),(0,0x02fffff6,28)))
-        code=render_private_title_sprite_catalog(forest,(one,two)).decode("ascii")+r"""
+        generate=render_private_title_sprite_catalog if index else render_private_boot_sprite_catalog
+        fixture=r"""
 #include "cuphead_object_arena.h"
 #include "cuphead_unity_create.h"
 #include "cuphead_unity_objects.h"
@@ -176,6 +204,10 @@ int main(void)
     return 0;
 }
 """
+        if not index:
+            fixture=(fixture.replace("cup_original_title_bind_sprites","cup_original_boot_bind_sprites")
+                     .replace("cup_title_scene_forest_contract={1,", "cup_boot_scene_forest_contract={0,"))
+        code=generate(forest,(one,two)).decode("ascii")+fixture
         run_private_arm11(code,os.environ["ARM11_CC"],extra_sources=("cuphead_title_sprite_bindings.c",
                           "cuphead_unity_sprite_links.c","cuphead_unity_sprite_state.c"))
 

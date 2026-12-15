@@ -36,6 +36,14 @@ int cup_title_sprites_bind(CupTitleSpriteBindings *,const CupTitleSpriteCatalog 
 /* Exact production wrapper from the generated original title catalog. */
 int cup_original_title_bind_sprites(CupTitleSpriteBindings *,const CupVerifiedSceneForestInstance *,
     CupBoundSpriteLinks *,uint32_t capacity,CupResolveRenderAsset,void *);
+/* Same guarded hydration for scene 0 only. A verified scene without
+ * SpriteRenderers may publish an empty catalog, never a synthetic row. */
+extern const CupTitleSpriteCatalog cup_original_boot_sprites;
+int cup_boot_sprites_bind(CupTitleSpriteBindings *,const CupTitleSpriteCatalog *,
+    const CupVerifiedSceneForestInstance *,const CupSceneForestContract *,
+    CupBoundSpriteLinks *,uint32_t capacity,CupResolveRenderAsset,void *);
+int cup_original_boot_bind_sprites(CupTitleSpriteBindings *,const CupVerifiedSceneForestInstance *,
+    CupBoundSpriteLinks *,uint32_t capacity,CupResolveRenderAsset,void *);
 const CupBoundSpriteLinks *cup_title_sprites_read(const CupTitleSpriteBindings *,
     uint32_t ticket,const unsigned char *renderer);
 

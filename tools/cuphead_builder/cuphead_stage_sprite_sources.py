@@ -1,4 +1,4 @@
-"""Prepare verified original Root Pack or title SpriteRenderer static rows; output stays private."""
+"""Prepare verified original opening, title or Root Pack SpriteRenderer static rows; output stays private."""
 import argparse
 from contextlib import redirect_stderr, redirect_stdout
 from dataclasses import dataclass, field
@@ -34,6 +34,7 @@ class StageRenderer:
 
 
 SCENES={
+    0:("level0","verified_original_boot_structure","boot"),
     1:("level1","verified_original_title_structure","title"),
     12:("level12","verified_original_root_pack_structure","root_pack"),
 }
@@ -53,7 +54,7 @@ def stage_renderer_sources(plan,resolver,*,dynamic=None):
     linked native Sprite identity does not stand in for its live GPU texture.
     Caller publishes source identities with independent complete scene binding.
     """
-    _,level,_=scene_scope(plan)
+    index,level,_=scene_scope(plan)
     result=[]
     exact={"resolved_local","resolved_external","explicit_null"}
     def resolved(source,pointer,kinds):
@@ -94,7 +95,8 @@ def stage_renderer_sources(plan,resolver,*,dynamic=None):
                 result.append(StageRenderer(owner,ordinal,SpriteLinks(renderer,sprite,mats,True,True),
                                             appearance_words(tree),texture))
     # Reuse exact namespace/identity mapping and reject repeat renderers.
-    encode(row.links for row in result)
+    if result or index!=0:
+        encode(row.links for row in result)
     return tuple(result)
 
 
@@ -151,7 +153,7 @@ def bind_stage_renderer_indices(forest,rows):
     for i,(owner,tag,_) in enumerate(forest.components):
         need(owner in scoped,"stage_renderer_forest_owner_unverified")
         scoped[owner].append((i,tag,components[i]))
-    encoded,assets=encode(row.links for row in rows)
+    encoded,assets=((),()) if scene==0 and not rows else encode(row.links for row in rows)
     bound=[]
     for row,links in zip(rows,encoded):
         need(row.owner[0]==level and row.links.renderer[0]==level and
@@ -165,16 +167,17 @@ def bind_stage_renderer_indices(forest,rows):
          "stage_renderer_forest_inventory_incomplete")
     return tuple(bound),assets
 
-def render_private_title_sprite_catalog(forest,rows):
-    """Emit the title renderer bindings using the PICA route's exact namespaces."""
-    need(forest.build_index==1,"stage_renderer_wrong_scene")
+def _render_private_sprite_catalog(forest,rows,scene):
+    need(forest.build_index==scene and scene in (0,1),"stage_renderer_wrong_scene")
+    label="title" if scene else "boot"
+    contract="cup_title_scene_forest_contract" if scene else "cup_boot_scene_forest_contract"
     bound,_=bind_stage_renderer_indices(forest,rows)
-    need(0<len(bound)<=256,"stage_renderer_native_capacity")
+    need((len(bound)>0 or scene==0) and len(bound)<=256,"stage_renderer_native_capacity")
     def c(value):
         if isinstance(value,tuple):
             return "{"+",".join(map(c,value))+"}"
         return f"0x{value:x}u"
-    parts=['#include "cuphead_title_sprite_bindings.h"','#include "cuphead_title_scene_source.h"']
+    parts=['#include "cuphead_title_sprite_bindings.h"',f'#include "cuphead_{label}_scene_source.h"']
     initializers=[]
     for n,(owner,component,(renderer,sprite,materials),appearance) in enumerate(bound):
         mat=f"materials_{n}" if materials else "0"
@@ -182,17 +185,29 @@ def render_private_title_sprite_catalog(forest,rows):
             parts.append(f"static const CupRenderObjectKey {mat}[]={c(materials)};")
         initializers.append(
             f"  {{{owner}u,{component}u,{{{c(renderer)},{c(sprite)},{mat},{len(materials)}u}},{c(appearance)}}},")
-    parts.extend(["static const CupTitleSpriteRow rows[]={",*initializers,"};",
-                  "const CupTitleSpriteCatalog cup_original_title_sprites={"+
-                  f"{len(forest.owners)}u,{len(forest.components)}u,{len(bound)}u,rows"+"};",r"""
-int cup_original_title_bind_sprites(CupTitleSpriteBindings *state,const CupVerifiedSceneForestInstance *scene,
+    if bound:
+        parts.extend(["static const CupTitleSpriteRow rows[]={",*initializers,"};"])
+    pointer="rows" if bound else "0"
+    parts.extend([f"const CupTitleSpriteCatalog cup_original_{label}_sprites={{"+
+                  f"{len(forest.owners)}u,{len(forest.components)}u,{len(bound)}u,{pointer}"+"};",r"""
+int cup_original_@SCENE@_bind_sprites(CupTitleSpriteBindings *state,const CupVerifiedSceneForestInstance *scene,
     CupBoundSpriteLinks *links,uint32_t capacity,CupResolveRenderAsset resolve,void *context)
 {
-    return cup_title_sprites_bind(state,&cup_original_title_sprites,scene,&cup_title_scene_forest_contract,
+    return cup_@SCENE@_sprites_bind(state,&cup_original_@SCENE@_sprites,scene,&@CONTRACT@,
                                   links,capacity,resolve,context);
 }
-"""])
+""".replace("@SCENE@",label).replace("@CONTRACT@",contract)])
     return "\n".join(parts).encode("ascii")
+
+
+def render_private_title_sprite_catalog(forest,rows):
+    """Emit the title renderer bindings using the PICA route's exact namespaces."""
+    return _render_private_sprite_catalog(forest,rows,1)
+
+
+def render_private_boot_sprite_catalog(forest,rows):
+    """Emit the authored opening renderer bindings in the exact scene-0 slots."""
+    return _render_private_sprite_catalog(forest,rows,0)
 
 
 def main(argv=None):

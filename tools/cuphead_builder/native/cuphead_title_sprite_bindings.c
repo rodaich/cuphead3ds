@@ -20,15 +20,16 @@ static int valid_row(const CupTitleSpriteRow *row,const CupSceneForestContract *
         cup_u_sprite_renderer_valid_appearance(&row->appearance);
 }
 
-int cup_title_sprites_bind(CupTitleSpriteBindings *s,const CupTitleSpriteCatalog *catalog,
+static int bind(uint32_t index,CupTitleSpriteBindings *s,const CupTitleSpriteCatalog *catalog,
     const CupVerifiedSceneForestInstance *scene,const CupSceneForestContract *p,
     CupBoundSpriteLinks *links,uint32_t capacity,CupResolveRenderAsset resolve,void *context)
 {
     const uint32_t g=cup_rt_generation();
-    if (!s || s->owner || s->busy || s->broken || !g || !catalog || !catalog->rows ||
+    if (!s || s->owner || s->busy || s->broken || !g || !catalog || (catalog->count && !catalog->rows) ||
         !scene || scene->generation!=g || !scene->loader_handle || !scene->owners || !scene->components ||
-        !p || p->build_index!=1u || !p->components || !p->owners || !links || !resolve ||
-        !catalog->count || catalog->count>capacity || catalog->count>256u ||
+        !p || p->build_index!=index || !p->components || !p->owners ||
+        (catalog->count && (!resolve || !links)) || (index==1u && !catalog->count) ||
+        catalog->count>capacity || catalog->count>256u ||
         catalog->owner_count!=p->owner_count || catalog->component_count!=p->component_count ||
         p->owner_count!=scene->owner_count || p->component_count!=scene->component_count ||
         p->component_count>256u) return 0;
@@ -82,6 +83,20 @@ reject:
         links[i].generation=0;
     s->busy=0;
     return 0;
+}
+
+int cup_title_sprites_bind(CupTitleSpriteBindings *s,const CupTitleSpriteCatalog *catalog,
+    const CupVerifiedSceneForestInstance *scene,const CupSceneForestContract *p,
+    CupBoundSpriteLinks *links,uint32_t capacity,CupResolveRenderAsset resolve,void *context)
+{
+    return bind(1u,s,catalog,scene,p,links,capacity,resolve,context);
+}
+
+int cup_boot_sprites_bind(CupTitleSpriteBindings *s,const CupTitleSpriteCatalog *catalog,
+    const CupVerifiedSceneForestInstance *scene,const CupSceneForestContract *p,
+    CupBoundSpriteLinks *links,uint32_t capacity,CupResolveRenderAsset resolve,void *context)
+{
+    return bind(0u,s,catalog,scene,p,links,capacity,resolve,context);
 }
 
 const CupBoundSpriteLinks *cup_title_sprites_read(const CupTitleSpriteBindings *s,
