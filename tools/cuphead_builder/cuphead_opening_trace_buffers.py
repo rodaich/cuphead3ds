@@ -127,7 +127,7 @@ def plan_writes(data,target,births):
     return live
 
 
-def recover_draw(ia,plan,read_blob):
+def byte_reader(plan,read_blob):
     cached={}
     def segment(obj,start,n):
         length,writes=plan[obj]
@@ -148,7 +148,11 @@ def recover_draw(ia,plan,read_blob):
                     data[pos-start]=raw[pos-offset]
         need(all(covered))
         return bytes(data)
+    return segment
 
+
+def recover_draw(ia,plan,read_blob):
+    segment=byte_reader(plan,read_blob)
     start,count,base=ia["start"],ia["count"],ia["base_vertex"]
     need(type(start) is int and 0<=start<=0xffffffff and type(base) is int and
          count==(6 if ia["topology"]=="triangle_list" else 4) and
@@ -174,6 +178,21 @@ def recover_draw(ia,plan,read_blob):
             "streams":streams}
 
 
+def load_blobs(trace,exe,work,plan):
+    writes={num:n for _,rows in plan.values() for num,_,n in rows}
+    if not writes or any(not rows for _,rows in plan.values()):
+        return None
+    need(len(writes)<=MAX_WRITES and sum(writes.values())<=64<<20)
+    dump(trace,exe,work/"payloads.private.txt",METHODS,blobs=True,memcpy=True,calls=sorted(writes))
+    def blob(num,n):
+        need(writes.get(num)==n)
+        path=work/f"blob_call{num}.bin"
+        info=path.stat(follow_symlinks=False)
+        need(stat.S_ISREG(info.st_mode) and info.st_size==n and not (work/f"blob_call{num}_1.bin").exists())
+        return path.read_bytes()
+    return blob
+
+
 def run(root):
     root=root.resolve(strict=True)
     trace,exe=trace_inputs(root)
@@ -194,18 +213,10 @@ def run(root):
     dump(trace,exe,report,METHODS,memcpy=True)
     with report.open("rb") as f:
         plan=plan_writes(f.read(REPORT_MAX+1),call,births)
-    writes={num:n for _,rows in plan.values() for num,_,n in rows}
-    if not writes or any(not rows for _,rows in plan.values()):
+    blob=load_blobs(trace,exe,work,plan)
+    if blob is None:
         print("Original Windows DXGI opening buffers: phase=write_history buffers_recovered=false azahar=false")
         return
-    need(len(writes)<=MAX_WRITES and sum(writes.values())<=64<<20)
-    dump(trace,exe,work/"payloads.private.txt",METHODS,blobs=True,memcpy=True,calls=sorted(writes))
-    def blob(num,n):
-        need(writes.get(num)==n)
-        path=work/f"blob_call{num}.bin"
-        info=path.stat(follow_symlinks=False)
-        need(stat.S_ISREG(info.st_mode) and info.st_size==n and not (work/f"blob_call{num}_1.bin").exists())
-        return path.read_bytes()
     geometry=recover_draw(ia,plan,blob)
     (work/"geometry.private.json").write_text(json.dumps(
         {"draw_call":call,"input_assembly":ia,"geometry":geometry}),encoding="utf-8")
