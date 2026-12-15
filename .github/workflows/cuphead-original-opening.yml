@@ -18,6 +18,7 @@ on:
       - tools/cuphead_builder/native/cuphead_opening_render_draw*
       - tools/cuphead_builder/native/cuphead_opening_scene_frame*
       - tools/cuphead_builder/native/cuphead_opening_camera_forest*
+      - tools/cuphead_builder/native/cuphead_opening_camera_instance*
       - tools/cuphead_builder/native/cuphead_opening_grain_source*
       - tools/cuphead_builder/test_cuphead_opening_camera_forest.py
       - tools/cuphead_builder/native/cuphead_opening_submit_gpu*

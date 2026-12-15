@@ -106,6 +106,93 @@ int main(void)
 }
 """
 
+INSTANCE=r"""
+#include "cuphead_opening_camera_instance.h"
+#include "cuphead_scene_membership.h"
+static CupOpeningCameraInstance instance;
+static CupBootRendererAwakeState awake;
+static unsigned char *aowners[2],*acomponents[5],*prefab,*render_t,*renderer;
+static uint32_t activated;
+static int order(const CupSceneComponentRow *x,uint32_t n,uint32_t *out,void *ctx)
+{
+    (void)x;(void)ctx;
+    for (uint32_t i=0;i<n;++i) out[i]=i;
+    return 1;
+}
+static int dispatch(void *ctx,uint32_t g,const CupOpeningCameraComponents *x,
+    unsigned char *const *o,uint32_t n,unsigned char *const *c,uint32_t cn)
+{
+    unsigned char *ignored=0;
+    const CupTransformPoseWords identity={{0,0,0},{0,0,0,0x3f800000u},{0x3f800000u,0x3f800000u,0x3f800000u}};
+    return ctx==&shader && n==2 && cn==5 && c[3]==x->effect && o[0]==aowners[0] &&
+        !cup_opening_camera_instantiate(&instance,prefab,&ignored) && !ignored &&
+        cup_u_scene_membership_world_revision(g)==3 && ++activated==1 &&
+        cup_u_publish_complete_world_pose(c[0],&identity);
+}
+static int inst(void *ctx,unsigned char *p,unsigned char **out)
+{
+    return ctx==&instance && cup_opening_camera_instantiate(ctx,p,out);
+}
+static int trans(void *ctx,unsigned char *obj,uint32_t virt,unsigned char **out)
+{
+    if (ctx!=&instance) return 0;
+    if (obj==renderer && !virt) *out=render_t;
+    else if (obj==acomponents[1] && virt) *out=acomponents[0];
+    else return 0;
+    return 1;
+}
+static int parent(void *ctx,unsigned char *c,unsigned char *p)
+{
+    return ctx==&instance && c==acomponents[0] && p==render_t &&
+        cup_u_scene_reparent_subtree_to_persistent_identity(cup_rt_generation(),c,p);
+}
+static int reset(void *ctx,unsigned char *t)
+{ return ctx==&instance && t==acomponents[0]; }
+static int base(void *ctx,unsigned char *r)
+{ return ctx==&instance && r==renderer; }
+static int forbid_destroy(void *ctx,unsigned char *r)
+{ (void)ctx;(void)r; return 0; }
+
+int run_instance(void)
+{
+    if (!cup_rt_bind_arena(arena,sizeof arena)) return 30;
+    const uint32_t g=cup_rt_generation();
+    unsigned char *go=cup_rt_new(CUP_NATIVE_GAMEOBJECT,4u);
+    render_t=cup_rt_new(CUP_NATIVE_TRANSFORM,4u);
+    renderer=cup_rt_new(CUP_BOOT_RENDERER,24u);
+    prefab=cup_rt_new(CUP_BOOT_RENDERER_CAMERA,8u);
+    shader=cup_rt_new(CUP_U_OPENING_SHADER_ASSET,32u);
+    if (!go || !render_t || !renderer || !prefab || !shader) return 31;
+    shader[0]=7;
+    const CupTransformPoseWords identity={{0,0,0},{0,0,0,0x3f800000u},{0x3f800000u,0x3f800000u,0x3f800000u}};
+    const CupPrefabOwnerBoot owner_row={go,render_t,UINT32_MAX,1u,CUP_U_TRANSFORM_PLAIN,0u,&identity};
+    const CupPrefabComponentBoot native_rows[]={{render_t,0},{renderer,0}};
+    if (!cup_u_register_prefab_structure(&owner_row,1u,native_rows,2u) ||
+        !cup_u_publish_complete_world_pose(render_t,&identity)) return 32;
+    const CupSceneMembershipComponent placed[]={{renderer,render_t,0},{render_t,render_t,0}};
+    const CupSceneWorldRoot root={render_t,placed,2u};
+    if (!cup_u_scene_membership_publish_world(g,&root,1,order,0) ||
+        !cup_u_scene_membership_mark_persistent(g,go) ||
+        !cup_rt_store_ref(renderer+4u,prefab,CUP_BOOT_RENDERER_CAMERA)) return 33;
+    const uint32_t revision=cup_u_scene_membership_world_revision(g);
+    static const uint8_t excluded[]={0,0,0,0,0};
+    const CupOpeningCameraInstanceServices svc={&shader,prefab,&cup_original_opening_camera_forest,
+        excluded,5,aowners,acomponents,2,5,cup_original_opening_camera_prepare,resolve_shader,dispatch};
+    const CupBootRendererSetupServices setup={&instance,inst,trans,parent,reset};
+    const CupBootRendererAwakeServices hooks={&instance,base,forbid_destroy,&setup};
+    const CupBootRendererSetupLayout layout={24u,4u,12u};
+    CupOpeningCameraComponents out;
+    if (revision!=2u || !cup_opening_camera_instance_bind(&instance,&svc) ||
+        cup_opening_camera_instance_read(&instance,&awake,&layout,&out)) return 34;
+    if (!cup_boot_renderer_awake_original(&awake,&layout,&hooks,renderer)) return activated?36:37;
+    if (!cup_opening_camera_instance_read(&instance,&awake,&layout,&out) ||
+        out.camera!=acomponents[4] || activated!=1) return 38;
+    if (!cup_u_finalize_destroy(out.effect) || cup_opening_camera_instance_read(&instance,&awake,&layout,&out))
+        return 35;
+    return 0;
+}
+"""
+
 class OpeningCameraForestTests(unittest.TestCase):
     def test_exact_nested_path_and_no_type_guess(self):
         ids,path,bits=record()
@@ -139,10 +226,12 @@ class OpeningCameraForestTests(unittest.TestCase):
         storage["fields"]["r"]["offset"]=28
         with self.assertRaises(ValueError):
             grain_layout(storage)
-        fixture=FIXTURE[:FIXTURE.index("int main")] + CLONE_FIXTURE
+        fixture=(FIXTURE[:FIXTURE.index("int main")] + CLONE_FIXTURE.replace("int main", "static int clone_case") +
+                 INSTANCE + "int main(void) { int r=clone_case(); return r?r:run_instance(); }")
         self.check_program(generated+fixture,("cuphead_opening_camera_forest.c","cuphead_unity_scene_view_state.c",
             "cuphead_prefab_materialize.c","cuphead_prefab_reference_boot.c","cuphead_managed_string.c",
-            "cuphead_opening_grain_source.c"))
+            "cuphead_opening_grain_source.c","cuphead_opening_camera_instance.c",
+            "cuphead_boot_renderer_setup.c","cuphead_scene_membership.c"))
 
     def check_program(self,program,units):
         compiler=os.getenv("ARM11_CC")
