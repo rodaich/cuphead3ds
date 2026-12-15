@@ -17,6 +17,8 @@ on:
       - tools/cuphead_builder/native/cuphead_opening_material*
       - tools/cuphead_builder/native/cuphead_opening_render_draw*
       - tools/cuphead_builder/native/cuphead_opening_scene_frame*
+      - tools/cuphead_builder/native/cuphead_opening_scanout*
+      - tools/cuphead_builder/platform/cuphead_opening_scanout_3ds*
       - tools/cuphead_builder/native/cuphead_opening_camera_forest*
       - tools/cuphead_builder/native/cuphead_opening_camera_instance*
       - tools/cuphead_builder/native/cuphead_opening_grain_source*
@@ -136,6 +138,19 @@ jobs:
           fetch_pinned https://github.com/devkitPro/libctru.git 0347d0da689131a650edee476022ebc64c6cebba "$CUPHEAD_CTRU_SRC"
           fetch_pinned https://github.com/devkitPro/citro3d.git 9f21cf7b380ce6f9e01a0420f19f0763e5443ca7 "$CUPHEAD_CITRO_SRC"
           python -m unittest tools.cuphead_builder.test_cuphead_opening_vertex_gpu
+          platform=tools/cuphead_builder/platform
+          native=tools/cuphead_builder/native
+          cc -std=gnu11 -Wall -Wextra -Werror -fsanitize=undefined \
+            -I "$native" -isystem "$CUPHEAD_CTRU_SRC/libctru/include" \
+            "$native/cuphead_opening_scanout.c" "$platform"/cuphead_opening_scanout_3ds{,_test}.c \
+            -o "$RUNNER_TEMP/cuphead-opening-scanout-test"
+          "$RUNNER_TEMP/cuphead-opening-scanout-test"
+          for source in "$native/cuphead_opening_scanout.c" "$platform/cuphead_opening_scanout_3ds.c"; do
+            arm-none-eabi-gcc -march=armv6k -marm -mfloat-abi=hard -mfpu=vfp \
+              -std=gnu11 -Wall -Wextra -Werror -I "$native" -isystem "$CUPHEAD_CTRU_SRC/libctru/include" \
+              -c "$source" -o "$RUNNER_TEMP/$(basename "$source").o"
+          done
+          echo "Opening native CPU scanout: arm11_compile=true fixture=true azahar=false"
           arm-none-eabi-gcc -march=armv6k -marm -mfloat-abi=hard -mfpu=vfp \
             -std=gnu11 -Wall -Wextra -Werror -I tools/cuphead_builder/native \
             -isystem "$CUPHEAD_CTRU_SRC/libctru/include" -isystem "$CUPHEAD_CITRO_SRC/include" \
