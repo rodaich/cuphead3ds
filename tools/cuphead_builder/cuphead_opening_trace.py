@@ -319,40 +319,69 @@ def surface_view_evidence(data,surfaces):
     return tuple(bool(v) for v in views)
 
 
-MARKER_GUID_BASE=0xd0c30a10
-MARKER_GUID=re.compile(
-    rb"guid = &?\{Data1 = ([0-9]{1,10}), Data2 = 8449, Data3 = 16642, "
-    rb"Data4 = \{17, 29, 37, 49, 61, 73, 91, 103\}\}, DataSize = 1(?:,|$)")
+MARKER_WIDTHS=(61,67,71,73)
+MARKER_CREATES=("CreateTexture2D","CreateTexture2D1")
+MARKER_COPIES=("CopySubresourceRegion","CopySubresourceRegion1")
+MARKER_DESC=re.compile(rb"pDesc = &?\{Width = ([0-9]+), Height = 17, MipLevels = 1, ArraySize = 1,")
+MARKER_COPY=re.compile(rb"pDstResource = ("+PTR+rb"), DstSubresource = 0, DstX = ([1-4]), "
+                       rb"DstY = (?:2|14), DstZ = 0, pSrcResource = ("+PTR+rb"), SrcSubresource = 0, "
+                       rb"pSrcBox = &?\{left = ([0-9]+), top = ([0-9]+), front = 0, "
+                       rb"right = ([0-9]+), bottom = ([0-9]+), back = 1\}(?:, CopyFlags = 0)?$")
 
 
-def marker_window(data):
-    """Resolve tracer object names and bracket only this fixed private probe."""
-    markers={}
+def marker_window(data,*,coverage=None):
+    """Use official engine-copy operations to identify source/dest in trace space."""
+    need(len(data)<=REPORT_MAX)
+    temps={}
+    creates={}
+    copies={}
     for line in data.splitlines():
         match=CALL.fullmatch(line)
         if not match:
             continue
         call,owner,method,args,ret=match.groups()
-        if method!=b"SetPrivateData" or owner not in (
-            b"ID3D11Texture2D",b"ID3D11Texture2D1",b"ID3D11Resource",b"ID3D11DeviceChild"
-        ):
-            continue
-        mark=MARKER_GUID.search(args)
-        if mark is None:
-            continue
-        role=int(mark[1])-MARKER_GUID_BASE
-        if not 0<=role<4:
-            continue
-        ptr=THIS.search(args)
-        need(role not in markers and ptr is not None and ret in SUCCESS)
-        address=int(ptr[1],16)
-        need(address>0)
-        markers[role]=int(call),address
-    if not markers:
+        number=int(call)
+        name=method.decode("ascii")
+        if owner.startswith(b"ID3D11Device") and name in MARKER_CREATES and ret in SUCCESS:
+            desc=MARKER_DESC.search(args)
+            out=re.search(rb", ppTexture2D1? = &("+PTR+rb")$",args)
+            if out is None:
+                continue
+            address=int(out[1],16)
+            need(address>0)
+            temps.pop(address,None) # Every successful creation can recycle a pointer.
+            if desc and int(desc[1]) in MARKER_WIDTHS:
+                role=MARKER_WIDTHS.index(int(desc[1]))
+                need(role not in creates)
+                creates[role]=address
+                temps[address]=(role,number)
+        elif name=="Release" and ret in (b"0",b"0x0"):
+            ptr=THIS.search(args)
+            if ptr:
+                temps.pop(int(ptr[1],16),None)
+        elif owner.startswith(b"ID3D11DeviceContext") and name in MARKER_COPIES:
+            row=MARKER_COPY.search(args)
+            if not row:
+                continue
+            dest,x,source,left,top,right,bottom=row.groups()
+            dst,src=int(dest,16),int(source,16)
+            if dst not in temps:
+                continue
+            role,born=temps[dst]
+            need(role not in copies and number>born and int(x)==role+1 and
+                 int(right)==int(left)+1 and int(bottom)==int(top)+1 and src>0 and src!=dst)
+            context=THIS.search(args)
+            need(context is not None and int(context[1],16)>0)
+            copies[role]=number,src,int(context[1],16)
+    if coverage is not None:
+        coverage.extend((len(creates),len(copies)))
+    if set(copies)!=set(range(4)):
         return None
-    need(set(markers)==set(range(4)))
-    (a,source),(b,destination),(c,source_end),(d,destination_end)=(markers[i] for i in range(4))
-    need(a<b<c<d and source==source_end and destination==destination_end and source!=destination)
+    (a,source,ctx),(b,destination,ctx_b),(c,source_end,ctx_c),(d,destination_end,ctx_d)=(
+        copies[i] for i in range(4))
+    need(a<b<c<d and source==source_end and destination==destination_end and
+         source!=destination and ctx==ctx_b==ctx_c==ctx_d and
+         len(set(creates.values()))==4 and not {source,destination}&set(creates.values()))
     return b,c,source,destination
 
 
@@ -389,16 +418,18 @@ def locate_surfaces(root):
             data.append(f.read(257))
     shader_pass,src,dst=read_surface_identity(*data)
     report=root/"opening-surface-views.private.txt"
-    dump(trace,exe,report,tuple(VIEWS)+("SetPrivateData",))
+    dump(trace,exe,report,tuple(VIEWS)+MARKER_CREATES+MARKER_COPIES+("Release",))
     with report.open("rb") as f:
         dump_data=f.read(REPORT_MAX+1)
     source,destination=surface_view_evidence(dump_data,(src,dst))
-    window=marker_window(dump_data)
+    marker_counts=[]
+    window=marker_window(dump_data,coverage=marker_counts)
     print("Original Windows DXGI opening surfaces: stable=true "
           f"source_view_seen={str(source).lower()} destination_view_seen={str(destination).lower()} "
           "draw_bound=false azahar=false")
     if window is None:
-        print("Original Windows DXGI opening marker window: markers=false draw_bound=false azahar=false")
+        print(f"Original Windows DXGI opening marker window: markers=false created={marker_counts[0]} "
+              f"copied={marker_counts[1]} draw_bound=false azahar=false")
         return
     marked_src,marked_dst=surface_view_evidence(dump_data,window[2:])
     selected=window_candidates(root/"opening-private-pair"/"draw-candidates.private.json",window,shader_pass)

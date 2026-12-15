@@ -138,21 +138,27 @@ class OpeningTraceScope(unittest.TestCase):
         with self.assertRaises(ValueError):
             trace.surface_view_evidence(rows+b"\n"+rows,(0xabc,0xdef))
 
-    def test_marker_window_uses_trace_identity_and_requires_all_four_roles(self):
+    def test_marker_window_checks_stock_sources_and_proven_copy_destinations(self):
         rows=[]
-        for role,ptr in enumerate(("0xabc","0xdef","0xabc","0xdef")):
+        for role,(width,ptr) in enumerate(zip(trace.MARKER_WIDTHS,("0xabc","0xdef","0xabc","0xdef"))):
             rows.append(
-                f"{10+role} ID3D11Texture2D::SetPrivateData(this = {ptr}, "
-                f"guid = {{Data1 = {trace.MARKER_GUID_BASE+role}, Data2 = 8449, Data3 = 16642, "
-                "Data4 = {17, 29, 37, 49, 61, 73, 91, 103}}, DataSize = 1, pData = blob(1)) = S_OK")
+                f"{10+2*role} ID3D11Device::CreateTexture2D(this = 0x100, pDesc = &{{Width = {width}, "
+                f"Height = 17, MipLevels = 1, ArraySize = 1, Format = DXGI_FORMAT_R8G8B8A8_UNORM}}, "
+                f"pInitialData = NULL, ppTexture2D = &0x20{role}) = S_OK")
+            rows.append(
+                f"{11+2*role} ID3D11DeviceContext::CopySubresourceRegion(this = 0x99, pDstResource = 0x20{role}, "
+                f"DstSubresource = 0, DstX = {1+role}, DstY = 2, DstZ = 0, pSrcResource = {ptr}, "
+                "SrcSubresource = 0, pSrcBox = &{left = 0, top = 0, front = 0, right = 1, bottom = 1, back = 1})")
         data="\n".join(rows).encode()
-        self.assertEqual(trace.marker_window(data),(11,12,0xabc,0xdef))
-        self.assertIsNone(trace.marker_window(data.replace(b"DataSize = 1",b"DataSize = 0")))
-        for other in ("\n".join(rows[:3]).encode(),data+b"\n"+rows[0].encode(),
-                      data.replace(rows[3].encode(),rows[3].replace("0xdef","0x999").encode()),
-                      data.replace(b"S_OK",b"E_FAIL")):
+        coverage=[]
+        self.assertEqual(trace.marker_window(data,coverage=coverage),(13,15,0xabc,0xdef))
+        self.assertEqual(coverage,[4,4])
+        self.assertIsNone(trace.marker_window("\n".join(rows[:-1]).encode()))
+        for bad in (data.replace(rows[-1].encode(),rows[-1].replace("0xdef","0x999").encode()),
+                    data.replace(b"DstX = 4",b"DstX = 3"),
+                    data.replace(rows[-1].encode(),rows[-1].replace("0x99","0xa9").encode())):
             with self.assertRaises(ValueError):
-                trace.marker_window(other)
+                trace.marker_window(bad)
 
     def test_candidates_must_be_strictly_between_markers_and_same_pass(self):
         rows=[{"draw_call":call,"shader_pass":ps}

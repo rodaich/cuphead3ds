@@ -5,7 +5,6 @@ using System.Collections.Generic;
 using System.Globalization;
 using System.IO;
 using System.Reflection;
-using System.Runtime.InteropServices;
 using UnityEngine;
 
 public static class CupheadUnityBootAudioObservation
@@ -722,28 +721,26 @@ public static class CupheadUnityBootAudioObservation
         });
     }
 
-    [UnmanagedFunctionPointer(CallingConvention.StdCall)]
-    private delegate int SetD3DChildData(IntPtr self,ref Guid key,uint size,IntPtr data);
-
-    // ID3D11Resource derives from ID3D11DeviceChild. Use only its public
-    // SetPrivateData ABI (IUnknown slots, GetDevice, GetPrivateData, then slot 5).
-    // No COM ownership is taken, and no game metadata key is read or replaced.
-    private static void MarkOpeningD3DResource(IntPtr resource,int role)
+    private static void MarkOpeningD3DResource(RenderTexture surface,int role)
     {
-        Check(resource!=IntPtr.Zero && role>=0 && role<4,"opening_d3d_marker_scope");
-        IntPtr vtable=Marshal.ReadIntPtr(resource);
-        Check(vtable!=IntPtr.Zero,"opening_d3d_marker_table");
-        IntPtr entry=Marshal.ReadIntPtr(vtable,5*IntPtr.Size);
-        Check(entry!=IntPtr.Zero,"opening_d3d_marker_entry");
-        var setData=(SetD3DChildData)Marshal.GetDelegateForFunctionPointer(entry,typeof(SetD3DChildData));
-        var key=new Guid(unchecked((int)0xd0c30a10)+role,0x2101,0x4102,17,29,37,49,61,73,91,103);
-        IntPtr payload=Marshal.AllocHGlobal(1);
+        Check(role>=0 && role<4 && surface.antiAliasing==1 &&
+              (SystemInfo.copyTextureSupport & UnityEngine.Rendering.CopyTextureSupport.Basic)!=0,
+              "opening_copy_marker_scope");
+        int[] widths={61,67,71,73};
+        var readWrite=surface.sRGB?RenderTextureReadWrite.sRGB:RenderTextureReadWrite.Linear;
+        RenderTexture marker=null;
         try {
-            Marshal.WriteByte(payload,1);
-            Check(setData(resource,ref key,1,payload)==0,"opening_d3d_marker_write");
-            Check(setData(resource,ref key,0,IntPtr.Zero)==0,"opening_d3d_marker_clear");
+            marker=new RenderTexture(widths[role],17,0,surface.format,readWrite);
+            marker.antiAliasing=1;
+            marker.useMipMap=false;
+            Check(marker.Create() && marker.format==surface.format && marker.sRGB==surface.sRGB,
+                  "opening_copy_marker_create");
+            // Use the engine's render queue, not raw COM access. Only read a
+            // single pixel from the stock resource into a disposable target.
+            Graphics.CopyTexture(surface,0,0,0,0,1,1,marker,0,0,role+1,2);
+            Check(marker.GetNativeTexturePtr()!=IntPtr.Zero,"opening_copy_marker_sync");
         } finally {
-            Marshal.FreeHGlobal(payload);
+            if (marker!=null) UnityEngine.Object.Destroy(marker);
         }
     }
 
@@ -766,8 +763,8 @@ public static class CupheadUnityBootAudioObservation
             Check(src!=0 && dst!=0 && src!=dst && frame>=0 && Time.frameCount==frame,
                   "opening_surfaces_identity");
             int role=point=="before"?0:2;
-            MarkOpeningD3DResource(srcPointer,role);
-            MarkOpeningD3DResource(dstPointer,role+1);
+            MarkOpeningD3DResource(input,role);
+            MarkOpeningD3DResource(destination,role+1);
             Check(Time.frameCount==frame,"opening_d3d_marker_frame");
             writer.Write("cuphead-opening-surface-ids-v1");
             Word(writer,frame);
