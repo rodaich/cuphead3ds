@@ -29,6 +29,10 @@ class TracePriorTest(unittest.TestCase):
             view=dict(width=1,height=1,samples=1,mip=0)
             target=dict(binding,source=view,destination=view)
             self.assertTrue(verify_prior(root,binding,marker,target))
+            self.assertEqual(verify_prior(root,binding,marker,target,dict(binding,desc={"write_mask":7})),
+                             (True,False))
+            self.assertEqual(verify_prior(root,binding,marker,target,dict(binding,desc={"write_mask":15})),
+                             (True,True))
             with self.assertRaises(ValueError):
                 verify_prior(root,binding,marker,dict(target,draw_call=71))
             rec("surfaces-after",ids.replace(" 285 "," 286 ")+"end\n")

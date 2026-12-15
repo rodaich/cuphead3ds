@@ -23,7 +23,7 @@ def receipt(records,name,cap):
     return bounded(path,cap).replace(b"\r\n",b"\n")
 
 
-def verify_prior(records,binding,marker,target):
+def verify_prior(records,binding,marker,target,output=None):
     draw,p=binding["draw_call"],binding["shader_pass"]
     need(type(draw) is int and draw>0 and type(p) is int and 0<=p<3 and
          marker["shader_pass"]==p and marker["shader_candidates"]==[draw] and
@@ -50,7 +50,14 @@ def verify_prior(records,binding,marker,target):
          target["source"]["samples"]==1 and target["source"]["mip"]==0)
     opening_readback(records,blit) # authenticates original source and post-draw bytes
     post=bounded(records/"opening-destination.private.rgba",4*w*h)
-    return raw!=post
+    if output is None:
+        return raw!=post
+    need(output["draw_call"]==draw and output["shader_pass"]==p)
+    mask=output.get("desc",{}).get("write_mask")
+    need(type(mask) is int and 0<=mask<=15)
+    # Check preservation in Unity's converted RGBA32 domain only.
+    unchanged=all(raw[i::4]==post[i::4] for i in range(4) if not (mask&(1<<i)))
+    return raw!=post,unchanged
 
 
 def main():
@@ -59,14 +66,15 @@ def main():
     a=parser.parse_args()
     try:
         root=a.root.resolve(strict=True)
-        changed=verify_prior(root/"receipts",load(root/"opening-draw-binding.private.json",4096),
+        changed,unchanged=verify_prior(root/"receipts",load(root/"opening-draw-binding.private.json",4096),
                              load(root/"opening-marker-window.private.json",4096),
-                             load(root/"opening-target-state.private.json",65536))
+                             load(root/"opening-target-state.private.json",65536),
+                             load(root/"opening-output-state.private.json",65536))
     except (OSError,ValueError,KeyError,TypeError,IndexError):
         print("Original Windows DXGI opening pixel reference: phase=unverified azahar=false")
         return 1
     print("Original Windows DXGI opening pixel reference: phase=verified format=unity_rgba32 "
-          f"destination_changed={str(changed).lower()} native_comparison=false azahar=false")
+          f"destination_changed={str(changed).lower()} masked_channels_preserved={str(unchanged).lower()} native_comparison=false azahar=false")
     return 0
 
 

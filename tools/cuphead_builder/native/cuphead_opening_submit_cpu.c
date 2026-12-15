@@ -77,7 +77,8 @@ static int draw(Submission *s) {
     const CupOpeningFragmentPass *vertex=&cup_original_opening_cpu_vertices[t->pass];
     uint32_t vs[CUP_OPENING_RASTER_WORDS],ps[CUP_OPENING_RASTER_WORDS];
     if (!active(s) || s->config.capture(s->config.context,t,s->numbers,&d)!=1 ||
-        !active(s) || d.proof!=CUP_OPENING_CPU_STATE ||
+        !active(s) || (d.proof!=CUP_OPENING_CPU_STATE &&
+         d.proof!=(CUP_OPENING_CPU_STATE|CUP_OPENING_CPU_MASKED_COLOR)) ||
         !vertex_words(s,vertex,vs) ||
         !cup_opening_pack_fragment_constants(p,&cup_original_opening_fragment_constants[t->pass],
             s->numbers,t->pass,t->epoch,sample_epoch,pixel_builtin,s,ps,p->constant_count))
@@ -90,7 +91,10 @@ static int draw(Submission *s) {
         {v->corners[0],v->corners[1],v->corners[2],v->corners[3]},ps,
         v->count,p->constant_count,geometry.diagonal
     };
-    if (!cup_opening_raster_quad(p,&quad,&samples,t->epoch,&d.scratch) || !active(s))
+    int masked=(d.proof&CUP_OPENING_CPU_MASKED_COLOR)!=0;
+    if ((masked && (!d.write_mask || d.write_mask>=15u)) ||
+        !cup_opening_raster_quad_masked(p,&quad,&samples,t->epoch,&d.scratch,
+                                      masked ? d.write_mask : 15u,masked ? &d.prior : 0) || !active(s))
         return 0;
     return s->config.publish(s->config.context,t,&d.scratch)==1;
 }

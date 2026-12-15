@@ -8,7 +8,8 @@ enum {
     CUP_OPENING_CPU_LINEAR_RGBA8=2u,
     CUP_OPENING_CPU_NO_OUTPUT_TESTS=4u, /* no blend/depth/stencil/culling/MSAA/discard */
     CUP_OPENING_CPU_CENTER_INTERPOLATION=8u,
-    CUP_OPENING_CPU_STATE=15u
+    CUP_OPENING_CPU_STATE=15u,
+    CUP_OPENING_CPU_MASKED_COLOR=16u
 };
 typedef struct {
     uint32_t generation,epoch,frame,pass;
@@ -18,6 +19,10 @@ typedef struct {
     CupOpeningBlitTopology ia;
     CupOpeningRasterSurface scratch;
     uint32_t proof;
+    /* Required only with MASKED_COLOR. Capture proves this prior is the same
+       destination at this ticket, before the current original draw. */
+    uint32_t write_mask;
+    CupOpeningRasterPrior prior;
 } CupOpeningCpuDraw;
 typedef struct {
     void *context;

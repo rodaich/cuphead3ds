@@ -17,6 +17,12 @@ typedef struct {
     size_t bytes;
 } CupOpeningRasterSurface;
 
+typedef struct {
+    const uint8_t *rgba;
+    uint32_t width,height,stride,epoch;
+    size_t bytes;
+} CupOpeningRasterPrior;
+
 /* Restricted original Blit path. The owner must prove fullscreen viewport
  * coverage, equal positive clip W, center (non-centroid) interpolants, an
  * unblended linear RGBA8 target, and no depth/stencil/culling/MSAA/discard.
@@ -24,4 +30,9 @@ typedef struct {
  * Output is unpublished scratch: discard it entirely on any failure. */
 int cup_opening_raster_quad(const CupOpeningFragmentPass *,const CupOpeningScreenQuad *,
     const CupOpeningPreparedSamples *,uint32_t epoch,CupOpeningRasterSurface *);
+/* Color overwrite with a verified restricted RGBA write mask (bit 0 is R).
+ * An immutable old target from the same draw epoch is required for partial masks. */
+int cup_opening_raster_quad_masked(const CupOpeningFragmentPass *,const CupOpeningScreenQuad *,
+    const CupOpeningPreparedSamples *,uint32_t epoch,CupOpeningRasterSurface *,
+    uint32_t write_mask,const CupOpeningRasterPrior *);
 #endif

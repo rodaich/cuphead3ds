@@ -1,8 +1,8 @@
 #include "cuphead_opening_raster.h"
-#include <math.h>
 
 typedef union {float f;uint32_t w;} Word;
 static float fl(uint32_t w) { Word x={.w=w}; return x.f; }
+static int finite_word(uint32_t w) { return (w&0x7f800000u)!=0x7f800000u; }
 
 static int overlap(const void *p,size_t n,const void *q,size_t m) {
     const uintptr_t a=(uintptr_t)p,b=(uintptr_t)q;
@@ -30,8 +30,9 @@ static void weights(unsigned diagonal,float u,float v,float w[4]) {
         else { w[0]=0.f;w[1]=1.f-v;w[2]=1.f-u;w[3]=u+v-1.f; }
     }
 }
-int cup_opening_raster_quad(const CupOpeningFragmentPass *pass,const CupOpeningScreenQuad *quad,
-    const CupOpeningPreparedSamples *textures,uint32_t epoch,CupOpeningRasterSurface *dst) {
+int cup_opening_raster_quad_masked(const CupOpeningFragmentPass *pass,const CupOpeningScreenQuad *quad,
+    const CupOpeningPreparedSamples *textures,uint32_t epoch,CupOpeningRasterSurface *dst,
+    uint32_t write_mask,const CupOpeningRasterPrior *prior) {
     if (!pass || !pass->eval || !quad || !dst || !dst->rgba || !textures ||
         !epoch || epoch!=textures->epoch || textures->count>CUP_OPENING_MAX_SITES ||
         quad->diagonal>1 || quad->varying_count!=pass->varying_count ||
@@ -42,6 +43,13 @@ int cup_opening_raster_quad(const CupOpeningFragmentPass *pass,const CupOpeningS
         (quad->constant_count && (!quad->constants ||
          overlap(quad->constants,4u*quad->constant_count,dst->rgba,dst->bytes))))
         return 0;
+    if (!write_mask || write_mask>15u ||
+        (write_mask!=15u && (!prior || !prior->rgba || prior->epoch!=epoch ||
+         prior->width!=dst->width || prior->height!=dst->height ||
+         prior->stride<4u*prior->width || prior->bytes<4u*prior->width ||
+         prior->height-1u>(prior->bytes-4u*prior->width)/prior->stride ||
+         overlap(prior,sizeof *prior,dst->rgba,dst->bytes) ||
+         overlap(prior->rgba,prior->bytes,dst->rgba,dst->bytes)))) return 0;
     if (overlap(pass,sizeof *pass,dst->rgba,dst->bytes) ||
         overlap(quad,sizeof *quad,dst->rgba,dst->bytes) ||
         overlap(dst,sizeof *dst,dst->rgba,dst->bytes) ||
@@ -51,7 +59,7 @@ int cup_opening_raster_quad(const CupOpeningFragmentPass *pass,const CupOpeningS
         if (quad->varying_count && (!quad->corners[k] ||
             overlap(quad->corners[k],4u*quad->varying_count,dst->rgba,dst->bytes))) return 0;
         for (unsigned j=0;j<quad->varying_count;j++)
-            if (!isfinite(fl(quad->corners[k][j]))) return 0;
+            if (!finite_word(quad->corners[k][j])) return 0;
     }
     for (unsigned i=0;i<textures->count;i++) {
         const CupOpeningSampler *s=&textures->sites[i].view;
@@ -77,11 +85,21 @@ int cup_opening_raster_quad(const CupOpeningFragmentPass *pass,const CupOpeningS
             }
             if (pass->eval(in,quad->constants,cup_opening_sample_bound,&sample,rgba)!=1) return 0;
             uint8_t *out=dst->rgba+(size_t)y*dst->stride+4u*x;
+            const uint8_t *old=write_mask==15u ? 0 : prior->rgba+(size_t)y*prior->stride+4u*x;
             for (unsigned i=0;i<4;i++) {
-                const float v=fl(rgba[i]);
-                if (!isfinite(v)) return 0;
-                out[i]=unorm(v);
+                if (!(write_mask&(1u<<i))) {
+                    out[i]=old[i];
+                    continue;
+                }
+                if (!finite_word(rgba[i])) return 0;
+                out[i]=unorm(fl(rgba[i]));
             }
         }
     return 1;
+}
+
+
+int cup_opening_raster_quad(const CupOpeningFragmentPass *pass,const CupOpeningScreenQuad *quad,
+    const CupOpeningPreparedSamples *textures,uint32_t epoch,CupOpeningRasterSurface *dst) {
+    return cup_opening_raster_quad_masked(pass,quad,textures,epoch,dst,15u,0);
 }

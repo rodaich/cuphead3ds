@@ -173,7 +173,8 @@ def classes(output):
             else:
                 flags.append(key+"_enum_unresolved")
     if d["write_mask"]!=15:
-        flags.append("partial_color_write")
+        channels="".join(c for i,c in enumerate("rgba") if d["write_mask"]&(1<<i))
+        flags.append("write_"+(channels or "none"))
     if not output["sample_mask"]&1:
         flags.append("sample_disabled")
     return ",".join(flags) or "full_color_write"

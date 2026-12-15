@@ -74,6 +74,12 @@ static int capture(void *ctx,const CupOpeningCpuTicket *t,const CupOpeningMateri
     if (mode==1) out->proof &= ~CUP_OPENING_CPU_NO_OUTPUT_TESTS;
     if (mode==2) out->ia.triangles[4]=1;
     if (mode==3) ++backend.frame;
+    if (mode>=9 && mode<=13) {
+        out->proof|=CUP_OPENING_CPU_MASKED_COLOR;
+        out->write_mask=mode==12 ? 15u : 5u;
+        out->prior=(CupOpeningRasterPrior){mode==11 ? scratch : target,2,1,8,
+                                        mode==10 ? epoch-1u : epoch,mode==13 ? 7u : 8u};
+    }
     return 1;
 }
 static int builtin(void *ctx,const CupOpeningCpuTicket *t,unsigned pixel,
@@ -150,5 +156,15 @@ int main(void) {
     const uint8_t expected[]={11,44,255,255,11,44,255,255};
     assert(captures==9 && views>=2 && publishes==1 && !backend.busy &&
            memcmp(target,expected,sizeof target)==0);
+    const uint8_t before[]={77,78,79,80,81,82,83,84};
+    memcpy(target,before,sizeof target);
+    for (mode=10;mode<=13;++mode) {
+        assert(!cup_opening_submit_cpu(&backend,7,9,&source,&destination,&material,1,&numeric));
+        assert(publishes==1 && !backend.busy && memcmp(target,before,sizeof target)==0);
+    }
+    mode=9;
+    assert(cup_opening_submit_cpu(&backend,7,9,&source,&destination,&material,1,&numeric));
+    const uint8_t merged[]={11,78,255,80,11,82,255,84};
+    assert(publishes==2 && !backend.busy && memcmp(target,merged,sizeof target)==0);
     return 0;
 }
