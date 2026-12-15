@@ -173,3 +173,60 @@ int cup_u_pack_opening_sprite_vertices(const CupSpriteOrthoProjection *p,uint64_
         (void)opening_vertex(p,&camera,xyz[n],attr+n,out+n);
     return 1;
 }
+
+static int same_render_key(CupRenderObjectKey a,CupRenderObjectKey b)
+{
+    return a.file==b.file && a.path_lo==b.path_lo && a.path_hi==b.path_hi;
+}
+
+int cup_u_prepare_opening_sprite_packet(const CupSpriteOrthoProjection *p,uint64_t frame,
+    uint32_t aspect_binary32,const CupOpeningPageMesh *mesh,const CupStageSpritePageRoute *route,
+    const CupBoundSpriteLinks *links,uint32_t ordinal,uint32_t order,
+    CupPicaSpriteVertex *vertices,uint32_t capacity,CupPicaSpriteDraw *out)
+{
+    CupOpeningOrthoProjection camera;
+    CupSpriteRendererAppearance a;
+    CupRenderObjectKey key;
+    const unsigned char *sprite=0,*material=0;
+    uint32_t count,active;
+    if (!p || !mesh || !route || !vertices || !out ||
+        !mesh->xyz || !mesh->uv || !mesh->indices || !mesh->vertices || mesh->vertices>capacity ||
+        mesh->vertices>CUP_PICA_SPRITE_MAX || !mesh->index_count ||
+        mesh->index_count>CUP_PICA_SPRITE_MAX || mesh->index_count%3u || order==UINT32_MAX ||
+        mesh->page.page>=256u || !route->color.file || !(route->color.path_lo||route->color.path_hi) ||
+        route->alpha.file || route->alpha.path_lo || route->alpha.path_hi ||
+        mesh->page.file!=route->color.file || mesh->page.path_lo!=route->color.path_lo ||
+        mesh->page.path_hi!=route->color.path_hi ||
+        !same_render_key(mesh->renderer,route->renderer) || !same_render_key(mesh->sprite,route->sprite) ||
+        !cup_u_read_renderer_source(links,p->renderer,&key) || !same_render_key(key,mesh->renderer) ||
+        !cup_u_read_sprite_link(links,p->renderer,&sprite,&count) || ordinal>=count ||
+        !cup_u_read_render_asset_key(sprite,CUP_U_SPRITE_ASSET,&key) || !same_render_key(key,mesh->sprite) ||
+        !cup_u_read_material_link(links,p->renderer,ordinal,&material) ||
+        !cup_u_read_render_asset_key(material,CUP_U_MATERIAL_ASSET,&key) || !same_render_key(key,mesh->material) ||
+        !snapshot(p,400u,240u,frame) ||
+        !cup_u_read_transform_owner_active_in_hierarchy(p->renderer_transform,CUP_NATIVE_TRANSFORM,&active) ||
+        active!=1u || !cup_u_read_sprite_renderer_appearance(p->renderer,&a) ||
+        !cup_opening_ortho_projection(&p->camera_state,&p->camera_pose,aspect_binary32,&camera))
+        return 0;
+    for (uint32_t i=0;i<mesh->index_count;++i)
+        if (mesh->indices[i]>=mesh->vertices) return 0;
+    CupOpeningSpriteAttributes attr;
+    for (unsigned i=0;i<4;++i) attr.rgba[i]=a.rgba[i];
+    for (uint32_t n=0;n<mesh->vertices;++n) {
+        CupPicaSpriteVertex v;
+        if (mesh->xyz[n][2]&UINT32_C(0x7fffffff)) return 0;
+        for (unsigned i=0;i<2;++i) {
+            const uint32_t uv=mesh->uv[n][i];
+            if (uv>UINT32_C(0x3f800000) && uv!=UINT32_C(0x80000000)) return 0;
+            attr.uv[i]=uv;
+        }
+        if (!opening_vertex(p,&camera,mesh->xyz[n],&attr,&v)) return 0;
+    }
+    for (uint32_t n=0;n<mesh->vertices;++n) {
+        attr.uv[0]=mesh->uv[n][0];attr.uv[1]=mesh->uv[n][1];
+        (void)opening_vertex(p,&camera,mesh->xyz[n],&attr,vertices+n);
+    }
+    *out=(CupPicaSpriteDraw){links,p->renderer,sprite,material,ordinal,order,vertices,mesh->indices,
+                            mesh->vertices,mesh->index_count};
+    return 1;
+}

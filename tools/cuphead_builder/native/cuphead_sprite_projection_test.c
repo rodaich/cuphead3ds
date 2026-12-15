@@ -11,6 +11,61 @@ static unsigned char *make(uint32_t tag,uint32_t bytes,unsigned char *owner)
     return p && cup_u_register(p,owner?owner:p) ? p : 0;
 }
 
+static unsigned char *asset_s,*asset_m;
+static const unsigned char *resolve(void *ctx,uint32_t type,CupRenderObjectKey key)
+{
+    if (ctx || key.file!=2 || key.path_hi) return 0;
+    if (type==CUP_U_SPRITE_ASSET && key.path_lo==9) return asset_s;
+    if (type==CUP_U_MATERIAL_ASSET && key.path_lo==11) return asset_m;
+    return 0;
+}
+static CupBoundSpriteLinks links;
+static CupPicaSpriteVertex packet_vertices[3];
+static CupPicaSpriteDraw packet;
+static const uint32_t mesh_xyz[3][3]={{0x40000000u,0x40800000u,0},{0,0,0},{0x3f800000u,0,0}};
+static uint32_t mesh_uv[3][2]={{0x3e800000u,0x3f400000u},{0,0x3f800000u},{0x3f800000u,0}};
+static uint16_t mesh_indices[3]={0,2,1};
+static const CupRenderObjectKey materials[]={{2,11,0}};
+static const CupSpriteAuthoredLinks authored={{1,3,0},{2,9,0},materials,1u};
+static const CupStageSpritePageRoute route={{1,3,0},{2,9,0},{4,5,0},{0,0,0}};
+static CupOpeningPageMesh mesh={{1,3,0},{2,9,0},{2,11,0},{4,5,0,2},
+                               mesh_xyz,mesh_uv,mesh_indices,3,3};
+
+static int prepare_packet(CupSpriteOrthoProjection *view,uint64_t frame)
+{
+    return cup_u_prepare_opening_sprite_packet(view,frame,0x40000000u,&mesh,&route,&links,0,7,
+                                               packet_vertices,3,&packet);
+}
+
+static int check_packet(CupSpriteOrthoProjection *view)
+{
+    asset_s=cup_u_new_render_asset_identity(CUP_U_SPRITE_ASSET,mesh.sprite);
+    asset_m=cup_u_new_render_asset_identity(CUP_U_MATERIAL_ASSET,mesh.material);
+    if (!asset_s || !asset_m ||
+        !cup_u_bind_sprite_links(&links,view->renderer,mesh.renderer,&authored,resolve,0) ||
+        !prepare_packet(view,22) || packet.vertices!=packet_vertices ||
+        packet.renderer!=view->renderer || packet.sprite!=asset_s || packet.material!=asset_m ||
+        packet.order!=7 || packet.indices!=mesh_indices || packet.indices[1]!=2 ||
+        packet.vertices[0].clip[0]!=2.0f || packet.vertices[0].uv[1]!=0.75f ||
+        packet.vertices[0].color[1]!=0.5f)
+        return 0;
+    packet.order=77;
+    packet_vertices[0].clip[0]=7.0f;
+    if (prepare_packet(view,23)) return 0;
+    mesh.page.path_lo++;
+    if (prepare_packet(view,22)) return 0;
+    mesh.page.path_lo--;
+    mesh.material.path_lo++;
+    if (prepare_packet(view,22)) return 0;
+    mesh.material.path_lo--;
+    mesh_indices[2]=3;
+    if (prepare_packet(view,22)) return 0;
+    mesh_indices[2]=1;
+    mesh_uv[2][1]=0x3f800001u;
+    if (prepare_packet(view,22) || packet.order!=77 || packet_vertices[0].clip[0]!=7.0f) return 0;
+    return 1;
+}
+
 int main(void)
 {
     if (!cup_rt_bind_arena(arena,sizeof arena)) return 1;
@@ -28,7 +83,7 @@ int main(void)
     const CupTransformPoseWords rp={{0x41200000u,0x41a00000u,0x40800000u},{0,0,0,0x3f800000u},
                                      {0x40000000u,0xbf800000u,0x3f800000u}};
     const CupCameraAuthoredState settings={1,1,0x41000000u,0x42b40000u,0,0x42000000u,0,1u<<17};
-    CupSpriteRendererAppearance presentation={1,0,0,0,0,0,{0x3f800000u,0x3f800000u,0x3f800000u,0x3f800000u}};
+    CupSpriteRendererAppearance presentation={1,0,0,0,0,0,{0x3f800000u,0x3f000000u,0x3f800000u,0x3f800000u}};
     CupSpriteOrthoProjection projected={
         cup_rt_generation(),400,240,22,c,ct,r,rt,settings,cp,rp,
         /* This fixture deliberately includes an observed shear; the runtime
@@ -90,6 +145,7 @@ int main(void)
     pica[0].clip[0]=7.0f;
     if (cup_u_pack_opening_sprite_vertices(&projected,22,0x40000000u,points,attributes,2,pica) ||
         pica[0].clip[0]!=7.0f) return 14;
+    if (!check_packet(&projected)) return 15;
     if (!cup_rt_bind_arena(other,sizeof other) ||
         cup_u_project_orthographic_sprite(&projected,400,240,22,points,2,out) || out[0][0]!=7)
         return 12;

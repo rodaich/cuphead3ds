@@ -7,6 +7,7 @@
 #include "cuphead_title_sprite_bindings.h"
 #include "cuphead_stage_sprite_pages.h"
 #include "cuphead_pica_sprite_draw.h"
+#include "cuphead_sprite_projection.h"
 
 typedef struct {
     CupBootStartPipelineServices pipeline;
@@ -87,5 +88,12 @@ bool cup_original_device_boot_submit_sprite(CupOriginalDeviceBoot *,uint32_t gen
     uint32_t epoch,uint32_t frame,const unsigned char *transform,const CupStageSpritePageRoute *,
     uint32_t page,const CupPicaSpriteDraw *,CupOpeningSpriteAuthority,void *,
     CupPicaPageCache *,CupPicaSpriteFrame *);
+/* Project authenticated page geometry, then issue the existing scoped
+ * submission. Uses caller-owned vertex storage, not a per-draw arena. */
+bool cup_original_device_boot_submit_opening_mesh(CupOriginalDeviceBoot *,
+    uint32_t generation,uint32_t epoch,uint32_t frame,const CupSpriteOrthoProjection *,
+    uint32_t aspect_binary32,const CupOpeningPageMesh *,const CupStageSpritePageRoute *,
+    uint32_t material_ordinal,uint32_t draw_order,CupPicaSpriteVertex *,uint32_t vertex_capacity,
+    CupOpeningSpriteAuthority,void *,CupPicaPageCache *,CupPicaSpriteFrame *);
 #endif
 #endif

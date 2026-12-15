@@ -3,6 +3,7 @@
 
 #include "cuphead_unity_objects.h"
 #include "cuphead_pica_sprite_draw.h"
+#include "cuphead_stage_sprite_pages.h"
 #include "cuphead_unity_scene_view_state.h"
 
 #define CUP_SPRITE_PROJECT_LIMIT 768u
@@ -48,4 +49,24 @@ typedef struct {
 int cup_u_pack_opening_sprite_vertices(const CupSpriteOrthoProjection *,uint64_t frame,
     uint32_t aspect_binary32,const uint32_t (*xyz)[3],const CupOpeningSpriteAttributes *,
     uint32_t count,CupPicaSpriteVertex *);
+
+typedef struct {
+    CupRenderObjectKey renderer,sprite,material;
+    CupPicaPageKey page;
+    const uint32_t (*xyz)[3];
+    const uint32_t (*uv)[2];
+    const uint16_t *indices;
+    uint32_t vertices,index_count;
+} CupOpeningPageMesh;
+
+/* Join one privately verified single-page mesh with current poses and exact
+ * renderer tint. Only for a material independently verified to use this
+ * direct vertex tint and a single color plane. Inputs, out and vertex
+ * storage are disjoint; caller keeps the packet alive until submission.
+ * Scene membership, material/sampler state and Unity order are authorized
+ * again by the opening boot submitter inside the live camera draw. */
+int cup_u_prepare_opening_sprite_packet(const CupSpriteOrthoProjection *,uint64_t frame,
+    uint32_t aspect_binary32,const CupOpeningPageMesh *,const CupStageSpritePageRoute *,
+    const CupBoundSpriteLinks *,uint32_t material_ordinal,uint32_t draw_order,
+    CupPicaSpriteVertex *,uint32_t vertex_capacity,CupPicaSpriteDraw *);
 #endif

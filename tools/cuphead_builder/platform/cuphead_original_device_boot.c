@@ -189,4 +189,21 @@ bool cup_original_device_boot_submit_sprite(CupOriginalDeviceBoot *d,uint32_t g,
     d->opening_sprite_preparing=0;
     return submitted;
 }
+
+bool cup_original_device_boot_submit_opening_mesh(CupOriginalDeviceBoot *d,uint32_t g,uint32_t epoch,
+    uint32_t frame,const CupSpriteOrthoProjection *view,uint32_t aspect,const CupOpeningPageMesh *mesh,
+    const CupStageSpritePageRoute *route,uint32_t ordinal,uint32_t order,
+    CupPicaSpriteVertex *vertices,uint32_t capacity,CupOpeningSpriteAuthority authority,void *context,
+    CupPicaPageCache *cache,CupPicaSpriteFrame *render)
+{
+    if (!d || d->opening_sprite_preparing || !view || view->generation!=g ||
+        !render || render->owner!=render || render->submitting || render->next_order!=order)
+        return false;
+    const CupBoundSpriteLinks *links=cup_original_device_boot_opening_sprite(d,g,epoch,frame,view->renderer);
+    CupPicaSpriteDraw packet;
+    return links && cup_u_prepare_opening_sprite_packet(view,frame,aspect,mesh,route,links,ordinal,order,
+                              vertices,capacity,&packet) &&
+        cup_original_device_boot_submit_sprite(d,g,epoch,frame,view->renderer_transform,route,mesh->page.page,
+                              &packet,authority,context,cache,render);
+}
 #endif
