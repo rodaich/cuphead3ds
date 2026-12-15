@@ -180,7 +180,8 @@ def pair_index(path):
         for stage in ("progVertex","progFragment"):
             variants=entry[stage]
             need(isinstance(variants,list) and len(variants)==1)
-            digest=variants[0]["shader_sha256"]
+            # Create*Shader receives the entire DXBC container, not the SHDR/SHEX chunk.
+            digest=variants[0]["sha256"]
             need(isinstance(digest,str) and re.fullmatch(r"[0-9a-f]{64}",digest))
             pair.append(digest)
         key=tuple(pair)
@@ -189,9 +190,10 @@ def pair_index(path):
     return result
 
 
-def match_pairs(data,pairs,blob):
+def match_pairs(data,pairs,blob,*,coverage=None):
     """Recognize genuine shader pairs at a trace draw, not a scene or a managed call."""
     need(0<len(data)<=REPORT_MAX)
+    known={stage:{pair[i] for pair in pairs} for i,stage in enumerate(("Vertex","Pixel"))}
     objects={}
     bound={}
     deferred=set()
@@ -223,15 +225,19 @@ def match_pairs(data,pairs,blob):
             need(addr>0)
             # A new creation cannot inherit the evidence of a recycled address.
             objects.pop(addr,None)
-            payload=re.search(rb', pShaderBytecode = blob\("(blob_call[0-9]+\.bin)"\), BytecodeLength = ([0-9]+), pClassLinkage = NULL,',args)
+            payload=re.search(rb', pShaderBytecode = blob\("(blob_call[0-9]+\.bin)"\), BytecodeLength = ([0-9]+), pClassLinkage = (NULL|0x[0-9a-fA-F]{1,16}),',args)
             if payload:
-                name,size=payload.groups()
+                name,size,linkage=payload.groups()
                 need(name==f"blob_call{call}.bin".encode())
                 size=int(size)
                 if 0<size<=PAIR_BLOB_MAX:
                     raw=blob(name.decode("ascii"),size)
                     need(len(raw)==size)
-                    objects[addr]=(stage,sha256(raw).hexdigest(),call)
+                    digest=sha256(raw).hexdigest()
+                    if coverage is not None and digest in known[stage]:
+                        coverage.add((stage,"creation" if linkage==b"NULL" else "class_linkage",digest))
+                    if linkage==b"NULL" and digest in known[stage]:
+                        objects[addr]=(stage,digest,call)
         elif method=="Release":
             if ret in (b"0",b"0x0"):
                 objects.pop(obj,None)
@@ -258,6 +264,8 @@ def match_pairs(data,pairs,blob):
                     identity=objects.get(addr)
                     if identity and identity[0]==stage:
                         state[idx]=(addr,identity)
+                        if coverage is not None:
+                            coverage.add((stage,"bind",identity[1]))
             elif method in ("Draw","DrawIndexed") and obj not in deferred:
                 vs,ps=bound.get(obj,(None,None))
                 if vs and ps and all(objects.get(addr)==identity for addr,identity in (vs,ps)):
@@ -283,8 +291,14 @@ def locate_pairs(root,index):
         need(stat.S_ISREG(info.st_mode) and info.st_size==size)
         with path.open("rb") as f:
             return f.read(size+1)
+    coverage=set()
     with report.open("rb") as f:
-        found=match_pairs(f.read(REPORT_MAX+1),pairs,blob)
+        found=match_pairs(f.read(REPORT_MAX+1),pairs,blob,coverage=coverage)
+    for stage in ("Vertex","Pixel"):
+        counts=[sum(row[:2]==(stage,phase) for row in coverage)
+                for phase in ("creation","class_linkage","bind")]
+        print(f"Original Windows DXGI opening shader coverage: stage={stage.lower()} "
+              f"created={counts[0]} class_linkage={counts[1]} bound={counts[2]} azahar=false")
     if found:
         (work/"draw-candidates.private.json").write_text(
             json.dumps([{"draw_call":call,"shader_pass":ps} for call,ps in found]),encoding="utf-8")

@@ -90,3 +90,27 @@ class OpeningTraceScope(unittest.TestCase):
                 trace.match_pairs(data,pairs,blob)
         with self.assertRaises(ValueError):
             trace.match_pairs("\n".join(rows).encode(),pairs,lambda n,size: b"")
+
+
+    def test_index_uses_container_not_shader_token_hash(self):
+        pairs=[(trace.sha256(f"container-{i}-vs".encode()).hexdigest(),
+                trace.sha256(f"container-{i}-ps".encode()).hexdigest()) for i in range(3)]
+        passes=[{stage:[{"sha256": digest, "shader_sha256":"a"*64}]
+                 for stage,digest in zip(("progVertex","progFragment"),pair)}
+                for pair in pairs]
+        with tempfile.TemporaryDirectory() as d:
+            index=Path(d)/"index.json"
+            index.write_text(trace.json.dumps({"schema":"cuphead-opening-dxbc-v3","passes":passes}))
+            self.assertEqual(trace.pair_index(index),dict(zip(pairs,range(3))))
+
+    def test_creation_and_binding_coverage_do_not_imply_draw(self):
+        rows,pairs,blob=self.opening_pair()
+        vs,ps=next(iter(pairs))
+        coverage=set()
+        self.assertEqual(trace.match_pairs("\n".join(rows).encode(),pairs,blob,coverage=coverage),[])
+        self.assertEqual(coverage,{("Vertex","creation",vs),("Pixel","creation",ps),
+                                   ("Vertex","bind",vs),("Pixel","bind",ps)})
+        coverage.clear()
+        data="\n".join(rows).replace("pClassLinkage = NULL","pClassLinkage = 0x987").encode()
+        self.assertEqual(trace.match_pairs(data,pairs,blob,coverage=coverage),[])
+        self.assertEqual(coverage,{("Vertex","class_linkage",vs),("Pixel","class_linkage",ps)})
