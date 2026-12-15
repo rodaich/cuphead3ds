@@ -206,7 +206,46 @@ int run_instance(void)
 }
 """
 
+PROJECTION=r"""
+#include "cuphead_opening_camera_projection.h"
+int main(void)
+{
+    CupCameraAuthoredState s={1,1,0x40000000u,0,0x3f800000u,0x40a00000u,0,7};
+    CupTransformPoseWords t={{0x41000000u,0xc0000000u,0x40800000u},
+        {0,0,0,0x3f800000u},{0x3f800000u,0x3f800000u,0x3f800000u}};
+    CupOpeningOrthoProjection p;
+    float clip[4],world[]={12.0f,0.0f,5.0f};
+    if (!cup_opening_ortho_projection(&s,&t,0x40000000u,&p) ||
+        !cup_opening_ortho_clip(&p,world,clip) ||
+        clip[0]!=1.0f || clip[1]!=-1.0f || clip[2]!=-1.0f || clip[3]!=1.0f) return 1;
+    t.rotation[2]=0x3f800000u;
+    t.rotation[3]=0;
+    world[2]=9.0f;
+    if (!cup_opening_ortho_projection(&s,&t,0x40000000u,&p) ||
+        !cup_opening_ortho_clip(&p,world,clip) ||
+        clip[0]!=-1.0f || clip[1]!=1.0f || clip[2]!=0.0f || clip[3]!=1.0f) return 2;
+    world[2]=3.0f;
+    if (!cup_opening_ortho_clip(&p,world,clip) || clip[2]!=-1.5f) return 3;
+    t.rotation[2]=0;
+    if (cup_opening_ortho_projection(&s,&t,0x40000000u,&p)) return 4;
+    t.rotation[3]=0x3f800000u;
+    if (cup_opening_ortho_projection(&s,&t,0x7fc00000u,&p)) return 5;
+    t.scale[2]=0x40000000u;
+    if (cup_opening_ortho_projection(&s,&t,0x40000000u,&p)) return 6;
+    t.scale[2]=0x3f800000u;
+    s.orthographic=0;
+    if (cup_opening_ortho_projection(&s,&t,0x40000000u,&p)) return 7;
+    s.orthographic=1;
+    s.far_clip=s.near_clip;
+    if (cup_opening_ortho_projection(&s,&t,0x40000000u,&p) || p.half_width!=4.0f) return 8;
+    return 0;
+}
+"""
+
 class OpeningCameraForestTests(unittest.TestCase):
+    def test_stock_orthographic_clip_on_tilted_pica_target(self):
+        self.check_program(PROJECTION,("cuphead_opening_camera_projection.c",))
+
     def test_exact_nested_path_and_no_type_guess(self):
         ids,path,bits,render=record()
         self.assertEqual(ids,(2,5,1,4,3))

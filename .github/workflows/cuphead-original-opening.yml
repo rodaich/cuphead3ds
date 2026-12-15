@@ -22,6 +22,7 @@ on:
       - tools/cuphead_builder/platform/cuphead_opening_offscreen_3ds*
       - tools/cuphead_builder/native/cuphead_opening_camera_forest*
       - tools/cuphead_builder/native/cuphead_opening_camera_instance*
+      - tools/cuphead_builder/native/cuphead_opening_camera_projection*
       - tools/cuphead_builder/native/cuphead_opening_grain_source*
       - tools/cuphead_builder/test_cuphead_opening_camera_forest.py
       - tools/cuphead_builder/native/cuphead_opening_submit_gpu*
