@@ -2,6 +2,7 @@
 #define CUPHEAD_SPRITE_PROJECTION_H
 
 #include "cuphead_unity_objects.h"
+#include "cuphead_pica_sprite_draw.h"
 #include "cuphead_unity_scene_view_state.h"
 
 #define CUP_SPRITE_PROJECT_LIMIT 768u
@@ -33,4 +34,18 @@ typedef struct {
 int cup_u_project_orthographic_sprite(const CupSpriteOrthoProjection *,uint32_t width,uint32_t height,
     uint64_t frame,const uint32_t (*local_xyz)[3],uint32_t count,float (*clip)[4]);
 
+typedef struct {
+    uint32_t uv[2],rgba[4];
+} CupOpeningSpriteAttributes;
+
+/* Construct the PICA vertex buffer for an actual live SpriteRenderer on the
+ * stock opening camera. Use the observed sprite local-to-world matrix,
+ * including authored flip/shear, not a reconstruction from lossyScale.
+ * Ignore world_to_gpu_clip in the snapshot: use the validated tilted camera
+ * projection. Supply verified final page UVs and vertex colors. The owner
+ * still proves stock camera/viewport, scene membership, texture/material
+ * pairing, and submission order. All storage must be disjoint. */
+int cup_u_pack_opening_sprite_vertices(const CupSpriteOrthoProjection *,uint64_t frame,
+    uint32_t aspect_binary32,const uint32_t (*xyz)[3],const CupOpeningSpriteAttributes *,
+    uint32_t count,CupPicaSpriteVertex *);
 #endif

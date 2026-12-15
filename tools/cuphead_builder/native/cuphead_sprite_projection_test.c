@@ -70,6 +70,26 @@ int main(void)
     projected.world_to_gpu_clip[2][2]=0;
     if (cup_u_project_orthographic_sprite(&projected,400,240,22,points,2,out)) return 11;
     projected.world_to_gpu_clip[2][2]=0x3e000000u;
+    CupOpeningSpriteAttributes attributes[2]={
+        {{0x3e800000u,0x3f400000u},{0x3f800000u,0x3f000000u,0x3e800000u,0x3f800000u}},
+        {{0,0x3f800000u},{0,0,0,0x3f800000u}}
+    };
+    CupPicaSpriteVertex pica[2];
+    pica[0].clip[0]=7.0f;
+    if (!cup_u_publish_gameobject_active_self(ro,0) ||
+        cup_u_pack_opening_sprite_vertices(&projected,22,0x40000000u,points,attributes,2,pica) ||
+        !cup_u_publish_gameobject_active_self(ro,1) ||
+        cup_u_pack_opening_sprite_vertices(&projected,23,0x40000000u,points,attributes,2,pica) ||
+        pica[0].clip[0]!=7.0f ||
+        !cup_u_pack_opening_sprite_vertices(&projected,22,0x40000000u,points,attributes,2,pica) ||
+        pica[0].clip[0]!=2.0f || pica[0].clip[1]!=-1.0f || pica[0].clip[2]!=-0.5625f ||
+        pica[0].clip[3]!=1.0f || pica[0].uv[0]!=0.25f || pica[0].uv[1]!=0.75f ||
+        pica[0].color[1]!=0.5f || pica[0].color[2]!=0.25f || pica[1].clip[0]!=2.5f)
+        return 13;
+    attributes[1].uv[0]=0x7fc00000u;
+    pica[0].clip[0]=7.0f;
+    if (cup_u_pack_opening_sprite_vertices(&projected,22,0x40000000u,points,attributes,2,pica) ||
+        pica[0].clip[0]!=7.0f) return 14;
     if (!cup_rt_bind_arena(other,sizeof other) ||
         cup_u_project_orthographic_sprite(&projected,400,240,22,points,2,out) || out[0][0]!=7)
         return 12;

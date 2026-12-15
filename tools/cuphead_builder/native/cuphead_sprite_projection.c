@@ -1,4 +1,5 @@
 #include "cuphead_sprite_projection.h"
+#include "cuphead_opening_camera_projection.h"
 #include "cuphead_object_arena.h"
 #include "cuphead_unity_create.h"
 #include "cuphead_unity_sprite_state.h"
@@ -93,24 +94,27 @@ static int calculate(const CupSpriteOrthoProjection *p,const uint32_t point[3],f
     return 1;
 }
 
-int cup_u_project_orthographic_sprite(const CupSpriteOrthoProjection *p,uint32_t width,uint32_t height,
-    uint64_t frame,const uint32_t (*local_xyz)[3],uint32_t count,float (*clip)[4])
+static int snapshot(const CupSpriteOrthoProjection *p,uint32_t width,uint32_t height,uint64_t frame)
 {
     CupCameraAuthoredState camera;
     CupSpriteRendererAppearance sprite;
     unsigned char *scope=0;
     uint32_t layer;
-    if (!p || !p->generation || p->generation!=cup_rt_generation() ||
-        !frame || frame!=p->frame || !width || width!=p->width || !height || height!=p->height ||
-        !local_xyz || !clip || !count || count>CUP_SPRITE_PROJECT_LIMIT ||
-        !cup_u_read_camera_state(p->camera,&camera) || !camera_matches(&camera,&p->camera_state) ||
-        !exact_owner_pose(p->camera,p->camera_transform,&p->camera_pose,&scope) ||
-        !cup_u_read_sprite_renderer_appearance(p->renderer,&sprite) || sprite.enabled!=1 ||
-        !exact_owner_pose(p->renderer,p->renderer_transform,&p->renderer_pose,&scope) ||
-        !cup_u_read_gameobject_layer(scope,&layer) || layer>=32u ||
-        !(camera.culling_mask&(UINT32_C(1)<<layer)) ||
-        !affine_matrix(p->sprite_local_to_world) || !affine_matrix(p->world_to_gpu_clip))
-        return 0;
+    return p && p->generation && p->generation==cup_rt_generation() &&
+        frame && frame==p->frame && width && width==p->width && height && height==p->height &&
+        cup_u_read_camera_state(p->camera,&camera) && camera_matches(&camera,&p->camera_state) &&
+        exact_owner_pose(p->camera,p->camera_transform,&p->camera_pose,&scope) &&
+        cup_u_read_sprite_renderer_appearance(p->renderer,&sprite) && sprite.enabled==1 &&
+        exact_owner_pose(p->renderer,p->renderer_transform,&p->renderer_pose,&scope) &&
+        cup_u_read_gameobject_layer(scope,&layer) && layer<32u &&
+        (camera.culling_mask&(UINT32_C(1)<<layer)) && affine_matrix(p->sprite_local_to_world);
+}
+
+int cup_u_project_orthographic_sprite(const CupSpriteOrthoProjection *p,uint32_t width,uint32_t height,
+    uint64_t frame,const uint32_t (*local_xyz)[3],uint32_t count,float (*clip)[4])
+{
+    if (!local_xyz || !clip || !count || count>CUP_SPRITE_PROJECT_LIMIT ||
+        !snapshot(p,width,height,frame) || !affine_matrix(p->world_to_gpu_clip)) return 0;
     /* No callbacks occur between validation and publication. Recompute the
      * bounded math instead of consuming up to 12 KiB extra temporary stack. */
     for (uint32_t n=0;n<count;++n) {
@@ -122,5 +126,50 @@ int cup_u_project_orthographic_sprite(const CupSpriteOrthoProjection *p,uint32_t
         (void)calculate(p,local_xyz[n],r);
         clip[n][0]=r[0];clip[n][1]=r[1];clip[n][2]=r[2];clip[n][3]=1.0f;
     }
+    return 1;
+}
+
+static int opening_vertex(const CupSpriteOrthoProjection *p,const CupOpeningOrthoProjection *camera,
+    const uint32_t point[3],const CupOpeningSpriteAttributes *attr,CupPicaSpriteVertex *out)
+{
+    float local[3],world[3];
+    for (unsigned i=0;i<3u;++i) {
+        local[i]=f32(point[i]);
+        if (!bounded(local[i])) return 0;
+    }
+    for (unsigned i=0;i<3u;++i) {
+        world[i]=axis(p->sprite_local_to_world[i],local);
+        if (!bounded(world[i])) return 0;
+    }
+    if (!cup_opening_ortho_clip(camera,world,out->clip)) return 0;
+    for (unsigned i=0;i<4u;++i) {
+        out->color[i]=f32(attr->rgba[i]);
+        if (!bounded(out->clip[i]) || !bounded(out->color[i])) return 0;
+    }
+    for (unsigned i=0;i<2u;++i) {
+        out->uv[i]=f32(attr->uv[i]);
+        if (!bounded(out->uv[i])) return 0;
+    }
+    return 1;
+}
+
+int cup_u_pack_opening_sprite_vertices(const CupSpriteOrthoProjection *p,uint64_t frame,
+    uint32_t aspect_binary32,const uint32_t (*xyz)[3],const CupOpeningSpriteAttributes *attr,
+    uint32_t count,CupPicaSpriteVertex *out)
+{
+    CupOpeningOrthoProjection camera;
+    uint32_t active;
+    if (!xyz || !attr || !out || !count || count>CUP_PICA_SPRITE_MAX ||
+        !snapshot(p,400u,240u,frame) ||
+        !cup_u_read_transform_owner_active_in_hierarchy(p->renderer_transform,CUP_NATIVE_TRANSFORM,&active) ||
+        active!=1u ||
+        !cup_opening_ortho_projection(&p->camera_state,&p->camera_pose,aspect_binary32,&camera))
+        return 0;
+    for (uint32_t n=0;n<count;++n) {
+        CupPicaSpriteVertex candidate;
+        if (!opening_vertex(p,&camera,xyz[n],attr+n,&candidate)) return 0;
+    }
+    for (uint32_t n=0;n<count;++n)
+        (void)opening_vertex(p,&camera,xyz[n],attr+n,out+n);
     return 1;
 }
