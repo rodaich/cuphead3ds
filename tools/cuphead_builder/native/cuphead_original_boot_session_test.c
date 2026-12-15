@@ -17,7 +17,7 @@ static uint32_t awake_count, inputs, draws, label, activated, delta_calls, hydra
 static unsigned char *wait;
 static unsigned mode;
 static uint32_t before_count,fx_count,commits;
-static unsigned char *effect,*boot_renderer,*boot_sprite;
+static unsigned char *effect,*boot_renderer,*boot_sprite,*boot_material;
 static CupBoundSpriteLinks boot_links;
 static unsigned char src,dst,mat;
 static CupOpeningSubmitCpu cpu;
@@ -61,6 +61,72 @@ static int draw(void *opaque,uint32_t g,uint32_t epoch,uint32_t frame,uint32_t s
     label=scene;
     return 1;
 }
+static CupPicaPageCache page_cache;
+static CupPicaPageTicket page_ticket;
+static const unsigned char tiled[256]={0};
+static unsigned char gpu_handle;
+static unsigned uploads, destroys, page_authorizations;
+static const CupStageSpritePageRoute page_route={{1,3,0},{2,9,0},{4,5,0},{0,0,0}};
+static const CupStageSpritePageRoute split_route={{1,3,0},{2,9,0},{4,5,0},{4,6,0}};
+static const CupStageSpritePageRoute wrong_route={{1,3,0},{2,10,0},{4,5,0},{0,0,0}};
+static const CupPicaSpriteVertex triangle[]={
+    {{-0.5f,-0.5f,-0.5f,1},{0,0},{1,1,1,1}},
+    {{0.5f,-0.5f,-0.5f,1},{1,0},{1,1,1,1}},
+    {{0,0.5f,-0.5f,1},{0,1},{1,1,1,1}}
+};
+static const uint16_t triangle_indices[]={0,1,2};
+static bool resolve_page(void *ctx,uint32_t g,CupPicaPageKey key,CupPicaPageData *v)
+{
+    if (ctx!=&gpu_handle || g!=cup_rt_generation() || key.file!=4 || key.path_lo!=5 ||
+        key.path_hi || key.page!=2) return false;
+    *v=(CupPicaPageData){8,8,tiled,sizeof tiled};
+    return true;
+}
+static bool gpu_done(void *ctx,uint32_t g,uint64_t f)
+{ return ctx==&gpu_handle && g==cup_rt_generation() && f==1; }
+static bool permit_page(void *ctx,void *handle,CupPicaTextureUse why)
+{ return ctx==&gpu_handle && (why==CUP_PICA_BEFORE_CREATE ? !handle : handle==&gpu_handle); }
+static void *create_page(void *ctx,uint16_t w,uint16_t h)
+{ return ctx==&gpu_handle && w==8 && h==8 ? ctx : 0; }
+static bool upload_page(void *ctx,void *h,const void *src,size_t n)
+{ return ctx==&gpu_handle && h==ctx && src==tiled && n==sizeof tiled && ++uploads==1; }
+static void destroy_page(void *ctx,void *h)
+{ if (ctx==&gpu_handle && h==ctx) ++destroys; }
+static const CupPicaPageOps page_ops={resolve_page,gpu_done};
+static const CupPicaTextureOps gpu_ops={permit_page,create_page,upload_page,destroy_page};
+
+static bool authorize_page(void *ctx,uint32_t g,uint32_t epoch,uint32_t frame,uint32_t revision,
+                           const CupStageSpritePageRoute *route,uint32_t page,const CupPicaSpriteDraw *draw)
+{
+    ++page_authorizations;
+    return ctx==&gpu_handle && epoch==1 && frame==1 && revision && page==2 &&
+        draw->renderer==boot_renderer && draw->sprite==boot_sprite && draw->material==boot_material &&
+        (route==&page_route || route==&wrong_route) &&
+        !cup_original_device_boot_prepare_sprite_page(&device,g,epoch,frame,boot_transform,route,page,
+                                     draw,authorize_page,ctx,&page_cache,&page_ticket);
+}
+
+static int verify_opening_page(uint32_t g,uint32_t epoch,uint32_t frame)
+{
+    const CupPicaSpriteDraw draw_packet={&boot_links,boot_renderer,boot_sprite,boot_material,0,0,
+                                        triangle,triangle_indices,3,3};
+    return cup_pica_pages_init(&page_cache,g,sizeof tiled,&page_ops,&gpu_handle,&gpu_ops,&gpu_handle) &&
+        cup_pica_pages_begin(&page_cache,g,frame) &&
+        !cup_original_device_boot_prepare_sprite_page(&device,g,epoch+1,frame,boot_transform,
+            &page_route,2,&draw_packet,authorize_page,&gpu_handle,&page_cache,&page_ticket) &&
+        !cup_original_device_boot_prepare_sprite_page(&device,g,epoch,frame,boot_transform,
+            &split_route,2,&draw_packet,authorize_page,&gpu_handle,&page_cache,&page_ticket) &&
+        !page_authorizations &&
+        !cup_original_device_boot_prepare_sprite_page(&device,g,epoch,frame,boot_transform,
+            &wrong_route,2,&draw_packet,authorize_page,&gpu_handle,&page_cache,&page_ticket) &&
+        !uploads && !page_ticket.owner && page_authorizations==1 &&
+        cup_original_device_boot_prepare_sprite_page(&device,g,epoch,frame,boot_transform,
+            &page_route,2,&draw_packet,authorize_page,&gpu_handle,&page_cache,&page_ticket) &&
+        uploads==1 && page_authorizations==2 && cup_pica_pages_ticket_slot(&page_cache,&page_ticket) &&
+        cup_pica_pages_seal(&page_cache,g) && !cup_pica_pages_ticket_slot(&page_cache,&page_ticket) &&
+        cup_pica_pages_ack(&page_cache,g,frame) && cup_pica_pages_close(&page_cache,g) && destroys==1;
+}
+
 static int before_effect(void *opaque,uint32_t g,uint32_t epoch,uint32_t frame)
 {
     ++before_count;
@@ -69,7 +135,7 @@ static int before_effect(void *opaque,uint32_t g,uint32_t epoch,uint32_t frame)
         !cup_original_device_boot_opening_sprite(&device,g,epoch+1u,frame,boot_renderer) &&
         !cup_original_device_boot_opening_sprite(&device,g,epoch,frame+1u,boot_renderer) &&
         !cup_original_device_boot_opening_sprite(&device,g,epoch,frame,boot_transform) &&
-        draw(opaque,g,epoch,frame,0);
+        verify_opening_page(g,epoch,frame) && draw(opaque,g,epoch,frame,0);
 }
 static int title_draw(void *opaque,uint32_t g,uint32_t epoch,uint32_t frame)
 {
@@ -211,8 +277,9 @@ static const CupPrefabComponentSpec boot_comps[]={{0,CUP_NATIVE_TRANSFORM,4u},{0
     {0,CUP_NATIVE_SPRITE_RENDERER,28u}};
 const CupBootSceneStructureInfo cup_boot_scene_source_info={1u,1u,3u,1u};
 const CupSceneForestContract cup_boot_scene_forest_contract={0u,1u,1u,3u,boot_owners,boot_comps};
+static const CupRenderObjectKey boot_material_keys[]={{2,11,0}};
 static const CupTitleSpriteRow boot_rows[]={
-    {0,2,{{1,3,0},{2,9,0},0,0},{1,0,0,0,0,0,{0x3f800000u,0x3f800000u,0x3f800000u,0x3f800000u}}}};
+    {0,2,{{1,3,0},{2,9,0},boot_material_keys,1},{1,0,0,0,0,0,{0x3f800000u,0x3f800000u,0x3f800000u,0x3f800000u}}}};
 const CupTitleSpriteCatalog cup_original_boot_sprites={1,3,1,boot_rows};
 int cup_original_boot_bind_sprites(CupTitleSpriteBindings *state,const CupVerifiedSceneForestInstance *scene,
     CupBoundSpriteLinks *links,uint32_t cap,CupResolveRenderAsset resolve,void *ctx)
@@ -222,8 +289,10 @@ int cup_original_boot_bind_sprites(CupTitleSpriteBindings *state,const CupVerifi
 }
 static const unsigned char *resolve_boot(void *ctx,uint32_t type,CupRenderObjectKey key)
 {
-    return ctx==&boot_sprite && type==CUP_U_SPRITE_ASSET && key.file==2 && key.path_lo==9 &&
-        !key.path_hi && !awake_count ? boot_sprite : 0;
+    if (ctx!=&boot_sprite || key.file!=2 || key.path_hi || awake_count) return 0;
+    if (type==CUP_U_SPRITE_ASSET && key.path_lo==9) return boot_sprite;
+    if (type==CUP_U_MATERIAL_ASSET && key.path_lo==11) return boot_material;
+    return 0;
 }
 int cup_boot_scene_materialize_structure(uint32_t g,unsigned char **owners,uint32_t n,
                                         unsigned char **components,uint32_t c)
@@ -326,7 +395,8 @@ int main(int argc,char **argv)
     svc.context=&inputs;
     svc.prepare=prepare_opening;
     boot_sprite=cup_u_new_render_asset_identity(CUP_U_SPRITE_ASSET,(CupRenderObjectKey){2,9,0});
-    if (!boot_sprite) return 31;
+    boot_material=cup_u_new_render_asset_identity(CUP_U_MATERIAL_ASSET,(CupRenderObjectKey){2,11,0});
+    if (!boot_sprite || !boot_material) return 31;
     svc.opening_sprite_links=&boot_links;
     svc.opening_sprite_capacity=1u;
     svc.opening_resolve_asset=resolve_boot;

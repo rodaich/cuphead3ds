@@ -5,6 +5,8 @@
 #include "cuphead_original_title_loader.h"
 #include "cuphead_title_preload_names.h"
 #include "cuphead_title_sprite_bindings.h"
+#include "cuphead_stage_sprite_pages.h"
+#include "cuphead_pica_sprite_draw.h"
 
 typedef struct {
     CupBootStartPipelineServices pipeline;
@@ -55,7 +57,7 @@ typedef struct CupOriginalDeviceBoot {
     int (*preload_ready)(void *,uint32_t,const CupTitlePreloadCatalog *);
     unsigned char *owners[CUP_TITLE_FOREST_LIMIT],*components[CUP_TITLE_FOREST_LIMIT];
     uint32_t generation;
-    uint8_t attempted,opening_drawing;
+    uint8_t attempted,opening_drawing,opening_sprite_preparing;
 } CupOriginalDeviceBoot;
 
 /* Requires a fresh live arena plus already bound original resource services.
@@ -67,4 +69,23 @@ int cup_original_device_boot_load(CupOriginalDeviceBoot *);
  * A catalog link is not a claim about a dynamically changed sprite/page. */
 const CupBoundSpriteLinks *cup_original_device_boot_opening_sprite(const CupOriginalDeviceBoot *,
     uint32_t generation,uint32_t epoch,uint32_t frame,const unsigned char *renderer);
+typedef bool (*CupOpeningSpriteAuthority)(void *,uint32_t generation,uint32_t epoch,
+    uint32_t frame,uint32_t revision,const CupStageSpritePageRoute *,uint32_t page,
+    const CupPicaSpriteDraw *);
+
+/* Only inside the boot draw callback. The caller must authorize the exact
+ * current camera, UVs, geometry, material/sampler, order and page. This
+ * single-plane route refuses split alpha and leaves out untouched on failure.
+ * Callbacks must be synchronous and read-only with respect to scene/draw state. */
+bool cup_original_device_boot_prepare_sprite_page(CupOriginalDeviceBoot *,uint32_t generation,
+    uint32_t epoch,uint32_t frame,const unsigned char *transform,const CupStageSpritePageRoute *,
+    uint32_t page,const CupPicaSpriteDraw *,CupOpeningSpriteAuthority,void *,
+    CupPicaPageCache *,CupPicaPageTicket *);
+#ifdef __3DS__
+/* Inside an already active C3D pass, submit only the exact admitted page. */
+bool cup_original_device_boot_submit_sprite(CupOriginalDeviceBoot *,uint32_t generation,
+    uint32_t epoch,uint32_t frame,const unsigned char *transform,const CupStageSpritePageRoute *,
+    uint32_t page,const CupPicaSpriteDraw *,CupOpeningSpriteAuthority,void *,
+    CupPicaPageCache *,CupPicaSpriteFrame *);
+#endif
 #endif

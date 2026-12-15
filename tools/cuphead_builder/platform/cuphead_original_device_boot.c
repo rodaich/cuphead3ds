@@ -129,3 +129,64 @@ const CupBoundSpriteLinks *cup_original_device_boot_opening_sprite(const CupOrig
                                    cup_u_get_transform(owner,CUP_NATIVE_TRANSFORM))) return 0;
     return cup_boot_sprites_read(&d->opening_sprites,renderer);
 }
+
+static bool opening_sprite_draw_valid(const CupOriginalDeviceBoot *d,uint32_t g,uint32_t epoch,
+    uint32_t frame,uint32_t revision,const unsigned char *transform,const CupPicaSpriteDraw *draw)
+{
+    uint32_t active=0;
+    CupSpriteRendererAppearance appearance;
+    const CupBoundSpriteLinks *actual=cup_original_device_boot_opening_sprite(d,g,epoch,frame,draw->renderer);
+    return actual && actual==draw->links && revision &&
+        revision==cup_u_scene_membership_world_revision(g) &&
+        cup_u_scene_contains_live(g,draw->renderer,CUP_NATIVE_SPRITE_RENDERER,transform) &&
+        cup_u_read_transform_owner_active_in_hierarchy(transform,CUP_NATIVE_TRANSFORM,&active) && active==1 &&
+        cup_u_read_sprite_renderer_appearance(draw->renderer,&appearance) && appearance.enabled==1 &&
+        draw->order!=UINT32_MAX && cup_pica_sprite_check_draw(draw);
+}
+
+bool cup_original_device_boot_prepare_sprite_page(CupOriginalDeviceBoot *d,uint32_t g,
+    uint32_t epoch,uint32_t frame,const unsigned char *transform,const CupStageSpritePageRoute *route,
+    uint32_t page,const CupPicaSpriteDraw *draw,CupOpeningSpriteAuthority authority,void *context,
+    CupPicaPageCache *cache,CupPicaPageTicket *out)
+{
+    if (!d || d->opening_sprite_preparing || !draw || !route || !out || !authority ||
+        !cache || cache->owner!=cache || cache->generation!=g || !cache->open ||
+        cache->issued!=frame || page>=256u || route->alpha.file || route->alpha.path_lo ||
+        route->alpha.path_hi || !route->color.file || !(route->color.path_lo || route->color.path_hi))
+        return false;
+    const uint32_t revision=cup_u_scene_membership_world_revision(g);
+    if (!opening_sprite_draw_valid(d,g,epoch,frame,revision,transform,draw)) return false;
+    const uint32_t checkpoint=cup_rt_allocation_checkpoint();
+    CupPicaPageTicket ticket;
+    d->opening_sprite_preparing=1;
+    const bool accepted=authority(context,g,epoch,frame,revision,route,page,draw) &&
+        checkpoint==cup_rt_allocation_checkpoint() && cache->issued==frame &&
+        opening_sprite_draw_valid(d,g,epoch,frame,revision,transform,draw) &&
+        cup_u_acquire_stage_sprite_page(route,draw->links,draw->renderer,draw->sprite,
+                                       CUP_STAGE_SPRITE_COLOR,page,cache,&ticket) &&
+        ticket.frame==frame && checkpoint==cup_rt_allocation_checkpoint() &&
+        opening_sprite_draw_valid(d,g,epoch,frame,revision,transform,draw) &&
+        cup_pica_pages_ticket_slot(cache,&ticket);
+    d->opening_sprite_preparing=0;
+    if (accepted) *out=ticket;
+    return accepted;
+}
+
+#ifdef __3DS__
+bool cup_original_device_boot_submit_sprite(CupOriginalDeviceBoot *d,uint32_t g,
+    uint32_t epoch,uint32_t frame,const unsigned char *transform,const CupStageSpritePageRoute *route,
+    uint32_t page,const CupPicaSpriteDraw *draw,CupOpeningSpriteAuthority authority,void *context,
+    CupPicaPageCache *cache,CupPicaSpriteFrame *render)
+{
+    CupPicaPageTicket ticket;
+    if (!render || render->owner!=render || render->submitting || !draw ||
+        render->next_order!=draw->order ||
+        !cup_original_device_boot_prepare_sprite_page(d,g,epoch,frame,transform,route,page,draw,
+                                                      authority,context,cache,&ticket))
+        return false;
+    d->opening_sprite_preparing=1;
+    const bool submitted=cup_pica_sprite_submit_on_page(render,draw,cache,&ticket);
+    d->opening_sprite_preparing=0;
+    return submitted;
+}
+#endif
