@@ -6,6 +6,7 @@ import tempfile
 import unittest
 
 from tools.cuphead_builder.cuphead_opening_camera_forest import emit, emit_clone, plan
+from tools.cuphead_builder.cuphead_opening_grain_source import emit as emit_grain, layout as grain_layout
 
 ROOT=("a",1)
 LEAF=("b",1)
@@ -70,20 +71,37 @@ int main(void)
 """
 
 CLONE_FIXTURE=r"""
+static unsigned char *shader;
+static int resolve_shader(void *ctx,uint32_t g,const uint8_t *k,unsigned char **out)
+{
+    if (ctx!=&shader || g!=cup_rt_generation() || k[0]!=7) return 0;
+    *out=shader;
+    return 1;
+}
+
 int main(void)
 {
     if (!cup_rt_bind_arena(arena,sizeof arena)) return 1;
     const uint32_t g=cup_rt_generation();
     unsigned char *owners[2],*components[5];
     CupOpeningCameraComponents out;
-    if (cup_original_opening_camera_materialize(g,owners,1,components,5,&out) ||
-        !cup_original_opening_camera_materialize(g,owners,2,components,5,&out)) return 2;
+    shader=cup_rt_new(CUP_U_OPENING_SHADER_ASSET,CUP_OPENING_SHADER_KEY_BYTES);
+    if (!shader || cup_original_opening_camera_prepare(g,owners,1,components,5,&out,resolve_shader,&shader))
+        return 2;
+    out.camera=shader;
+    if (cup_original_opening_camera_prepare(g,owners,2,components,5,&out,resolve_shader,&shader) ||
+        out.camera!=shader || components[3][4]!=0) return 4;
+    shader[0]=7;
+    if (!cup_original_opening_camera_prepare(g,owners,2,components,5,&out,resolve_shader,&shader)) return 5;
     unsigned char *parent=0,*owner=0;
     CupCameraAuthoredState state;
     if (out.camera!=components[4] || out.effect!=components[3] || out.renderer_camera!=components[1] ||
         !cup_u_read_transform_parent(components[2],CUP_NATIVE_TRANSFORM,&parent) || parent!=components[0] ||
         !cup_u_read_component_gameobject(out.camera,&owner) || owner!=owners[1] ||
-        !cup_u_read_camera_state(out.camera,&state) || state.orthographic_size!=0x80000000u) return 3;
+        !cup_u_read_camera_state(out.camera,&state) || state.orthographic_size!=0x80000000u ||
+        out.effect[31]!=128 || out.effect[32]!=1 || out.effect[36]!=255 || out.effect[39]!=255 ||
+        cup_opening_grain_hydrate(g,out.effect,&cup_original_opening_grain_source,resolve_shader,&shader))
+        return 3;
     return 0;
 }
 """
@@ -109,10 +127,22 @@ class OpeningCameraForestTests(unittest.TestCase):
                 for i,name in enumerate(("root","camera"))]
         components=((0,0x02fffffe,4),(0,0x02000afb,8),(1,0x02fffffe,4),
                     (1,0x020003e2,96),(1,0x02fffff1,28))
-        generated=(emit(record())+emit_clone(record(),(source,4,components))).decode("ascii")
+        entries=(("shader","0612809d",4),("animated","0602",32),("intensity","060c",28),
+                 ("earlyLoopPoint","0608",36),("r","06112d",44),("g","06112d",52),("b","06112d",60))
+        storage={"object_sizes":{"0x020003e2":96},"fields":{name:{
+            "owner_token":"0x020003e2","symbol":"ChromaticAberrationFilmGrain::"+name,
+            "signature_hex":sig,"offset":off} for name,sig,off in entries}}
+        slots=grain_layout(storage)
+        authored={"intensity":0x80000000,"early":-1,"channels":((0,0),)*3,"animated":1}
+        generated=(emit(record())+emit_clone(record(),(source,4,components),bind_grain=True)+
+                   emit_grain(slots,authored,bytes([7])+bytes(31))).decode("ascii")
+        storage["fields"]["r"]["offset"]=28
+        with self.assertRaises(ValueError):
+            grain_layout(storage)
         fixture=FIXTURE[:FIXTURE.index("int main")] + CLONE_FIXTURE
         self.check_program(generated+fixture,("cuphead_opening_camera_forest.c","cuphead_unity_scene_view_state.c",
-            "cuphead_prefab_materialize.c","cuphead_prefab_reference_boot.c","cuphead_managed_string.c"))
+            "cuphead_prefab_materialize.c","cuphead_prefab_reference_boot.c","cuphead_managed_string.c",
+            "cuphead_opening_grain_source.c"))
 
     def check_program(self,program,units):
         compiler=os.getenv("ARM11_CC")

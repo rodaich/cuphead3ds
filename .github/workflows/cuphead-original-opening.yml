@@ -18,6 +18,7 @@ on:
       - tools/cuphead_builder/native/cuphead_opening_render_draw*
       - tools/cuphead_builder/native/cuphead_opening_scene_frame*
       - tools/cuphead_builder/native/cuphead_opening_camera_forest*
+      - tools/cuphead_builder/native/cuphead_opening_grain_source*
       - tools/cuphead_builder/test_cuphead_opening_camera_forest.py
       - tools/cuphead_builder/native/cuphead_opening_submit_gpu*
       - tools/cuphead_builder/native/cuphead_opening_submit_cpu*
@@ -194,8 +195,14 @@ jobs:
                           raise
                       print(f"Retrying private original installation transfer ({attempt + 1}/2).")
                       time.sleep(4 << attempt)
-          except (OSError, ValueError, http.client.IncompleteRead):
-              raise SystemExit("Private original installation transfer failed.") from None
+          except urllib.error.HTTPError as error:
+              code = error.code if type(error.code) is int and 400 <= error.code <= 599 else 0
+              raise SystemExit(f"Private original installation transfer failed: http_status={code}.") from None
+          except (OSError, ValueError, http.client.IncompleteRead) as error:
+              reason = ("incomplete" if isinstance(error, http.client.IncompleteRead) else
+                        "timeout" if isinstance(error, TimeoutError) else
+                        "invalid_transfer" if isinstance(error, ValueError) else "io_error")
+              raise SystemExit(f"Private original installation transfer failed: {reason}.") from None
           PY
           7z x -y "-o$root/install" "$root/install.archive" >/dev/null 2>&1
           rm -- "$root/install.archive"
@@ -211,7 +218,7 @@ jobs:
           game="$(cat "$root/game-path")"
           python -m tools.cuphead_builder.cuphead_start_fx_shader_source "$game" \
             "$root/CUPHEAD-MANAGED-METHODS.jsonl" --private-receipt "$root/opening.json" \
-            --private-dxbc-index "$root/dxbc.json" --private-setup-source "$root/setup.c" --private-camera-forest-source "$root/camera-forest.c" --private-camera-clone-source "$root/camera-clone.c" \
+            --private-dxbc-index "$root/dxbc.json" --private-setup-source "$root/setup.c" --private-camera-forest-source "$root/camera-forest.c" --private-camera-clone-source "$root/camera-clone.c" --private-grain-source "$root/grain.c" \
             --private-pica-source "$root/opening-vertex.c" --private-fragment-source "$root/opening-fragment.c" --private-cpu-vertex-source "$root/opening-cpu-vertex.c" --arm11-cc arm-none-eabi-gcc --picasso "$RUNNER_TEMP/cuphead-picasso/picasso" 2>/dev/null
           phase=camera_layout_compile
           arm-none-eabi-gcc -march=armv6k -marm -mfloat-abi=hard -mfpu=vfp \
@@ -219,7 +226,7 @@ jobs:
             -c "$root/setup.c" -o "$root/setup.o" >/dev/null 2>&1
           phase=camera_forest_compile
           if [[ -f "$root/camera-forest.c" ]]; then
-            for source in "$root/camera-forest.c" "$root/camera-clone.c" tools/cuphead_builder/native/cuphead_opening_camera_forest.c; do
+            for source in "$root/camera-forest.c" "$root/camera-clone.c" "$root/grain.c" tools/cuphead_builder/native/cuphead_opening_camera_forest.c tools/cuphead_builder/native/cuphead_opening_grain_source.c; do
               arm-none-eabi-gcc -march=armv6k -marm -mfloat-abi=hard -mfpu=vfp \
                 -std=c11 -Wall -Wextra -Werror -I tools/cuphead_builder/native \
                 -c "$source" -o "$root/$(basename "$source").o" >/dev/null 2>&1

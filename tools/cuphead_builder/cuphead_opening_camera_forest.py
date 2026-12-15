@@ -84,7 +84,7 @@ def clone_plan(resources, owners, managed):
     return spatial, sizes["GameObject"], components
 
 
-def emit_clone(camera, body):
+def emit_clone(camera, body, *, bind_grain=False):
     """An unpublished clone with exact allocated type/pose and Camera state."""
     spatial, owner_size, components = body
     ids, _, _ = camera
@@ -111,7 +111,23 @@ def emit_clone(camera, body):
         units = name(row)
         spans.append((len(names),len(units)))
         names.extend(units)
-    return f'''#include "cuphead_opening_camera_forest.h"
+    bind = r'''
+#include "cuphead_opening_grain_source.h"
+int cup_original_opening_camera_prepare(uint32_t g,unsigned char **owners,uint32_t n,
+    unsigned char **components,uint32_t count,CupOpeningCameraComponents *out,
+    CupOpeningShaderResolve resolve,void *context)
+{
+    if (!out || !resolve) return 0;
+    CupOpeningCameraComponents ready;
+    if (!cup_original_opening_camera_materialize(g,owners,n,components,count,&ready) ||
+        !cup_opening_grain_hydrate(g,ready.effect,&cup_original_opening_grain_source,resolve,context)) return 0;
+    out->renderer_camera=ready.renderer_camera;
+    out->camera=ready.camera;
+    out->effect=ready.effect;
+    return 1;
+}
+''' if bind_grain else ""
+    return (f'''#include "cuphead_opening_camera_forest.h"
 #include "cuphead_prefab_materialize.h"
 #include "cuphead_managed_string.h"
 #include "cuphead_object_arena.h"
@@ -135,4 +151,4 @@ int cup_original_opening_camera_materialize(uint32_t g,unsigned char **owners,ui
            cup_opening_camera_forest_hydrate(&cup_original_opening_camera_forest,g,
                 owners,n,components,count,out);
 }}
-'''.encode("ascii")
+'''+bind).encode("ascii")

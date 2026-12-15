@@ -347,6 +347,7 @@ def main(argv=None):
     parser.add_argument("--private-setup-source",type=Path)
     parser.add_argument("--private-camera-forest-source",type=Path)
     parser.add_argument("--private-camera-clone-source",type=Path)
+    parser.add_argument("--private-grain-source",type=Path)
     parser.add_argument("--private-dxbc-index",type=Path)
     parser.add_argument("--picasso")
     parser.add_argument("--private-pica-source",type=Path)
@@ -408,6 +409,21 @@ def main(argv=None):
                          camera_prefab_root=camera_source["root"],camera_prefab_owners=len(camera_source["owners"]),
                          setup_layout=setup,cache_layout=cache)
             exclusive_write(args.private_receipt,json.dumps(receipt,allow_nan=False).encode("utf-8")+b"\n")
+            if args.private_grain_source:
+                from .cuphead_opening_grain_source import emit as emit_grain,layout as grain_layout
+                from .cuphead_playerinput_layout import playerinput_layout_from_metadata
+                from .cuphead_stage_managed_storage import RawStorage
+                with phase("grain_source_layout"):
+                    linked=Metadata(asm)
+                    try:
+                        canonical=(playerinput_layout_from_metadata(linked,image),)
+                        fields=RawStorage(linked,image).build((GAME,"",FX),canonical)
+                        private=emit_grain(grain_layout(fields),payload,sha256(raw).digest())
+                        need(image==file_sha(asm),"grain_assembly_stability")
+                    finally:
+                        linked.close()
+                    exclusive_write(args.private_grain_source,private)
+                print("Original opening grain source: fields=8 shader_key=true awake=false rendering=false")
             if camera_forest is not None:
                 exclusive_write(args.private_camera_forest_source,emit(camera_forest))
                 print(f"Original opening camera prefab: ancestors={len(camera_forest[1])} typed_state=true rendering=false")
@@ -431,7 +447,7 @@ def main(argv=None):
                                  "camera_clone_source_stability")
                         finally:
                             linked.close()
-                        exclusive_write(args.private_camera_clone_source,emit_clone(camera_forest,clone))
+                        exclusive_write(args.private_camera_clone_source,emit_clone(camera_forest,clone,bind_grain=bool(args.private_grain_source)))
                     print(f"Original opening camera clone: owners={len(clone[0])} components={len(clone[2])} awake=false")
             if args.private_setup_source:
                 exclusive_write(args.private_setup_source,emit_setup_layout(setup,cache))
