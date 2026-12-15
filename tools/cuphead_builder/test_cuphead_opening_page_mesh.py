@@ -10,11 +10,11 @@ import subprocess
 import tempfile
 import unittest
 
-from . import cuphead_opening_page_mesh as boot
-from .cuphead_pica_atlas_pages import plan
-from .cuphead_pica_page_geometry import VerifiedPageSampling
-from .cuphead_prefab_sprite_links import Link, SpriteLinks
-from .cuphead_sprite_uv_observation import ExpectedSpriteUv
+from tools.cuphead_builder import cuphead_opening_page_mesh as boot
+from tools.cuphead_builder.cuphead_pica_atlas_pages import plan
+from tools.cuphead_builder.cuphead_pica_page_geometry import VerifiedPageSampling
+from tools.cuphead_builder.cuphead_prefab_sprite_links import Link, SpriteLinks
+from tools.cuphead_builder.cuphead_sprite_uv_observation import ExpectedSpriteUv
 
 
 class OpeningPageMeshTests(unittest.TestCase):
