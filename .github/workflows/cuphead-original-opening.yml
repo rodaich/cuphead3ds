@@ -17,6 +17,8 @@ on:
       - tools/cuphead_builder/native/cuphead_opening_material*
       - tools/cuphead_builder/native/cuphead_opening_render_draw*
       - tools/cuphead_builder/native/cuphead_opening_scene_frame*
+      - tools/cuphead_builder/native/cuphead_opening_camera_forest*
+      - tools/cuphead_builder/test_cuphead_opening_camera_forest.py
       - tools/cuphead_builder/native/cuphead_opening_submit_gpu*
       - tools/cuphead_builder/native/cuphead_opening_submit_cpu*
       - tools/cuphead_builder/native/cuphead_opening_fragment.h
@@ -64,6 +66,8 @@ jobs:
           fi
       - name: Test the named opening uniform bridge
         run: python -m unittest tools.cuphead_builder.test_cuphead_opening_uniform_source tools.cuphead_builder.test_cuphead_opening_pixel_ir tools.cuphead_builder.test_cuphead_opening_vertex_cpu tools.cuphead_builder.test_cuphead_opening_managed_scan tools.cuphead_builder.test_cuphead_opening_fragment_constants
+      - name: Verify native nested Camera ownership and authored state
+        run: ARM11_CC=arm-none-eabi-gcc python -m unittest tools.cuphead_builder.test_cuphead_opening_camera_forest
       - name: Verify native opening texture sampling
         run: |
           set -euo pipefail
@@ -193,12 +197,21 @@ jobs:
           game="$(cat "$root/game-path")"
           python -m tools.cuphead_builder.cuphead_start_fx_shader_source "$game" \
             "$root/CUPHEAD-MANAGED-METHODS.jsonl" --private-receipt "$root/opening.json" \
-            --private-dxbc-index "$root/dxbc.json" --private-setup-source "$root/setup.c" \
+            --private-dxbc-index "$root/dxbc.json" --private-setup-source "$root/setup.c" --private-camera-forest-source "$root/camera-forest.c" \
             --private-pica-source "$root/opening-vertex.c" --private-fragment-source "$root/opening-fragment.c" --private-cpu-vertex-source "$root/opening-cpu-vertex.c" --arm11-cc arm-none-eabi-gcc --picasso "$RUNNER_TEMP/cuphead-picasso/picasso" 2>/dev/null
           phase=camera_layout_compile
           arm-none-eabi-gcc -march=armv6k -marm -mfloat-abi=hard -mfpu=vfp \
             -std=c11 -Wall -Wextra -Werror -I tools/cuphead_builder/native \
             -c "$root/setup.c" -o "$root/setup.o" >/dev/null 2>&1
+          phase=camera_forest_compile
+          if [[ -f "$root/camera-forest.c" ]]; then
+            for source in "$root/camera-forest.c" tools/cuphead_builder/native/cuphead_opening_camera_forest.c; do
+              arm-none-eabi-gcc -march=armv6k -marm -mfloat-abi=hard -mfpu=vfp \
+                -std=c11 -Wall -Wextra -Werror -I tools/cuphead_builder/native \
+                -c "$source" -o "$root/$(basename "$source").o" >/dev/null 2>&1
+            done
+            echo "Original opening camera forest: arm11_compile=true rendering=false"
+          fi
           phase=vertex_pack_compile
           if [[ -f "$root/opening-vertex.c" ]]; then
             for source in "$root/opening-vertex.c" tools/cuphead_builder/native/cuphead_opening_vertex_pack.c tools/cuphead_builder/native/cuphead_opening_uniform_source.c tools/cuphead_builder/native/cuphead_opening_material.c tools/cuphead_builder/native/cuphead_opening_render_draw.c; do

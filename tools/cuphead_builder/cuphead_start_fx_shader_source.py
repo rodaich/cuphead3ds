@@ -345,6 +345,7 @@ def main(argv=None):
     parser.add_argument("--private-receipt",type=Path,required=True)
     parser.add_argument("--arm11-cc")
     parser.add_argument("--private-setup-source",type=Path)
+    parser.add_argument("--private-camera-forest-source",type=Path)
     parser.add_argument("--private-dxbc-index",type=Path)
     parser.add_argument("--picasso")
     parser.add_argument("--private-pica-source",type=Path)
@@ -378,6 +379,12 @@ def main(argv=None):
             roots={p.name:file_sha(p) for p in (*resources.manager_paths,data/"level0")}
             row,camera_source=inventory(resources,data,prefab)
         payload,shader,camera,sources=read_effect(resources,data,row)
+        camera_forest=None
+        if args.private_camera_forest_source:
+            from .cuphead_opening_camera_forest import emit,plan
+            with phase("camera_forest_affinity"):
+                camera_forest=plan(camera_source["owners"],camera_source["camera_component"],
+                                   row,camera,resources.read(camera))
         with phase("shader_layout"):
             shader_tree=resources.read(shader)
             shape=shader_layout(shader_tree,required)
@@ -398,6 +405,9 @@ def main(argv=None):
                          camera_prefab_root=camera_source["root"],camera_prefab_owners=len(camera_source["owners"]),
                          setup_layout=setup,cache_layout=cache)
             exclusive_write(args.private_receipt,json.dumps(receipt,allow_nan=False).encode("utf-8")+b"\n")
+            if camera_forest is not None:
+                exclusive_write(args.private_camera_forest_source,emit(camera_forest))
+                print(f"Original opening camera prefab: ancestors={len(camera_forest[1])} typed_state=true rendering=false")
             if args.private_setup_source:
                 exclusive_write(args.private_setup_source,emit_setup_layout(setup,cache))
     except ShaderSourceError as error:
