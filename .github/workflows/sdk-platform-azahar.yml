@@ -69,16 +69,21 @@ jobs:
             for attempt in $(seq 1 45); do
               sleep 2
               if import -window root evidence/screen.png &&
+                 grep -Eq "^SDK_OFFSCREEN_READBACK_PASS flip=[0-3] rgba_offsets=[0-3],[0-3],[0-3],[0-3]$" "$XDG_DATA_HOME/azahar-emu/sdmc/sdk-offscreen-readback.txt" 2>/dev/null &&
                  grep -Fxq "SDK_PLATFORM_LOOP_PASS" "$XDG_DATA_HOME/azahar-emu/sdmc/sdk-platform-pass.txt" 2>/dev/null; then
                 m=$(convert evidence/screen.png -fuzz 5% -fill black +opaque "#ff00ff" -fill white -opaque "#ff00ff" -colorspace gray -format "%[fx:mean*w*h]" info:)
                 g=$(convert evidence/screen.png -fuzz 5% -fill black +opaque "#00ff00" -fill white -opaque "#00ff00" -colorspace gray -format "%[fx:mean*w*h]" info:)
                 if awk -v m="$m" -v g="$g" "BEGIN { exit !(m >= 500 && g >= 500) }"; then
+                  cat "$XDG_DATA_HOME/azahar-emu/sdmc/sdk-offscreen-readback.txt"
                   printf "SDK_PLATFORM_LOOP_PASS magenta=%s green=%s\n" "$m" "$g" | tee evidence/pixels.txt
                   exit 0
                 fi
               fi
               if ! kill -0 "$pid" 2>/dev/null; then break; fi
             done
+            if test -f "$XDG_DATA_HOME/azahar-emu/sdmc/sdk-offscreen-readback.txt"; then
+              cat "$XDG_DATA_HOME/azahar-emu/sdmc/sdk-offscreen-readback.txt"
+            fi
             tail -60 evidence/emulator.log
             exit 1
           '
@@ -91,4 +96,5 @@ jobs:
             evidence/pixels.txt
             evidence/emulator.log
             evidence/data/**/sdk-platform-pass.txt
+            evidence/data/**/sdk-offscreen-readback.txt
             evidence/data/**/log/*

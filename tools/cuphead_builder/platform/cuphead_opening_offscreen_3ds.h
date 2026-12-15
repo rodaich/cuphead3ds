@@ -28,6 +28,11 @@ int cup_opening_offscreen_3ds_open(CupOpeningOffscreen3ds *,
     const CupBootRendererSetupLayout *);
 int cup_opening_offscreen_3ds_close(CupOpeningOffscreen3ds *);
 
+/* Low-level transfer, also used by the separate SDK calibration fixture.
+ * Call only after FrameEnd on the owning thread, with a full-sized,
+ * 128-byte-aligned linear allocation disjoint from the render target. */
+int cup_opening_offscreen_3ds_readback(C3D_RenderTarget *,u32 *linear);
+
 /* Render the actual authored camera, including its clear state. The callback
  * may emit draw commands but must not begin/end frames or change the target.
  * Raw readback is GX linear RGBA8 in rotated target coordinates, NOT a CPU

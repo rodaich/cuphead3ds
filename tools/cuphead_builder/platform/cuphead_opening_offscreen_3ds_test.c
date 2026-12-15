@@ -18,6 +18,9 @@ C3D_RenderTarget *C3D_RenderTargetCreate(int w,int h,GPU_COLORBUF color,C3D_DEPT
 {
     assert(w==240 && h==400 && color==GPU_RB_RGBA8 && depth.__e==GPU_RB_DEPTH24_STENCIL8);
     rt.frameBuf.colorBuf=&vram;
+    rt.frameBuf.width=(u16)w;
+    rt.frameBuf.height=(u16)h;
+    rt.frameBuf.colorFmt=color;
     return &rt;
 }
 void C3D_RenderTargetDelete(C3D_RenderTarget *target) { assert(target==&rt && step==0); }

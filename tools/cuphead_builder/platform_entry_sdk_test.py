@@ -20,11 +20,80 @@ FIXTURE=r"""
 #include "cuphead_original_startup_3ds.h"
 #include "cuphead_object_arena.h"
 #include "cuphead_first_awake.h"
+#include "cuphead_opening_offscreen_3ds.h"
 
 _Alignas(8) static unsigned char arena[1024];
 static C3D_RenderTarget *target;
 static unsigned frames, loads, changed, proof;
 static uint32_t first_generation;
+
+/* These test colors and camera geometry never enter the game runtime.
+ * Identify rather than assume which GX bytes correspond to source (x,y)
+ * and RGBA. Two distinct frames must yield the same unique mapping. */
+static int probe_readback(C3D_RenderTarget *off,u32 *buffer,unsigned variant,unsigned *mapping)
+{
+    const unsigned w=CUP_OPENING_RT_WIDTH,h=CUP_OPENING_RT_HEIGHT;
+    static const unsigned char rgba[4][4]={
+        {255,0,0,255},{0,255,0,255},{0,0,255,255},{255,255,255,255}};
+    unsigned ok=1;
+    if (!C3D_FrameBegin(0)) return 0;
+    C2D_TargetClear(off,C2D_Color32(0,0,0,255));
+    C2D_SceneBegin(off);
+    for (unsigned i=0;i<4;++i) {
+        const unsigned char *c=rgba[(i+variant)%4];
+        ok &= C2D_DrawRectSolid((i&1)?w/2:0,(i&2)?h/2:0,0.5f,w/2,h/2,
+                                C2D_Color32(c[0],c[1],c[2],c[3]));
+    }
+    C2D_Flush();
+    C3D_FrameEnd(0);
+    if (!ok || !cup_opening_offscreen_3ds_readback(off,buffer)) return 0;
+    const unsigned char *bytes=(const unsigned char *)buffer;
+    unsigned found=0;
+    for (unsigned flip=0;flip<4;++flip)
+      for (unsigned r=0;r<4;++r) for (unsigned g=0;g<4;++g)
+        for (unsigned b=0;b<4;++b) {
+            if (r==g || g==b || b==r) continue;
+            unsigned a=6-r-g-b;
+            unsigned valid=1;
+            for (unsigned i=0;i<4 && valid;++i)
+              for (unsigned k=0;k<3;++k) {
+                const unsigned char *c=rgba[(i+variant)%4];
+                unsigned x=((i&1)?3:1)*w/4+k-1;
+                unsigned y=((i&2)?3:1)*h/4+k-1;
+                if (flip&1) x=w-1-x;
+                if (flip&2) y=h-1-y;
+                const unsigned char *p=bytes+4*(y*w+x);
+                if (p[r]!=c[0] || p[g]!=c[1] || p[b]!=c[2] || p[a]!=c[3]) valid=0;
+              }
+            if (valid) { ++found; *mapping=(flip<<8)|(a<<6)|(b<<4)|(g<<2)|r; }
+        }
+    if (found!=1) {
+        printf("Offscreen calibration matches=%u centers=",found);
+        for (unsigned i=0;i<4;++i) {
+            unsigned x=((i&1)?3:1)*w/4,y=((i&2)?3:1)*h/4;
+            printf(" %08lx",(unsigned long)buffer[y*w+x]);
+        }
+        puts("");
+    }
+    return found==1;
+}
+
+static int calibrate_offscreen(void)
+{
+    C3D_RenderTarget *off=C3D_RenderTargetCreate(CUP_OPENING_RT_WIDTH,
+        CUP_OPENING_RT_HEIGHT,GPU_RB_RGBA8,GPU_RB_DEPTH24_STENCIL8);
+    u32 *buffer=linearMemAlign(CUP_OPENING_RT_BYTES,128);
+    unsigned first=0,second=0;
+    const int ok=off && buffer && probe_readback(off,buffer,0,&first) &&
+        probe_readback(off,buffer,1,&second) && first==second;
+    if (off) C3D_RenderTargetDelete(off);
+    if (buffer) linearFree(buffer);
+    FILE *f=fopen("sdmc:/sdk-offscreen-readback.txt","wb");
+    if (!f) return 0;
+    const int wrote=fprintf(f,"SDK_OFFSCREEN_READBACK_%s flip=%u rgba_offsets=%u,%u,%u,%u\n",
+        ok?"PASS":"FAIL",first>>8,first&3,(first>>2)&3,(first>>4)&3,(first>>6)&3);
+    return fclose(f)==0 && wrote>=0 && ok;
+}
 
 int cup_original_startup_open(void) {
     if (!cup_rt_bind_arena(arena,sizeof arena) ||
@@ -38,7 +107,7 @@ int cup_original_startup_open(void) {
     }
     C2D_Prepare();
     target=C2D_CreateScreenTarget(GFX_TOP,GFX_LEFT);
-    if (!target) { C2D_Fini(); C3D_Fini(); gfxExit(); return 0; }
+    if (!target || !calibrate_offscreen()) { C2D_Fini(); C3D_Fini(); gfxExit(); return 0; }
     puts("SDK platform loop integration test");
     return 1;
 }

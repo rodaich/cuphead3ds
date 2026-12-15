@@ -36,6 +36,21 @@ static int current(const CupOpeningOffscreen3ds *s,uint32_t generation,uint32_t 
         cam->effect==effect;
 }
 
+int cup_opening_offscreen_3ds_readback(C3D_RenderTarget *target,u32 *linear)
+{
+    if (!target || target->linked || !target->frameBuf.colorBuf ||
+        target->frameBuf.width!=CUP_OPENING_RT_WIDTH ||
+        target->frameBuf.height!=CUP_OPENING_RT_HEIGHT ||
+        target->frameBuf.colorFmt!=GPU_RB_RGBA8 || !linear ||
+        ((uintptr_t)linear&127u) ||
+        R_FAILED(GSPGPU_FlushDataCache(linear,CUP_OPENING_RT_BYTES))) return 0;
+    u32 dim=GX_BUFFER_DIM(CUP_OPENING_RT_WIDTH,CUP_OPENING_RT_HEIGHT);
+    C3D_SyncDisplayTransfer((u32 *)target->frameBuf.colorBuf,dim,linear,dim,
+        GX_TRANSFER_OUT_TILED(0)|GX_TRANSFER_IN_FORMAT(GX_TRANSFER_FMT_RGBA8)|
+        GX_TRANSFER_OUT_FORMAT(GX_TRANSFER_FMT_RGBA8)|GX_TRANSFER_SCALING(GX_TRANSFER_SCALE_NO));
+    return R_SUCCEEDED(GSPGPU_InvalidateDataCache(linear,CUP_OPENING_RT_BYTES));
+}
+
 int cup_opening_offscreen_3ds_render(CupOpeningOffscreen3ds *s,uint32_t generation,
     uint32_t epoch,uint32_t frame,const unsigned char *effect,
     CupOpeningOffscreenDraw draw,void *context,const uint8_t **raw)
@@ -52,12 +67,7 @@ int cup_opening_offscreen_3ds_render(CupOpeningOffscreen3ds *s,uint32_t generati
     int drew=C3D_FrameDrawOn(s->target) && draw(context,&cam);
     C3D_FrameEnd(0);
     if (!drew || !current(s,generation,epoch,effect,&verified) ||
-        R_FAILED(GSPGPU_FlushDataCache(s->linear,CUP_OPENING_RT_BYTES))) goto end;
-    u32 dim=GX_BUFFER_DIM(CUP_OPENING_RT_WIDTH,CUP_OPENING_RT_HEIGHT);
-    C3D_SyncDisplayTransfer((u32 *)s->target->frameBuf.colorBuf,dim,s->linear,dim,
-        GX_TRANSFER_OUT_TILED(0)|GX_TRANSFER_IN_FORMAT(GX_TRANSFER_FMT_RGBA8)|
-        GX_TRANSFER_OUT_FORMAT(GX_TRANSFER_FMT_RGBA8)|GX_TRANSFER_SCALING(GX_TRANSFER_SCALE_NO));
-    if (R_FAILED(GSPGPU_InvalidateDataCache(s->linear,CUP_OPENING_RT_BYTES)) ||
+        !cup_opening_offscreen_3ds_readback(s->target,s->linear) ||
         !current(s,generation,epoch,effect,&verified)) goto end;
     *raw=(const uint8_t *)s->linear;
     ok=1;
