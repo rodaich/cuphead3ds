@@ -806,6 +806,45 @@ public static class CupheadUnityBootAudioObservation
         });
     }
 
+    // Read a few real destination strips through a disposable GPU texture.
+    // The traced source/destination boxes calibrate ReadPixels row order
+    // without fitting the shader output or touching the stock render target.
+    private static void CaptureOpeningOrientation(RenderTexture destination,int pass)
+    {
+        Capture("opening-orientation.private.txt",writer=>{
+            Check(destination!=null && destination.IsCreated() && destination.antiAliasing==1 &&
+                  destination.width>=64 && destination.height>=32 && pass>=0 && pass<3 &&
+                  UnityEngine.SceneManagement.SceneManager.GetActiveScene().buildIndex==0 &&
+                  SystemInfo.graphicsDeviceType==UnityEngine.Rendering.GraphicsDeviceType.Direct3D11 &&
+                  (SystemInfo.copyTextureSupport & UnityEngine.Rendering.CopyTextureSupport.Basic)!=0,
+                  "opening_orientation_scope");
+            int frame=Time.frameCount;
+            var readWrite=destination.sRGB?RenderTextureReadWrite.sRGB:RenderTextureReadWrite.Linear;
+            RenderTexture marker=null;
+            try {
+                marker=new RenderTexture(79,19,0,destination.format,readWrite);
+                marker.antiAliasing=1;
+                marker.useMipMap=false;
+                Check(marker.Create() && marker.format==destination.format && marker.sRGB==destination.sRGB,
+                      "opening_orientation_create");
+                for (int i=0;i<3;++i)
+                    Graphics.CopyTexture(destination,0,0,3+7*i,destination.height*(i+1)/7,13,1,
+                                         marker,0,0,5+17*i,2+4*i);
+                var pixels=ReadOpeningRgba(marker);
+                Check(Time.frameCount==frame,"opening_orientation_frame");
+                writer.Write("cuphead-opening-orientation-v1");
+                Word(writer,frame);
+                Word(writer,pass);
+                writer.WriteLine();
+                string dir=Environment.GetEnvironmentVariable("CUPHEAD_AUDIO_PROBE_PRIVATE");
+                ExportOpeningRgba(writer,dir,"orientation",marker,pixels);
+                writer.WriteLine("end");
+            } finally {
+                if (marker!=null) UnityEngine.Object.Destroy(marker);
+            }
+        });
+    }
+
     public static void ObserveOpeningMaterialBlit(Texture source,RenderTexture destination,Material material,int pass)
     {
         bool first=System.Threading.Interlocked.Exchange(ref OpeningBlitCaptured,1)==0;
@@ -835,6 +874,8 @@ public static class CupheadUnityBootAudioObservation
         });
         if (Environment.GetEnvironmentVariable("CUPHEAD_GRAPHICAL_READBACK")=="1")
             CaptureOpeningReadback(source as RenderTexture,destination);
+        if (traceSurfaceIds && Environment.GetEnvironmentVariable("CUPHEAD_GRAPHICAL_READBACK")=="1")
+            CaptureOpeningOrientation(destination,pass);
     }
 
     public static void CaptureFxTextures(Texture2D[] textures)

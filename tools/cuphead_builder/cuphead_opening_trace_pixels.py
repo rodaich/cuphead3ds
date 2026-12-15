@@ -205,6 +205,12 @@ def trial(root,set_phase):
         ("probe_both_origins",8,True,False),
     ):
         results[name]=compare(plan,replay,w,h,prior,post,sampler(bits,flip),bottom_origin=bottom)
+    calibration=root/"opening-row-orientation.private.json"
+    if calibration.is_file():
+        orient=load(calibration,4096)
+        need(all(orient[k]==binding[k] for k in ("draw_call","shader_pass")) and type(orient["target_top"]) is bool)
+        results["gpu_calibrated_target"]=compare(plan,replay,w,h,prior,post,sampler(8,False),
+                                                bottom_origin=not orient["target_top"])
     return results
 
 
