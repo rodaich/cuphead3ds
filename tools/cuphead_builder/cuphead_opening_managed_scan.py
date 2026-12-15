@@ -1,17 +1,17 @@
 """Write matching private CIL and type indexes from one opening compiler scan."""
+import argparse
 import json
 import os
 from pathlib import Path
-import sys
 
 NAMES=("Assembly-CSharp.dll","UnityEngine.CoreModule.dll","mscorlib.dll")
 INDEX_KEYS=("assemblies","classes","type_references","method_count","methods_with_il",
             "il_dump","method_body_errors","errors")
 
 
-def stage(root,scan):
+def stage(root,scan,*,player=False):
     root=root.resolve(strict=True)
-    install=root/"install"
+    install=root/("player" if player else "install")
     candidates=[p for p in install.rglob("Cuphead_Data")
                 if p.is_dir() and not p.is_symlink() and
                 (p/"Managed"/NAMES[0]).is_file() and (p/"level0").is_file()]
@@ -41,8 +41,12 @@ def stage(root,scan):
 
 def main():
     from .cuphead_deep_scan import scan_managed_assemblies
+    parser=argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("root",type=Path)
+    parser.add_argument("--player",action="store_true")
+    args=parser.parse_args()
     try:
-        stage(Path(sys.argv[1]),scan_managed_assemblies)
+        stage(args.root,scan_managed_assemblies,player=args.player)
     except (KeyError,IndexError,OSError,ValueError):
         print("Original opening managed scan: phase=unverified")
         return 1

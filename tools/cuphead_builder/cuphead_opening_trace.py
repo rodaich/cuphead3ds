@@ -1,5 +1,6 @@
 """Stage the pinned upstream graphics tracer and check a private D3D11 capture."""
 import argparse
+import json
 from hashlib import sha256
 import os
 from pathlib import Path
@@ -98,7 +99,7 @@ def title_flags(names):
     )
 
 
-def verify(root):
+def trace_inputs(root):
     root=root.resolve(strict=True)
     path=root/"opening.private.trace"
     status=path.stat(follow_symlinks=False)
@@ -106,19 +107,44 @@ def verify(root):
     path_ref=root/"trace-tool"/"path.txt"
     exe=Path(path_ref.read_text(encoding="utf-8")).resolve(strict=True)
     need(exe.is_relative_to(root/"trace-tool") and exe.name=="apitrace.exe")
-    report=root/"opening-trace-dump.private.txt"
+    return path,exe
+
+
+def dump(path,exe,report,methods,*,blobs=False):
+    command=[str(exe),"dump","--color=never","--grep=::("+"|".join(methods)+")$"]
+    if blobs:
+        command.append("--blobs")
+    command.append(str(path))
     with report.open("xb") as out, subprocess.Popen(
-        [str(exe),"dump","--color=never","--grep=::("+"|".join(METHODS)+")$",str(path)],
-        cwd=root,stdout=out,stderr=subprocess.DEVNULL,
+        command,
+        cwd=report.parent,stdout=out,stderr=subprocess.DEVNULL,
     ) as proc:
         limit=time.monotonic()+55
         while proc.poll() is None:
-            if time.monotonic()>limit or report.stat().st_size>REPORT_MAX:
+            if time.monotonic()>limit or report.stat().st_size>REPORT_MAX or (blobs and not pair_budget(report.parent)):
                 proc.kill()
                 proc.wait()
                 raise ValueError("opening_trace_unverified")
             time.sleep(0.15)
         need(proc.returncode==0)
+    need(not blobs or pair_budget(report.parent))
+
+
+def pair_budget(root):
+    total=count=0
+    for path in root.glob('blob_call*.bin'):
+        count+=1
+        total+=path.stat(follow_symlinks=False).st_size
+        if count>30000 or total>PAIR_BYTES_MAX:
+            return False
+    return True
+
+
+def verify(root):
+    root=root.resolve(strict=True)
+    path,exe=trace_inputs(root)
+    report=root/"opening-trace-dump.private.txt"
+    dump(path,exe,report,METHODS)
     with report.open("rb") as f:
         shaders,ia,draw=evidence_lines(f.read(REPORT_MAX+1))
     need(shaders and ia and draw)
@@ -126,14 +152,160 @@ def verify(root):
     print("Original Windows DXGI capture: shaders=true input_assembly=true draws=true opening_bound=false azahar=false")
 
 
+CREATE_METHODS={"CreateVertexShader":"Vertex","CreatePixelShader":"Pixel"}
+STATE_METHODS=("VSSetShader","PSSetShader","ClearState","ExecuteCommandList",
+               "SwapDeviceContextState","FinishCommandList","CreateDeferredContext",
+               "CreateDeferredContext1","CreateDeferredContext2","CreateDeferredContext3",
+               "Release","Draw","DrawIndexed")
+PAIR_BYTES_MAX=128<<20
+PAIR_BLOB_MAX=1<<20
+PTR=rb"0x[0-9a-fA-F]{1,16}"
+CALL=re.compile(rb"^\s*([0-9]{1,10}) ([A-Za-z0-9_]+)::([A-Za-z0-9_]+)\((.*)\)[ \t]*(?: = (.*))?$")
+THIS=re.compile(rb"(?:^|, )this = ("+PTR+rb")(?:, |$)")
+SUCCESS=(b"S_OK",b"0",b"0x00000000",b"0x0")
+
+
+def pair_index(path):
+    with path.open("rb") as f:
+        raw=f.read(REPORT_MAX+1)
+    need(0<len(raw)<=REPORT_MAX)
+    data=json.loads(raw)
+    need(isinstance(data,dict) and data.get("schema")=="cuphead-opening-dxbc-v3")
+    passes=data.get("passes")
+    need(isinstance(passes,list) and len(passes)==3)
+    result={}
+    for i,entry in enumerate(passes):
+        need(isinstance(entry,dict))
+        pair=[]
+        for stage in ("progVertex","progFragment"):
+            variants=entry[stage]
+            need(isinstance(variants,list) and len(variants)==1)
+            digest=variants[0]["shader_sha256"]
+            need(isinstance(digest,str) and re.fullmatch(r"[0-9a-f]{64}",digest))
+            pair.append(digest)
+        key=tuple(pair)
+        need(key not in result)
+        result[key]=i
+    return result
+
+
+def match_pairs(data,pairs,blob):
+    """Recognize genuine shader pairs at a trace draw, not a scene or a managed call."""
+    need(0<len(data)<=REPORT_MAX)
+    objects={}
+    bound={}
+    deferred=set()
+    pending=[]
+    last=-1
+    for line in data.splitlines():
+        if not line.strip():
+            continue
+        m=CALL.fullmatch(line)
+        need(m is not None)
+        call,owner,method,args,ret=m.groups()
+        call=int(call)
+        need(call>last and not (ret and b" // " in ret))
+        last=call
+        method=method.decode("ascii")
+        ptr=THIS.search(args)
+        need(ptr is not None)
+        obj=int(ptr.group(1),16)
+        need(obj>0)
+        if method in CREATE_METHODS and owner.startswith(b"ID3D11Device"):
+            stage=CREATE_METHODS[method]
+            output=re.search(rb", pp"+stage.encode()+rb"Shader = &("+PTR+rb")$",args)
+            if output is None:
+                need(ret not in SUCCESS or args.endswith(b"Shader = NULL") or args.endswith(b"Shader = &NULL"))
+                continue
+            if ret not in SUCCESS:
+                continue
+            addr=int(output.group(1),16)
+            need(addr>0)
+            # A new creation cannot inherit the evidence of a recycled address.
+            objects.pop(addr,None)
+            payload=re.search(rb', pShaderBytecode = blob\("(blob_call[0-9]+\.bin)"\), BytecodeLength = ([0-9]+), pClassLinkage = NULL,',args)
+            if payload:
+                name,size=payload.groups()
+                need(name==f"blob_call{call}.bin".encode())
+                size=int(size)
+                if 0<size<=PAIR_BLOB_MAX:
+                    raw=blob(name.decode("ascii"),size)
+                    need(len(raw)==size)
+                    objects[addr]=(stage,sha256(raw).hexdigest(),call)
+        elif method=="Release":
+            if ret in (b"0",b"0x0"):
+                objects.pop(obj,None)
+                bound.pop(obj,None)
+                deferred.discard(obj)
+        elif method.startswith("CreateDeferredContext") and owner.startswith(b"ID3D11Device"):
+            if ret in SUCCESS:
+                out=re.search(rb", pp[A-Za-z0-9_]+ = &("+PTR+rb")$",args)
+                need(out is not None)
+                deferred.add(int(out.group(1),16))
+        elif owner.startswith(b"ID3D11DeviceContext"):
+            if method in ("ClearState","ExecuteCommandList","SwapDeviceContextState","FinishCommandList"):
+                bound.pop(obj,None)
+                if method=="FinishCommandList":
+                    deferred.add(obj)
+            elif method in ("VSSetShader","PSSetShader"):
+                stage="Vertex" if method=="VSSetShader" else "Pixel"
+                idx=0 if stage=="Vertex" else 1
+                state=bound.setdefault(obj,[None,None])
+                state[idx]=None
+                set_match=re.search(rb", p"+stage.encode()+rb"Shader = ("+PTR+rb"), ppClassInstances = (?:NULL|\{\}), NumClassInstances = 0$",args)
+                if set_match:
+                    addr=int(set_match.group(1),16)
+                    identity=objects.get(addr)
+                    if identity and identity[0]==stage:
+                        state[idx]=(addr,identity)
+            elif method in ("Draw","DrawIndexed") and obj not in deferred:
+                vs,ps=bound.get(obj,(None,None))
+                if vs and ps and all(objects.get(addr)==identity for addr,identity in (vs,ps)):
+                    pair=(vs[1][1],ps[1][1])
+                    if pair in pairs:
+                        pending.append((call,pairs[pair]))
+                        need(len(pending)<=100_000)
+    return pending
+
+
+def locate_pairs(root,index):
+    root=root.resolve(strict=True)
+    trace,exe=trace_inputs(root)
+    pairs=pair_index(index)
+    work=root/"opening-private-pair"
+    work.mkdir()
+    report=work/"calls.private.txt"
+    methods=tuple(CREATE_METHODS)+STATE_METHODS
+    dump(trace,exe,report,methods,blobs=True)
+    def blob(name,size):
+        path=work/name
+        info=path.stat(follow_symlinks=False)
+        need(stat.S_ISREG(info.st_mode) and info.st_size==size)
+        with path.open("rb") as f:
+            return f.read(size+1)
+    with report.open("rb") as f:
+        found=match_pairs(f.read(REPORT_MAX+1),pairs,blob)
+    if found:
+        (work/"draw-candidates.private.json").write_text(
+            json.dumps([{"draw_call":call,"shader_pass":ps} for call,ps in found]),encoding="utf-8")
+    print(f"Original Windows DXGI opening shader pairs: passes={len({ps for _,ps in found})} "
+          f"draw_candidates={len(found)} managed_call_bound=false azahar=false")
+
+
 def main(argv=None):
     p=argparse.ArgumentParser(description=__doc__)
-    p.add_argument("mode",choices=("install","verify"))
+    p.add_argument("mode",choices=("install","verify","pairs"))
     p.add_argument("root",type=Path)
+    p.add_argument('--private-dxbc-index',type=Path)
     a=p.parse_args(argv)
+    if (a.mode=='pairs') != (a.private_dxbc_index is not None):
+        p.error('pairs requires --private-dxbc-index')
     try:
-        {"install":install,"verify":verify}[a.mode](a.root)
-    except (OSError,ValueError,subprocess.SubprocessError):
+        if a.mode=="pairs":
+            locate_pairs(a.root,a.private_dxbc_index)
+        else:
+            {"install":install,"verify":verify}[a.mode](a.root)
+    except (OSError,ValueError,KeyError,TypeError,subprocess.SubprocessError):
         print(f"Original Windows DXGI capture: phase={a.mode}_unverified azahar=false")
         return 1
     if a.mode=="install":

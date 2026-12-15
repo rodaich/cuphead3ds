@@ -15,6 +15,8 @@ on:
       - 'tools/cuphead_builder/cuphead_boot_audio_bgm.py'
       - 'tools/cuphead_builder/cuphead_start_fx_order.py'
       - 'tools/cuphead_builder/*cuphead_opening_trace.py'
+      - 'tools/cuphead_builder/cuphead_opening_managed_scan.py'
+      - 'tools/cuphead_builder/cuphead_start_fx_shader_source.py'
       - 'tools/cuphead_builder/*cuphead_start_fx_payload.py'
       - 'tools/cuphead_builder/*cuphead_start_fx_sampler*.py'
       - 'tools/cuphead_builder/native/cuphead_start_fx_sampler.*'
@@ -86,6 +88,15 @@ jobs:
         continue-on-error: true
         shell: pwsh
         run: python -m tools.cuphead_builder.cuphead_boot_noise_observation prepare-native "$env:RUNNER_TEMP/cuphead-audio-private"
+      - name: Authenticate the three opening DXBC pairs from this installation
+        if: matrix.launch == 'graphical-trace'
+        continue-on-error: true
+        shell: pwsh
+        run: |
+          $root = "$env:RUNNER_TEMP/cuphead-audio-private"
+          python -m tools.cuphead_builder.cuphead_opening_managed_scan "$root" --player
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          python -m tools.cuphead_builder.cuphead_start_fx_shader_source "$root/player" "$root/CUPHEAD-MANAGED-METHODS.jsonl" --private-receipt "$root/opening-shader-source.private.json" --private-dxbc-index "$root/opening-dxbc.private.json"
       - name: Observe original pre-Awake callbacks without uploading output
         shell: pwsh
         run: |
@@ -105,6 +116,18 @@ jobs:
             python -m tools.cuphead_builder.cuphead_boot_noise_observation verify "$root" --prove-native @fxArgs
             exit $LASTEXITCODE
           }
+      - name: Identify original shader-pair draw candidates inside the private trace
+        if: ${{ !cancelled() && matrix.launch == 'graphical-trace' }}
+        continue-on-error: true
+        shell: pwsh
+        run: |
+          $root = "$env:RUNNER_TEMP/cuphead-audio-private"
+          if ((Test-Path -LiteralPath "$root/opening.private.trace" -PathType Leaf) -and
+              (Test-Path -LiteralPath "$root/opening-dxbc.private.json" -PathType Leaf)) {
+            python -m tools.cuphead_builder.cuphead_opening_trace pairs "$root" --private-dxbc-index "$root/opening-dxbc.private.json"
+            exit $LASTEXITCODE
+          }
+          Write-Host "Original Windows DXGI opening shader pairs: phase=private_inputs_unavailable azahar=false"
       - name: Remove all private inputs and observations
         if: always()
         shell: pwsh

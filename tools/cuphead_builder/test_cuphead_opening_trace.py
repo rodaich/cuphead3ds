@@ -38,3 +38,55 @@ class OpeningTraceScope(unittest.TestCase):
                          (True,True,False))
         with self.assertRaises(ValueError):
             trace.evidence_lines(b"")
+
+
+    def opening_pair(self, vs=b"DXBC-test-vs", ps=b"DXBC-test-ps"):
+        blobs={"blob_call1.bin":vs,"blob_call2.bin":ps}
+        pairs={(trace.sha256(vs).hexdigest(),trace.sha256(ps).hexdigest()):2}
+        def create(n,stage,addr,data):
+            return (f'{n} ID3D11Device::Create{stage}Shader(this = 0x100, '
+                    f'pShaderBytecode = blob("blob_call{n}.bin"), BytecodeLength = {len(data)}, '
+                    f'pClassLinkage = NULL, pp{stage}Shader = &{addr}) = S_OK')
+        rows=[create(1,"Vertex","0x101",vs),create(2,"Pixel","0x102",ps)]
+        rows+=["3 ID3D11DeviceContext::VSSetShader(this = 0x1000, pVertexShader = 0x101, ppClassInstances = {}, NumClassInstances = 0)",
+               "4 ID3D11DeviceContext::PSSetShader(this = 0x1000, pPixelShader = 0x102, ppClassInstances = NULL, NumClassInstances = 0)"]
+        return rows,pairs,lambda name,size:blobs[name]
+
+    def test_pair_requires_same_context_and_stock_bytecode(self):
+        rows,pairs,blob=self.opening_pair()
+        rows+=["5 ID3D11DeviceContext::Draw(this = 0x1001, VertexCount = 6, StartVertexLocation = 0)",
+               "6 ID3D11DeviceContext::DrawIndexed(this = 0x1000, IndexCount = 6, StartIndexLocation = 0, BaseVertexLocation = 0)"]
+        data="\n".join(rows).encode()
+        self.assertEqual(trace.match_pairs(data,pairs,blob),[(6,2)])
+        self.assertEqual(trace.match_pairs(data,pairs,lambda n,s: b"x"*s),[])
+        self.assertEqual(trace.match_pairs(data.replace(b"NumClassInstances = 0",b"NumClassInstances = 1"),
+                                           pairs,blob),[])
+        self.assertEqual(trace.match_pairs(data.replace(b"pClassLinkage = NULL",b"pClassLinkage = 0x987"),
+                                           pairs,blob),[])
+
+    def test_pair_is_invalidated_by_clear_release_and_command_list(self):
+        for barrier in ("ID3D11DeviceContext::ClearState(this = 0x1000)",
+                        "ID3D11DeviceContext::ExecuteCommandList(this = 0x1000, pCommandList = 0x123, RestoreContextState = false)",
+                        "ID3D11PixelShader::Release(this = 0x102) = 0",
+                        "ID3D11DeviceContext::FinishCommandList(this = 0x1000, RestoreDeferredContextState = false, ppCommandList = &0x123) = S_OK"):
+            rows,pairs,blob=self.opening_pair()
+            rows+=["5 "+barrier,"6 ID3D11DeviceContext::Draw(this = 0x1000, VertexCount = 6, StartVertexLocation = 0)"]
+            self.assertEqual(trace.match_pairs("\n".join(rows).encode(),pairs,blob),[],barrier)
+
+    def test_deferred_context_not_reported_as_a_draw_candidate(self):
+        rows,pairs,blob=self.opening_pair()
+        rows.insert(2,"19 ID3D11Device::CreateDeferredContext(this = 0x100, ContextFlags = 0, ppDeferredContext = &0x1000) = S_OK")
+        rows[2]="3"+rows[2][2:]
+        rows[3]="4"+rows[3][1:]
+        rows[4]="5"+rows[4][1:]
+        rows.append("6 ID3D11DeviceContext::Draw(this = 0x1000, VertexCount = 6, StartVertexLocation = 0)")
+        self.assertEqual(trace.match_pairs("\n".join(rows).encode(),pairs,blob),[])
+
+    def test_malformed_rows_and_blob_mismatches_fail_closed(self):
+        rows,pairs,blob=self.opening_pair()
+        for data in (b"1 failure", "\n".join(rows+rows[1:2]).encode(),
+                     "\n".join(rows).replace('blob_call1.bin','blob_call9.bin').encode()):
+            with self.assertRaises(ValueError):
+                trace.match_pairs(data,pairs,blob)
+        with self.assertRaises(ValueError):
+            trace.match_pairs("\n".join(rows).encode(),pairs,lambda n,size: b"")
