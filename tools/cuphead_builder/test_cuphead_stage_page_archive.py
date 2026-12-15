@@ -97,6 +97,44 @@ class StagePageArchiveTests(unittest.TestCase):
             self.assertEqual(manifest["texture_links"][0][0][:2],["level1",12])
 
 
+    def test_boot_pages_preserve_exact_renderer_scope_and_allow_no_static_textures(self):
+        from hashlib import sha256
+        rows,bundle=self.fixture("level0")
+        def packed(key,dimensions,resolver,source):
+            self.assertIs(source,bundle)
+            w,h=dimensions
+            return "fixture",[(page,PicaRgba8(w,h,bytes(w*h*4))) for page in atlas_plan(w,h)]
+        with tempfile.TemporaryDirectory() as tmp, patch(
+                "tools.cuphead_builder.cuphead_pica_page_archive.prepare_atlas_pages",side_effect=packed):
+            install=Path(tmp)
+            data=install/"Cuphead_Data"
+            data.mkdir()
+            scene=data/"level0"
+            scene.write_bytes(b"fixture original bytes")
+            world={"build_index":0,"schema":1,"serialized_file":"level0",
+                   "status":"verified_original_boot_structure","serialized_sha256":sha256(scene.read_bytes()).hexdigest()}
+            out=install/"pages"
+            result=stage.prepare_collected(install,world,out,rows,None,bundle)
+            self.assertEqual(result["status"],"verified_original_boot_pica_page_archive")
+            self.assertEqual(result["packed_pages"],2)
+            self.assertIn("{1u,12u,0u},{1u,91u,0u}",(out/"boot-texture-routes.inc").read_text())
+            self.assertEqual(json.loads((out/"boot-textures.json").read_text())["build_index"],0)
+            for name,inventory in (("no-renderers",()),("only-null",rows[1:])):
+                out=install/name
+                empty=stage.prepare_collected(install,world,out,inventory,None,bundle)
+                self.assertEqual(empty["renderer_rows"],len(inventory))
+                self.assertEqual(empty["packed_pages"],0)
+                self.assertFalse(empty["covers_gpu_draw"])
+                self.assertEqual([f.name for f in out.iterdir()],["boot-textures.json"])
+            scene.write_bytes(b"changed")
+            with self.assertRaisesRegex(SpriteLinkError,"scene_changed"):
+                stage.prepare_collected(install,world,install/"changed",(),None,bundle)
+            self.assertFalse((install/"changed").exists())
+            rows[0].texture_receipt=None
+            with self.assertRaisesRegex(SpriteLinkError,"unverified_renderer_texture"):
+                stage.prepare_collected(install,world,install/"unresolved",rows,None,bundle)
+            self.assertFalse((install/"unresolved").exists())
+
     def test_native_geometry_rejects_wrong_page_or_shifted_core(self):
         key=(1,12,0,0)
         page,=atlas_plan(8,8)

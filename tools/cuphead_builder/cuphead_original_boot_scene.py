@@ -224,16 +224,25 @@ def bind_native_boot_scene(graph,scripts,receipt,layout,*,engine_sizes=None):
     return batch,receiver
 
 
-def emit_native(installation,path,arm11_cc=None,*,receipt_path=None,sprite_path=None,bundle_root=None):
+def emit_native(installation,path,arm11_cc=None,*,receipt_path=None,sprite_path=None,bundle_root=None,page_dir=None):
     from .cuphead_levels_private_data import exclusive_write
     from .cuphead_stage_forest_binding import render_private_forest_source,verify_scene_forest_arm11
+    need(page_dir is None or sprite_path is not None,"boot_scene_pages_require_sprite_catalog")
     world=[] if sprite_path is not None else None
     receipt,batch,receiver=read_source(installation,native=True,sprite_world=world)
     sprite_source=None
     if world is not None:
         from .cuphead_stage_sprite_sources import load_original_stage_renderers,render_private_boot_sprite_catalog
-        sprites=load_original_stage_renderers(installation,world[0],bundle_root=bundle_root)
+        if page_dir is not None:
+            from .cuphead_stage_page_archive import collect,prepare_collected
+            sprites,resolver,bundle=collect(installation,world[0],bundle_root)
+        else:
+            sprites=load_original_stage_renderers(installation,world[0],bundle_root=bundle_root)
         sprite_source=render_private_boot_sprite_catalog(batch,sprites)
+        if page_dir is not None:
+            summary=prepare_collected(installation,world[0],page_dir,sprites,resolver,bundle)
+            print("Original boot texture archive:",
+                  f"source_textures={summary['source_textures']} pages={summary['packed_pages']} gpu_draw=false")
     if arm11_cc:
         verify_scene_forest_arm11(batch,arm11_cc,boot_receiver=receiver)
     exclusive_write(path,render_private_forest_source(batch,boot_receiver=receiver))
@@ -252,15 +261,19 @@ def main(argv=None):
     cli.add_argument("--private-native-source",type=Path)
     cli.add_argument("--private-sprite-native-source",type=Path)
     cli.add_argument("--bundle-root",type=Path)
+    cli.add_argument("--private-page-dir",type=Path)
     cli.add_argument("--arm11-cc",default=os.getenv("ARM11_CC"))
     args=cli.parse_args(argv)
+    if args.private_page_dir and not args.private_sprite_native_source:
+        cli.error("page archive requires the exact private boot sprite catalog")
     if args.private_sprite_native_source and not args.private_native_source:
         cli.error("sprite catalog requires the exact private boot materializer")
     try:
         if args.private_native_source:
             item,batch,_=emit_native(args.installation,args.private_native_source,args.arm11_cc,
                                      receipt_path=args.private_output,
-                                     sprite_path=args.private_sprite_native_source,bundle_root=args.bundle_root)
+                                     sprite_path=args.private_sprite_native_source,bundle_root=args.bundle_root,
+                                     page_dir=args.private_page_dir)
             print("Original boot materializer:",
                   f"roots={batch.roots} owners={len(batch.owners)} components={len(batch.components)} "
                   f"arm11_structure={'passed' if args.arm11_cc else 'not_run'} activation_verified=false")

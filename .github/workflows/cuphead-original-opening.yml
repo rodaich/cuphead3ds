@@ -13,6 +13,7 @@ on:
       - tools/cuphead_builder/native/cuphead_original_boot_session_test.c
       - tools/cuphead_builder/test_cuphead_original_boot_session.py
       - tools/cuphead_builder/cuphead_stage_sprite_sources.py
+      - tools/cuphead_builder/*stage_page_archive.py
       - tools/cuphead_builder/test_cuphead_stage_sprite_sources.py
       - tools/cuphead_builder/native/cuphead_title_sprite_bindings*
       - tools/cuphead_builder/cuphead_private_object_bind.py
@@ -82,7 +83,7 @@ jobs:
       - name: Test the named opening uniform bridge
         run: python -m unittest tools.cuphead_builder.test_cuphead_opening_uniform_source tools.cuphead_builder.test_cuphead_opening_pixel_ir tools.cuphead_builder.test_cuphead_opening_vertex_cpu tools.cuphead_builder.test_cuphead_opening_managed_scan tools.cuphead_builder.test_cuphead_opening_fragment_constants
       - name: Verify native nested Camera ownership and authored state
-        run: ARM11_CC=arm-none-eabi-gcc python -m unittest tools.cuphead_builder.test_cuphead_opening_camera_forest tools.cuphead_builder.test_cuphead_sprite_projection tools.cuphead_builder.test_cuphead_stage_sprite_sources tools.cuphead_builder.test_cuphead_original_boot_session
+        run: ARM11_CC=arm-none-eabi-gcc python -m unittest tools.cuphead_builder.test_cuphead_opening_camera_forest tools.cuphead_builder.test_cuphead_sprite_projection tools.cuphead_builder.test_cuphead_stage_sprite_sources tools.cuphead_builder.test_cuphead_stage_page_archive tools.cuphead_builder.test_cuphead_original_boot_session
       - name: Verify native opening texture sampling
         run: |
           set -euo pipefail
@@ -350,6 +351,7 @@ jobs:
           root="$CUP_OPENING_PRIVATE"
           game="$(cat "$root/game-path")"
           python -m tools.cuphead_builder.cuphead_original_boot_scene "$game" \
+            --private-page-dir "$root/boot-pages" \
             --private-native-source "$root/boot-scene.c" --private-sprite-native-source "$root/boot-sprites.c" \
             2>/dev/null
           arm-none-eabi-gcc -std=gnu11 -Wall -Wextra -Werror -march=armv6k -marm -mfloat-abi=hard -mfpu=vfp \

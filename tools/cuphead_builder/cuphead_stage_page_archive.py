@@ -20,7 +20,7 @@ ROUTE_FILE="root-pack-texture-routes.inc"
 GEOMETRY_FILE="root-pack-page-geometry.inc"
 
 
-def texture_inputs(rows, resolver, bundle_source):
+def texture_inputs(rows, resolver, bundle_source, *, allow_empty=False):
     """Get dimensions independently for each exact color and alpha texture."""
     dimensions={}
     routes=[]
@@ -56,7 +56,7 @@ def texture_inputs(rows, resolver, bundle_source):
         scope=tex[:-2]
         pid=tex[-2]&0xffffffffffffffff
         keys[tex]=(namespaces.index(scope)+1,pid&0xffffffff,pid>>32)
-    need(keys and len(set(keys.values()))==len(keys),"stage_pages_empty_or_ambiguous_texture_keys")
+    need((keys or allow_empty) and len(set(keys.values()))==len(keys),"stage_pages_empty_or_ambiguous_texture_keys")
     requests=tuple(sorted((key,tex,dimensions[tex]) for tex,key in keys.items()))
     bindings=tuple((renderer,keys.get(color),keys.get(alpha)) for renderer,color,alpha in routes)
     return requests,bindings
@@ -108,33 +108,38 @@ def c_native_geometry(pages,geometry,requests):
 
 def write_bundle(directory,requests,bindings,resolver,bundle_source,check_source=None,*,native_routes=None,build_index=12):
     """Use a fresh output directory inside the user's own private workspace."""
-    need(type(build_index) is int and build_index in (1,12),"stage_pages_invalid_scene")
+    need(type(build_index) is int and build_index in (0,1,12),"stage_pages_invalid_scene")
     need(all(typed_identity(renderer,"SpriteRenderer")[0]==f"level{build_index}"
              for renderer,_,_ in bindings),"stage_pages_invalid_scene")
+    need(requests or (build_index==0 and check_source is not None
+                     and all(color is None and alpha is None for _,color,alpha in bindings)),
+         "stage_pages_empty_or_ambiguous_texture_keys")
+    prefix,label={0:("boot","boot"),1:("title","title"),12:("root-pack","root_pack")}[build_index]
+    def named(name):
+        return directory/name.replace("root-pack",prefix,1)
     directory.mkdir(mode=0o700,exist_ok=False)
-    files=tuple(f.replace("root-pack", "title",1) for f in FILES) if build_index==1 else FILES
-    route_file=ROUTE_FILE.replace("root-pack","title",1) if build_index==1 else ROUTE_FILE
-    label="title" if build_index==1 else "root_pack"
-    archive,catalog,routes=(directory/name for name in files)
-    native=directory/route_file
-    shape=directory/(GEOMETRY_FILE.replace("root-pack","title",1) if build_index==1 else GEOMETRY_FILE)
+    archive,catalog,routes=map(named,FILES)
+    native=named(ROUTE_FILE)
+    shape=named(GEOMETRY_FILE)
     try:
         geometry=[]
         def observe(key,page):
             geometry.append((key,page.source_rect,page.core_rect,page.sampling_halo,page.clipped_halo_lrtb))
-        pages=write_original_atlas_archive(archive,requests,resolver,bundle_source,observe_page=observe)
+        pages=(write_original_atlas_archive(archive,requests,resolver,bundle_source,observe_page=observe)
+               if requests else ())
         if check_source is not None:
             check_source()
-        native_geometry=c_native_geometry(pages,geometry,requests)
-        exclusive_write(catalog,c_catalog(pages).encode("ascii"))
-        exclusive_write(shape,native_geometry.encode("ascii"))
+        if requests:
+            native_geometry=c_native_geometry(pages,geometry,requests)
+            exclusive_write(catalog,c_catalog(pages).encode("ascii"))
+            exclusive_write(shape,native_geometry.encode("ascii"))
         exclusive_write(routes,json.dumps({"schema":2,"build_index":build_index,"texture_links":bindings,
                            "coordinate_basis":"original_decoded_scanlines",
                            "geometry_fields":["page_key","source_rect","core_rect","halo","clipped_halo_lrtb"],
                            "page_geometry":geometry,
                            "texture_dimensions":[(key,size) for key,_,size in requests]},
                            separators=(",",":")).encode("ascii"))
-        if native_routes is not None:
+        if native_routes is not None and pages:
             exclusive_write(native,native_routes.encode("ascii"))
     except BaseException:
         for path in (archive,catalog,routes,native,shape):
@@ -146,8 +151,8 @@ def write_bundle(directory,requests,bindings,resolver,bundle_source,check_source
             "packed_bytes":sum(row.length for row in pages),"covers_gpu_draw":False}
 
 
-def prepare(installation,world,directory,bundle_root,loader=None):
-    index,level,_=scene_scope(world)
+def collect(installation,world,bundle_root,loader=None):
+    scene_scope(world)
     if loader is None:
         import UnityPy
         loader=UnityPy.load
@@ -157,15 +162,23 @@ def prepare(installation,world,directory,bundle_root,loader=None):
         bundle=BundleTextureSource(root,tags)
         return bundle
     rows=load_original_stage_renderers(installation,world,bundle_root=bundle_root,loader=loader,atlas_factory=factory)
-    resolver=LocalExternalResolver(data_directory(installation),loader)
-    requests,bindings=texture_inputs(rows,resolver,bundle)
+    return rows,LocalExternalResolver(data_directory(installation),loader),bundle
+
+
+def prepare_collected(installation,world,directory,rows,resolver,bundle):
+    index,level,_=scene_scope(world)
+    requests,bindings=texture_inputs(rows,resolver,bundle,allow_empty=index==0)
     def checked_scene():
         path=data_directory(installation)/level
         need(path.is_file() and not path.is_symlink(),"stage_pages_invalid_scene")
         with path.open("rb") as f:
             need(file_digest(f,"sha256").hexdigest()==world.get("serialized_sha256"),"stage_pages_scene_changed")
     return write_bundle(directory,requests,bindings,resolver,bundle,checked_scene,
-                        native_routes=c_native_routes(rows,bindings),build_index=index)
+                        native_routes=c_native_routes(rows,bindings) if requests else None,build_index=index)
+
+
+def prepare(installation,world,directory,bundle_root,loader=None):
+    return prepare_collected(installation,world,directory,*collect(installation,world,bundle_root,loader))
 
 
 def main(argv=None):
