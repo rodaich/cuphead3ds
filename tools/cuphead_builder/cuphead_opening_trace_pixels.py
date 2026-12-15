@@ -13,7 +13,7 @@ from .cuphead_opening_trace_ia_words import load
 from .cuphead_opening_trace_prior import bounded, receipt, verify_prior
 from .cuphead_opening_trace_raster import raster_classes
 from .cuphead_opening_trace_replay import fullscreen_quad, restore_plan
-from .cuphead_opening_vertex_ir import evaluate_words, f32, from_bits
+from .cuphead_opening_vertex_ir import evaluate_words, f32, f32_bits, from_bits
 
 LINEAR8={"DXGI_FORMAT_R8G8B8A8_UNORM","DXGI_FORMAT_B8G8R8A8_UNORM","DXGI_FORMAT_B8G8R8X8_UNORM"}
 
@@ -94,7 +94,7 @@ def weights(diagonal,x,y,w,h):
     return (f32(f32(1-u)-v),u,v,0.) if s<=1 else (0.,f32(1-v),f32(1-u),f32(s-1))
 
 
-def compare(plan,replay,w,h,prior,post,sample,*,bottom_origin=True):
+def compare(plan,replay,w,h,prior,post,sample,*,bottom_origin=True,cases=None):
     corners,diagonal=clip_corners(replay)
     roots=output_indices(plan)
     live=live_indices(plan,roots)
@@ -106,6 +106,8 @@ def compare(plan,replay,w,h,prior,post,sample,*,bottom_origin=True):
         constants.setdefault(slot,{}).setdefault(vec,{})[lane]=from_bits(bits)
     # Sample across the full original viewport; never rescale to a fixture.
     coords=sorted({(w*k//17,h*l//13) for k in (1,3,5,7,9,11,13,15) for l in (1,3,5,7,9,11)})
+    sites=list(dict.fromkeys(op[1] for i,op in enumerate(plan["nodes"])
+                             if i in live and op[0]=="sample_channel"))
     count=matched=near=max_error=0
     for x,y in coords:
         weight=weights(diagonal,x,y,w,h)
@@ -117,7 +119,15 @@ def compare(plan,replay,w,h,prior,post,sample,*,bottom_origin=True):
                 terms=[f32(from_bits(word)*t) for word,t in zip(words,weight,strict=True)]
                 f=f32(f32(f32(terms[0]+terms[1])+terms[2])+terms[3])
             inputs.setdefault(slot,{})[lane]=f
-        out=evaluate_words(plan,inputs,constants,sample=sample,live=live)
+        reads=[]
+        def record(texture,sampler,u,v):
+            result=sample(texture,sampler,u,v)
+            site=sites[len(reads)]
+            route=plan["sample_sites"][site]
+            need((route["texture"],route["sampler"])==(texture,sampler))
+            reads.append([site,texture,sampler,f32_bits(u),f32_bits(v),*map(f32_bits,result)])
+            return result
+        out=evaluate_words(plan,inputs,constants,sample=record if cases is not None else sample,live=live)
         # Unity ReadPixels starts at lower-left; D3D target origin is top-left.
         addr=4*((h-1-y if bottom_origin else y)*w+x)
         rgb=[round(max(0.,min(1.,from_bits(out[k])))*255) for k in roots[:3]]
@@ -128,10 +138,14 @@ def compare(plan,replay,w,h,prior,post,sample,*,bottom_origin=True):
         near+=error<=1
         max_error=max(max_error,error)
         count+=1
+        if cases is not None:
+            need(len(reads)==len(sites))
+            cases.append(dict(samples=reads,inputs=[f32_bits(inputs[slot][lane]) for slot,_,lane in lanes],
+                              words=[out[k] for k in roots],prior_alpha=prior[addr+3],win=list(expect)))
     return count,matched,near,max_error
 
 
-def trial(root,set_phase):
+def trial(root,set_phase,arm11=False):
     from PIL import Image
     records=root/"receipts"
     index=load(root/"opening-dxbc.private.json",REPORT_MAX)
@@ -205,27 +219,41 @@ def trial(root,set_phase):
         ("probe_both_origins",8,True,False),
     ):
         results[name]=compare(plan,replay,w,h,prior,post,sampler(bits,flip),bottom_origin=bottom)
+    native_result=None
     calibration=root/"opening-row-orientation.private.json"
     if calibration.is_file():
         orient=load(calibration,4096)
         need(all(orient[k]==binding[k] for k in ("draw_call","shader_pass")) and type(orient["target_top"]) is bool)
-        results["gpu_calibrated_target"]=compare(plan,replay,w,h,prior,post,sampler(8,False),
-                                                bottom_origin=not orient["target_top"])
-    return results
+        cases=[] if arm11 else None
+        scores=compare(plan,replay,w,h,prior,post,sampler(8,False),
+                       bottom_origin=not orient["target_top"],cases=cases)
+        results["gpu_calibrated_target"]=scores
+        if arm11:
+            from .cuphead_opening_trace_pixel_arm import verify
+            set_phase("arm11_fragment")
+            need(scores[0]==48 and scores[2]==48)
+            verify(index,p,replay["ps_words"],cases,scores[1])
+            native_result=scores
+    elif arm11:
+        set_phase("arm11_calibration")
+        need(False)
+    return results,native_result
 
 
 def main():
     p=ArgumentParser(description=__doc__)
     p.add_argument("root",type=Path)
+    p.add_argument("--arm11",action="store_true")
     a=p.parse_args()
     phase="inputs"
     def mark(p):
         nonlocal phase
         phase=p
     try:
-        results=trial(a.root.resolve(strict=True),mark)
+        results,native=trial(a.root.resolve(strict=True),mark,a.arm11)
     except (OSError,ValueError,TypeError,KeyError,IndexError,InvalidOperation,ImportError):
-        print(f"Original Windows DXGI opening sparse pixels: phase={phase}_unverified azahar=false")
+        kind="ARM11 sparse pixels" if a.arm11 else "sparse pixels"
+        print(f"Original Windows DXGI opening {kind}: phase={phase}_unverified azahar=false")
         return 1
     n,exact,near,max_error=results.pop("baseline")
     print(f"Original Windows DXGI opening sparse pixels: phase=compared pixels={n} exact={exact} "
@@ -233,6 +261,10 @@ def main():
     for model,(n,exact,near,max_error) in results.items():
         print(f"Original Windows DXGI opening pixel discrepancy: model={model} pixels={n} exact={exact} "
               f"within_one={near} max_rgb_error={max_error} diagnostic=true azahar=false")
+    if native is not None:
+        n,exact,near,max_error=native
+        print(f"Original Windows DXGI opening ARM11 sparse pixels: phase=verified pixels={n} exact={exact} "
+              f"within_one={near} max_rgb_error={max_error} samples=recorded gpu_draw=false azahar=false")
     return 0
 
 

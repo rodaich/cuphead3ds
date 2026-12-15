@@ -47,3 +47,24 @@ class PixelTraceTest(unittest.TestCase):
         self.assertGreater(max_error,0)
         self.assertLess(exact,n)
         self.assertLess(compare(plan,replay,w,h,prior,bytes(post),submit,bottom_origin=False)[1],n)
+
+    def test_sparse_arm11_fragment_and_recorded_samples(self):
+        import os
+        import shlex
+        from .cuphead_opening_trace_pixel_arm import verify
+        from .cuphead_player_template_native import PlayerTemplateNativeError
+        compiler=os.environ.get("CUPHEAD_TRACE_ARM11_CC")
+        if not compiler:
+            self.skipTest("requires an ARM11 toolchain and Unicorn")
+        ff=f32_bits(1.)
+        plan=dict(nodes=[["literal",0]]+[["sample_channel",0,i] for i in range(4)],
+                  sample_sites=[dict(texture=2,sampler=3,coordinates=[0,0])],input_modes={},
+                  outputs={0:{"lanes":{i:i+1 for i in range(4)}}})
+        index=dict(pixel_plans=[[dict(plan=plan)]]*3)
+        case=dict(inputs=[],samples=[[0,2,3,0,0,ff,0,ff,ff]],words=[ff,0,ff,ff],
+                  prior_alpha=199,win=[255,0,255,199])
+        verify(index,0,[],[case],1,shlex.split(compiler))
+        case["samples"][0][4]=ff
+        with self.assertRaises(PlayerTemplateNativeError) as e:
+            verify(index,0,[],[case],1,shlex.split(compiler))
+        self.assertEqual(e.exception.fixture_exit,2)

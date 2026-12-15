@@ -208,6 +208,11 @@ jobs:
         continue-on-error: true
         shell: pwsh
         run: python -m tools.cuphead_builder.cuphead_opening_trace_pixels "$env:RUNNER_TEMP/cuphead-audio-private"
+      - name: Verify calibrated original opening fragment words on ARM11 privately
+        if: ${{ !cancelled() && matrix.launch == 'graphical-trace' }}
+        continue-on-error: true
+        shell: pwsh
+        run: python -m tools.cuphead_builder.cuphead_opening_trace_pixels "$env:RUNNER_TEMP/cuphead-audio-private" --arm11
       - name: Remove all private inputs and observations
         if: always()
         shell: pwsh
