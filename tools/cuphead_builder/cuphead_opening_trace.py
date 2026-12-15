@@ -306,9 +306,10 @@ def surface_view_evidence(data,surfaces):
         call=int(call)
         need(call not in seen)
         seen.add(call)
-        if not owner.startswith(b"ID3D11Device") or ret not in SUCCESS:
+        name=method.decode("ascii")
+        if not owner.startswith(b"ID3D11Device") or ret not in SUCCESS or name not in VIEWS:
             continue
-        output,role=VIEWS[method.decode("ascii")]
+        output,role=VIEWS[name]
         resource=re.search(rb"(?:^|, )pResource = ("+PTR+rb"),",args)
         view=re.search(rb", "+output.encode()+rb" = &("+PTR+rb")$",args)
         if resource and view and int(resource[1],16)==surfaces[role]:
@@ -316,6 +317,63 @@ def surface_view_evidence(data,surfaces):
             need(addr>0)
             views[role].add(addr)
     return tuple(bool(v) for v in views)
+
+
+MARKER_GUID_BASE=0xd0c30a10
+MARKER_GUID=re.compile(
+    rb"guid = &?\{Data1 = ([0-9]{1,10}), Data2 = 8449, Data3 = 16642, "
+    rb"Data4 = \{17, 29, 37, 49, 61, 73, 91, 103\}\}, DataSize = 1(?:,|$)")
+
+
+def marker_window(data):
+    """Resolve tracer object names and bracket only this fixed private probe."""
+    markers={}
+    for line in data.splitlines():
+        match=CALL.fullmatch(line)
+        if not match:
+            continue
+        call,owner,method,args,ret=match.groups()
+        if method!=b"SetPrivateData" or owner not in (
+            b"ID3D11Texture2D",b"ID3D11Texture2D1",b"ID3D11Resource",b"ID3D11DeviceChild"
+        ):
+            continue
+        mark=MARKER_GUID.search(args)
+        if mark is None:
+            continue
+        role=int(mark[1])-MARKER_GUID_BASE
+        if not 0<=role<4:
+            continue
+        ptr=THIS.search(args)
+        need(role not in markers and ptr is not None and ret in SUCCESS)
+        address=int(ptr[1],16)
+        need(address>0)
+        markers[role]=int(call),address
+    if not markers:
+        return None
+    need(set(markers)==set(range(4)))
+    (a,source),(b,destination),(c,source_end),(d,destination_end)=(markers[i] for i in range(4))
+    need(a<b<c<d and source==source_end and destination==destination_end and source!=destination)
+    return b,c,source,destination
+
+
+def window_candidates(path,window,shader_pass):
+    if not path.is_file():
+        return ()
+    with path.open("rb") as f:
+        data=f.read(REPORT_MAX+1)
+    need(0<len(data)<=REPORT_MAX)
+    rows=json.loads(data)
+    need(isinstance(rows,list) and len(rows)<=100_000)
+    lo,hi=window[:2]
+    result=[]
+    for row in rows:
+        need(isinstance(row,dict) and type(row.get("draw_call")) is int and
+             type(row.get("shader_pass")) is int)
+        call=row["draw_call"]
+        if lo<call<hi and row["shader_pass"]==shader_pass:
+            result.append(call)
+    need(len(result)==len(set(result)))
+    return result
 
 
 def locate_surfaces(root):
@@ -329,14 +387,27 @@ def locate_surfaces(root):
         need(not any(path.with_name(path.name+suffix).exists() for suffix in (".refused",".duplicate")))
         with path.open("rb") as f:
             data.append(f.read(257))
-    _,src,dst=read_surface_identity(*data)
+    shader_pass,src,dst=read_surface_identity(*data)
     report=root/"opening-surface-views.private.txt"
-    dump(trace,exe,report,tuple(VIEWS))
+    dump(trace,exe,report,tuple(VIEWS)+("SetPrivateData",))
     with report.open("rb") as f:
-        source,destination=surface_view_evidence(f.read(REPORT_MAX+1),(src,dst))
+        dump_data=f.read(REPORT_MAX+1)
+    source,destination=surface_view_evidence(dump_data,(src,dst))
+    window=marker_window(dump_data)
     print("Original Windows DXGI opening surfaces: stable=true "
           f"source_view_seen={str(source).lower()} destination_view_seen={str(destination).lower()} "
           "draw_bound=false azahar=false")
+    if window is None:
+        print("Original Windows DXGI opening marker window: markers=false draw_bound=false azahar=false")
+        return
+    marked_src,marked_dst=surface_view_evidence(dump_data,window[2:])
+    selected=window_candidates(root/"opening-private-pair"/"draw-candidates.private.json",window,shader_pass)
+    print("Original Windows DXGI opening marker window: markers=true "
+          f"source_view_seen={str(marked_src).lower()} destination_view_seen={str(marked_dst).lower()} "
+          f"draw_candidates={len(selected)} draw_bound=false azahar=false")
+    (root/"opening-marker-window.private.json").write_text(
+        json.dumps({"range":window[:2],"source":window[2],"destination":window[3],
+                    "shader_pass":shader_pass,"shader_candidates":selected}),encoding="utf-8")
 
 
 def locate_pairs(root,index):

@@ -137,3 +137,28 @@ class OpeningTraceScope(unittest.TestCase):
         self.assertEqual(trace.surface_view_evidence(rows.replace(b"S_OK",b"E_FAIL"),(0xabc,0xdef)),(False,False))
         with self.assertRaises(ValueError):
             trace.surface_view_evidence(rows+b"\n"+rows,(0xabc,0xdef))
+
+    def test_marker_window_uses_trace_identity_and_requires_all_four_roles(self):
+        rows=[]
+        for role,ptr in enumerate(("0xabc","0xdef","0xabc","0xdef")):
+            rows.append(
+                f"{10+role} ID3D11Texture2D::SetPrivateData(this = {ptr}, "
+                f"guid = {{Data1 = {trace.MARKER_GUID_BASE+role}, Data2 = 8449, Data3 = 16642, "
+                "Data4 = {17, 29, 37, 49, 61, 73, 91, 103}}, DataSize = 1, pData = blob(1)) = S_OK")
+        data="\n".join(rows).encode()
+        self.assertEqual(trace.marker_window(data),(11,12,0xabc,0xdef))
+        self.assertIsNone(trace.marker_window(data.replace(b"DataSize = 1",b"DataSize = 0")))
+        for other in ("\n".join(rows[:3]).encode(),data+b"\n"+rows[0].encode(),
+                      data.replace(rows[3].encode(),rows[3].replace("0xdef","0x999").encode()),
+                      data.replace(b"S_OK",b"E_FAIL")):
+            with self.assertRaises(ValueError):
+                trace.marker_window(other)
+
+    def test_candidates_must_be_strictly_between_markers_and_same_pass(self):
+        rows=[{"draw_call":call,"shader_pass":ps}
+              for call,ps in [(8,2),(10,2),(12,1),(13,2),(20,2),(21,2)]]
+        with tempfile.TemporaryDirectory() as d:
+            path=Path(d)/"candidates.json"
+            path.write_text(trace.json.dumps(rows))
+            self.assertEqual(trace.window_candidates(path,(10,20,1,2),2),[13])
+            self.assertEqual(trace.window_candidates(path,(10,20,1,2),1),[12])

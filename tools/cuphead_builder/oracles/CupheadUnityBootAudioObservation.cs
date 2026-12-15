@@ -5,6 +5,7 @@ using System.Collections.Generic;
 using System.Globalization;
 using System.IO;
 using System.Reflection;
+using System.Runtime.InteropServices;
 using UnityEngine;
 
 public static class CupheadUnityBootAudioObservation
@@ -721,6 +722,31 @@ public static class CupheadUnityBootAudioObservation
         });
     }
 
+    [UnmanagedFunctionPointer(CallingConvention.StdCall)]
+    private delegate int SetD3DChildData(IntPtr self,ref Guid key,uint size,IntPtr data);
+
+    // ID3D11Resource derives from ID3D11DeviceChild. Use only its public
+    // SetPrivateData ABI (IUnknown slots, GetDevice, GetPrivateData, then slot 5).
+    // No COM ownership is taken, and no game metadata key is read or replaced.
+    private static void MarkOpeningD3DResource(IntPtr resource,int role)
+    {
+        Check(resource!=IntPtr.Zero && role>=0 && role<4,"opening_d3d_marker_scope");
+        IntPtr vtable=Marshal.ReadIntPtr(resource);
+        Check(vtable!=IntPtr.Zero,"opening_d3d_marker_table");
+        IntPtr entry=Marshal.ReadIntPtr(vtable,5*IntPtr.Size);
+        Check(entry!=IntPtr.Zero,"opening_d3d_marker_entry");
+        var setData=(SetD3DChildData)Marshal.GetDelegateForFunctionPointer(entry,typeof(SetD3DChildData));
+        var key=new Guid(unchecked((int)0xd0c30a10)+role,0x2101,0x4102,17,29,37,49,61,73,91,103);
+        IntPtr payload=Marshal.AllocHGlobal(1);
+        try {
+            Marshal.WriteByte(payload,1);
+            Check(setData(resource,ref key,1,payload)==0,"opening_d3d_marker_write");
+            Check(setData(resource,ref key,0,IntPtr.Zero)==0,"opening_d3d_marker_clear");
+        } finally {
+            Marshal.FreeHGlobal(payload);
+        }
+    }
+
     // GetNativeTexturePtr can synchronize with the render thread. Use it only
     // during the opt-in trace trial, never in the regular Windows reference.
     private static void CaptureOpeningSurfaceIds(string point,Texture source,RenderTexture destination,int pass)
@@ -733,11 +759,16 @@ public static class CupheadUnityBootAudioObservation
                   SystemInfo.graphicsDeviceType==UnityEngine.Rendering.GraphicsDeviceType.Direct3D11,
                   "opening_surfaces_scope");
             int frame=Time.frameCount;
-            ulong src=unchecked((ulong)input.GetNativeTexturePtr().ToInt64());
-            ulong dst=unchecked((ulong)destination.GetNativeTexturePtr().ToInt64());
+            IntPtr srcPointer=input.GetNativeTexturePtr(),dstPointer=destination.GetNativeTexturePtr();
+            ulong src=unchecked((ulong)srcPointer.ToInt64());
+            ulong dst=unchecked((ulong)dstPointer.ToInt64());
             if (IntPtr.Size==4) { src&=UInt32.MaxValue; dst&=UInt32.MaxValue; }
             Check(src!=0 && dst!=0 && src!=dst && frame>=0 && Time.frameCount==frame,
                   "opening_surfaces_identity");
+            int role=point=="before"?0:2;
+            MarkOpeningD3DResource(srcPointer,role);
+            MarkOpeningD3DResource(dstPointer,role+1);
+            Check(Time.frameCount==frame,"opening_d3d_marker_frame");
             writer.Write("cuphead-opening-surface-ids-v1");
             Word(writer,frame);
             Word(writer,pass);
