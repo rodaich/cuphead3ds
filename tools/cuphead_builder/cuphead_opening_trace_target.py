@@ -39,13 +39,18 @@ def resource_desc(args):
                 format=m[5].decode("ascii"),samples=samples,quality=m[7].decode("ascii"))
 
 
+def default_format(fmt,role):
+    return fmt in SAFE_RGBA or (role==0 and re.fullmatch(
+        r"DXGI_FORMAT_(?:BC[1237]_UNORM(?:_SRGB)?|BC[45]_[US]NORM|BC6H_[US]F16)",fmt) is not None)
+
+
 def typed_view(raw,tex,role):
     if tex["arrays"]!=1:
         return None
     ms=tex["samples"]!=1
     if raw==b"NULL":
         fmt=tex["format"]
-        if fmt not in SAFE_RGBA:
+        if not default_format(fmt,role):
             return None # not an unambiguous typed default
         mip=0
         count=tex["mips"] if role==0 else 1
@@ -59,7 +64,7 @@ def typed_view(raw,tex,role):
         fmt=m[1].decode("ascii")
         if fmt=="DXGI_FORMAT_UNKNOWN":
             fmt=tex["format"]
-            if fmt not in SAFE_RGBA:
+            if not default_format(fmt,role):
                 return None
         if ms:
             if not MS_FIELDS.fullmatch(m[3]):
