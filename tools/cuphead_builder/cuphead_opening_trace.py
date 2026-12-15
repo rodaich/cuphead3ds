@@ -382,7 +382,7 @@ def marker_window(data,*,coverage=None):
     need(a<b<c<d and source==source_end and destination==destination_end and
          source!=destination and ctx==ctx_b==ctx_c==ctx_d and
          len(set(creates.values()))==4 and not {source,destination}&set(creates.values()))
-    return b,c,source,destination
+    return b,c,source,destination,ctx
 
 
 def window_candidates(path,window,shader_pass):
@@ -405,7 +405,131 @@ def window_candidates(path,window,shader_pass):
     return result
 
 
-def locate_surfaces(root):
+VIEW_STATE=("PSSetShaderResources","OMSetRenderTargets","OMSetRenderTargetsAndUnorderedAccessViews",
+            "CSSetUnorderedAccessViews","ClearState","SwapDeviceContextState","ExecuteCommandList",
+            "FinishCommandList","Draw","DrawIndexed")
+SRV_ARGS=re.compile(rb", StartSlot = ([0-9]+), NumViews = ([0-9]+), ppShaderResourceViews = (.+)$")
+OUT_ARGS=re.compile(rb", NumViews = 1, ppRenderTargetViews = &("+PTR+rb"), pDepthStencilView = NULL$")
+
+
+def source_slot(index,shader_pass):
+    with index.open("rb") as f:
+        data=f.read(REPORT_MAX+1)
+    need(0<len(data)<=REPORT_MAX)
+    manifest=json.loads(data)
+    need(manifest["schema"]=="cuphead-opening-dxbc-v3" and 0<=shader_pass<3)
+    stage=manifest["texture_routes"][shader_pass]["progFragment"]
+    variants=manifest["passes"][shader_pass]["progFragment"]
+    need(len(stage)==len(variants)==1 and stage[0]["sha256"]==variants[0]["shader_sha256"])
+    slots={site["texture"] for site in stage[0]["sites"]
+           if site["route"] is not None and site["route"]["name"]=="_MainTex" and
+           site["route"]["slot"]==site["texture"] and site["route"]["multisampled"] is False}
+    need(len(slots)==1)
+    slot=slots.pop()
+    need(type(slot) is int and 0<=slot<128)
+    return slot
+
+
+def srv_argument(raw,count,offset):
+    if raw==b"NULL":
+        return None
+    if count==1 and raw.startswith(b"&"):
+        values=[raw[1:]]
+    elif raw.startswith(b"{") and raw.endswith(b"}"):
+        values=raw[1:-1].split(b", ")
+    else:
+        return None
+    if len(values)!=count or not all(re.fullmatch(PTR+b"|NULL",v) for v in values):
+        return None
+    selected=values[offset]
+    return None if selected==b"NULL" else int(selected,16)
+
+
+def live_opening_views(data,window,target,slot):
+    """Check exact source slot and destination view at one bracketed D3D11 draw."""
+    need(0<len(data)<=REPORT_MAX and window[0]<target<window[1] and 0<=slot<128)
+    src,dst,context=window[2:]
+    views={}
+    source=output=None
+    unknown_outputs=False
+    last=-1
+
+    def bound_address(handle):
+        if handle and views.get(handle[0])==handle[1]:
+            return handle[0],handle[1][1]
+        return None,None
+
+    for line in data.splitlines():
+        if not line.strip():
+            continue
+        match=CALL.fullmatch(line)
+        need(match is not None)
+        call,owner,method,args,ret=match.groups()
+        call=int(call)
+        need(call>last)
+        last=call
+        if call>target:
+            break
+        name=method.decode("ascii")
+        if name in VIEWS and owner.startswith(b"ID3D11Device") and ret in SUCCESS:
+            parameter,role=VIEWS[name]
+            resource=re.search(rb", pResource = ("+PTR+rb"),",args)
+            view=re.search(rb", "+parameter.encode()+rb" = &("+PTR+rb")$",args)
+            if view:
+                view_id=int(view[1],16)
+                views.pop(view_id,None)
+                if resource:
+                    views[view_id]=(role,int(resource[1],16),call)
+        elif name=="Release" and ret in (b"0",b"0x0"):
+            ptr=THIS.search(args)
+            if ptr:
+                released=int(ptr[1],16)
+                views.pop(released,None)
+                if released in (src,dst):
+                    views={k:v for k,v in views.items() if v[1]!=released}
+                if released==context:
+                    source=output=None
+                    unknown_outputs=True
+        elif owner.startswith(b"ID3D11DeviceContext"):
+            ptr=THIS.search(args)
+            if not ptr or int(ptr[1],16)!=context:
+                continue
+            if name in ("ClearState","SwapDeviceContextState","ExecuteCommandList","FinishCommandList"):
+                source=output=None
+                unknown_outputs=(name!="ClearState")
+            elif name in ("OMSetRenderTargetsAndUnorderedAccessViews","CSSetUnorderedAccessViews"):
+                # Do not infer KEEP, UAV aliasing or automatic SRV unbinding.
+                source=output=None
+                unknown_outputs=True
+            elif name=="OMSetRenderTargets":
+                row=OUT_ARGS.search(args)
+                addr=int(row[1],16) if row else None
+                view=views.get(addr)
+                output=(addr,view) if view and view[0]==1 else None
+                if bound_address(output)[1]!=dst:
+                    source=None
+            elif name=="PSSetShaderResources":
+                row=SRV_ARGS.search(args)
+                if not row:
+                    source=None
+                    continue
+                start,count=map(int,row.groups()[:2])
+                if not (0<=start<128 and 0<=count<=128-start):
+                    source=None
+                    continue
+                if start<=slot<start+count:
+                    addr=srv_argument(row[3],count,slot-start)
+                    view=views.get(addr)
+                    source=(addr,view) if view and view[0]==0 and bound_address(output)[1]==dst else None
+            elif call==target and name in ("Draw","DrawIndexed"):
+                sview,sresource=bound_address(source)
+                dview,dresource=bound_address(output)
+                return (not unknown_outputs and sresource==src and dresource==dst,
+                        sview if sresource==src else None,dview if dresource==dst else None)
+    return False,None,None
+
+
+def locate_surfaces(root,index):
     root=root.resolve(strict=True)
     trace,exe=trace_inputs(root)
     receipts=root/"receipts"
@@ -418,7 +542,7 @@ def locate_surfaces(root):
             data.append(f.read(257))
     shader_pass,src,dst=read_surface_identity(*data)
     report=root/"opening-surface-views.private.txt"
-    dump(trace,exe,report,tuple(VIEWS)+MARKER_CREATES+MARKER_COPIES+("Release",))
+    dump(trace,exe,report,tuple(VIEWS)+MARKER_CREATES+MARKER_COPIES+VIEW_STATE+("Release",))
     with report.open("rb") as f:
         dump_data=f.read(REPORT_MAX+1)
     source,destination=surface_view_evidence(dump_data,(src,dst))
@@ -431,11 +555,21 @@ def locate_surfaces(root):
         print(f"Original Windows DXGI opening marker window: markers=false created={marker_counts[0]} "
               f"copied={marker_counts[1]} draw_bound=false azahar=false")
         return
-    marked_src,marked_dst=surface_view_evidence(dump_data,window[2:])
+    marked_src,marked_dst=surface_view_evidence(dump_data,window[2:4])
     selected=window_candidates(root/"opening-private-pair"/"draw-candidates.private.json",window,shader_pass)
     print("Original Windows DXGI opening marker window: markers=true "
           f"source_view_seen={str(marked_src).lower()} destination_view_seen={str(marked_dst).lower()} "
           f"draw_candidates={len(selected)} draw_bound=false azahar=false")
+    if len(selected)==1:
+        slot=source_slot(index,shader_pass)
+        bound,sview,dview=live_opening_views(dump_data,window,selected[0],slot)
+        print("Original Windows DXGI opening draw binding: "
+              f"source_slot={str(sview is not None).lower()} destination={str(dview is not None).lower()} "
+              f"draw_bound={str(bound).lower()} azahar=false")
+        if bound:
+            (root/"opening-draw-binding.private.json").write_text(
+                json.dumps({"draw_call":selected[0],"shader_pass":shader_pass,"context":window[4],
+                            "input_view":sview,"output_view":dview,"source_slot":slot}),encoding="utf-8")
     (root/"opening-marker-window.private.json").write_text(
         json.dumps({"range":window[:2],"source":window[2],"destination":window[3],
                     "shader_pass":shader_pass,"shader_candidates":selected}),encoding="utf-8")
@@ -477,14 +611,16 @@ def main(argv=None):
     p.add_argument("root",type=Path)
     p.add_argument('--private-dxbc-index',type=Path)
     a=p.parse_args(argv)
-    if (a.mode=='pairs') != (a.private_dxbc_index is not None):
-        p.error('pairs requires --private-dxbc-index')
+    if (a.mode in ("pairs","surfaces")) != (a.private_dxbc_index is not None):
+        p.error("pairs and surfaces require --private-dxbc-index")
     try:
         if a.mode=="pairs":
             locate_pairs(a.root,a.private_dxbc_index)
+        elif a.mode=="surfaces":
+            locate_surfaces(a.root,a.private_dxbc_index)
         else:
-            {"install":install,"verify":verify,"surfaces":locate_surfaces}[a.mode](a.root)
-    except (OSError,ValueError,KeyError,TypeError,subprocess.SubprocessError):
+            {"install":install,"verify":verify}[a.mode](a.root)
+    except (OSError,ValueError,KeyError,IndexError,TypeError,subprocess.SubprocessError):
         print(f"Original Windows DXGI capture: phase={a.mode}_unverified azahar=false")
         return 1
     if a.mode=="install":

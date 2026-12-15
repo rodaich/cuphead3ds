@@ -151,7 +151,7 @@ class OpeningTraceScope(unittest.TestCase):
                 "SrcSubresource = 0, pSrcBox = &{left = 0, top = 0, front = 0, right = 1, bottom = 1, back = 1})")
         data="\n".join(rows).encode()
         coverage=[]
-        self.assertEqual(trace.marker_window(data,coverage=coverage),(13,15,0xabc,0xdef))
+        self.assertEqual(trace.marker_window(data,coverage=coverage),(13,15,0xabc,0xdef,0x99))
         self.assertEqual(coverage,[4,4])
         self.assertIsNone(trace.marker_window("\n".join(rows[:-1]).encode()))
         for bad in (data.replace(rows[-1].encode(),rows[-1].replace("0xdef","0x999").encode()),
@@ -168,3 +168,38 @@ class OpeningTraceScope(unittest.TestCase):
             path.write_text(trace.json.dumps(rows))
             self.assertEqual(trace.window_candidates(path,(10,20,1,2),2),[13])
             self.assertEqual(trace.window_candidates(path,(10,20,1,2),1),[12])
+
+    def test_opening_live_views_are_tied_to_slot_context_and_lifetime(self):
+        rows=[
+            "1 ID3D11Device::CreateShaderResourceView(this = 0x100, pResource = 0xabc, pDesc = NULL, ppSRView = &0x201) = S_OK",
+            "2 ID3D11Device::CreateRenderTargetView(this = 0x100, pResource = 0xdef, pDesc = NULL, ppRTView = &0x202) = S_OK",
+            "3 ID3D11DeviceContext::OMSetRenderTargets(this = 0x99, NumViews = 1, ppRenderTargetViews = &0x202, pDepthStencilView = NULL)",
+            "4 ID3D11DeviceContext::PSSetShaderResources(this = 0x99, StartSlot = 2, NumViews = 2, ppShaderResourceViews = {NULL, 0x201})",
+        ]
+        draw="7 ID3D11DeviceContext::Draw(this = 0x99, VertexCount = 6, StartVertexLocation = 0)"
+        w=(4,8,0xabc,0xdef,0x99)
+        def check(events,n=3):
+            return trace.live_opening_views("\n".join(events+[draw]).encode(),w,7,n)
+        self.assertEqual(check(rows),(True,0x201,0x202))
+        self.assertFalse(check(rows,n=2)[0])
+        self.assertFalse(check(rows+["5 ID3D11ShaderResourceView::Release(this = 0x201) = 0"])[0])
+        self.assertFalse(check(rows+["5 ID3D11DeviceContext::ClearState(this = 0x99)"])[0])
+        self.assertFalse(check(rows+["5 ID3D11DeviceContext::PSSetShaderResources(this = 0x99, StartSlot = 3, NumViews = 1, ppShaderResourceViews = &NULL)"])[0])
+        self.assertFalse(check(rows[:3]+[rows[3].replace("0x99","0x9a")])[0])
+        self.assertTrue(check(rows+["5 ID3D11DeviceContext::PSSetShaderResources(this = 0x99, StartSlot = 4, NumViews = 1, ppShaderResourceViews = &NULL)"])[0])
+        self.assertFalse(check(rows+["5 ID3D11DeviceContext::CSSetUnorderedAccessViews(this = 0x99, StartSlot = 0, NumUAVs = 1, ppUnorderedAccessViews = &0x333, pUAVInitialCounts = NULL)"])[0])
+
+    def test_source_slot_reads_stock_fragment_manifest_not_default_slot(self):
+        stage={"sha256":"same","sites":[{"texture":3,"route":{"name":"_MainTex","slot":3,"multisampled":False}}]}
+        with tempfile.TemporaryDirectory() as d:
+            index=Path(d)/"index.json"
+            def write():
+                index.write_text(trace.json.dumps({"schema":"cuphead-opening-dxbc-v3",
+                    "passes":[{"progFragment":[{"shader_sha256":"same"}]}],
+                    "texture_routes":[{"progFragment":[stage]}]}))
+            write()
+            self.assertEqual(trace.source_slot(index,0),3)
+            stage["sha256"]="different"
+            write()
+            with self.assertRaises(ValueError):
+                trace.source_slot(index,0)
