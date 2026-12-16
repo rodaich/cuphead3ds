@@ -87,3 +87,56 @@ class PlainReadbacks(unittest.TestCase):
             (root/"opening-plain-after-destination.private.rgba").write_bytes(IMAGE)
             with self.assertRaises(ValueError):
                 pixel_observation(root,IDENTITY,report,packet)
+
+
+class PlainPipeline(unittest.TestCase):
+    def test_exact_live_shader_lifetime_and_layout(self):
+        from tools.cuphead_builder.cuphead_opening_trace_plain import observe_pipeline
+        from tools.cuphead_builder.test_cuphead_opening_dxbc import container
+
+        names={"blob_call1.bin":container(1),"blob_call2.bin":container(0)}
+        shader=[]
+        for n,stage in [(1,"Vertex"),(2,"Pixel")]:
+            shader.append(f'{n} ID3D11Device::Create{stage}Shader(this = 0x1, '
+                          f'pShaderBytecode = blob("blob_call{n}.bin"), BytecodeLength = '
+                          f'{len(names[f"blob_call{n}.bin"])}, pClassLinkage = NULL, '
+                          f'pp{stage}Shader = &0x{n+4}) = S_OK')
+        shader.extend([
+            "11 ID3D11DeviceContext::VSSetShader(this = 0x99, pVertexShader = 0x5, ppClassInstances = NULL, NumClassInstances = 0)",
+            "12 ID3D11DeviceContext::PSSetShader(this = 0x99, pPixelShader = 0x6, ppClassInstances = NULL, NumClassInstances = 0)",
+        ])
+        ia=[
+            '3 ID3D11Device::CreateInputLayout(this = 0x1, pInputElementDescs = &{SemanticName = "POSITION", SemanticIndex = 0, Format = DXGI_FORMAT_R32G32B32_FLOAT, InputSlot = 0, AlignedByteOffset = 0, InputSlotClass = D3D11_INPUT_PER_VERTEX_DATA, InstanceDataStepRate = 0}, NumElements = 1, pShaderBytecodeWithInputSignature = blob(100), BytecodeLength = 100, ppInputLayout = &0x201) = S_OK',
+            '4 ID3D11Device::CreateBuffer(this = 0x1, pDesc = &{ByteWidth = 128, Usage = D3D11_USAGE_DYNAMIC, BindFlags = D3D11_BIND_VERTEX_BUFFER, CPUAccessFlags = D3D11_CPU_ACCESS_WRITE}, pInitialData = NULL, ppBuffer = &0x202) = S_OK',
+            '5 ID3D11DeviceContext::IASetInputLayout(this = 0x99, pInputLayout = 0x201)',
+            '6 ID3D11DeviceContext::IASetVertexBuffers(this = 0x99, StartSlot = 0, NumBuffers = 1, ppVertexBuffers = &0x202, pStrides = &12, pOffsets = &0)',
+            '7 ID3D11DeviceContext::IASetPrimitiveTopology(this = 0x99, Topology = D3D11_PRIMITIVE_TOPOLOGY_TRIANGLESTRIP)',
+        ]
+        draw="15 ID3D11DeviceContext::Draw(this = 0x99, VertexCount = 4, StartVertexLocation = 0)"
+        packet=dict(draw_call=15,context=0x99,frame=5)
+        def evidence(sh=shader,stream=ia,blobs=names,shader_draw=draw):
+            return observe_pipeline("\n".join([*stream,draw]).encode(),
+                                    "\n".join([*sh,shader_draw]).encode(),packet,
+                                    lambda name,size:blobs[name])
+        proved=evidence()
+        self.assertEqual(proved["shaders"]["vertex"]["created"],1)
+        self.assertEqual(proved["shaders"]["pixel"]["sha256"],hashlib.sha256(container(0)).hexdigest())
+        self.assertEqual(proved["input_assembly"]["count"],4)
+        self.assertFalse(proved["vertex_bytes_recovered"])
+        self.assertFalse(proved["geometry_verified"])
+        self.assertFalse(proved["sampled_texels_verified"])
+        self.assertEqual(proved["native_plain_proof"],0)
+        for event in (
+            "13 ID3D11PixelShader::Release(this = 0x6) = 0",
+            "13 ID3D11DeviceContext::ClearState(this = 0x99)",
+            "13 ID3D11DeviceContext::FinishCommandList(this = 0x99, RestoreDeferredContextState = false, ppCommandList = &0x12) = S_OK",
+            shader[1].replace("2 ID3D11", "13 ID3D11").replace("blob_call2.bin","blob_call13.bin"),
+        ):
+            with self.assertRaises(ValueError):
+                evidence(sh=[*shader,event])
+        with self.assertRaises(ValueError):
+            evidence(shader_draw=draw.replace("0x99","0x98"))
+        with self.assertRaises(ValueError):
+            evidence(stream=ia[:-1])
+        with self.assertRaises(ValueError):
+            evidence(blobs={**names,"blob_call2.bin":container(1)})

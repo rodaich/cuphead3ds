@@ -196,8 +196,16 @@ def pair_index(path):
     return result
 
 
-def match_pairs(data,pairs,blob,*,coverage=None):
-    """Recognize genuine shader pairs at a trace draw, not a scene or a managed call."""
+def match_pairs(data,pairs,blob,*,coverage=None,selected=None):
+    """Find known pairs, or recover exact live creation references for one draw.
+
+    Selected observation does not assume a known material shader and defers
+    loading bytecode until the marked draw's live bindings are known.
+    """
+    if selected is not None:
+        need(pairs=={} and coverage is None)
+        target,context=selected
+        need(type(target) is int and target>0 and type(context) is int and context>0)
     need(0<len(data)<=REPORT_MAX)
     known={stage:{pair[i] for pair in pairs} for i,stage in enumerate(("Vertex","Pixel"))}
     objects={}
@@ -214,6 +222,8 @@ def match_pairs(data,pairs,blob,*,coverage=None):
         call=int(call)
         need(call>last and not (ret and b" // " in ret))
         last=call
+        if selected is not None and call>target:
+            break
         method=method.decode("ascii")
         ptr=THIS.search(args)
         need(ptr is not None)
@@ -237,6 +247,10 @@ def match_pairs(data,pairs,blob,*,coverage=None):
                 need(name==f"blob_call{call}.bin".encode())
                 size=int(size)
                 if 0<size<=PAIR_BLOB_MAX:
+                    if selected is not None:
+                        if linkage==b"NULL":
+                            objects[addr]=(stage,(name.decode("ascii"),size),call)
+                        continue
                     raw=blob(name.decode("ascii"),size)
                     need(len(raw)==size)
                     digest=sha256(raw).hexdigest()
@@ -273,13 +287,17 @@ def match_pairs(data,pairs,blob,*,coverage=None):
                         if coverage is not None:
                             coverage.add((stage,"bind",identity[1]))
             elif method in ("Draw","DrawIndexed") and obj not in deferred:
+                if selected is not None and (call,obj)!=selected:
+                    continue
                 vs,ps=bound.get(obj,(None,None))
                 if vs and ps and all(objects.get(addr)==identity for addr,identity in (vs,ps)):
+                    if selected is not None:
+                        return vs[1],ps[1]
                     pair=(vs[1][1],ps[1][1])
                     if pair in pairs:
                         pending.append((call,pairs[pair]))
                         need(len(pending)<=100_000)
-    return pending
+    return pending if selected is None else None
 
 
 SURFACE_IDS=re.compile(rb"cuphead-opening-surface-ids-v1 ([0-9]{1,10}) ([012]) ([0-9a-f]{16}) ([0-9a-f]{16})\nend\n")

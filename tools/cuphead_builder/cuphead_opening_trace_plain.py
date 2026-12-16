@@ -9,16 +9,19 @@ from hashlib import sha256
 import json
 from pathlib import Path
 import re
+import stat
 
 from .cuphead_opening_trace import (
-    CALL, MARKER_COPIES, MARKER_CREATES, REPORT_MAX, THIS, VIEWS, VIEW_STATE, dump, marker_window, need,
-    opening_bound_sources, trace_inputs,
+    CALL, CREATE_METHODS, IA_METHODS, MARKER_COPIES, MARKER_CREATES, REPORT_MAX, STATE_METHODS,
+    THIS, VIEWS, VIEW_STATE, dump, marker_window, match_pairs, need, opening_bound_sources,
+    opening_draw_ia, trace_inputs,
 )
 from .cuphead_opening_trace_prior import bounded, receipt
 from .cuphead_opening_trace_raster import METHODS as RASTER_METHODS, profile, raster_at_draw
 from .cuphead_opening_trace_output import METHODS as OUTPUT_METHODS, output_at_draw, qualify
 from .cuphead_opening_trace_target import typed_targets_at_draw, viewport_target
 from .cuphead_opening_trace_orientation import copies, orientation, HEIGHT
+from .cuphead_opening_dxbc import dxbc
 
 IDENTITY = re.compile(rb"cuphead-opening-plain-surface-ids-v1 ([0-9]{1,10}) ([0-9a-f]{16}) ([0-9a-f]{16})\nend\n")
 
@@ -149,6 +152,51 @@ def pixel_observation(records,identity,report,packet):
                 geometry_verified=False,sampled_texels_verified=False,native_plain_proof=0)
 
 
+def shader_identity(raw,kind):
+    need(raw.startswith(b"DXBC") and kind in (0,1))
+    for model in (4,5):
+        try:
+            row=dxbc(raw,kind,model)
+        except ValueError:
+            continue
+        return dict(sha256=row["sha256"],model=row["model"])
+    raise ValueError("opening_plain_shader_unverified")
+
+
+def observe_pipeline(ia_report,shader_report,packet,blob):
+    draw,context=packet["draw_call"],packet["context"]
+    ia=opening_draw_ia(ia_report,draw,context)
+    bindings=match_pairs(shader_report,{},None,selected=(draw,context))
+    need(ia is not None and bindings is not None)
+    stages={}
+    for expected,kind,(stage,(name,size),created) in zip(("Vertex","Pixel"),(1,0),bindings,strict=True):
+        need(stage==expected and created<draw)
+        raw=blob(name,size)
+        need(len(raw)==size)
+        stages[stage.lower()]=dict(shader_identity(raw,kind),created=created)
+    return dict(schema="cuphead-opening-plain-windows-pipeline-v1",draw_call=draw,context=context,
+                frame=packet["frame"],input_assembly=ia,shaders=stages,
+                vertex_bytes_recovered=False,geometry_verified=False,
+                sampled_texels_verified=False,native_plain_proof=0)
+
+
+def private_pipeline(root,trace,tool,packet):
+    work=root/"opening-private-plain-pipeline"
+    work.mkdir()
+    ia=work/"ia.private.txt"
+    shader=work/"shaders.private.txt"
+    dump(trace,tool,ia,IA_METHODS)
+    dump(trace,tool,shader,tuple(CREATE_METHODS)+STATE_METHODS,blobs=True)
+    def blob(name,size):
+        path=work/name
+        info=path.stat(follow_symlinks=False)
+        need(stat.S_ISREG(info.st_mode) and info.st_size==size)
+        return bounded(path,size)
+    result=observe_pipeline(bounded(ia,REPORT_MAX),bounded(shader,REPORT_MAX),packet,blob)
+    with (root/"opening-plain-windows-pipeline.private.json").open("x",encoding="ascii") as out:
+        json.dump(result,out)
+
+
 def main():
     parser=argparse.ArgumentParser(description=__doc__)
     parser.add_argument("root",type=Path)
@@ -156,6 +204,7 @@ def main():
     phase="unverified"
     state="not_checked"
     pixels="not_checked"
+    pipeline="not_checked"
     try:
         root=args.root.resolve(strict=True)
         records=root/"receipts"
@@ -190,9 +239,14 @@ def main():
                     pixels="windows_rgba_equal"
                 except (OSError,ValueError,TypeError,KeyError,IndexError,RuntimeError):
                     pixels="unverified"
+                try:
+                    private_pipeline(root,trace,tool,packet)
+                    pipeline="ia_vs_ps_bound"
+                except (OSError,ValueError,TypeError,KeyError,IndexError,RuntimeError):
+                    pipeline="unverified"
     except (OSError,ValueError,TypeError,KeyError,RuntimeError,InvalidOperation):
         phase="unverified"
-    print(f"Original Windows opening plain Blit: phase={phase} state={state} pixels={pixels} native_plain_proof=false azahar=false")
+    print(f"Original Windows opening plain Blit: phase={phase} state={state} pixels={pixels} pipeline={pipeline} native_plain_proof=false azahar=false")
     return 0 if phase=="candidate" else 1
 
 
