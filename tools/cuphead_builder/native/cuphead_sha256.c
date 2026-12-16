@@ -31,17 +31,17 @@ static void sha_block(uint32_t h[8],const unsigned char data[64])
     h[0]+=a;h[1]+=b;h[2]+=c;h[3]+=d;h[4]+=e;h[5]+=f;h[6]+=g;h[7]+=v;
 }
 
-int cup_sha256_matches(const void *payload,uint32_t n,const unsigned char digest[32])
+static void sha_init(uint32_t h[8])
 {
-    if ((!payload && n) || !digest) return 0;
-    const unsigned char *data=payload;
-    uint32_t h[]={0x6a09e667,0xbb67ae85,0x3c6ef372,0xa54ff53a,
-                  0x510e527f,0x9b05688c,0x1f83d9ab,0x5be0cd19};
-    uint32_t consumed=0;
-    for (;n-consumed>=64u;consumed+=64u) sha_block(h,data+consumed);
-    const uint32_t tail=n-consumed;
+    h[0]=0x6a09e667; h[1]=0xbb67ae85; h[2]=0x3c6ef372; h[3]=0xa54ff53a;
+    h[4]=0x510e527f; h[5]=0x9b05688c; h[6]=0x1f83d9ab; h[7]=0x5be0cd19;
+}
+
+static int sha_end(uint32_t h[8],const unsigned char *data,uint32_t n,uint32_t tail,
+                   const unsigned char digest[32])
+{
     unsigned char end[64];
-    for (unsigned i=0;i<tail;++i) end[i]=data[consumed+i];
+    for (unsigned i=0;i<tail;++i) end[i]=data[i];
     end[tail]=0x80;
     for (unsigned i=tail+1u;i<64u;++i) end[i]=0;
     if (tail>=56u) {
@@ -56,4 +56,33 @@ int cup_sha256_matches(const void *payload,uint32_t n,const unsigned char digest
     sha_block(h,end);
     for (unsigned i=0;i<8u;++i) if (h[i]!=get32(digest+4u*i)) return 0;
     return 1;
+}
+
+int cup_sha256_matches(const void *payload,uint32_t n,const unsigned char digest[32])
+{
+    if ((!payload && n) || !digest) return 0;
+    const unsigned char *data=payload;
+    uint32_t h[8],consumed=0;
+    sha_init(h);
+    for (;n-consumed>=64u;consumed+=64u) sha_block(h,data+consumed);
+    return sha_end(h,data?data+consumed:0,n,n-consumed,digest);
+}
+
+int cup_sha256_stream_matches(CupSha256Read read,void *context,uint32_t n,
+                              const unsigned char digest[32],void *scratch,uint32_t capacity)
+{
+    if (!read || !digest || !scratch || capacity<64u) return 0;
+    uint32_t h[8],remaining=n;
+    unsigned char *data=scratch;
+    capacity &= ~UINT32_C(63);
+    sha_init(h);
+    while (remaining>=64u) {
+        const uint32_t span=remaining<capacity?(remaining&~UINT32_C(63)):capacity;
+        if (read(context,data,span)!=span) return 0;
+        for (uint32_t i=0;i<span;i+=64u) sha_block(h,data+i);
+        remaining-=span;
+    }
+    if (remaining && read(context,data,remaining)!=remaining) return 0;
+    const int matched=sha_end(h,data,n,remaining,digest);
+    return matched && read(context,data,1u)==0;
 }

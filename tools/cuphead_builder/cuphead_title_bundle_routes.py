@@ -270,10 +270,10 @@ def prepare(root,prefixes,catalog,dlc_banks,output,*,dlc_source=None,loader=read
                 for chunk in iter(lambda:fp.read(1<<20),b""):
                     again.update(chunk)
             need(again.digest()==digest.digest() and _stamp(path.stat(follow_symlinks=False))==stamp,"bundle_changed")
-            row=dict(key=key,bundle=filename,kind=kind,location=location,cab=cab,path_id=pid,sha256=digest.hexdigest())
+            row=dict(key=key,bundle=filename,kind=kind,location=location,cab=cab,path_id=pid,bytes=st.st_size,sha256=digest.hexdigest())
             unique[filename]=row
             rows.append(row)
         bank.append(dict(loader=tag,rows=rows))
-    exclusive_write(output,json.dumps(dict(schema="cuphead-original-title-bundles-v2",banks=bank),
+    exclusive_write(output,json.dumps(dict(schema="cuphead-original-title-bundles-v3",banks=bank),
                                        ensure_ascii=True).encode("ascii")+b"\n")
     return tuple(len(x["rows"]) for x in bank)

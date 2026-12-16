@@ -293,7 +293,10 @@ class TitleBundleTests(unittest.TestCase):
             self.assertEqual(routes.prepare(root,("atlas_","music_"),catalog,({"Fixture"},set()),output,
                                             dlc_source=routes.DLC_STREAMING_ASSETS,loader=loader),(1,1))
             doc=json.loads(output.read_text())
-            self.assertEqual(doc["schema"],"cuphead-original-title-bundles-v2")
+            self.assertEqual(doc["schema"],"cuphead-original-title-bundles-v3")
+            for bank in doc["banks"]:
+                for row in bank["rows"]:
+                    self.assertEqual(row["bytes"],(root/row["bundle"]).stat().st_size)
             self.assertEqual([(r["bundle"],r["location"],r["kind"]) for bank in doc["banks"] for r in bank["rows"]],
                              [("atlas_fixture",1,"SpriteAtlas"),("music_fixture",0,"AudioClip")])
             self.assertEqual([args[0].name for args,_ in loader.call_args_list],["atlas_fixture","music_fixture"])
