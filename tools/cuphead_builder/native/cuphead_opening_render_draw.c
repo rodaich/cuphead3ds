@@ -94,7 +94,7 @@ static int blit(void *ctx,unsigned char *src,unsigned char *dst,unsigned char *m
     return r->success;
 }
 
-int cup_opening_render_draw_with_submissions(CupOpeningRenderDraw *draw,const CupStartFxRender *backend,
+int cup_opening_render_draw_with_extent(CupOpeningRenderDraw *draw,const CupStartFxRender *backend,
     void *submission,CupOpeningRenderActive bound,CupOpeningRenderBlit submit,CupOpeningRenderPlain submit_plain,
     CupOpeningRenderExtent extent,uint32_t epoch,
     unsigned char *effect,unsigned char *src,unsigned char *dst) {
@@ -114,10 +114,17 @@ int cup_opening_render_draw_with_submissions(CupOpeningRenderDraw *draw,const Cu
 }
 
 
+int cup_opening_render_draw_with_submissions(CupOpeningRenderDraw *draw,const CupStartFxRender *backend,
+    void *submission,CupOpeningRenderActive bound,CupOpeningRenderBlit submit,CupOpeningRenderPlain submit_plain,
+    uint32_t epoch,unsigned char *effect,unsigned char *src,unsigned char *dst) {
+    return cup_opening_render_draw_with_extent(draw,backend,submission,bound,submit,submit_plain,0,
+                                                epoch,effect,src,dst);
+}
+
 int cup_opening_render_draw_with_submission(CupOpeningRenderDraw *draw,const CupStartFxRender *backend,
     void *submission,CupOpeningRenderActive bound,CupOpeningRenderBlit submit,uint32_t epoch,
     unsigned char *effect,unsigned char *src,unsigned char *dst) {
-    return cup_opening_render_draw_with_submissions(draw,backend,submission,bound,submit,0,0,epoch,effect,src,dst);
+    return cup_opening_render_draw_with_submissions(draw,backend,submission,bound,submit,0,epoch,effect,src,dst);
 }
 
 int cup_opening_render_draw(CupOpeningRenderDraw *draw,const CupStartFxRender *backend,

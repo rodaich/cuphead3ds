@@ -165,7 +165,7 @@ static int cpu_capture(void *c,const CupOpeningCpuTicket *t,const CupOpeningMate
 static int cpu_publish(void *c,const CupOpeningCpuTicket *t,const CupOpeningRasterSurface *d)
 { (void)c;(void)t;(void)d;return 1; }
 
-int cup_opening_render_draw_with_submissions(CupOpeningRenderDraw *d,const CupStartFxRender *v,
+int cup_opening_render_draw_with_extent(CupOpeningRenderDraw *d,const CupStartFxRender *v,
     void *c,CupOpeningRenderActive active,CupOpeningRenderBlit submit,CupOpeningRenderPlain plain,CupOpeningRenderExtent extent,uint32_t e,
     unsigned char *fx,unsigned char *s,unsigned char *t)
 {

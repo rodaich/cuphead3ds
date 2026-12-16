@@ -26,9 +26,13 @@ int cup_opening_render_draw(CupOpeningRenderDraw *, const CupStartFxRender *,
 int cup_opening_render_draw_with_submission(CupOpeningRenderDraw *,const CupStartFxRender *,void *,
     CupOpeningRenderActive,CupOpeningRenderBlit,uint32_t,unsigned char *,unsigned char *,unsigned char *);
 /* The original branch, not the adapter, chooses plain vs material. A
- * refused explicit plain submission never calls the legacy Unity blit. A
- * supplied source extent overrides both Texture getters only for src. */
+ * refused explicit plain submission never calls the legacy Unity blit. */
 int cup_opening_render_draw_with_submissions(CupOpeningRenderDraw *,const CupStartFxRender *,void *,
+    CupOpeningRenderActive,CupOpeningRenderBlit,CupOpeningRenderPlain,uint32_t,
+    unsigned char *,unsigned char *,unsigned char *);
+/* The private camera path additionally supplies source dimensions only for
+ * the admitted source. Keep the older render ABI intact. */
+int cup_opening_render_draw_with_extent(CupOpeningRenderDraw *,const CupStartFxRender *,void *,
     CupOpeningRenderActive,CupOpeningRenderBlit,CupOpeningRenderPlain,CupOpeningRenderExtent,uint32_t,
     unsigned char *,unsigned char *,unsigned char *);
 #endif

@@ -71,8 +71,11 @@ int main(void)
     for (mode=0;mode<=4;++mode) {
         queries=0;
         unsigned before=fallbacks;
-        const int ok=cup_opening_render_draw_with_submissions(&draw,&b,&submit_owner,active,submit_never,
-            submit,mode==4 ? 0 : extent,2,&fx,&src,&dst);
+        const int ok=mode==4 ?
+            cup_opening_render_draw_with_submissions(&draw,&b,&submit_owner,active,submit_never,
+                                                      submit,2,&fx,&src,&dst) :
+            cup_opening_render_draw_with_extent(&draw,&b,&submit_owner,active,submit_never,
+                                                 submit,extent,2,&fx,&src,&dst);
         assert(!draw.busy && ok==(mode==0 || mode==4));
         assert(fallbacks-before==(mode==4 ? 2u : 0u));
     }

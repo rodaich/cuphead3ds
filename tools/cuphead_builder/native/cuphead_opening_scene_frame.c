@@ -86,7 +86,7 @@ int cup_opening_scene_frame_draw(void *context,uint32_t g,uint32_t epoch,
         t->source!=t->destination && render_active(s,g,epoch);
     if (ok) {
         v->cpu->frame=frame;
-        ok=cup_opening_render_draw_with_submissions(&s->draw,v->unity,s,render_active,render_cpu,
+        ok=cup_opening_render_draw_with_extent(&s->draw,v->unity,s,render_active,render_cpu,
                                                     v->plain ? render_plain : 0,
                                                     v->source_extent ? render_extent : 0,epoch,t->effect,t->source,t->destination)==1 &&
             render_active(s,g,epoch);

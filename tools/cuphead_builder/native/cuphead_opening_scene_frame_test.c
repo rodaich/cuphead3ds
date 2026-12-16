@@ -43,7 +43,7 @@ static int cpu_publish(void *ctx,const CupOpeningCpuTicket *t,const CupOpeningRa
     (void)ctx;(void)t;(void)d;return 1;
 }
 
-int cup_opening_render_draw_with_submissions(CupOpeningRenderDraw *draw,const CupStartFxRender *backend,
+int cup_opening_render_draw_with_extent(CupOpeningRenderDraw *draw,const CupStartFxRender *backend,
     void *ctx,CupOpeningRenderActive bound,CupOpeningRenderBlit submit,CupOpeningRenderPlain plain,CupOpeningRenderExtent extent,uint32_t e,
     unsigned char *fx,unsigned char *src,unsigned char *dst) {
     assert(draw==&owner.draw && ctx==&owner && backend==&unity && backend->context==&services_cookie &&
