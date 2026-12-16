@@ -34,4 +34,33 @@ int cup_start_fx_open_linear_view(CupStartFxPayload *,const unsigned char *,uint
 int cup_start_fx_open_linear_texture(CupStartFxPayload *,const unsigned char *,
     void *encoded,uint32_t encoded_capacity,void *rgba,uint32_t rgba_capacity,
     CupStartFxLinearTexture *);
+
+/* Temporary immutable mip views for one owning draw. This does not attest
+ * the GPU view, sampling orientation, filter or LOD. The original draw
+ * owner must authenticate those separately before using returned pixels. */
+#define CUP_START_FX_DRAW_VIEWS 9u
+typedef struct { uint32_t generation,epoch,frame,draw; } CupStartFxDrawKey;
+typedef struct {
+    const unsigned char *texture;
+    uint32_t first,count;
+    CupStartFxLinearTexture chain;
+} CupStartFxDrawView;
+typedef struct CupStartFxDrawPool {
+    const struct CupStartFxDrawPool *owner;
+    CupStartFxPayload *payload;
+    CupStartFxDrawKey key;
+    unsigned char *encoded,*rgba;
+    uint32_t encoded_capacity,rgba_capacity,used,views;
+    uint8_t open,busy;
+    CupStartFxDrawView slots[CUP_START_FX_DRAW_VIEWS];
+} CupStartFxDrawPool;
+
+/* Zero-init once. The draw ID increases within the live arena generation.
+ * Buffers, pool/metadata and payload must be independently owned. All
+ * returned borrows expire at end or arena invalidation, whichever is first. */
+int cup_start_fx_draw_begin(CupStartFxDrawPool *,CupStartFxDrawKey,CupStartFxPayload *,
+    void *encoded,uint32_t encoded_capacity,void *rgba,uint32_t rgba_capacity);
+int cup_start_fx_draw_get(CupStartFxDrawPool *,CupStartFxDrawKey,const unsigned char *,
+    uint32_t first,uint32_t count,const CupStartFxLinearTexture **);
+int cup_start_fx_draw_end(CupStartFxDrawPool *,CupStartFxDrawKey);
 #endif

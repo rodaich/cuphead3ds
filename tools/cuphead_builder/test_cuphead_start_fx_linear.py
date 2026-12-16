@@ -72,6 +72,46 @@ int load_view(void *data,const unsigned char *hash,void *rgba,uint32_t bytes,Cup
     const int ok=cup_start_fx_open_linear_view(&payload,image,1,1,encoded,sizeof encoded,rgba,bytes,out);
     return reads==1 ? ok : -4;
 }
+
+int draw_pool(void *data,const unsigned char *hash) {
+    CupStartFxPayload payload={0};
+    CupStartFxPayloadRow row={0,32,16,12,{0}};
+    memcpy(row.digest,hash,32);
+    CupStartFxPayloadCatalog catalog={source_sha,&row,1,32};
+    CupStartFxPayloadIO io={data,size,read};
+    CupStartFxTextureInput input={0};
+    unsigned char *wrapper=0,*image=0,encoded[32],rgba[80],saved[16];
+    CupStartFxDrawPool p={0};
+    const CupStartFxLinearTexture *a=0,*b=0,*c=0;
+    if (!cup_rt_bind_arena(arena,sizeof arena) ||
+        !cup_start_fx_payload_bind(&payload,cup_rt_generation(),&plan,&catalog,&io,&wrapper,1,&input) ||
+        !input.open(input.context,source_sha) || !input.get(input.context,&id,&image)) return 1;
+    CupStartFxDrawKey k={cup_rt_generation(),2,3,1},wrong=k;
+    wrong.frame++;
+    reads=0;
+    if (cup_start_fx_draw_begin(&p,k,&payload,encoded,32,encoded,32) ||
+        !cup_start_fx_draw_begin(&p,k,&payload,encoded,32,rgba,sizeof rgba) ||
+        cup_start_fx_draw_begin(&p,k,&payload,encoded,32,rgba,sizeof rgba) ||
+        cup_start_fx_draw_get(&p,wrong,image,1,1,&a) || a || reads ||
+        cup_start_fx_draw_end(&p,wrong)) return 2;
+    if (!cup_start_fx_draw_get(&p,k,image,1,1,&a) || !a || a->count!=1 ||
+        a->mips[0].width!=2 || a->mips[0].pixels!=rgba || reads!=1) return 3;
+    memcpy(saved,rgba,16);
+    if (!cup_start_fx_draw_get(&p,k,image,1,1,&b) || b!=a || reads!=1 ||
+        !cup_start_fx_draw_get(&p,k,image,0,1,&c) || !c || c==a ||
+        c->mips[0].pixels!=rgba+16 || reads!=2 || memcmp(saved,rgba,16) ||
+        cup_start_fx_draw_get(&p,k,image,0,2,&c) || reads!=2) return 4;
+    if (!cup_start_fx_draw_end(&p,k) || cup_start_fx_draw_get(&p,k,image,1,1,&a) ||
+        cup_start_fx_draw_begin(&p,k,&payload,encoded,32,rgba,sizeof rgba)) return 5;
+    wrong=k;wrong.draw++;
+    if (!cup_start_fx_draw_begin(&p,wrong,&payload,encoded,32,rgba,sizeof rgba) ||
+        cup_start_fx_draw_get(&p,k,image,1,1,&a) || reads!=2 ||
+        !cup_start_fx_draw_get(&p,wrong,image,1,1,&a) || reads!=3 ||
+        !cup_rt_bind_arena(arena,sizeof arena) ||
+        cup_start_fx_draw_get(&p,wrong,image,1,1,&a) || reads!=3 ||
+        !cup_start_fx_draw_end(&p,wrong)) return 6;
+    return 0;
+}
 ''')
             lib=root/("bc3.dll" if os.name=="nt" else "bc3.so")
             subprocess.run(["cc","-std=c11","-Wall","-Wextra","-Werror","-O2",
@@ -129,6 +169,9 @@ int load_view(void *data,const unsigned char *hash,void *rgba,uint32_t bytes,Cup
                 result=Chain()
                 small=c.create_string_buffer(16)
                 digest=hashlib.sha256(archive).digest()
+                draw_pool=dll.draw_pool
+                draw_pool.argtypes=[c.c_void_p,c.c_void_p]
+                self.assertEqual(draw_pool(archive,digest),0)
                 self.assertEqual(load_view(archive,digest,small,16,c.byref(result)),1)
                 self.assertEqual(small.raw,Image.frombytes("RGBA",(2,2),archive[16:],"bcn",3).tobytes())
                 result.count=99

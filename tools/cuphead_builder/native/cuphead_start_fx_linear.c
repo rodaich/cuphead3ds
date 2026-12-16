@@ -1,4 +1,5 @@
 #include "cuphead_start_fx_linear.h"
+#include "cuphead_object_arena.h"
 
 static void rgb565(unsigned p,uint8_t c[3]) {
     const unsigned r=p>>11,g=(p>>5)&63u,b=p&31u;
@@ -137,4 +138,73 @@ int cup_start_fx_open_linear_texture(CupStartFxPayload *payload,const unsigned c
     if (!cup_start_fx_payload_info(payload,texture,&info)) return 0;
     return cup_start_fx_open_linear_view(payload,texture,0,info.mips,
                                         encoded,encoded_capacity,rgba,rgba_capacity,out);
+}
+
+static int same_draw(const CupStartFxDrawPool *p,CupStartFxDrawKey k)
+{
+    return p && p->owner==p && p->open && !p->busy && p->key.generation==k.generation &&
+        p->key.epoch==k.epoch && p->key.frame==k.frame && p->key.draw==k.draw;
+}
+
+int cup_start_fx_draw_begin(CupStartFxDrawPool *p,CupStartFxDrawKey k,CupStartFxPayload *payload,
+    void *encoded,uint32_t encoded_capacity,void *rgba,uint32_t rgba_capacity)
+{
+    if (!p || p->open || p->busy || (p->owner && p->owner!=p) ||
+        !k.generation || k.generation!=cup_rt_generation() || !k.epoch || !k.frame || !k.draw ||
+        (p->key.generation==k.generation && (k.draw<=p->key.draw || k.frame<p->key.frame)) ||
+        !payload || payload->owner!=payload || !payload->opened || payload->busy ||
+        payload->generation!=k.generation ||
+        !encoded || !rgba || !encoded_capacity || !rgba_capacity ||
+        overlaps(encoded,encoded_capacity,rgba,rgba_capacity) ||
+        overlaps(encoded,encoded_capacity,p,sizeof *p) ||
+        overlaps(rgba,rgba_capacity,p,sizeof *p) ||
+        overlaps(encoded,encoded_capacity,payload,sizeof *payload) ||
+        overlaps(rgba,rgba_capacity,payload,sizeof *payload) ||
+        overlaps(p,sizeof *p,payload,sizeof *payload)) return 0;
+    p->owner=p;
+    p->key=k;
+    p->payload=payload;
+    p->encoded=encoded;p->encoded_capacity=encoded_capacity;
+    p->rgba=rgba;p->rgba_capacity=rgba_capacity;
+    p->used=p->views=0;p->open=1;
+    return 1;
+}
+
+int cup_start_fx_draw_get(CupStartFxDrawPool *p,CupStartFxDrawKey k,const unsigned char *texture,
+    uint32_t first,uint32_t count,const CupStartFxLinearTexture **out)
+{
+    CupStartFxLinearRequirements r;
+    if (!same_draw(p,k) || !out || k.generation!=cup_rt_generation() ||
+        overlaps(out,sizeof *out,p,sizeof *p) ||
+        overlaps(out,sizeof *out,p->payload,sizeof *p->payload) ||
+        overlaps(out,sizeof *out,p->encoded,p->encoded_capacity) ||
+        overlaps(out,sizeof *out,p->rgba,p->rgba_capacity) ||
+        !cup_start_fx_linear_requirements(p->payload,texture,first,count,&r)) return 0;
+    for (uint32_t i=0;i<p->views;++i) {
+        const CupStartFxDrawView *v=p->slots+i;
+        if (v->texture==texture && v->first==first && v->count==count) {
+            *out=&v->chain;
+            return 1;
+        }
+    }
+    if (p->views>=CUP_START_FX_DRAW_VIEWS || p->used>p->rgba_capacity ||
+        r.rgba_bytes>p->rgba_capacity-p->used || r.encoded_bytes>p->encoded_capacity) return 0;
+    CupStartFxDrawView *v=p->slots+p->views;
+    p->busy=1;
+    const int ok=cup_start_fx_open_linear_view(p->payload,texture,first,count,p->encoded,
+        p->encoded_capacity,p->rgba+p->used,r.rgba_bytes,&v->chain);
+    p->busy=0;
+    if (!ok || k.generation!=cup_rt_generation()) return 0;
+    v->texture=texture;v->first=first;v->count=count;
+    p->used+=r.rgba_bytes;++p->views;
+    *out=&v->chain;
+    return 1;
+}
+
+int cup_start_fx_draw_end(CupStartFxDrawPool *p,CupStartFxDrawKey k)
+{
+    if (!same_draw(p,k)) return 0;
+    p->open=0;p->used=p->views=0;
+    p->payload=0;p->encoded=0;p->rgba=0;
+    return 1;
 }
