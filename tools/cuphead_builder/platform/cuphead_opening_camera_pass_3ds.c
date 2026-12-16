@@ -144,7 +144,8 @@ static int source_view(void *ctx,const CupOpeningCpuTicket *t,const CupOpeningSa
     if (i==p->count || route->role!=CUP_OPENING_SOURCE || !route->resource) return 0;
     CupOpeningCameraSourceBinding b={0};
     s->busy=1;
-    const int described=s->ops.describe_source(s->ops.context,t,route,texture,&b);
+    void *source=s->ops.source_context ? s->ops.source_context : s->ops.context;
+    const int described=s->ops.describe_source(source,t,route,texture,&b);
     s->busy=0;
     if (described!=1 || !ticket_active(s,t) || b.route!=route || b.texture!=texture ||
         b.proof!=CUP_OPENING_CAMERA_VIEW_PROOF || b.first || b.count!=1u ||

@@ -16,6 +16,11 @@ typedef struct {
     uint8_t wrap_u,wrap_v,min_filter,mag_filter,mip_filter;
 } CupOpeningCameraSourceBinding;
 
+typedef int (*CupOpeningDescribeCameraSource)(void *,const CupOpeningCpuTicket *,
+    const CupOpeningSampleRoute *,const unsigned char *,CupOpeningCameraSourceBinding *);
+struct CupOpeningDraw3ds;
+struct CupOpeningTargetLease;
+
 typedef struct {
     void *context;
     /* Reserve the real Unity render-target object pair for this camera.
@@ -30,8 +35,8 @@ typedef struct {
     void *target_context;
     /* When supplied, bind owns both source and destination of the exact
      * active CPU draw. Existing source or publish hooks are refused. */
-    int (*describe_source)(void *,const CupOpeningCpuTicket *,const CupOpeningSampleRoute *,
-                           const unsigned char *,CupOpeningCameraSourceBinding *);
+    CupOpeningDescribeCameraSource describe_source;
+    void *source_context; /* NULL retains the legacy draw context */
 } CupOpeningCameraPassOps;
 
 typedef struct CupOpeningCameraPass3ds {
@@ -57,8 +62,9 @@ int cup_opening_camera_pass_3ds_bind(CupOpeningCameraPass3ds *,CupOpeningOffscre
  * provider callbacks nor hardware are invoked during this transaction.
  * On refusal the prior CPU, camera, material and service configs survive. */
 int cup_original_opening_camera_pass_3ds_bind(CupOpeningCameraPass3ds *,
-    CupOpeningOffscreen3ds *,CupOpeningScanout3ds *,const CupOpeningCameraPassOps *,
-    uint8_t *,size_t,const CupStartFxRender *,CupOpeningSubmitCpu *,CupOpeningFxViews *,
+    CupOpeningScanout3ds *,struct CupOpeningDraw3ds *,struct CupOpeningTargetLease *,
+    CupOpeningDescribeCameraSource,void *,uint8_t *,size_t,
+    const CupStartFxRender *,CupOpeningSubmitCpu *,CupOpeningFxViews *,
     CupOpeningSceneFrameServices *);
 /* Same-ticket camera source for the source texture route, only. The caller
  * still verifies sampler flags, original view route and sampling orientation. */

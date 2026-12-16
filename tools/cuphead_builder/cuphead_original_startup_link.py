@@ -46,6 +46,8 @@ RENDER_DATA=frozenset(PRIVATE_OPENING_INPUTS)
 MATERIAL_RULES=frozenset({"cup_original_opening_material_mips","cup_original_opening_attach_material_mips"})
 MATERIAL_ATTACH=frozenset({"cup_opening_fx_views_attach"})
 CAMERA_COMPOSE="cup_original_opening_camera_pass_3ds_bind"
+CAMERA_ROUTES=frozenset({"cup_opening_draw_3ds_render","cup_opening_target_lease_reserve",
+                         "cup_opening_target_lease_matches","cup_opening_target_lease_release"})
 PRIVATE_CAMERA_UNIT=PLATFORM/"cuphead_opening_camera_pass_3ds_private.c"
 CAMERA_ENGINE=frozenset({"cup_boot_camera_reset_original","cup_boot_renderer_setup_original",
                          "cup_boot_renderer_awake_original","cup_boot_renderer_base_awake",
@@ -82,7 +84,7 @@ ROLES={
          CLONE_BIND,"cup_root_pack_forest_contract","cup_original_title_bind_sprites",SD_FX_BIND,SD_FX_CLOSE} |
         SETTINGS_SESSION | CAMERA_ENGINE | CAMERA_LAYOUT | SDK_OWNER | {CAMERA_COMPOSE}),
 }
-SCHEMA="cuphead-original-startup-link-v4"
+SCHEMA="cuphead-original-startup-link-v5"
 ARM_EXPORT=re.compile(r"^(?:[0-9a-fA-F]+\s+)?([A-Za-z])\s+([A-Za-z_.$][\w.$@]*)$")
 SHA=re.compile(r"[0-9a-f]{64}")
 
@@ -190,7 +192,7 @@ def load_inputs(directory,assembly):
     return paths
 
 
-LINK_REQUIRED={CAMERA_COMPOSE} | MATERIAL_RULES | MATERIAL_ATTACH | MANAGED | SETTINGS_METHODS | SETTINGS_SESSION | CLONE_METHODS | RUNTIME | SUPPORT | PROVIDER | ENTRY_ADAPTER | SDK_OWNER | TITLE_LOADER | DEVICE_BOOT | CAMERA_METHODS | CAMERA_ENGINE | RENDER_METHODS | {SD_FX_OPEN,SD_FX_CLOSE,"main","aptMainLoop","cup_3ds_hid_poll"}
+LINK_REQUIRED={CAMERA_COMPOSE} | CAMERA_ROUTES | MATERIAL_RULES | MATERIAL_ATTACH | MANAGED | SETTINGS_METHODS | SETTINGS_SESSION | CLONE_METHODS | RUNTIME | SUPPORT | PROVIDER | ENTRY_ADAPTER | SDK_OWNER | TITLE_LOADER | DEVICE_BOOT | CAMERA_METHODS | CAMERA_ENGINE | RENDER_METHODS | {SD_FX_OPEN,SD_FX_CLOSE,"main","aptMainLoop","cup_3ds_hid_poll"}
 
 
 def check_link(elf,link_map,nm):
