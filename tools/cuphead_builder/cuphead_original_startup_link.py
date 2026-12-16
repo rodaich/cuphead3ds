@@ -45,6 +45,8 @@ RENDER_METHODS=frozenset({"cup_start_fx_render_original"})
 RENDER_DATA=frozenset(PRIVATE_OPENING_INPUTS)
 MATERIAL_RULES=frozenset({"cup_original_opening_material_mips","cup_original_opening_attach_material_mips"})
 MATERIAL_ATTACH=frozenset({"cup_opening_fx_views_attach"})
+CAMERA_COMPOSE="cup_original_opening_camera_pass_3ds_bind"
+PRIVATE_CAMERA_UNIT=PLATFORM/"cuphead_opening_camera_pass_3ds_private.c"
 CAMERA_ENGINE=frozenset({"cup_boot_camera_reset_original","cup_boot_renderer_setup_original",
                          "cup_boot_renderer_awake_original","cup_boot_renderer_base_awake",
                          "cup_boot_renderer_transform_cached"})
@@ -78,9 +80,9 @@ ROLES={
         (MANAGED-{"cup_aot_06000d9b","cup_aot_06000d9c","cup_boot_start_pipeline_bind_original"}) |
         {"cup_scene_destination_start","cup_scene_destination_step","cup_scene_destination_publish_forest",
          CLONE_BIND,"cup_root_pack_forest_contract","cup_original_title_bind_sprites",SD_FX_BIND,SD_FX_CLOSE} |
-        SETTINGS_SESSION | CAMERA_ENGINE | CAMERA_LAYOUT | SDK_OWNER | {"cup_original_opening_attach_material_mips"}),
+        SETTINGS_SESSION | CAMERA_ENGINE | CAMERA_LAYOUT | SDK_OWNER | {CAMERA_COMPOSE}),
 }
-SCHEMA="cuphead-original-startup-link-v3"
+SCHEMA="cuphead-original-startup-link-v4"
 ARM_EXPORT=re.compile(r"^(?:[0-9a-fA-F]+\s+)?([A-Za-z])\s+([A-Za-z_.$][\w.$@]*)$")
 SHA=re.compile(r"[0-9a-f]{64}")
 
@@ -188,7 +190,7 @@ def load_inputs(directory,assembly):
     return paths
 
 
-LINK_REQUIRED=MATERIAL_RULES | MATERIAL_ATTACH | MANAGED | SETTINGS_METHODS | SETTINGS_SESSION | CLONE_METHODS | RUNTIME | SUPPORT | PROVIDER | ENTRY_ADAPTER | SDK_OWNER | TITLE_LOADER | DEVICE_BOOT | CAMERA_METHODS | CAMERA_ENGINE | RENDER_METHODS | {SD_FX_OPEN,SD_FX_CLOSE,"main","aptMainLoop","cup_3ds_hid_poll"}
+LINK_REQUIRED={CAMERA_COMPOSE} | MATERIAL_RULES | MATERIAL_ATTACH | MANAGED | SETTINGS_METHODS | SETTINGS_SESSION | CLONE_METHODS | RUNTIME | SUPPORT | PROVIDER | ENTRY_ADAPTER | SDK_OWNER | TITLE_LOADER | DEVICE_BOOT | CAMERA_METHODS | CAMERA_ENGINE | RENDER_METHODS | {SD_FX_OPEN,SD_FX_CLOSE,"main","aptMainLoop","cup_3ds_hid_poll"}
 
 
 def check_link(elf,link_map,nm):
@@ -202,7 +204,7 @@ def check_link(elf,link_map,nm):
              "startup_original_symbol_missing_from_link_map")
 
 
-def sdk_units():
+def sdk_units(*, private=False):
     """The portable core owns all other native translation units.
 
     Include SDK-only adapters exactly once, plus the device entry and loader
@@ -214,6 +216,8 @@ def sdk_units():
         "cuphead_original_device_boot.c", "cuphead_title_pica_session.c",
         "cuphead_opening_scanout_3ds.c", "cuphead_opening_offscreen_3ds.c",
         "cuphead_opening_camera_pass_3ds.c", "cuphead_opening_draw_3ds.c"))
+    if private:
+        platform += (PRIVATE_CAMERA_UNIT,)
     units = platform + tuple(NATIVE / name for name in sorted(PLATFORM_ONLY))
     need(len({p.stem for p in units}) == len(units), "startup_duplicate_sdk_unit")
     need(not (set(units) & set(sources(NATIVE))), "startup_duplicate_core_unit")
@@ -223,7 +227,7 @@ def sdk_units():
 
 def compile_sdk_units(cc, arch, ctrulib, portlibs, tmp, env, *, diagnostic=False, test_entry=False):
     objs=[]
-    for unit in sdk_units():
+    for unit in sdk_units(private=not diagnostic):
         obj=tmp/(unit.stem+".o")
         command=(cc,*arch,"-D__3DS__","-O2","-std=gnu11","-Wall","-Wextra","-Werror",
                  "-mword-relocations","-ffunction-sections","-fdata-sections",

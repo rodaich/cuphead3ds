@@ -38,6 +38,8 @@ class OriginalStartupLinkTests(unittest.TestCase):
         native={p.name for p in units if p.parent==link.NATIVE}
         self.assertEqual(native,link.PLATFORM_ONLY)
         self.assertFalse(set(units)&set(link.sources(link.NATIVE)))
+        self.assertNotIn(link.PRIVATE_CAMERA_UNIT,units)
+        self.assertEqual(set(link.sdk_units(private=True))-set(units),{link.PRIVATE_CAMERA_UNIT})
         self.assertIn(link.PLATFORM/"cuphead_title_pica_session.c",units)
         self.assertIn(link.PLATFORM/"cuphead_original_startup_adapter_3ds.c",units)
         self.assertIn(link.PLATFORM/"cuphead_startup_platform_owner_3ds.c",units)
@@ -171,7 +173,7 @@ class OriginalStartupLinkTests(unittest.TestCase):
             ("runtime","cup_opening_fx_views_attach",True),
             ("original-data","cup_original_opening_material_mips",True),
             ("original-data","cup_opening_fx_views_attach",False),
-            ("startup-provider","cup_original_opening_attach_material_mips",False),
+            ("startup-provider",link.CAMERA_COMPOSE,False),
         ):
             with self.subTest(role=role,symbol=symbol):
                 def nm(command,_):
@@ -183,7 +185,7 @@ class OriginalStartupLinkTests(unittest.TestCase):
                 with patch.object(link,"invoke",side_effect=nm):
                     with self.assertRaisesRegex(link.StartupLinkError,f"startup_{role.replace('-', '_')}_incomplete"):
                         link.validate_roles(roles,"nm")
-        self.assertTrue(link.MATERIAL_RULES | link.MATERIAL_ATTACH <= link.LINK_REQUIRED)
+        self.assertTrue(link.MATERIAL_RULES | link.MATERIAL_ATTACH | {link.CAMERA_COMPOSE} <= link.LINK_REQUIRED)
 
     def test_final_map_must_confirm_actual_executable_exports(self):
         with tempfile.TemporaryDirectory() as tmp:

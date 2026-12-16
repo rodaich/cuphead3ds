@@ -2,6 +2,7 @@
 #define CUPHEAD_OPENING_CAMERA_PASS_3DS_H
 #include "cuphead_opening_offscreen_3ds.h"
 #include "cuphead_opening_scanout_3ds.h"
+#include "cuphead_opening_fx_views.h"
 
 /* CPU subset of the original source binding at this draw: one linear
  * color view with the verified GX readback row order. Renderer attestation
@@ -51,6 +52,14 @@ typedef struct CupOpeningCameraPass3ds {
 int cup_opening_camera_pass_3ds_bind(CupOpeningCameraPass3ds *,CupOpeningOffscreen3ds *,
     CupOpeningScanout3ds *,const CupOpeningCameraPassOps *,uint8_t *,size_t,
     const CupStartFxRender *,CupOpeningSubmitCpu *,CupOpeningSceneFrameServices *);
+/* Original-only composition. Requires private generated mip proof, dedicated
+ * camera/source and scanout/publish hooks, and independent scratch. Neither
+ * provider callbacks nor hardware are invoked during this transaction.
+ * On refusal the prior CPU, camera, material and service configs survive. */
+int cup_original_opening_camera_pass_3ds_bind(CupOpeningCameraPass3ds *,
+    CupOpeningOffscreen3ds *,CupOpeningScanout3ds *,const CupOpeningCameraPassOps *,
+    uint8_t *,size_t,const CupStartFxRender *,CupOpeningSubmitCpu *,CupOpeningFxViews *,
+    CupOpeningSceneFrameServices *);
 /* Same-ticket camera source for the source texture route, only. The caller
  * still verifies sampler flags, original view route and sampling orientation. */
 int cup_opening_camera_pass_3ds_source(CupOpeningCameraPass3ds *,const CupOpeningCpuTicket *,

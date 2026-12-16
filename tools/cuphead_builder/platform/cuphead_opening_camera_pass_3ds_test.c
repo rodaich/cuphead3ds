@@ -96,6 +96,61 @@ static void release(void *ctx,const CupOpeningSceneTargets *t)
     assert(ctx==&lease_context && t->source==&source && t->destination==&dest && !staged);
     ++released;
 }
+static unsigned attachment_calls,material_admitted;
+static const CupOpeningFxMipRule test_rule={0};
+static const CupOpeningFxMipRules test_catalog={&test_rule,1};
+/* The private emitter is tested separately. Here the catalog admission
+ * boundary deliberately refuses once, then suffices to exercise the wiring. */
+int cup_original_opening_attach_material_mips(CupOpeningFxViews *v,CupOpeningSubmitCpu *c)
+{
+    assert(c->source_context && c->source_view && c->publish_context && c->publish);
+    ++attachment_calls;
+    if (!material_admitted) return 0;
+    v->rules=&test_catalog;v->require_catalog=1;v->submit=c;c->sample_context=v;
+    return 1;
+}
+
+static int fixture_active(void *ctx,const CupOpeningCpuTicket *t)
+{ (void)ctx;(void)t;return 0; }
+static int fixture_capture(void *ctx,const CupOpeningCpuTicket *t,const CupOpeningMaterial *m,CupOpeningCpuDraw *out)
+{ (void)ctx;(void)t;(void)m;(void)out;return 0; }
+static int fixture_builtin(void *ctx,const CupOpeningCpuTicket *t,unsigned stage,const char *b,const char *v,
+    uint32_t offset,uint32_t *out)
+{ (void)ctx;(void)t;(void)stage;(void)b;(void)v;(void)offset;(void)out;return 0; }
+static int fixture_material(void *ctx,const CupOpeningCpuTicket *t,const char *name,const unsigned char **out)
+{ (void)ctx;(void)t;(void)name;(void)out;return 0; }
+
+static void test_private_composition(const CupOpeningCameraPassOps *ops)
+{
+    CupOpeningCameraPass3ds p={0};
+    CupOpeningSubmitCpu c={.context=&layout,.frame=17,.active=fixture_active,.capture=fixture_capture,
+        .builtin=fixture_builtin,.material_texture=fixture_material};
+    CupOpeningSceneFrameServices v={.context=&lease_context,.cpu=&cpu};
+    unsigned char encoded[32],rgba[16];
+    CupOpeningFxViews fx_view={.encoded=encoded,.encoded_capacity=sizeof encoded,
+        .rgba=source_pixels,.rgba_capacity=sizeof rgba};
+    assert(!cup_original_opening_camera_pass_3ds_bind(&p,&offscreen,&scanout,ops,source_pixels,
+        sizeof source_pixels,&unity,&c,&fx_view,&v));
+    assert(!attachment_calls && !p.owner && !c.publish && v.cpu==&cpu);
+    fx_view.rgba=rgba;
+    assert(!cup_original_opening_camera_pass_3ds_bind(&p,&offscreen,&scanout,ops,source_pixels,
+        sizeof source_pixels,&unity,&c,&fx_view,&v));
+    assert(attachment_calls==1 && !p.owner && !p.cpu && !p.scanout && !c.source_view &&
+        !c.source_context && !c.publish_context && !c.publish && !c.sample_context &&
+        !fx_view.rules && !fx_view.submit && v.context==&lease_context && v.cpu==&cpu);
+    assert(c.context==&layout && c.frame==17 && c.active==fixture_active &&
+        c.capture==fixture_capture && c.builtin==fixture_builtin && c.material_texture==fixture_material);
+    material_admitted=1;
+    assert(cup_original_opening_camera_pass_3ds_bind(&p,&offscreen,&scanout,ops,source_pixels,
+        sizeof source_pixels,&unity,&c,&fx_view,&v));
+    assert(attachment_calls==2 && p.owner==&p && p.cpu==&c && v.context==&p && v.cpu==&c &&
+        c.source_context==&p && c.publish_context==&p && c.publish==cup_opening_camera_pass_3ds_publish &&
+        c.sample_context==&fx_view && fx_view.rules==&test_catalog && fx_view.require_catalog);
+    assert(!cup_original_opening_camera_pass_3ds_bind(&p,&offscreen,&scanout,ops,source_pixels,
+        sizeof source_pixels,&unity,&c,&fx_view,&v));
+    assert(attachment_calls==2 && v.cpu==&c && !reserved && !drawn && !displayed);
+}
+
 int main(void)
 {
     camera.generation=generation;camera.epoch=epoch;
@@ -104,6 +159,7 @@ int main(void)
     scanout.owner=&scanout;scanout.camera=&camera;scanout.awake=&awake;scanout.layout=&layout;
     scanout.scene=&scene;scanout.bgr=scanout_pixels;
     const CupOpeningCameraPassOps ops={&pass,reserve,match,release,draw,&lease_context,describe_source};
+    test_private_composition(&ops);
     assert(!cup_opening_camera_pass_3ds_bind(&pass,&offscreen,&scanout,&ops,
         scanout_pixels,CUP_OPENING_RT_BYTES,&unity,&cpu,&services));
     assert(cup_opening_camera_pass_3ds_bind(&pass,&offscreen,&scanout,&ops,
