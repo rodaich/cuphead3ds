@@ -11,6 +11,7 @@ from .cuphead_start_fx_order import MAX_ROWS
 from .cuphead_start_fx_sd import MIP_INDEX_NAME
 
 INDEX_LIMIT=8<<20
+MAX_RULES=512
 
 
 def match_material(receipt,index):
@@ -58,8 +59,8 @@ def match_material(receipt,index):
         mip=mip,width=w,height=h,mip_sha256=digest,live_material_wrapper_verified=False)
 
 
-def emit_private_rules(receipt,match):
-    """Emit only the binary proof for the exact shader/pass and original slots."""
+def rule_rows(receipt,match):
+    """Build one proof per exact stock shader, view and sampled archive row."""
     need(match["schema"]=="cuphead-opening-stock-to-bc3-v1" and
          match["live_material_wrapper_verified"] is False and
          all(receipt[k]==match[k] for k in ("shader_pass","draw_call","shader_sha256")))
@@ -91,11 +92,26 @@ def emit_private_rules(receipt,match):
              all(view[k]==match[k] for k in ("mip","width","height")) and
              r["selected_mip_sha256"]==match["mip_sha256"])
         samplers.add(sid)
-        rows.append(f'    {{.pass={p}u,.texture_slot={slot}u,.sampler_slot={sid}u,.resource="{resource}",'
+        key=(p,slot,sid,resource,match["shader_sha256"],match["row"],match["mip"])
+        rows.append((key,f'    {{.pass={p}u,.texture_slot={slot}u,.sampler_slot={sid}u,.resource="{resource}",'
                     f'.shader_sha256={shader},.mip={{.bundle_sha256="{match["bundle_sha256"]}",'
                     f'.row={match["row"]}u,.mip={match["mip"]}u,.width={match["width"]}u,.height={match["height"]}u,'
-                    f'.row_digest={row},.mip_digest={mip}}}}},')
+                    f'.row_digest={row},.mip_digest={mip}}}}},'))
     need(bool(rows))
+    return rows
+
+
+def emit_private_rule_set(observations):
+    """Merge only independently matched private draws for one archive."""
+    need(1<=len(observations)<=MAX_RULES)
+    archive=observations[0][1]["bundle_sha256"]
+    rules={}
+    for receipt,match in observations:
+        need(match["bundle_sha256"]==archive)
+        for key,rule in rule_rows(receipt,match):
+            need(rules.setdefault(key,rule)==rule)
+            need(len(rules)<=MAX_RULES)
+    rows=[rules[key] for key in sorted(rules)]
     return ('#include "cuphead_opening_fx_views.h"\n'
             'static const CupOpeningFxMipRule rows[] = {\n'+'\n'.join(rows)+'\n};\n'
             'const CupOpeningFxMipRules cup_original_opening_material_mips='
@@ -109,31 +125,41 @@ def emit_private_rules(receipt,match):
             '    return 0;\n}\n')
 
 
+def emit_private_rules(receipt,match):
+    return emit_private_rule_set([(receipt,match)])
+
+
 def main():
     parser=ArgumentParser(description=__doc__)
     parser.add_argument("root",type=Path)
     parser.add_argument("package",type=Path)
+    parser.add_argument("--additional-root",type=Path,action="append",default=[],
+                        help="Additional independent private stock trace trial using the same package")
     a=parser.parse_args()
+    emitted=False
+    result="unverified"
+    observations=[]
     try:
         root=a.root.resolve(strict=True)
-        name=root/"opening-view-receipt.private.json"
-        receipt=load(name,65536)
-        result,matched=match_material(receipt,load(a.package/MIP_INDEX_NAME,INDEX_LIMIT))
-        if matched:
+        need(len(a.additional_root)<MAX_RULES)
+        roots=[root,*[x.resolve(strict=True) for x in a.additional_root]]
+        need(len(set(roots))==len(roots))
+        index=load(a.package/MIP_INDEX_NAME,INDEX_LIMIT)
+        for trial in roots:
+            receipt=load(trial/"opening-view-receipt.private.json",65536)
+            result,matched=match_material(receipt,index)
+            if matched is None:
+                break
+            observations.append((receipt,matched))
+        if len(observations)==len(roots):
+            source=emit_private_rule_set(observations)
             with (root/"opening-material-archive-match.private.json").open("x",encoding="utf-8") as f:
-                json.dump(matched,f)
-    except (OSError,ValueError,TypeError,KeyError,IndexError):
-        result="unverified"
-        matched=None
-    emitted=False
-    if matched:
-        try:
-            source=emit_private_rules(receipt,matched)
+                json.dump(observations[0][1],f)
             with (root/"opening-material-mips.private.c").open("x",encoding="ascii") as f:
                 f.write(source)
             emitted=True
-        except (OSError,ValueError,TypeError,KeyError,IndexError):
-            pass
+    except (OSError,ValueError,TypeError,KeyError,IndexError):
+        result="unverified"
     print(f"Original Windows opening archived material: phase={result} native_rules={str(emitted).lower()} live_wrapper=false azahar=false")
     return 0 if emitted else 1
 

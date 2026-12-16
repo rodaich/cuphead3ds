@@ -207,12 +207,12 @@ static int checked_output(void *ctx,const CupOpeningCpuTicket *t,const CupOpenin
     return mode!=25 && (mode!=26 || output_checks==1);
 }
 static int fx_size(void *ctx,uint32_t *out) {
-    (void)ctx; *out=32; return 1;
+    (void)ctx; *out=64; return 1;
 }
 static int fx_read(void *ctx,uint32_t offset,void *out,uint32_t bytes) {
-    if (offset || bytes!=32) return 0;
+    if ((offset!=0 && offset!=32) || bytes!=32) return 0;
     ++fx_reads;
-    memcpy(out,ctx,32);
+    memcpy(out,(unsigned char *)ctx+offset,32);
     return 1;
 }
 static int fx_describe(void *ctx,const CupOpeningCpuTicket *t,const CupOpeningSampleRoute *route,
@@ -226,28 +226,36 @@ static int fx_describe(void *ctx,const CupOpeningCpuTicket *t,const CupOpeningSa
 }
 static void strict_material_integration(void) {
     static const char sha[]="0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef";
-    const CupStartFxTextureId id={"fixture",7,4,4,2};
-    const CupStartFxTexturePlan plan={&id,1,sha};
-    unsigned char archive[32]={[16]=0xff,[25]=0xf8}, encoded[32], rgba[16];
-    CupStartFxPayloadRow row={0,32,16,12,{0x83,0x0d,0x35,0x59,0xf8,0x1c,0xcf,0xfc,
+    const CupStartFxTextureId ids[]={{"fixture",7,4,4,2},{"fixture",8,4,4,2}};
+    const CupStartFxTexturePlan plan={ids,2,sha};
+    unsigned char archive[64]={[16]=0xff,[25]=0xf8,[48]=0xff,[56]=0xe0,[57]=0x07}, encoded[32], rgba[16];
+    CupStartFxPayloadRow rows[2]={{0,32,16,12,{0x83,0x0d,0x35,0x59,0xf8,0x1c,0xcf,0xfc,
         0xb6,0xad,0xad,0xa1,0x96,0x63,0x7d,0x8d,
         0xdc,0x1a,0x80,0x28,0xa6,0xbe,0xb8,0x30,
-        0x0f,0xb6,0x1c,0x93,0xe2,0x6b,0x67,0xaf}};
-    const CupStartFxPayloadCatalog catalog={sha,&row,1,32};
+        0x0f,0xb6,0x1c,0x93,0xe2,0x6b,0x67,0xaf}},
+        {32,32,16,12,{0xaf,0xa5,0xdd,0x09,0x9b,0x04,0xb2,0xcb,0x54,0xeb,0x20,0xbc,0x19,0x89,0x3f,0xbf,0x08,0xe6,0x7c,0xbb,0xfd,0x1d,0x6f,0x9b,0xf4,0x28,0x0d,0x24,0x9c,0xbf,0xb1,0x9a}}};
+    const CupStartFxPayloadCatalog catalog={sha,rows,2,64};
     const CupStartFxPayloadIO io={archive,fx_size,fx_read};
     CupStartFxPayload payload={0};
     CupStartFxTextureInput input={0};
-    unsigned char *wrapper=0;
-    assert(cup_start_fx_payload_bind(&payload,generation,&plan,&catalog,&io,&wrapper,1,&input));
-    assert(input.open(input.context,sha) && input.get(input.context,&id,&fx_texture));
+    unsigned char *wrappers[2]={0},*next=0;
+    assert(cup_start_fx_payload_bind(&payload,generation,&plan,&catalog,&io,wrappers,2,&input));
+    assert(input.open(input.context,sha) && input.get(input.context,ids,&fx_texture) &&
+        input.get(input.context,ids+1,&next) && next!=fx_texture);
     CupOpeningFxMipRule rule={1,7,6,"grain",{0x85},{.mip=1,.width=2,.height=2,
         .mip_digest={0x6e,0x01,0x53,0xa2,0xd4,0x20,0x9b,0x26,
         0xec,0x87,0x9a,0xd8,0x85,0x04,0xec,0xaf,
         0x10,0x19,0x7a,0x22,0x94,0xe9,0xf1,0x16,
         0x9e,0xb4,0xa5,0x3d,0xf5,0xc3,0xea,0x89}}};
     memcpy(rule.mip.bundle_sha256,sha,sizeof sha);
-    memcpy(rule.mip.row_digest,row.digest,32);
-    const CupOpeningFxMipRules rules={&rule,1};
+    memcpy(rule.mip.row_digest,rows[0].digest,32);
+    CupOpeningFxMipRule candidates[3]={rule,rule,rule};
+    candidates[0].mip.row=1;
+    memcpy(candidates[0].mip.row_digest,rows[1].digest,32);
+    const unsigned char next_mip[32]={0x2e,0x02,0x0f,0x21,0x58,0xe9,0x24,0x79,0x85,0xa4,0xde,0xf9,0x37,0x16,0x55,0xc6,0x55,0x9e,0x9c,0xfe,0x24,0x20,0xe4,0xec,0x3e,0xa8,0x68,0x36,0xe5,0x67,0x25,0xe1};
+    memcpy(candidates[0].mip.mip_digest,next_mip,32);
+    CupOpeningFxMipRule *first=&candidates[1];
+    CupOpeningFxMipRules rules={candidates,2};
     CupOpeningFxViews adapter={.context=&backend,.describe=fx_describe,.payload=&payload,
         .encoded=encoded,.rgba=rgba,.encoded_capacity=sizeof encoded,.rgba_capacity=sizeof rgba,
         .rules=&rules,.require_catalog=1};
@@ -262,15 +270,15 @@ static void strict_material_integration(void) {
     const uint8_t before[]={1,2,3,4,5,6,7,8};
     memcpy(target,before,sizeof target);
     for (mode=20;mode<=23;++mode) {
-        if (mode==20) rule.shader_sha256[0]^=1u;
-        if (mode==21) rule.mip.mip_digest[0]^=1u;
+        if (mode==20) first->shader_sha256[0]^=1u;
+        if (mode==21) first->mip.mip_digest[0]^=1u;
         if (mode==23) archive[0]^=1u;
         assert(!cup_opening_submit_cpu(&backend,generation,epoch,&source,&destination,material,1,&numeric));
         assert(!adapter.busy && !adapter.ticket_address && !backend.busy && !backend.current);
         assert(publishes==old_count && memcmp(target,before,sizeof target)==0);
         assert(fx_reads==(unsigned)(mode>=21)+(unsigned)(mode>=23));
-        if (mode==20) rule.shader_sha256[0]^=1u;
-        if (mode==21) rule.mip.mip_digest[0]^=1u;
+        if (mode==20) first->shader_sha256[0]^=1u;
+        if (mode==21) first->mip.mip_digest[0]^=1u;
         if (mode==23) archive[0]^=1u;
     }
     mode=0;
@@ -300,6 +308,16 @@ static void strict_material_integration(void) {
     output_checks=0;
     assert(cup_opening_submit_cpu(&backend,generation,epoch,&source,&destination,material,1,&numeric));
     assert(output_checks==2 && fx_reads==5 && publishes==old_count+2 && memcmp(target,expected,sizeof target)==0);
+    fx_texture=next;
+    numeric.grain_texture=next;
+    output_checks=0;
+    assert(cup_opening_submit_cpu(&backend,generation,epoch,&source,&destination,material,1,&numeric));
+    const uint8_t green[]={11,0,255,255,11,0,255,255};
+    assert(output_checks==2 && fx_reads==6 && publishes==old_count+3 && memcmp(target,green,sizeof target)==0);
+    candidates[2]=candidates[0];
+    rules.count=3; /* Duplicate identity is ambiguous, even with equal digest. */
+    assert(!cup_opening_submit_cpu(&backend,generation,epoch,&source,&destination,material,1,&numeric));
+    assert(fx_reads==6 && publishes==old_count+3 && memcmp(target,green,sizeof target)==0);
     numeric.grain_texture=0;
 
 }

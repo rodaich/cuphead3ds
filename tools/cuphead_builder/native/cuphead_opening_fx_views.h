@@ -17,7 +17,7 @@ typedef struct {
     /* Optional exact stock/archive match for this live material route. */
     const CupStartFxMipProof *archive_mip;
 } CupOpeningFxViewBinding;
-#define CUP_OPENING_FX_MAX_MIP_RULES 32u
+#define CUP_OPENING_FX_MAX_MIP_RULES 512u
 typedef struct {
     uint32_t pass,texture_slot,sampler_slot;
     const char *resource;

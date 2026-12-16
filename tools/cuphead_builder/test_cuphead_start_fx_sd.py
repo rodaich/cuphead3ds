@@ -8,7 +8,7 @@ import shutil
 import tempfile
 import unittest
 
-from tools.cuphead_builder.cuphead_opening_trace_material_identity import emit_private_rules, match_material
+from tools.cuphead_builder.cuphead_opening_trace_material_identity import emit_private_rule_set, emit_private_rules, match_material
 from tools.cuphead_builder.cuphead_start_fx_sd import MIP_INDEX_NAME, NATIVE_NAME, SD_RELATIVE, stage_opening_sd
 
 DATA=bytes(range(48))
@@ -85,10 +85,31 @@ class OpeningSDTests(unittest.TestCase):
         self.assertIn('const CupOpeningFxMipRules cup_original_opening_material_mips',generated)
         self.assertIn('views->rules=&cup_original_opening_material_mips;',generated)
         self.assertIn('views->require_catalog=1;',generated)
+        alternate=deepcopy(index["rows"][0])
+        alternate.update(row=1,offset=len(DATA),sha256="4"*64)
+        alternate["mips"][1]="3"*64
+        multi=deepcopy(index)
+        multi["rows"].append(alternate)
+        multi["bytes"]*=2
+        other_capture=deepcopy(capture)
+        other_capture["draw_call"]=11
+        for item in other_capture["rows"]:
+            item["selected_mip_sha256"]="3"*64
+        _,other=match_material(other_capture,multi)
+        self.assertEqual(other["row"],1)
+        pair=[(capture,found),(other_capture,other)]
+        merged=emit_private_rule_set(pair)
+        self.assertEqual(merged,emit_private_rule_set([pair[1],*pair]))
+        self.assertEqual(merged.count(".row=0u"),2)
+        self.assertEqual(merged.count(".row=1u"),2)
+        with self.assertRaises(ValueError):
+            emit_private_rule_set([*pair,(other_capture,dict(other,row_sha256="5"*64))])
+        with self.assertRaises(ValueError):
+            emit_private_rule_set([*pair,(other_capture,dict(other,bundle_sha256="5"*64))])
         if shutil.which("cc"):
             with tempfile.TemporaryDirectory() as d:
                 path=Path(d)/"proof.private.c"
-                path.write_text(generated,encoding="ascii")
+                path.write_text(merged,encoding="ascii")
                 subprocess.run(["cc","-std=c11","-Wall","-Wextra","-Werror","-fsyntax-only",
                                 "-I",Path(__file__).with_name("native"),path],check=True)
         for key,bad_value in (("sampler_slot",2),("restricted_candidate",False),("selected_mip_sha256","0"*64)):

@@ -36,8 +36,9 @@ static int known_site(const CupOpeningCpuTicket *t,const CupOpeningSampleRoute *
     return 0;
 }
 
-const CupStartFxMipProof *cup_opening_fx_select_mip(const CupOpeningFxMipRules *rules,
-    const CupOpeningCpuTicket *t,const CupOpeningSampleRoute *route,const unsigned char shader_sha256[32])
+static const CupStartFxMipProof *select_mip(const CupOpeningFxMipRules *rules,
+    const CupOpeningCpuTicket *t,const CupOpeningSampleRoute *route,const unsigned char shader_sha256[32],
+    const uint32_t *row,uint32_t mip)
 {
     if (!rules || !rules->rows || !rules->count || rules->count>CUP_OPENING_FX_MAX_MIP_RULES ||
         !known_site(t,route) || !shader_sha256 || !t->material || !t->generation ||
@@ -46,7 +47,8 @@ const CupStartFxMipProof *cup_opening_fx_select_mip(const CupOpeningFxMipRules *
     for (uint32_t i=0;i<rules->count;++i) {
         const CupOpeningFxMipRule *r=rules->rows+i;
         if (r->pass!=t->pass || r->texture_slot!=route->texture || r->sampler_slot!=route->sampler ||
-            !resource_equal(r->resource,route->resource)) continue;
+            !resource_equal(r->resource,route->resource) ||
+            (row && (r->mip.row!=*row || r->mip.mip!=mip))) continue;
         unsigned diff=0;
         for (uint32_t j=0;j<32u;++j) diff|=r->shader_sha256[j]^shader_sha256[j];
         if (diff) continue;
@@ -54,6 +56,12 @@ const CupStartFxMipProof *cup_opening_fx_select_mip(const CupOpeningFxMipRules *
         found=r;
     }
     return found ? &found->mip : 0;
+}
+
+const CupStartFxMipProof *cup_opening_fx_select_mip(const CupOpeningFxMipRules *rules,
+    const CupOpeningCpuTicket *t,const CupOpeningSampleRoute *route,const unsigned char shader_sha256[32])
+{
+    return select_mip(rules,t,route,shader_sha256,0,0);
 }
 
 int cup_opening_fx_views_attach(CupOpeningFxViews *v,CupOpeningSubmitCpu *submit)
@@ -118,7 +126,11 @@ int cup_opening_fx_views_material(void *ctx,const CupOpeningCpuTicket *t,
     if (v->draw_rules) {
         if (proof) return 0;
         const uint8_t *digest=cup_opening_submit_cpu_fragment_sha256(v->submit,t);
-        proof=cup_opening_fx_select_mip(v->draw_rules,t,route,digest);
+        uint32_t row=0;
+        /* The active material wrapper selects its own archive row, never
+         * whichever entry happened to be first for this shader and sampler. */
+        if (!cup_start_fx_payload_texture_index(v->payload,texture,&row)) return 0;
+        proof=select_mip(v->draw_rules,t,route,digest,&row,b.first);
         if (!proof) return 0;
     }
     if ((v->require_mip_proof && !proof) ||
