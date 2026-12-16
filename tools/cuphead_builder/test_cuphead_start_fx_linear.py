@@ -1,6 +1,7 @@
 """Check native BC3 decoding against the builder's actual Pillow BCN path."""
 import os
 import ctypes as c
+import hashlib
 from pathlib import Path
 import random
 import shutil
@@ -30,22 +31,47 @@ class NativeOpeningBc3(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             root=Path(tmp)
             (root/"provider.c").write_text('''
-#include "cuphead_start_fx_payload.h"
-int cup_start_fx_payload_read(CupStartFxPayload *p,const unsigned char *t,
-  void *out,uint32_t n,CupStartFxEncodedInfo *i){
-    (void)p;(void)t;(void)out;(void)n;(void)i;return 0;
+#include "cuphead_start_fx_linear.h"
+#include "cuphead_object_arena.h"
+#include <string.h>
+
+static _Alignas(8) unsigned char arena[4096];
+static const char source_sha[]="0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef";
+static const CupStartFxTextureId id={"cab",7,4,4,2};
+static const CupStartFxTexturePlan plan={&id,1,source_sha};
+static int size(void *c,uint32_t *out) { (void)c; *out=32;return 1; }
+static int read(void *c,uint32_t offset,void *out,uint32_t bytes) {
+    if (offset || bytes!=32) return 0;
+    memcpy(out,c,32); return 1;
+}
+int load_view(void *data,const unsigned char *hash,void *rgba,uint32_t bytes,CupStartFxLinearTexture *out) {
+    CupStartFxPayload payload={0};
+    CupStartFxPayloadRow row={0,32,16,12,{0}};
+    memcpy(row.digest,hash,32);
+    CupStartFxPayloadCatalog catalog={source_sha,&row,1,32};
+    CupStartFxPayloadIO io={data,size,read};
+    CupStartFxTextureInput input={0};
+    unsigned char *wrapper=0,*image=0,encoded[32];
+    if (!cup_rt_bind_arena(arena,sizeof arena) ||
+        !cup_start_fx_payload_bind(&payload,cup_rt_generation(),&plan,&catalog,&io,&wrapper,1,&input) ||
+        !input.open(input.context,source_sha) || !input.get(input.context,&id,&image))
+        return -1;
+    return cup_start_fx_open_linear_view(&payload,image,1,1,encoded,sizeof encoded,rgba,bytes,out);
 }
 ''')
             lib=root/("bc3.dll" if os.name=="nt" else "bc3.so")
             subprocess.run(["cc","-std=c11","-Wall","-Wextra","-Werror","-O2",
                             *([] if os.name=="nt" else ["-fsanitize=undefined","-fno-sanitize-recover=undefined"]),"-I",str(native),
                             "-shared",*([] if os.name=="nt" else ["-fPIC"]),str(native/"cuphead_start_fx_linear.c"),
+                            *(str(native/f"cuphead_{unit}.c") for unit in ("start_fx_payload","object_arena","sha256")),
                             str(root/"provider.c"),"-o",str(lib)],check=True)
             dll=c.CDLL(str(lib))
             try:
                 decode=dll.cup_start_fx_decode_bc3
                 decode.argtypes=[c.c_void_p,c.c_uint32,c.c_uint32,c.c_uint32,c.c_uint32,
                                  c.c_void_p,c.c_uint32,c.POINTER(Chain)]
+                view=dll.cup_start_fx_decode_bc3_view
+                view.argtypes=decode.argtypes[:5]+[c.c_uint32,c.c_uint32]+decode.argtypes[5:]
                 rng=random.Random(3)
                 for w,h in [(4,4)]*64+[(13,7),(2,15),(9,1),(1,1)]:
                     mip_count=max(w,h).bit_length()
@@ -63,11 +89,39 @@ int cup_start_fx_payload_read(CupStartFxPayload *p,const unsigned char *t,
                     self.assertEqual(buf.raw,b"".join(expected))
                     self.assertEqual([c.string_at(m.pixels,m.bytes) for m in result.mips[:result.count]],
                                      expected)
+                    for first in range(mip_count):
+                        count=min(2,mip_count-first)
+                        selected=b"".join(expected[first:first+count])
+                        small=c.create_string_buffer(len(selected))
+                        self.assertTrue(view(packed,len(packed),w,h,mip_count,first,count,small,len(selected),c.byref(result)))
+                        self.assertEqual(small.raw,selected)
+                        self.assertEqual(result.count,count)
+                        self.assertEqual(result.mips[0].width,max(1,w>>first))
+                        self.assertEqual(result.mips[0].height,max(1,h>>first))
+                        result.count=99
+                        self.assertFalse(view(packed,len(packed)-1,w,h,mip_count,first,count,small,len(selected),c.byref(result)))
+                        self.assertFalse(view(packed,len(packed),w,h,mip_count,first,count,small,len(selected)-1,c.byref(result)))
+                        self.assertEqual(result.count,99)
+                    self.assertFalse(view(packed,len(packed),w,h,mip_count,mip_count,1,buf,n,c.byref(result)))
+                    self.assertFalse(view(packed,len(packed),w,h,mip_count,0,mip_count+1,buf,n,c.byref(result)))
                     result.count=99
                     self.assertFalse(decode(packed,len(packed)-1,w,h,mip_count,buf,n,c.byref(result)))
                     self.assertEqual(result.count,99)
                     self.assertFalse(decode(packed,len(packed),w,h,mip_count,buf,n-1,c.byref(result)))
                     self.assertEqual(result.count,99)
+                load_view=dll.load_view
+                load_view.argtypes=[c.c_void_p,c.c_void_p,c.c_void_p,c.c_uint32,c.POINTER(Chain)]
+                archive=rng.randbytes(32)
+                result=Chain()
+                small=c.create_string_buffer(16)
+                digest=hashlib.sha256(archive).digest()
+                self.assertEqual(load_view(archive,digest,small,16,c.byref(result)),1)
+                self.assertEqual(small.raw,Image.frombytes("RGBA",(2,2),archive[16:],"bcn",3).tobytes())
+                result.count=99
+                # Corrupt an unseen top level: authentication still covers all mips.
+                corrupted=bytes([archive[0]^1])+archive[1:]
+                self.assertFalse(load_view(corrupted,digest,small,16,c.byref(result)))
+                self.assertEqual(result.count,99)
             finally:
                 if os.name=="nt":
                     import _ctypes

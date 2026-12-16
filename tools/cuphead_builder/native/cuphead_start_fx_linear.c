@@ -40,27 +40,33 @@ static int overlaps(const void *a,uint32_t an,const void *b,uint32_t bn) {
     return x<=y ? y-x<an : x-y<bn;
 }
 
-int cup_start_fx_decode_bc3(const void *encoded,uint32_t bytes,uint32_t width,uint32_t height,
-    uint32_t mips,void *rgba,uint32_t capacity,CupStartFxLinearTexture *out) {
+int cup_start_fx_decode_bc3_view(const void *encoded,uint32_t bytes,uint32_t width,uint32_t height,
+    uint32_t mips,uint32_t first,uint32_t count,void *rgba,uint32_t capacity,CupStartFxLinearTexture *out) {
     if (!encoded || !rgba || encoded==rgba || !out || !width || !height ||
-        width>4096 || height>4096 || !mips || mips>CUP_START_FX_LINEAR_MIPS)
+        width>4096 || height>4096 || !mips || mips>CUP_START_FX_LINEAR_MIPS ||
+        !count || first>=mips || count>mips-first)
         return 0;
     if (overlaps(encoded,bytes,rgba,capacity) ||
         overlaps(encoded,bytes,out,sizeof *out) || overlaps(rgba,capacity,out,sizeof *out))
         return 0;
-    uint32_t w=width,h=height,packed=0,expanded=0;
+    uint32_t w=width,h=height,packed=0,expanded=0,skip=0,w0=0,h0=0;
     for (uint32_t i=0;i<mips;i++) {
         if (i+1<mips && w==1 && h==1) return 0;
-        packed+=16u*((w+3u)/4u)*((h+3u)/4u);
-        expanded+=4u*w*h;
+        const uint32_t block_bytes=16u*((w+3u)/4u)*((h+3u)/4u);
+        packed+=block_bytes;
+        if (i<first) skip+=block_bytes;
+        else if (i-first<count) {
+            if (i==first) { w0=w; h0=h; }
+            expanded+=4u*w*h;
+        }
         w=down(w);h=down(h);
     }
     if (packed!=bytes || expanded>capacity) return 0;
-    const uint8_t *raw=encoded;
+    const uint8_t *raw=(const uint8_t *)encoded+skip;
     uint8_t *row=rgba;
-    CupStartFxLinearTexture draft={.count=mips};
-    w=width;h=height;
-    for (uint32_t i=0;i<mips;i++) {
+    CupStartFxLinearTexture draft={.count=count};
+    w=w0;h=h0;
+    for (uint32_t i=0;i<count;i++) {
         draft.mips[i]=(CupOpeningMip){row,4u*w*h,4u*w,w,h};
         for (uint32_t y=0;y<h;y+=4u)
             for (uint32_t x=0;x<w;x+=4u) {
@@ -72,6 +78,21 @@ int cup_start_fx_decode_bc3(const void *encoded,uint32_t bytes,uint32_t width,ui
     }
     *out=draft;
     return 1;
+}
+
+int cup_start_fx_decode_bc3(const void *encoded,uint32_t bytes,uint32_t width,uint32_t height,
+    uint32_t mips,void *rgba,uint32_t capacity,CupStartFxLinearTexture *out) {
+    return cup_start_fx_decode_bc3_view(encoded,bytes,width,height,mips,0,mips,rgba,capacity,out);
+}
+
+int cup_start_fx_open_linear_view(CupStartFxPayload *payload,const unsigned char *texture,
+    uint32_t first,uint32_t count,void *encoded,uint32_t encoded_capacity,void *rgba,
+    uint32_t rgba_capacity,CupStartFxLinearTexture *out) {
+    CupStartFxEncodedInfo info;
+    if (!count || !cup_start_fx_payload_read(payload,texture,encoded,encoded_capacity,&info) ||
+        info.format!=12u) return 0;
+    return cup_start_fx_decode_bc3_view(encoded,info.bytes,info.width,info.height,info.mips,
+                                      first,count,rgba,rgba_capacity,out);
 }
 
 int cup_start_fx_open_linear_texture(CupStartFxPayload *payload,const unsigned char *texture,

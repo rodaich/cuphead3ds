@@ -14,6 +14,14 @@ typedef struct {
  * the render owner; no sRGB conversion or premultiplication is applied. */
 int cup_start_fx_decode_bc3(const void *encoded,uint32_t bytes,uint32_t width,uint32_t height,
     uint32_t mips,void *rgba,uint32_t capacity,CupStartFxLinearTexture *out);
+/* Prepare only the original view's mip slice, compacted in caller storage.
+ * The caller must authenticate actual first/count from the active typed view.
+ * The entire input chain is still shape-checked by this decoder; the packed
+ * bank adapter below hashes the whole archive row before returning pixels. */
+int cup_start_fx_decode_bc3_view(const void *encoded,uint32_t bytes,uint32_t width,uint32_t height,
+    uint32_t mips,uint32_t first,uint32_t count,void *rgba,uint32_t capacity,CupStartFxLinearTexture *out);
+int cup_start_fx_open_linear_view(CupStartFxPayload *,const unsigned char *,uint32_t first,uint32_t count,
+    void *encoded,uint32_t encoded_capacity,void *rgba,uint32_t rgba_capacity,CupStartFxLinearTexture *);
 /* Private archive already contains verified BC3 after original Crunch restore.
  * Existing wrapper/epoch and SHA checks run before any decoded view is visible. */
 int cup_start_fx_open_linear_texture(CupStartFxPayload *,const unsigned char *,
