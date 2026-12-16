@@ -35,4 +35,10 @@ int cup_opening_render_draw_with_submissions(CupOpeningRenderDraw *,const CupSta
 int cup_opening_render_draw_with_extent(CupOpeningRenderDraw *,const CupStartFxRender *,void *,
     CupOpeningRenderActive,CupOpeningRenderBlit,CupOpeningRenderPlain,CupOpeningRenderExtent,uint32_t,
     unsigned char *,unsigned char *,unsigned char *);
+typedef int (*CupOpeningRenderSettings)(void *,uint32_t generation,uint32_t epoch,unsigned char **);
+/* Optional scene-owned settings use the original getter each time; the
+ * backend still executes the original SettingsData.get_filter. */
+int cup_opening_render_draw_with_scene_services(CupOpeningRenderDraw *,const CupStartFxRender *,void *,
+    CupOpeningRenderActive,CupOpeningRenderBlit,CupOpeningRenderPlain,CupOpeningRenderExtent,
+    CupOpeningRenderSettings,uint32_t,unsigned char *,unsigned char *,unsigned char *);
 #endif

@@ -53,7 +53,7 @@ int cup_original_opening_camera_pass_3ds_bind(CupOpeningCameraPass3ds *pass,
     const CupStartFxRender *unity,CupOpeningSubmitCpu *cpu,CupOpeningFxViews *fx,
     CupOpeningSceneFrameServices *out)
 {
-    if (!pass || pass->owner || !describe || !attest || !resolve || !source_context || !scanout ||
+    if (!pass || pass->owner || !describe || !attest || !resolve || !source_context || !unity || !unity->settings_filter || !scanout ||
         scanout->owner!=scanout || !draw || draw->owner!=draw || draw->busy ||
         !draw->offscreen || !draw->boot || scanout->scene!=&draw->boot->opening_frame ||
         scanout->scene->owner || draw->boot->attempted || !lease || lease->owner!=lease ||
@@ -94,6 +94,7 @@ int cup_original_opening_camera_pass_3ds_bind(CupOpeningCameraPass3ds *pass,
     pass->attest_plain=attest;
     staged.plain=plain;
     staged.source_extent=source_extent;
+    staged.use_boot_settings=1;
     *out=staged;
     return 1;
 }

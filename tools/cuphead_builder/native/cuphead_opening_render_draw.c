@@ -1,5 +1,6 @@
 #include "cuphead_opening_render_draw.h"
 #include "cuphead_object_arena.h"
+#include "cuphead_boot_settings.h"
 
 typedef struct {
     const CupStartFxRender *backend;
@@ -7,9 +8,10 @@ typedef struct {
     CupOpeningRenderBlit submit;
     CupOpeningRenderPlain submit_plain;
     CupOpeningRenderExtent extent;
+    CupOpeningRenderSettings get_settings;
     void *submission;
     uint32_t generation, epoch, width, height;
-    unsigned char *effect, *src, *dst;
+    unsigned char *effect, *src, *dst, *last_settings;
     CupOpeningMaterial numeric;
     uint8_t ended, success;
 } Render;
@@ -78,11 +80,19 @@ static int material_texture(void *ctx,unsigned char *m,const unsigned char *key,
 }
 static int settings(void *ctx,unsigned char **out) {
     Render *r = ctx;
-    return FORWARD(settings,out);
+    if (!r->get_settings) return FORWARD(settings,out);
+    unsigned char *data=0;
+    if (!out || r->ended || !active(r) ||
+        r->get_settings(r->submission,r->generation,r->epoch,&data)!=1 || !active(r) ||
+        cup_rt_typeof(data)!=CUP_BOOT_SETTINGS_TYPE) return 0;
+    r->last_settings=data;
+    *out=data;
+    return 1;
 }
 static int filter(void *ctx,const unsigned char *s,uint32_t *out) {
     Render *r = ctx;
-    return FORWARD(settings_filter,s,out);
+    return (!r->get_settings || (r->last_settings && r->last_settings==s)) &&
+        FORWARD(settings_filter,s,out);
 }
 static int blit(void *ctx,unsigned char *src,unsigned char *dst,unsigned char *m,uint32_t pass) {
     Render *r = ctx;
@@ -94,15 +104,15 @@ static int blit(void *ctx,unsigned char *src,unsigned char *dst,unsigned char *m
     return r->success;
 }
 
-int cup_opening_render_draw_with_extent(CupOpeningRenderDraw *draw,const CupStartFxRender *backend,
+int cup_opening_render_draw_with_scene_services(CupOpeningRenderDraw *draw,const CupStartFxRender *backend,
     void *submission,CupOpeningRenderActive bound,CupOpeningRenderBlit submit,CupOpeningRenderPlain submit_plain,
-    CupOpeningRenderExtent extent,uint32_t epoch,
+    CupOpeningRenderExtent extent,CupOpeningRenderSettings get_settings,uint32_t epoch,
     unsigned char *effect,unsigned char *src,unsigned char *dst) {
     if (!draw || draw->busy || !backend || !bound || !submit || !epoch || !effect)
         return 0;
     draw->busy=1;
     Render s={.backend=backend,.active=bound,.submit=submit,.generation=cup_rt_generation(),
-              .submission=submission,.submit_plain=submit_plain,.extent=extent,.epoch=epoch,.effect=effect,.src=src,.dst=dst};
+              .submission=submission,.submit_plain=submit_plain,.extent=extent,.get_settings=get_settings,.epoch=epoch,.effect=effect,.src=src,.dst=dst};
     const CupStartFxRender owned={.context=&s,.check_resources=check,.blit_plain=plain,
         .texture_live=texture_live,.texture_width=texture_width,.texture_height=texture_height,
         .material_vector=material_vector,.material_float=material_float,.material_texture=material_texture,
@@ -113,6 +123,13 @@ int cup_opening_render_draw_with_extent(CupOpeningRenderDraw *draw,const CupStar
     return ok;
 }
 
+
+int cup_opening_render_draw_with_extent(CupOpeningRenderDraw *draw,const CupStartFxRender *backend,
+    void *submission,CupOpeningRenderActive bound,CupOpeningRenderBlit submit,CupOpeningRenderPlain submit_plain,
+    CupOpeningRenderExtent extent,uint32_t epoch,unsigned char *effect,unsigned char *src,unsigned char *dst) {
+    return cup_opening_render_draw_with_scene_services(draw,backend,submission,bound,submit,submit_plain,
+                                                        extent,0,epoch,effect,src,dst);
+}
 
 int cup_opening_render_draw_with_submissions(CupOpeningRenderDraw *draw,const CupStartFxRender *backend,
     void *submission,CupOpeningRenderActive bound,CupOpeningRenderBlit submit,CupOpeningRenderPlain submit_plain,

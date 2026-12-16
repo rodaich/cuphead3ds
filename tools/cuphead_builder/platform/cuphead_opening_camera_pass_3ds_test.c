@@ -13,7 +13,9 @@ static CupOpeningOffscreen3ds offscreen;
 static CupOpeningScanout3ds scanout;
 static CupBootRendererAwakeState awake;
 static CupBootRendererSetupLayout layout;
-static CupStartFxRender unity;
+static int fixture_filter(void *c,const unsigned char *d,uint32_t *out)
+{ (void)c;(void)d;(void)out;return 0; }
+static CupStartFxRender unity={.settings_filter=fixture_filter};
 static CupOpeningSubmitCpu cpu;
 static CupOpeningSceneFrameServices services;
 static uint32_t revision=1,generation=1,epoch=2,reserved,released,staged,displayed,drawn,refuse;
@@ -231,7 +233,8 @@ static void test_private_composition(void)
     assert(attachment_calls==2 && v.cpu==&c && !reserved && !drawn && !displayed);
     assert(p.ops.draw==cup_opening_draw_3ds_render && p.ops.context==&drawing &&
         p.ops.target_context==&lease && p.ops.source_context==&pass);
-    assert(c.admit_output==cup_opening_targets_3ds_output && c.output_context==&registry && v.plain);
+    assert(c.admit_output==cup_opening_targets_3ds_output && c.output_context==&registry &&
+        v.plain && v.source_extent && v.use_boot_settings==1);
     C3D_RenderTarget target={0};
     target.frameBuf.colorBuf=private_color;target.frameBuf.depthBuf=private_depth;
     target.frameBuf.width=CUP_OPENING_RT_WIDTH;target.frameBuf.height=CUP_OPENING_RT_HEIGHT;

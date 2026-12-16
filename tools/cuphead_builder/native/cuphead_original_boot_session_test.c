@@ -165,12 +165,12 @@ static int cpu_capture(void *c,const CupOpeningCpuTicket *t,const CupOpeningMate
 static int cpu_publish(void *c,const CupOpeningCpuTicket *t,const CupOpeningRasterSurface *d)
 { (void)c;(void)t;(void)d;return 1; }
 
-int cup_opening_render_draw_with_extent(CupOpeningRenderDraw *d,const CupStartFxRender *v,
-    void *c,CupOpeningRenderActive active,CupOpeningRenderBlit submit,CupOpeningRenderPlain plain,CupOpeningRenderExtent extent,uint32_t e,
+int cup_opening_render_draw_with_scene_services(CupOpeningRenderDraw *d,const CupStartFxRender *v,
+    void *c,CupOpeningRenderActive active,CupOpeningRenderBlit submit,CupOpeningRenderPlain plain,CupOpeningRenderExtent extent,CupOpeningRenderSettings settings,uint32_t e,
     unsigned char *fx,unsigned char *s,unsigned char *t)
 {
     const uint32_t g=cup_rt_generation();
-    return !plain && !extent && d==&device.opening_frame.draw && v==&unity && fx==effect && s==&src && t==&dst &&
+    return !plain && !extent && !settings && d==&device.opening_frame.draw && v==&unity && fx==effect && s==&src && t==&dst &&
         active(c,g,e) && submit(c,g,e,s,t,&mat,0,0);
 }
 int cup_opening_submit_cpu(void *c,uint32_t g,uint32_t e,unsigned char *s,unsigned char *t,
@@ -407,7 +407,7 @@ int main(int argc,char **argv)
     cpu.active=cpu_active;
     cpu.capture=cpu_capture;
     cpu.publish=cpu_publish;
-    svc.opening=(CupOpeningSceneFrameServices){&fx_count,compose,frame_active,finish,&unity,&cpu,0,0};
+    svc.opening=(CupOpeningSceneFrameServices){&fx_count,compose,frame_active,finish,&unity,&cpu,0,0,0};
     svc.excluded_by_dontsave=excluded;
     svc.root_slots=root_order;
     svc.component_count=3u;

@@ -1,5 +1,6 @@
 #include "cuphead_opening_scene_frame.h"
 #include "cuphead_object_arena.h"
+#include "cuphead_boot_settings.h"
 #include "cuphead_scene_membership.h"
 #include "cuphead_unity_objects.h"
 
@@ -55,12 +56,25 @@ static int render_extent(void *context,uint32_t g,uint32_t epoch,const unsigned 
     return 1;
 }
 
+static int render_settings(void *context,uint32_t g,uint32_t epoch,unsigned char **out)
+{
+    CupOpeningSceneFrame *s=context;
+    const CupStartTitleSource *v=&s->flow->services.settings;
+    unsigned char *data=0;
+    if (!out || !v->settings || !render_active(s,g,epoch) ||
+        v->settings(v->context,&data)!=1 || !render_active(s,g,epoch) ||
+        !cup_rt_matches_payload(data,CUP_BOOT_SETTINGS_TYPE,56u)) return 0;
+    *out=data;
+    return 1;
+}
+
 int cup_opening_scene_frame_bind(CupOpeningSceneFrame *s,CupBootStartFlow *flow,
                                  const CupOpeningSceneFrameServices *v) {
     const uint32_t g=cup_rt_generation();
     if (!s || s->owner || s->generation || s->busy || s->failed || !g ||
         !flow || flow->owner!=flow || flow->generation!=g || flow->failed ||
         !v || !v->compose || !v->active || !v->finish || !v->unity || !v->cpu ||
+        v->use_boot_settings>1u || (v->use_boot_settings && (!flow->services.settings.settings || !v->unity->settings_filter)) ||
         v->cpu->busy || !v->cpu->active || !v->cpu->capture || !v->cpu->publish) return 0;
     s->flow=flow;
     s->services=v;
@@ -86,9 +100,10 @@ int cup_opening_scene_frame_draw(void *context,uint32_t g,uint32_t epoch,
         t->source!=t->destination && render_active(s,g,epoch);
     if (ok) {
         v->cpu->frame=frame;
-        ok=cup_opening_render_draw_with_extent(&s->draw,v->unity,s,render_active,render_cpu,
+        ok=cup_opening_render_draw_with_scene_services(&s->draw,v->unity,s,render_active,render_cpu,
                                                     v->plain ? render_plain : 0,
-                                                    v->source_extent ? render_extent : 0,epoch,t->effect,t->source,t->destination)==1 &&
+                                                    v->source_extent ? render_extent : 0,
+                                                    v->use_boot_settings ? render_settings : 0,epoch,t->effect,t->source,t->destination)==1 &&
             render_active(s,g,epoch);
     }
     if (composed && v->finish(v->context,t,ok)!=1) ok=0;
