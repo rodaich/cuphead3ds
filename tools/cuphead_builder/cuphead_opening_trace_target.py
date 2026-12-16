@@ -93,14 +93,20 @@ def target_at_draw(data,binding,marker):
     lo,hi=marker["range"]
     src,dst=marker["source"],marker["destination"]
     need(marker["shader_candidates"]==[draw] and marker["shader_pass"]==num and sview!=dview)
-    window=(lo,hi,src,dst,ctx)
-    need(live_opening_views(data,window,draw,slot)==(True,sview,dview))
+    return typed_targets_at_draw(data,(lo,hi,src,dst,ctx),draw,slot,sview,dview)
+
+
+def typed_targets_at_draw(data,window,draw,slot,sview,dview):
+    need(sview!=dview and live_opening_views(data,window,draw,slot)==(True,sview,dview))
+    src,dst=window[2:4]
     textures,views={},{}
     want={sview:(src,0),dview:(dst,1)}
     for line in data.splitlines():
         if not line.strip():
             continue
-        call,owner,method,args,ret=CALL.fullmatch(line).groups()
+        row=CALL.fullmatch(line)
+        need(row is not None)
+        call,owner,method,args,ret=row.groups()
         n=int(call)
         if n>=draw:
             break

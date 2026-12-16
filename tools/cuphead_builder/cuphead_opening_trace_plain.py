@@ -4,14 +4,19 @@ A unique draw in this window is only a candidate. It does not establish
 view-slot bindings, GPU state, the identity texel mapping, or native proof.
 """
 import argparse
+from decimal import InvalidOperation
 import json
 from pathlib import Path
 import re
 
 from .cuphead_opening_trace import (
-    CALL, MARKER_COPIES, MARKER_CREATES, REPORT_MAX, THIS, dump, marker_window, need, trace_inputs,
+    CALL, MARKER_COPIES, MARKER_CREATES, REPORT_MAX, THIS, VIEWS, VIEW_STATE, dump, marker_window, need,
+    opening_bound_sources, trace_inputs,
 )
 from .cuphead_opening_trace_prior import bounded, receipt
+from .cuphead_opening_trace_raster import METHODS as RASTER_METHODS, profile, raster_at_draw
+from .cuphead_opening_trace_output import METHODS as OUTPUT_METHODS, output_at_draw, qualify
+from .cuphead_opening_trace_target import typed_targets_at_draw, viewport_target
 
 IDENTITY = re.compile(rb"cuphead-opening-plain-surface-ids-v1 ([0-9]{1,10}) ([0-9a-f]{16}) ([0-9a-f]{16})\nend\n")
 
@@ -50,11 +55,43 @@ def locate(before, after, report):
         draw_bound=False, native_plain_proof=0)
 
 
+def inspect_draw(report,candidate):
+    """Resolve only observed, live state. Geometry, sampling and pixels are unproved."""
+    lo,hi=candidate["range"]
+    ctx,draw=candidate["context"],candidate["draw_call"]
+    window=(lo,hi,candidate["source"],candidate["destination"],ctx)
+    valid,slots,output_view=opening_bound_sources(report,window,draw)
+    if not valid or output_view is None or len(slots)!=1:
+        return "views_unverified",None
+    slot,view=next(iter(slots.items()))
+    targets=typed_targets_at_draw(report,window,draw,slot,view,output_view)
+    source,dst=targets["source"],targets["destination"]
+    def rgba8(row):
+        return row is not None and row["format"]=="DXGI_FORMAT_R8G8B8A8_UNORM" and (
+            row["mip"],row["levels"],row["samples"],row["quality"])==(0,1,1,"0")
+    if not rgba8(source) or not rgba8(dst):
+        return "views_not_linear_rgba8",None
+    if (source["width"],source["height"])!=(dst["width"],dst["height"]):
+        return "size_mismatch",None
+    raster=raster_at_draw(report,draw,ctx)
+    if not raster or profile(raster)!="simple_rs" or not viewport_target(dst,raster):
+        return "viewport_unverified",None
+    output=output_at_draw(report,draw,ctx)
+    overwritten=qualify(dict(targets,viewport_matches_target=True),raster,output)
+    if overwritten!="single_sample_overwrite":
+        return "output_unverified",None
+    return "windows_state",dict(candidate,schema="cuphead-opening-plain-draw-windows-state-v1",
+        input_view=view,output_view=output_view,source_slot=slot,views_bound=True,
+        views=targets,windows_full_viewport=True,windows_rgba_write_state=True,
+        geometry_verified=False,sampled_texels_verified=False,native_plain_proof=0)
+
+
 def main():
     parser=argparse.ArgumentParser(description=__doc__)
     parser.add_argument("root",type=Path)
     args=parser.parse_args()
     phase="unverified"
+    state="not_checked"
     try:
         root=args.root.resolve(strict=True)
         records=root/"receipts"
@@ -69,16 +106,22 @@ def main():
         a,b=[receipt(records,name,256) for name in names]
         trace,tool=trace_inputs(root)
         report=root/"opening-plain-window.private.txt"
-        dump(trace,tool,report,MARKER_CREATES+MARKER_COPIES+("Release","Draw","DrawIndexed",
-            "DrawInstanced","DrawIndexedInstanced","DrawAuto","DrawInstancedIndirect",
-            "DrawIndexedInstancedIndirect","ExecuteCommandList"))
-        phase,candidate=locate(a,b,bounded(report,REPORT_MAX))
+        methods=tuple(dict.fromkeys(MARKER_CREATES+MARKER_COPIES+tuple(VIEWS)+VIEW_STATE+
+            RASTER_METHODS+OUTPUT_METHODS+("DrawInstanced","DrawIndexedInstanced","DrawAuto",
+            "DrawInstancedIndirect","DrawIndexedInstancedIndirect")))
+        dump(trace,tool,report,methods)
+        data=bounded(report,REPORT_MAX)
+        phase,candidate=locate(a,b,data)
         if candidate is not None:
             with (root/"opening-plain-draw-candidate.private.json").open("x",encoding="ascii") as out:
                 json.dump(candidate,out)
-    except (OSError,ValueError,TypeError,KeyError,RuntimeError):
+            state,packet=inspect_draw(data,candidate)
+            if packet is not None:
+                with (root/"opening-plain-windows-state.private.json").open("x",encoding="ascii") as out:
+                    json.dump(packet,out)
+    except (OSError,ValueError,TypeError,KeyError,RuntimeError,InvalidOperation):
         phase="unverified"
-    print(f"Original Windows opening plain Blit: phase={phase} draw_bound=false native_plain_proof=false azahar=false")
+    print(f"Original Windows opening plain Blit: phase={phase} state={state} native_plain_proof=false azahar=false")
     return 0 if phase=="candidate" else 1
 
 

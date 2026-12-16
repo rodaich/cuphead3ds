@@ -453,12 +453,13 @@ def srv_argument(raw,count,offset):
     return None if selected==b"NULL" else int(selected,16)
 
 
-def live_opening_views(data,window,target,slot):
-    """Check exact source slot and destination view at one bracketed D3D11 draw."""
-    need(0<len(data)<=REPORT_MAX and window[0]<target<window[1] and 0<=slot<128)
+def opening_bound_sources(data,window,target,slot=None):
+    """Track requested PS slots; bindings alone do not prove shader usage."""
+    need(0<len(data)<=REPORT_MAX and window[0]<target<window[1] and (slot is None or 0<=slot<128))
     src,dst,context=window[2:]
     views={}
-    source=output=None
+    sources={}
+    output=None
     unknown_outputs=False
     last=-1
 
@@ -496,18 +497,21 @@ def live_opening_views(data,window,target,slot):
                 if released in (src,dst):
                     views={k:v for k,v in views.items() if v[1]!=released}
                 if released==context:
-                    source=output=None
+                    sources.clear()
+                    output=None
                     unknown_outputs=True
         elif owner.startswith(b"ID3D11DeviceContext"):
             ptr=THIS.search(args)
             if not ptr or int(ptr[1],16)!=context:
                 continue
             if name in ("ClearState","SwapDeviceContextState","ExecuteCommandList","FinishCommandList"):
-                source=output=None
+                sources.clear()
+                output=None
                 unknown_outputs=(name!="ClearState")
             elif name in ("OMSetRenderTargetsAndUnorderedAccessViews","CSSetUnorderedAccessViews"):
                 # Do not infer KEEP, UAV aliasing or automatic SRV unbinding.
-                source=output=None
+                sources.clear()
+                output=None
                 unknown_outputs=True
             elif name=="OMSetRenderTargets":
                 row=OUT_ARGS.search(args)
@@ -515,26 +519,40 @@ def live_opening_views(data,window,target,slot):
                 view=views.get(addr)
                 output=(addr,view) if view and view[0]==1 else None
                 if bound_address(output)[1]!=dst:
-                    source=None
+                    sources.clear()
             elif name=="PSSetShaderResources":
                 row=SRV_ARGS.search(args)
                 if not row:
-                    source=None
+                    sources.clear()
                     continue
                 start,count=map(int,row.groups()[:2])
                 if not (0<=start<128 and 0<=count<=128-start):
-                    source=None
+                    sources.clear()
                     continue
-                if start<=slot<start+count:
-                    addr=srv_argument(row[3],count,slot-start)
+                if bound_address(output)[1]!=dst:
+                    sources.clear()
+                    continue
+                for index in (range(start,start+count) if slot is None else (slot,)):
+                    if not start<=index<start+count:
+                        continue
+                    addr=srv_argument(row[3],count,index-start)
                     view=views.get(addr)
-                    source=(addr,view) if view and view[0]==0 and bound_address(output)[1]==dst else None
+                    sources.pop(index,None)
+                    if view and view[0]==0 and view[1]==src:
+                        sources[index]=(addr,view)
             elif call==target and name in ("Draw","DrawIndexed"):
-                sview,sresource=bound_address(source)
+                selected={index:handle[0] for index,handle in sources.items()
+                          if bound_address(handle)[1]==src}
                 dview,dresource=bound_address(output)
-                return (not unknown_outputs and sresource==src and dresource==dst,
-                        sview if sresource==src else None,dview if dresource==dst else None)
-    return False,None,None
+                return not unknown_outputs,selected,dview if dresource==dst else None
+    return False,{},None
+
+
+def live_opening_views(data,window,target,slot):
+    """Check exact source slot and destination view at one bracketed D3D11 draw."""
+    valid,sources,dview=opening_bound_sources(data,window,target,slot)
+    sview=sources.get(slot)
+    return valid and sview is not None and dview is not None,sview,dview
 
 
 def locate_surfaces(root,index):
