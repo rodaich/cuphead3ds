@@ -3,6 +3,18 @@
 #include "cuphead_opening_offscreen_3ds.h"
 #include "cuphead_opening_scanout_3ds.h"
 
+/* CPU subset of the original source binding at this draw: one linear
+ * color view with the verified GX readback row order. Renderer attestation
+ * is mandatory; this adapter does not infer filter or orientation. */
+enum { CUP_OPENING_CAMERA_LINEAR_RGBA8_2D=1,CUP_OPENING_CAMERA_NATIVE_ROWS=2,
+       CUP_OPENING_CAMERA_ORDINARY_FILTER=4,CUP_OPENING_CAMERA_VIEW_PROOF=7 };
+typedef struct {
+    const CupOpeningSampleRoute *route;
+    const unsigned char *texture;
+    uint32_t width,height,first,count,proof;
+    uint8_t wrap_u,wrap_v,min_filter,mag_filter,mip_filter;
+} CupOpeningCameraSourceBinding;
+
 typedef struct {
     void *context;
     /* Reserve the real Unity render-target object pair for this camera.
@@ -15,6 +27,10 @@ typedef struct {
     CupOpeningOffscreenDraw draw;
     /* Independent typed lease context. NULL keeps legacy single-owner callbacks. */
     void *target_context;
+    /* Optional production source hook. When provided, bind installs the
+     * dedicated source callback, preserving the CPU material path. */
+    int (*describe_source)(void *,const CupOpeningCpuTicket *,const CupOpeningSampleRoute *,
+                           const unsigned char *,CupOpeningCameraSourceBinding *);
 } CupOpeningCameraPassOps;
 
 typedef struct CupOpeningCameraPass3ds {
@@ -24,6 +40,7 @@ typedef struct CupOpeningCameraPass3ds {
     CupOpeningCameraPassOps ops;
     CupOpeningSceneTargets targets;
     CupOpeningRasterSurface source;
+    CupOpeningMip source_mip;
     uint32_t last_frame;
     uint8_t busy;
 } CupOpeningCameraPass3ds;

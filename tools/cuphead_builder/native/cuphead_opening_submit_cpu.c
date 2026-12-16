@@ -35,7 +35,10 @@ static int view(void *ctx,uint32_t pass,const CupOpeningSampleRoute *route,
     if (pass!=s->ticket.pass || !route || !active(s)) return 0;
     if (route->role==CUP_OPENING_MATERIAL && s->config.material_view)
         return s->config.material_view(sample_context(s),&s->ticket,route,image,out)==1;
-    return s->config.view(s->config.context,&s->ticket,route,image,out)==1;
+    if (route->role==CUP_OPENING_SOURCE && s->config.source_view)
+        return s->config.source_view(s->config.source_context ? s->config.source_context : s->config.context,
+                                     &s->ticket,route,image,out)==1;
+    return s->config.view && s->config.view(s->config.context,&s->ticket,route,image,out)==1;
 }
 
 static int vertex_words(Submission *s,const CupOpeningFragmentPass *vertex,uint32_t *packed) {
@@ -120,7 +123,8 @@ int cup_opening_submit_cpu(void *ctx,uint32_t generation,uint32_t epoch,unsigned
                            unsigned char *dst,unsigned char *material,uint32_t pass,
                            const CupOpeningMaterial *numeric) {
     CupOpeningSubmitCpu *cfg=ctx;
-    if (!cfg || cfg->busy || !cfg->frame || !cfg->active || !cfg->capture || !cfg->view ||
+    if (!cfg || cfg->busy || !cfg->frame || !cfg->active || !cfg->capture ||
+        (!cfg->view && (!cfg->source_view || !cfg->material_view)) ||
         !cfg->publish || (!cfg->begin_samples)!=(!cfg->end_samples) ||
         ((cfg->sample_context || cfg->material_view) && !cfg->begin_samples) || !generation || !epoch || !src || src==dst || !material || pass>=3 ||
         !numeric || !numeric->sealed || numeric->generation!=generation ||

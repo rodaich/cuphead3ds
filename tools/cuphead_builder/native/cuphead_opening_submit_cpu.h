@@ -54,11 +54,15 @@ typedef struct {
     int (*begin_samples)(void *,const CupOpeningCpuTicket *);
     int (*end_samples)(void *,const CupOpeningCpuTicket *);
     /* A dedicated material adapter may own the optional sample scope.
-       The original source always uses view(context,...). A refused material
-       view never falls back to that source callback. */
+       The original source uses its dedicated source_view if configured,
+       otherwise view(context,...). A refused dedicated view never falls
+       back to the generic callback. */
     void *sample_context;
     int (*material_view)(void *,const CupOpeningCpuTicket *,const CupOpeningSampleRoute *,
                          const unsigned char *,CupOpeningSampler *);
+    void *source_context;
+    int (*source_view)(void *,const CupOpeningCpuTicket *,const CupOpeningSampleRoute *,
+                       const unsigned char *,CupOpeningSampler *);
 } CupOpeningSubmitCpu;
 
 /* Synchronous CupOpeningRenderBlit adapter for a restricted stock CPU Blit.

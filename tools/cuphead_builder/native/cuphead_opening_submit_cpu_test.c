@@ -9,7 +9,7 @@ static unsigned char source,destination,material,grain;
 static uint32_t generation=7,epoch=9;
 static unsigned captures,views,publishes,mode;
 static unsigned begins,ends,material_views;
-static unsigned char material_scope;
+static unsigned char material_scope,source_scope;
 static const CupOpeningCpuTicket *sample_ticket;
 static const uint8_t input_pixel[]={11,22,33,255},grain_pixel[]={44,55,66,255};
 static const CupOpeningMip mip[]={ {input_pixel,4,4,1,1},{grain_pixel,4,4,1,1} };
@@ -145,6 +145,12 @@ static int split_view(void *ctx,const CupOpeningCpuTicket *t,const CupOpeningSam
                             CUP_OPENING_POINT,CUP_OPENING_POINT,CUP_OPENING_POINT};
     return 1;
 }
+static int split_source(void *ctx,const CupOpeningCpuTicket *t,const CupOpeningSampleRoute *r,
+                        const unsigned char *tex,CupOpeningSampler *out) {
+    assert(ctx==&source_scope && r==sites && tex==&source);
+    if (mode==19) return 0;
+    return view(&backend,t,r,tex,out);
+}
 static int publish(void *ctx,const CupOpeningCpuTicket *t,const CupOpeningRasterSurface *d) {
     assert(active(ctx,t) && !sample_ticket && d->rgba==scratch && d->bytes==sizeof scratch);
     ++publishes;
@@ -235,6 +241,16 @@ int main(void) {
     mode=0;
     assert(cup_opening_submit_cpu(&backend,7,9,&source,&destination,&material,1,&numeric));
     assert(begins==10 && ends==9 && material_views==2 && publishes==4 &&
+           !sample_ticket && memcmp(target,expected,sizeof target)==0);
+    backend.source_context=&source_scope;
+    backend.source_view=split_source;
+    backend.view=0;
+    mode=19;
+    assert(!cup_opening_submit_cpu(&backend,7,9,&source,&destination,&material,1,&numeric));
+    assert(begins==11 && ends==10 && material_views==2 && publishes==4);
+    mode=0;
+    assert(cup_opening_submit_cpu(&backend,7,9,&source,&destination,&material,1,&numeric));
+    assert(begins==12 && ends==11 && material_views==3 && publishes==5 &&
            !sample_ticket && memcmp(target,expected,sizeof target)==0);
     return 0;
 }

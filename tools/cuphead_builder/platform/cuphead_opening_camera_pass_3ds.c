@@ -103,7 +103,40 @@ int cup_opening_camera_pass_3ds_source(CupOpeningCameraPass3ds *s,const CupOpeni
     const unsigned char *texture,CupOpeningMip *out)
 {
     if (!out || !texture || !ticket_active(s,ticket) || texture!=ticket->source) return 0;
-    *out=(CupOpeningMip){s->source.rgba,s->source.bytes,s->source.stride,s->source.width,s->source.height};
+    *out=s->source_mip;
+    return 1;
+}
+
+static int source_wrap(uint8_t x)
+{
+    return x==CUP_OPENING_WRAP || x==CUP_OPENING_MIRROR || x==CUP_OPENING_CLAMP ||
+        x==CUP_OPENING_MIRROR_ONCE;
+}
+
+static int source_filter(uint8_t x) { return x==CUP_OPENING_POINT || x==CUP_OPENING_LINEAR; }
+
+static int source_view(void *ctx,const CupOpeningCpuTicket *t,const CupOpeningSampleRoute *route,
+    const unsigned char *texture,CupOpeningSampler *out)
+{
+    CupOpeningCameraPass3ds *s=ctx;
+    if (!t || t->pass>=3u || !route || !out || !s || !s->ops.describe_source ||
+        texture!=t->source || !ticket_active(s,t)) return 0;
+    const CupOpeningSampleProgram *p=&cup_original_opening_sample_programs[t->pass];
+    if (!p->sites || !p->count || p->count>CUP_OPENING_MAX_SITES) return 0;
+    uint32_t i=0;
+    while (i<p->count && p->sites+i!=route) ++i;
+    if (i==p->count || route->role!=CUP_OPENING_SOURCE || !route->resource) return 0;
+    CupOpeningCameraSourceBinding b={0};
+    s->busy=1;
+    const int described=s->ops.describe_source(s->ops.context,t,route,texture,&b);
+    s->busy=0;
+    if (described!=1 || !ticket_active(s,t) || b.route!=route || b.texture!=texture ||
+        b.proof!=CUP_OPENING_CAMERA_VIEW_PROOF || b.first || b.count!=1u ||
+        b.width!=s->source_mip.width || b.height!=s->source_mip.height ||
+        !source_wrap(b.wrap_u) || !source_wrap(b.wrap_v) ||
+        !source_filter(b.min_filter) || b.min_filter!=b.mag_filter || !source_filter(b.mip_filter))
+        return 0;
+    *out=(CupOpeningSampler){&s->source_mip,1,b.wrap_u,b.wrap_v,b.min_filter,b.mag_filter,b.mip_filter};
     return 1;
 }
 
@@ -124,14 +157,20 @@ int cup_opening_camera_pass_3ds_bind(CupOpeningCameraPass3ds *s,CupOpeningOffscr
         scanout->owner!=scanout || scanout->camera!=offscreen->camera || scanout->awake!=offscreen->awake ||
         scanout->layout!=offscreen->layout || !ops || !ops->reserve || !ops->matches ||
         !ops->draw || !ops->release || !buf || bytes!=CUP_OPENING_SCANOUT_RGBA_BYTES ||
-        !unity || !cpu || !out) return 0;
+        !unity || !cpu || !out ||
+        (ops->describe_source && (cpu->busy || cpu->source_view || cpu->source_context))) return 0;
     if (!disjoint(buf,bytes,scanout->bgr,CUP_OPENING_SCANOUT_BYTES)) return 0;
     s->offscreen=offscreen;
     s->scanout=scanout;
     s->ops=*ops;
     s->source=(CupOpeningRasterSurface){buf,CUP_OPENING_SCANOUT_W,CUP_OPENING_SCANOUT_H,
                                         CUP_OPENING_SCANOUT_W*4u,bytes};
+    s->source_mip=(CupOpeningMip){buf,bytes,s->source.stride,s->source.width,s->source.height};
     s->owner=s;
+    if (ops->describe_source) {
+        cpu->source_context=s;
+        cpu->source_view=source_view;
+    }
     *out=(CupOpeningSceneFrameServices){s,compose,active,finish,unity,cpu};
     return 1;
 }

@@ -206,6 +206,7 @@ jobs:
             -o "$RUNNER_TEMP/cuphead-start-fx-file-test"
           "$RUNNER_TEMP/cuphead-start-fx-file-test"
           echo "Opening offscreen camera target: arm11_compile=true fixture=true azahar=false"
+          echo "Opening bound camera source view: arm11_compile=true fixture=true stock_camera=false"
           echo "Opening native CPU scanout: arm11_compile=true fixture=true azahar=false"
           arm-none-eabi-gcc -march=armv6k -marm -mfloat-abi=hard -mfpu=vfp \
             -std=gnu11 -Wall -Wextra -Werror -I tools/cuphead_builder/native \
