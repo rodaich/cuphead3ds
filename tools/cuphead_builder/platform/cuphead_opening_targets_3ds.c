@@ -62,12 +62,15 @@ int cup_opening_targets_3ds_bind(CupOpeningTargets3ds *s,const CupOriginalDevice
     return 1;
 }
 
-int cup_opening_targets_3ds_register(CupOpeningTargets3ds *s,uint32_t epoch,unsigned char *source,
+int cup_opening_targets_3ds_register(CupOpeningTargets3ds *s,uint32_t epoch,uint32_t frame,unsigned char *source,
     unsigned char *destination,const CupOpeningRasterSurface *d)
 {
     CupOpeningCameraComponents camera;
-    if (!s || !context_current(s,s->generation,epoch) || s->pair.revision || s->lease->held.frame ||
-        s->lease->busy || s->boot->session.phase!=CUP_ORIGINAL_BOOT_OPENING ||
+    if (!s || !context_current(s,s->generation,epoch) || (s->epoch && epoch!=s->epoch) ||
+        !frame || frame!=s->boot->session.frame || frame<=s->registered_frame ||
+        (s->offscreen->generation==s->generation && frame<=s->offscreen->last_frame) ||
+        s->lease->held.frame || s->lease->busy || !s->boot->session.busy ||
+        s->boot->session.phase!=CUP_ORIGINAL_BOOT_OPENING ||
         !authored(s,s->generation,epoch,&camera) || !scaled_storage(s,d) ||
         !source || !destination || source==destination ||
         cup_rt_typeof(source)!=CUP_U_OPENING_RENDER_TEXTURE ||
@@ -78,8 +81,9 @@ int cup_opening_targets_3ds_register(CupOpeningTargets3ds *s,uint32_t epoch,unsi
     s->depth=s->target->frameBuf.depthBuf;
     s->linear=s->offscreen->linear;
     s->destination=d;
-    s->pair=(CupOpeningTargetPair){source,destination,s->target->frameBuf.colorBuf,d->rgba,1};
+    s->pair=(CupOpeningTargetPair){source,destination,s->target->frameBuf.colorBuf,d->rgba,frame};
     s->epoch=epoch;
+    s->registered_frame=frame;
     return 1;
 }
 
@@ -88,7 +92,7 @@ int cup_opening_targets_3ds_read(void *ctx,const CupOpeningCameraComponents *cam
 {
     const CupOpeningTargets3ds *s=ctx;
     CupOpeningCameraComponents observed;
-    if (!out || !camera || !context_current(s,g,e) || e!=s->epoch || !s->pair.revision ||
+    if (!out || !camera || !context_current(s,g,e) || e!=s->epoch || !s->pair.revision || frame!=s->registered_frame ||
         !s->boot->opening_drawing || !s->boot->session.busy ||
         s->boot->session.phase!=CUP_ORIGINAL_BOOT_OPENING || !frame || frame!=s->boot->session.frame ||
         !s->boot->opening_frame.busy || s->boot->opening_frame.failed ||

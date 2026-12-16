@@ -16,7 +16,7 @@ typedef struct CupOpeningTargets3ds {
     const C3D_RenderTarget *target;
     const void *depth,*linear;
     const CupOpeningRasterSurface *destination;
-    uint32_t generation,epoch;
+    uint32_t generation,epoch,registered_frame;
 } CupOpeningTargets3ds;
 
 /* Bind once before starting scene 0. The lease cannot be used until the
@@ -26,8 +26,9 @@ int cup_opening_targets_3ds_bind(CupOpeningTargets3ds *,const CupOriginalDeviceB
 /* Called by the original renderer owner once the authored camera exists.
  * It supplies the existing managed RenderTexture wrappers and stable native
  * destination, not a guessed pair. The registry does not create wrappers or
- * prove the stock Unity view/sampler properties. No changes until teardown. */
-int cup_opening_targets_3ds_register(CupOpeningTargets3ds *,uint32_t epoch,
+ * prove the stock Unity view/sampler properties. Publish once for each exact
+ * opening frame before its offscreen draw, and never change a held lease. */
+int cup_opening_targets_3ds_register(CupOpeningTargets3ds *,uint32_t epoch,uint32_t frame,
     unsigned char *source,unsigned char *destination,const CupOpeningRasterSurface *);
 int cup_opening_targets_3ds_read(void *,const CupOpeningCameraComponents *,uint32_t,uint32_t,uint32_t,
     CupOpeningTargetPair *);
