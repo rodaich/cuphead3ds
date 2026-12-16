@@ -11,6 +11,7 @@ on:
       - tools/cuphead_builder/cuphead_start_fx_shader_source.py
       - tools/cuphead_builder/cuphead_original_boot_scene.py
       - tools/cuphead_builder/platform/cuphead_original_device_boot*
+      - tools/cuphead_builder/platform/cuphead_original_startup_*
       - tools/cuphead_builder/native/cuphead_original_boot_session_test.c
       - tools/cuphead_builder/test_cuphead_original_boot_session.py
       - tools/cuphead_builder/cuphead_stage_sprite_sources.py
@@ -215,6 +216,14 @@ jobs:
             -std=c11 -Wall -Wextra -Werror -c "$native/cuphead_opening_target_lease.c" \
             -o "$RUNNER_TEMP/cuphead-opening-lease-arm.o"
           echo "Opening target lease: arm11_compile=true fixture=true original_frame=false"
+      - name: Verify native startup ordering independently of game inputs
+        run: |
+          set -euo pipefail
+          native=tools/cuphead_builder/native
+          platform=tools/cuphead_builder/platform
+          cc -std=c11 -Wall -Wextra -Werror -fsanitize=undefined -I "$native" -I "$platform" \
+            "$platform"/cuphead_original_startup_adapter_3ds{,_test}.c -o "$RUNNER_TEMP/cuphead-startup-adapter-test"
+          for case_id in 0 1 2 3 4 5; do "$RUNNER_TEMP/cuphead-startup-adapter-test" "$case_id"; done
       - name: Get only the original installation
         timeout-minutes: 25
         env:

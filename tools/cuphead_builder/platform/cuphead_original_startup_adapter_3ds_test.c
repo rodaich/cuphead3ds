@@ -1,0 +1,86 @@
+#include "cuphead_original_startup_provider_3ds.h"
+#include <assert.h>
+#include <string.h>
+
+static uint32_t epoch=1;
+static unsigned prepares,opens,ticks,loads,releases,mode;
+uint32_t cup_rt_generation(void) { return epoch; }
+
+int cup_original_startup_provider_prepare(CupOriginalDeviceBoot *boot,CupOriginalDeviceBootServices *services)
+{
+    assert(boot && services && !boot->owner && !cup_original_startup_open());
+    prepares++;
+    if (mode!=2) ++epoch;
+    cup_original_startup_close();
+    return mode!=1;
+}
+void cup_original_startup_provider_release(CupOriginalDeviceBoot *boot,CupOriginalDeviceBootServices *services)
+{
+    assert(boot && services);
+    assert(!cup_original_startup_open() && !cup_original_loader_step());
+    cup_original_startup_close();
+    releases++;
+}
+int cup_original_device_boot_open(CupOriginalDeviceBoot *boot,const CupOriginalDeviceBootServices *services)
+{
+    assert(boot && services && !boot->owner);
+    opens++;
+    if (mode==3) return 0;
+    boot->owner=boot;
+    boot->generation=epoch;
+    boot->session.phase=CUP_ORIGINAL_BOOT_OPENING;
+    return 1;
+}
+int cup_original_device_boot_tick(CupOriginalDeviceBoot *boot,const Cup3dsHidSample *input)
+{
+    assert(boot->owner==boot && input->generation==epoch && input->frame==boot->session.frame+1);
+    assert(input->held==33 && input->down==32 && input->up==4 && input->circle_x==-13);
+    assert(!cup_original_loader_step() && cup_original_startup_tick(input)==CUP_STARTUP_FRAME_ERROR);
+    assert(loads==ticks);
+    ++ticks;
+    boot->session.frame=input->frame;
+    if (mode==4) ++epoch;
+    return 1;
+}
+int cup_original_device_boot_load(CupOriginalDeviceBoot *boot)
+{
+    assert(boot->session.frame==ticks && ticks==loads+1);
+    assert(!cup_original_loader_step());
+    ++loads;
+    if (mode==5) return 0;
+    boot->session.phase=CUP_ORIGINAL_BOOT_TITLE;
+    return 1;
+}
+int main(int argc,char **argv)
+{
+    assert(argc==2 && strlen(argv[1])==1);
+    mode=(unsigned)(argv[1][0]-'0');
+    assert(!cup_original_loader_step());
+    cup_original_startup_close();
+    if (mode>=1 && mode<=3) {
+        assert(!cup_original_startup_open());
+        assert(prepares==1 && opens==(mode==3) && releases==1);
+    } else {
+        assert(cup_original_startup_open() && prepares==1 && opens==1);
+        assert(!cup_original_startup_open() && !cup_original_loader_step());
+        Cup3dsHidSample sample={epoch,2,33,32,4,-13,1};
+        assert(cup_original_startup_tick(&sample)==CUP_STARTUP_FRAME_ERROR && !ticks);
+        sample.frame=1;
+        --sample.generation;
+        assert(cup_original_startup_tick(&sample)==CUP_STARTUP_FRAME_ERROR && !ticks);
+        ++sample.generation;
+        assert(cup_original_startup_tick(&sample)==(mode==4?CUP_STARTUP_FRAME_ERROR:CUP_STARTUP_FRAME_CONTINUE));
+        sample.frame=2;
+        assert(cup_original_startup_tick(&sample)==CUP_STARTUP_FRAME_ERROR && ticks==1);
+        assert(cup_original_loader_step()==(mode==0));
+        assert(!cup_original_loader_step() && loads==(mode!=4));
+        if (!mode) {
+            assert(cup_original_startup_tick(&sample)==CUP_STARTUP_FRAME_CONTINUE);
+            assert(cup_original_loader_step()==1 && loads==2);
+        }
+    }
+    cup_original_startup_close();
+    cup_original_startup_close();
+    assert(releases==1 && !cup_original_startup_open() && !cup_original_loader_step());
+    return 0;
+}

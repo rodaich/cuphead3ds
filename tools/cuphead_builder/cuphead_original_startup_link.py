@@ -58,8 +58,9 @@ RUNTIME=frozenset({"cup_rt_generation","cup_scene_destination_start","cup_scene_
                    CLONE_ADMISSION,CLONE_STRUCTURE,CLONE_RESOURCE,
                    "cup_title_sprites_bind","cup_boot_sprites_bind","cup_boot_start_pipeline_bind","cup_u_apply_known_transform_local_position"}) | BOOT_SESSION
 SUPPORT=frozenset({"cup_levels_verified_source","cup_root_pack_forest_contract"}) | BOOT_SCENE | TITLE_SCENE | CAMERA_LAYOUT | RENDER_DATA
-PROVIDER=frozenset({"cup_original_startup_open","cup_original_startup_tick","cup_original_startup_close",
+ENTRY_ADAPTER=frozenset({"cup_original_startup_open","cup_original_startup_tick","cup_original_startup_close",
                     "cup_original_loader_step"})
+PROVIDER=frozenset({"cup_original_startup_provider_prepare","cup_original_startup_provider_release"})
 ROLES={
     "runtime":(RUNTIME,{"cup_levels_verified_source"} | RENDER_METHODS | RENDER_DATA),
     "original-methods":(MANAGED | SETTINGS_METHODS | CLONE_METHODS | CAMERA_METHODS | RENDER_METHODS,
@@ -71,9 +72,9 @@ ROLES={
         (MANAGED-{"cup_aot_06000d9b","cup_aot_06000d9c","cup_boot_start_pipeline_bind_original"}) |
         {"cup_scene_destination_start","cup_scene_destination_step","cup_scene_destination_publish_forest",
          CLONE_BIND,"cup_root_pack_forest_contract","cup_original_title_bind_sprites"} |
-        SETTINGS_SESSION | DEVICE_BOOT | CAMERA_ENGINE | CAMERA_LAYOUT),
+        SETTINGS_SESSION | CAMERA_ENGINE | CAMERA_LAYOUT),
 }
-SCHEMA="cuphead-original-startup-link-v1"
+SCHEMA="cuphead-original-startup-link-v2"
 ARM_EXPORT=re.compile(r"^(?:[0-9a-fA-F]+\s+)?([A-Za-z])\s+([A-Za-z_.$][\w.$@]*)$")
 SHA=re.compile(r"[0-9a-f]{64}")
 
@@ -135,6 +136,7 @@ def validate_roles(units,nm):
         found,needed=symbol_sets(invoke((nm,"-g",units[role]),"startup_symbol_inspection_failed"))
         need(defs<=found and refs<=needed and "main" not in found and not (seen & found),
              "startup_"+role.replace("-","_")+"_incomplete")
+        need(not (found & ENTRY_ADAPTER),"startup_entry_adapter_shadowed")
         seen.update(found)
 
 
@@ -180,7 +182,7 @@ def load_inputs(directory,assembly):
     return paths
 
 
-LINK_REQUIRED=MANAGED | SETTINGS_METHODS | SETTINGS_SESSION | CLONE_METHODS | RUNTIME | SUPPORT | PROVIDER | TITLE_LOADER | DEVICE_BOOT | CAMERA_METHODS | CAMERA_ENGINE | RENDER_METHODS | {"main","aptMainLoop","cup_3ds_hid_poll"}
+LINK_REQUIRED=MANAGED | SETTINGS_METHODS | SETTINGS_SESSION | CLONE_METHODS | RUNTIME | SUPPORT | PROVIDER | ENTRY_ADAPTER | TITLE_LOADER | DEVICE_BOOT | CAMERA_METHODS | CAMERA_ENGINE | RENDER_METHODS | {"main","aptMainLoop","cup_3ds_hid_poll"}
 
 
 def check_link(elf,link_map,nm):
@@ -202,6 +204,7 @@ def sdk_units():
     """
     platform = tuple(PLATFORM / name for name in (
         "cuphead_original_startup_3ds.c", "cuphead_original_title_loader.c",
+        "cuphead_original_startup_adapter_3ds.c",
         "cuphead_original_device_boot.c", "cuphead_title_pica_session.c",
         "cuphead_opening_scanout_3ds.c", "cuphead_opening_offscreen_3ds.c",
         "cuphead_opening_camera_pass_3ds.c", "cuphead_opening_draw_3ds.c"))
@@ -212,7 +215,7 @@ def sdk_units():
     return units
 
 
-def compile_sdk_units(cc, arch, ctrulib, portlibs, tmp, env, *, diagnostic=False):
+def compile_sdk_units(cc, arch, ctrulib, portlibs, tmp, env, *, diagnostic=False, test_entry=False):
     objs=[]
     for unit in sdk_units():
         obj=tmp/(unit.stem+".o")
@@ -224,7 +227,11 @@ def compile_sdk_units(cc, arch, ctrulib, portlibs, tmp, env, *, diagnostic=False
             subprocess.run(command,check=True,env=env)
         else:
             invoke(command,"startup_platform_compile_failed",env)
-        objs.append(obj)
+        # The SDK-only fixture defines its own entry callbacks to exercise
+        # HID arena rebind and clean exit. Still compile the real adapter,
+        # but never link both providers into the same image.
+        if not (diagnostic and test_entry and unit.name=="cuphead_original_startup_adapter_3ds.c"):
+            objs.append(obj)
     return objs
 
 

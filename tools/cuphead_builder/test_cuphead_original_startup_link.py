@@ -39,6 +39,7 @@ class OriginalStartupLinkTests(unittest.TestCase):
         self.assertEqual(native,link.PLATFORM_ONLY)
         self.assertFalse(set(units)&set(link.sources(link.NATIVE)))
         self.assertIn(link.PLATFORM/"cuphead_title_pica_session.c",units)
+        self.assertIn(link.PLATFORM/"cuphead_original_startup_adapter_3ds.c",units)
         self.assertNotIn(link.NATIVE/"cuphead_boot_camera_reset.c",units)
         self.assertNotIn(link.NATIVE/"cuphead_boot_renderer_setup.c",units)
         self.assertNotIn(link.NATIVE/"cuphead_title_preload_names.c",units)
@@ -94,11 +95,11 @@ class OriginalStartupLinkTests(unittest.TestCase):
             with self.assertRaisesRegex(link.StartupLinkError,"startup_startup_provider_incomplete"):
                 link.validate_roles(roles,"nm")
             symbols["startup-provider"]=table("startup-provider").replace(
-                b"         U cup_original_device_boot_tick\n",b"")
+                b"00000000 T cup_original_startup_provider_prepare\n",b"")
             with self.assertRaisesRegex(link.StartupLinkError,"startup_startup_provider_incomplete"):
                 link.validate_roles(roles,"nm")
             symbols["startup-provider"]=table("startup-provider").replace(
-                b"         U cup_original_device_boot_open\n",b"")
+                b"00000000 T cup_original_startup_provider_release\n",b"")
             with self.assertRaisesRegex(link.StartupLinkError,"startup_startup_provider_incomplete"):
                 link.validate_roles(roles,"nm")
             symbols["startup-provider"]=table("startup-provider").replace(
@@ -109,9 +110,8 @@ class OriginalStartupLinkTests(unittest.TestCase):
                 b"         U cup_boot_prefab_bind_source_resource\n",b"")
             with self.assertRaisesRegex(link.StartupLinkError,"startup_startup_provider_incomplete"):
                 link.validate_roles(roles,"nm")
-            symbols["startup-provider"]=table("startup-provider").replace(
-                b"         U cup_original_device_boot_load\n",b"")
-            with self.assertRaisesRegex(link.StartupLinkError,"startup_startup_provider_incomplete"):
+            symbols["startup-provider"]=table("startup-provider")+b"00000000 T cup_original_startup_tick\n"
+            with self.assertRaisesRegex(link.StartupLinkError,"startup_entry_adapter_shadowed"):
                 link.validate_roles(roles,"nm")
             symbols["startup-provider"]=table("startup-provider")
             symbols["original-data"]=table("original-data").replace(
