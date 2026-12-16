@@ -17,7 +17,7 @@ COPY=re.compile(rb"pDstResource = ("+PTR+rb"), DstSubresource = 0, DstX = ([0-9]
                 rb"right = ([0-9]{1,5}), bottom = ([0-9]{1,5}), back = 1\}(?:, CopyFlags = 0)?$")
 
 
-def copies(data,after,source,context):
+def copies(data,after,source,context,width=WIDTH,required_format=None):
     need(0<len(data)<=REPORT_MAX)
     texture=None
     boxes=[]
@@ -39,7 +39,8 @@ def copies(data,after,source,context):
             if not out:
                 continue
             desc=resource_desc(args)
-            if desc and (desc["width"],desc["height"],desc["samples"],desc["arrays"],desc["mips"])==(WIDTH,HEIGHT,1,1,1):
+            if desc and (desc["width"],desc["height"],desc["samples"],desc["arrays"],desc["mips"])==(width,HEIGHT,1,1,1):
+                need(required_format is None or desc["format"]==required_format)
                 need(texture is None)
                 texture=int(out[1],16)
         elif name in MARKER_COPIES and owner.startswith(b"ID3D11DeviceContext") and texture is not None:
@@ -59,8 +60,8 @@ def copies(data,after,source,context):
     return None
 
 
-def orientation(native,mark,w,h,boxes):
-    need(len(native)==4*w*h and len(mark)==4*WIDTH*HEIGHT and len(boxes)==3)
+def orientation(native,mark,w,h,boxes,width=WIDTH):
+    need(len(native)==4*w*h and len(mark)==4*width*HEIGHT and len(boxes)==3)
     def strip(pixels,w,h,x,y,top):
         need(0<=x<=w-SPAN and 0<=y<h)
         i=4*((y if top else h-1-y)*w+x)
@@ -68,7 +69,7 @@ def orientation(native,mark,w,h,boxes):
     matches=[]
     for target_top in (True,False):
         for marker_top in (True,False):
-            pairs=[(strip(native,w,h,sx,sy,target_top),strip(mark,WIDTH,HEIGHT,dx,dy,marker_top))
+            pairs=[(strip(native,w,h,sx,sy,target_top),strip(mark,width,HEIGHT,dx,dy,marker_top))
                    for dx,dy,sx,sy in boxes]
             if all(a==b for a,b in pairs) and len({a for a,_ in pairs})>=2:
                 matches.append((target_top,marker_top))

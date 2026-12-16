@@ -930,14 +930,74 @@ public static class CupheadUnityBootAudioObservation
         });
     }
 
+    private static void CaptureOpeningPlainPixels(string phase,Texture source,RenderTexture destination)
+    {
+        Capture("opening-plain-pixels-"+phase+".private.txt",writer=>{
+            var input=source as RenderTexture;
+            Check(input!=null && destination!=null && input!=destination &&
+                  input.IsCreated() && destination.IsCreated() &&
+                  input.width==destination.width && input.height==destination.height &&
+                  input.width>=64 && input.height>=32 && !input.sRGB && !destination.sRGB &&
+                  input.antiAliasing==1 && destination.antiAliasing==1 &&
+                  !input.useMipMap && !destination.useMipMap &&
+                  UnityEngine.SceneManagement.SceneManager.GetActiveScene().buildIndex==0 &&
+                  SystemInfo.graphicsDeviceType==UnityEngine.Rendering.GraphicsDeviceType.Direct3D11,
+                  "opening_plain_pixels_scope");
+            int frame=Time.frameCount;
+            var src=input.GetNativeTexturePtr();
+            var dst=destination.GetNativeTexturePtr();
+            Check(src!=IntPtr.Zero && dst!=IntPtr.Zero && src!=dst && frame>=0,"opening_plain_pixels_ids");
+            writer.Write("cuphead-opening-plain-pixels-v1");
+            Word(writer,frame);
+            ulong s=unchecked((ulong)src.ToInt64()),d=unchecked((ulong)dst.ToInt64());
+            if (IntPtr.Size==4) { s&=UInt32.MaxValue; d&=UInt32.MaxValue; }
+            writer.WriteLine(" "+s.ToString("x16",CultureInfo.InvariantCulture)+" "+
+                             d.ToString("x16",CultureInfo.InvariantCulture));
+            string dir=Environment.GetEnvironmentVariable("CUPHEAD_AUDIO_PROBE_PRIVATE");
+            string prefix="plain-"+phase+"-";
+            ExportOpeningRgba(writer,dir,prefix+"source",input,ReadOpeningRgba(input));
+            if (phase=="after") {
+                ExportOpeningRgba(writer,dir,prefix+"destination",destination,ReadOpeningRgba(destination));
+                CaptureOpeningPlainStrips(writer,dir,input,prefix+"source-rows",103);
+                CaptureOpeningPlainStrips(writer,dir,destination,prefix+"destination-rows",107);
+            }
+            Check(Time.frameCount==frame && input.GetNativeTexturePtr()==src &&
+                  destination.GetNativeTexturePtr()==dst,"opening_plain_pixels_changed");
+            writer.WriteLine("end");
+        });
+    }
+
+    private static void CaptureOpeningPlainStrips(TextWriter writer,string dir,RenderTexture surface,
+                                                  string label,int width)
+    {
+        Check((SystemInfo.copyTextureSupport & UnityEngine.Rendering.CopyTextureSupport.Basic)!=0,
+              "opening_plain_rows_support");
+        RenderTexture marker=null;
+        try {
+            marker=new RenderTexture(width,19,0,surface.format,RenderTextureReadWrite.Linear);
+            marker.antiAliasing=1;
+            marker.useMipMap=false;
+            Check(marker.Create() && marker.format==surface.format && !marker.sRGB,"opening_plain_rows_create");
+            for (int i=0;i<3;++i)
+                Graphics.CopyTexture(surface,0,0,3+7*i,surface.height*(i+1)/7,13,1,
+                                     marker,0,0,5+17*i,2+4*i);
+            ExportOpeningRgba(writer,dir,label,marker,ReadOpeningRgba(marker));
+        } finally {
+            if (marker!=null) UnityEngine.Object.Destroy(marker);
+        }
+    }
+
     public static void ObserveOpeningPlainBlit(Texture source,RenderTexture destination)
     {
         bool trace=Environment.GetEnvironmentVariable("CUPHEAD_OPENING_TRACE_SURFACES")=="1" &&
             System.Threading.Interlocked.Exchange(ref OpeningPlainBlitCaptured,1)==0;
+        bool pixels=trace && Environment.GetEnvironmentVariable("CUPHEAD_GRAPHICAL_READBACK")=="1";
+        if (pixels) CaptureOpeningPlainPixels("before",source,destination);
         if (trace) CaptureOpeningSurfaceIds("before",source,destination,-1,true);
         // Do not substitute a draw, change the original arguments, or catch its exception.
         Graphics.Blit(source,destination);
         if (trace) CaptureOpeningSurfaceIds("after",source,destination,-1,true);
+        if (pixels) CaptureOpeningPlainPixels("after",source,destination);
     }
 
     public static void ObserveOpeningMaterialBlit(Texture source,RenderTexture destination,Material material,int pass)

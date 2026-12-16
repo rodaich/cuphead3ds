@@ -1,10 +1,11 @@
 """Locate the original no-material Blit's private D3D11 marker window.
 
-A unique draw in this window is only a candidate. It does not establish
-view-slot bindings, GPU state, the identity texel mapping, or native proof.
+A unique draw in this window is only a candidate. Even matching private
+readbacks do not establish general texel mapping or native proof.
 """
 import argparse
 from decimal import InvalidOperation
+from hashlib import sha256
 import json
 from pathlib import Path
 import re
@@ -17,6 +18,7 @@ from .cuphead_opening_trace_prior import bounded, receipt
 from .cuphead_opening_trace_raster import METHODS as RASTER_METHODS, profile, raster_at_draw
 from .cuphead_opening_trace_output import METHODS as OUTPUT_METHODS, output_at_draw, qualify
 from .cuphead_opening_trace_target import typed_targets_at_draw, viewport_target
+from .cuphead_opening_trace_orientation import copies, orientation, HEIGHT
 
 IDENTITY = re.compile(rb"cuphead-opening-plain-surface-ids-v1 ([0-9]{1,10}) ([0-9a-f]{16}) ([0-9a-f]{16})\nend\n")
 
@@ -86,12 +88,74 @@ def inspect_draw(report,candidate):
         geometry_verified=False,sampled_texels_verified=False,native_plain_proof=0)
 
 
+def compare_readbacks(source_before,source_after,dst,w,h,source_top,destination_top):
+    """Exact full-frame observation, not proof of general shader/UV semantics."""
+    need(64<=w<=4096 and 32<=h<=4096 and w*h<=4194304)
+    stride=4*w
+    need(len(source_before)==len(source_after)==len(dst)==stride*h and source_before==source_after)
+    src=memoryview(source_after)
+    out=memoryview(dst)
+    x_signal=y_signal=False
+    for row in range(h):
+        i=row*stride
+        j=(row if source_top==destination_top else h-1-row)*stride
+        line=src[i:i+stride]
+        need(line==out[j:j+stride])
+        # Require evidence that a reversal on either axis would change this image.
+        if not y_signal:
+            other=(h-1-row)*stride
+            y_signal=line!=src[other:other+stride]
+        if not x_signal:
+            for x in range(0,stride//2,4):
+                if line[x:x+4]!=line[stride-4-x:stride-x]:
+                    x_signal=True
+                    break
+    need(x_signal and y_signal)
+
+
+def pixel_observation(records,identity,report,packet):
+    w,h=(packet["views"]["source"][k] for k in ("width","height"))
+    need(64<=w<=4096 and 32<=h<=4096 and w*h<=4194304)
+    expected=identity.splitlines()[0].split()[1:]
+    data={}
+    for phase, specs in (
+        ("before", (("source",w,h),)),
+        ("after", (("source",w,h),("destination",w,h),
+                   ("source-rows",103,HEIGHT),("destination-rows",107,HEIGHT))),
+    ):
+        name=f"opening-plain-pixels-{phase}.private.txt"
+        rows=receipt(records,name,1024).splitlines()
+        need(len(rows)==2+len(specs) and rows[0].split()==[b"cuphead-opening-plain-pixels-v1",*expected]
+             and rows[-1]==b"end")
+        for row,(role,width,height) in zip(rows[1:-1],specs):
+            label=f"plain-{phase}-{role}"
+            fields=row.split()
+            need(len(fields)==4 and fields[:3]==[label.encode(),str(width).encode(),str(height).encode()]
+                 and re.fullmatch(rb"[0-9a-f]{64}",fields[-1]) is not None)
+            raw=bounded(records/f"opening-{label}.private.rgba",4*width*height)
+            need(len(raw)==4*width*height and sha256(raw).hexdigest().encode()==fields[-1])
+            data[phase,role]=raw
+    tops={}
+    for role,width in (("source",103),("destination",107)):
+        boxes=copies(report,packet["range"][1],packet[role],packet["context"],width,
+                     "DXGI_FORMAT_R8G8B8A8_UNORM")
+        need(boxes==[(5+17*i,2+4*i,3+7*i,h*(i+1)//7) for i in range(3)])
+        tops[role],_=orientation(data["after",role],data["after",role+"-rows"],w,h,boxes,width)
+    compare_readbacks(data["before","source"],data["after","source"],data["after","destination"],
+                      w,h,tops["source"],tops["destination"])
+    return dict(schema="cuphead-opening-plain-windows-pixel-observation-v1",draw_call=packet["draw_call"],
+                frame=packet["frame"],width=w,height=h,source_top=tops["source"],
+                destination_top=tops["destination"],windows_rgba_equal=True,
+                geometry_verified=False,sampled_texels_verified=False,native_plain_proof=0)
+
+
 def main():
     parser=argparse.ArgumentParser(description=__doc__)
     parser.add_argument("root",type=Path)
     args=parser.parse_args()
     phase="unverified"
     state="not_checked"
+    pixels="not_checked"
     try:
         root=args.root.resolve(strict=True)
         records=root/"receipts"
@@ -119,9 +183,16 @@ def main():
             if packet is not None:
                 with (root/"opening-plain-windows-state.private.json").open("x",encoding="ascii") as out:
                     json.dump(packet,out)
+                try:
+                    evidence=pixel_observation(records,b,data,packet)
+                    with (root/"opening-plain-windows-pixels.private.json").open("x",encoding="ascii") as out:
+                        json.dump(evidence,out)
+                    pixels="windows_rgba_equal"
+                except (OSError,ValueError,TypeError,KeyError,IndexError,RuntimeError):
+                    pixels="unverified"
     except (OSError,ValueError,TypeError,KeyError,RuntimeError,InvalidOperation):
         phase="unverified"
-    print(f"Original Windows opening plain Blit: phase={phase} state={state} native_plain_proof=false azahar=false")
+    print(f"Original Windows opening plain Blit: phase={phase} state={state} pixels={pixels} native_plain_proof=false azahar=false")
     return 0 if phase=="candidate" else 1
 
 
