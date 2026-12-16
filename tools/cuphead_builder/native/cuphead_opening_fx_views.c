@@ -16,6 +16,46 @@ static int wrap(uint8_t x)
 }
 static int filter(uint8_t x) { return x==CUP_OPENING_POINT || x==CUP_OPENING_LINEAR; }
 
+static int resource_equal(const char *a,const char *b)
+{
+    if (!a || !b) return 0;
+    for (uint32_t i=0;i<=128u;++i) {
+        if (a[i]!=b[i]) return 0;
+        if (!a[i]) return i!=0;
+    }
+    return 0;
+}
+
+static int known_site(const CupOpeningCpuTicket *t,const CupOpeningSampleRoute *route)
+{
+    if (!t || t->pass>=3u || !route) return 0;
+    const CupOpeningSampleProgram *p=&cup_original_opening_sample_programs[t->pass];
+    if (!p->sites || !p->count || p->count>CUP_OPENING_MAX_SITES) return 0;
+    for (uint32_t i=0;i<p->count;++i)
+        if (p->sites+i==route) return route->role==CUP_OPENING_MATERIAL && route->resource;
+    return 0;
+}
+
+const CupStartFxMipProof *cup_opening_fx_select_mip(const CupOpeningFxMipRules *rules,
+    const CupOpeningCpuTicket *t,const CupOpeningSampleRoute *route,const unsigned char shader_sha256[32])
+{
+    if (!rules || !rules->rows || !rules->count || rules->count>CUP_OPENING_FX_MAX_MIP_RULES ||
+        !known_site(t,route) || !shader_sha256 || !t->material || !t->generation ||
+        !t->frame || !t->epoch || cup_rt_generation()!=t->generation) return 0;
+    const CupOpeningFxMipRule *found=0;
+    for (uint32_t i=0;i<rules->count;++i) {
+        const CupOpeningFxMipRule *r=rules->rows+i;
+        if (r->pass!=t->pass || r->texture_slot!=route->texture || r->sampler_slot!=route->sampler ||
+            !resource_equal(r->resource,route->resource)) continue;
+        unsigned diff=0;
+        for (uint32_t j=0;j<32u;++j) diff|=r->shader_sha256[j]^shader_sha256[j];
+        if (diff) continue;
+        if (found) return 0;
+        found=r;
+    }
+    return found ? &found->mip : 0;
+}
+
 int cup_opening_fx_views_attach(CupOpeningFxViews *v,CupOpeningSubmitCpu *submit)
 {
     if (!v || !submit || submit->busy || submit->sample_context || submit->material_view ||
@@ -51,11 +91,7 @@ int cup_opening_fx_views_material(void *ctx,const CupOpeningCpuTicket *t,
     if (!exact(v,t) || !out || !route || !texture || texture==t->source ||
         texture==t->destination || texture==t->material || cup_rt_generation()!=t->generation)
         return 0;
-    const CupOpeningSampleProgram *program=&cup_original_opening_sample_programs[t->pass];
-    if (!program->sites || !program->count || program->count>CUP_OPENING_MAX_SITES) return 0;
-    uint32_t i=0;
-    while (i<program->count && program->sites+i!=route) ++i;
-    if (i==program->count || route->role!=CUP_OPENING_MATERIAL || !route->resource) return 0;
+    if (!known_site(t,route)) return 0;
     CupStartFxEncodedInfo info;
     if (!cup_start_fx_payload_info(v->payload,texture,&info) ||
         info.format!=12u || !info.mips || info.mips>CUP_START_FX_LINEAR_MIPS) return 0;

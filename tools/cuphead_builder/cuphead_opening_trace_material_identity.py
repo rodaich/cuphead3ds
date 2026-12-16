@@ -1,6 +1,7 @@
 """Join the original same-draw material block digest to staged native mips."""
 from argparse import ArgumentParser
 import json
+import re
 from pathlib import Path
 
 from .cuphead_opening_trace import need
@@ -57,6 +58,50 @@ def match_material(receipt,index):
         mip=mip,width=w,height=h,mip_sha256=digest,live_material_wrapper_verified=False)
 
 
+def emit_private_rules(receipt,match):
+    """Emit only the binary proof for the exact shader/pass and original slots."""
+    need(match["schema"]=="cuphead-opening-stock-to-bc3-v1" and
+         match["live_material_wrapper_verified"] is False and
+         all(receipt[k]==match[k] for k in ("shader_pass","draw_call","shader_sha256")))
+    p,slot=match["shader_pass"],match["texture_slot"]
+    resource=match["resource"]
+    need(type(p) is int and 0<=p<3 and type(slot) is int and 0<=slot<128 and
+         re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]{0,127}",resource) is not None)
+    need(all(type(match[k]) is int and lo<=match[k]<=hi for k,lo,hi in
+             (("row",0,MAX_ROWS-1),("mip",0,14),("width",1,4096),("height",1,4096))))
+    need(SHA.fullmatch(match["bundle_sha256"]) is not None)
+
+    def digest(k):
+        val=match[k]
+        need(SHA.fullmatch(val) is not None)
+        return "{"+",".join(f"0x{b:02x}" for b in bytes.fromhex(val))+"}"
+
+    shader,row,mip=map(digest,("shader_sha256","row_sha256","mip_sha256"))
+    rows=[]
+    samplers=set()
+    for r in receipt["rows"]:
+        if r["role"]!="material":
+            continue
+        sid=r["sampler_slot"]
+        view=r["view"]
+        need(r["texture_slot"]==slot and r["resource"]==resource and
+             type(sid) is int and 0<=sid<16 and sid not in samplers and
+             r["restricted_candidate"] is True and view["format"]=="DXGI_FORMAT_BC3_UNORM" and
+             view["levels"]==view["samples"]==1 and view["quality"]==0 and
+             all(view[k]==match[k] for k in ("mip","width","height")) and
+             r["selected_mip_sha256"]==match["mip_sha256"])
+        samplers.add(sid)
+        rows.append(f'    {{.pass={p}u,.texture_slot={slot}u,.sampler_slot={sid}u,.resource="{resource}",'
+                    f'.shader_sha256={shader},.mip={{.bundle_sha256="{match["bundle_sha256"]}",'
+                    f'.row={match["row"]}u,.mip={match["mip"]}u,.width={match["width"]}u,.height={match["height"]}u,'
+                    f'.row_digest={row},.mip_digest={mip}}}}},')
+    need(bool(rows))
+    return ('#include "cuphead_opening_fx_views.h"\n'
+            'static const CupOpeningFxMipRule rows[] = {\n'+'\n'.join(rows)+'\n};\n'
+            'const CupOpeningFxMipRules cup_original_opening_material_mips='
+            '{rows,sizeof rows/sizeof rows[0]};\n')
+
+
 def main():
     parser=ArgumentParser(description=__doc__)
     parser.add_argument("root",type=Path)
@@ -65,13 +110,24 @@ def main():
     try:
         root=a.root.resolve(strict=True)
         name=root/"opening-view-receipt.private.json"
-        result,matched=match_material(load(name,65536),load(a.package/MIP_INDEX_NAME,INDEX_LIMIT))
+        receipt=load(name,65536)
+        result,matched=match_material(receipt,load(a.package/MIP_INDEX_NAME,INDEX_LIMIT))
         if matched:
             with (root/"opening-material-archive-match.private.json").open("x",encoding="utf-8") as f:
                 json.dump(matched,f)
     except (OSError,ValueError,TypeError,KeyError,IndexError):
         result="unverified"
-    print(f"Original Windows opening archived material: phase={result} live_wrapper=false azahar=false")
+        matched=None
+    emitted=False
+    if matched:
+        try:
+            source=emit_private_rules(receipt,matched)
+            with (root/"opening-material-mips.private.c").open("x",encoding="ascii") as f:
+                f.write(source)
+            emitted=True
+        except (OSError,ValueError,TypeError,KeyError,IndexError):
+            pass
+    print(f"Original Windows opening archived material: phase={result} native_rules={str(emitted).lower()} live_wrapper=false azahar=false")
     return 0 if result=="unique" else 1
 
 

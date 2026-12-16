@@ -121,12 +121,17 @@ static const CupOpeningSampleRoute fx_routes[]={
 const CupOpeningSampleProgram cup_original_opening_sample_programs[3]={[1]={fx_routes,3}};
 static int view_mode;
 static CupStartFxMipProof expected_mip,wrong_mip;
+static CupOpeningFxMipRule proof_rows[2];
+static const CupOpeningFxMipRules proof_table={proof_rows,2};
+static const unsigned char shader_id[32]={0xAD};
 static int attest(void *ctx,const CupOpeningCpuTicket *t,const CupOpeningSampleRoute *r,
                   const unsigned char *texture,CupOpeningFxViewBinding *out)
 {
     if (cup_opening_fx_views_end(ctx,t)) return -1; /* locked during callback */
     *out=(CupOpeningFxViewBinding){r,texture,1,1,2,2,CUP_OPENING_FX_VIEW_PROOF,
-        CUP_OPENING_MIRROR,CUP_OPENING_CLAMP,CUP_OPENING_POINT,CUP_OPENING_POINT,CUP_OPENING_LINEAR,&expected_mip};
+        CUP_OPENING_MIRROR,CUP_OPENING_CLAMP,CUP_OPENING_POINT,CUP_OPENING_POINT,CUP_OPENING_LINEAR,
+        cup_opening_fx_select_mip(&proof_table,t,r,shader_id)};
+    if (!out->archive_mip) return 0;
     if (r==fx_routes+2) out->wrap_u=CUP_OPENING_WRAP;
     if (view_mode==1) out->proof=0;
     if (view_mode==2) out->count=2;
@@ -172,9 +177,21 @@ int bind_fx_views(void *data,const unsigned char *hash,const unsigned char *mip_
     memcpy(expected_mip.bundle_sha256,source_sha,sizeof source_sha);
     memcpy(expected_mip.row_digest,hash,32);
     memcpy(expected_mip.mip_digest,mip_hash,32);
+    proof_rows[0]=(CupOpeningFxMipRule){1,8,1,"grain",{0xAD},expected_mip};
+    proof_rows[1]=(CupOpeningFxMipRule){1,9,2,"noise",{0xAD},expected_mip};
     CupOpeningCpuTicket t={cup_rt_generation(),2,3,1,&src,&dst,&material},copy=t;
     CupOpeningSampleRoute forged=fx_routes[1];
     CupOpeningSampler a={0},b={0};
+    const unsigned char other_shader[32]={0xAE};
+    const CupOpeningFxMipRule saved=proof_rows[1];
+    proof_rows[1]=proof_rows[0];
+    if (cup_opening_fx_select_mip(&proof_table,&t,fx_routes+1,shader_id)) return 9;
+    proof_rows[1]=saved;
+    if (cup_opening_fx_select_mip(&proof_table,&t,fx_routes+1,other_shader) ||
+        cup_opening_fx_select_mip(&proof_table,&t,&forged,shader_id) ||
+        cup_opening_fx_select_mip(&proof_table,&t,fx_routes,shader_id) ||
+        cup_opening_fx_select_mip(&proof_table,&t,fx_routes+1,shader_id)!=&proof_rows[0].mip)
+        return 10;
     CupOpeningSubmitCpu submit={.context=&material,.view=fixture_source,.material_texture=fixture_property};
     if (!cup_opening_fx_views_attach(&v,&submit) || cup_opening_fx_views_attach(&v,&submit) ||
         submit.context!=&material || submit.sample_context!=&v || submit.view!=fixture_source ||

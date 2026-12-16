@@ -17,6 +17,25 @@ typedef struct {
     /* Optional exact stock/archive match for this live material route. */
     const CupStartFxMipProof *archive_mip;
 } CupOpeningFxViewBinding;
+#define CUP_OPENING_FX_MAX_MIP_RULES 32u
+typedef struct {
+    uint32_t pass,texture_slot,sampler_slot;
+    const char *resource;
+    unsigned char shader_sha256[32];
+    CupStartFxMipProof mip;
+} CupOpeningFxMipRule;
+typedef struct {
+    const CupOpeningFxMipRule *rows;
+    uint32_t count;
+} CupOpeningFxMipRules;
+/* Private build-generated definition; not linked for fixture execution. */
+extern const CupOpeningFxMipRules cup_original_opening_material_mips;
+/* The caller supplies the exact active shader's digest, never the expected
+ * digest printed in the catalog. This selects only the archived byte proof;
+ * it does not attest a filter, live wrapper, or source orientation. */
+const CupStartFxMipProof *cup_opening_fx_select_mip(const CupOpeningFxMipRules *,
+    const CupOpeningCpuTicket *,const CupOpeningSampleRoute *,const unsigned char shader_sha256[32]);
+
 typedef struct {
     void *context;
     int (*describe)(void *,const CupOpeningCpuTicket *,const CupOpeningSampleRoute *,

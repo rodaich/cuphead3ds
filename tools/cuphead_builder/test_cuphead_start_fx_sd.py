@@ -4,10 +4,11 @@ import json
 import os
 from pathlib import Path
 import subprocess
+import shutil
 import tempfile
 import unittest
 
-from tools.cuphead_builder.cuphead_opening_trace_material_identity import match_material
+from tools.cuphead_builder.cuphead_opening_trace_material_identity import emit_private_rules, match_material
 from tools.cuphead_builder.cuphead_start_fx_sd import MIP_INDEX_NAME, NATIVE_NAME, SD_RELATIVE, stage_opening_sd
 
 DATA=bytes(range(48))
@@ -71,13 +72,29 @@ class OpeningSDTests(unittest.TestCase):
             index=json.loads((target/MIP_INDEX_NAME).read_text(encoding="ascii"))
         view=dict(format="DXGI_FORMAT_BC3_UNORM",levels=1,samples=1,quality=0,mip=1,width=4,height=2)
         row=dict(role="material",resource="_FX",texture_slot=6,sampler_slot=2,view=view,
-                 selected_mip_sha256=hashlib.sha256(DATA[32:]).hexdigest())
+                 selected_mip_sha256=hashlib.sha256(DATA[32:]).hexdigest(),restricted_candidate=True)
         capture=dict(schema="cuphead-opening-stock-views-v1",shader_pass=1,draw_call=10,
                      shader_sha256="a"*64,rows=[row,dict(row,sampler_slot=3)])
         phase,found=match_material(capture,index)
         self.assertEqual(phase,"unique")
         self.assertEqual((found["row"],found["mip"],found["width"],found["height"]),(0,1,4,2))
         self.assertFalse(found["live_material_wrapper_verified"])
+        generated=emit_private_rules(capture,found)
+        self.assertIn('.sampler_slot=2u,.resource="_FX"',generated)
+        self.assertIn('.sampler_slot=3u,.resource="_FX"',generated)
+        self.assertIn('const CupOpeningFxMipRules cup_original_opening_material_mips',generated)
+        if shutil.which("cc"):
+            with tempfile.TemporaryDirectory() as d:
+                path=Path(d)/"proof.private.c"
+                path.write_text(generated,encoding="ascii")
+                subprocess.run(["cc","-std=c11","-Wall","-Wextra","-Werror","-fsyntax-only",
+                                "-I",Path(__file__).with_name("native"),path],check=True)
+        for key,bad_value in (("sampler_slot",2),("restricted_candidate",False),("selected_mip_sha256","0"*64)):
+            bad=deepcopy(capture)
+            bad["rows"][1][key]=bad_value
+            with self.assertRaises(ValueError):
+                emit_private_rules(bad,found)
+
         for field,wrong in (("mip",0),("width",3),("height",1)):
             with self.subTest(field=field):
                 old=view[field];view[field]=wrong
