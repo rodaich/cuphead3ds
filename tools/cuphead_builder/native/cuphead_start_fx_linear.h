@@ -20,6 +20,13 @@ int cup_start_fx_decode_bc3(const void *encoded,uint32_t bytes,uint32_t width,ui
  * bank adapter below hashes the whole archive row before returning pixels. */
 int cup_start_fx_decode_bc3_view(const void *encoded,uint32_t bytes,uint32_t width,uint32_t height,
     uint32_t mips,uint32_t first,uint32_t count,void *rgba,uint32_t capacity,CupStartFxLinearTexture *out);
+typedef struct { uint32_t encoded_bytes,rgba_bytes; } CupStartFxLinearRequirements;
+/* Budget for the exact registered view, without touching the archive.
+ * Encoded scratch covers the complete row (including unseen levels).
+ * RGBA storage covers only the selected levels and must remain borrowed
+ * for as long as the returned mip chain is in use. */
+int cup_start_fx_linear_requirements(const CupStartFxPayload *,const unsigned char *,
+    uint32_t first,uint32_t count,CupStartFxLinearRequirements *);
 int cup_start_fx_open_linear_view(CupStartFxPayload *,const unsigned char *,uint32_t first,uint32_t count,
     void *encoded,uint32_t encoded_capacity,void *rgba,uint32_t rgba_capacity,CupStartFxLinearTexture *);
 /* Private archive already contains verified BC3 after original Crunch restore.

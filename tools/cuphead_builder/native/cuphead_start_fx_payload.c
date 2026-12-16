@@ -83,6 +83,22 @@ int cup_start_fx_payload_texture_index(const CupStartFxPayload *s,const unsigned
     return 0;
 }
 
+static CupStartFxEncodedInfo row_info(const CupStartFxPayload *s,uint32_t i)
+{
+    const CupStartFxTextureId *id=s->plan->order+i;
+    const CupStartFxPayloadRow *r=s->catalog->rows+i;
+    return (CupStartFxEncodedInfo){id->width,id->height,id->mips,r->format,r->bytes,r->base_bytes};
+}
+
+int cup_start_fx_payload_info(const CupStartFxPayload *s,const unsigned char *texture,
+    CupStartFxEncodedInfo *out)
+{
+    uint32_t i=0;
+    if (!out || !cup_start_fx_payload_texture_index(s,texture,&i)) return 0;
+    *out=row_info(s,i);
+    return 1;
+}
+
 int cup_start_fx_payload_read(CupStartFxPayload *s,const unsigned char *texture,
     void *scratch,uint32_t n,CupStartFxEncodedInfo *out)
 {
@@ -95,7 +111,6 @@ int cup_start_fx_payload_read(CupStartFxPayload *s,const unsigned char *texture,
     s->busy=0;
     if (!ok || s->generation!=cup_rt_generation() ||
         !cup_sha256_matches(scratch,r->bytes,r->digest)) return 0;
-    const CupStartFxTextureId *id=s->plan->order+i;
-    *out=(CupStartFxEncodedInfo){id->width,id->height,id->mips,r->format,r->bytes,r->base_bytes};
+    *out=row_info(s,i);
     return 1;
 }

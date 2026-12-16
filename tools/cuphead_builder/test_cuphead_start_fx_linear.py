@@ -40,9 +40,10 @@ static const char source_sha[]="0123456789abcdef0123456789abcdef0123456789abcdef
 static const CupStartFxTextureId id={"cab",7,4,4,2};
 static const CupStartFxTexturePlan plan={&id,1,source_sha};
 static int size(void *c,uint32_t *out) { (void)c; *out=32;return 1; }
+static unsigned reads;
 static int read(void *c,uint32_t offset,void *out,uint32_t bytes) {
     if (offset || bytes!=32) return 0;
-    memcpy(out,c,32); return 1;
+    reads++; memcpy(out,c,32); return 1;
 }
 int load_view(void *data,const unsigned char *hash,void *rgba,uint32_t bytes,CupStartFxLinearTexture *out) {
     CupStartFxPayload payload={0};
@@ -56,7 +57,20 @@ int load_view(void *data,const unsigned char *hash,void *rgba,uint32_t bytes,Cup
         !cup_start_fx_payload_bind(&payload,cup_rt_generation(),&plan,&catalog,&io,&wrapper,1,&input) ||
         !input.open(input.context,source_sha) || !input.get(input.context,&id,&image))
         return -1;
-    return cup_start_fx_open_linear_view(&payload,image,1,1,encoded,sizeof encoded,rgba,bytes,out);
+    CupStartFxLinearRequirements req={1,2};
+    reads=0;
+    if (cup_start_fx_linear_requirements(&payload,image,2,1,&req) ||
+        req.encoded_bytes!=1 || req.rgba_bytes!=2 ||
+        cup_start_fx_linear_requirements(&payload,(unsigned char *)encoded,1,1,&req) ||
+        !cup_start_fx_linear_requirements(&payload,image,1,1,&req) ||
+        req.encoded_bytes!=32 || req.rgba_bytes!=16 || reads)
+        return -2;
+    if (cup_start_fx_open_linear_view(&payload,image,1,1,encoded,31,rgba,bytes,out) ||
+        cup_start_fx_open_linear_view(&payload,image,1,1,encoded,32,rgba,15,out) ||
+        cup_start_fx_open_linear_view(&payload,image,1,1,encoded,32,encoded,16,out) || reads)
+        return -3;
+    const int ok=cup_start_fx_open_linear_view(&payload,image,1,1,encoded,sizeof encoded,rgba,bytes,out);
+    return reads==1 ? ok : -4;
 }
 ''')
             lib=root/("bc3.dll" if os.name=="nt" else "bc3.so")
@@ -120,7 +134,7 @@ int load_view(void *data,const unsigned char *hash,void *rgba,uint32_t bytes,Cup
                 result.count=99
                 # Corrupt an unseen top level: authentication still covers all mips.
                 corrupted=bytes([archive[0]^1])+archive[1:]
-                self.assertFalse(load_view(corrupted,digest,small,16,c.byref(result)))
+                self.assertEqual(load_view(corrupted,digest,small,16,c.byref(result)),0)
                 self.assertEqual(result.count,99)
             finally:
                 if os.name=="nt":
