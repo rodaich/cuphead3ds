@@ -164,6 +164,27 @@ class OriginalStartupLinkTests(unittest.TestCase):
                 with self.assertRaisesRegex(link.StartupLinkError,"startup_original_exports_not_linked"):
                     link.check_link(elf,link_map,"nm")
 
+    def test_generated_material_catalog_and_provider_reference_are_mandatory(self):
+        roles={role:Path(role) for role in link.ROLES}
+        tables={role:(defs,refs) for role,(defs,refs) in link.ROLES.items()}
+        for role,symbol,is_definition in (
+            ("runtime","cup_opening_fx_views_attach",True),
+            ("original-data","cup_original_opening_material_mips",True),
+            ("original-data","cup_opening_fx_views_attach",False),
+            ("startup-provider","cup_original_opening_attach_material_mips",False),
+        ):
+            with self.subTest(role=role,symbol=symbol):
+                def nm(command,_):
+                    name=command[-1].name
+                    defs,refs=tables[name]
+                    lines=[f"00000000 T {x}" for x in defs if not (name==role and is_definition and x==symbol)]
+                    lines.extend(f"         U {x}" for x in refs if not (name==role and not is_definition and x==symbol))
+                    return "\n".join(lines).encode("ascii")
+                with patch.object(link,"invoke",side_effect=nm):
+                    with self.assertRaisesRegex(link.StartupLinkError,f"startup_{role.replace('-', '_')}_incomplete"):
+                        link.validate_roles(roles,"nm")
+        self.assertTrue(link.MATERIAL_RULES | link.MATERIAL_ATTACH <= link.LINK_REQUIRED)
+
     def test_final_map_must_confirm_actual_executable_exports(self):
         with tempfile.TemporaryDirectory() as tmp:
             root=Path(tmp)

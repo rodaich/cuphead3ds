@@ -244,10 +244,14 @@ static void strict_material_integration(void) {
     const CupOpeningFxMipRules rules={&rule,1};
     CupOpeningFxViews adapter={.context=&backend,.describe=fx_describe,.payload=&payload,
         .encoded=encoded,.rgba=rgba,.encoded_capacity=sizeof encoded,.rgba_capacity=sizeof rgba,
-        .rules=&rules};
+        .rules=&rules,.require_catalog=1};
     backend=(CupOpeningSubmitCpu){.context=&backend,.frame=20,.active=active,.capture=capture,
         .builtin=builtin,.material_texture=resolve,.view=view,.publish=publish};
     assert(cup_opening_fx_views_attach(&adapter,&backend));
+    adapter.rules=0;
+    assert(!cup_opening_submit_cpu(&backend,generation,epoch,&source,&destination,material,1,&numeric));
+    assert(!adapter.busy && !backend.current && !fx_reads);
+    adapter.rules=&rules;
     const unsigned old_count=publishes;
     const uint8_t before[]={1,2,3,4,5,6,7,8};
     memcpy(target,before,sizeof target);

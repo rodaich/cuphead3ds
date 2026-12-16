@@ -51,7 +51,7 @@ typedef struct {
     CupStartFxDrawPool pool;
     const CupOpeningCpuTicket *ticket_address;
     CupOpeningCpuTicket ticket;
-    uint8_t busy,require_mip_proof;
+    uint8_t busy,require_mip_proof,require_catalog;
 } CupOpeningFxViews;
 
 /* Use as the material half of the CPU view provider. Its owner must use the
@@ -60,6 +60,9 @@ typedef struct {
 /* Opt in before submitting any frames. Leaves the original camera/source,
  * numeric uniforms and actual material property resolver unchanged. */
 int cup_opening_fx_views_attach(CupOpeningFxViews *,CupOpeningSubmitCpu *);
+/* Defined only by the original archive's private generated material unit.
+ * Pins this catalog and refuses legacy/caller-supplied mip proofs. */
+int cup_original_opening_attach_material_mips(CupOpeningFxViews *,CupOpeningSubmitCpu *);
 int cup_opening_fx_views_begin(void *,const CupOpeningCpuTicket *);
 int cup_opening_fx_views_material(void *,const CupOpeningCpuTicket *,const CupOpeningSampleRoute *,
                                  const unsigned char *,CupOpeningSampler *);

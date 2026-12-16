@@ -43,6 +43,8 @@ CAMERA_METHODS=frozenset({"cup_aot_06000a17"})
 # platform fallback. Keep it mandatory even if final section GC could hide it.
 RENDER_METHODS=frozenset({"cup_start_fx_render_original"})
 RENDER_DATA=frozenset(PRIVATE_OPENING_INPUTS)
+MATERIAL_RULES=frozenset({"cup_original_opening_material_mips","cup_original_opening_attach_material_mips"})
+MATERIAL_ATTACH=frozenset({"cup_opening_fx_views_attach"})
 CAMERA_ENGINE=frozenset({"cup_boot_camera_reset_original","cup_boot_renderer_setup_original",
                          "cup_boot_renderer_awake_original","cup_boot_renderer_base_awake",
                          "cup_boot_renderer_transform_cached"})
@@ -66,19 +68,19 @@ ENTRY_ADAPTER=frozenset({"cup_original_startup_open","cup_original_startup_tick"
                     "cup_original_loader_step"})
 PROVIDER=frozenset({"cup_original_startup_provider_prepare","cup_original_startup_provider_release"})
 ROLES={
-    "runtime":(RUNTIME,{"cup_levels_verified_source"} | RENDER_METHODS | RENDER_DATA),
+    "runtime":(RUNTIME | MATERIAL_ATTACH,{"cup_levels_verified_source"} | RENDER_METHODS | RENDER_DATA),
     "original-methods":(MANAGED | SETTINGS_METHODS | CLONE_METHODS | CAMERA_METHODS | RENDER_METHODS,
                         {CLONE_ADMISSION,CLONE_STRUCTURE,CLONE_RESOURCE,"cup_boot_start_pipeline_bind"}),
     # The generator also emits a standalone structural test entry. The
     # device uses the boot session instead, so that function may be GC'd.
-    "original-data":(SUPPORT | {"cup_boot_scene_publish"},{BOOT_MATERIALIZER,BOOT_ADMISSION,"cup_title_sprites_bind","cup_boot_sprites_bind",SD_FX_OPEN}),
+    "original-data":(SUPPORT | MATERIAL_RULES | {"cup_boot_scene_publish"},MATERIAL_ATTACH | {BOOT_MATERIALIZER,BOOT_ADMISSION,"cup_title_sprites_bind","cup_boot_sprites_bind",SD_FX_OPEN}),
     "startup-provider":(PROVIDER,
         (MANAGED-{"cup_aot_06000d9b","cup_aot_06000d9c","cup_boot_start_pipeline_bind_original"}) |
         {"cup_scene_destination_start","cup_scene_destination_step","cup_scene_destination_publish_forest",
          CLONE_BIND,"cup_root_pack_forest_contract","cup_original_title_bind_sprites",SD_FX_BIND,SD_FX_CLOSE} |
-        SETTINGS_SESSION | CAMERA_ENGINE | CAMERA_LAYOUT | SDK_OWNER),
+        SETTINGS_SESSION | CAMERA_ENGINE | CAMERA_LAYOUT | SDK_OWNER | {"cup_original_opening_attach_material_mips"}),
 }
-SCHEMA="cuphead-original-startup-link-v2"
+SCHEMA="cuphead-original-startup-link-v3"
 ARM_EXPORT=re.compile(r"^(?:[0-9a-fA-F]+\s+)?([A-Za-z])\s+([A-Za-z_.$][\w.$@]*)$")
 SHA=re.compile(r"[0-9a-f]{64}")
 
@@ -186,7 +188,7 @@ def load_inputs(directory,assembly):
     return paths
 
 
-LINK_REQUIRED=MANAGED | SETTINGS_METHODS | SETTINGS_SESSION | CLONE_METHODS | RUNTIME | SUPPORT | PROVIDER | ENTRY_ADAPTER | SDK_OWNER | TITLE_LOADER | DEVICE_BOOT | CAMERA_METHODS | CAMERA_ENGINE | RENDER_METHODS | {SD_FX_OPEN,SD_FX_CLOSE,"main","aptMainLoop","cup_3ds_hid_poll"}
+LINK_REQUIRED=MATERIAL_RULES | MATERIAL_ATTACH | MANAGED | SETTINGS_METHODS | SETTINGS_SESSION | CLONE_METHODS | RUNTIME | SUPPORT | PROVIDER | ENTRY_ADAPTER | SDK_OWNER | TITLE_LOADER | DEVICE_BOOT | CAMERA_METHODS | CAMERA_ENGINE | RENDER_METHODS | {SD_FX_OPEN,SD_FX_CLOSE,"main","aptMainLoop","cup_3ds_hid_poll"}
 
 
 def check_link(elf,link_map,nm):

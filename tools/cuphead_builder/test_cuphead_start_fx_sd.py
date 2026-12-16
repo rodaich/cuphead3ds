@@ -83,6 +83,8 @@ class OpeningSDTests(unittest.TestCase):
         self.assertIn('.sampler_slot=2u,.resource="_FX"',generated)
         self.assertIn('.sampler_slot=3u,.resource="_FX"',generated)
         self.assertIn('const CupOpeningFxMipRules cup_original_opening_material_mips',generated)
+        self.assertIn('views->rules=&cup_original_opening_material_mips;',generated)
+        self.assertIn('views->require_catalog=1;',generated)
         if shutil.which("cc"):
             with tempfile.TemporaryDirectory() as d:
                 path=Path(d)/"proof.private.c"

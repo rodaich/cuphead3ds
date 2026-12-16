@@ -99,7 +99,14 @@ def emit_private_rules(receipt,match):
     return ('#include "cuphead_opening_fx_views.h"\n'
             'static const CupOpeningFxMipRule rows[] = {\n'+'\n'.join(rows)+'\n};\n'
             'const CupOpeningFxMipRules cup_original_opening_material_mips='
-            '{rows,sizeof rows/sizeof rows[0]};\n')
+            '{rows,sizeof rows/sizeof rows[0]};\n'
+            'int cup_original_opening_attach_material_mips(CupOpeningFxViews *views,CupOpeningSubmitCpu *cpu) {\n'
+            '    if (!views || views->rules || views->require_catalog) return 0;\n'
+            '    views->rules=&cup_original_opening_material_mips;\n'
+            '    views->require_catalog=1;\n'
+            '    if (cup_opening_fx_views_attach(views,cpu)) return 1;\n'
+            '    views->rules=0; views->require_catalog=0;\n'
+            '    return 0;\n}\n')
 
 
 def main():
@@ -128,7 +135,7 @@ def main():
         except (OSError,ValueError,TypeError,KeyError,IndexError):
             pass
     print(f"Original Windows opening archived material: phase={result} native_rules={str(emitted).lower()} live_wrapper=false azahar=false")
-    return 0 if result=="unique" else 1
+    return 0 if emitted else 1
 
 
 if __name__=="__main__":
