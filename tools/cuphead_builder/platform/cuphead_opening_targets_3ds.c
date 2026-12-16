@@ -1,0 +1,105 @@
+#include "cuphead_opening_targets_3ds.h"
+#include "cuphead_object_arena.h"
+#include "cuphead_scene_membership.h"
+
+static int apart(const void *a,size_t na,const void *b,size_t nb)
+{
+    const uintptr_t x=(uintptr_t)a,y=(uintptr_t)b;
+    return a && b && na && nb && na<=UINTPTR_MAX-x && nb<=UINTPTR_MAX-y &&
+        (x+na<=y || y+nb<=x);
+}
+
+static int scaled_storage(const CupOpeningTargets3ds *s,const CupOpeningRasterSurface *d)
+{
+    const C3D_RenderTarget *rt=s->offscreen->target;
+    const size_t n=CUP_OPENING_RT_BYTES;
+    if (!rt || rt->linked || !s->offscreen->linear || ((uintptr_t)s->offscreen->linear&127u) ||
+        rt->frameBuf.width!=CUP_OPENING_RT_WIDTH || rt->frameBuf.height!=CUP_OPENING_RT_HEIGHT ||
+        rt->frameBuf.colorFmt!=GPU_RB_RGBA8 || rt->frameBuf.depthFmt!=GPU_RB_DEPTH24_STENCIL8 ||
+        !d || d->width!=CUP_OPENING_SCANOUT_W || d->height!=CUP_OPENING_SCANOUT_H ||
+        d->stride!=CUP_OPENING_SCANOUT_W*4u || d->bytes!=n) return 0;
+    const void *slots[]={rt->frameBuf.colorBuf,rt->frameBuf.depthBuf,s->offscreen->linear,d->rgba,s->scanout->bgr};
+    for (unsigned i=0;i<sizeof slots/sizeof slots[0];++i)
+        for (unsigned j=0;j<i;++j)
+            if (!apart(slots[i],i==4 ? CUP_OPENING_SCANOUT_BYTES : n,slots[j],n)) return 0;
+    return 1;
+}
+
+static int context_current(const CupOpeningTargets3ds *s,uint32_t g,uint32_t e)
+{
+    return s && s->owner==s && g && g==s->generation && g==cup_rt_generation() &&
+        e && e==cup_u_scene_membership_world_epoch(g) &&
+        s->boot->owner==s->boot && s->boot->generation==g && s->boot->session.boot_epoch==e &&
+        s->offscreen->owner==s->offscreen && !s->offscreen->busy &&
+        s->scanout->owner==s->scanout && s->scanout->scene==&s->boot->opening_frame &&
+        s->scanout->camera==s->offscreen->camera && s->offscreen->camera &&
+        s->scanout->awake==s->offscreen->awake && s->scanout->layout==s->offscreen->layout &&
+        s->lease->owner==s->lease && s->lease->generation==g &&
+        s->lease->read==cup_opening_targets_3ds_read && s->lease->context==s;
+}
+
+static int authored(const CupOpeningTargets3ds *s,uint32_t g,uint32_t e,CupOpeningCameraComponents *out)
+{
+    return s->offscreen->camera->generation==g && s->offscreen->camera->epoch==e &&
+        cup_opening_camera_instance_read(s->offscreen->camera,s->offscreen->awake,s->offscreen->layout,out) &&
+        out->camera && out->effect && out->renderer_camera;
+}
+
+static int same_camera(CupOpeningCameraComponents a,CupOpeningCameraComponents b)
+{
+    return a.camera==b.camera && a.effect==b.effect && a.renderer_camera==b.renderer_camera;
+}
+
+int cup_opening_targets_3ds_bind(CupOpeningTargets3ds *s,const CupOriginalDeviceBoot *boot,
+    const CupOpeningOffscreen3ds *offscreen,const CupOpeningScanout3ds *scanout,CupOpeningTargetLease *lease)
+{
+    if (!s || s->owner || !boot || boot->attempted || !offscreen || !scanout ||
+        scanout->owner!=scanout || scanout->scene!=&boot->opening_frame || !lease ||
+        !cup_opening_target_lease_bind(lease,cup_opening_targets_3ds_read,s))
+        return 0;
+    *s=(CupOpeningTargets3ds){.owner=s,.boot=boot,.offscreen=offscreen,.scanout=scanout,
+        .lease=lease,.generation=lease->generation};
+    return 1;
+}
+
+int cup_opening_targets_3ds_register(CupOpeningTargets3ds *s,uint32_t epoch,unsigned char *source,
+    unsigned char *destination,const CupOpeningRasterSurface *d)
+{
+    CupOpeningCameraComponents camera;
+    if (!s || !context_current(s,s->generation,epoch) || s->pair.revision || s->lease->held.frame ||
+        s->lease->busy || s->boot->session.phase!=CUP_ORIGINAL_BOOT_OPENING ||
+        !authored(s,s->generation,epoch,&camera) || !scaled_storage(s,d) ||
+        !source || !destination || source==destination ||
+        cup_rt_typeof(source)!=CUP_U_OPENING_RENDER_TEXTURE ||
+        cup_rt_typeof(destination)!=CUP_U_OPENING_RENDER_TEXTURE)
+        return 0;
+    s->camera=camera;
+    s->target=s->offscreen->target;
+    s->depth=s->target->frameBuf.depthBuf;
+    s->linear=s->offscreen->linear;
+    s->destination=d;
+    s->pair=(CupOpeningTargetPair){source,destination,s->target->frameBuf.colorBuf,d->rgba,1};
+    s->epoch=epoch;
+    return 1;
+}
+
+int cup_opening_targets_3ds_read(void *ctx,const CupOpeningCameraComponents *camera,uint32_t g,
+    uint32_t e,uint32_t frame,CupOpeningTargetPair *out)
+{
+    const CupOpeningTargets3ds *s=ctx;
+    CupOpeningCameraComponents observed;
+    if (!out || !camera || !context_current(s,g,e) || e!=s->epoch || !s->pair.revision ||
+        !s->boot->opening_drawing || !s->boot->session.busy ||
+        s->boot->session.phase!=CUP_ORIGINAL_BOOT_OPENING || !frame || frame!=s->boot->session.frame ||
+        !s->boot->opening_frame.busy || s->boot->opening_frame.failed ||
+        frame!=s->boot->opening_frame.last_frame ||
+        !same_camera(*camera,s->camera) || !authored(s,g,e,&observed) || !same_camera(observed,s->camera) ||
+        s->offscreen->target!=s->target || s->offscreen->linear!=s->linear ||
+        !scaled_storage(s,s->destination) || s->target->frameBuf.colorBuf!=s->pair.source_view ||
+        s->target->frameBuf.depthBuf!=s->depth || s->destination->rgba!=s->pair.destination_view ||
+        cup_rt_typeof(s->pair.source)!=CUP_U_OPENING_RENDER_TEXTURE ||
+        cup_rt_typeof(s->pair.destination)!=CUP_U_OPENING_RENDER_TEXTURE)
+        return 0;
+    *out=s->pair;
+    return 1;
+}

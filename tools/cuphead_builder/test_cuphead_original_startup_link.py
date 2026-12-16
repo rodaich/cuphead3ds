@@ -39,7 +39,7 @@ class OriginalStartupLinkTests(unittest.TestCase):
         self.assertEqual(native,link.PLATFORM_ONLY)
         self.assertFalse(set(units)&set(link.sources(link.NATIVE)))
         self.assertNotIn(link.PRIVATE_CAMERA_UNIT,units)
-        self.assertEqual(set(link.sdk_units(private=True))-set(units),{link.PRIVATE_CAMERA_UNIT})
+        self.assertEqual(set(link.sdk_units(private=True))-set(units),{link.PRIVATE_CAMERA_UNIT, link.PLATFORM/"cuphead_opening_targets_3ds.c"})
         self.assertIn(link.PLATFORM/"cuphead_title_pica_session.c",units)
         self.assertIn(link.PLATFORM/"cuphead_original_startup_adapter_3ds.c",units)
         self.assertIn(link.PLATFORM/"cuphead_startup_platform_owner_3ds.c",units)
