@@ -27,8 +27,8 @@ typedef struct {
     CupOpeningOffscreenDraw draw;
     /* Independent typed lease context. NULL keeps legacy single-owner callbacks. */
     void *target_context;
-    /* Optional production source hook. When provided, bind installs the
-     * dedicated source callback, preserving the CPU material path. */
+    /* When supplied, bind owns both source and destination of the exact
+     * active CPU draw. Existing source or publish hooks are refused. */
     int (*describe_source)(void *,const CupOpeningCpuTicket *,const CupOpeningSampleRoute *,
                            const unsigned char *,CupOpeningCameraSourceBinding *);
 } CupOpeningCameraPassOps;
@@ -38,6 +38,7 @@ typedef struct CupOpeningCameraPass3ds {
     CupOpeningOffscreen3ds *offscreen;
     CupOpeningScanout3ds *scanout;
     CupOpeningCameraPassOps ops;
+    CupOpeningSubmitCpu *cpu;
     CupOpeningSceneTargets targets;
     CupOpeningRasterSurface source;
     CupOpeningMip source_mip;

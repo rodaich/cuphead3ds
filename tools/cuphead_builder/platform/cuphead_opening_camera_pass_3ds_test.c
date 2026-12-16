@@ -1,7 +1,7 @@
 #include "cuphead_opening_camera_pass_3ds.h"
 #include <assert.h>
 
-static unsigned char tinted[CUP_OPENING_RT_BYTES],source_pixels[CUP_OPENING_RT_BYTES],
+static _Alignas(128) unsigned char tinted[CUP_OPENING_RT_BYTES],source_pixels[CUP_OPENING_RT_BYTES],
     scanout_pixels[CUP_OPENING_SCANOUT_BYTES],dest_pixels[CUP_OPENING_RT_BYTES];
 static unsigned char source,dest,fx,material;
 static CupOpeningCameraPass3ds pass;
@@ -65,7 +65,7 @@ static int draw(void *ctx,const CupOpeningCameraComponents *c)
     assert(ctx==&pass && c->effect==&fx && reserved==released+1 && pass.busy);
     assert(!services.compose(&pass,generation,epoch,scene.last_frame,&fx,&scene.targets));
     ++drawn;
-    return !refuse;
+    return refuse!=1;
 }
 int cup_opening_offscreen_3ds_render(CupOpeningOffscreen3ds *v,uint32_t g,uint32_t e,uint32_t frame,
     const unsigned char *effect,CupOpeningOffscreenDraw callback,void *ctx,const uint8_t **raw)
@@ -76,7 +76,8 @@ int cup_opening_offscreen_3ds_render(CupOpeningOffscreen3ds *v,uint32_t g,uint32
     if (!callback(ctx,&c)) return 0;
     size_t index=(size_t)239*4;
     tinted[index+0]=201;tinted[index+1]=33;tinted[index+2]=22;tinted[index+3]=11;
-    *raw=tinted;
+    v->generation=g;v->last_frame=frame;
+    *raw=refuse==2 ? dest_pixels : tinted;
     return 1;
 }
 static unsigned char lease_context;
@@ -99,6 +100,7 @@ int main(void)
 {
     camera.generation=generation;camera.epoch=epoch;
     offscreen.owner=&offscreen;offscreen.camera=&camera;offscreen.awake=&awake;offscreen.layout=&layout;
+    offscreen.linear=(uint32_t *)(void *)tinted;
     scanout.owner=&scanout;scanout.camera=&camera;scanout.awake=&awake;scanout.layout=&layout;
     scanout.scene=&scene;scanout.bgr=scanout_pixels;
     const CupOpeningCameraPassOps ops={&pass,reserve,match,release,draw,&lease_context,describe_source};
@@ -110,6 +112,10 @@ int main(void)
     assert(services.compose(&pass,generation,epoch,1,&fx,&scene.targets));
     const CupOpeningCpuTicket ticket={generation,epoch,1,0,&source,&dest,&material};
     CupOpeningMip out={0};
+    assert(!cup_opening_camera_pass_3ds_source(&pass,&ticket,&source,&out));
+    cpu.busy=1;cpu.current=&ticket;cpu.frame=1;
+    CupOpeningCpuTicket copied=ticket;
+    assert(!cup_opening_camera_pass_3ds_source(&pass,&copied,&source,&out));
     assert(!cup_opening_camera_pass_3ds_source(&pass,&ticket,&dest,&out) && !out.pixels);
     assert(cup_opening_camera_pass_3ds_source(&pass,&ticket,&source,&out));
     assert(out.pixels==source_pixels && out.width==400 && out.height==240 &&
@@ -130,7 +136,10 @@ int main(void)
            view.wrap_v==CUP_OPENING_MIRROR && view.mip_filter==CUP_OPENING_LINEAR);
     assert(!cup_opening_camera_pass_3ds_publish(&pass,&ticket,&pass.source));
     const CupOpeningRasterSurface image={dest_pixels,400,240,1600,sizeof dest_pixels};
-    assert(cup_opening_camera_pass_3ds_publish(&pass,&ticket,&image));
+    assert(cpu.publish_context==&pass && cpu.publish);
+    assert(!cpu.publish(cpu.publish_context,&copied,&image));
+    assert(cpu.publish(cpu.publish_context,&ticket,&image));
+    cpu.busy=0;cpu.current=0;
     assert(services.finish(&pass,&scene.targets,1) && released==1 && displayed==1);
     assert(!cup_opening_camera_pass_3ds_source(&pass,&ticket,&source,&out));
     assert(!cpu.source_view(cpu.source_context,&ticket,routes,&source,&view) && described==6);
@@ -138,8 +147,11 @@ int main(void)
     assert(!services.compose(&pass,generation,epoch,2,&fx,&scene.targets) && released==2 && displayed==1);
     scene.last_frame=3;refuse=0;
     assert(services.compose(&pass,generation,epoch,3,&fx,&scene.targets));
-    ++epoch;
+    ++offscreen.last_frame;
     assert(!services.active(&pass,&scene.targets));
     assert(!services.finish(&pass,&scene.targets,1) && released==3 && displayed==1 && drawn==3);
+    scene.last_frame=5;refuse=2;
+    assert(!services.compose(&pass,generation,epoch,5,&fx,&scene.targets));
+    assert(reserved==4 && released==4 && displayed==1 && !pass.targets.frame);
     return 0;
 }

@@ -64,6 +64,7 @@ typedef struct {
     int (*source_view)(void *,const CupOpeningCpuTicket *,const CupOpeningSampleRoute *,
                        const unsigned char *,CupOpeningSampler *);
     const CupOpeningCpuTicket *current; /* owned by the synchronous submit */
+    void *publish_context; /* optional dedicated destination owner */
 } CupOpeningSubmitCpu;
 
 /* Valid only for the exact outstanding ticket in this owner and generation.

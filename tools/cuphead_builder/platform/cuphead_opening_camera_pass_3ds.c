@@ -39,13 +39,19 @@ static int matches(CupOpeningCameraPass3ds *s,const CupOpeningSceneTargets *t)
         live(s,t,&camera) && s->ops.matches(targets_context(s),&camera,t)==1 && live(s,t,&camera);
 }
 
+static int readback_current(const CupOpeningCameraPass3ds *s,const CupOpeningSceneTargets *t)
+{
+    return s->offscreen->owner==s->offscreen && !s->offscreen->busy &&
+        s->offscreen->generation==t->generation && s->offscreen->last_frame==t->frame;
+}
+
 static int active(void *ctx,const CupOpeningSceneTargets *t)
 {
     CupOpeningCameraPass3ds *s=ctx;
     if (!s || s->owner!=s || s->busy || !s->targets.frame || !t || !same(t,&s->targets) ||
         !same(t,&s->scanout->scene->targets)) return 0;
     s->busy=1;
-    const int ok=matches(s,t);
+    const int ok=readback_current(s,t) && matches(s,t) && readback_current(s,t);
     s->busy=0;
     return ok;
 }
@@ -66,7 +72,9 @@ static int compose(void *ctx,uint32_t g,uint32_t epoch,uint32_t frame,unsigned c
                                      &request.source,&request.destination)==1;
     const int ok=reserved && matches(s,&request) &&
         cup_opening_offscreen_3ds_render(s->offscreen,g,epoch,frame,fx,s->ops.draw,s->ops.context,&raw) &&
-        cup_opening_unpack_tilted_gx(raw,CUP_OPENING_RT_BYTES,&s->source) && matches(s,&request);
+        readback_current(s,&request) && raw==(const uint8_t *)s->offscreen->linear &&
+        cup_opening_unpack_tilted_gx(raw,CUP_OPENING_RT_BYTES,&s->source) && matches(s,&request) &&
+        readback_current(s,&request);
     if (ok) {
         s->targets=request;
         *out=request;
@@ -83,7 +91,8 @@ static int finish(void *ctx,const CupOpeningSceneTargets *t,int commit)
     if (!s || s->owner!=s || s->busy || !s->targets.frame || !t ||
         t!=&s->scanout->scene->targets) return 0;
     s->busy=1;
-    const int display=commit && same(&s->targets,t) && matches(s,t);
+    const int display=commit && same(&s->targets,t) && readback_current(s,t) &&
+        matches(s,t) && readback_current(s,t);
     const int ok=cup_opening_scanout_3ds_finish(s->scanout,t,display);
     s->ops.release(targets_context(s),&s->targets);
     s->targets.frame=0;
@@ -91,12 +100,19 @@ static int finish(void *ctx,const CupOpeningSceneTargets *t,int commit)
     return ok && (!commit || display);
 }
 
+static int cpu_current(const CupOpeningCameraPass3ds *s,const CupOpeningCpuTicket *t)
+{
+    return !s->ops.describe_source ||
+        (s->cpu->busy && s->cpu->current==t && s->cpu->frame==t->frame && t->pass<3u);
+}
+
 static int ticket_active(CupOpeningCameraPass3ds *s,const CupOpeningCpuTicket *t)
 {
     return s && s->owner==s && t && t->material && s->targets.frame &&
         t->source==s->targets.source && t->destination==s->targets.destination &&
         t->generation==s->targets.generation && t->epoch==s->targets.epoch &&
-        t->frame==s->targets.frame && active(s,&s->targets);
+        t->frame==s->targets.frame && cpu_current(s,t) &&
+        active(s,&s->targets) && cpu_current(s,t);
 }
 
 int cup_opening_camera_pass_3ds_source(CupOpeningCameraPass3ds *s,const CupOpeningCpuTicket *ticket,
@@ -157,12 +173,14 @@ int cup_opening_camera_pass_3ds_bind(CupOpeningCameraPass3ds *s,CupOpeningOffscr
         scanout->owner!=scanout || scanout->camera!=offscreen->camera || scanout->awake!=offscreen->awake ||
         scanout->layout!=offscreen->layout || !ops || !ops->reserve || !ops->matches ||
         !ops->draw || !ops->release || !buf || bytes!=CUP_OPENING_SCANOUT_RGBA_BYTES ||
-        !unity || !cpu || !out ||
-        (ops->describe_source && (cpu->busy || cpu->source_view || cpu->source_context))) return 0;
+        !unity || !cpu || cpu->busy || cpu->current || !out ||
+        (ops->describe_source && (cpu->source_view || cpu->source_context ||
+                                  cpu->publish || cpu->publish_context))) return 0;
     if (!disjoint(buf,bytes,scanout->bgr,CUP_OPENING_SCANOUT_BYTES)) return 0;
     s->offscreen=offscreen;
     s->scanout=scanout;
     s->ops=*ops;
+    s->cpu=cpu;
     s->source=(CupOpeningRasterSurface){buf,CUP_OPENING_SCANOUT_W,CUP_OPENING_SCANOUT_H,
                                         CUP_OPENING_SCANOUT_W*4u,bytes};
     s->source_mip=(CupOpeningMip){buf,bytes,s->source.stride,s->source.width,s->source.height};
@@ -170,6 +188,8 @@ int cup_opening_camera_pass_3ds_bind(CupOpeningCameraPass3ds *s,CupOpeningOffscr
     if (ops->describe_source) {
         cpu->source_context=s;
         cpu->source_view=source_view;
+        cpu->publish_context=s;
+        cpu->publish=cup_opening_camera_pass_3ds_publish;
     }
     *out=(CupOpeningSceneFrameServices){s,compose,active,finish,unity,cpu};
     return 1;

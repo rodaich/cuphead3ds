@@ -116,7 +116,8 @@ static int draw(Submission *s) {
     const int ok=raster(s,&d,&geometry,ps);
     const int closed=!s->config.end_samples || s->config.end_samples(sample_context(s),t)==1;
     if (!ok || !closed || !active(s)) return 0;
-    return s->config.publish(s->config.context,t,&d.scratch)==1;
+    void *destination=s->config.publish_context ? s->config.publish_context : s->config.context;
+    return s->config.publish(destination,t,&d.scratch)==1;
 }
 
 const uint8_t *cup_opening_submit_cpu_fragment_sha256(const CupOpeningSubmitCpu *cfg,

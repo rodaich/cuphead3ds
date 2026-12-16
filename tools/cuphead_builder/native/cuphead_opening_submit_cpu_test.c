@@ -170,7 +170,8 @@ static int split_source(void *ctx,const CupOpeningCpuTicket *t,const CupOpeningS
     return view(&backend,t,r,tex,out);
 }
 static int publish(void *ctx,const CupOpeningCpuTicket *t,const CupOpeningRasterSurface *d) {
-    assert(active(ctx,t) && !sample_ticket && d->rgba==scratch && d->bytes==sizeof scratch);
+    assert(ctx==(mode==24 ? (void *)&source_scope : (void *)&backend));
+    assert(active(&backend,t) && !sample_ticket && d->rgba==scratch && d->bytes==sizeof scratch);
     ++publishes;
     memcpy(target,d->rgba,d->bytes);
     return 1;
@@ -268,6 +269,8 @@ static void strict_material_integration(void) {
         if (mode==23) archive[0]^=1u;
     }
     mode=0;
+    mode=24;
+    backend.publish_context=&source_scope;
     assert(cup_opening_submit_cpu(&backend,generation,epoch,&source,&destination,material,1,&numeric));
     const uint8_t expected[]={11,255,255,255,11,255,255,255};
     assert(fx_reads==3 && publishes==old_count+1 && memcmp(target,expected,sizeof target)==0);
