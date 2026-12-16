@@ -18,7 +18,7 @@ static const CupStageSpritePageRoute routes[2]={{{1,2,0},{2,3,0},{3,4,0},{0,0,0}
 static const CupOpeningDrawRow3ds rows[2]={{&views[0],&mesh_rows[0],&routes[0]},
     {&views[1],&mesh_rows[1],&routes[1]}};
 static const CupOpeningCameraComponents components={&render_obj,&camera_obj,&effect_obj};
-static uint32_t generation=1,epoch=2,revision=3,calls,cleared,sealed,fail_second,no_rows;
+static uint32_t generation=1,epoch=2,revision=3,calls,cleared,sealed,fail_second,no_rows,clear_only,plain_clears,stale_on_clear;
 
 uint32_t cup_rt_generation(void) { return generation; }
 uint32_t cup_u_scene_membership_world_epoch(uint32_t g) { return g==generation ? epoch : 0; }
@@ -64,9 +64,15 @@ bool cup_pica_sprite_end(CupPicaSpriteFrame *r)
 }
 void C3D_FrameBufClear(C3D_FrameBuf *t,C3D_ClearBits flags,u32 color,u32 depth)
 {
-    assert(t==&target.frameBuf && flags==C3D_CLEAR_ALL && color==0x11223344u && depth==0x55667788u &&
-        cache.open && draw.render.owner==&draw.render);
-    ++cleared;
+    assert(t==&target.frameBuf && flags==C3D_CLEAR_ALL && color==0x11223344u && depth==0x55667788u);
+    if (clear_only) {
+        assert(!cache.open && !draw.render.owner && draw.busy);
+        ++plain_clears;
+        if (stale_on_clear) ++revision;
+    } else {
+        assert(cache.open && draw.render.owner==&draw.render);
+        ++cleared;
+    }
 }
 
 bool cup_original_device_boot_submit_opening_mesh(CupOriginalDeviceBoot *b,uint32_t g,uint32_t e,uint32_t frame,
@@ -90,7 +96,12 @@ static int capture(void *ctx,const CupOpeningCameraComponents *cam,uint32_t g,ui
     assert(ctx==&draw && g==generation && e==epoch && frame==boot.session.frame &&
         rev==revision && cam->camera==&camera_obj && draw.busy);
     assert(!cup_opening_draw_3ds_render(&draw,cam));
-    *p=(CupOpeningDrawPlan3ds){rows,no_rows?0u:2u,0x3f800000u,0x11223344u,0x55667788u};
+    if (clear_only) {
+        *p=(CupOpeningDrawPlan3ds){clear_only==2?rows:NULL,0,0,0x11223344u,0x55667788u,
+                                   clear_only==3?2u:CUP_OPENING_CLEAR_ONLY_VERIFIED};
+    } else {
+        *p=(CupOpeningDrawPlan3ds){rows,no_rows?0u:2u,0x3f800000u,0x11223344u,0x55667788u,0};
+    }
     return 1;
 }
 static bool sprite_auth(void *c,uint32_t g,uint32_t e,uint32_t f,uint32_t r,
@@ -120,6 +131,19 @@ int main(void)
     assert(cup_opening_draw_3ds_render(&draw,&components) && cleared==1 && sealed==1 && calls==2);
     boot.session.frame=2;offscreen.last_frame=2;views[0].frame=2;views[1].frame=2;fail_second=1;
     assert(!cup_opening_draw_3ds_render(&draw,&components) && cleared==2 && sealed==2 && calls==4);
+    boot.session.frame=3;offscreen.last_frame=3;
+    clear_only=2;
+    assert(!cup_opening_draw_3ds_render(&draw,&components) && !plain_clears);
+    clear_only=3;
+    assert(!cup_opening_draw_3ds_render(&draw,&components) && !plain_clears);
+    clear_only=1;
+    cache.open=true;
+    assert(!cup_opening_draw_3ds_render(&draw,&components) && !plain_clears);
+    cache.open=false;
+    assert(cup_opening_draw_3ds_render(&draw,&components) && plain_clears==1 && sealed==2 && calls==4);
+    boot.session.frame=4;offscreen.last_frame=4;
+    stale_on_clear=1;
+    assert(!cup_opening_draw_3ds_render(&draw,&components) && plain_clears==2 && sealed==2 && calls==4);
     ++epoch;
     assert(!cup_opening_draw_3ds_render(&draw,&components) && cleared==2 && sealed==2);
     return 0;

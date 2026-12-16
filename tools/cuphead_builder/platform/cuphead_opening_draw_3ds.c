@@ -52,8 +52,17 @@ int cup_opening_draw_3ds_render(void *context,const CupOpeningCameraComponents *
     int ok=0;
     CupOpeningDrawPlan3ds plan={0};
     if (s->ops.capture(s->ops.context,camera,g,epoch,frame,revision,&plan)!=1 ||
-        !current(s,camera,g,epoch,frame,revision) || !plan.rows || !plan.count || plan.count>256u ||
-        !plan.aspect_binary32) goto done;
+        !current(s,camera,g,epoch,frame,revision)) goto done;
+    if (plan.clear_only) {
+        if (plan.clear_only!=CUP_OPENING_CLEAR_ONLY_VERIFIED || plan.rows || plan.count ||
+            plan.aspect_binary32 || s->pages->open || s->render.owner) goto done;
+        /* No submitted sprites and no page cache work in this original
+         * camera pass. Still refuse if any scoped binding changes. */
+        C3D_RenderTargetClear(s->offscreen->target,C3D_CLEAR_ALL,plan.clear_color,plan.clear_depth_stencil);
+        ok=current(s,camera,g,epoch,frame,revision);
+        goto done;
+    }
+    if (!plan.rows || !plan.count || plan.count>256u || !plan.aspect_binary32) goto done;
     for (uint32_t i=0;i<plan.count;++i) {
         const CupOpeningDrawRow3ds *r=&plan.rows[i];
         if (!r->projection || r->projection->camera!=camera->camera ||

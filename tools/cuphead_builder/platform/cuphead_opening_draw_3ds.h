@@ -9,10 +9,13 @@ typedef struct {
     const CupStageSpritePageRoute *route;
 } CupOpeningDrawRow3ds;
 
+enum { CUP_OPENING_CLEAR_ONLY_VERIFIED=1u };
+
 typedef struct {
     const CupOpeningDrawRow3ds *rows;
     uint32_t count,aspect_binary32;
     uint32_t clear_color,clear_depth_stencil; /* verified Citro3D packed words */
+    uint32_t clear_only; /* explicit admission; missing rows are not an empty camera pass */
 } CupOpeningDrawPlan3ds;
 
 typedef struct {
@@ -20,6 +23,9 @@ typedef struct {
     /* Observe the complete original ordered draws for this exact active
      * camera. Must certify full viewport, full color/depth/stencil clear,
      * supported one-plane sprite geometry and material-only submission.
+     * An independently verified original clear-only pass sets clear_only
+     * and leaves rows, count and aspect zero. An empty scene census or missing
+     * draw inventory is not such proof. Preserve clear words exactly.
      * Canvas, overlays, other draw modes or guessed values are not allowed.
      * Row records and GPU inputs remain immutable through this callback. */
     int (*capture)(void *,const CupOpeningCameraComponents *,uint32_t,uint32_t,uint32_t,uint32_t,
