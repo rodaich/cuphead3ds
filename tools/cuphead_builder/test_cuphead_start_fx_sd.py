@@ -1,11 +1,14 @@
+from copy import deepcopy
 import hashlib
+import json
 import os
 from pathlib import Path
 import subprocess
 import tempfile
 import unittest
 
-from tools.cuphead_builder.cuphead_start_fx_sd import NATIVE_NAME, SD_RELATIVE, stage_opening_sd
+from tools.cuphead_builder.cuphead_opening_trace_material_identity import match_material
+from tools.cuphead_builder.cuphead_start_fx_sd import MIP_INDEX_NAME, NATIVE_NAME, SD_RELATIVE, stage_opening_sd
 
 DATA=bytes(range(48))
 DIGEST="0"*64
@@ -34,6 +37,10 @@ class OpeningSDTests(unittest.TestCase):
             self.assertEqual(data,target/"sd"/SD_RELATIVE)
             self.assertEqual(c,target/NATIVE_NAME)
             self.assertEqual(data.read_bytes(),DATA)
+            self.assertFalse((target/"sd"/MIP_INDEX_NAME).exists())
+            index=json.loads((target/MIP_INDEX_NAME).read_text(encoding="ascii"))
+            self.assertEqual(index["rows"][0]["mips"],[hashlib.sha256(s).hexdigest() for s in
+                             (DATA[:32],DATA[32:])])
             self.assertIn(f'"/{SD_RELATIVE}"',c.read_text())
             self.assertIn("&cup_original_screen_fx_bc3",c.read_text())
             with self.assertRaises(FileExistsError):
@@ -55,6 +62,37 @@ class OpeningSDTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 stage_opening_sd(target,*args)
             self.assertFalse(target.exists())
+
+    def test_trace_identity_requires_unique_exact_slice(self):
+        with tempfile.TemporaryDirectory() as d:
+            root=Path(d)
+            target=root/"private"
+            stage_opening_sd(target,*self.inputs(root))
+            index=json.loads((target/MIP_INDEX_NAME).read_text(encoding="ascii"))
+        view=dict(format="DXGI_FORMAT_BC3_UNORM",levels=1,samples=1,quality=0,mip=1,width=4,height=2)
+        row=dict(role="material",resource="_FX",texture_slot=6,sampler_slot=2,view=view,
+                 selected_mip_sha256=hashlib.sha256(DATA[32:]).hexdigest())
+        capture=dict(schema="cuphead-opening-stock-views-v1",shader_pass=1,draw_call=10,
+                     shader_sha256="a"*64,rows=[row,dict(row,sampler_slot=3)])
+        phase,found=match_material(capture,index)
+        self.assertEqual(phase,"unique")
+        self.assertEqual((found["row"],found["mip"],found["width"],found["height"]),(0,1,4,2))
+        self.assertFalse(found["live_material_wrapper_verified"])
+        for field,wrong in (("mip",0),("width",3),("height",1)):
+            with self.subTest(field=field):
+                old=view[field];view[field]=wrong
+                self.assertEqual(match_material(capture,index),("missing",None))
+                view[field]=old
+        changed=deepcopy(index)
+        changed["rows"].append(dict(index["rows"][0],row=1,offset=len(DATA)))
+        changed["bytes"]*=2
+        self.assertEqual(match_material(capture,changed),("ambiguous",None))
+        changed["rows"][1]["offset"]+=1
+        with self.assertRaises(ValueError):
+            match_material(capture,changed)
+        capture["rows"][1]["texture_slot"]=7
+        with self.assertRaises(ValueError):
+            match_material(capture,index)
 
     @unittest.skipUnless(os.environ.get("CUPHEAD_CTRU_SRC"),"local pinned SDK headers not supplied")
     def test_generated_route_calls_sdk_with_paired_catalogs(self):

@@ -220,6 +220,11 @@ jobs:
         continue-on-error: true
         shell: pwsh
         run: python -m tools.cuphead_builder.cuphead_opening_trace_view_receipt "$env:RUNNER_TEMP/cuphead-audio-private" "$env:RUNNER_TEMP/cuphead-audio-private/opening-dxbc.private.json"
+      - name: Match the original selected material mip to the private SD archive
+        if: ${{ !cancelled() && matrix.launch == 'graphical-trace' }}
+        continue-on-error: true
+        shell: pwsh
+        run: python -m tools.cuphead_builder.cuphead_opening_trace_material_identity "$env:RUNNER_TEMP/cuphead-audio-private" "$env:RUNNER_TEMP/cuphead-audio-private/opening-sd.private"
       - name: Compare sparse original opening reference pixels privately
         if: ${{ !cancelled() && matrix.launch == 'graphical-trace' }}
         continue-on-error: true
