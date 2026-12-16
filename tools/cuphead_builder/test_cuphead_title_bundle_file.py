@@ -1,10 +1,59 @@
-import ctypes as C
 from hashlib import sha256
+import os
 from pathlib import Path
 import shutil
 import subprocess
 import tempfile
 import unittest
+
+
+# Keep each FILE and its consumer in one C runtime, especially on Windows
+# where Python and MinGW executables can use different CRT implementations.
+DRIVER=r"""
+#include "cuphead_title_bundle_file.h"
+#include "cuphead_sha256.h"
+#include <stdlib.h>
+#include <string.h>
+
+static unsigned char data[125002];
+
+static int verify(const char *path,uint32_t file_bytes,uint32_t expected_bytes,
+                  const unsigned char digest[32],int expected)
+{
+    FILE *stream=fopen(path,"wb");
+    if (!stream) return 0;
+    const int written=fwrite(data,1,file_bytes,stream)==file_bytes;
+    if (fclose(stream)!=0 || !written) return 0;
+    stream=fopen(path,"rb");
+    if (!stream) return 0;
+    unsigned char scratch[513];
+    const int actual=cup_title_bundle_verify_file(stream,expected_bytes,digest,scratch,sizeof(scratch));
+    const int correct=actual==expected && (!actual || ftell(stream)==0);
+    return fclose(stream)==0 && correct;
+}
+
+int main(int argc,char **argv)
+{
+    if (argc!=4 || strlen(argv[3])!=64) return 2;
+    unsigned long n=strtoul(argv[2],NULL,10);
+    if (!n || n>=sizeof(data)) return 2;
+    unsigned char digest[32];
+    for (unsigned i=0;i<32;++i) {
+        unsigned value;
+        if (sscanf(argv[3]+2u*i,"%2x",&value)!=1) return 2;
+        digest[i]=(unsigned char)value;
+    }
+    for (uint32_t i=0;i<n;++i) data[i]=(unsigned char)(n-i);
+    if (!cup_sha256_matches(data,(uint32_t)n,digest)) return 3;
+    const uint32_t bytes=(uint32_t)n;
+    if (!verify(argv[1],bytes,bytes,digest,1)) return 4;
+    if (!verify(argv[1],bytes+1,bytes,digest,0)) return 5;
+    if (!verify(argv[1],bytes-1,bytes,digest,0)) return 6;
+    if (!verify(argv[1],bytes,0,digest,0)) return 7;
+    data[0]^=1;
+    return verify(argv[1],bytes,bytes,digest,0)?0:8;
+}
+"""
 
 
 @unittest.skipUnless(shutil.which("cc"), "host C compiler unavailable")
@@ -13,37 +62,17 @@ class TitleBundleFileTests(unittest.TestCase):
         base=Path(__file__).resolve().parent
         with tempfile.TemporaryDirectory() as temp:
             tmp=Path(temp)
-            so=tmp/"native.so"
-            subprocess.run(["cc","-std=c11","-Wall","-Wextra","-Werror","-fsanitize=undefined",
-                            "-shared","-fPIC","-I",str(base/"native"),
+            fixture=tmp/"test.c"
+            fixture.write_text(DRIVER,encoding="ascii")
+            exe=tmp/("bundle-test.exe" if os.name=="nt" else "bundle-test")
+            # GNU MinGW used by the converter job does not provide libubsan.
+            sanitizer=[] if os.name=="nt" else ["-fsanitize=undefined","-fno-sanitize-recover=undefined"]
+            subprocess.run(["cc","-std=c11","-Wall","-Wextra","-Werror",*sanitizer,
+                            "-I",str(base/"native"),"-I",str(base/"platform"),str(fixture),
                             str(base/"native/cuphead_sha256.c"),
-                            str(base/"platform/cuphead_title_bundle_file.c"),"-o",str(so)],check=True)
-            lib=C.CDLL(str(so))
-            libc=C.CDLL(None)
-            libc.fopen.argtypes=[C.c_char_p,C.c_char_p]
-            libc.fopen.restype=C.c_void_p
-            libc.ftell.argtypes=[C.c_void_p]
-            libc.ftell.restype=C.c_long
-            libc.fclose.argtypes=[C.c_void_p]
-            validate=lib.cup_title_bundle_verify_file
-            validate.argtypes=[C.c_void_p,C.c_uint32,C.c_void_p,C.c_void_p,C.c_uint32]
-            memory=lib.cup_sha256_matches
-            memory.argtypes=[C.c_void_p,C.c_uint32,C.c_void_p]
-            scratch=C.create_string_buffer(513)
-            path=tmp/"bundle"
+                            str(base/"platform/cuphead_title_bundle_file.c"),"-o",str(exe)],check=True)
             for n in (1,55,56,63,64,65,511,512,513,4097,125001):
-                body=bytes((n-i)&255 for i in range(n))
-                digest=C.create_string_buffer(sha256(body).digest(),32)
-                self.assertEqual(memory(body,n,digest),1)
-                for data,size,expected in ((body,n,1),(body+b"X",n,0),(body[:-1],n,0),
-                                            (b"Z"+body[1:],n,0),(body,0,0)):
-                    with self.subTest(n=n,size=size,actual=len(data),expected=expected):
-                        path.write_bytes(data)
-                        fp=libc.fopen(str(path).encode(),"rb".encode())
-                        self.assertTrue(fp)
-                        try:
-                            self.assertEqual(validate(fp,size,digest,scratch,len(scratch)),expected)
-                            if expected:
-                                self.assertEqual(libc.ftell(fp),0)
-                        finally:
-                            self.assertEqual(libc.fclose(fp),0)
+                with self.subTest(n=n):
+                    body=bytes((n-i)&255 for i in range(n))
+                    subprocess.run([str(exe),str(tmp/"bundle"),str(n),sha256(body).hexdigest()],
+                                   check=True)
