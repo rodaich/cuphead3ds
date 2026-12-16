@@ -124,6 +124,16 @@ static CupStartFxMipProof expected_mip,wrong_mip;
 static CupOpeningFxMipRule proof_rows[2];
 static const CupOpeningFxMipRules proof_table={proof_rows,2};
 static const unsigned char shader_id[32]={0xAD};
+static int compiled_shader_mode;
+const uint8_t *cup_opening_submit_cpu_fragment_sha256(const CupOpeningSubmitCpu *submit,
+    const CupOpeningCpuTicket *t)
+{
+    static const uint8_t different[32]={0xAC};
+    if (!submit || !submit->busy || submit->current!=t ||
+        cup_rt_generation()!=t->generation || compiled_shader_mode==1) return 0;
+    return compiled_shader_mode==2 ? different : shader_id;
+}
+
 static int attest(void *ctx,const CupOpeningCpuTicket *t,const CupOpeningSampleRoute *r,
                   const unsigned char *texture,CupOpeningFxViewBinding *out)
 {
@@ -139,8 +149,8 @@ static int attest(void *ctx,const CupOpeningCpuTicket *t,const CupOpeningSampleR
     if (view_mode==4) --out->width;
     if (view_mode==5) out->texture=0;
     if (view_mode==6) out->route=fx_routes;
-    if (view_mode==7) out->archive_mip=0;
-    if (view_mode>=8) {
+    if (view_mode==7 || view_mode==11) out->archive_mip=0;
+    if (view_mode>=8 && view_mode<=10) {
         wrong_mip=expected_mip;
         if (view_mode==8) wrong_mip.bundle_sha256[0]='f';
         if (view_mode==9) wrong_mip.row_digest[0]^=1;
@@ -218,6 +228,22 @@ int bind_fx_views(void *data,const unsigned char *hash,const unsigned char *mip_
         b.mip_filter!=CUP_OPENING_LINEAR) return 4;
     view_mode=10;
     if (cup_opening_fx_views_material(&v,&t,fx_routes+2,image,&b) || reads!=2) return 8;
+    if (!cup_opening_fx_views_end(&v,&t)) return 11;
+    ++t.frame;
+    v.rules=&proof_table;
+    submit.busy=1;submit.current=&t;
+    compiled_shader_mode=1;
+    if (submit.begin_samples(submit.sample_context,&t)) return 12;
+    compiled_shader_mode=0;
+    if (!submit.begin_samples(submit.sample_context,&t)) return 13;
+    view_mode=0; /* Callback's legacy proof cannot override strict selection. */
+    if (submit.material_view(submit.sample_context,&t,fx_routes+1,image,&b) || reads!=2) return 14;
+    view_mode=11;
+    compiled_shader_mode=2;
+    if (submit.material_view(submit.sample_context,&t,fx_routes+1,image,&b) || reads!=2) return 15;
+    compiled_shader_mode=0;
+    if (!submit.material_view(submit.sample_context,&t,fx_routes+1,image,&b) || reads!=3 ||
+        !b.mips || b.mips->pixels!=rgba) return 16;
     view_mode=0;
     if (!cup_rt_bind_arena(arena,sizeof arena) ||
         cup_opening_fx_views_material(&v,&t,fx_routes+1,image,&a) ||

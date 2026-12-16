@@ -43,6 +43,11 @@ typedef struct {
     CupStartFxPayload *payload;
     void *encoded,*rgba;
     uint32_t encoded_capacity,rgba_capacity;
+    /* If supplied, the rule table is selected using the actual busy CPU
+       owner, never an identity or mip proof supplied by describe(). */
+    const CupOpeningFxMipRules *rules;
+    const CupOpeningSubmitCpu *submit;
+    const CupOpeningFxMipRules *draw_rules;
     CupStartFxDrawPool pool;
     const CupOpeningCpuTicket *ticket_address;
     CupOpeningCpuTicket ticket;

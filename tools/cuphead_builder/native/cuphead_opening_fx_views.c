@@ -60,8 +60,10 @@ int cup_opening_fx_views_attach(CupOpeningFxViews *v,CupOpeningSubmitCpu *submit
 {
     if (!v || !submit || submit->busy || submit->sample_context || submit->material_view ||
         submit->begin_samples || submit->end_samples || (!submit->view && !submit->source_view) || !submit->material_texture ||
-        v->busy || v->ticket_address || !v->describe || !v->payload ||
+        v->busy || v->ticket_address || v->submit || !v->describe || !v->payload ||
+        (v->rules && (!v->rules->rows || !v->rules->count || v->rules->count>CUP_OPENING_FX_MAX_MIP_RULES)) ||
         !v->encoded || !v->encoded_capacity || !v->rgba || !v->rgba_capacity) return 0;
+    v->submit=submit;
     submit->sample_context=v;
     submit->begin_samples=cup_opening_fx_views_begin;
     submit->end_samples=cup_opening_fx_views_end;
@@ -75,10 +77,13 @@ int cup_opening_fx_views_begin(void *ctx,const CupOpeningCpuTicket *t)
     if (!v || !t || v->ticket_address || v->busy || !v->describe ||
         t->pass>=3 || !t->source || !t->destination || !t->material || t->source==t->destination)
         return 0;
+    if (v->rules && !cup_opening_submit_cpu_fragment_sha256(v->submit,t)) return 0;
+    const CupOpeningFxMipRules *rules=v->rules;
     const uint32_t last=v->pool.key.generation==t->generation ? v->pool.key.draw : 0;
     const CupStartFxDrawKey key={t->generation,t->epoch,t->frame,last+1u};
     if (last==UINT32_MAX || !cup_start_fx_draw_begin(&v->pool,key,v->payload,
         v->encoded,v->encoded_capacity,v->rgba,v->rgba_capacity)) return 0;
+    v->draw_rules=rules;
     v->ticket=*t;
     v->ticket_address=t;
     return 1;
@@ -105,14 +110,20 @@ int cup_opening_fx_views_material(void *ctx,const CupOpeningCpuTicket *t,
         b.min_filter!=b.mag_filter || !filter(b.min_filter) || !filter(b.mip_filter))
         return 0;
     const uint32_t width=info.width>>b.first,height=info.height>>b.first;
-    if (b.width!=(width ? width : 1u) || b.height!=(height ? height : 1u) ||
-        (v->require_mip_proof && !b.archive_mip) ||
-        (b.archive_mip && (b.archive_mip->mip!=b.first || b.archive_mip->width!=b.width ||
-                          b.archive_mip->height!=b.height))) return 0;
+    if (b.width!=(width ? width : 1u) || b.height!=(height ? height : 1u)) return 0;
+    const CupStartFxMipProof *proof=b.archive_mip;
+    if (v->draw_rules) {
+        if (proof) return 0;
+        const uint8_t *digest=cup_opening_submit_cpu_fragment_sha256(v->submit,t);
+        proof=cup_opening_fx_select_mip(v->draw_rules,t,route,digest);
+        if (!proof) return 0;
+    }
+    if ((v->require_mip_proof && !proof) ||
+        (proof && (proof->mip!=b.first || proof->width!=b.width || proof->height!=b.height))) return 0;
     const CupStartFxLinearTexture *chain=0;
     v->busy=1;
-    const int loaded=b.archive_mip ?
-        cup_start_fx_draw_get_proven(&v->pool,v->pool.key,texture,b.archive_mip,&chain) :
+    const int loaded=proof ?
+        cup_start_fx_draw_get_proven(&v->pool,v->pool.key,texture,proof,&chain) :
         cup_start_fx_draw_get(&v->pool,v->pool.key,texture,b.first,b.count,&chain);
     v->busy=0;
     if (!loaded || !chain || !exact(v,t) || chain->count!=1u) return 0;
@@ -125,5 +136,6 @@ int cup_opening_fx_views_end(void *ctx,const CupOpeningCpuTicket *t)
     CupOpeningFxViews *v=ctx;
     if (!exact(v,t) || !cup_start_fx_draw_end(&v->pool,v->pool.key)) return 0;
     v->ticket_address=0;
+    v->draw_rules=0;
     return 1;
 }
