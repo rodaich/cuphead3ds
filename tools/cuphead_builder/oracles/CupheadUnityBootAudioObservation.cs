@@ -852,6 +852,16 @@ public static class CupheadUnityBootAudioObservation
         return BitConverter.ToInt32(BitConverter.GetBytes(value),0);
     }
 
+    private static void OpeningCameraMatrixWords(TextWriter writer,string tag,Matrix4x4 matrix)
+    {
+        writer.Write(tag);
+        // Row-major wire order, independent of Unity's linear indexer/storage.
+        for (int row=0;row<4;++row)
+            for (int column=0;column<4;++column)
+                Word(writer,OpeningCameraFloatWord(matrix[row,column]));
+        writer.WriteLine();
+    }
+
     // A census at the original Blit call, not Unity's draw order. It does not
     // select a camera by name, infer visibility, or mutate any Unity object.
     private static void CaptureOpeningCameraCensus(Texture source,RenderTexture destination,int pass)
@@ -883,7 +893,7 @@ public static class CupheadUnityBootAudioObservation
                 }
             }
             var current=Camera.current;
-            writer.Write("cuphead-opening-camera-census-v1");
+            writer.Write("cuphead-opening-camera-census-v2");
             Word(writer,frame);Word(writer,pass);Word(writer,roots.Length);
             Word(writer,sprites);Word(writer,enabled);Word(writer,otherRenderers);Word(writer,canvases);
             writer.WriteLine();
@@ -903,6 +913,16 @@ public static class CupheadUnityBootAudioObservation
                 Word(writer,OpeningCameraFloatWord(bg.r));Word(writer,OpeningCameraFloatWord(bg.g));
                 Word(writer,OpeningCameraFloatWord(bg.b));Word(writer,OpeningCameraFloatWord(bg.a));
                 writer.WriteLine();
+                // Report the live Unity camera properties, not inferred D3D
+                // constant registers or a claim that these caused the draw.
+                var pixel=current.pixelRect;
+                writer.Write("pixels");
+                Word(writer,OpeningCameraFloatWord(pixel.x));Word(writer,OpeningCameraFloatWord(pixel.y));
+                Word(writer,OpeningCameraFloatWord(pixel.width));Word(writer,OpeningCameraFloatWord(pixel.height));
+                Word(writer,current.cullingMask);
+                writer.WriteLine();
+                OpeningCameraMatrixWords(writer,"view",current.worldToCameraMatrix);
+                OpeningCameraMatrixWords(writer,"projection",current.projectionMatrix);
             }
             Check(Time.frameCount==frame && UnityEngine.SceneManagement.SceneManager.GetActiveScene()==scene &&
                   Camera.current==current,"opening_camera_frame_changed");

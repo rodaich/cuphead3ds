@@ -1,6 +1,6 @@
 import unittest
 
-from tools.cuphead_builder.cuphead_opening_camera_census import parse
+from tools.cuphead_builder.cuphead_opening_camera_census import parse, parse_evidence
 
 BLIT=b"cuphead-opening-material-blit-v1 0 1 2 1\nR 1 1 0 1 0 0\nR 1 1 0 1 0 0\nend\n"
 HEAD=b"cuphead-opening-camera-census-v1 240 2 4 2 1 0 3\n"
@@ -22,6 +22,34 @@ class CensusTests(unittest.TestCase):
         row=parse(HEAD+b"camera 0\nend\n",BLIT)
         self.assertFalse(row["camera_current"])
         self.assertNotIn("target_kind",row)
+
+    def test_v2_preserves_binary32_words_in_private_row_major_order(self):
+        v2=HEAD.replace(b"-v1 ",b"-v2 ")
+        words=tuple(1065353216+i for i in range(16))
+        row=b" ".join(str(n).encode() for n in words)
+        projection=b" ".join(str(n).encode() for n in reversed(words))
+        extra=b"pixels 0 -2147483648 1137180672 1131413504 -1\nview "+row+b"\nprojection "+projection+b"\n"
+        result,private=parse_evidence(v2+CURRENT+extra+b"end\n",BLIT)
+        self.assertTrue(result["camera_matrices_recorded"])
+        self.assertNotIn("view",result)
+        self.assertNotIn("pixel_rect",result)
+        self.assertEqual((private["frame"],private["shader_pass"]),(240,2))
+        self.assertEqual(private["viewport"],(0,-2147483648,1065353216,1065353216))
+        self.assertEqual(private["view"],words)
+        self.assertEqual(private["projection"],tuple(reversed(words)))
+        self.assertEqual(private["pixel_rect"][1],-2147483648)
+        self.assertEqual(private["culling_mask"],-1)
+        self.assertIsNone(parse_evidence(v2+b"camera 0\nend\n",BLIT)[1])
+        for payload in (
+            v2+CURRENT+b"end\n",
+            HEAD+CURRENT+extra+b"end\n",
+            v2+b"camera 0\n"+extra+b"end\n",
+            v2+CURRENT+extra.replace(b"1065353216",b"2139095040",1)+b"end\n",
+            v2+CURRENT+extra.replace(b"-1\nview",b"-2147483649\nview")+b"end\n",
+            v2+CURRENT+extra.replace(b"view ",b"projection ",1)+b"end\n",
+        ):
+            with self.subTest(),self.assertRaises(ValueError):
+                parse_evidence(payload,BLIT)
 
     def test_rejects_other_pass_nan_truncated_and_impossible_count(self):
         for head,camera,tail in ((HEAD.replace(b"240 2",b"240 1"),CURRENT,b"end\n"),
