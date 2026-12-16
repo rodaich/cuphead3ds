@@ -41,6 +41,7 @@ class OriginalStartupLinkTests(unittest.TestCase):
         self.assertIn(link.PLATFORM/"cuphead_title_pica_session.c",units)
         self.assertIn(link.PLATFORM/"cuphead_original_startup_adapter_3ds.c",units)
         self.assertIn(link.PLATFORM/"cuphead_startup_platform_owner_3ds.c",units)
+        self.assertIn(link.PLATFORM/"cuphead_start_fx_file_3ds.c",units)
         self.assertNotIn(link.NATIVE/"cuphead_boot_camera_reset.c",units)
         self.assertNotIn(link.NATIVE/"cuphead_boot_renderer_setup.c",units)
         self.assertNotIn(link.NATIVE/"cuphead_title_preload_names.c",units)

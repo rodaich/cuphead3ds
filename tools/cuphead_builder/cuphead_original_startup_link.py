@@ -205,7 +205,7 @@ def sdk_units():
     """
     platform = tuple(PLATFORM / name for name in (
         "cuphead_original_startup_3ds.c", "cuphead_original_title_loader.c",
-        "cuphead_original_startup_adapter_3ds.c", "cuphead_startup_platform_owner_3ds.c",
+        "cuphead_original_startup_adapter_3ds.c", "cuphead_startup_platform_owner_3ds.c", "cuphead_start_fx_file_3ds.c",
         "cuphead_original_device_boot.c", "cuphead_title_pica_session.c",
         "cuphead_opening_scanout_3ds.c", "cuphead_opening_offscreen_3ds.c",
         "cuphead_opening_camera_pass_3ds.c", "cuphead_opening_draw_3ds.c"))
