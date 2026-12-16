@@ -65,6 +65,10 @@ typedef struct {
                        const unsigned char *,CupOpeningSampler *);
     const CupOpeningCpuTicket *current; /* owned by the synchronous submit */
     void *publish_context; /* optional dedicated destination owner */
+    /* Optional exact storage policy. Runs before any raster write and again
+       before publication. Does not publish or modify the surface. */
+    int (*admit_output)(void *,const CupOpeningCpuTicket *,const CupOpeningRasterSurface *);
+    void *output_context;
 } CupOpeningSubmitCpu;
 
 /* Valid only for the exact outstanding ticket in this owner and generation.

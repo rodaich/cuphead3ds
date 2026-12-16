@@ -200,7 +200,12 @@ static void topology(void) {
 
 /* Controlled pixels only: real CPU submission, texture wrapper, archived mip
  * verification and decode. No original-game state or renderer is asserted. */
-static unsigned fx_reads;
+static unsigned fx_reads,output_checks;
+static int checked_output(void *ctx,const CupOpeningCpuTicket *t,const CupOpeningRasterSurface *r) {
+    assert(ctx==&source_scope && backend.current==t && r->rgba==scratch);
+    ++output_checks;
+    return mode!=25 && (mode!=26 || output_checks==1);
+}
 static int fx_size(void *ctx,uint32_t *out) {
     (void)ctx; *out=32; return 1;
 }
@@ -269,11 +274,21 @@ static void strict_material_integration(void) {
         if (mode==23) archive[0]^=1u;
     }
     mode=0;
+    backend.admit_output=checked_output;
+    backend.output_context=&source_scope;
+    for (mode=25;mode<=26;++mode) {
+        output_checks=0;
+        const unsigned prior_reads=fx_reads;
+        assert(!cup_opening_submit_cpu(&backend,generation,epoch,&source,&destination,material,1,&numeric));
+        assert(output_checks==(mode==25 ? 1u : 2u) && fx_reads==prior_reads+(mode==26));
+        assert(publishes==old_count && memcmp(target,before,sizeof target)==0 && !adapter.busy);
+    }
+    output_checks=0;
     mode=24;
     backend.publish_context=&source_scope;
     assert(cup_opening_submit_cpu(&backend,generation,epoch,&source,&destination,material,1,&numeric));
     const uint8_t expected[]={11,255,255,255,11,255,255,255};
-    assert(fx_reads==3 && publishes==old_count+1 && memcmp(target,expected,sizeof target)==0);
+    assert(output_checks==2 && fx_reads==4 && publishes==old_count+1 && memcmp(target,expected,sizeof target)==0);
     assert(!adapter.busy && !adapter.ticket_address && !backend.busy && !backend.current);
 }
 

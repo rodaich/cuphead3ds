@@ -55,7 +55,12 @@ int main(void)
     assert(src==&source && dest_out==&dest);
     const CupOpeningSceneTargets ticket={gen,world,1,&effect,src,dest_out};
     assert(cup_opening_target_lease_matches(&lease,&actual,&ticket));
+    const CupOpeningCpuTicket cpu={gen,world,1,0,src,dest_out,&effect};
+    CupOpeningRasterSurface fake=dst;fake.rgba=(uint8_t *)other;
+    assert(!cup_opening_targets_3ds_output(&s,&cpu,&fake));
+    assert(cup_opening_targets_3ds_output(&s,&cpu,&dst));
     target.frameBuf.colorBuf=other;
+    assert(!cup_opening_targets_3ds_output(&s,&cpu,&dst));
     assert(!cup_opening_target_lease_matches(&lease,&actual,&ticket));
     target.frameBuf.colorBuf=color;
     dst.rgba=(uint8_t *)other;
@@ -71,6 +76,6 @@ int main(void)
     ++world;
     assert(!cup_opening_target_lease_matches(&lease,&actual,&ticket));
     cup_opening_target_lease_release(&lease,&ticket);
-    assert(!lease.held.frame);
+    assert(!lease.held.frame && !cup_opening_targets_3ds_output(&s,&cpu,&dst));
     return 0;
 }

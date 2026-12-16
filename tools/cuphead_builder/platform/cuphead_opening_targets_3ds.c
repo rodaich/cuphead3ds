@@ -103,3 +103,17 @@ int cup_opening_targets_3ds_read(void *ctx,const CupOpeningCameraComponents *cam
     *out=s->pair;
     return 1;
 }
+
+int cup_opening_targets_3ds_output(void *ctx,const CupOpeningCpuTicket *ticket,const CupOpeningRasterSurface *r)
+{
+    const CupOpeningTargets3ds *s=ctx;
+    CupOpeningTargetPair pair;
+    if (!s || s->owner!=s || !ticket || !r || !s->destination || s->lease->busy) return 0;
+    const CupOpeningSceneTargets *t=&s->lease->held;
+    return t->frame && t->frame==ticket->frame && t->generation==ticket->generation &&
+        t->epoch==ticket->epoch && t->source==ticket->source && t->destination==ticket->destination &&
+        cup_opening_targets_3ds_read(ctx,&s->camera,t->generation,t->epoch,t->frame,&pair) &&
+        r->rgba==pair.destination_view && r->width==s->destination->width &&
+        r->height==s->destination->height && r->stride==s->destination->stride &&
+        r->bytes==s->destination->bytes;
+}

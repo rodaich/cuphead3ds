@@ -95,6 +95,13 @@ static int raster(Submission *s,CupOpeningCpuDraw *d,
                masked ? d->write_mask : 15u,masked ? &d->prior : 0) && active(s);
 }
 
+static int output_current(const Submission *s,const CupOpeningRasterSurface *surface)
+{
+    if (!active(s)) return 0;
+    return !s->config.admit_output ||
+        (s->config.admit_output(s->config.output_context,&s->ticket,surface)==1 && active(s));
+}
+
 static int draw(Submission *s) {
     const CupOpeningCpuTicket *t=&s->ticket;
     CupOpeningCpuDraw d={0};
@@ -103,7 +110,7 @@ static int draw(Submission *s) {
     const CupOpeningFragmentPass *vertex=&cup_original_opening_cpu_vertices[t->pass];
     uint32_t vs[CUP_OPENING_RASTER_WORDS],ps[CUP_OPENING_RASTER_WORDS];
     if (!active(s) || s->config.capture(s->config.context,t,s->numbers,&d)!=1 ||
-        !active(s) || (d.proof!=CUP_OPENING_CPU_STATE &&
+        !output_current(s,&d.scratch) || (d.proof!=CUP_OPENING_CPU_STATE &&
          d.proof!=(CUP_OPENING_CPU_STATE|CUP_OPENING_CPU_MASKED_COLOR)) ||
         !vertex_words(s,vertex,vs) ||
         !cup_opening_pack_fragment_constants(p,&cup_original_opening_fragment_constants[t->pass],
@@ -115,7 +122,7 @@ static int draw(Submission *s) {
     if (s->config.begin_samples && s->config.begin_samples(sample_context(s),t)!=1) return 0;
     const int ok=raster(s,&d,&geometry,ps);
     const int closed=!s->config.end_samples || s->config.end_samples(sample_context(s),t)==1;
-    if (!ok || !closed || !active(s)) return 0;
+    if (!ok || !closed || !output_current(s,&d.scratch)) return 0;
     void *destination=s->config.publish_context ? s->config.publish_context : s->config.context;
     return s->config.publish(destination,t,&d.scratch)==1;
 }
@@ -135,7 +142,7 @@ int cup_opening_submit_cpu(void *ctx,uint32_t generation,uint32_t epoch,unsigned
     CupOpeningSubmitCpu *cfg=ctx;
     if (!cfg || cfg->busy || cfg->current || !cfg->frame || !cfg->active || !cfg->capture ||
         (!cfg->view && (!cfg->source_view || !cfg->material_view)) ||
-        !cfg->publish || (!cfg->begin_samples)!=(!cfg->end_samples) ||
+        !cfg->publish || (cfg->output_context && !cfg->admit_output) || (!cfg->begin_samples)!=(!cfg->end_samples) ||
         ((cfg->sample_context || cfg->material_view) && !cfg->begin_samples) || !generation || !epoch || !src || src==dst || !material || pass>=3 ||
         !numeric || !numeric->sealed || numeric->generation!=generation ||
         numeric->epoch!=epoch || numeric->material!=material)

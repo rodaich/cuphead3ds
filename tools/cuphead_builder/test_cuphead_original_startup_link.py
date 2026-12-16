@@ -174,6 +174,7 @@ class OriginalStartupLinkTests(unittest.TestCase):
             ("original-data","cup_original_opening_material_mips",True),
             ("original-data","cup_opening_fx_views_attach",False),
             ("startup-provider",link.CAMERA_COMPOSE,False),
+            ("startup-provider","cup_opening_targets_3ds_register",False),
         ):
             with self.subTest(role=role,symbol=symbol):
                 def nm(command,_):

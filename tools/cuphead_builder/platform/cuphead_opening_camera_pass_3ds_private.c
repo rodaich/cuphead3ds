@@ -1,6 +1,6 @@
 #include "cuphead_opening_camera_pass_3ds.h"
 #include "cuphead_opening_draw_3ds.h"
-#include "cuphead_opening_target_lease.h"
+#include "cuphead_opening_targets_3ds.h"
 #include "cuphead_object_arena.h"
 
 static int disjoint(const void *a,size_t na,const void *b,size_t nb)
@@ -20,8 +20,9 @@ int cup_original_opening_camera_pass_3ds_bind(CupOpeningCameraPass3ds *pass,
         scanout->owner!=scanout || !draw || draw->owner!=draw || draw->busy ||
         !draw->offscreen || !draw->boot || scanout->scene!=&draw->boot->opening_frame ||
         scanout->scene->owner || draw->boot->attempted || !lease || lease->owner!=lease ||
-        !lease->read || lease->busy || lease->held.frame || !lease->generation ||
+        lease->read!=cup_opening_targets_3ds_read || lease->busy || lease->held.frame || !lease->generation ||
         lease->generation!=cup_rt_generation() || !out || !cpu || cpu->view || !cpu->active ||
+        cpu->admit_output || cpu->output_context ||
         !cpu->capture || !cpu->builtin || !cpu->material_texture || !fx ||
         !disjoint(fx->encoded,fx->encoded_capacity,fx->rgba,fx->rgba_capacity) ||
         !disjoint(fx->encoded,fx->encoded_capacity,rows,bytes) ||
@@ -29,6 +30,10 @@ int cup_original_opening_camera_pass_3ds_bind(CupOpeningCameraPass3ds *pass,
         !disjoint(fx->encoded,fx->encoded_capacity,scanout->bgr,CUP_OPENING_SCANOUT_BYTES) ||
         !disjoint(fx->rgba,fx->rgba_capacity,scanout->bgr,CUP_OPENING_SCANOUT_BYTES)) return 0;
 
+    CupOpeningTargets3ds *registry=lease->context;
+    if (!registry || registry->owner!=registry || registry->lease!=lease ||
+        registry->boot!=draw->boot || registry->offscreen!=draw->offscreen ||
+        registry->scanout!=scanout || registry->generation!=lease->generation) return 0;
     const CupOpeningCameraPass3ds prior_pass=*pass;
     const CupOpeningSubmitCpu prior_cpu=*cpu;
     CupOpeningSceneFrameServices staged={0};
@@ -44,6 +49,8 @@ int cup_original_opening_camera_pass_3ds_bind(CupOpeningCameraPass3ds *pass,
         *cpu=prior_cpu;
         return 0;
     }
+    cpu->admit_output=cup_opening_targets_3ds_output;
+    cpu->output_context=registry;
     *out=staged;
     return 1;
 }

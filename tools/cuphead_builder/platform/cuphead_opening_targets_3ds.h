@@ -31,4 +31,6 @@ int cup_opening_targets_3ds_register(CupOpeningTargets3ds *,uint32_t epoch,
     unsigned char *source,unsigned char *destination,const CupOpeningRasterSurface *);
 int cup_opening_targets_3ds_read(void *,const CupOpeningCameraComponents *,uint32_t,uint32_t,uint32_t,
     CupOpeningTargetPair *);
+/* CPU restricted effect destination, before raster and before publish. */
+int cup_opening_targets_3ds_output(void *,const CupOpeningCpuTicket *,const CupOpeningRasterSurface *);
 #endif
