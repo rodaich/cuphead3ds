@@ -19,4 +19,8 @@ int cup_start_fx_file_3ds_open(CupStartFxFile3ds *,uint32_t,const char *,
     const CupStartFxTexturePlan *,const CupStartFxPayloadCatalog *,
     unsigned char **,uint32_t,CupStartFxTextureInput *);
 int cup_start_fx_file_3ds_close(CupStartFxFile3ds *);
+/* Private aggregate C emitted alongside its exact SD sidecar. Use that unit
+ * in lieu of the separately emitted order, BC3 and sampler catalogs. */
+int cup_original_screen_fx_sd_open(CupStartFxFile3ds *,uint32_t,unsigned char **,uint32_t,
+                                    CupStartFxTextureInput *);
 #endif

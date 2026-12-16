@@ -1,0 +1,95 @@
+import hashlib
+import os
+from pathlib import Path
+import subprocess
+import tempfile
+import unittest
+
+from .cuphead_start_fx_sd import NATIVE_NAME, SD_RELATIVE, stage_opening_sd
+
+DATA=bytes(range(48))
+DIGEST="0"*64
+
+
+class OpeningSDTests(unittest.TestCase):
+    def inputs(self,folder):
+        archive=folder/"input.bin"
+        archive.write_bytes(DATA)
+        source={"bundle_sha":DIGEST,"textures":[["fx",8,4,2,"cab-first",-17]]}
+        order=[("cab-first",-17)]
+        sample=dict(mip_bias_bits=0,filter=1,aniso=0,wrap_u=0,wrap_v=0,wrap_w=0,color_space=0)
+        raw=dict(schema=1,bundle_sha256=DIGEST,bytes=80,
+                 rows=[dict(offset=0,bytes=80,base_bytes=0,format=29,sha256="1"*64,sampler=sample)])
+        bc3=dict(schema=1,bundle_sha256=DIGEST,bytes=len(DATA),
+                 rows=[dict(offset=0,bytes=len(DATA),base_bytes=32,format=12,
+                            sha256=hashlib.sha256(DATA).hexdigest())])
+        return archive,source,order,raw,bc3
+
+    def test_layout_exact_and_never_overwrites(self):
+        with tempfile.TemporaryDirectory() as d:
+            root=Path(d)
+            args=self.inputs(root)
+            target=root/"private"
+            data,c=stage_opening_sd(target,*args)
+            self.assertEqual(data,target/"sd"/SD_RELATIVE)
+            self.assertEqual(c,target/NATIVE_NAME)
+            self.assertEqual(data.read_bytes(),DATA)
+            self.assertIn(f'"/{SD_RELATIVE}"',c.read_text())
+            self.assertIn("&cup_original_screen_fx_bc3",c.read_text())
+            with self.assertRaises(FileExistsError):
+                stage_opening_sd(target,*args)
+            self.assertEqual(data.read_bytes(),DATA)
+
+    def test_wrong_hash_or_layout_leaves_no_stage(self):
+        with tempfile.TemporaryDirectory() as d:
+            root=Path(d)
+            args=self.inputs(root)
+            archive,_,_,_,bc3=args
+            target=root/"private"
+            archive.write_bytes(bytes(len(DATA)))
+            with self.assertRaises(ValueError):
+                stage_opening_sd(target,*args)
+            self.assertFalse(target.exists())
+            archive.write_bytes(DATA)
+            bc3["rows"][0]["base_bytes"]=16
+            with self.assertRaises(ValueError):
+                stage_opening_sd(target,*args)
+            self.assertFalse(target.exists())
+
+    @unittest.skipUnless(os.environ.get("CUPHEAD_CTRU_SRC"),"local pinned SDK headers not supplied")
+    def test_generated_route_calls_sdk_with_paired_catalogs(self):
+        with tempfile.TemporaryDirectory() as d:
+            root=Path(d)
+            _,c=stage_opening_sd(root/"private",*self.inputs(root))
+            sdk=Path(os.environ["CUPHEAD_CTRU_SRC"])/"libctru/include"
+            base=Path(__file__).parent
+            run=root/"verify"
+            fixture=root/"test.c"
+            fixture.write_text(r"""
+#include "cuphead_start_fx_file_3ds.h"
+#include "cuphead_start_fx_sampler.h"
+#include <assert.h>
+#include <string.h>
+static CupStartFxFile3ds file;
+int cup_start_fx_file_3ds_open(CupStartFxFile3ds *f,uint32_t g,const char *path,
+    const CupStartFxTexturePlan *p,const CupStartFxPayloadCatalog *c,
+    unsigned char **wrappers,uint32_t cap,CupStartFxTextureInput *out)
+{
+    assert(f==&file && g==19 && cap==1 && out && wrappers && !wrappers[0]);
+    assert(!strcmp(path,"/3ds/cuphead3ds/opening-screen-fx.bc3"));
+    assert(p->count==1 && p->order[0].path==-17 && c->count==1 && c->bytes==48);
+    assert(c->rows[0].format==12 && c->rows[0].base_bytes==32 && c->rows[0].bytes==48);
+    assert(!strcmp(c->bundle_sha256,p->bundle_sha256));
+    assert(cup_original_screen_fx_samplers.rows[0].filter==1);
+    return 1;
+}
+int main(void) {
+    unsigned char *wrapper=0;
+    CupStartFxTextureInput out={0};
+    assert(cup_original_screen_fx_sd_open(&file,19,&wrapper,1,&out));
+    return 0;
+}
+""",encoding="ascii")
+            subprocess.run(["cc","-std=gnu11","-Wall","-Wextra","-Werror","-I",base/"native",
+                            "-I",base/"platform","-isystem",sdk,c,fixture,"-o",run],check=True)
+            subprocess.run([run],check=True)

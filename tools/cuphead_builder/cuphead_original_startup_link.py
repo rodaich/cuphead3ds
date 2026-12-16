@@ -58,7 +58,10 @@ RUNTIME=frozenset({"cup_rt_generation","cup_rt_unbind_arena","cup_scene_destinat
                    "cup_scene_destination_publish_forest","cup_u_first_awake_read_frame_rate",BOOT_MATERIALIZER,BOOT_ADMISSION,
                    CLONE_ADMISSION,CLONE_STRUCTURE,CLONE_RESOURCE,
                    "cup_title_sprites_bind","cup_boot_sprites_bind","cup_boot_start_pipeline_bind","cup_u_apply_known_transform_local_position"}) | BOOT_SESSION
-SUPPORT=frozenset({"cup_levels_verified_source","cup_root_pack_forest_contract"}) | BOOT_SCENE | TITLE_SCENE | CAMERA_LAYOUT | RENDER_DATA
+SD_FX_BIND="cup_original_screen_fx_sd_open"
+SD_FX_OPEN="cup_start_fx_file_3ds_open"
+SD_FX_CLOSE="cup_start_fx_file_3ds_close"
+SUPPORT=frozenset({"cup_levels_verified_source","cup_root_pack_forest_contract",SD_FX_BIND}) | BOOT_SCENE | TITLE_SCENE | CAMERA_LAYOUT | RENDER_DATA
 ENTRY_ADAPTER=frozenset({"cup_original_startup_open","cup_original_startup_tick","cup_original_startup_close",
                     "cup_original_loader_step"})
 PROVIDER=frozenset({"cup_original_startup_provider_prepare","cup_original_startup_provider_release"})
@@ -68,11 +71,11 @@ ROLES={
                         {CLONE_ADMISSION,CLONE_STRUCTURE,CLONE_RESOURCE,"cup_boot_start_pipeline_bind"}),
     # The generator also emits a standalone structural test entry. The
     # device uses the boot session instead, so that function may be GC'd.
-    "original-data":(SUPPORT | {"cup_boot_scene_publish"},{BOOT_MATERIALIZER,BOOT_ADMISSION,"cup_title_sprites_bind","cup_boot_sprites_bind"}),
+    "original-data":(SUPPORT | {"cup_boot_scene_publish"},{BOOT_MATERIALIZER,BOOT_ADMISSION,"cup_title_sprites_bind","cup_boot_sprites_bind",SD_FX_OPEN}),
     "startup-provider":(PROVIDER,
         (MANAGED-{"cup_aot_06000d9b","cup_aot_06000d9c","cup_boot_start_pipeline_bind_original"}) |
         {"cup_scene_destination_start","cup_scene_destination_step","cup_scene_destination_publish_forest",
-         CLONE_BIND,"cup_root_pack_forest_contract","cup_original_title_bind_sprites"} |
+         CLONE_BIND,"cup_root_pack_forest_contract","cup_original_title_bind_sprites",SD_FX_BIND,SD_FX_CLOSE} |
         SETTINGS_SESSION | CAMERA_ENGINE | CAMERA_LAYOUT | SDK_OWNER),
 }
 SCHEMA="cuphead-original-startup-link-v2"
@@ -183,7 +186,7 @@ def load_inputs(directory,assembly):
     return paths
 
 
-LINK_REQUIRED=MANAGED | SETTINGS_METHODS | SETTINGS_SESSION | CLONE_METHODS | RUNTIME | SUPPORT | PROVIDER | ENTRY_ADAPTER | SDK_OWNER | TITLE_LOADER | DEVICE_BOOT | CAMERA_METHODS | CAMERA_ENGINE | RENDER_METHODS | {"main","aptMainLoop","cup_3ds_hid_poll"}
+LINK_REQUIRED=MANAGED | SETTINGS_METHODS | SETTINGS_SESSION | CLONE_METHODS | RUNTIME | SUPPORT | PROVIDER | ENTRY_ADAPTER | SDK_OWNER | TITLE_LOADER | DEVICE_BOOT | CAMERA_METHODS | CAMERA_ENGINE | RENDER_METHODS | {SD_FX_OPEN,SD_FX_CLOSE,"main","aptMainLoop","cup_3ds_hid_poll"}
 
 
 def check_link(elf,link_map,nm):

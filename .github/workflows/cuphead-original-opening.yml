@@ -14,6 +14,7 @@ on:
       - tools/cuphead_builder/platform/cuphead_original_startup_*
       - tools/cuphead_builder/platform/cuphead_startup_platform_owner_3ds*
       - tools/cuphead_builder/platform/cuphead_start_fx_file_3ds*
+      - tools/cuphead_builder/*cuphead_start_fx_sd.py
       - tools/cuphead_builder/native/cuphead_original_boot_session_test.c
       - tools/cuphead_builder/test_cuphead_original_boot_session.py
       - tools/cuphead_builder/cuphead_stage_sprite_sources.py
@@ -158,7 +159,7 @@ jobs:
           export CUPHEAD_PICASSO="$RUNNER_TEMP/cuphead-picasso/picasso"
           fetch_pinned https://github.com/devkitPro/libctru.git 0347d0da689131a650edee476022ebc64c6cebba "$CUPHEAD_CTRU_SRC"
           fetch_pinned https://github.com/devkitPro/citro3d.git 9f21cf7b380ce6f9e01a0420f19f0763e5443ca7 "$CUPHEAD_CITRO_SRC"
-          python -m unittest tools.cuphead_builder.test_cuphead_opening_vertex_gpu
+          python -m unittest tools.cuphead_builder.test_cuphead_opening_vertex_gpu tools.cuphead_builder.test_cuphead_start_fx_sd
           platform=tools/cuphead_builder/platform
           native=tools/cuphead_builder/native
           cc -std=gnu11 -Wall -Wextra -Werror -fsanitize=undefined \
