@@ -32,6 +32,7 @@ class NativeOpeningBc3(unittest.TestCase):
             root=Path(tmp)
             (root/"provider.c").write_text('''
 #include "cuphead_start_fx_linear.h"
+#include "cuphead_opening_fx_views.h"
 #include "cuphead_object_arena.h"
 #include <string.h>
 
@@ -112,12 +113,70 @@ int draw_pool(void *data,const unsigned char *hash) {
         !cup_start_fx_draw_end(&p,wrong)) return 6;
     return 0;
 }
+
+static const CupOpeningSampleRoute fx_routes[]={
+    {"src",4,0,CUP_OPENING_SOURCE},{"grain",8,1,CUP_OPENING_MATERIAL},
+    {"noise",9,2,CUP_OPENING_MATERIAL}
+};
+const CupOpeningSampleProgram cup_original_opening_sample_programs[3]={[1]={fx_routes,3}};
+static int view_mode;
+static int attest(void *ctx,const CupOpeningCpuTicket *t,const CupOpeningSampleRoute *r,
+                  const unsigned char *texture,CupOpeningFxViewBinding *out)
+{
+    if (cup_opening_fx_views_end(ctx,t)) return -1; /* locked during callback */
+    *out=(CupOpeningFxViewBinding){r,texture,1,1,2,2,CUP_OPENING_FX_VIEW_PROOF,
+        CUP_OPENING_MIRROR,CUP_OPENING_CLAMP,CUP_OPENING_POINT,CUP_OPENING_POINT,CUP_OPENING_LINEAR};
+    if (r==fx_routes+2) out->wrap_u=CUP_OPENING_WRAP;
+    if (view_mode==1) out->proof=0;
+    if (view_mode==2) out->count=2;
+    if (view_mode==3) out->mag_filter=CUP_OPENING_LINEAR;
+    if (view_mode==4) --out->width;
+    if (view_mode==5) out->texture=0;
+    if (view_mode==6) out->route=fx_routes;
+    return 1;
+}
+
+int bind_fx_views(void *data,const unsigned char *hash) {
+    CupStartFxPayload payload={0};
+    CupStartFxPayloadRow row={0,32,16,12,{0}};
+    memcpy(row.digest,hash,32);
+    CupStartFxPayloadCatalog catalog={source_sha,&row,1,32};
+    CupStartFxPayloadIO io={data,size,read};
+    CupStartFxTextureInput input={0};
+    unsigned char *wrapper=0,*image=0,encoded[32],rgba[16],src,dst,material;
+    if (!cup_rt_bind_arena(arena,sizeof arena) ||
+        !cup_start_fx_payload_bind(&payload,cup_rt_generation(),&plan,&catalog,&io,&wrapper,1,&input) ||
+        !input.open(input.context,source_sha) || !input.get(input.context,&id,&image)) return 1;
+    CupOpeningFxViews v={.context=&v,.describe=attest,.payload=&payload,.encoded=encoded,.rgba=rgba,
+                         .encoded_capacity=sizeof encoded,.rgba_capacity=sizeof rgba};
+    CupOpeningCpuTicket t={cup_rt_generation(),2,3,1,&src,&dst,&material},copy=t;
+    CupOpeningSampleRoute forged=fx_routes[1];
+    CupOpeningSampler a={0},b={0};
+    reads=0;
+    if (!cup_opening_fx_views_begin(&v,&t) || cup_opening_fx_views_begin(&v,&t) ||
+        cup_opening_fx_views_end(&v,&copy) ||
+        cup_opening_fx_views_material(&v,&copy,fx_routes+1,image,&a) ||
+        cup_opening_fx_views_material(&v,&t,&forged,image,&a) ||
+        cup_opening_fx_views_material(&v,&t,fx_routes,image,&a) || reads) return 2;
+    for (view_mode=1;view_mode<=6;++view_mode)
+        if (cup_opening_fx_views_material(&v,&t,fx_routes+1,image,&a) || reads || a.mips) return 3;
+    view_mode=0;
+    if (!cup_opening_fx_views_material(&v,&t,fx_routes+1,image,&a) ||
+        !cup_opening_fx_views_material(&v,&t,fx_routes+2,image,&b) ||
+        reads!=1 || a.mips!=b.mips || a.mips->pixels!=rgba || a.count!=1 ||
+        a.wrap_u!=CUP_OPENING_MIRROR || b.wrap_u!=CUP_OPENING_WRAP ||
+        b.mip_filter!=CUP_OPENING_LINEAR) return 4;
+    if (!cup_rt_bind_arena(arena,sizeof arena) ||
+        cup_opening_fx_views_material(&v,&t,fx_routes+1,image,&a) ||
+        !cup_opening_fx_views_end(&v,&t) || cup_opening_fx_views_end(&v,&t)) return 5;
+    return 0;
+}
 ''')
             lib=root/("bc3.dll" if os.name=="nt" else "bc3.so")
             subprocess.run(["cc","-std=c11","-Wall","-Wextra","-Werror","-O2",
                             *([] if os.name=="nt" else ["-fsanitize=undefined","-fno-sanitize-recover=undefined"]),"-I",str(native),
                             "-shared",*([] if os.name=="nt" else ["-fPIC"]),str(native/"cuphead_start_fx_linear.c"),
-                            *(str(native/f"cuphead_{unit}.c") for unit in ("start_fx_payload","object_arena","sha256")),
+                            *(str(native/f"cuphead_{unit}.c") for unit in ("opening_fx_views","start_fx_payload","object_arena","sha256")),
                             str(root/"provider.c"),"-o",str(lib)],check=True)
             dll=c.CDLL(str(lib))
             try:
@@ -172,6 +231,9 @@ int draw_pool(void *data,const unsigned char *hash) {
                 draw_pool=dll.draw_pool
                 draw_pool.argtypes=[c.c_void_p,c.c_void_p]
                 self.assertEqual(draw_pool(archive,digest),0)
+                bind_fx_views=dll.bind_fx_views
+                bind_fx_views.argtypes=[c.c_void_p,c.c_void_p]
+                self.assertEqual(bind_fx_views(archive,digest),0)
                 self.assertEqual(load_view(archive,digest,small,16,c.byref(result)),1)
                 self.assertEqual(small.raw,Image.frombytes("RGBA",(2,2),archive[16:],"bcn",3).tobytes())
                 result.count=99
