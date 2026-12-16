@@ -127,6 +127,7 @@ jobs:
             -lm -o "$RUNNER_TEMP/cuphead-opening-submit-cpu-test"
           "$RUNNER_TEMP/cuphead-opening-submit-cpu-test"
           echo "Opening archived material integration: host_ubsan=true fixture=true azahar=false"
+          echo "Opening grain material identity: host_ubsan=true fixture=true azahar=false"
           arm-none-eabi-gcc -march=armv6k -marm -mfloat-abi=hard -mfpu=vfp \
             -O2 -std=c11 -Wall -Wextra -Werror -ffp-contract=off \
             -c "$native/cuphead_opening_submit_cpu.c" -o "$RUNNER_TEMP/cuphead-opening-submit-cpu.o"

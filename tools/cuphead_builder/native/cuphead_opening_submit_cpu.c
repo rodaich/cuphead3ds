@@ -1,6 +1,7 @@
 #include "cuphead_opening_submit_cpu.h"
 #include "cuphead_object_arena.h"
 #include "cuphead_opening_fragment_constants.h"
+#include "cuphead_start_fx_cache.h"
 
 typedef struct {
     CupOpeningSubmitCpu *owner;
@@ -22,8 +23,13 @@ static uint32_t sample_epoch(void *ctx) {
 static int texture(void *ctx,const unsigned char *material,const char *name,
                    const unsigned char **out) {
     const Submission *s=ctx;
-    return material==s->ticket.material && s->config.material_texture && active(s) &&
-           s->config.material_texture(s->config.context,&s->ticket,name,out)==1;
+    const unsigned char *texture=0;
+    if (!out || material!=s->ticket.material || !s->config.material_texture || !active(s) ||
+        s->config.material_texture(s->config.context,&s->ticket,name,&texture)!=1 || !active(s) ||
+        (s->numbers->grain_texture && (texture!=s->numbers->grain_texture ||
+                                      cup_rt_typeof(texture)!=CUP_START_FX_TEXTURE))) return 0;
+    *out=texture;
+    return 1;
 }
 static void *sample_context(const Submission *s) {
     return s->config.sample_context ? s->config.sample_context : s->config.context;

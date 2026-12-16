@@ -86,17 +86,18 @@ int main(void) {
 #include "cuphead_opening_render_draw.h"
 #include "cuphead_object_arena.h"
 #include "cuphead_managed_string.h"
+#include "cuphead_start_fx_cache.h"
 #include <assert.h>
 
 static unsigned char ids[8];
 static uint32_t gen=1;
 uint32_t cup_rt_generation(void) { return gen; }
-uint32_t cup_rt_typeof(const unsigned char *p) { return p == ids+7 ? 1 : 0; }
+uint32_t cup_rt_typeof(const unsigned char *p) { return p == ids+7 ? 1 : (p == ids+6 ? CUP_START_FX_TEXTURE : 0); }
 unsigned char *cup_rt_intern_string(const uint16_t *units, uint32_t n) {
     assert(n==1 && *units>='A' && *units<='G'); return ids+(*units-'A');
 }
 
-static int mode, submits, plain_blits, explicit_plain, permit_plain;
+static int mode, submits, plain_blits, explicit_plain, permit_plain, texture_sets;
 static uint32_t frame=19;
 static CupOpeningRenderDraw draw;
 static CupStartFxRender backend;
@@ -125,10 +126,15 @@ static int scalar(void *ctx,unsigned char *m,const unsigned char *key,uint32_t v
     assert(ctx==ids && m==ids+7 && key==ids+1 && v==42);
     return 1;
 }
+static int set_texture(void *ctx,unsigned char *m,const unsigned char *key,unsigned char *tex) {
+    assert(ctx==ids && m==ids+7 && key==ids+2 && tex==ids+6);
+    ++texture_sets;
+    return mode!=7;
+}
 static int submit(void *ctx,uint32_t g,uint32_t e,unsigned char *src,unsigned char *dst,
     unsigned char *m,uint32_t pass,const CupOpeningMaterial *numeric) {
     assert(ctx==ids && g==gen && e==frame && src==ids+1 && dst==ids+2 && m==ids+7);
-    assert(pass==0 && numeric->sealed);
+    assert(pass==0 && numeric->sealed && numeric->grain_texture==(mode==6 ? ids+6 : 0));
     uint32_t value=0;
     CupOpeningMaterial local=*numeric;
     assert(cup_opening_material_word(&local,pass,"Material","B",0,&value) && value==42);
@@ -145,6 +151,7 @@ int cup_start_fx_render_original(const CupStartFxRender *v,unsigned char *fx,
     for (unsigned i=0;i<7;i++) if (i!=1 && i!=2)
         if (!v->material_vector(v->context,ids+7,ids+i,words)) return 0;
     if (mode!=3 && !v->material_float(v->context,ids+7,ids+1,42)) return 0;
+    if (mode>=6 && !v->material_texture(v->context,ids+7,mode==8 ? ids+1 : ids+2,ids+6)) return 0;
     return v->blit_material(v->context,mode==4 ? ids+6 : src,dst,ids+7,0);
 }
 
@@ -172,7 +179,7 @@ int main(void) {
     assert(cup_opening_material_begin(&m,ids+7,18));
     assert(!cup_opening_material_seal(&m,ids+7,18));
     backend=(CupStartFxRender){.context=ids,.check_resources=check,.blit_plain=plain,
-                              .material_vector=vec,.material_float=scalar};
+                              .material_vector=vec,.material_float=scalar,.material_texture=set_texture};
     for (mode=0;mode<=5;mode++) {
         frame=19;
         assert(cup_opening_render_draw(&draw,&backend,active,submit,frame,ids+3,ids+1,ids+2)==(mode<2));
@@ -189,6 +196,9 @@ int main(void) {
     assert(!cup_opening_render_draw_with_submissions(&draw,&backend,ids,active,submit,routed_plain,
         frame,ids+3,ids+1,ids+2));
     assert(plain_blits==1 && explicit_plain==2 && submits==3);
+    for (mode=6;mode<=8;++mode)
+        assert(cup_opening_render_draw(&draw,&backend,active,submit,frame,ids+3,ids+1,ids+2)==(mode==6));
+    assert(texture_sets==2 && submits==4);
     return 0;
 }
 ''')

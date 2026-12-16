@@ -76,7 +76,8 @@ static int material_float(void *ctx,unsigned char *m,const unsigned char *key,ui
 }
 static int material_texture(void *ctx,unsigned char *m,const unsigned char *key,unsigned char *tex) {
     Render *r = ctx;
-    return r->numeric.material==m && FORWARD(material_texture,m,key,tex);
+    return OPEN(material_texture) && cup_opening_material_grain(&r->numeric,m,key,tex) &&
+        FORWARD(material_texture,m,key,tex);
 }
 static int settings(void *ctx,unsigned char **out) {
     Render *r = ctx;

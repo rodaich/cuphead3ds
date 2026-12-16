@@ -1,6 +1,7 @@
 #include "cuphead_opening_material.h"
 #include "cuphead_managed_string.h"
 #include "cuphead_object_arena.h"
+#include "cuphead_start_fx_cache.h"
 /* Keep this bridge usable in freestanding ARM builds. */
 static int text_equal(const char *a, const char *b) {
     if (!a || !b) return 0;
@@ -56,6 +57,19 @@ int cup_opening_material_vector(void *s, unsigned char *mat, const unsigned char
 int cup_opening_material_float(void *s, unsigned char *mat, const unsigned char *key,
                                uint32_t word) {
     return set(s,mat,key,&word,1);
+}
+
+int cup_opening_material_grain(CupOpeningMaterial *s,const unsigned char *mat,
+    const unsigned char *key,const unsigned char *texture)
+{
+    /* The original generated shader route table proves that IL key 2 is the
+       only non-_MainTex resource. A missing write retains the material state. */
+    const CupOpeningMaterialKey *k=&cup_original_opening_material_keys[2];
+    if (!current(s) || s->sealed || s->material!=mat || !key || s->grain_texture ||
+        !k->units || !k->length || k->words || cup_rt_typeof(texture)!=CUP_START_FX_TEXTURE ||
+        cup_rt_intern_string(k->units,k->length)!=key || !current(s)) return 0;
+    s->grain_texture=texture;
+    return 1;
 }
 
 int cup_opening_material_seal(CupOpeningMaterial *s, const unsigned char *mat,

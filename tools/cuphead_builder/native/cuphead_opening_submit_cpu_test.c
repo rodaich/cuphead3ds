@@ -290,6 +290,18 @@ static void strict_material_integration(void) {
     const uint8_t expected[]={11,255,255,255,11,255,255,255};
     assert(output_checks==2 && fx_reads==4 && publishes==old_count+1 && memcmp(target,expected,sizeof target)==0);
     assert(!adapter.busy && !adapter.ticket_address && !backend.busy && !backend.current);
+    numeric.grain_texture=cup_rt_new(CUP_START_FX_TEXTURE,4u);
+    assert(numeric.grain_texture && numeric.grain_texture!=fx_texture);
+    output_checks=0;
+    assert(!cup_opening_submit_cpu(&backend,generation,epoch,&source,&destination,material,1,&numeric));
+    assert(output_checks==1 && fx_reads==4 && publishes==old_count+1 &&
+        memcmp(target,expected,sizeof target)==0 && !adapter.busy);
+    numeric.grain_texture=fx_texture;
+    output_checks=0;
+    assert(cup_opening_submit_cpu(&backend,generation,epoch,&source,&destination,material,1,&numeric));
+    assert(output_checks==2 && fx_reads==5 && publishes==old_count+2 && memcmp(target,expected,sizeof target)==0);
+    numeric.grain_texture=0;
+
 }
 
 int main(void) {

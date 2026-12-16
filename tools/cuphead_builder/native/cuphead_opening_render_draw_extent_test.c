@@ -57,6 +57,9 @@ static int submit(void *c,uint32_t g,uint32_t e,unsigned char *s,unsigned char *
 /* Numeric material is intentionally not invoked by this extent-only fixture. */
 int cup_opening_material_begin(CupOpeningMaterial *m,const unsigned char *o,uint32_t e)
 { (void)m;(void)o;(void)e;assert(0);return 0; }
+int cup_opening_material_grain(CupOpeningMaterial *m,const unsigned char *o,const unsigned char *k,
+    const unsigned char *t)
+{ (void)m;(void)o;(void)k;(void)t;assert(0);return 0; }
 int cup_opening_material_seal(CupOpeningMaterial *m,const unsigned char *o,uint32_t e)
 { (void)m;(void)o;(void)e;assert(0);return 0; }
 int cup_opening_material_vector(void *m,unsigned char *o,const unsigned char *k,const uint32_t v[4])

@@ -23,6 +23,7 @@ typedef struct {
     uint32_t generation, epoch;
     uint32_t values[CUP_OPENING_MATERIAL_KEYS][4];
     uint8_t written, sealed;
+    const unsigned char *grain_texture; /* optional exact authored SetTexture for this draw */
 } CupOpeningMaterial;
 
 /* Caller owns material lifetime and supplies the genuine OnRenderImage receiver's
@@ -30,6 +31,7 @@ typedef struct {
 int cup_opening_material_begin(CupOpeningMaterial *, const unsigned char *, uint32_t epoch);
 int cup_opening_material_vector(void *, unsigned char *, const unsigned char *, const uint32_t[4]);
 int cup_opening_material_float(void *, unsigned char *, const unsigned char *, uint32_t);
+int cup_opening_material_grain(CupOpeningMaterial *,const unsigned char *,const unsigned char *,const unsigned char *);
 int cup_opening_material_seal(CupOpeningMaterial *, const unsigned char *, uint32_t epoch);
 /* CupOpeningNamedWord provider only for authenticated managed writes. Return
  * false for globals, textures or unavailable words. Those need other services. */
