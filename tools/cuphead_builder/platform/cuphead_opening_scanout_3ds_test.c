@@ -123,4 +123,10 @@ int main(void)
     t=frame(5);
     assert(cup_opening_scanout_3ds_stage(&out,&t,&surface));
     assert(!cup_opening_scanout_3ds_finish(&out,targets,1) && swaps==1 && flushes==2);
+    t=frame(6);flush_ok=1;
+    const CupOpeningSceneTargets copied=*targets;
+    assert(!cup_opening_scanout_3ds_stage_plain(&out,&copied,&surface));
+    assert(cup_opening_scanout_3ds_stage_plain(&out,targets,&surface) && swaps==1);
+    assert(!cup_opening_scanout_3ds_stage(&out,&t,&surface)); /* never mix the two paths */
+    assert(cup_opening_scanout_3ds_finish(&out,targets,1) && swaps==2 && flushes==3);
 }

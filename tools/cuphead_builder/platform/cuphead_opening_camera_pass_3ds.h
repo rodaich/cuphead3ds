@@ -18,6 +18,8 @@ typedef struct {
 
 typedef int (*CupOpeningDescribeCameraSource)(void *,const CupOpeningCpuTicket *,
     const CupOpeningSampleRoute *,const unsigned char *,CupOpeningCameraSourceBinding *);
+/* Read-only authority for the live, original plain Blit raster state. */
+typedef int (*CupOpeningAttestPlain)(void *,const CupOpeningSceneTargets *,uint32_t *proof);
 struct CupOpeningDraw3ds;
 struct CupOpeningTargetLease;
 
@@ -45,6 +47,7 @@ typedef struct CupOpeningCameraPass3ds {
     CupOpeningScanout3ds *scanout;
     CupOpeningCameraPassOps ops;
     CupOpeningSubmitCpu *cpu;
+    CupOpeningAttestPlain attest_plain;
     CupOpeningSceneTargets targets;
     CupOpeningRasterSurface source;
     CupOpeningMip source_mip;
@@ -63,9 +66,10 @@ int cup_opening_camera_pass_3ds_bind(CupOpeningCameraPass3ds *,CupOpeningOffscre
  * On refusal the prior CPU, camera, material and service configs survive. */
 int cup_original_opening_camera_pass_3ds_bind(CupOpeningCameraPass3ds *,
     CupOpeningScanout3ds *,struct CupOpeningDraw3ds *,struct CupOpeningTargetLease *,
-    CupOpeningDescribeCameraSource,void *,uint8_t *,size_t,
+    CupOpeningDescribeCameraSource,CupOpeningAttestPlain,void *,uint8_t *,size_t,
     const CupStartFxRender *,CupOpeningSubmitCpu *,CupOpeningFxViews *,
     CupOpeningSceneFrameServices *);
+int cup_opening_camera_pass_3ds_current(void *,const CupOpeningSceneTargets *);
 /* Same-ticket camera source for the source texture route, only. The caller
  * still verifies sampler flags, original view route and sampling orientation. */
 int cup_opening_camera_pass_3ds_source(CupOpeningCameraPass3ds *,const CupOpeningCpuTicket *,

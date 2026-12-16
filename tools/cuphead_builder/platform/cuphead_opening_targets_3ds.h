@@ -32,6 +32,9 @@ int cup_opening_targets_3ds_register(CupOpeningTargets3ds *,uint32_t epoch,uint3
     unsigned char *source,unsigned char *destination,const CupOpeningRasterSurface *);
 int cup_opening_targets_3ds_read(void *,const CupOpeningCameraComponents *,uint32_t,uint32_t,uint32_t,
     CupOpeningTargetPair *);
+/* Borrow the exact registered destination descriptor for the active plain
+ * branch. No material, alpha, or sampler proof is inferred by this read. */
+int cup_opening_targets_3ds_plain_destination(void *,const CupOpeningSceneTargets *,CupOpeningRasterSurface *);
 /* CPU restricted effect destination, before raster and before publish. */
 int cup_opening_targets_3ds_output(void *,const CupOpeningCpuTicket *,const CupOpeningRasterSurface *);
 #endif

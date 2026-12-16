@@ -185,6 +185,7 @@ jobs:
             "$native"/cuphead_opening_{scanout,target_lease}.c "$platform"/cuphead_opening_camera_pass_3ds{,_test,_private}.c "$platform/cuphead_opening_targets_3ds.c" \
             -o "$RUNNER_TEMP/cuphead-opening-camera-pass-test"
           "$RUNNER_TEMP/cuphead-opening-camera-pass-test"
+          echo "Opening native plain scanout connection: host_ubsan=true fixture=true azahar=false"
           echo "Opening camera ticket and scanout: host_ubsan=true fixture=true azahar=false"
           echo "Opening private camera and material configuration: host_ubsan=true fixture=true registered_lease=true azahar=false"
           cc -std=gnu11 -Wall -Wextra -Werror -fsanitize=undefined -fno-sanitize-recover=undefined \

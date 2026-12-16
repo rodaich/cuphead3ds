@@ -45,7 +45,7 @@ static int readback_current(const CupOpeningCameraPass3ds *s,const CupOpeningSce
         s->offscreen->generation==t->generation && s->offscreen->last_frame==t->frame;
 }
 
-static int active(void *ctx,const CupOpeningSceneTargets *t)
+int cup_opening_camera_pass_3ds_current(void *ctx,const CupOpeningSceneTargets *t)
 {
     CupOpeningCameraPass3ds *s=ctx;
     if (!s || s->owner!=s || s->busy || !s->targets.frame || !t || !same(t,&s->targets) ||
@@ -112,7 +112,7 @@ static int ticket_active(CupOpeningCameraPass3ds *s,const CupOpeningCpuTicket *t
         t->source==s->targets.source && t->destination==s->targets.destination &&
         t->generation==s->targets.generation && t->epoch==s->targets.epoch &&
         t->frame==s->targets.frame && cpu_current(s,t) &&
-        active(s,&s->targets) && cpu_current(s,t);
+        cup_opening_camera_pass_3ds_current(s,&s->targets) && cpu_current(s,t);
 }
 
 int cup_opening_camera_pass_3ds_source(CupOpeningCameraPass3ds *s,const CupOpeningCpuTicket *ticket,
@@ -192,6 +192,6 @@ int cup_opening_camera_pass_3ds_bind(CupOpeningCameraPass3ds *s,CupOpeningOffscr
         cpu->publish_context=s;
         cpu->publish=cup_opening_camera_pass_3ds_publish;
     }
-    *out=(CupOpeningSceneFrameServices){s,compose,active,finish,unity,cpu,0};
+    *out=(CupOpeningSceneFrameServices){s,compose,cup_opening_camera_pass_3ds_current,finish,unity,cpu,0};
     return 1;
 }

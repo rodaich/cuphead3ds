@@ -121,3 +121,19 @@ int cup_opening_targets_3ds_output(void *ctx,const CupOpeningCpuTicket *ticket,c
         r->height==s->destination->height && r->stride==s->destination->stride &&
         r->bytes==s->destination->bytes;
 }
+
+int cup_opening_targets_3ds_plain_destination(void *ctx,const CupOpeningSceneTargets *t,
+    CupOpeningRasterSurface *out)
+{
+    const CupOpeningTargets3ds *s=ctx;
+    CupOpeningTargetPair pair;
+    if (!s || s->owner!=s || !t || !out || !s->destination || s->lease->busy ||
+        t!=&s->boot->opening_frame.targets || !t->frame) return 0;
+    const CupOpeningSceneTargets *h=&s->lease->held;
+    if (t->frame!=h->frame || t->generation!=h->generation || t->epoch!=h->epoch ||
+        t->effect!=h->effect || t->source!=h->source || t->destination!=h->destination ||
+        !cup_opening_targets_3ds_read(ctx,&s->camera,t->generation,t->epoch,t->frame,&pair))
+        return 0;
+    *out=*s->destination;
+    return 1;
+}

@@ -10,13 +10,34 @@ static int disjoint(const void *a,size_t na,const void *b,size_t nb)
         (ia+na<=ib || ib+nb<=ia);
 }
 
+static int plain(void *ctx,const CupOpeningSceneTargets *t)
+{
+    CupOpeningCameraPass3ds *s=ctx;
+    CupOpeningRasterSurface dst={0};
+    if (!s || s->owner!=s || !s->attest_plain || s->cpu->busy || s->cpu->current ||
+        s->scanout->staged.frame || t!=&s->scanout->scene->targets ||
+        !cup_opening_camera_pass_3ds_current(s,t)) return 0;
+    const CupOpeningRasterSurface src=s->source;
+    uint32_t proof=0;
+    s->busy=1;
+    const int attested=s->attest_plain(s->ops.source_context,t,&proof);
+    s->busy=0;
+    if (attested!=1 || proof!=CUP_OPENING_PLAIN_PROOF || s->cpu->busy || s->cpu->current ||
+        !cup_opening_camera_pass_3ds_current(s,t) || s->scanout->staged.frame ||
+        s->cpu->admit_output!=cup_opening_targets_3ds_output ||
+        !cup_opening_targets_3ds_plain_destination(s->cpu->output_context,t,&dst) ||
+        !cup_opening_copy_identity_rgba(&src,&dst,proof) ||
+        !cup_opening_camera_pass_3ds_current(s,t)) return 0;
+    return cup_opening_scanout_3ds_stage_plain(s->scanout,t,&dst);
+}
+
 int cup_original_opening_camera_pass_3ds_bind(CupOpeningCameraPass3ds *pass,
     CupOpeningScanout3ds *scanout,CupOpeningDraw3ds *draw,CupOpeningTargetLease *lease,
-    CupOpeningDescribeCameraSource describe,void *source_context,uint8_t *rows,size_t bytes,
+    CupOpeningDescribeCameraSource describe,CupOpeningAttestPlain attest,void *source_context,uint8_t *rows,size_t bytes,
     const CupStartFxRender *unity,CupOpeningSubmitCpu *cpu,CupOpeningFxViews *fx,
     CupOpeningSceneFrameServices *out)
 {
-    if (!pass || pass->owner || !describe || !source_context || !scanout ||
+    if (!pass || pass->owner || !describe || !attest || !source_context || !scanout ||
         scanout->owner!=scanout || !draw || draw->owner!=draw || draw->busy ||
         !draw->offscreen || !draw->boot || scanout->scene!=&draw->boot->opening_frame ||
         scanout->scene->owner || draw->boot->attempted || !lease || lease->owner!=lease ||
@@ -51,6 +72,8 @@ int cup_original_opening_camera_pass_3ds_bind(CupOpeningCameraPass3ds *pass,
     }
     cpu->admit_output=cup_opening_targets_3ds_output;
     cpu->output_context=registry;
+    pass->attest_plain=attest;
+    staged.plain=plain;
     *out=staged;
     return 1;
 }

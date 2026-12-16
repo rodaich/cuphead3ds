@@ -25,6 +25,10 @@ int cup_opening_scanout_3ds_bind(CupOpeningScanout3ds *,const CupOpeningSceneFra
 /* Use from the original CPU Blit publish callback, while the real scene0
    drawing ticket is held. Copies into private scratch; never swaps here. */
 int cup_opening_scanout_3ds_stage(void *,const CupOpeningCpuTicket *,const CupOpeningRasterSurface *);
+/* Plain original branch: uses the actual active scene target instead of
+ * manufacturing a shader or material ticket. Still stages without swapping. */
+int cup_opening_scanout_3ds_stage_plain(CupOpeningScanout3ds *,const CupOpeningSceneTargets *,
+    const CupOpeningRasterSurface *);
 /* Call from the scene frame's finish callback. Revalidates the exact
    camera, ticket, and display before swapping on a successful original draw. */
 int cup_opening_scanout_3ds_finish(void *,const CupOpeningSceneTargets *,int);

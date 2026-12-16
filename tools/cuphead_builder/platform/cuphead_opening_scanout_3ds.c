@@ -38,18 +38,31 @@ int cup_opening_scanout_3ds_bind(CupOpeningScanout3ds *s,const CupOpeningSceneFr
     return 1;
 }
 
+static int stage_surface(CupOpeningScanout3ds *s,const CupOpeningSceneTargets *t,
+    const CupOpeningRasterSurface *source)
+{
+    if (!s || s->owner!=s || s->busy || s->staged.frame || t!=&s->scene->targets ||
+        !live(s,t) || t->frame<=s->last_frame ||
+        !cup_opening_pack_bgr_top(source,s->bgr,CUP_OPENING_SCANOUT_BYTES)) return 0;
+    s->staged=*t;
+    return 1;
+}
+
 int cup_opening_scanout_3ds_stage(void *opaque,const CupOpeningCpuTicket *ticket,
                                  const CupOpeningRasterSurface *source)
 {
     CupOpeningScanout3ds *s=opaque;
-    if (!s || s->owner!=s || s->busy || s->staged.frame || !ticket || !ticket->material) return 0;
+    if (!s || s->owner!=s || !ticket || !ticket->material) return 0;
     const CupOpeningSceneTargets *t=&s->scene->targets;
     if (ticket->generation!=t->generation || ticket->epoch!=t->epoch || ticket->frame!=t->frame ||
-        ticket->source!=t->source || ticket->destination!=t->destination ||
-        t->frame<=s->last_frame || !live(s,t)) return 0;
-    if (!cup_opening_pack_bgr_top(source,s->bgr,CUP_OPENING_SCANOUT_BYTES)) return 0;
-    s->staged=*t;
-    return 1;
+        ticket->source!=t->source || ticket->destination!=t->destination) return 0;
+    return stage_surface(s,t,source);
+}
+
+int cup_opening_scanout_3ds_stage_plain(CupOpeningScanout3ds *s,const CupOpeningSceneTargets *t,
+    const CupOpeningRasterSurface *source)
+{
+    return stage_surface(s,t,source);
 }
 
 int cup_opening_scanout_3ds_finish(void *opaque,const CupOpeningSceneTargets *t,int commit)
