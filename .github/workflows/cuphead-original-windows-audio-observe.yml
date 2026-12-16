@@ -145,6 +145,11 @@ jobs:
         continue-on-error: true
         shell: pwsh
         run: python -m tools.cuphead_builder.cuphead_opening_trace draw-ia "$env:RUNNER_TEMP/cuphead-audio-private"
+      - name: Locate the original plain opening Blit privately
+        if: ${{ !cancelled() && matrix.launch == 'graphical-trace' }}
+        continue-on-error: true
+        shell: pwsh
+        run: python -m tools.cuphead_builder.cuphead_opening_trace_plain "$env:RUNNER_TEMP/cuphead-audio-private"
       - name: Recover selected opening index and vertex bytes privately
         if: ${{ !cancelled() && matrix.launch == 'graphical-trace' }}
         continue-on-error: true

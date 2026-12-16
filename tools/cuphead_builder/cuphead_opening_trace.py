@@ -326,6 +326,7 @@ def surface_view_evidence(data,surfaces):
 
 
 MARKER_WIDTHS=(61,67,71,73)
+PLAIN_MARKER_WIDTHS=(83,89,97,101)
 MARKER_CREATES=("CreateTexture2D","CreateTexture2D1")
 MARKER_COPIES=("CopySubresourceRegion","CopySubresourceRegion1")
 MARKER_DESC=re.compile(rb"pDesc = &?\{Width = ([0-9]+), Height = 17, MipLevels = 1, ArraySize = 1,")
@@ -335,9 +336,10 @@ MARKER_COPY=re.compile(rb"pDstResource = ("+PTR+rb"), DstSubresource = 0, DstX =
                        rb"right = ([0-9]+), bottom = ([0-9]+), back = 1\}(?:, CopyFlags = 0)?$")
 
 
-def marker_window(data,*,coverage=None):
+def marker_window(data,*,coverage=None,plain=False):
     """Use official engine-copy operations to identify source/dest in trace space."""
     need(len(data)<=REPORT_MAX)
+    widths=PLAIN_MARKER_WIDTHS if plain else MARKER_WIDTHS
     temps={}
     creates={}
     copies={}
@@ -356,8 +358,8 @@ def marker_window(data,*,coverage=None):
             address=int(out[1],16)
             need(address>0)
             temps.pop(address,None) # Every successful creation can recycle a pointer.
-            if desc and int(desc[1]) in MARKER_WIDTHS:
-                role=MARKER_WIDTHS.index(int(desc[1]))
+            if desc and int(desc[1]) in widths:
+                role=widths.index(int(desc[1]))
                 need(role not in creates)
                 creates[role]=address
                 temps[address]=(role,number)

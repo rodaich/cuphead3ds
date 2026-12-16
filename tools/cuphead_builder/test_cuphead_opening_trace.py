@@ -160,6 +160,32 @@ class OpeningTraceScope(unittest.TestCase):
             with self.assertRaises(ValueError):
                 trace.marker_window(bad)
 
+    def test_plain_markers_do_not_accept_material_markers_or_stale_frame(self):
+        from tools.cuphead_builder.cuphead_opening_trace_plain import locate
+        def marks(widths):
+            rows=[]
+            for role,(width,ptr) in enumerate(zip(widths,("0xabc","0xdef","0xabc","0xdef"))):
+                rows.extend([
+                    f"{10+4*role} ID3D11Device::CreateTexture2D(this = 0x100, pDesc = &{{Width = {width}, "
+                    "Height = 17, MipLevels = 1, ArraySize = 1, Format = DXGI_FORMAT_R8G8B8A8_UNORM}, "
+                    f"pInitialData = NULL, ppTexture2D = &0x20{role}) = S_OK",
+                    f"{11+4*role} ID3D11DeviceContext::CopySubresourceRegion(this = 0x99, pDstResource = 0x20{role}, "
+                    f"DstSubresource = 0, DstX = {1+role}, DstY = 2, DstZ = 0, pSrcResource = {ptr}, "
+                    "SrcSubresource = 0, pSrcBox = &{left = 0, top = 0, front = 0, right = 1, bottom = 1, back = 1})"])
+            return "\n".join(rows).encode()
+        before=b"cuphead-opening-plain-surface-ids-v1 12 0000000000000001 0000000000000002\nend\n"
+        plain=marks(trace.PLAIN_MARKER_WIDTHS)
+        draw=b"\n16 ID3D11DeviceContext::Draw(this = 0x99, VertexCount = 3, StartVertexLocation = 0)"
+        self.assertEqual(locate(before,before,marks(trace.MARKER_WIDTHS)+draw),("marker_window_missing",None))
+        self.assertIsNone(trace.marker_window(plain))
+        phase,row=locate(before,before,plain+draw)
+        self.assertEqual((phase,row["draw_call"],row["native_plain_proof"]),("candidate",16,0))
+        self.assertFalse(row["draw_bound"])
+        self.assertEqual(locate(before,before,plain+draw+draw.replace(b"16",b"17",1)),("draw_ambiguous",None))
+        self.assertEqual(locate(before,before,plain+draw.replace(b"0x99",b"0x98")),("draw_unsupported",None))
+        with self.assertRaises(ValueError):
+            locate(before,before.replace(b" 12 ",b" 13 "),plain+draw)
+
     def test_candidates_must_be_strictly_between_markers_and_same_pass(self):
         rows=[{"draw_call":call,"shader_pass":ps}
               for call,ps in [(8,2),(10,2),(12,1),(13,2),(20,2),(21,2)]]

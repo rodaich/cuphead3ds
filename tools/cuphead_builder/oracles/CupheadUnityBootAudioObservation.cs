@@ -603,7 +603,7 @@ public static class CupheadUnityBootAudioObservation
     public static void CaptureTitleAudioClone(UnityEngine.Object obj) { CaptureTitleObject("clone",obj); }
     public static void CaptureTitleAudioCast(UnityEngine.Object obj) { CaptureTitleObject("cast",obj); }
 
-    private static int OpeningBlitCaptured;
+    private static int OpeningBlitCaptured,OpeningPlainBlitCaptured;
 
     private static void WriteOpeningSurface(TextWriter writer,RenderTexture surface)
     {
@@ -721,12 +721,12 @@ public static class CupheadUnityBootAudioObservation
         });
     }
 
-    private static void MarkOpeningD3DResource(RenderTexture surface,int role)
+    private static void MarkOpeningD3DResource(RenderTexture surface,int role,bool plain=false)
     {
         Check(role>=0 && role<4 && surface.antiAliasing==1 &&
               (SystemInfo.copyTextureSupport & UnityEngine.Rendering.CopyTextureSupport.Basic)!=0,
               "opening_copy_marker_scope");
-        int[] widths={61,67,71,73};
+        int[] widths=plain?new[]{83,89,97,101}:new[]{61,67,71,73};
         var readWrite=surface.sRGB?RenderTextureReadWrite.sRGB:RenderTextureReadWrite.Linear;
         RenderTexture marker=null;
         try {
@@ -746,12 +746,12 @@ public static class CupheadUnityBootAudioObservation
 
     // GetNativeTexturePtr can synchronize with the render thread. Use it only
     // during the opt-in trace trial, never in the regular Windows reference.
-    private static void CaptureOpeningSurfaceIds(string point,Texture source,RenderTexture destination,int pass)
+    private static void CaptureOpeningSurfaceIds(string point,Texture source,RenderTexture destination,int pass,bool plain=false)
     {
-        Capture("opening-surfaces-"+point+".private.txt",writer=>{
+        Capture((plain?"opening-plain-surfaces-":"opening-surfaces-")+point+".private.txt",writer=>{
             var input=source as RenderTexture;
             Check(input!=null && destination!=null && input!=destination &&
-                  input.IsCreated() && destination.IsCreated() && pass>=0 && pass<3 &&
+                  input.IsCreated() && destination.IsCreated() && (plain ? pass==-1 : pass>=0 && pass<3) &&
                   UnityEngine.SceneManagement.SceneManager.GetActiveScene().buildIndex==0 &&
                   SystemInfo.graphicsDeviceType==UnityEngine.Rendering.GraphicsDeviceType.Direct3D11,
                   "opening_surfaces_scope");
@@ -763,12 +763,12 @@ public static class CupheadUnityBootAudioObservation
             Check(src!=0 && dst!=0 && src!=dst && frame>=0 && Time.frameCount==frame,
                   "opening_surfaces_identity");
             int role=point=="before"?0:2;
-            MarkOpeningD3DResource(input,role);
-            MarkOpeningD3DResource(destination,role+1);
+            MarkOpeningD3DResource(input,role,plain);
+            MarkOpeningD3DResource(destination,role+1,plain);
             Check(Time.frameCount==frame,"opening_d3d_marker_frame");
-            writer.Write("cuphead-opening-surface-ids-v1");
+            writer.Write(plain?"cuphead-opening-plain-surface-ids-v1":"cuphead-opening-surface-ids-v1");
             Word(writer,frame);
-            Word(writer,pass);
+            if (!plain) Word(writer,pass);
             writer.Write(" "+src.ToString("x16",CultureInfo.InvariantCulture));
             writer.WriteLine(" "+dst.ToString("x16",CultureInfo.InvariantCulture));
             writer.WriteLine("end");
@@ -928,6 +928,16 @@ public static class CupheadUnityBootAudioObservation
                   Camera.current==current,"opening_camera_frame_changed");
             writer.WriteLine("end");
         });
+    }
+
+    public static void ObserveOpeningPlainBlit(Texture source,RenderTexture destination)
+    {
+        bool trace=Environment.GetEnvironmentVariable("CUPHEAD_OPENING_TRACE_SURFACES")=="1" &&
+            System.Threading.Interlocked.Exchange(ref OpeningPlainBlitCaptured,1)==0;
+        if (trace) CaptureOpeningSurfaceIds("before",source,destination,-1,true);
+        // Do not substitute a draw, change the original arguments, or catch its exception.
+        Graphics.Blit(source,destination);
+        if (trace) CaptureOpeningSurfaceIds("after",source,destination,-1,true);
     }
 
     public static void ObserveOpeningMaterialBlit(Texture source,RenderTexture destination,Material material,int pass)
