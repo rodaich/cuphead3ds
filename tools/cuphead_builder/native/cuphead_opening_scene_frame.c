@@ -43,6 +43,18 @@ static int render_plain(void *context,uint32_t g,uint32_t epoch,unsigned char *s
         s->services->plain(s->services->context,&s->targets)==1 && render_active(s,g,epoch);
 }
 
+static int render_extent(void *context,uint32_t g,uint32_t epoch,const unsigned char *src,
+    uint32_t *width,uint32_t *height)
+{
+    CupOpeningSceneFrame *s=context;
+    uint32_t w=0,h=0;
+    if (!width || !height || width==height || src!=s->targets.source || !render_active(s,g,epoch) ||
+        s->services->source_extent(s->services->context,&s->targets,&w,&h)!=1 ||
+        !w || !h || !render_active(s,g,epoch)) return 0;
+    *width=w;*height=h;
+    return 1;
+}
+
 int cup_opening_scene_frame_bind(CupOpeningSceneFrame *s,CupBootStartFlow *flow,
                                  const CupOpeningSceneFrameServices *v) {
     const uint32_t g=cup_rt_generation();
@@ -76,7 +88,7 @@ int cup_opening_scene_frame_draw(void *context,uint32_t g,uint32_t epoch,
         v->cpu->frame=frame;
         ok=cup_opening_render_draw_with_submissions(&s->draw,v->unity,s,render_active,render_cpu,
                                                     v->plain ? render_plain : 0,
-                                                    epoch,t->effect,t->source,t->destination)==1 &&
+                                                    v->source_extent ? render_extent : 0,epoch,t->effect,t->source,t->destination)==1 &&
             render_active(s,g,epoch);
     }
     if (composed && v->finish(v->context,t,ok)!=1) ok=0;

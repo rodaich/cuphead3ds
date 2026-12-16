@@ -23,6 +23,8 @@ typedef struct {
     CupOpeningSubmitCpu *cpu;
     /* Stages a verified plain copy, not a substitute for failed material. */
     int (*plain)(void *,const CupOpeningSceneTargets *);
+    /* Same-frame logical dimensions of the actual source, after GX unpack. */
+    int (*source_extent)(void *,const CupOpeningSceneTargets *,uint32_t *,uint32_t *);
 } CupOpeningSceneFrameServices;
 
 typedef struct CupOpeningSceneFrame {

@@ -133,6 +133,11 @@ jobs:
           cc -std=c11 -O2 -Wall -Wextra -Werror -fsanitize=undefined \
             "$native"/cuphead_opening_scene_frame{,_test}.c -o "$RUNNER_TEMP/cuphead-opening-scene-frame-test"
           "$RUNNER_TEMP/cuphead-opening-scene-frame-test"
+          cc -std=c11 -O2 -Wall -Wextra -Werror -fsanitize=undefined -fno-sanitize-recover=undefined \
+            "$native"/cuphead_opening_render_draw{,_extent_test}.c \
+            -o "$RUNNER_TEMP/cuphead-opening-render-extent-test"
+          "$RUNNER_TEMP/cuphead-opening-render-extent-test"
+          echo "Opening live source dimensions: host_ubsan=true fixture=true azahar=false"
           arm-none-eabi-gcc -march=armv6k -marm -mfloat-abi=hard -mfpu=vfp \
             -O2 -std=c11 -Wall -Wextra -Werror \
             -c "$native/cuphead_opening_scene_frame.c" -o "$RUNNER_TEMP/cuphead-opening-scene-frame.o"

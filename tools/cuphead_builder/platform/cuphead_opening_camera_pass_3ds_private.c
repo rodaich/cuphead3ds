@@ -31,6 +31,21 @@ static int plain(void *ctx,const CupOpeningSceneTargets *t)
     return cup_opening_scanout_3ds_stage_plain(s->scanout,t,&dst);
 }
 
+static int source_extent(void *ctx,const CupOpeningSceneTargets *t,uint32_t *width,uint32_t *height)
+{
+    CupOpeningCameraPass3ds *s=ctx;
+    if (!s || s->owner!=s || !t || !width || !height || width==height ||
+        t!=&s->scanout->scene->targets || !cup_opening_camera_pass_3ds_current(s,t) ||
+        !s->source.rgba || s->source.rgba!=s->source_mip.pixels ||
+        s->source.width!=s->source_mip.width || s->source.height!=s->source_mip.height ||
+        s->source.stride!=s->source_mip.stride || s->source.bytes!=s->source_mip.bytes ||
+        s->source.width!=CUP_OPENING_SCANOUT_W || s->source.height!=CUP_OPENING_SCANOUT_H ||
+        s->source.stride!=s->source.width*4u || s->source.bytes!=s->source.stride*s->source.height)
+        return 0;
+    *width=s->source.width;*height=s->source.height;
+    return 1;
+}
+
 int cup_original_opening_camera_pass_3ds_bind(CupOpeningCameraPass3ds *pass,
     CupOpeningScanout3ds *scanout,CupOpeningDraw3ds *draw,CupOpeningTargetLease *lease,
     CupOpeningDescribeCameraSource describe,CupOpeningAttestPlain attest,CupOpeningResolveTargets resolve,
@@ -78,6 +93,7 @@ int cup_original_opening_camera_pass_3ds_bind(CupOpeningCameraPass3ds *pass,
     cpu->output_context=registry;
     pass->attest_plain=attest;
     staged.plain=plain;
+    staged.source_extent=source_extent;
     *out=staged;
     return 1;
 }

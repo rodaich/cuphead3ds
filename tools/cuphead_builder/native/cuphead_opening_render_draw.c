@@ -6,8 +6,9 @@ typedef struct {
     CupOpeningRenderActive active;
     CupOpeningRenderBlit submit;
     CupOpeningRenderPlain submit_plain;
+    CupOpeningRenderExtent extent;
     void *submission;
-    uint32_t generation, epoch;
+    uint32_t generation, epoch, width, height;
     unsigned char *effect, *src, *dst;
     CupOpeningMaterial numeric;
     uint8_t ended, success;
@@ -41,8 +42,23 @@ static int name(void *ctx,const unsigned char *tex,uint32_t *out) { \
     return FORWARD(name,tex,out); \
 }
 TEXTURE(texture_live)
-TEXTURE(texture_width)
-TEXTURE(texture_height)
+#undef TEXTURE
+static int texture_extent(Render *r,const unsigned char *tex,uint32_t *out,int height) {
+    if (!r->extent)
+        return height ? FORWARD(texture_height,tex,out) : FORWARD(texture_width,tex,out);
+    if (!out || tex!=r->src || !tex || r->ended || !active(r)) return 0;
+    uint32_t width=0,rows=0;
+    if (r->extent(r->submission,r->generation,r->epoch,tex,&width,&rows)!=1 ||
+        !width || !rows || width>0x7fffffffu || rows>0x7fffffffu || !active(r) ||
+        (r->width && (r->width!=width || r->height!=rows))) return 0;
+    r->width=width;r->height=rows;
+    *out=height ? rows : width;
+    return 1;
+}
+static int texture_width(void *ctx,const unsigned char *tex,uint32_t *out)
+{ return texture_extent(ctx,tex,out,0); }
+static int texture_height(void *ctx,const unsigned char *tex,uint32_t *out)
+{ return texture_extent(ctx,tex,out,1); }
 
 static int material_vector(void *ctx,unsigned char *m,const unsigned char *key,const uint32_t words[4]) {
     Render *r = ctx;
@@ -80,13 +96,13 @@ static int blit(void *ctx,unsigned char *src,unsigned char *dst,unsigned char *m
 
 int cup_opening_render_draw_with_submissions(CupOpeningRenderDraw *draw,const CupStartFxRender *backend,
     void *submission,CupOpeningRenderActive bound,CupOpeningRenderBlit submit,CupOpeningRenderPlain submit_plain,
-    uint32_t epoch,
+    CupOpeningRenderExtent extent,uint32_t epoch,
     unsigned char *effect,unsigned char *src,unsigned char *dst) {
     if (!draw || draw->busy || !backend || !bound || !submit || !epoch || !effect)
         return 0;
     draw->busy=1;
     Render s={.backend=backend,.active=bound,.submit=submit,.generation=cup_rt_generation(),
-              .submission=submission,.submit_plain=submit_plain,.epoch=epoch,.effect=effect,.src=src,.dst=dst};
+              .submission=submission,.submit_plain=submit_plain,.extent=extent,.epoch=epoch,.effect=effect,.src=src,.dst=dst};
     const CupStartFxRender owned={.context=&s,.check_resources=check,.blit_plain=plain,
         .texture_live=texture_live,.texture_width=texture_width,.texture_height=texture_height,
         .material_vector=material_vector,.material_float=material_float,.material_texture=material_texture,
@@ -101,7 +117,7 @@ int cup_opening_render_draw_with_submissions(CupOpeningRenderDraw *draw,const Cu
 int cup_opening_render_draw_with_submission(CupOpeningRenderDraw *draw,const CupStartFxRender *backend,
     void *submission,CupOpeningRenderActive bound,CupOpeningRenderBlit submit,uint32_t epoch,
     unsigned char *effect,unsigned char *src,unsigned char *dst) {
-    return cup_opening_render_draw_with_submissions(draw,backend,submission,bound,submit,0,epoch,effect,src,dst);
+    return cup_opening_render_draw_with_submissions(draw,backend,submission,bound,submit,0,0,epoch,effect,src,dst);
 }
 
 int cup_opening_render_draw(CupOpeningRenderDraw *draw,const CupStartFxRender *backend,

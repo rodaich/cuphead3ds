@@ -256,6 +256,13 @@ static void test_private_composition(void)
     assert(v.compose(v.context,generation,epoch,1,&fx,active) && resolve_calls==4 && private_drawn==1);
     assert(active->source==&source && active->destination==&dest && lease.held.frame==1);
     assert(!p.ops.reserve(p.ops.target_context,&authored,generation,epoch,1,&src,&dst) && resolve_calls==4);
+    uint32_t width=0,height=0;
+    CupOpeningSceneTargets foreign=*active;
+    assert(v.source_extent && !v.source_extent(v.context,&foreign,&width,&height) && !width && !height);
+    assert(v.source_extent(v.context,active,&width,&height) && width==400 && height==240);
+    ++offscreen.last_frame;
+    assert(!v.source_extent(v.context,active,&width,&height) && width==400 && height==240);
+    --offscreen.last_frame;
     source_pixels[0]=74;source_pixels[3]=29;
     plain_mode=1;
     assert(!v.plain(v.context,active) && !dest_pixels[0] && !plain_stages);

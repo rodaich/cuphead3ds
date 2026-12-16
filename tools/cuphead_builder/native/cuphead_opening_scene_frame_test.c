@@ -44,10 +44,17 @@ static int cpu_publish(void *ctx,const CupOpeningCpuTicket *t,const CupOpeningRa
 }
 
 int cup_opening_render_draw_with_submissions(CupOpeningRenderDraw *draw,const CupStartFxRender *backend,
-    void *ctx,CupOpeningRenderActive bound,CupOpeningRenderBlit submit,CupOpeningRenderPlain plain,uint32_t e,
+    void *ctx,CupOpeningRenderActive bound,CupOpeningRenderBlit submit,CupOpeningRenderPlain plain,CupOpeningRenderExtent extent,uint32_t e,
     unsigned char *fx,unsigned char *src,unsigned char *dst) {
     assert(draw==&owner.draw && ctx==&owner && backend==&unity && backend->context==&services_cookie &&
            fx==&effect && src==&source && dst==&dest && bound(ctx,generation,e)==1);
+    uint32_t w=0,h=0;
+    assert(extent && !extent(ctx,generation,e,dst,&w,&h) && !w && !h);
+    if (!extent(ctx,generation,e,src,&w,&h)) {
+        assert(mode==7 && !w && !h);
+        return 0;
+    }
+    assert(w==400 && h==240);
     if (mode>=4) return plain(ctx,generation,e,src,dst);
     return submit(ctx,generation,e,src,dst,&material,1,0);
 }
@@ -67,12 +74,20 @@ static int stage_plain(void *ctx,const CupOpeningSceneTargets *t) {
     return mode!=5;
 }
 
+static int source_extent(void *ctx,const CupOpeningSceneTargets *t,uint32_t *w,uint32_t *h)
+{
+    assert(ctx==&owner && t==&owner.targets && owner.busy);
+    *w=400;*h=240;
+    if (mode==7) ++epoch;
+    return 1;
+}
+
 static void reset(void) {
     owner=(CupOpeningSceneFrame){0};
     flow=(CupBootStartFlow){.owner=&flow,.generation=generation,.frame=3,.parent_frame=3,
         .grain={.owner=&flow.grain,.receiver=&effect,.generation=generation}};
     cpu=(CupOpeningSubmitCpu){.active=cpu_active,.capture=cpu_capture,.publish=cpu_publish};
-    static const CupOpeningSceneFrameServices services={&owner,compose,active,finish,&unity,&cpu,stage_plain};
+    static const CupOpeningSceneFrameServices services={&owner,compose,active,finish,&unity,&cpu,stage_plain,source_extent};
     assert(cup_opening_scene_frame_bind(&owner,&flow,&services));
 }
 
@@ -90,10 +105,10 @@ int main(void) {
         assert(owner.failed && !owner.busy);
     }
     assert(composed==4 && finals==4 && submitted==2 && commits==1);
-    for (mode=4;mode<=6;++mode) {
+    for (mode=4;mode<=7;++mode) {
         reset();
         assert(cup_opening_scene_frame_draw(&owner,generation,epoch,3,0)==(mode==4));
     }
-    assert(plain_calls==3 && commits==2 && finals==7 && submitted==2);
+    assert(plain_calls==3 && commits==2 && finals==8 && submitted==2);
     return 0;
 }
