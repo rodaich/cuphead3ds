@@ -1,12 +1,16 @@
 #include "cuphead_opening_submit_cpu.h"
 #include "cuphead_opening_fragment_constants.h"
+#include "cuphead_opening_fx_views.h"
+#include "cuphead_object_arena.h"
 #include <assert.h>
 #include <string.h>
 
 static CupOpeningSubmitCpu backend;
 static CupOpeningMaterial numeric;
-static unsigned char source,destination,material,grain;
-static uint32_t generation=7,epoch=9;
+static unsigned char source,destination,grain;
+static unsigned char *material, *fx_texture;
+static _Alignas(8) unsigned char arena[4096];
+static uint32_t generation,epoch=9;
 static unsigned captures,views,publishes,mode;
 static unsigned begins,ends,material_views;
 static unsigned char material_scope,source_scope;
@@ -29,8 +33,15 @@ const CupOpeningMaterialKey cup_original_opening_material_keys[7]={[1]={0,0,1}};
 static const CupOpeningFragmentConstant frag_named[]={ {{1,0,0},{"color","value",0},1} };
 const CupOpeningFragmentConstants cup_original_opening_fragment_constants[3]={ [1]={frag_named,1} };
 
-uint32_t cup_rt_generation(void) { return generation; }
-uint32_t cup_rt_typeof(const unsigned char *object) { return object==&material ? 1u : 0u; }
+static void bind_arena(void) {
+    assert(cup_rt_bind_arena(arena,sizeof arena));
+    generation=cup_rt_generation();
+    material=cup_rt_new(0x02000001u,4);
+    assert(material);
+    numeric.material=material;
+    numeric.keys[1]=material;
+    numeric.generation=generation;
+}
 
 static int vertex(const uint32_t *in,const uint32_t *c,CupOpeningFragmentSample sample,
                   void *ctx,uint32_t out[4]) {
@@ -43,7 +54,7 @@ static int fragment(const uint32_t *in,const uint32_t *c,CupOpeningFragmentSampl
                     void *ctx,uint32_t out[4]) {
     (void)in;
     uint32_t fx[4];
-    if (mode==7) { ++generation; mode=0; }
+    if (mode==7) { assert(cup_rt_bind_arena(arena,sizeof arena)); mode=0; }
     if (!c || c[0]!=0x3f800000 || !sample(ctx,0,4,5,0.5f,0.5f,out) ||
         !sample(ctx,1,7,6,0.5f,0.5f,fx)) return 0;
     out[1]=fx[0];
@@ -63,7 +74,7 @@ const CupOpeningSampleProgram cup_original_opening_sample_programs[3]={ [1]={sit
 
 static int active(void *ctx,const CupOpeningCpuTicket *t) {
     return ctx==&backend && t->generation==generation && t->epoch==epoch && t->frame==20 &&
-           t->pass==1 && t->source==&source && t->destination==&destination && t->material==&material;
+           t->pass==1 && t->source==&source && t->destination==&destination && t->material==material;
 }
 static int capture(void *ctx,const CupOpeningCpuTicket *t,const CupOpeningMaterial *n,
                    CupOpeningCpuDraw *out) {
@@ -72,10 +83,10 @@ static int capture(void *ctx,const CupOpeningCpuTicket *t,const CupOpeningMateri
     const CupOpeningCpuTicket copied=*t;
     assert(cup_opening_submit_cpu_fragment_sha256(&backend,t)==source_shader_digest);
     assert(!cup_opening_submit_cpu_fragment_sha256(&backend,&copied));
-    ++generation;
+    ++backend.frame;
     assert(!cup_opening_submit_cpu_fragment_sha256(&backend,t));
-    --generation;
-    assert(!cup_opening_submit_cpu(ctx,generation,epoch,&source,&destination,&material,1,n));
+    --backend.frame;
+    assert(!cup_opening_submit_cpu(ctx,generation,epoch,&source,&destination,material,1,n));
     *out=(CupOpeningCpuDraw){
         .ia={.vertices={ia[2],ia[0],ia[3],ia[1]},.vertex_count=4,.input_count=4,
              .triangles={0,3,2,1,3,0}},.proof=CUP_OPENING_CPU_STATE,
@@ -103,12 +114,12 @@ static int resolve(void *ctx,const CupOpeningCpuTicket *t,const char *name,
                    const unsigned char **out) {
     assert(active(ctx,t) && strcmp(name,"grain")==0);
     if (mode==4) return 0;
-    *out=&grain;
+    *out=fx_texture && mode!=22 ? fx_texture : &grain;
     return 1;
 }
 static int view(void *ctx,const CupOpeningCpuTicket *t,const CupOpeningSampleRoute *route,
                 const unsigned char *tex,CupOpeningSampler *out) {
-    assert(active(ctx,t) && (!backend.begin_samples || sample_ticket==t));
+    assert(active(ctx,t) && (!backend.begin_samples || fx_texture || sample_ticket==t));
     unsigned fx=route->role==CUP_OPENING_MATERIAL;
     assert(!backend.material_view || !fx);
     assert(tex==(fx ? &grain : &source));
@@ -128,7 +139,7 @@ static int begin_samples(void *ctx,const CupOpeningCpuTicket *t) {
 }
 static int end_samples(void *ctx,const CupOpeningCpuTicket *t) {
     assert(ctx==&backend && backend.busy && sample_ticket==t);
-    assert(!cup_opening_submit_cpu(ctx,generation,epoch,&source,&destination,&material,1,&numeric));
+    assert(!cup_opening_submit_cpu(ctx,generation,epoch,&source,&destination,material,1,&numeric));
     ++ends;
     sample_ticket=0;
     if (mode==17) ++backend.frame;
@@ -185,80 +196,157 @@ static void topology(void) {
     assert(!cup_opening_eval_blit_ia(1,&data,constants,1,&result));
 }
 
+
+/* Controlled pixels only: real CPU submission, texture wrapper, archived mip
+ * verification and decode. No original-game state or renderer is asserted. */
+static unsigned fx_reads;
+static int fx_size(void *ctx,uint32_t *out) {
+    (void)ctx; *out=32; return 1;
+}
+static int fx_read(void *ctx,uint32_t offset,void *out,uint32_t bytes) {
+    if (offset || bytes!=32) return 0;
+    ++fx_reads;
+    memcpy(out,ctx,32);
+    return 1;
+}
+static int fx_describe(void *ctx,const CupOpeningCpuTicket *t,const CupOpeningSampleRoute *route,
+                       const unsigned char *texture,CupOpeningFxViewBinding *out) {
+    assert(ctx==&backend && active(ctx,t) && route==sites+1);
+    *out=(CupOpeningFxViewBinding){.route=route,.texture=texture,.first=1,.count=1,
+        .width=2,.height=2,.proof=CUP_OPENING_FX_VIEW_PROOF,
+        .wrap_u=CUP_OPENING_CLAMP,.wrap_v=CUP_OPENING_CLAMP,
+        .min_filter=CUP_OPENING_POINT,.mag_filter=CUP_OPENING_POINT,.mip_filter=CUP_OPENING_POINT};
+    return 1;
+}
+static void strict_material_integration(void) {
+    static const char sha[]="0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef";
+    const CupStartFxTextureId id={"fixture",7,4,4,2};
+    const CupStartFxTexturePlan plan={&id,1,sha};
+    unsigned char archive[32]={[16]=0xff,[25]=0xf8}, encoded[32], rgba[16];
+    CupStartFxPayloadRow row={0,32,16,12,{0x83,0x0d,0x35,0x59,0xf8,0x1c,0xcf,0xfc,
+        0xb6,0xad,0xad,0xa1,0x96,0x63,0x7d,0x8d,
+        0xdc,0x1a,0x80,0x28,0xa6,0xbe,0xb8,0x30,
+        0x0f,0xb6,0x1c,0x93,0xe2,0x6b,0x67,0xaf}};
+    const CupStartFxPayloadCatalog catalog={sha,&row,1,32};
+    const CupStartFxPayloadIO io={archive,fx_size,fx_read};
+    CupStartFxPayload payload={0};
+    CupStartFxTextureInput input={0};
+    unsigned char *wrapper=0;
+    assert(cup_start_fx_payload_bind(&payload,generation,&plan,&catalog,&io,&wrapper,1,&input));
+    assert(input.open(input.context,sha) && input.get(input.context,&id,&fx_texture));
+    CupOpeningFxMipRule rule={1,7,6,"grain",{0x85},{.mip=1,.width=2,.height=2,
+        .mip_digest={0x6e,0x01,0x53,0xa2,0xd4,0x20,0x9b,0x26,
+        0xec,0x87,0x9a,0xd8,0x85,0x04,0xec,0xaf,
+        0x10,0x19,0x7a,0x22,0x94,0xe9,0xf1,0x16,
+        0x9e,0xb4,0xa5,0x3d,0xf5,0xc3,0xea,0x89}}};
+    memcpy(rule.mip.bundle_sha256,sha,sizeof sha);
+    memcpy(rule.mip.row_digest,row.digest,32);
+    const CupOpeningFxMipRules rules={&rule,1};
+    CupOpeningFxViews adapter={.context=&backend,.describe=fx_describe,.payload=&payload,
+        .encoded=encoded,.rgba=rgba,.encoded_capacity=sizeof encoded,.rgba_capacity=sizeof rgba,
+        .rules=&rules};
+    backend=(CupOpeningSubmitCpu){.context=&backend,.frame=20,.active=active,.capture=capture,
+        .builtin=builtin,.material_texture=resolve,.view=view,.publish=publish};
+    assert(cup_opening_fx_views_attach(&adapter,&backend));
+    const unsigned old_count=publishes;
+    const uint8_t before[]={1,2,3,4,5,6,7,8};
+    memcpy(target,before,sizeof target);
+    for (mode=20;mode<=23;++mode) {
+        if (mode==20) rule.shader_sha256[0]^=1u;
+        if (mode==21) rule.mip.mip_digest[0]^=1u;
+        if (mode==23) archive[0]^=1u;
+        assert(!cup_opening_submit_cpu(&backend,generation,epoch,&source,&destination,material,1,&numeric));
+        assert(!adapter.busy && !adapter.ticket_address && !backend.busy && !backend.current);
+        assert(publishes==old_count && memcmp(target,before,sizeof target)==0);
+        assert(fx_reads==(unsigned)(mode>=21)+(unsigned)(mode>=23));
+        if (mode==20) rule.shader_sha256[0]^=1u;
+        if (mode==21) rule.mip.mip_digest[0]^=1u;
+        if (mode==23) archive[0]^=1u;
+    }
+    mode=0;
+    assert(cup_opening_submit_cpu(&backend,generation,epoch,&source,&destination,material,1,&numeric));
+    const uint8_t expected[]={11,255,255,255,11,255,255,255};
+    assert(fx_reads==3 && publishes==old_count+1 && memcmp(target,expected,sizeof target)==0);
+    assert(!adapter.busy && !adapter.ticket_address && !backend.busy && !backend.current);
+}
+
 int main(void) {
     topology();
+    bind_arena();
     backend=(CupOpeningSubmitCpu){.context=&backend,.frame=20,.active=active,.capture=capture,
                                  .builtin=builtin,.material_texture=resolve,.view=view,.publish=publish};
-    numeric=(CupOpeningMaterial){.material=&material,.generation=7,.epoch=9,.sealed=1,
-                                 .keys={[1]=&material},.written=2,.values={[1]={0x3f800000}}};
-    assert(!cup_opening_submit_cpu(&backend,7,8,&source,&destination,&material,1,&numeric));
+    numeric=(CupOpeningMaterial){.material=material,.generation=generation,.epoch=9,.sealed=1,
+                                 .keys={[1]=material},.written=2,.values={[1]={0x3f800000}}};
+    assert(!cup_opening_submit_cpu(&backend,generation,8,&source,&destination,material,1,&numeric));
     assert(!captures);
     for (unsigned i=1;i<=8;i++) {
         mode=i;
         if (mode==8) numeric.written=0;
-        assert(!cup_opening_submit_cpu(&backend,7,9,&source,&destination,&material,1,&numeric));
+        assert(!cup_opening_submit_cpu(&backend,generation,9,&source,&destination,material,1,&numeric));
         assert(!publishes && !target[0] && !backend.busy);
         backend.frame=20;
-        generation=7;
+        if (generation!=cup_rt_generation()) bind_arena();
         numeric.written=2;
     }
     mode=0;
-    assert(cup_opening_submit_cpu(&backend,7,9,&source,&destination,&material,1,&numeric));
+    assert(cup_opening_submit_cpu(&backend,generation,9,&source,&destination,material,1,&numeric));
     const uint8_t expected[]={11,44,255,255,11,44,255,255};
     assert(captures==9 && views>=2 && publishes==1 && !backend.busy &&
            memcmp(target,expected,sizeof target)==0);
     const uint8_t before[]={77,78,79,80,81,82,83,84};
     memcpy(target,before,sizeof target);
     for (mode=10;mode<=13;++mode) {
-        assert(!cup_opening_submit_cpu(&backend,7,9,&source,&destination,&material,1,&numeric));
+        assert(!cup_opening_submit_cpu(&backend,generation,9,&source,&destination,material,1,&numeric));
         assert(publishes==1 && !backend.busy && memcmp(target,before,sizeof target)==0);
     }
     mode=9;
-    assert(cup_opening_submit_cpu(&backend,7,9,&source,&destination,&material,1,&numeric));
+    assert(cup_opening_submit_cpu(&backend,generation,9,&source,&destination,material,1,&numeric));
     const uint8_t merged[]={11,78,255,80,11,82,255,84};
     assert(publishes==2 && !backend.busy && memcmp(target,merged,sizeof target)==0);
     backend.begin_samples=begin_samples;
-    assert(!cup_opening_submit_cpu(&backend,7,9,&source,&destination,&material,1,&numeric));
+    assert(!cup_opening_submit_cpu(&backend,generation,9,&source,&destination,material,1,&numeric));
     assert(!begins && !ends && captures==14);
     backend.end_samples=end_samples;
     const unsigned attempts[]={1,4,5,7,14,15,16,17};
     for (unsigned i=0;i<sizeof attempts/sizeof *attempts;++i) {
         mode=attempts[i];
-        assert(!cup_opening_submit_cpu(&backend,7,9,&source,&destination,&material,1,&numeric));
+        assert(!cup_opening_submit_cpu(&backend,generation,9,&source,&destination,material,1,&numeric));
         assert(publishes==2 && !backend.busy && !sample_ticket &&
                memcmp(target,merged,sizeof target)==0);
-        generation=7;backend.frame=20;
+        if (generation!=cup_rt_generation()) bind_arena();
+        backend.frame=20;
     }
     assert(begins==7 && ends==6);
     mode=0;
-    assert(cup_opening_submit_cpu(&backend,7,9,&source,&destination,&material,1,&numeric));
+    assert(cup_opening_submit_cpu(&backend,generation,9,&source,&destination,material,1,&numeric));
     assert(begins==8 && ends==7 && publishes==3 && !sample_ticket &&
            memcmp(target,expected,sizeof target)==0);
     backend.sample_context=&material_scope;
     backend.material_view=split_view;
     backend.begin_samples=0;backend.end_samples=0;
-    assert(!cup_opening_submit_cpu(&backend,7,9,&source,&destination,&material,1,&numeric));
+    assert(!cup_opening_submit_cpu(&backend,generation,9,&source,&destination,material,1,&numeric));
     assert(begins==8 && ends==7 && !material_views);
     backend.begin_samples=split_begin;backend.end_samples=split_end;
     memcpy(target,before,sizeof target);
     mode=18;
-    assert(!cup_opening_submit_cpu(&backend,7,9,&source,&destination,&material,1,&numeric));
+    assert(!cup_opening_submit_cpu(&backend,generation,9,&source,&destination,material,1,&numeric));
     assert(begins==9 && ends==8 && material_views==1 && publishes==3 &&
            !sample_ticket && memcmp(target,before,sizeof target)==0);
     mode=0;
-    assert(cup_opening_submit_cpu(&backend,7,9,&source,&destination,&material,1,&numeric));
+    assert(cup_opening_submit_cpu(&backend,generation,9,&source,&destination,material,1,&numeric));
     assert(begins==10 && ends==9 && material_views==2 && publishes==4 &&
            !sample_ticket && memcmp(target,expected,sizeof target)==0);
     backend.source_context=&source_scope;
     backend.source_view=split_source;
     backend.view=0;
     mode=19;
-    assert(!cup_opening_submit_cpu(&backend,7,9,&source,&destination,&material,1,&numeric));
+    assert(!cup_opening_submit_cpu(&backend,generation,9,&source,&destination,material,1,&numeric));
     assert(begins==11 && ends==10 && material_views==2 && publishes==4);
     mode=0;
-    assert(cup_opening_submit_cpu(&backend,7,9,&source,&destination,&material,1,&numeric));
+    assert(cup_opening_submit_cpu(&backend,generation,9,&source,&destination,material,1,&numeric));
     assert(begins==12 && ends==11 && material_views==3 && publishes==5 &&
            !sample_ticket && memcmp(target,expected,sizeof target)==0);
     assert(!backend.current && !cup_opening_submit_cpu_fragment_sha256(&backend,0));
+    strict_material_integration();
     return 0;
 }

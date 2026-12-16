@@ -120,10 +120,12 @@ jobs:
             -O2 -std=c11 -Wall -Wextra -Werror -ffp-contract=off \
             -c "$native/cuphead_opening_raster.c" -o "$RUNNER_TEMP/cuphead-fx-raster.o"
           cc -std=c11 -O2 -Wall -Wextra -Werror -ffp-contract=off -fsanitize=undefined \
-            -ffunction-sections -Wl,--gc-sections \
-            "$native"/cuphead_opening_{submit_cpu,submit_cpu_test,raster,sampler,quad_vertices,sample_routes,fragment_constants,material}.c \
+            -fno-sanitize-recover=undefined -ffunction-sections -Wl,--gc-sections \
+            "$native"/cuphead_opening_{submit_cpu,submit_cpu_test,raster,sampler,quad_vertices,sample_routes,fragment_constants,material,fx_views}.c \
+            "$native"/cuphead_{start_fx_payload,start_fx_linear,object_arena,sha256}.c \
             -lm -o "$RUNNER_TEMP/cuphead-opening-submit-cpu-test"
           "$RUNNER_TEMP/cuphead-opening-submit-cpu-test"
+          echo "Opening archived material integration: host_ubsan=true fixture=true azahar=false"
           arm-none-eabi-gcc -march=armv6k -marm -mfloat-abi=hard -mfpu=vfp \
             -O2 -std=c11 -Wall -Wextra -Werror -ffp-contract=off \
             -c "$native/cuphead_opening_submit_cpu.c" -o "$RUNNER_TEMP/cuphead-opening-submit-cpu.o"
