@@ -5,6 +5,7 @@ on:
     branches: [feat/cuphead-diagnostic-driven-builder]
     paths:
       - ".github/workflows/sdk-platform-azahar.yml"
+      - ".github/scripts/run-sdk-platform-smoke.sh"
       - "tools/cuphead_builder/platform_entry_sdk_test.py"
       - "tools/cuphead_builder/cuphead_original_startup_link.py"
       - "tools/cuphead_builder/cuphead_arm11_runtime_link.py"
@@ -15,25 +16,19 @@ permissions:
 jobs:
   sdk:
     runs-on: ubuntu-latest
-    container: devkitpro/devkitarm:latest
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
-      - name: SDK dependencies
-        run: |
-          dkp-pacman -S --needed --noconfirm citro2d picasso
-          if ! command -v python3 >/dev/null; then
-            apt-get update
-            apt-get install -y python3
-          fi
-      - name: Verify partition and compile the shared entry with a test-only provider
-        run: |
-          python3 -m unittest tools.cuphead_builder.test_cuphead_original_startup_link
-          python3 -m tools.cuphead_builder.platform_entry_sdk_test "$PWD/sdk-integration"
+        with:
+          persist-credentials: false
+      - name: Build the test-only entry with the pinned SDK
+        id: fixture
+        shell: bash
+        run: bash .github/scripts/run-sdk-platform-smoke.sh
       - uses: actions/upload-artifact@v4
         with:
           name: sdk-platform-test-only
-          path: sdk-integration/sdk-platform-test.3dsx
+          path: ${{ steps.fixture.outputs.test_rom }}
           if-no-files-found: error
   azahar:
     needs: sdk
