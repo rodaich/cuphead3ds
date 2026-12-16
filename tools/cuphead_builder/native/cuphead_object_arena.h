@@ -6,6 +6,10 @@
 /* Single-threaded managed payload arena. Rebinding invalidates all objects.
  * The caller provides aligned, exclusively owned storage. No GC yet. */
 int cup_rt_bind_arena(void *storage, uint32_t bytes);
+/* Unbind only the exact current storage generation, before freeing it.
+ * Zero is returned by cup_rt_generation while unbound; issued nonzero
+ * generations are never reused. */
+int cup_rt_unbind_arena(void *storage, uint32_t expected_generation);
 uint32_t cup_rt_generation(void);
 unsigned char *cup_rt_new(uint32_t type_token, uint32_t payload_bytes);
 /* A read-only same-generation watermark; it confers no allocation authority. */

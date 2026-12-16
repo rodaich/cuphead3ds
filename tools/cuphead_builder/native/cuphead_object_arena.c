@@ -28,6 +28,15 @@ int cup_rt_bind_arena(void *storage, uint32_t bytes)
     return 1;
 }
 
+int cup_rt_unbind_arena(void *storage,uint32_t expected_generation)
+{
+    if (batch_in_progress || !arena || arena!=storage ||
+        !expected_generation || expected_generation!=generation) return 0;
+    arena=0;
+    capacity=used=0;
+    return 1;
+}
+
 static unsigned char *new_payload(uint32_t type_token, uint32_t payload_bytes)
 {
     if (!arena || type_token <= 0x02000000u || type_token > 0x02ffffffu
@@ -100,7 +109,7 @@ static uint32_t get_u32(const unsigned char *p)
 
 uint32_t cup_rt_generation(void)
 {
-    return generation;
+    return arena ? generation : 0;
 }
 
 uint32_t cup_rt_allocation_checkpoint(void)
