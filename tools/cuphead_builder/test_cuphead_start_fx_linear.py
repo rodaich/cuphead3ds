@@ -136,6 +136,16 @@ static int attest(void *ctx,const CupOpeningCpuTicket *t,const CupOpeningSampleR
     return 1;
 }
 
+static int fixture_source(void *c,const CupOpeningCpuTicket *t,const CupOpeningSampleRoute *r,
+                          const unsigned char *p,CupOpeningSampler *out) {
+    (void)c;(void)t;(void)r;(void)p;(void)out;
+    return 0;
+}
+static int fixture_property(void *c,const CupOpeningCpuTicket *t,const char *name,const unsigned char **out) {
+    (void)c;(void)t;(void)name;(void)out;
+    return 0;
+}
+
 int bind_fx_views(void *data,const unsigned char *hash) {
     CupStartFxPayload payload={0};
     CupStartFxPayloadRow row={0,32,16,12,{0}};
@@ -152,8 +162,14 @@ int bind_fx_views(void *data,const unsigned char *hash) {
     CupOpeningCpuTicket t={cup_rt_generation(),2,3,1,&src,&dst,&material},copy=t;
     CupOpeningSampleRoute forged=fx_routes[1];
     CupOpeningSampler a={0},b={0};
+    CupOpeningSubmitCpu submit={.context=&material,.view=fixture_source,.material_texture=fixture_property};
+    if (!cup_opening_fx_views_attach(&v,&submit) || cup_opening_fx_views_attach(&v,&submit) ||
+        submit.context!=&material || submit.sample_context!=&v || submit.view!=fixture_source ||
+        submit.material_texture!=fixture_property || submit.material_view!=cup_opening_fx_views_material ||
+        submit.end_samples!=cup_opening_fx_views_end || submit.begin_samples!=cup_opening_fx_views_begin)
+        return 6;
     reads=0;
-    if (!cup_opening_fx_views_begin(&v,&t) || cup_opening_fx_views_begin(&v,&t) ||
+    if (!submit.begin_samples(submit.sample_context,&t) || cup_opening_fx_views_begin(&v,&t) ||
         cup_opening_fx_views_end(&v,&copy) ||
         cup_opening_fx_views_material(&v,&copy,fx_routes+1,image,&a) ||
         cup_opening_fx_views_material(&v,&t,&forged,image,&a) ||

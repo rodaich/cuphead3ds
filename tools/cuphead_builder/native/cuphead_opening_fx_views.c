@@ -16,6 +16,19 @@ static int wrap(uint8_t x)
 }
 static int filter(uint8_t x) { return x==CUP_OPENING_POINT || x==CUP_OPENING_LINEAR; }
 
+int cup_opening_fx_views_attach(CupOpeningFxViews *v,CupOpeningSubmitCpu *submit)
+{
+    if (!v || !submit || submit->busy || submit->sample_context || submit->material_view ||
+        submit->begin_samples || submit->end_samples || !submit->view || !submit->material_texture ||
+        v->busy || v->ticket_address || !v->describe || !v->payload ||
+        !v->encoded || !v->encoded_capacity || !v->rgba || !v->rgba_capacity) return 0;
+    submit->sample_context=v;
+    submit->begin_samples=cup_opening_fx_views_begin;
+    submit->end_samples=cup_opening_fx_views_end;
+    submit->material_view=cup_opening_fx_views_material;
+    return 1;
+}
+
 int cup_opening_fx_views_begin(void *ctx,const CupOpeningCpuTicket *t)
 {
     CupOpeningFxViews *v=ctx;

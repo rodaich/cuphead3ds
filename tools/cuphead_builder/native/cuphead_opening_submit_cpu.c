@@ -25,11 +25,17 @@ static int texture(void *ctx,const unsigned char *material,const char *name,
     return material==s->ticket.material && s->config.material_texture && active(s) &&
            s->config.material_texture(s->config.context,&s->ticket,name,out)==1;
 }
+static void *sample_context(const Submission *s) {
+    return s->config.sample_context ? s->config.sample_context : s->config.context;
+}
+
 static int view(void *ctx,uint32_t pass,const CupOpeningSampleRoute *route,
                 const unsigned char *image,CupOpeningSampler *out) {
     const Submission *s=ctx;
-    return pass==s->ticket.pass && active(s) &&
-           s->config.view(s->config.context,&s->ticket,route,image,out)==1;
+    if (pass!=s->ticket.pass || !route || !active(s)) return 0;
+    if (route->role==CUP_OPENING_MATERIAL && s->config.material_view)
+        return s->config.material_view(sample_context(s),&s->ticket,route,image,out)==1;
+    return s->config.view(s->config.context,&s->ticket,route,image,out)==1;
 }
 
 static int vertex_words(Submission *s,const CupOpeningFragmentPass *vertex,uint32_t *packed) {
@@ -103,9 +109,9 @@ static int draw(Submission *s) {
     if (((d.proof&CUP_OPENING_CPU_MASKED_COLOR)!=0 && (!d.write_mask || d.write_mask>=15u)) ||
         !cup_opening_eval_blit_ia(t->pass,&d.ia,vs,vertex->constant_count,&geometry) ||
         !active(s)) return 0;
-    if (s->config.begin_samples && s->config.begin_samples(s->config.context,t)!=1) return 0;
+    if (s->config.begin_samples && s->config.begin_samples(sample_context(s),t)!=1) return 0;
     const int ok=raster(s,&d,&geometry,ps);
-    const int closed=!s->config.end_samples || s->config.end_samples(s->config.context,t)==1;
+    const int closed=!s->config.end_samples || s->config.end_samples(sample_context(s),t)==1;
     if (!ok || !closed || !active(s)) return 0;
     return s->config.publish(s->config.context,t,&d.scratch)==1;
 }
@@ -115,7 +121,8 @@ int cup_opening_submit_cpu(void *ctx,uint32_t generation,uint32_t epoch,unsigned
                            const CupOpeningMaterial *numeric) {
     CupOpeningSubmitCpu *cfg=ctx;
     if (!cfg || cfg->busy || !cfg->frame || !cfg->active || !cfg->capture || !cfg->view ||
-        !cfg->publish || (!cfg->begin_samples)!=(!cfg->end_samples) || !generation || !epoch || !src || src==dst || !material || pass>=3 ||
+        !cfg->publish || (!cfg->begin_samples)!=(!cfg->end_samples) ||
+        ((cfg->sample_context || cfg->material_view) && !cfg->begin_samples) || !generation || !epoch || !src || src==dst || !material || pass>=3 ||
         !numeric || !numeric->sealed || numeric->generation!=generation ||
         numeric->epoch!=epoch || numeric->material!=material)
         return 0;

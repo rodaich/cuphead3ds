@@ -31,6 +31,9 @@ typedef struct {
 /* Use as the material half of the CPU view provider. Its owner must use the
  * camera source separately for CUP_OPENING_SOURCE. The entire adapter,
  * callbacks and buffers belong to a single owning render thread. */
+/* Opt in before submitting any frames. Leaves the original camera/source,
+ * numeric uniforms and actual material property resolver unchanged. */
+int cup_opening_fx_views_attach(CupOpeningFxViews *,CupOpeningSubmitCpu *);
 int cup_opening_fx_views_begin(void *,const CupOpeningCpuTicket *);
 int cup_opening_fx_views_material(void *,const CupOpeningCpuTicket *,const CupOpeningSampleRoute *,
                                  const unsigned char *,CupOpeningSampler *);

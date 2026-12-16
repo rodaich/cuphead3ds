@@ -53,6 +53,12 @@ typedef struct {
        and any prior color storage must outlive this separate scope. */
     int (*begin_samples)(void *,const CupOpeningCpuTicket *);
     int (*end_samples)(void *,const CupOpeningCpuTicket *);
+    /* A dedicated material adapter may own the optional sample scope.
+       The original source always uses view(context,...). A refused material
+       view never falls back to that source callback. */
+    void *sample_context;
+    int (*material_view)(void *,const CupOpeningCpuTicket *,const CupOpeningSampleRoute *,
+                         const unsigned char *,CupOpeningSampler *);
 } CupOpeningSubmitCpu;
 
 /* Synchronous CupOpeningRenderBlit adapter for a restricted stock CPU Blit.

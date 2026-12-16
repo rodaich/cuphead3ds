@@ -8,7 +8,8 @@ static CupOpeningMaterial numeric;
 static unsigned char source,destination,material,grain;
 static uint32_t generation=7,epoch=9;
 static unsigned captures,views,publishes,mode;
-static unsigned begins,ends;
+static unsigned begins,ends,material_views;
+static unsigned char material_scope;
 static const CupOpeningCpuTicket *sample_ticket;
 static const uint8_t input_pixel[]={11,22,33,255},grain_pixel[]={44,55,66,255};
 static const CupOpeningMip mip[]={ {input_pixel,4,4,1,1},{grain_pixel,4,4,1,1} };
@@ -102,6 +103,7 @@ static int view(void *ctx,const CupOpeningCpuTicket *t,const CupOpeningSampleRou
                 const unsigned char *tex,CupOpeningSampler *out) {
     assert(active(ctx,t) && (!backend.begin_samples || sample_ticket==t));
     unsigned fx=route->role==CUP_OPENING_MATERIAL;
+    assert(!backend.material_view || !fx);
     assert(tex==(fx ? &grain : &source));
     ++views;
     *out=(CupOpeningSampler){mip+fx,1,CUP_OPENING_CLAMP,CUP_OPENING_CLAMP,
@@ -124,6 +126,24 @@ static int end_samples(void *ctx,const CupOpeningCpuTicket *t) {
     sample_ticket=0;
     if (mode==17) ++backend.frame;
     return mode!=15;
+}
+static int split_begin(void *ctx,const CupOpeningCpuTicket *t) {
+    assert(ctx==&material_scope);
+    return begin_samples(&backend,t);
+}
+static int split_end(void *ctx,const CupOpeningCpuTicket *t) {
+    assert(ctx==&material_scope);
+    return end_samples(&backend,t);
+}
+static int split_view(void *ctx,const CupOpeningCpuTicket *t,const CupOpeningSampleRoute *r,
+                      const unsigned char *tex,CupOpeningSampler *out) {
+    assert(ctx==&material_scope && sample_ticket==t && active(&backend,t));
+    assert(r==sites+1 && tex==&grain);
+    ++material_views;
+    if (mode==18) return 0;
+    *out=(CupOpeningSampler){mip+1,1,CUP_OPENING_CLAMP,CUP_OPENING_CLAMP,
+                            CUP_OPENING_POINT,CUP_OPENING_POINT,CUP_OPENING_POINT};
+    return 1;
 }
 static int publish(void *ctx,const CupOpeningCpuTicket *t,const CupOpeningRasterSurface *d) {
     assert(active(ctx,t) && !sample_ticket && d->rgba==scratch && d->bytes==sizeof scratch);
@@ -201,5 +221,20 @@ int main(void) {
     assert(cup_opening_submit_cpu(&backend,7,9,&source,&destination,&material,1,&numeric));
     assert(begins==8 && ends==7 && publishes==3 && !sample_ticket &&
            memcmp(target,expected,sizeof target)==0);
+    backend.sample_context=&material_scope;
+    backend.material_view=split_view;
+    backend.begin_samples=0;backend.end_samples=0;
+    assert(!cup_opening_submit_cpu(&backend,7,9,&source,&destination,&material,1,&numeric));
+    assert(begins==8 && ends==7 && !material_views);
+    backend.begin_samples=split_begin;backend.end_samples=split_end;
+    memcpy(target,before,sizeof target);
+    mode=18;
+    assert(!cup_opening_submit_cpu(&backend,7,9,&source,&destination,&material,1,&numeric));
+    assert(begins==9 && ends==8 && material_views==1 && publishes==3 &&
+           !sample_ticket && memcmp(target,before,sizeof target)==0);
+    mode=0;
+    assert(cup_opening_submit_cpu(&backend,7,9,&source,&destination,&material,1,&numeric));
+    assert(begins==10 && ends==9 && material_views==2 && publishes==4 &&
+           !sample_ticket && memcmp(target,expected,sizeof target)==0);
     return 0;
 }
