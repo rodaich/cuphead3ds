@@ -192,6 +192,6 @@ int cup_opening_camera_pass_3ds_bind(CupOpeningCameraPass3ds *s,CupOpeningOffscr
         cpu->publish_context=s;
         cpu->publish=cup_opening_camera_pass_3ds_publish;
     }
-    *out=(CupOpeningSceneFrameServices){s,compose,active,finish,unity,cpu};
+    *out=(CupOpeningSceneFrameServices){s,compose,active,finish,unity,cpu,0};
     return 1;
 }

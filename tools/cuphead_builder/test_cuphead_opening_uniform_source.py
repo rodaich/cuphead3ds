@@ -96,7 +96,7 @@ unsigned char *cup_rt_intern_string(const uint16_t *units, uint32_t n) {
     assert(n==1 && *units>='A' && *units<='G'); return ids+(*units-'A');
 }
 
-static int mode, submits, plain_blits;
+static int mode, submits, plain_blits, explicit_plain, permit_plain;
 static uint32_t frame=19;
 static CupOpeningRenderDraw draw;
 static CupStartFxRender backend;
@@ -107,6 +107,11 @@ static int plain(void *ctx,unsigned char *src,unsigned char *dst) {
     assert(ctx==ids && src==ids+1 && dst==ids+2);
     ++plain_blits;
     return 1;
+}
+static int routed_plain(void *ctx,uint32_t g,uint32_t e,unsigned char *src,unsigned char *dst) {
+    assert(ctx==ids && src==ids+1 && dst==ids+2 && g==gen && e==frame);
+    ++explicit_plain;
+    return permit_plain;
 }
 static int check(void *ctx,unsigned char *fx,uint32_t *ready) {
     assert(ctx==ids && fx==ids+3); *ready=mode!=1; return 1;
@@ -174,6 +179,16 @@ int main(void) {
         assert(!draw.busy);
     }
     assert(submits==2 && plain_blits==1);
+    frame=19;mode=1;
+    assert(!cup_opening_render_draw_with_submissions(&draw,&backend,ids,active,submit,routed_plain,
+        frame,ids+3,ids+1,ids+2));
+    permit_plain=1;
+    assert(cup_opening_render_draw_with_submissions(&draw,&backend,ids,active,submit,routed_plain,
+        frame,ids+3,ids+1,ids+2));
+    mode=5;
+    assert(!cup_opening_render_draw_with_submissions(&draw,&backend,ids,active,submit,routed_plain,
+        frame,ids+3,ids+1,ids+2));
+    assert(plain_blits==1 && explicit_plain==2 && submits==3);
     return 0;
 }
 ''')

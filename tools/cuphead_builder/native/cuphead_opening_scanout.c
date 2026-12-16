@@ -40,3 +40,18 @@ int cup_opening_unpack_tilted_gx(const uint8_t *raw,size_t bytes,CupOpeningRaste
     }
     return 1;
 }
+
+int cup_opening_copy_identity_rgba(const CupOpeningRasterSurface *src,CupOpeningRasterSurface *dst,
+    uint32_t proof)
+{
+    const size_t n=CUP_OPENING_SCANOUT_RGBA_BYTES;
+    if (proof!=CUP_OPENING_PLAIN_PROOF || !src || !dst || !src->rgba || !dst->rgba ||
+        src->width!=CUP_OPENING_SCANOUT_W || dst->width!=src->width ||
+        src->height!=CUP_OPENING_SCANOUT_H || dst->height!=src->height ||
+        src->stride!=CUP_OPENING_SCANOUT_W*4u || dst->stride!=src->stride ||
+        src->bytes!=n || dst->bytes!=n) return 0;
+    const uintptr_t a=(uintptr_t)src->rgba,b=(uintptr_t)dst->rgba;
+    if (n>UINTPTR_MAX-a || n>UINTPTR_MAX-b || (a<b+n && b<a+n)) return 0;
+    __builtin_memcpy(dst->rgba,src->rgba,n);
+    return 1;
+}

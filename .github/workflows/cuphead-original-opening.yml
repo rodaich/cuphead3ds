@@ -175,6 +175,7 @@ jobs:
             "$native/cuphead_opening_scanout.c" "$platform"/cuphead_opening_scanout_3ds{,_test}.c \
             -o "$RUNNER_TEMP/cuphead-opening-scanout-test"
           "$RUNNER_TEMP/cuphead-opening-scanout-test"
+          echo "Opening plain Blit route and identity copy: host_ubsan=true fixture=true azahar=false"
           cc -std=gnu11 -Wall -Wextra -Werror -fsanitize=undefined \
             -I "$native" -isystem "$CUPHEAD_CTRU_SRC/libctru/include" -isystem "$CUPHEAD_CITRO_SRC/include" \
             "$platform"/cuphead_opening_offscreen_3ds{,_test}.c -o "$RUNNER_TEMP/cuphead-opening-offscreen-test"

@@ -68,9 +68,28 @@ static void unpack_fixture(void)
         }
     assert(padded[1600]==255);
 }
+static void identity_fixture(void)
+{
+    CupOpeningRasterSurface a={raw,400,240,1600,sizeof raw};
+    CupOpeningRasterSurface b={pixels,400,240,1600,sizeof pixels};
+    for (size_t i=0;i<sizeof raw;++i) raw[i]=(uint8_t)(i^(i>>7));
+    for (unsigned i=0;i<5;++i)
+        assert(!cup_opening_copy_identity_rgba(&a,&b,CUP_OPENING_PLAIN_PROOF^(1u<<i)));
+    assert(!pixels[0] && !pixels[1] && !pixels[2] && !pixels[3]);
+    assert(!cup_opening_copy_identity_rgba(&a,&a,CUP_OPENING_PLAIN_PROOF));
+    ++b.stride;
+    assert(!cup_opening_copy_identity_rgba(&a,&b,CUP_OPENING_PLAIN_PROOF));
+    --b.stride;
+    assert(cup_opening_copy_identity_rgba(&a,&b,CUP_OPENING_PLAIN_PROOF));
+    for (size_t i=0;i<sizeof raw;++i) {
+        assert(raw[i]==pixels[i]);
+        pixels[i]=0;
+    }
+}
 int main(void)
 {
     unpack_fixture();
+    identity_fixture();
     scene.owner=&scene;
     scene.busy=1;
     assert(cup_opening_scanout_3ds_bind(&out,&scene,&instance,&awake,&layout,staging,sizeof staging));

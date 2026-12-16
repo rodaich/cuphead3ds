@@ -21,6 +21,8 @@ typedef struct {
     int (*finish)(void *,const CupOpeningSceneTargets *,int commit);
     const CupStartFxRender *unity;
     CupOpeningSubmitCpu *cpu;
+    /* Stages a verified plain copy, not a substitute for failed material. */
+    int (*plain)(void *,const CupOpeningSceneTargets *);
 } CupOpeningSceneFrameServices;
 
 typedef struct CupOpeningSceneFrame {

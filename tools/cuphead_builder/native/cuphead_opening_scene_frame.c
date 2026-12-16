@@ -36,6 +36,13 @@ static int render_cpu(void *context,uint32_t g,uint32_t epoch,unsigned char *src
         render_active(s,g,epoch);
 }
 
+static int render_plain(void *context,uint32_t g,uint32_t epoch,unsigned char *src,unsigned char *dst)
+{
+    CupOpeningSceneFrame *s=context;
+    return render_active(s,g,epoch) && src==s->targets.source && dst==s->targets.destination &&
+        s->services->plain(s->services->context,&s->targets)==1 && render_active(s,g,epoch);
+}
+
 int cup_opening_scene_frame_bind(CupOpeningSceneFrame *s,CupBootStartFlow *flow,
                                  const CupOpeningSceneFrameServices *v) {
     const uint32_t g=cup_rt_generation();
@@ -67,7 +74,8 @@ int cup_opening_scene_frame_draw(void *context,uint32_t g,uint32_t epoch,
         t->source!=t->destination && render_active(s,g,epoch);
     if (ok) {
         v->cpu->frame=frame;
-        ok=cup_opening_render_draw_with_submission(&s->draw,v->unity,s,render_active,render_cpu,
+        ok=cup_opening_render_draw_with_submissions(&s->draw,v->unity,s,render_active,render_cpu,
+                                                    v->plain ? render_plain : 0,
                                                     epoch,t->effect,t->source,t->destination)==1 &&
             render_active(s,g,epoch);
     }
