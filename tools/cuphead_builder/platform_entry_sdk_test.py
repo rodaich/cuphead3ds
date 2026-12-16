@@ -204,6 +204,7 @@ def build(output):
         counts=core.build((str(cc),"-mtp=soft","-mword-relocations"),(str(nm),),runtime)
         print("Portable core units/private/system:",counts,flush=True)
         units=startup.compile_sdk_units(cc,arch,ctru,portlibs,tmp,env,diagnostic=True,test_entry=True)
+        print("SDK production platform sources compiled (objects only; original game not linked)")
         fixture=tmp/"fixture.c"
         fixture.write_text(FIXTURE,encoding="utf-8")
         obj=tmp/"fixture.o"

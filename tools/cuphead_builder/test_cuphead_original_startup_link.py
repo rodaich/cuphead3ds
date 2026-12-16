@@ -48,6 +48,21 @@ class OriginalStartupLinkTests(unittest.TestCase):
         self.assertNotIn(link.NATIVE/"cuphead_boot_renderer_setup.c",units)
         self.assertNotIn(link.NATIVE/"cuphead_title_preload_names.c",units)
 
+    def test_sdk_control_compiles_production_sources_without_linking_private_entries(self):
+        ctru,portlibs,output=map(Path,("ctru","portlibs","output"))
+        args=("arm-none-eabi-gcc",("-march=armv6k",),ctru,portlibs,output,{})
+        with patch.object(link.subprocess,"run") as cc:
+            control=link.compile_sdk_units(*args,diagnostic=True,test_entry=True)
+        compiled=[call.args[0][-3] for call in cc.call_args_list]
+        self.assertEqual(compiled,list(link.sdk_units(private=True)))
+        self.assertTrue(all("-D__3DS__" in call.args[0] for call in cc.call_args_list))
+        with patch.object(link,"invoke") as cc:
+            production=link.compile_sdk_units(*args)
+        self.assertEqual([call.args[0][-3] for call in cc.call_args_list],compiled)
+        omitted={link.PRIVATE_CAMERA_UNIT.stem,"cuphead_opening_targets_3ds",
+                 "cuphead_original_startup_adapter_3ds"}
+        self.assertEqual(set(production)-set(control),{output/(x+".o") for x in omitted})
+
     def test_missing_inputs_cannot_produce_fallback_or_touch_output(self):
         with tempfile.TemporaryDirectory() as tmp:
             root=Path(tmp)

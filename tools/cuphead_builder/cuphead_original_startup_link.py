@@ -233,7 +233,12 @@ def sdk_units(*, private=False):
 
 def compile_sdk_units(cc, arch, ctrulib, portlibs, tmp, env, *, diagnostic=False, test_entry=False):
     objs=[]
-    for unit in sdk_units(private=not diagnostic):
+    # Compile the complete production platform set on the actual SDK even
+    # when the original game inputs are unavailable. The emulator control
+    # must not link the generated-data-dependent units or real adapter.
+    excluded = {PRIVATE_CAMERA_UNIT, PLATFORM/"cuphead_opening_targets_3ds.c",
+                PLATFORM/"cuphead_original_startup_adapter_3ds.c"} if diagnostic and test_entry else set()
+    for unit in sdk_units(private=True):
         obj=tmp/(unit.stem+".o")
         command=(cc,*arch,"-D__3DS__","-O2","-std=gnu11","-Wall","-Wextra","-Werror",
                  "-mword-relocations","-ffunction-sections","-fdata-sections",
@@ -243,10 +248,7 @@ def compile_sdk_units(cc, arch, ctrulib, portlibs, tmp, env, *, diagnostic=False
             subprocess.run(command,check=True,env=env)
         else:
             invoke(command,"startup_platform_compile_failed",env)
-        # The SDK-only fixture defines its own entry callbacks to exercise
-        # HID arena rebind and clean exit. Still compile the real adapter,
-        # but never link both providers into the same image.
-        if not (diagnostic and test_entry and unit.name=="cuphead_original_startup_adapter_3ds.c"):
+        if unit not in excluded:
             objs.append(obj)
     return objs
 
