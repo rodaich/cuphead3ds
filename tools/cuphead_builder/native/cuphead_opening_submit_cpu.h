@@ -45,6 +45,14 @@ typedef struct {
        transfers only the completed result; refusal must leave target untouched. */
     int (*publish)(void *,const CupOpeningCpuTicket *,const CupOpeningRasterSurface *);
     uint8_t busy;
+    /* Optional paired, synchronous sample-buffer scope. Begin is called
+       after the draw state is verified; return 1 only when the scope is open.
+       End runs once after every successful begin, even after draw invalidation
+       or failure, and must release sample buffers without touching the output.
+       A refused end prevents publication. The capture's destination scratch
+       and any prior color storage must outlive this separate scope. */
+    int (*begin_samples)(void *,const CupOpeningCpuTicket *);
+    int (*end_samples)(void *,const CupOpeningCpuTicket *);
 } CupOpeningSubmitCpu;
 
 /* Synchronous CupOpeningRenderBlit adapter for a restricted stock CPU Blit.

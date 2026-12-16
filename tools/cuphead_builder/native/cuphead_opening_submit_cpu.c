@@ -67,12 +67,29 @@ static int pixel_builtin(void *ctx,uint32_t pass,const char *buffer,const char *
            s->config.builtin(s->config.context,&s->ticket,1u,buffer,variable,offset,out)==1;
 }
 
+static int raster(Submission *s,CupOpeningCpuDraw *d,
+                  const CupOpeningRasterGeometry *geometry,const uint32_t *ps) {
+    const CupOpeningCpuTicket *t=&s->ticket;
+    CupOpeningPreparedSamples samples;
+    const CupOpeningSampleOwner owner={s,sample_epoch,texture,view};
+    const CupOpeningFragmentPass *p=&cup_original_opening_fragments[t->pass];
+    if (!active(s) ||
+        !cup_opening_prepare_samples(&owner,t->pass,t->epoch,t->source,t->material,&samples))
+        return 0;
+    const CupOpeningBlitVaryings *v=&geometry->varyings;
+    const CupOpeningScreenQuad quad={
+        {v->corners[0],v->corners[1],v->corners[2],v->corners[3]},ps,
+        v->count,p->constant_count,geometry->diagonal
+    };
+    int masked=(d->proof&CUP_OPENING_CPU_MASKED_COLOR)!=0;
+    return cup_opening_raster_quad_masked(p,&quad,&samples,t->epoch,&d->scratch,
+               masked ? d->write_mask : 15u,masked ? &d->prior : 0) && active(s);
+}
+
 static int draw(Submission *s) {
     const CupOpeningCpuTicket *t=&s->ticket;
     CupOpeningCpuDraw d={0};
     CupOpeningRasterGeometry geometry;
-    CupOpeningPreparedSamples samples;
-    const CupOpeningSampleOwner owner={s,sample_epoch,texture,view};
     const CupOpeningFragmentPass *p=&cup_original_opening_fragments[t->pass];
     const CupOpeningFragmentPass *vertex=&cup_original_opening_cpu_vertices[t->pass];
     uint32_t vs[CUP_OPENING_RASTER_WORDS],ps[CUP_OPENING_RASTER_WORDS];
@@ -83,19 +100,13 @@ static int draw(Submission *s) {
         !cup_opening_pack_fragment_constants(p,&cup_original_opening_fragment_constants[t->pass],
             s->numbers,t->pass,t->epoch,sample_epoch,pixel_builtin,s,ps,p->constant_count))
         return 0;
-    if (!cup_opening_eval_blit_ia(t->pass,&d.ia,vs,vertex->constant_count,&geometry) ||
-        !cup_opening_prepare_samples(&owner,t->pass,t->epoch,t->source,t->material,&samples))
-        return 0;
-    const CupOpeningBlitVaryings *v=&geometry.varyings;
-    const CupOpeningScreenQuad quad={
-        {v->corners[0],v->corners[1],v->corners[2],v->corners[3]},ps,
-        v->count,p->constant_count,geometry.diagonal
-    };
-    int masked=(d.proof&CUP_OPENING_CPU_MASKED_COLOR)!=0;
-    if ((masked && (!d.write_mask || d.write_mask>=15u)) ||
-        !cup_opening_raster_quad_masked(p,&quad,&samples,t->epoch,&d.scratch,
-                                      masked ? d.write_mask : 15u,masked ? &d.prior : 0) || !active(s))
-        return 0;
+    if (((d.proof&CUP_OPENING_CPU_MASKED_COLOR)!=0 && (!d.write_mask || d.write_mask>=15u)) ||
+        !cup_opening_eval_blit_ia(t->pass,&d.ia,vs,vertex->constant_count,&geometry) ||
+        !active(s)) return 0;
+    if (s->config.begin_samples && s->config.begin_samples(s->config.context,t)!=1) return 0;
+    const int ok=raster(s,&d,&geometry,ps);
+    const int closed=!s->config.end_samples || s->config.end_samples(s->config.context,t)==1;
+    if (!ok || !closed || !active(s)) return 0;
     return s->config.publish(s->config.context,t,&d.scratch)==1;
 }
 
@@ -104,7 +115,7 @@ int cup_opening_submit_cpu(void *ctx,uint32_t generation,uint32_t epoch,unsigned
                            const CupOpeningMaterial *numeric) {
     CupOpeningSubmitCpu *cfg=ctx;
     if (!cfg || cfg->busy || !cfg->frame || !cfg->active || !cfg->capture || !cfg->view ||
-        !cfg->publish || !generation || !epoch || !src || src==dst || !material || pass>=3 ||
+        !cfg->publish || (!cfg->begin_samples)!=(!cfg->end_samples) || !generation || !epoch || !src || src==dst || !material || pass>=3 ||
         !numeric || !numeric->sealed || numeric->generation!=generation ||
         numeric->epoch!=epoch || numeric->material!=material)
         return 0;

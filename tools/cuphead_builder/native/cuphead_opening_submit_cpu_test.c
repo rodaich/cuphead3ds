@@ -8,6 +8,8 @@ static CupOpeningMaterial numeric;
 static unsigned char source,destination,material,grain;
 static uint32_t generation=7,epoch=9;
 static unsigned captures,views,publishes,mode;
+static unsigned begins,ends;
+static const CupOpeningCpuTicket *sample_ticket;
 static const uint8_t input_pixel[]={11,22,33,255},grain_pixel[]={44,55,66,255};
 static const CupOpeningMip mip[]={ {input_pixel,4,4,1,1},{grain_pixel,4,4,1,1} };
 static uint8_t scratch[8],target[8];
@@ -98,7 +100,7 @@ static int resolve(void *ctx,const CupOpeningCpuTicket *t,const char *name,
 }
 static int view(void *ctx,const CupOpeningCpuTicket *t,const CupOpeningSampleRoute *route,
                 const unsigned char *tex,CupOpeningSampler *out) {
-    assert(active(ctx,t));
+    assert(active(ctx,t) && (!backend.begin_samples || sample_ticket==t));
     unsigned fx=route->role==CUP_OPENING_MATERIAL;
     assert(tex==(fx ? &grain : &source));
     ++views;
@@ -107,8 +109,24 @@ static int view(void *ctx,const CupOpeningCpuTicket *t,const CupOpeningSampleRou
     if (fx && mode==5) out->mag_filter=CUP_OPENING_LINEAR;
     return 1;
 }
+static int begin_samples(void *ctx,const CupOpeningCpuTicket *t) {
+    assert(active(ctx,t) && backend.busy && !sample_ticket);
+    ++begins;
+    if (mode==14) return 0;
+    sample_ticket=t;
+    if (mode==16) ++backend.frame;
+    return 1;
+}
+static int end_samples(void *ctx,const CupOpeningCpuTicket *t) {
+    assert(ctx==&backend && backend.busy && sample_ticket==t);
+    assert(!cup_opening_submit_cpu(ctx,generation,epoch,&source,&destination,&material,1,&numeric));
+    ++ends;
+    sample_ticket=0;
+    if (mode==17) ++backend.frame;
+    return mode!=15;
+}
 static int publish(void *ctx,const CupOpeningCpuTicket *t,const CupOpeningRasterSurface *d) {
-    assert(active(ctx,t) && d->rgba==scratch && d->bytes==sizeof scratch);
+    assert(active(ctx,t) && !sample_ticket && d->rgba==scratch && d->bytes==sizeof scratch);
     ++publishes;
     memcpy(target,d->rgba,d->bytes);
     return 1;
@@ -166,5 +184,22 @@ int main(void) {
     assert(cup_opening_submit_cpu(&backend,7,9,&source,&destination,&material,1,&numeric));
     const uint8_t merged[]={11,78,255,80,11,82,255,84};
     assert(publishes==2 && !backend.busy && memcmp(target,merged,sizeof target)==0);
+    backend.begin_samples=begin_samples;
+    assert(!cup_opening_submit_cpu(&backend,7,9,&source,&destination,&material,1,&numeric));
+    assert(!begins && !ends && captures==14);
+    backend.end_samples=end_samples;
+    const unsigned attempts[]={1,4,5,7,14,15,16,17};
+    for (unsigned i=0;i<sizeof attempts/sizeof *attempts;++i) {
+        mode=attempts[i];
+        assert(!cup_opening_submit_cpu(&backend,7,9,&source,&destination,&material,1,&numeric));
+        assert(publishes==2 && !backend.busy && !sample_ticket &&
+               memcmp(target,merged,sizeof target)==0);
+        generation=7;backend.frame=20;
+    }
+    assert(begins==7 && ends==6);
+    mode=0;
+    assert(cup_opening_submit_cpu(&backend,7,9,&source,&destination,&material,1,&numeric));
+    assert(begins==8 && ends==7 && publishes==3 && !sample_ticket &&
+           memcmp(target,expected,sizeof target)==0);
     return 0;
 }
