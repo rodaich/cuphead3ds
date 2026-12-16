@@ -33,11 +33,12 @@ static int plain(void *ctx,const CupOpeningSceneTargets *t)
 
 int cup_original_opening_camera_pass_3ds_bind(CupOpeningCameraPass3ds *pass,
     CupOpeningScanout3ds *scanout,CupOpeningDraw3ds *draw,CupOpeningTargetLease *lease,
-    CupOpeningDescribeCameraSource describe,CupOpeningAttestPlain attest,void *source_context,uint8_t *rows,size_t bytes,
+    CupOpeningDescribeCameraSource describe,CupOpeningAttestPlain attest,CupOpeningResolveTargets resolve,
+    void *source_context,uint8_t *rows,size_t bytes,
     const CupStartFxRender *unity,CupOpeningSubmitCpu *cpu,CupOpeningFxViews *fx,
     CupOpeningSceneFrameServices *out)
 {
-    if (!pass || pass->owner || !describe || !attest || !source_context || !scanout ||
+    if (!pass || pass->owner || !describe || !attest || !resolve || !source_context || !scanout ||
         scanout->owner!=scanout || !draw || draw->owner!=draw || draw->busy ||
         !draw->offscreen || !draw->boot || scanout->scene!=&draw->boot->opening_frame ||
         scanout->scene->owner || draw->boot->attempted || !lease || lease->owner!=lease ||
@@ -54,12 +55,13 @@ int cup_original_opening_camera_pass_3ds_bind(CupOpeningCameraPass3ds *pass,
     CupOpeningTargets3ds *registry=lease->context;
     if (!registry || registry->owner!=registry || registry->lease!=lease ||
         registry->boot!=draw->boot || registry->offscreen!=draw->offscreen ||
-        registry->scanout!=scanout || registry->generation!=lease->generation) return 0;
+        registry->scanout!=scanout || registry->generation!=lease->generation ||
+        registry->resolve || registry->resolve_context || registry->resolving) return 0;
     const CupOpeningCameraPass3ds prior_pass=*pass;
     const CupOpeningSubmitCpu prior_cpu=*cpu;
     CupOpeningSceneFrameServices staged={0};
     const CupOpeningCameraPassOps ops={
-        .context=draw,.reserve=cup_opening_target_lease_reserve,.matches=cup_opening_target_lease_matches,
+        .context=draw,.reserve=cup_opening_targets_3ds_reserve,.matches=cup_opening_target_lease_matches,
         .release=cup_opening_target_lease_release,.draw=cup_opening_draw_3ds_render,.target_context=lease,
         .describe_source=describe,.source_context=source_context
     };
@@ -70,6 +72,8 @@ int cup_original_opening_camera_pass_3ds_bind(CupOpeningCameraPass3ds *pass,
         *cpu=prior_cpu;
         return 0;
     }
+    registry->resolve=resolve;
+    registry->resolve_context=source_context;
     cpu->admit_output=cup_opening_targets_3ds_output;
     cpu->output_context=registry;
     pass->attest_plain=attest;

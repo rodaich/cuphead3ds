@@ -174,7 +174,7 @@ class OriginalStartupLinkTests(unittest.TestCase):
             ("original-data","cup_original_opening_material_mips",True),
             ("original-data","cup_opening_fx_views_attach",False),
             ("startup-provider",link.CAMERA_COMPOSE,False),
-            ("startup-provider","cup_opening_targets_3ds_register",False),
+            ("startup-provider","cup_opening_targets_3ds_bind",False),
         ):
             with self.subTest(role=role,symbol=symbol):
                 def nm(command,_):
@@ -186,7 +186,8 @@ class OriginalStartupLinkTests(unittest.TestCase):
                 with patch.object(link,"invoke",side_effect=nm):
                     with self.assertRaisesRegex(link.StartupLinkError,f"startup_{role.replace('-', '_')}_incomplete"):
                         link.validate_roles(roles,"nm")
-        self.assertTrue(link.MATERIAL_RULES | link.MATERIAL_ATTACH | {link.CAMERA_COMPOSE} <= link.LINK_REQUIRED)
+        self.assertTrue(link.MATERIAL_RULES | link.MATERIAL_ATTACH |
+                        {link.CAMERA_COMPOSE,"cup_opening_targets_3ds_reserve"} <= link.LINK_REQUIRED)
 
     def test_final_map_must_confirm_actual_executable_exports(self):
         with tempfile.TemporaryDirectory() as tmp:

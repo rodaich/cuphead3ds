@@ -1,6 +1,6 @@
 #ifndef CUPHEAD_OPENING_TARGETS_3DS_H
 #define CUPHEAD_OPENING_TARGETS_3DS_H
-#include "cuphead_opening_offscreen_3ds.h"
+#include "cuphead_opening_camera_pass_3ds.h"
 #include "cuphead_opening_scanout_3ds.h"
 #include "cuphead_opening_target_lease.h"
 #include "cuphead_original_device_boot.h"
@@ -17,19 +17,27 @@ typedef struct CupOpeningTargets3ds {
     const void *depth,*linear;
     const CupOpeningRasterSurface *destination;
     uint32_t generation,epoch,registered_frame;
+    CupOpeningResolveTargets resolve;
+    void *resolve_context;
+    uint8_t resolving;
 } CupOpeningTargets3ds;
 
 /* Bind once before starting scene 0. The lease cannot be used until the
  * actual camera and stock render-target mapping are registered. */
 int cup_opening_targets_3ds_bind(CupOpeningTargets3ds *,const CupOriginalDeviceBoot *,
     const CupOpeningOffscreen3ds *,const CupOpeningScanout3ds *,CupOpeningTargetLease *);
-/* Called by the original renderer owner once the authored camera exists.
+/* Low-level explicit registration for non-private adapters/tests.
+ * Private composition installs its own resolver and refuses this entry.
  * It supplies the existing managed RenderTexture wrappers and stable native
  * destination, not a guessed pair. The registry does not create wrappers or
  * prove the stock Unity view/sampler properties. Publish once for each exact
  * opening frame before its offscreen draw, and never change a held lease. */
 int cup_opening_targets_3ds_register(CupOpeningTargets3ds *,uint32_t epoch,uint32_t frame,
     unsigned char *source,unsigned char *destination,const CupOpeningRasterSurface *);
+/* Private camera compose callback: authenticate, publish and reserve inside
+ * the exact frame, with no intervening renderer dispatch. */
+int cup_opening_targets_3ds_reserve(void *,const CupOpeningCameraComponents *,uint32_t,uint32_t,uint32_t,
+    unsigned char **,unsigned char **);
 int cup_opening_targets_3ds_read(void *,const CupOpeningCameraComponents *,uint32_t,uint32_t,uint32_t,
     CupOpeningTargetPair *);
 /* Borrow the exact registered destination descriptor for the active plain

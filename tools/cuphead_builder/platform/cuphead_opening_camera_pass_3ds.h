@@ -20,6 +20,11 @@ typedef int (*CupOpeningDescribeCameraSource)(void *,const CupOpeningCpuTicket *
     const CupOpeningSampleRoute *,const unsigned char *,CupOpeningCameraSourceBinding *);
 /* Read-only authority for the live, original plain Blit raster state. */
 typedef int (*CupOpeningAttestPlain)(void *,const CupOpeningSceneTargets *,uint32_t *proof);
+/* The renderer's live camera owner returns its existing wrapper pair plus
+ * borrowed destination storage. Resolution may not publish or run another
+ * frame. The registry checks lifetime and publishes before taking the lease. */
+typedef int (*CupOpeningResolveTargets)(void *,const CupOpeningCameraComponents *,uint32_t,uint32_t,uint32_t,
+    unsigned char **,unsigned char **,const CupOpeningRasterSurface **);
 struct CupOpeningDraw3ds;
 struct CupOpeningTargetLease;
 
@@ -66,7 +71,7 @@ int cup_opening_camera_pass_3ds_bind(CupOpeningCameraPass3ds *,CupOpeningOffscre
  * On refusal the prior CPU, camera, material and service configs survive. */
 int cup_original_opening_camera_pass_3ds_bind(CupOpeningCameraPass3ds *,
     CupOpeningScanout3ds *,struct CupOpeningDraw3ds *,struct CupOpeningTargetLease *,
-    CupOpeningDescribeCameraSource,CupOpeningAttestPlain,void *,uint8_t *,size_t,
+    CupOpeningDescribeCameraSource,CupOpeningAttestPlain,CupOpeningResolveTargets,void *,uint8_t *,size_t,
     const CupStartFxRender *,CupOpeningSubmitCpu *,CupOpeningFxViews *,
     CupOpeningSceneFrameServices *);
 int cup_opening_camera_pass_3ds_current(void *,const CupOpeningSceneTargets *);

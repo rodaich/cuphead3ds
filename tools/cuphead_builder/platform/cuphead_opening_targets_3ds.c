@@ -62,11 +62,11 @@ int cup_opening_targets_3ds_bind(CupOpeningTargets3ds *s,const CupOriginalDevice
     return 1;
 }
 
-int cup_opening_targets_3ds_register(CupOpeningTargets3ds *s,uint32_t epoch,uint32_t frame,unsigned char *source,
+static int register_pair(CupOpeningTargets3ds *s,uint32_t epoch,uint32_t frame,unsigned char *source,
     unsigned char *destination,const CupOpeningRasterSurface *d)
 {
     CupOpeningCameraComponents camera;
-    if (!s || !context_current(s,s->generation,epoch) || (s->epoch && epoch!=s->epoch) ||
+    if (!s || s->resolving || !context_current(s,s->generation,epoch) || (s->epoch && epoch!=s->epoch) ||
         !frame || frame!=s->boot->session.frame || frame<=s->registered_frame ||
         (s->offscreen->generation==s->generation && frame<=s->offscreen->last_frame) ||
         s->lease->held.frame || s->lease->busy || !s->boot->session.busy ||
@@ -85,6 +85,52 @@ int cup_opening_targets_3ds_register(CupOpeningTargets3ds *s,uint32_t epoch,uint
     s->epoch=epoch;
     s->registered_frame=frame;
     return 1;
+}
+
+int cup_opening_targets_3ds_register(CupOpeningTargets3ds *s,uint32_t epoch,uint32_t frame,unsigned char *source,
+    unsigned char *destination,const CupOpeningRasterSurface *d)
+{
+    return s && !s->resolve && register_pair(s,epoch,frame,source,destination,d);
+}
+
+static int opening_scope(const CupOpeningTargets3ds *s,uint32_t g,uint32_t e,uint32_t frame)
+{
+    return context_current(s,g,e) && s->boot->opening_drawing &&
+        s->boot->session.busy && s->boot->session.phase==CUP_ORIGINAL_BOOT_OPENING &&
+        frame && frame==s->boot->session.frame && frame>s->registered_frame &&
+        (!s->epoch || e==s->epoch) && s->boot->opening_frame.owner==&s->boot->opening_frame &&
+        s->boot->opening_frame.busy && !s->boot->opening_frame.failed &&
+        frame==s->boot->opening_frame.last_frame && !s->lease->busy && !s->lease->held.frame;
+}
+
+int cup_opening_targets_3ds_reserve(void *ctx,const CupOpeningCameraComponents *camera,
+    uint32_t g,uint32_t e,uint32_t frame,unsigned char **source,unsigned char **destination)
+{
+    CupOpeningTargetLease *lease=ctx;
+    CupOpeningCameraComponents actual;
+    if (!lease || lease->owner!=lease || lease->read!=cup_opening_targets_3ds_read ||
+        !camera || !source || !destination || source==destination) return 0;
+    CupOpeningTargets3ds *s=lease->context;
+    if (!s || s->lease!=lease || !s->resolve || !s->resolve_context || s->resolving ||
+        !opening_scope(s,g,e,frame) || !authored(s,g,e,&actual) || !same_camera(actual,*camera)) return 0;
+    const CupOpeningCameraComponents expected=actual;
+    const CupOpeningResolveTargets resolve=s->resolve;
+    void *context=s->resolve_context;
+    const uint32_t revision=cup_u_scene_membership_world_revision(g);
+    const CupOpeningRasterSurface *d=0;
+    unsigned char *src=0,*dst=0;
+    if (!revision) return 0;
+    s->resolving=1;
+    const int found=resolve(context,&actual,g,e,frame,&src,&dst,&d);
+    s->resolving=0;
+    if (found!=1 || s->resolve!=resolve || s->resolve_context!=context ||
+        !opening_scope(s,g,e,frame) || revision!=cup_u_scene_membership_world_revision(g) ||
+        !authored(s,g,e,&actual) || !same_camera(actual,expected)) return 0;
+    const CupOpeningTargets3ds prior=*s;
+    if (!register_pair(s,e,frame,src,dst,d)) return 0;
+    if (cup_opening_target_lease_reserve(lease,&expected,g,e,frame,source,destination)) return 1;
+    *s=prior;
+    return 0;
 }
 
 int cup_opening_targets_3ds_read(void *ctx,const CupOpeningCameraComponents *camera,uint32_t g,

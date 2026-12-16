@@ -13,6 +13,7 @@ static CupOpeningOffscreen3ds offscreen;
 static CupOpeningScanout3ds scanout;
 static CupOpeningTargetLease lease;
 
+uint32_t cup_u_scene_membership_world_revision(uint32_t g) { return g==gen ? 1 : 0; }
 uint32_t cup_rt_generation(void) { return gen; }
 uint32_t cup_u_scene_membership_world_epoch(uint32_t g) { return g==gen ? world : 0; }
 uint32_t cup_rt_typeof(const unsigned char *p)

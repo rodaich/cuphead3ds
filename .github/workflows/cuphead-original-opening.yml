@@ -187,6 +187,7 @@ jobs:
           "$RUNNER_TEMP/cuphead-opening-camera-pass-test"
           echo "Opening native plain scanout connection: host_ubsan=true fixture=true azahar=false"
           echo "Opening camera ticket and scanout: host_ubsan=true fixture=true azahar=false"
+          echo "Opening authored camera target publication: host_ubsan=true fixture=true azahar=false"
           echo "Opening private camera and material configuration: host_ubsan=true fixture=true registered_lease=true azahar=false"
           cc -std=gnu11 -Wall -Wextra -Werror -fsanitize=undefined -fno-sanitize-recover=undefined \
             -I "$native" -isystem "$CUPHEAD_CTRU_SRC/libctru/include" -isystem "$CUPHEAD_CITRO_SRC/include" \
