@@ -548,7 +548,7 @@ def main(argv=None):
                         safe.add("opening_pixel_identity")
                         plans.append(dict(phase=refusal if refusal in safe else "opening_pixel_shape",plan=None))
                     else:
-                        plans.append(dict(phase=None,plan=plan))
+                        plans.append(dict(phase=None,plan=plan,shader_sha256=program["shader_sha256"]))
                 pixel_plans.append(plans)
             pixels=[row for stage in pixel_plans for row in stage]
             pixel_phases=sorted({row["phase"] for row in pixels if row["phase"] is not None})
@@ -559,7 +559,8 @@ def main(argv=None):
             if args.private_fragment_source:
                 from .cuphead_opening_fragment_c import emit_fragment_pack
                 try:
-                    native_fragment=emit_fragment_pack([row["plan"] for row in pixels])
+                    native_fragment=emit_fragment_pack([row["plan"] for row in pixels],
+                        shader_digests=[row.get("shader_sha256") for row in pixels])
                 except ValueError:
                     print("Original opening native fragment: generated=false gpu_draw=false")
                 else:

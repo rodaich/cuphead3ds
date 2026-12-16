@@ -11,6 +11,7 @@ static unsigned captures,views,publishes,mode;
 static unsigned begins,ends,material_views;
 static unsigned char material_scope,source_scope;
 static const CupOpeningCpuTicket *sample_ticket;
+static const uint8_t source_shader_digest[32]={0x85};
 static const uint8_t input_pixel[]={11,22,33,255},grain_pixel[]={44,55,66,255};
 static const CupOpeningMip mip[]={ {input_pixel,4,4,1,1},{grain_pixel,4,4,1,1} };
 static uint8_t scratch[8],target[8];
@@ -53,7 +54,7 @@ const CupOpeningFragmentPass cup_original_opening_cpu_vertices[3]={
     [1]={.constants=vertex_slot,.varying_count=4,.constant_count=1,.eval=vertex}
 };
 const CupOpeningFragmentPass cup_original_opening_fragments[3]={
-    [1]={.constants=fragment_slot,.constant_count=1,.eval=fragment}
+    [1]={.constants=fragment_slot,.constant_count=1,.eval=fragment,.source_sha256=source_shader_digest}
 };
 static const CupOpeningSampleRoute sites[]={
     {"src",4,5,CUP_OPENING_SOURCE},{"grain",7,6,CUP_OPENING_MATERIAL}
@@ -68,6 +69,12 @@ static int capture(void *ctx,const CupOpeningCpuTicket *t,const CupOpeningMateri
                    CupOpeningCpuDraw *out) {
     assert(active(ctx,t) && n==&numeric && backend.busy);
     ++captures;
+    const CupOpeningCpuTicket copied=*t;
+    assert(cup_opening_submit_cpu_fragment_sha256(&backend,t)==source_shader_digest);
+    assert(!cup_opening_submit_cpu_fragment_sha256(&backend,&copied));
+    ++generation;
+    assert(!cup_opening_submit_cpu_fragment_sha256(&backend,t));
+    --generation;
     assert(!cup_opening_submit_cpu(ctx,generation,epoch,&source,&destination,&material,1,n));
     *out=(CupOpeningCpuDraw){
         .ia={.vertices={ia[2],ia[0],ia[3],ia[1]},.vertex_count=4,.input_count=4,
@@ -252,5 +259,6 @@ int main(void) {
     assert(cup_opening_submit_cpu(&backend,7,9,&source,&destination,&material,1,&numeric));
     assert(begins==12 && ends==11 && material_views==3 && publishes==5 &&
            !sample_ticket && memcmp(target,expected,sizeof target)==0);
+    assert(!backend.current && !cup_opening_submit_cpu_fragment_sha256(&backend,0));
     return 0;
 }

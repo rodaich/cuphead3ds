@@ -63,7 +63,12 @@ typedef struct {
     void *source_context;
     int (*source_view)(void *,const CupOpeningCpuTicket *,const CupOpeningSampleRoute *,
                        const unsigned char *,CupOpeningSampler *);
+    const CupOpeningCpuTicket *current; /* owned by the synchronous submit */
 } CupOpeningSubmitCpu;
+
+/* Valid only for the exact outstanding ticket in this owner and generation.
+   Returned bytes describe the compiled fragment program, never a mip rule. */
+const uint8_t *cup_opening_submit_cpu_fragment_sha256(const CupOpeningSubmitCpu *,const CupOpeningCpuTicket *);
 
 /* Synchronous CupOpeningRenderBlit adapter for a restricted stock CPU Blit.
    Does not handle the separate original plain Blit (no material) branch. */

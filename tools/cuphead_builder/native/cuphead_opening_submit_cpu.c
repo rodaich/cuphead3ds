@@ -119,11 +119,20 @@ static int draw(Submission *s) {
     return s->config.publish(s->config.context,t,&d.scratch)==1;
 }
 
+const uint8_t *cup_opening_submit_cpu_fragment_sha256(const CupOpeningSubmitCpu *cfg,
+    const CupOpeningCpuTicket *t)
+{
+    if (!cfg || !t || !cfg->busy || cfg->current!=t || t->pass>=3u ||
+        !t->generation || cup_rt_generation()!=t->generation || cfg->frame!=t->frame) return 0;
+    const CupOpeningFragmentPass *pass=&cup_original_opening_fragments[t->pass];
+    return pass->eval ? pass->source_sha256 : 0;
+}
+
 int cup_opening_submit_cpu(void *ctx,uint32_t generation,uint32_t epoch,unsigned char *src,
                            unsigned char *dst,unsigned char *material,uint32_t pass,
                            const CupOpeningMaterial *numeric) {
     CupOpeningSubmitCpu *cfg=ctx;
-    if (!cfg || cfg->busy || !cfg->frame || !cfg->active || !cfg->capture ||
+    if (!cfg || cfg->busy || cfg->current || !cfg->frame || !cfg->active || !cfg->capture ||
         (!cfg->view && (!cfg->source_view || !cfg->material_view)) ||
         !cfg->publish || (!cfg->begin_samples)!=(!cfg->end_samples) ||
         ((cfg->sample_context || cfg->material_view) && !cfg->begin_samples) || !generation || !epoch || !src || src==dst || !material || pass>=3 ||
@@ -132,7 +141,9 @@ int cup_opening_submit_cpu(void *ctx,uint32_t generation,uint32_t epoch,unsigned
         return 0;
     Submission s={cfg,*cfg,{generation,epoch,cfg->frame,pass,src,dst,material},numeric};
     cfg->busy=1;
+    cfg->current=&s.ticket;
     const int ok=draw(&s);
+    cfg->current=0;
     cfg->busy=0;
     return ok;
 }

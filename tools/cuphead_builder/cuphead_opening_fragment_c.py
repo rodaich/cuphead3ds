@@ -1,4 +1,5 @@
 """Compile original fragment scalar IR to bounded ARM11-compatible native C."""
+import re
 
 
 def output_indices(plan):
@@ -32,17 +33,21 @@ def varying_words(plan,live):
                    if i in live and op=="input"})
 
 
-def emit_fragment_pack(plans):
+def emit_fragment_pack(plans, *, shader_digests=None):
     return emit_kernel_pack(plans,[output_indices(p) for p in plans] if all(plans) else (),
-                            "cup_original_opening_fragments")
+                            "cup_original_opening_fragments",shader_digests=shader_digests)
 
 
-def emit_kernel_pack(plans, roots, symbol):
+def emit_kernel_pack(plans, roots, symbol, *, shader_digests=None):
     def need(ok):
         if not ok:
             raise ValueError("opening_fragment_native_shape")
     need(len(plans)==len(roots)==3 and all(p is not None for p in plans) and
          symbol in ("cup_original_opening_fragments","cup_original_opening_cpu_vertices"))
+    if shader_digests is not None:
+        need(symbol=="cup_original_opening_fragments" and len(shader_digests)==3 and
+             all(isinstance(h,str) and re.fullmatch(r"[0-9a-f]{64}",h) and int(h,16)
+                 for h in shader_digests))
     source = [r'''
 #include "cuphead_opening_fragment.h"
 #include <float.h>
@@ -74,8 +79,13 @@ static inline int assign(uint32_t *o,float f) {
             if keys:
                 fields=",".join("{%du,%du,%du}"%key for key in keys)
                 source.append(f"static const CupOpeningFragmentWord {label}_{p}[]={{{fields}}};")
+        identity="0"
+        if shader_digests is not None:
+            identity=f"source_sha_{p}"
+            values=",".join(f"0x{b:02x}" for b in bytes.fromhex(shader_digests[p]))
+            source.append(f"static const uint8_t {identity}[32]={{{values}}};")
         specs.append(f"{{{'varyings_'+str(p) if inputs else '0'},"
-                     f"{'constants_'+str(p) if constants else '0'},{len(inputs)},{len(constants)},p{p}}}")
+                     f"{'constants_'+str(p) if constants else '0'},{len(inputs)},{len(constants)},p{p},{identity}}}")
         source.append(f"static int p{p}(const uint32_t *v,const uint32_t *c,"
                       "CupOpeningFragmentSample sample,void *ctx,uint32_t *rgba) {")
         source.append(f"    uint32_t n[{len(nodes)}];")

@@ -66,10 +66,14 @@ class OpeningPixel(unittest.TestCase):
         sampler=lambda *_: (0.5,0.25,1.0,1.0)
         self.assertEqual(evaluate(plan,{0:{0:0.5,1:0.25}},{},sampler),
                          {0:{0:0.5,1:0.125,2:0.25,3:0.5}})
+        shader_digests=["12"*32,"34"*32,"56"*32]
+        for invalid in (["12"*32], ["12"*32,"g"*64,"34"*32], ["0"*64,"12"*32,"34"*32]):
+            with self.assertRaises(ValueError):
+                emit_fragment_pack([plan]*3,shader_digests=invalid)
         if shutil.which("cc"):
             with tempfile.TemporaryDirectory() as d:
                 d=Path(d)
-                (d/"fragment.c").write_bytes(emit_fragment_pack([plan]*3))
+                (d/"fragment.c").write_bytes(emit_fragment_pack([plan]*3,shader_digests=shader_digests))
                 (d/"test.c").write_text(r'''
 #include "cuphead_opening_fragment.h"
 #include <assert.h>
@@ -85,6 +89,9 @@ int main(void) {
     uint32_t i[]={0x3f000000,0x3e800000}, o[4];
     const CupOpeningFragmentPass *p=&cup_original_opening_fragments[0];
     assert(p->varying_count==2 && p->constant_count==0);
+    assert(p->source_sha256[0]==0x12 && p->source_sha256[31]==0x12);
+    assert(cup_original_opening_fragments[1].source_sha256[31]==0x34);
+    assert(cup_original_opening_fragments[2].source_sha256[31]==0x56);
     assert(p->eval(i,0,sample,0,o) && calls==1);
     assert(o[0]==0x3f000000 && o[1]==0x3e000000 && o[2]==0x3e800000 && o[3]==0x3f000000);
     o[0]=7; available=0;

@@ -16,6 +16,9 @@ typedef struct {
     const CupOpeningFragmentWord *varyings,*constants;
     uint16_t varying_count,constant_count;
     CupOpeningFragmentEval eval;
+    /* Exact source DXBC, carried from the independently lowered program.
+       Synthetic/vertex kernels intentionally have no digest. */
+    const uint8_t *source_sha256;
 } CupOpeningFragmentPass;
 
 /* Generated exclusively from the original private builder input. The owner
