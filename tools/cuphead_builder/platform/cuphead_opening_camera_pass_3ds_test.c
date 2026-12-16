@@ -57,19 +57,20 @@ int cup_opening_offscreen_3ds_render(CupOpeningOffscreen3ds *v,uint32_t g,uint32
     *raw=tinted;
     return 1;
 }
+static unsigned char lease_context;
 static int reserve(void *ctx,const CupOpeningCameraComponents *c,uint32_t g,uint32_t e,uint32_t f,
     unsigned char **s,unsigned char **d)
 {
-    assert(ctx==&pass && c->effect==&fx && g==generation && e==epoch && f==scene.last_frame);
+    assert(ctx==&lease_context && c->effect==&fx && g==generation && e==epoch && f==scene.last_frame);
     ++reserved;
     *s=&source;*d=&dest;
     return 1;
 }
 static int match(void *ctx,const CupOpeningCameraComponents *c,const CupOpeningSceneTargets *t)
-{ return ctx==&pass && c->effect==t->effect && t->source==&source && t->destination==&dest; }
+{ return ctx==&lease_context && c->effect==t->effect && t->source==&source && t->destination==&dest; }
 static void release(void *ctx,const CupOpeningSceneTargets *t)
 {
-    assert(ctx==&pass && t->source==&source && t->destination==&dest && !staged);
+    assert(ctx==&lease_context && t->source==&source && t->destination==&dest && !staged);
     ++released;
 }
 int main(void)
@@ -78,7 +79,7 @@ int main(void)
     offscreen.owner=&offscreen;offscreen.camera=&camera;offscreen.awake=&awake;offscreen.layout=&layout;
     scanout.owner=&scanout;scanout.camera=&camera;scanout.awake=&awake;scanout.layout=&layout;
     scanout.scene=&scene;scanout.bgr=scanout_pixels;
-    const CupOpeningCameraPassOps ops={&pass,reserve,match,release,draw};
+    const CupOpeningCameraPassOps ops={&pass,reserve,match,release,draw,&lease_context};
     assert(!cup_opening_camera_pass_3ds_bind(&pass,&offscreen,&scanout,&ops,
         scanout_pixels,CUP_OPENING_RT_BYTES,&unity,&cpu,&services));
     assert(cup_opening_camera_pass_3ds_bind(&pass,&offscreen,&scanout,&ops,

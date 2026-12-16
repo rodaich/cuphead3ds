@@ -27,11 +27,16 @@ static int live(CupOpeningCameraPass3ds *s,const CupOpeningSceneTargets *t,CupOp
                                          s->offscreen->layout,camera) && camera->effect==t->effect;
 }
 
+static void *targets_context(const CupOpeningCameraPass3ds *s)
+{
+    return s->ops.target_context ? s->ops.target_context : s->ops.context;
+}
+
 static int matches(CupOpeningCameraPass3ds *s,const CupOpeningSceneTargets *t)
 {
     CupOpeningCameraComponents camera;
     return t->source && t->destination && t->source!=t->destination &&
-        live(s,t,&camera) && s->ops.matches(s->ops.context,&camera,t)==1 && live(s,t,&camera);
+        live(s,t,&camera) && s->ops.matches(targets_context(s),&camera,t)==1 && live(s,t,&camera);
 }
 
 static int active(void *ctx,const CupOpeningSceneTargets *t)
@@ -57,7 +62,7 @@ static int compose(void *ctx,uint32_t g,uint32_t epoch,uint32_t frame,unsigned c
     s->busy=1;
     s->last_frame=frame;
     const uint8_t *raw=0;
-    const int reserved=s->ops.reserve(s->ops.context,&camera,g,epoch,frame,
+    const int reserved=s->ops.reserve(targets_context(s),&camera,g,epoch,frame,
                                      &request.source,&request.destination)==1;
     const int ok=reserved && matches(s,&request) &&
         cup_opening_offscreen_3ds_render(s->offscreen,g,epoch,frame,fx,s->ops.draw,s->ops.context,&raw) &&
@@ -66,7 +71,7 @@ static int compose(void *ctx,uint32_t g,uint32_t epoch,uint32_t frame,unsigned c
         s->targets=request;
         *out=request;
     } else if (reserved) {
-        s->ops.release(s->ops.context,&request);
+        s->ops.release(targets_context(s),&request);
     }
     s->busy=0;
     return ok;
@@ -80,7 +85,7 @@ static int finish(void *ctx,const CupOpeningSceneTargets *t,int commit)
     s->busy=1;
     const int display=commit && same(&s->targets,t) && matches(s,t);
     const int ok=cup_opening_scanout_3ds_finish(s->scanout,t,display);
-    s->ops.release(s->ops.context,&s->targets);
+    s->ops.release(targets_context(s),&s->targets);
     s->targets.frame=0;
     s->busy=0;
     return ok && (!commit || display);

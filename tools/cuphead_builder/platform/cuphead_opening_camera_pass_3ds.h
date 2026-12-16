@@ -13,6 +13,8 @@ typedef struct {
     int (*matches)(void *,const CupOpeningCameraComponents *,const CupOpeningSceneTargets *);
     void (*release)(void *,const CupOpeningSceneTargets *);
     CupOpeningOffscreenDraw draw;
+    /* Independent typed lease context. NULL keeps legacy single-owner callbacks. */
+    void *target_context;
 } CupOpeningCameraPassOps;
 
 typedef struct CupOpeningCameraPass3ds {

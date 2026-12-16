@@ -32,6 +32,7 @@ on:
       - tools/cuphead_builder/platform/cuphead_opening_scanout_3ds*
       - tools/cuphead_builder/platform/cuphead_opening_offscreen_3ds*
       - tools/cuphead_builder/platform/cuphead_opening_camera_pass_3ds*
+      - tools/cuphead_builder/native/cuphead_opening_target_lease*
       - tools/cuphead_builder/platform/cuphead_opening_draw_3ds*
       - tools/cuphead_builder/native/cuphead_opening_camera_forest*
       - tools/cuphead_builder/native/cuphead_opening_camera_instance*
@@ -202,6 +203,18 @@ jobs:
             -o "$RUNNER_TEMP/cuphead-opening-submit-test"
           "$RUNNER_TEMP/cuphead-opening-submit-test"
           echo "Opening SDK vertex adapter: arm11_compile=true named_submit=true gpu_draw=false"
+      - name: Exercise camera target lease independently of game inputs
+        run: |
+          set -euo pipefail
+          native=tools/cuphead_builder/native
+          cc -std=c11 -Wall -Wextra -Werror -fsanitize=undefined \
+            "$native"/cuphead_opening_target_lease{,_test}.c "$native/cuphead_object_arena.c" \
+            -o "$RUNNER_TEMP/cuphead-opening-lease-test"
+          "$RUNNER_TEMP/cuphead-opening-lease-test"
+          arm-none-eabi-gcc -march=armv6k -marm -mfloat-abi=hard -mfpu=vfp \
+            -std=c11 -Wall -Wextra -Werror -c "$native/cuphead_opening_target_lease.c" \
+            -o "$RUNNER_TEMP/cuphead-opening-lease-arm.o"
+          echo "Opening target lease: arm11_compile=true fixture=true original_frame=false"
       - name: Get only the original installation
         timeout-minutes: 25
         env:
