@@ -63,7 +63,7 @@ jobs:
         with:
           dotnet-version: '8.0.x'
       - name: Test archive scope
-        run: python -m unittest tools.cuphead_builder.test_cuphead_opening_camera_census tools.cuphead_builder.test_cuphead_boot_audio_windows_inputs tools.cuphead_builder.test_cuphead_boot_noise_observation tools.cuphead_builder.test_cuphead_boot_audio_launch_status tools.cuphead_builder.test_cuphead_start_fx_source tools.cuphead_builder.test_cuphead_start_fx_payload tools.cuphead_builder.test_cuphead_start_fx_bc3 tools.cuphead_builder.test_cuphead_start_fx_pica tools.cuphead_builder.test_cuphead_title_audio_observation tools.cuphead_builder.test_cuphead_opening_trace tools.cuphead_builder.test_cuphead_opening_trace_buffers tools.cuphead_builder.test_cuphead_opening_trace_constants tools.cuphead_builder.test_cuphead_opening_trace_ia_words tools.cuphead_builder.test_cuphead_opening_trace_replay tools.cuphead_builder.test_cuphead_opening_trace_raster tools.cuphead_builder.test_cuphead_opening_trace_samplers tools.cuphead_builder.test_cuphead_opening_trace_target tools.cuphead_builder.test_cuphead_opening_trace_output tools.cuphead_builder.test_cuphead_opening_trace_prior tools.cuphead_builder.test_cuphead_opening_trace_textures tools.cuphead_builder.test_cuphead_opening_trace_blocks tools.cuphead_builder.test_cuphead_opening_trace_pixels tools.cuphead_builder.test_cuphead_opening_trace_orientation
+        run: python -m unittest tools.cuphead_builder.test_cuphead_opening_camera_census tools.cuphead_builder.test_cuphead_boot_audio_windows_inputs tools.cuphead_builder.test_cuphead_boot_noise_observation tools.cuphead_builder.test_cuphead_boot_audio_launch_status tools.cuphead_builder.test_cuphead_start_fx_source tools.cuphead_builder.test_cuphead_start_fx_payload tools.cuphead_builder.test_cuphead_start_fx_bc3 tools.cuphead_builder.test_cuphead_start_fx_pica tools.cuphead_builder.test_cuphead_title_audio_observation tools.cuphead_builder.test_cuphead_opening_trace tools.cuphead_builder.test_cuphead_opening_trace_buffers tools.cuphead_builder.test_cuphead_opening_trace_constants tools.cuphead_builder.test_cuphead_opening_trace_ia_words tools.cuphead_builder.test_cuphead_opening_trace_replay tools.cuphead_builder.test_cuphead_opening_trace_raster tools.cuphead_builder.test_cuphead_opening_trace_samplers tools.cuphead_builder.test_cuphead_opening_trace_target tools.cuphead_builder.test_cuphead_opening_trace_clear tools.cuphead_builder.test_cuphead_opening_trace_output tools.cuphead_builder.test_cuphead_opening_trace_prior tools.cuphead_builder.test_cuphead_opening_trace_textures tools.cuphead_builder.test_cuphead_opening_trace_blocks tools.cuphead_builder.test_cuphead_opening_trace_pixels tools.cuphead_builder.test_cuphead_opening_trace_orientation
       - name: Stage the authorized original privately
         env:
           CUPHEAD_INSTALLATION_URL: ${{ secrets.CUPHEAD_INSTALLATION_URL }}
@@ -184,6 +184,11 @@ jobs:
         continue-on-error: true
         shell: pwsh
         run: python -m tools.cuphead_builder.cuphead_opening_trace_target "$env:RUNNER_TEMP/cuphead-audio-private"
+      - name: Check the original opening color source history privately
+        if: ${{ !cancelled() && matrix.launch == 'graphical-trace' }}
+        continue-on-error: true
+        shell: pwsh
+        run: python -m tools.cuphead_builder.cuphead_opening_trace_clear "$env:RUNNER_TEMP/cuphead-audio-private"
       - name: Verify original same-draw output merger privately
         if: ${{ !cancelled() && matrix.launch == 'graphical-trace' }}
         continue-on-error: true
