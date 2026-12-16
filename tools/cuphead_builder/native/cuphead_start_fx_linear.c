@@ -1,5 +1,6 @@
 #include "cuphead_start_fx_linear.h"
 #include "cuphead_object_arena.h"
+#include "cuphead_sha256.h"
 
 static void rgb565(unsigned p,uint8_t c[3]) {
     const unsigned r=p>>11,g=(p>>5)&63u,b=p&31u;
@@ -116,9 +117,9 @@ int cup_start_fx_linear_requirements(const CupStartFxPayload *payload,const unsi
     return out && registered_layout(payload,texture,first,count,out);
 }
 
-int cup_start_fx_open_linear_view(CupStartFxPayload *payload,const unsigned char *texture,
+static int open_linear_view(CupStartFxPayload *payload,const unsigned char *texture,
     uint32_t first,uint32_t count,void *encoded,uint32_t encoded_capacity,void *rgba,
-    uint32_t rgba_capacity,CupStartFxLinearTexture *out) {
+    uint32_t rgba_capacity,const unsigned char *digest,CupStartFxLinearTexture *out) {
     CupStartFxEncodedInfo info;
     CupStartFxLinearRequirements req;
     if (!encoded || !rgba || !out || !registered_layout(payload,texture,first,count,&req) ||
@@ -128,8 +129,22 @@ int cup_start_fx_open_linear_view(CupStartFxPayload *payload,const unsigned char
         overlaps(rgba,rgba_capacity,out,sizeof *out) ||
         !cup_start_fx_payload_read(payload,texture,encoded,encoded_capacity,&info) ||
         info.format!=12u) return 0;
+    if (digest) {
+        LinearLayout l;
+        if (count!=1u || !linear_layout(info.width,info.height,info.mips,first,count,&l) ||
+            l.packed!=info.bytes ||
+            !cup_sha256_matches((const uint8_t *)encoded+l.first_offset,
+                16u*((l.width+3u)/4u)*((l.height+3u)/4u),digest)) return 0;
+    }
     return cup_start_fx_decode_bc3_view(encoded,info.bytes,info.width,info.height,info.mips,
                                       first,count,rgba,rgba_capacity,out);
+}
+
+int cup_start_fx_open_linear_view(CupStartFxPayload *payload,const unsigned char *texture,
+    uint32_t first,uint32_t count,void *encoded,uint32_t encoded_capacity,void *rgba,
+    uint32_t rgba_capacity,CupStartFxLinearTexture *out)
+{
+    return open_linear_view(payload,texture,first,count,encoded,encoded_capacity,rgba,rgba_capacity,0,out);
 }
 
 int cup_start_fx_open_linear_texture(CupStartFxPayload *payload,const unsigned char *texture,
@@ -170,8 +185,30 @@ int cup_start_fx_draw_begin(CupStartFxDrawPool *p,CupStartFxDrawKey k,CupStartFx
     return 1;
 }
 
-int cup_start_fx_draw_get(CupStartFxDrawPool *p,CupStartFxDrawKey k,const unsigned char *texture,
-    uint32_t first,uint32_t count,const CupStartFxLinearTexture **out)
+static int same_bytes(const unsigned char *a,const unsigned char *b,uint32_t n)
+{
+    unsigned diff=0;
+    for (uint32_t i=0;i<n;++i) diff|=a[i]^b[i];
+    return diff==0;
+}
+
+static int proof_matches_wrapper(const CupStartFxPayload *payload,const unsigned char *texture,
+                                 const CupStartFxMipProof *proof)
+{
+    CupStartFxEncodedInfo info;
+    uint32_t row=0;
+    LinearLayout l;
+    return cup_start_fx_payload_texture_index(payload,texture,&row) && proof->row==row &&
+        cup_start_fx_payload_info(payload,texture,&info) && info.format==12u &&
+        linear_layout(info.width,info.height,info.mips,proof->mip,1,&l) &&
+        proof->width==l.width && proof->height==l.height &&
+        same_bytes((const unsigned char *)proof->bundle_sha256,
+            (const unsigned char *)payload->catalog->bundle_sha256,65u) &&
+        same_bytes(proof->row_digest,payload->catalog->rows[row].digest,32u);
+}
+
+static int draw_get(CupStartFxDrawPool *p,CupStartFxDrawKey k,const unsigned char *texture,
+    uint32_t first,uint32_t count,const CupStartFxMipProof *proof,const CupStartFxLinearTexture **out)
 {
     CupStartFxLinearRequirements r;
     if (!same_draw(p,k) || !out || k.generation!=cup_rt_generation() ||
@@ -179,10 +216,12 @@ int cup_start_fx_draw_get(CupStartFxDrawPool *p,CupStartFxDrawKey k,const unsign
         overlaps(out,sizeof *out,p->payload,sizeof *p->payload) ||
         overlaps(out,sizeof *out,p->encoded,p->encoded_capacity) ||
         overlaps(out,sizeof *out,p->rgba,p->rgba_capacity) ||
-        !cup_start_fx_linear_requirements(p->payload,texture,first,count,&r)) return 0;
+        !cup_start_fx_linear_requirements(p->payload,texture,first,count,&r) ||
+        (proof && !proof_matches_wrapper(p->payload,texture,proof))) return 0;
     for (uint32_t i=0;i<p->views;++i) {
         const CupStartFxDrawView *v=p->slots+i;
         if (v->texture==texture && v->first==first && v->count==count) {
+            if (proof && (!v->proved || !same_bytes(v->mip_digest,proof->mip_digest,32u))) return 0;
             *out=&v->chain;
             return 1;
         }
@@ -191,14 +230,30 @@ int cup_start_fx_draw_get(CupStartFxDrawPool *p,CupStartFxDrawKey k,const unsign
         r.rgba_bytes>p->rgba_capacity-p->used || r.encoded_bytes>p->encoded_capacity) return 0;
     CupStartFxDrawView *v=p->slots+p->views;
     p->busy=1;
-    const int ok=cup_start_fx_open_linear_view(p->payload,texture,first,count,p->encoded,
-        p->encoded_capacity,p->rgba+p->used,r.rgba_bytes,&v->chain);
+    const int ok=open_linear_view(p->payload,texture,first,count,p->encoded,
+        p->encoded_capacity,p->rgba+p->used,r.rgba_bytes,proof ? proof->mip_digest : 0,&v->chain);
     p->busy=0;
     if (!ok || k.generation!=cup_rt_generation()) return 0;
-    v->texture=texture;v->first=first;v->count=count;
+    v->texture=texture;v->first=first;v->count=count;v->proved=proof!=0;
+    if (proof) for (uint32_t i=0;i<32u;++i) v->mip_digest[i]=proof->mip_digest[i];
     p->used+=r.rgba_bytes;++p->views;
     *out=&v->chain;
     return 1;
+}
+
+int cup_start_fx_draw_get(CupStartFxDrawPool *p,CupStartFxDrawKey k,const unsigned char *texture,
+    uint32_t first,uint32_t count,const CupStartFxLinearTexture **out)
+{
+    return draw_get(p,k,texture,first,count,0,out);
+}
+
+int cup_start_fx_draw_get_proven(CupStartFxDrawPool *p,CupStartFxDrawKey k,const unsigned char *texture,
+    const CupStartFxMipProof *proof,const CupStartFxLinearTexture **out)
+{
+    if (!proof) return 0;
+    /* Reader callbacks must not be able to swap the expected digest. */
+    const CupStartFxMipProof fixed=*proof;
+    return draw_get(p,k,texture,fixed.mip,1,&fixed,out);
 }
 
 int cup_start_fx_draw_end(CupStartFxDrawPool *p,CupStartFxDrawKey k)

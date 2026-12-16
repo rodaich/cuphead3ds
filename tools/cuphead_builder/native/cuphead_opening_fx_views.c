@@ -69,10 +69,15 @@ int cup_opening_fx_views_material(void *ctx,const CupOpeningCpuTicket *t,
         b.min_filter!=b.mag_filter || !filter(b.min_filter) || !filter(b.mip_filter))
         return 0;
     const uint32_t width=info.width>>b.first,height=info.height>>b.first;
-    if (b.width!=(width ? width : 1u) || b.height!=(height ? height : 1u)) return 0;
+    if (b.width!=(width ? width : 1u) || b.height!=(height ? height : 1u) ||
+        (v->require_mip_proof && !b.archive_mip) ||
+        (b.archive_mip && (b.archive_mip->mip!=b.first || b.archive_mip->width!=b.width ||
+                          b.archive_mip->height!=b.height))) return 0;
     const CupStartFxLinearTexture *chain=0;
     v->busy=1;
-    const int loaded=cup_start_fx_draw_get(&v->pool,v->pool.key,texture,b.first,b.count,&chain);
+    const int loaded=b.archive_mip ?
+        cup_start_fx_draw_get_proven(&v->pool,v->pool.key,texture,b.archive_mip,&chain) :
+        cup_start_fx_draw_get(&v->pool,v->pool.key,texture,b.first,b.count,&chain);
     v->busy=0;
     if (!loaded || !chain || !exact(v,t) || chain->count!=1u) return 0;
     *out=(CupOpeningSampler){chain->mips,1,b.wrap_u,b.wrap_v,b.min_filter,b.mag_filter,b.mip_filter};

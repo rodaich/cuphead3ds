@@ -14,6 +14,8 @@ typedef struct {
     const unsigned char *texture;
     uint32_t first,count,width,height,proof;
     uint8_t wrap_u,wrap_v,min_filter,mag_filter,mip_filter;
+    /* Optional exact stock/archive match for this live material route. */
+    const CupStartFxMipProof *archive_mip;
 } CupOpeningFxViewBinding;
 typedef struct {
     void *context;
@@ -25,7 +27,7 @@ typedef struct {
     CupStartFxDrawPool pool;
     const CupOpeningCpuTicket *ticket_address;
     CupOpeningCpuTicket ticket;
-    uint8_t busy;
+    uint8_t busy,require_mip_proof;
 } CupOpeningFxViews;
 
 /* Use as the material half of the CPU view provider. Its owner must use the

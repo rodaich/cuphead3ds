@@ -39,11 +39,20 @@ int cup_start_fx_open_linear_texture(CupStartFxPayload *,const unsigned char *,
  * the GPU view, sampling orientation, filter or LOD. The original draw
  * owner must authenticate those separately before using returned pixels. */
 #define CUP_START_FX_DRAW_VIEWS 9u
+/* From the private exact stock-material/archive match. This is checked
+ * against the current registered wrapper and the actual encoded mip bytes. */
+typedef struct {
+    char bundle_sha256[65];
+    uint32_t row,mip,width,height;
+    unsigned char row_digest[32],mip_digest[32];
+} CupStartFxMipProof;
 typedef struct { uint32_t generation,epoch,frame,draw; } CupStartFxDrawKey;
 typedef struct {
     const unsigned char *texture;
     uint32_t first,count;
     CupStartFxLinearTexture chain;
+    unsigned char mip_digest[32];
+    uint8_t proved;
 } CupStartFxDrawView;
 typedef struct CupStartFxDrawPool {
     const struct CupStartFxDrawPool *owner;
@@ -62,5 +71,9 @@ int cup_start_fx_draw_begin(CupStartFxDrawPool *,CupStartFxDrawKey,CupStartFxPay
     void *encoded,uint32_t encoded_capacity,void *rgba,uint32_t rgba_capacity);
 int cup_start_fx_draw_get(CupStartFxDrawPool *,CupStartFxDrawKey,const unsigned char *,
     uint32_t first,uint32_t count,const CupStartFxLinearTexture **);
+/* Unproven or differently proven cached views cannot satisfy a proof.
+ * A proof is checked before publishing any decoded mip chain. */
+int cup_start_fx_draw_get_proven(CupStartFxDrawPool *,CupStartFxDrawKey,const unsigned char *,
+    const CupStartFxMipProof *,const CupStartFxLinearTexture **);
 int cup_start_fx_draw_end(CupStartFxDrawPool *,CupStartFxDrawKey);
 #endif

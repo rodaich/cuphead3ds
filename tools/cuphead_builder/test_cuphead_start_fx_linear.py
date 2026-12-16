@@ -120,12 +120,13 @@ static const CupOpeningSampleRoute fx_routes[]={
 };
 const CupOpeningSampleProgram cup_original_opening_sample_programs[3]={[1]={fx_routes,3}};
 static int view_mode;
+static CupStartFxMipProof expected_mip,wrong_mip;
 static int attest(void *ctx,const CupOpeningCpuTicket *t,const CupOpeningSampleRoute *r,
                   const unsigned char *texture,CupOpeningFxViewBinding *out)
 {
     if (cup_opening_fx_views_end(ctx,t)) return -1; /* locked during callback */
     *out=(CupOpeningFxViewBinding){r,texture,1,1,2,2,CUP_OPENING_FX_VIEW_PROOF,
-        CUP_OPENING_MIRROR,CUP_OPENING_CLAMP,CUP_OPENING_POINT,CUP_OPENING_POINT,CUP_OPENING_LINEAR};
+        CUP_OPENING_MIRROR,CUP_OPENING_CLAMP,CUP_OPENING_POINT,CUP_OPENING_POINT,CUP_OPENING_LINEAR,&expected_mip};
     if (r==fx_routes+2) out->wrap_u=CUP_OPENING_WRAP;
     if (view_mode==1) out->proof=0;
     if (view_mode==2) out->count=2;
@@ -133,6 +134,14 @@ static int attest(void *ctx,const CupOpeningCpuTicket *t,const CupOpeningSampleR
     if (view_mode==4) --out->width;
     if (view_mode==5) out->texture=0;
     if (view_mode==6) out->route=fx_routes;
+    if (view_mode==7) out->archive_mip=0;
+    if (view_mode>=8) {
+        wrong_mip=expected_mip;
+        if (view_mode==8) wrong_mip.bundle_sha256[0]='f';
+        if (view_mode==9) wrong_mip.row_digest[0]^=1;
+        if (view_mode==10) wrong_mip.mip_digest[0]^=1;
+        out->archive_mip=&wrong_mip;
+    }
     return 1;
 }
 
@@ -146,7 +155,7 @@ static int fixture_property(void *c,const CupOpeningCpuTicket *t,const char *nam
     return 0;
 }
 
-int bind_fx_views(void *data,const unsigned char *hash) {
+int bind_fx_views(void *data,const unsigned char *hash,const unsigned char *mip_hash) {
     CupStartFxPayload payload={0};
     CupStartFxPayloadRow row={0,32,16,12,{0}};
     memcpy(row.digest,hash,32);
@@ -158,7 +167,11 @@ int bind_fx_views(void *data,const unsigned char *hash) {
         !cup_start_fx_payload_bind(&payload,cup_rt_generation(),&plan,&catalog,&io,&wrapper,1,&input) ||
         !input.open(input.context,source_sha) || !input.get(input.context,&id,&image)) return 1;
     CupOpeningFxViews v={.context=&v,.describe=attest,.payload=&payload,.encoded=encoded,.rgba=rgba,
-                         .encoded_capacity=sizeof encoded,.rgba_capacity=sizeof rgba};
+                         .encoded_capacity=sizeof encoded,.rgba_capacity=sizeof rgba,.require_mip_proof=1};
+    expected_mip=(CupStartFxMipProof){.mip=1,.width=2,.height=2};
+    memcpy(expected_mip.bundle_sha256,source_sha,sizeof source_sha);
+    memcpy(expected_mip.row_digest,hash,32);
+    memcpy(expected_mip.mip_digest,mip_hash,32);
     CupOpeningCpuTicket t={cup_rt_generation(),2,3,1,&src,&dst,&material},copy=t;
     CupOpeningSampleRoute forged=fx_routes[1];
     CupOpeningSampler a={0},b={0};
@@ -174,14 +187,21 @@ int bind_fx_views(void *data,const unsigned char *hash) {
         cup_opening_fx_views_material(&v,&copy,fx_routes+1,image,&a) ||
         cup_opening_fx_views_material(&v,&t,&forged,image,&a) ||
         cup_opening_fx_views_material(&v,&t,fx_routes,image,&a) || reads) return 2;
-    for (view_mode=1;view_mode<=6;++view_mode)
+    for (view_mode=1;view_mode<=9;++view_mode)
         if (cup_opening_fx_views_material(&v,&t,fx_routes+1,image,&a) || reads || a.mips) return 3;
+    memset(rgba,0xA7,sizeof rgba);
+    view_mode=10;
+    if (cup_opening_fx_views_material(&v,&t,fx_routes+1,image,&a) ||
+        reads!=1 || a.mips || v.pool.used || rgba[0]!=0xA7) return 7;
     view_mode=0;
     if (!cup_opening_fx_views_material(&v,&t,fx_routes+1,image,&a) ||
         !cup_opening_fx_views_material(&v,&t,fx_routes+2,image,&b) ||
-        reads!=1 || a.mips!=b.mips || a.mips->pixels!=rgba || a.count!=1 ||
+        reads!=2 || a.mips!=b.mips || a.mips->pixels!=rgba || a.count!=1 ||
         a.wrap_u!=CUP_OPENING_MIRROR || b.wrap_u!=CUP_OPENING_WRAP ||
         b.mip_filter!=CUP_OPENING_LINEAR) return 4;
+    view_mode=10;
+    if (cup_opening_fx_views_material(&v,&t,fx_routes+2,image,&b) || reads!=2) return 8;
+    view_mode=0;
     if (!cup_rt_bind_arena(arena,sizeof arena) ||
         cup_opening_fx_views_material(&v,&t,fx_routes+1,image,&a) ||
         !cup_opening_fx_views_end(&v,&t) || cup_opening_fx_views_end(&v,&t)) return 5;
@@ -248,8 +268,8 @@ int bind_fx_views(void *data,const unsigned char *hash) {
                 draw_pool.argtypes=[c.c_void_p,c.c_void_p]
                 self.assertEqual(draw_pool(archive,digest),0)
                 bind_fx_views=dll.bind_fx_views
-                bind_fx_views.argtypes=[c.c_void_p,c.c_void_p]
-                self.assertEqual(bind_fx_views(archive,digest),0)
+                bind_fx_views.argtypes=[c.c_void_p,c.c_void_p,c.c_void_p]
+                self.assertEqual(bind_fx_views(archive,digest,hashlib.sha256(archive[16:]).digest()),0)
                 self.assertEqual(load_view(archive,digest,small,16,c.byref(result)),1)
                 self.assertEqual(small.raw,Image.frombytes("RGBA",(2,2),archive[16:],"bcn",3).tobytes())
                 result.count=99
