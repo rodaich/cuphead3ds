@@ -5,7 +5,7 @@ import subprocess
 import tempfile
 import unittest
 
-from .cuphead_start_fx_sd import NATIVE_NAME, SD_RELATIVE, stage_opening_sd
+from tools.cuphead_builder.cuphead_start_fx_sd import NATIVE_NAME, SD_RELATIVE, stage_opening_sd
 
 DATA=bytes(range(48))
 DIGEST="0"*64
