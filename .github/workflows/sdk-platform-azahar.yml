@@ -37,7 +37,7 @@ jobs:
           if-no-files-found: error
   azahar:
     needs: sdk
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 12
     steps:
       - uses: actions/download-artifact@v4
