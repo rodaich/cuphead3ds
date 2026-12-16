@@ -845,11 +845,78 @@ public static class CupheadUnityBootAudioObservation
         });
     }
 
+    private static int OpeningCameraFloatWord(float value)
+    {
+        Check(!Single.IsInfinity(value) && !Single.IsNaN(value) && BitConverter.IsLittleEndian,
+              "opening_camera_nonfinite");
+        return BitConverter.ToInt32(BitConverter.GetBytes(value),0);
+    }
+
+    // A census at the original Blit call, not Unity's draw order. It does not
+    // select a camera by name, infer visibility, or mutate any Unity object.
+    private static void CaptureOpeningCameraCensus(Texture source,RenderTexture destination,int pass)
+    {
+        Capture("opening-camera-census.private.txt",writer=>{
+            var scene=UnityEngine.SceneManagement.SceneManager.GetActiveScene();
+            Check(scene.IsValid() && scene.isLoaded && scene.buildIndex==0 &&
+                  SystemInfo.graphicsDeviceType==UnityEngine.Rendering.GraphicsDeviceType.Direct3D11 &&
+                  source!=null && pass>=0 && pass<3,"opening_camera_scope");
+            int frame=Time.frameCount,objects=0,sprites=0,enabled=0,otherRenderers=0,canvases=0;
+            var roots=scene.GetRootGameObjects();
+            Check(roots.Length<=1024 && frame>=0,"opening_camera_census_bound");
+            foreach (var root in roots) {
+                Check(root!=null && root.scene==scene,"opening_camera_scene_changed");
+                var components=root.GetComponentsInChildren<Component>(true);
+                Check(components.Length<=4096 && objects<=4096-components.Length,"opening_camera_census_bound");
+                objects+=components.Length;
+                foreach(var c in components) {
+                    if (c==null || c.gameObject.scene!=scene) continue;
+                    var sprite=c as SpriteRenderer;
+                    if (sprite!=null) {
+                        ++sprites;
+                        if (sprite.enabled && sprite.gameObject.activeInHierarchy && sprite.sprite!=null) ++enabled;
+                    } else if (c is Renderer) {
+                        ++otherRenderers;
+                    } else if (c.GetType().FullName=="UnityEngine.Canvas") {
+                        ++canvases;
+                    }
+                }
+            }
+            var current=Camera.current;
+            writer.Write("cuphead-opening-camera-census-v1");
+            Word(writer,frame);Word(writer,pass);Word(writer,roots.Length);
+            Word(writer,sprites);Word(writer,enabled);Word(writer,otherRenderers);Word(writer,canvases);
+            writer.WriteLine();
+            if (current==null) {
+                writer.WriteLine("camera 0");
+            } else {
+                var rect=current.rect;
+                var bg=current.backgroundColor;
+                var t=current.targetTexture;
+                int target=t==null?0:t==source?1:t==destination?2:3;
+                writer.Write("camera 1");
+                Word(writer,current.gameObject.scene==scene?1:0);
+                Word(writer,current.enabled?1:0);Word(writer,current.orthographic?1:0);
+                Word(writer,(int)current.clearFlags);Word(writer,current.targetDisplay);Word(writer,target);
+                Word(writer,OpeningCameraFloatWord(rect.x));Word(writer,OpeningCameraFloatWord(rect.y));
+                Word(writer,OpeningCameraFloatWord(rect.width));Word(writer,OpeningCameraFloatWord(rect.height));
+                Word(writer,OpeningCameraFloatWord(bg.r));Word(writer,OpeningCameraFloatWord(bg.g));
+                Word(writer,OpeningCameraFloatWord(bg.b));Word(writer,OpeningCameraFloatWord(bg.a));
+                writer.WriteLine();
+            }
+            Check(Time.frameCount==frame && UnityEngine.SceneManagement.SceneManager.GetActiveScene()==scene &&
+                  Camera.current==current,"opening_camera_frame_changed");
+            writer.WriteLine("end");
+        });
+    }
+
     public static void ObserveOpeningMaterialBlit(Texture source,RenderTexture destination,Material material,int pass)
     {
         bool first=System.Threading.Interlocked.Exchange(ref OpeningBlitCaptured,1)==0;
-        if (first && Environment.GetEnvironmentVariable("CUPHEAD_GRAPHICAL_READBACK")=="1")
+        if (first && Environment.GetEnvironmentVariable("CUPHEAD_GRAPHICAL_READBACK")=="1") {
             CaptureOpeningMaterial(material,pass);
+            CaptureOpeningCameraCensus(source,destination,pass);
+        }
         bool traceSurfaceIds=first && Environment.GetEnvironmentVariable("CUPHEAD_OPENING_TRACE_SURFACES")=="1";
         if (traceSurfaceIds && Environment.GetEnvironmentVariable("CUPHEAD_GRAPHICAL_READBACK")=="1")
             CaptureOpeningPrior(source,destination,pass);
