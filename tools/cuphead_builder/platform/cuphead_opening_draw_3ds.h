@@ -47,7 +47,7 @@ typedef struct CupOpeningDraw3ds {
     uint32_t scratch_capacity;
     CupOpeningDrawOps3ds ops;
     CupPicaSpriteFrame render;
-    uint8_t busy;
+    uint8_t busy,capturing;
 } CupOpeningDraw3ds;
 
 /* Cache and scratch are exclusive to this compositor during draw. The
@@ -60,6 +60,13 @@ int cup_opening_draw_3ds_bind(CupOpeningDraw3ds *,CupOriginalDeviceBoot *,CupOpe
 int cup_opening_draw_3ds_bind_source(CupOpeningDraw3ds *,CupOpeningPages3ds *,
     const CupOpeningPageCatalog *,const CupOpeningPageMeshCatalog *);
 int cup_opening_draw_3ds_has_source(const CupOpeningDraw3ds *);
+/* In the live capture callback, resolve its observed renderer and material
+ * slot to unique mounted rows using current managed handles. Caller still
+ * owns the original projection, order and render-state attestation. No
+ * successful lookup outside capture and no change to out on failure. */
+int cup_opening_draw_3ds_resolve_row(CupOpeningDraw3ds *,const CupOpeningCameraComponents *,
+    uint32_t generation,uint32_t epoch,uint32_t frame,uint32_t revision,
+    const CupSpriteOrthoProjection *,uint32_t material_ordinal,CupOpeningDrawRow3ds *);
 /* Actual draw callback for cup_opening_offscreen_3ds_render. Only submits
  * inside the already begun frame; errors never authorize presentation. */
 int cup_opening_draw_3ds_render(void *,const CupOpeningCameraComponents *);

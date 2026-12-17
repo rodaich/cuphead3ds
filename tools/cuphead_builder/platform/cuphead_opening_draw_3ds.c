@@ -91,6 +91,44 @@ static int row_in_source(const CupOpeningDraw3ds *s,const CupOpeningDrawRow3ds *
     return 0;
 }
 
+int cup_opening_draw_3ds_resolve_row(CupOpeningDraw3ds *s,const CupOpeningCameraComponents *camera,
+    uint32_t g,uint32_t epoch,uint32_t frame,uint32_t revision,const CupSpriteOrthoProjection *projection,
+    uint32_t ordinal,CupOpeningDrawRow3ds *out)
+{
+    if (!s || !s->busy || !s->capturing || !cup_opening_draw_3ds_has_source(s) || !s->bank ||
+        !camera || !projection || !out || projection->generation!=g ||
+        projection->frame!=frame || projection->camera!=camera->camera ||
+        !current(s,camera,g,epoch,frame,revision)) return 0;
+    const unsigned char *renderer=projection->renderer,*sprite=0,*material=0;
+    const CupBoundSpriteLinks *links=cup_original_device_boot_opening_sprite(s->boot,g,epoch,frame,renderer);
+    CupRenderObjectKey renderer_id,sprite_id,material_id;
+    uint32_t materials=0;
+    if (!links || !cup_u_read_renderer_source(links,renderer,&renderer_id) ||
+        !cup_u_read_sprite_link(links,renderer,&sprite,&materials) || ordinal>=materials ||
+        !cup_u_read_material_link(links,renderer,ordinal,&material) ||
+        !cup_u_read_render_asset_key(sprite,CUP_U_SPRITE_ASSET,&sprite_id) ||
+        !cup_u_read_render_asset_key(material,CUP_U_MATERIAL_ASSET,&material_id)) return 0;
+    const CupStageSpritePageRoute *route=0;
+    for (uint32_t i=0;i<s->catalog->route_count;++i) {
+        const CupStageSpritePageRoute *candidate=&s->catalog->routes[i];
+        if (!key_equal(candidate->renderer,renderer_id)) continue;
+        if (route || !key_equal(candidate->sprite,sprite_id)) return 0;
+        route=candidate;
+    }
+    const CupOpeningPageMeshRow *mesh=0;
+    for (uint32_t i=0;i<s->meshes->count;++i) {
+        const CupOpeningPageMeshRow *candidate=&s->meshes->rows[i];
+        if (candidate->material_ordinal!=ordinal || !key_equal(candidate->mesh.renderer,renderer_id)) continue;
+        if (mesh || !key_equal(candidate->mesh.sprite,sprite_id) ||
+            !key_equal(candidate->mesh.material,material_id)) return 0;
+        mesh=candidate;
+    }
+    const CupOpeningDrawRow3ds selected={projection,mesh,route};
+    if (!row_in_source(s,&selected) || !current(s,camera,g,epoch,frame,revision)) return 0;
+    *out=selected;
+    return 1;
+}
+
 int cup_opening_draw_3ds_render(void *context,const CupOpeningCameraComponents *camera)
 {
     CupOpeningDraw3ds *s=context;
@@ -102,8 +140,10 @@ int cup_opening_draw_3ds_render(void *context,const CupOpeningCameraComponents *
     s->busy=1;
     int ok=0;
     CupOpeningDrawPlan3ds plan={0};
-    if (s->ops.capture(s->ops.context,camera,g,epoch,frame,revision,&plan)!=1 ||
-        !current(s,camera,g,epoch,frame,revision)) goto done;
+    s->capturing=1;
+    const int captured=s->ops.capture(s->ops.context,camera,g,epoch,frame,revision,&plan);
+    s->capturing=0;
+    if (captured!=1 || !current(s,camera,g,epoch,frame,revision)) goto done;
     if (plan.clear_only) {
         if (plan.clear_only!=CUP_OPENING_CLEAR_ONLY_VERIFIED || plan.rows || plan.count ||
             plan.aspect_binary32 || s->pages->open || s->render.owner) goto done;
