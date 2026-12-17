@@ -98,7 +98,9 @@ def camera_route(md,methods,image):
 
     from .cuphead_playerinput_layout import playerinput_layout_from_metadata
     from .cuphead_stage_managed_storage import RawStorage
-    storage=RawStorage(md,image).build((GAME,"",RENDERER),(playerinput_layout_from_metadata(md,image),))
+    canonical=(playerinput_layout_from_metadata(md,image),)
+    raw=RawStorage(md,image)
+    storage=raw.build((GAME,"",RENDERER),canonical)
     size=storage["object_sizes"]["0x02000af9"]
     offsets=[]
     for token in ("0x040049b9","0x040049ba"):
@@ -136,7 +138,15 @@ def camera_route(md,methods,image):
          storage["reference_slot_shapes"]["0x04001429"]["width"]==4 and
          x["offset"]%4==0 and 0<=x["offset"]<=pbytes-4 and 0<=y["offset"]<pbytes and
          not x["offset"]<=y["offset"]<x["offset"]+4,"camera_cache_layout")
-    return (size,*offsets),(pbytes,x["offset"],y["offset"])
+    cuphead=raw.build((GAME,"","Cuphead"),canonical)
+    field=cuphead["fields"]["0x0400170f"]
+    shape=cuphead["reference_slot_shapes"]["0x0400170f"]
+    csize=cuphead["object_sizes"]["0x020003ed"]
+    coff=field["offset"]
+    need(field["owner_token"]=="0x020003ed" and field["signature_hex"]=="0612abe4" and
+         field["object_size"]==csize and shape["width"]==4 and shape["raw_type_token"]=="0x02000af9" and
+         4<=csize<=65532 and csize%4==0 and coff%4==0 and 0<=coff<=csize-4,"camera_cuphead_layout")
+    return (size,*offsets),(pbytes,x["offset"],y["offset"]),(csize,coff)
 
 
 def mono_identity(resources,component):
@@ -158,7 +168,9 @@ def camera_prefab(resources,owners,startup):
         components=[c for o in owners for c in o["components"]]
         slots=[i for i,c in enumerate(components) if c["scope"]==renderer and
                c.get("script") and match_script(c["script"],RENDERER)]
-        need(len(slots)==1,"camera_renderer_pointer")
+        cslots=[i for i,c in enumerate(components) if tuple(c["scope"])==startup and
+                c.get("script") and match_script(c["script"],"Cuphead")]
+        need(len(slots)==len(cslots)==1 and slots[0]!=cslots[0],"camera_renderer_pointer")
     with phase("camera_prefab_pointer"):
         n=prefab_node(resources.resolver,renderer)
         camera,_=resolve(renderer,one_ref(n,"/cameraPrefab"),{"MonoBehaviour"})
@@ -174,7 +186,7 @@ def camera_prefab(resources,owners,startup):
         merge_sources(before,source_digests(resources,[o["scope"] for o in forest]+
                       [x["scope"] for o in forest for x in o["components"]]))
     return {"renderer":renderer,"camera_component":camera,"root":root,"owners":forest,"sources":before,
-            "startup_slot":(len(owners),len(components),slots[0])}
+            "startup_slot":(len(owners),len(components),slots[0],cslots[0])}
 
 
 def prove(md,game,image):
@@ -366,16 +378,24 @@ int cup_original_opening_renderer_awake(CupOpeningCameraInstance *instance,
 ''').encode("ascii")
 
 
-def emit_camera_asset_slot(startup_slot,camera_component):
+def emit_camera_asset_slot(startup_slot,camera_component,cuphead_layout):
     """Keep the exact scoped prefab PPtr in the private generated unit."""
     import re
-    owners,count,slot=startup_slot
+    owners,count,slot,cslot=startup_slot
+    csize,coff=cuphead_layout
     name,path=camera_component
-    need(all(type(x) is int for x in (owners,count,slot)) and
-         0<owners<=count<=512 and 0<=slot<count,"camera_asset_slot")
+    need(all(type(x) is int for x in (owners,count,slot,cslot,csize,coff)) and
+         0<owners<=count<=512 and 0<=slot<count and 0<=cslot<count and slot!=cslot,
+         "camera_asset_slot")
+    need(4<=csize<=65532 and csize%4==0 and 0<=coff<=csize-4 and coff%4==0,"camera_cuphead_layout")
     need(type(name) is str and re.fullmatch(r"[A-Za-z0-9_][A-Za-z0-9_. -]{0,127}",name) and
          type(path) is int and -(1<<63)<=path<(1<<63) and path!=0,"camera_asset_pointer")
-    return f'''int cup_original_opening_bind_camera_asset(uint32_t generation,unsigned char *const *owners,
+    return f'''static uint32_t camera_reference(const unsigned char *p)
+{{
+    return (uint32_t)p[0]|(uint32_t)p[1]<<8|(uint32_t)p[2]<<16|(uint32_t)p[3]<<24;
+}}
+
+int cup_original_opening_bind_camera_asset(uint32_t generation,unsigned char *const *owners,
     uint32_t owner_count,unsigned char *const *components,uint32_t component_count,
     CupOpeningCameraAssetResolve resolve,void *context,unsigned char **out)
 {{
@@ -383,21 +403,29 @@ def emit_camera_asset_slot(startup_slot,camera_component):
     if (!resolve || !out || owner_count!={owners}u || component_count!={count}u ||
         !cup_u_match_registered_forest(generation,owners,owner_count,components,component_count))
         return 0;
-    unsigned char *renderer=components[{slot}u],*asset=0;
+    unsigned char *renderer=components[{slot}u],*cuphead=components[{cslot}u],*asset=0;
     const CupBootRendererSetupLayout *layout=&cup_original_opening_renderer_setup_layout;
     if (!cup_rt_matches_payload(renderer,CUP_BOOT_RENDERER,layout->renderer_bytes) ||
+        !cup_rt_matches_payload(cuphead,0x020003edu,{csize}u) ||
         resolve(context,"{name}",(uint32_t)path,(uint32_t)(path>>32),&asset)!=1 ||
         !cup_u_match_registered_forest(generation,owners,owner_count,components,component_count) ||
-        components[{slot}u]!=renderer ||
+        components[{slot}u]!=renderer || components[{cslot}u]!=cuphead ||
         !cup_rt_matches_payload(renderer,CUP_BOOT_RENDERER,layout->renderer_bytes) ||
+        !cup_rt_matches_payload(cuphead,0x020003edu,{csize}u) ||
         cup_rt_typeof(asset)!=CUP_BOOT_RENDERER_CAMERA ||
         cup_u_is_known_component(asset,CUP_BOOT_RENDERER_CAMERA))
         return 0;
     unsigned char *field=renderer+layout->camera_prefab_offset;
-    const uint32_t prior=(uint32_t)field[0]|(uint32_t)field[1]<<8|(uint32_t)field[2]<<16|(uint32_t)field[3]<<24;
+    unsigned char *owner_field=cuphead+{coff}u;
+    const uint32_t prior=camera_reference(field),owner_prior=camera_reference(owner_field);
     if ((prior && prior!=(uint32_t)(uintptr_t)asset) ||
+        (owner_prior && owner_prior!=(uint32_t)(uintptr_t)renderer) ||
         !cup_rt_store_ref(field,asset,CUP_BOOT_RENDERER_CAMERA))
         return 0;
+    if (!cup_rt_store_ref(owner_field,renderer,CUP_BOOT_RENDERER)) {{
+        if (!prior) (void)cup_rt_store_ref(field,0,CUP_BOOT_RENDERER_CAMERA);
+        return 0;
+    }}
     *out=asset;
     return 1;
 }}
@@ -452,7 +480,7 @@ def main(argv=None):
             image=file_sha(asm)
             metadata=Metadata(asm)
             try:
-                required,prefab,(setup,cache)=prove(metadata,read_methods(args.methods,GAME),image)
+                required,prefab,(setup,cache,cuphead_layout)=prove(metadata,read_methods(args.methods,GAME),image)
             finally:
                 metadata.close()
         if args.arm11_cc:
@@ -488,7 +516,7 @@ def main(argv=None):
                          sources=sources,shape=shape,authored=payload,
                          renderer=camera_source["renderer"],camera_prefab=camera_source["camera_component"],
                          camera_prefab_root=camera_source["root"],camera_prefab_owners=len(camera_source["owners"]),
-                         setup_layout=setup,cache_layout=cache)
+                         setup_layout=setup,cache_layout=cache,cuphead_renderer_layout=cuphead_layout)
             exclusive_write(args.private_receipt,json.dumps(receipt,allow_nan=False).encode("utf-8")+b"\n")
             if args.private_grain_source:
                 from .cuphead_opening_grain_source import emit as emit_grain,layout as grain_layout
@@ -533,7 +561,7 @@ def main(argv=None):
                     print(f"Original opening camera clone: owners={len(clone[0])} components={len(clone[2])} awake=false")
             if args.private_setup_source:
                 exclusive_write(args.private_setup_source,emit_setup_layout(setup,cache)+
-                                emit_camera_asset_slot(camera_source["startup_slot"],camera_source["camera_component"]))
+                                emit_camera_asset_slot(camera_source["startup_slot"],camera_source["camera_component"],cuphead_layout))
     except ShaderSourceError as error:
         print(f"Original opening FX shader: phase={error}; gpu_draw=false")
         return 1

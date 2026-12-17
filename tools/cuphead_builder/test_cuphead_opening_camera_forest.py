@@ -171,22 +171,28 @@ int run_instance(void)
     unsigned char *go=cup_rt_new(CUP_NATIVE_GAMEOBJECT,4u);
     render_t=cup_rt_new(CUP_NATIVE_TRANSFORM,4u);
     renderer=cup_rt_new(CUP_BOOT_RENDERER,24u);
+    unsigned char *cuphead=cup_rt_new(0x020003edu,8u),*foreign=cup_rt_new(CUP_BOOT_RENDERER,24u);
     prefab=cup_rt_new(CUP_BOOT_RENDERER_CAMERA,8u);
     shader=cup_rt_new(CUP_U_OPENING_SHADER_ASSET,32u);
-    if (!go || !render_t || !renderer || !prefab || !shader) return 31;
+    if (!go || !render_t || !renderer || !prefab || !shader || !cuphead || !foreign) return 31;
     shader[0]=7;
     const CupTransformPoseWords identity={{0,0,0},{0,0,0,0x3f800000u},{0x3f800000u,0x3f800000u,0x3f800000u}};
     const CupPrefabOwnerBoot owner_row={go,render_t,UINT32_MAX,1u,CUP_U_TRANSFORM_PLAIN,0u,&identity};
-    const CupPrefabComponentBoot native_rows[]={{render_t,0},{renderer,0}};
-    if (!cup_u_register_prefab_structure(&owner_row,1u,native_rows,2u) ||
+    const CupPrefabComponentBoot native_rows[]={{render_t,0},{renderer,0},{cuphead,0}};
+    if (!cup_u_register_prefab_structure(&owner_row,1u,native_rows,3u) ||
         !cup_u_publish_monobehaviour_provenance(renderer) ||
         !cup_u_publish_complete_world_pose(render_t,&identity)) return 32;
-    const CupSceneMembershipComponent placed[]={{renderer,render_t,0},{render_t,render_t,0}};
-    const CupSceneWorldRoot root={render_t,placed,2u};
-    unsigned char *owners[]={go},*slots[]={render_t,renderer},*flipped[]={renderer,render_t},*asset=0;
-    if (cup_original_opening_bind_camera_asset(g,owners,1,flipped,2,resolve_camera,&instance,&asset) || asset ||
-        !cup_original_opening_bind_camera_asset(g,owners,1,slots,2,resolve_camera,&instance,&asset) ||
-        asset!=prefab || !cup_u_scene_membership_publish_world(g,&root,1,order,0) ||
+    const CupSceneMembershipComponent placed[]={{renderer,render_t,0},{render_t,render_t,0},{cuphead,render_t,0}};
+    const CupSceneWorldRoot root={render_t,placed,3u};
+    unsigned char *owners[]={go},*slots[]={render_t,renderer,cuphead},*flipped[]={renderer,render_t,cuphead},*asset=0;
+    if (cup_original_opening_bind_camera_asset(g,owners,1,flipped,3,resolve_camera,&instance,&asset) || asset ||
+        !cup_rt_store_ref(cuphead+4,foreign,CUP_BOOT_RENDERER) ||
+        cup_original_opening_bind_camera_asset(g,owners,1,slots,3,resolve_camera,&instance,&asset) ||
+        asset || camera_reference(renderer+8) || camera_reference(cuphead+4)!=(uint32_t)(uintptr_t)foreign ||
+        !cup_rt_store_ref(cuphead+4,0,CUP_BOOT_RENDERER) ||
+        !cup_original_opening_bind_camera_asset(g,owners,1,slots,3,resolve_camera,&instance,&asset) ||
+        asset!=prefab || camera_reference(cuphead+4)!=(uint32_t)(uintptr_t)renderer ||
+        !cup_u_scene_membership_publish_world(g,&root,1,order,0) ||
         !cup_u_scene_membership_mark_persistent(g,go)) return 33;
     const uint32_t revision=cup_u_scene_membership_world_revision(g);
     static const uint8_t excluded[]={0,0,0,0,0};
@@ -307,9 +313,9 @@ class OpeningCameraForestTests(unittest.TestCase):
         authored={"intensity":0x80000000,"early":-1,"channels":((0,0),)*3,"animated":1}
         generated=(emit(record())+emit_clone(record(),(source,4,components),bind_grain=True)+
                    emit_grain(slots,authored,bytes([7])+bytes(31))+
-                   emit_setup_layout((24,8,12),(8,0,4))+emit_camera_asset_slot((1,2,1),("fixture.assets",-2))).decode("ascii")
+                   emit_setup_layout((24,8,12),(8,0,4))+emit_camera_asset_slot((1,3,1,2),("fixture.assets",-2),(8,4))).decode("ascii")
         with self.assertRaises(ShaderSourceError):
-            emit_camera_asset_slot((1,2,1),("../fixture.assets",-2))
+            emit_camera_asset_slot((1,3,1,2),("../fixture.assets",-2),(8,4))
         storage["fields"]["r"]["offset"]=28
         with self.assertRaises(ValueError):
             grain_layout(storage)

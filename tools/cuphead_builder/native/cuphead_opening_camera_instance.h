@@ -43,7 +43,8 @@ int cup_original_opening_camera_bind_instance(CupOpeningCameraInstance *,CupOpen
     void *context);
 
 /* Private serialized camera prefab resolver. It must return an asset-only
- * wrapper authenticated by the precise source file and signed path-ID bits. */
+ * wrapper authenticated by the precise source file and signed path-ID bits.
+ * Links the registered Cuphead.renderer and renderer.cameraPrefab fields. */
 typedef int (*CupOpeningCameraAssetResolve)(void *,const char *,uint32_t,uint32_t,unsigned char **);
 int cup_original_opening_bind_camera_asset(uint32_t generation,unsigned char *const *owners,
     uint32_t owner_count,unsigned char *const *components,uint32_t component_count,
