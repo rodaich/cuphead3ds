@@ -4,6 +4,7 @@
 #include "cuphead_original_device_boot.h"
 #include "cuphead_opening_pages_3ds.h"
 #include "cuphead_opening_scanout.h"
+#include "cuphead_pica_tex_citro3d.h"
 
 typedef struct {
     const CupSpriteOrthoProjection *projection;
@@ -61,6 +62,15 @@ int cup_opening_draw_3ds_bind(CupOpeningDraw3ds *,CupOriginalDeviceBoot *,CupOpe
 int cup_opening_draw_3ds_bind_source(CupOpeningDraw3ds *,CupOpeningPages3ds *,
     const CupOpeningPageCatalog *,const CupOpeningPageMeshCatalog *);
 int cup_opening_draw_3ds_has_source(const CupOpeningDraw3ds *);
+/* Original SDK provider entry. Uses the privately linked page/mesh
+ * inventories and only the builder's fixed SD archive path. On an empty
+ * catalog there is no file or texture bank. Otherwise keep bank and the
+ * immutable render-thread Citro3D gate alive until all GPU work is fenced. */
+#ifdef __3DS__
+int cup_original_opening_draw_3ds_mount(CupOpeningDraw3ds *,CupOriginalDeviceBoot *,
+    CupOpeningOffscreen3ds *,CupOpeningPages3ds *,size_t max_scratch,size_t texture_budget,
+    CupPicaCitro3dGate *,CupPicaSpriteVertex *,uint32_t,const CupOpeningDrawOps3ds *);
+#endif
 /* In the live capture callback, resolve its observed renderer and material
  * slot to unique mounted rows using current managed handles. Caller still
  * owns the original projection, order and render-state attestation. No

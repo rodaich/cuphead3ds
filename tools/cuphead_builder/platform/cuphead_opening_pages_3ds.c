@@ -1,5 +1,6 @@
 #include "cuphead_opening_pages_3ds.h"
 #include "cuphead_object_arena.h"
+#include <stdlib.h>
 
 static bool attached(const CupOpeningPages3ds *s)
 {
@@ -67,6 +68,36 @@ bool cup_opening_pages_3ds_open_catalog(CupOpeningPages3ds *s,CupOpeningOffscree
     return true;
 }
 
+static bool edge(uint32_t n)
+{
+    return n>=8u && n<=1024u && !(n&(n-1u));
+}
+
+bool cup_opening_pages_3ds_open_measured(CupOpeningPages3ds *s,CupOpeningOffscreen3ds *offscreen,
+    const char *path,const CupOpeningPageCatalog *catalog,size_t max_scratch,size_t budget,
+    const CupPicaTextureOps *ops,void *texture_ctx)
+{
+    if (!s || s->owner || s->owned_scratch || !catalog || catalog->build_index ||
+        !catalog->pages || !catalog->page_count || catalog->page_count>4096u ||
+        !catalog->geometry || !catalog->routes || !catalog->route_count || catalog->route_count>256u)
+        return false;
+    size_t largest=0;
+    for (uint32_t i=0;i<catalog->page_count;++i) {
+        const CupPicaArchiveRow *r=&catalog->pages[i];
+        if (!edge(r->width) || !edge(r->height) || r->bytes!=(uint32_t)r->width*r->height*4u ||
+            r->bytes>max_scratch || r->bytes>budget) return false;
+        if (r->bytes>largest) largest=r->bytes;
+    }
+    void *scratch=malloc(largest);
+    if (!scratch) return false;
+    if (!cup_opening_pages_3ds_open_catalog(s,offscreen,path,catalog,scratch,largest,budget,ops,texture_ctx)) {
+        free(scratch);
+        return false;
+    }
+    s->owned_scratch=scratch;
+    return true;
+}
+
 CupPicaPageCache *cup_opening_pages_3ds_cache(CupOpeningPages3ds *s,const CupOpeningOffscreen3ds *offscreen)
 {
     return attached(s) && s->generation==cup_rt_generation() && offscreen &&
@@ -75,9 +106,12 @@ CupPicaPageCache *cup_opening_pages_3ds_cache(CupOpeningPages3ds *s,const CupOpe
 
 bool cup_opening_pages_3ds_close(CupOpeningPages3ds *s)
 {
-    if (!attached(s) || s->offscreen->owner!=s->offscreen || s->offscreen->busy ||
+    if (!attached(s) || s->generation!=cup_rt_generation() ||
+        s->offscreen->owner!=s->offscreen || s->offscreen->busy ||
         !cup_pica_pages_close(&s->cache,s->generation)) return false;
     const bool closed=cup_pica_archive_close(&s->archive,s->generation);
+    free(s->owned_scratch);
+    s->owned_scratch=NULL;
     s->catalog=NULL;
     s->offscreen=NULL;
     s->generation=0;

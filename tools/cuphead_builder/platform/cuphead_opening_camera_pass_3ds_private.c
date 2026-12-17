@@ -100,3 +100,33 @@ int cup_original_opening_camera_pass_3ds_bind(CupOpeningCameraPass3ds *pass,
     *out=staged;
     return 1;
 }
+
+
+#ifdef __3DS__
+int cup_original_opening_draw_3ds_mount(CupOpeningDraw3ds *draw,CupOriginalDeviceBoot *boot,
+    CupOpeningOffscreen3ds *target,CupOpeningPages3ds *bank,size_t max_scratch,size_t texture_budget,
+    CupPicaCitro3dGate *gate,CupPicaSpriteVertex *vertices,uint32_t capacity,const CupOpeningDrawOps3ds *ops)
+{
+    const CupOpeningPageCatalog *catalog=&cup_original_boot_page_catalog;
+    const CupOpeningPageMeshCatalog *meshes=&cup_original_boot_page_meshes;
+    if (!draw || draw->owner || !boot || boot->attempted || !target || target->owner!=target ||
+        !bank || bank->owner || !vertices || !capacity || capacity>CUP_PICA_SPRITE_MAX ||
+        !ops || !ops->capture || !ops->authorize || !ops->pipeline.authorize || !ops->pipeline.configure ||
+        catalog->build_index || meshes->count>256u || (!!meshes->count!=!!meshes->rows))
+        return 0;
+    const int has_pages=catalog->page_count!=0;
+    if (has_pages) {
+        if (!gate || !gate->permit || !cup_opening_pages_3ds_open_measured(bank,target,
+                CUP_OPENING_PAGE_ARCHIVE_SD,catalog,max_scratch,texture_budget,cup_pica_citro3d_ops(),gate))
+            return 0;
+    } else if (catalog->route_count || catalog->pages || catalog->geometry || catalog->routes || meshes->count) {
+        return 0;
+    }
+    if (cup_opening_draw_3ds_bind(draw,boot,target,&bank->cache,vertices,capacity,ops) &&
+        cup_opening_draw_3ds_bind_source(draw,has_pages?bank:NULL,catalog,meshes))
+        return 1;
+    *draw=(CupOpeningDraw3ds){0};
+    if (has_pages) (void)cup_opening_pages_3ds_close(bank);
+    return 0;
+}
+#endif

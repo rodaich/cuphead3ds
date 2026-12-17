@@ -13,6 +13,7 @@ typedef struct CupOpeningPages3ds {
     const CupOpeningPageCatalog *catalog;
     CupPicaArchive archive;
     CupPicaPageCache cache;
+    void *owned_scratch;
     uint32_t generation;
 } CupOpeningPages3ds;
 
@@ -26,6 +27,10 @@ bool cup_opening_pages_3ds_open(CupOpeningPages3ds *,CupOpeningOffscreen3ds *,co
  * archive to open, not successful camera initialization. */
 bool cup_opening_pages_3ds_open_catalog(CupOpeningPages3ds *,CupOpeningOffscreen3ds *,const char *,
     const CupOpeningPageCatalog *,void *,size_t,size_t,const CupPicaTextureOps *,void *);
+/* Startup variant, allocating only the largest independently verified
+ * single page. Max scratch and live texture budget are separate caps. */
+bool cup_opening_pages_3ds_open_measured(CupOpeningPages3ds *,CupOpeningOffscreen3ds *,const char *,
+    const CupOpeningPageCatalog *,size_t,size_t,const CupPicaTextureOps *,void *);
 CupPicaPageCache *cup_opening_pages_3ds_cache(CupOpeningPages3ds *,const CupOpeningOffscreen3ds *);
 /* Close after the compositor settles its last pass and unbinds textures.
  * Refusal keeps the file and any remaining texture debt owned for retry. */

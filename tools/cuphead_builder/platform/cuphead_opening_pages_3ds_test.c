@@ -26,7 +26,7 @@ static void *create(void *ctx,uint16_t w,uint16_t h)
 { assert(ctx==&camera && w==8 && h==8);return &handle; }
 static bool upload(void *ctx,void *tex,const void *data,size_t n)
 {
-    assert(ctx==&camera && tex==&handle && data==scratch && n==sizeof payload &&
+    assert(ctx==&camera && tex==&handle && data==bank.archive.scratch && n==sizeof payload &&
            memcmp(data,payload,n)==0);++uploaded;return true;
 }
 static void destroy(void *ctx,void *tex)
@@ -85,5 +85,18 @@ int main(int argc,char **argv)
     allow_retire=1;
     assert(cup_opening_pages_3ds_close(&bank) && !bank.archive.file && deleted==1);
     assert(!cup_opening_pages_3ds_cache(&bank,&camera));
+    ++generation;
+    camera.generation=0;camera.last_frame=0;camera.completed_frame=0;
+    assert(!cup_opening_pages_3ds_open_measured(&bank,&camera,argv[1],&catalog,255,256,&ops,&camera));
+    assert(!bank.owner && !bank.owned_scratch);
+    row.bytes=255;
+    assert(!cup_opening_pages_3ds_open_measured(&bank,&camera,argv[1],&catalog,1024,256,&ops,&camera));
+    row.bytes=256;
+    assert(cup_opening_pages_3ds_open_measured(&bank,&camera,argv[1],&catalog,1024,256,&ops,&camera));
+    assert(bank.owned_scratch==bank.archive.scratch && bank.archive.scratch_bytes==256);
+    ++generation;
+    assert(!cup_opening_pages_3ds_close(&bank) && bank.owned_scratch);
+    --generation;
+    assert(cup_opening_pages_3ds_close(&bank) && !bank.owned_scratch);
     return 0;
 }
