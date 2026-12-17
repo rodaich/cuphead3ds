@@ -2,6 +2,7 @@
 #define CUPHEAD_OPENING_DRAW_3DS_H
 #include "cuphead_opening_offscreen_3ds.h"
 #include "cuphead_original_device_boot.h"
+#include "cuphead_opening_pages_3ds.h"
 
 typedef struct {
     const CupSpriteOrthoProjection *projection;
@@ -39,6 +40,9 @@ typedef struct CupOpeningDraw3ds {
     CupOriginalDeviceBoot *boot;
     CupOpeningOffscreen3ds *offscreen;
     CupPicaPageCache *pages;
+    CupOpeningPages3ds *bank;
+    const CupOpeningPageCatalog *catalog;
+    const CupOpeningPageMeshCatalog *meshes;
     CupPicaSpriteVertex *scratch;
     uint32_t scratch_capacity;
     CupOpeningDrawOps3ds ops;
@@ -51,6 +55,11 @@ typedef struct CupOpeningDraw3ds {
  * this unit never assumes GPU completion. */
 int cup_opening_draw_3ds_bind(CupOpeningDraw3ds *,CupOriginalDeviceBoot *,CupOpeningOffscreen3ds *,
     CupPicaPageCache *,CupPicaSpriteVertex *,uint32_t,const CupOpeningDrawOps3ds *);
+/* Before scene 0 opens, pin the compiled private inventories to this draw
+ * owner. An empty catalog needs no bank but still requires live clear proof. */
+int cup_opening_draw_3ds_bind_source(CupOpeningDraw3ds *,CupOpeningPages3ds *,
+    const CupOpeningPageCatalog *,const CupOpeningPageMeshCatalog *);
+int cup_opening_draw_3ds_has_source(const CupOpeningDraw3ds *);
 /* Actual draw callback for cup_opening_offscreen_3ds_render. Only submits
  * inside the already begun frame; errors never authorize presentation. */
 int cup_opening_draw_3ds_render(void *,const CupOpeningCameraComponents *);

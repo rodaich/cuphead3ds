@@ -12,11 +12,22 @@ static CupPicaSpriteVertex scratch[3];
 static CupOpeningDraw3ds draw;
 static CupBoundSpriteLinks links;
 static CupSpriteOrthoProjection views[2];
-static const CupOpeningPageMeshRow mesh_rows[2]={{{.vertices=3u,.index_count=3u},0},{{.vertices=3u,.index_count=3u},1}};
+static const CupOpeningPageMeshRow mesh_rows[2]={
+    {{.renderer={1,2,0},.sprite={2,3,0},.page={3,4,0,0},.vertices=3u,.index_count=3u},0},
+    {{.renderer={1,5,0},.sprite={2,6,0},.page={3,7,0,0},.vertices=3u,.index_count=3u},1}};
+static const CupOpeningPageMeshCatalog meshes={2,mesh_rows};
+static CupOpeningPages3ds bank;
 static const CupStageSpritePageRoute routes[2]={{{1,2,0},{2,3,0},{3,4,0},{0,0,0}},
     {{1,5,0},{2,6,0},{3,7,0},{0,0,0}}};
 static const CupOpeningDrawRow3ds rows[2]={{&views[0],&mesh_rows[0],&routes[0]},
     {&views[1],&mesh_rows[1],&routes[1]}};
+static const CupPicaArchiveRow disk_pages[2]={{{3,4,0,0},8,8,0,256,{0}},{{3,7,0,0},8,8,256,256,{0}}};
+static const CupPicaPageGeometryRow geometry[2]={0};
+static const CupOpeningPageCatalog catalog={0,2,2,disk_pages,geometry,routes};
+static CupOpeningDrawRow3ds forged_rows[2];
+static const CupOpeningDrawRow3ds *plan_rows=rows;
+CupPicaPageCache *cup_opening_pages_3ds_cache(CupOpeningPages3ds *s,const CupOpeningOffscreen3ds *v)
+{ return s==&bank && v==&offscreen ? &cache : NULL; }
 static const CupOpeningCameraComponents components={&render_obj,&camera_obj,&effect_obj};
 static uint32_t generation=1,epoch=2,revision=3,calls,cleared,sealed,fail_second,no_rows,clear_only,plain_clears,stale_on_clear;
 
@@ -113,7 +124,7 @@ static int capture(void *ctx,const CupOpeningCameraComponents *cam,uint32_t g,ui
         *p=(CupOpeningDrawPlan3ds){clear_only==2?rows:NULL,0,0,0x11223344u,0x55667788u,
                                    clear_only==3?2u:CUP_OPENING_CLEAR_ONLY_VERIFIED};
     } else {
-        *p=(CupOpeningDrawPlan3ds){rows,no_rows?0u:2u,0x3f800000u,0x11223344u,0x55667788u,0};
+        *p=(CupOpeningDrawPlan3ds){plan_rows,no_rows?0u:2u,0x3f800000u,0x11223344u,0x55667788u,0};
     }
     return 1;
 }
@@ -128,6 +139,11 @@ int main(void)
 {
     const CupOpeningDrawOps3ds ops={&draw,capture,sprite_auth,{pipeline,configure}};
     assert(cup_opening_draw_3ds_bind(&draw,&boot,&offscreen,&cache,scratch,3,&ops));
+    assert(!cup_opening_draw_3ds_has_source(&draw));
+    assert(!cup_opening_draw_3ds_bind_source(&draw,&bank,&catalog,&meshes));
+    bank.catalog=&catalog;
+    assert(cup_opening_draw_3ds_bind_source(&draw,&bank,&catalog,&meshes));
+    assert(cup_opening_draw_3ds_has_source(&draw));
     cache.owner=&cache;cache.generation=generation;
     boot.owner=&boot;boot.generation=generation;boot.opening_drawing=1;boot.session.busy=1;
     boot.session.phase=CUP_ORIGINAL_BOOT_OPENING;boot.session.boot_epoch=epoch;boot.session.frame=1;
@@ -142,6 +158,17 @@ int main(void)
     no_rows=1;
     assert(!cup_opening_draw_3ds_render(&draw,&components) && !cleared && !sealed);
     no_rows=0;
+    CupStageSpritePageRoute copied_route=routes[0];
+    CupOpeningPageMeshRow copied_mesh=mesh_rows[0];
+    forged_rows[0]=rows[0];forged_rows[1]=rows[1];
+    plan_rows=forged_rows;
+    forged_rows[0].route=&copied_route;
+    assert(!cup_opening_draw_3ds_render(&draw,&components) && !cleared && !calls);
+    forged_rows[0].route=rows[0].route;forged_rows[0].mesh=&copied_mesh;
+    assert(!cup_opening_draw_3ds_render(&draw,&components) && !cleared && !calls);
+    forged_rows[0].mesh=&mesh_rows[1];
+    assert(!cup_opening_draw_3ds_render(&draw,&components) && !cleared && !calls);
+    plan_rows=rows;
     assert(cup_opening_draw_3ds_render(&draw,&components) && cleared==1 && sealed==1 && calls==2);
     offscreen.completed_frame=1;
     assert(!cup_opening_draw_3ds_settle(&draw,generation,1));

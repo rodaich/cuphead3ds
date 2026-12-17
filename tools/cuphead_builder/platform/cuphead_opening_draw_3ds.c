@@ -40,6 +40,57 @@ int cup_opening_draw_3ds_bind(CupOpeningDraw3ds *s,CupOriginalDeviceBoot *boot,C
     return 1;
 }
 
+static int key_equal(CupRenderObjectKey a,CupRenderObjectKey b)
+{
+    return a.file==b.file && a.path_lo==b.path_lo && a.path_hi==b.path_hi;
+}
+
+static int matches_source(const CupOpeningDraw3ds *s,CupOpeningPages3ds *bank,
+    const CupOpeningPageCatalog *catalog,const CupOpeningPageMeshCatalog *meshes)
+{
+    if (!s || s->owner!=s || !s->pages || !catalog || catalog->build_index ||
+        !meshes || meshes->count>256u || (!!meshes->count!=!!meshes->rows)) return 0;
+    if (!catalog->page_count) return !bank && !meshes->count && !catalog->route_count &&
+        !catalog->pages && !catalog->routes && !catalog->geometry && !s->pages->owner &&
+        !s->pages->issued && !s->pages->sealed && !s->pages->done && !s->pages->open && !s->pages->busy;
+    return bank && bank->catalog==catalog && cup_opening_pages_3ds_cache(bank,s->offscreen)==s->pages;
+}
+
+int cup_opening_draw_3ds_bind_source(CupOpeningDraw3ds *s,CupOpeningPages3ds *bank,
+    const CupOpeningPageCatalog *catalog,const CupOpeningPageMeshCatalog *meshes)
+{
+    if (!s || s->busy || s->catalog || !s->boot || s->boot->attempted ||
+        !matches_source(s,bank,catalog,meshes)) return 0;
+    s->bank=bank;s->catalog=catalog;s->meshes=meshes;
+    return 1;
+}
+
+int cup_opening_draw_3ds_has_source(const CupOpeningDraw3ds *s)
+{
+    return s && matches_source(s,s->bank,s->catalog,s->meshes);
+}
+
+static int row_in_source(const CupOpeningDraw3ds *s,const CupOpeningDrawRow3ds *r)
+{
+    if (!s->bank || !r->route || !r->mesh) return 0;
+    uint32_t i=0,j=0;
+    while (i<s->catalog->route_count && s->catalog->routes+i!=r->route) ++i;
+    while (j<s->meshes->count && s->meshes->rows+j!=r->mesh) ++j;
+    if (i==s->catalog->route_count || j==s->meshes->count) return 0;
+    const CupOpeningPageMesh *m=&r->mesh->mesh;
+    const CupPicaPageKey p=m->page;
+    const CupRenderObjectKey packed={p.file,p.path_lo,p.path_hi};
+    if (!key_equal(m->renderer,r->route->renderer) || !key_equal(m->sprite,r->route->sprite) ||
+        !key_equal(packed,r->route->color) || r->route->alpha.file ||
+        r->route->alpha.path_lo || r->route->alpha.path_hi) return 0;
+    for (uint32_t k=0;k<s->catalog->page_count;++k) {
+        const CupPicaPageKey page=s->catalog->pages[k].key;
+        const CupRenderObjectKey source={page.file,page.path_lo,page.path_hi};
+        if (key_equal(packed,source) && p.page==page.page) return 1;
+    }
+    return 0;
+}
+
 int cup_opening_draw_3ds_render(void *context,const CupOpeningCameraComponents *camera)
 {
     CupOpeningDraw3ds *s=context;
@@ -47,7 +98,7 @@ int cup_opening_draw_3ds_render(void *context,const CupOpeningCameraComponents *
         !camera->renderer_camera) return 0;
     const uint32_t g=s->boot->generation,epoch=s->boot->session.boot_epoch,frame=s->boot->session.frame;
     const uint32_t revision=cup_u_scene_membership_world_revision(g);
-    if (!frame || !current(s,camera,g,epoch,frame,revision)) return 0;
+    if ((s->catalog && !cup_opening_draw_3ds_has_source(s)) || !frame || !current(s,camera,g,epoch,frame,revision)) return 0;
     s->busy=1;
     int ok=0;
     CupOpeningDrawPlan3ds plan={0};
@@ -65,7 +116,7 @@ int cup_opening_draw_3ds_render(void *context,const CupOpeningCameraComponents *
     if (!plan.rows || !plan.count || plan.count>256u || !plan.aspect_binary32) goto done;
     for (uint32_t i=0;i<plan.count;++i) {
         const CupOpeningDrawRow3ds *r=&plan.rows[i];
-        if (!r->projection || r->projection->camera!=camera->camera ||
+        if ((s->catalog && !row_in_source(s,r)) || !r->projection || r->projection->camera!=camera->camera ||
             r->projection->generation!=g || r->projection->frame!=frame || !r->route || !r->mesh ||
             !r->mesh->mesh.vertices || r->mesh->mesh.vertices>s->scratch_capacity ||
             !cup_original_device_boot_opening_sprite(s->boot,g,epoch,frame,r->projection->renderer))

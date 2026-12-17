@@ -61,8 +61,10 @@ bool cup_opening_pages_3ds_open_catalog(CupOpeningPages3ds *s,CupOpeningOffscree
         }
         if (!matches) return false;
     }
-    return cup_opening_pages_3ds_open(s,offscreen,path,catalog->pages,catalog->page_count,scratch,
-        scratch_bytes,budget,ops,texture_ctx);
+    if (!cup_opening_pages_3ds_open(s,offscreen,path,catalog->pages,catalog->page_count,scratch,
+            scratch_bytes,budget,ops,texture_ctx)) return false;
+    s->catalog=catalog;
+    return true;
 }
 
 CupPicaPageCache *cup_opening_pages_3ds_cache(CupOpeningPages3ds *s,const CupOpeningOffscreen3ds *offscreen)
@@ -76,6 +78,7 @@ bool cup_opening_pages_3ds_close(CupOpeningPages3ds *s)
     if (!attached(s) || s->offscreen->owner!=s->offscreen || s->offscreen->busy ||
         !cup_pica_pages_close(&s->cache,s->generation)) return false;
     const bool closed=cup_pica_archive_close(&s->archive,s->generation);
+    s->catalog=NULL;
     s->offscreen=NULL;
     s->generation=0;
     s->owner=NULL;

@@ -55,7 +55,7 @@ int cup_original_opening_camera_pass_3ds_bind(CupOpeningCameraPass3ds *pass,
 {
     if (!pass || pass->owner || !describe || !attest || !resolve || !source_context || !unity || !unity->settings_filter || !scanout ||
         scanout->owner!=scanout || !draw || draw->owner!=draw || draw->busy ||
-        !draw->offscreen || !draw->boot || scanout->scene!=&draw->boot->opening_frame ||
+        !cup_opening_draw_3ds_has_source(draw) || !draw->offscreen || !draw->boot || scanout->scene!=&draw->boot->opening_frame ||
         scanout->scene->owner || draw->boot->attempted || !lease || lease->owner!=lease ||
         lease->read!=cup_opening_targets_3ds_read || lease->busy || lease->held.frame || !lease->generation ||
         lease->generation!=cup_rt_generation() || !out || !cpu || cpu->view || !cpu->active ||

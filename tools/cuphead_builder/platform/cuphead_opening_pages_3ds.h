@@ -7,6 +7,7 @@
 typedef struct CupOpeningPages3ds {
     const struct CupOpeningPages3ds *owner;
     const CupOpeningOffscreen3ds *offscreen;
+    const CupOpeningPageCatalog *catalog;
     CupPicaArchive archive;
     CupPicaPageCache cache;
     uint32_t generation;

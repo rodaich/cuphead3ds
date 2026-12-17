@@ -143,6 +143,9 @@ static int fixture_builtin(void *ctx,const CupOpeningCpuTicket *t,unsigned stage
 static int fixture_material(void *ctx,const CupOpeningCpuTicket *t,const char *name,const unsigned char **out)
 { (void)ctx;(void)t;(void)name;(void)out;return 0; }
 
+static const CupOpeningPageCatalog fixture_source={0};
+int cup_opening_draw_3ds_has_source(const CupOpeningDraw3ds *s)
+{ return s->catalog==&fixture_source; }
 static unsigned private_drawn;
 int cup_opening_draw_3ds_render(void *ctx,const CupOpeningCameraComponents *c)
 {
@@ -226,6 +229,10 @@ static void test_private_composition(void)
         source_pixels,sizeof source_pixels,&unity,&c,&fx_view,&v));
     assert(!attachment_calls);
     --lease.generation;
+    assert(!cup_original_opening_camera_pass_3ds_bind(&p,&local_scan,&drawing,&lease,describe_source,
+        attest_plain,resolve_targets,&pass,source_pixels,sizeof source_pixels,&unity,&c,&fx_view,&v));
+    assert(!attachment_calls);
+    drawing.catalog=&fixture_source;
     assert(!cup_original_opening_camera_pass_3ds_bind(&p,&local_scan,&drawing,&lease,describe_source,attest_plain,resolve_targets,&pass,source_pixels,
         sizeof source_pixels,&unity,&c,&fx_view,&v));
     assert(attachment_calls==1 && !p.owner && !p.cpu && !p.scanout && !c.source_view &&
