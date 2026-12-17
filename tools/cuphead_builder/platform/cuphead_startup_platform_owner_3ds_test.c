@@ -1,4 +1,4 @@
-#include "cuphead_startup_platform_owner_3ds.h"
+#include "cuphead_original_startup_provider_3ds.h"
 #include "cuphead_object_arena.h"
 #include <3ds/gfx.h>
 #include <3ds/gpu/enums.h>
@@ -39,6 +39,35 @@ void C3D_Fini(void)
     ++close_gpu;
     graphics=0;
 }
+static CupStartupProviderMount3ds mount;
+static CupOriginalDeviceBoot boot,unexpected;
+static CupOriginalDeviceBootServices services;
+static unsigned attaching,detaching,asset_failure;
+
+static int attach_assets(void *context,CupOriginalDeviceBoot *d,CupOriginalDeviceBootServices *v,uint32_t g);
+static void detach_assets(void *context,CupOriginalDeviceBoot *d,CupOriginalDeviceBootServices *v,uint32_t g);
+static const CupStartupProviderMountOps3ds ops={&mount,attach_assets,detach_assets};
+
+static int attach_assets(void *context,CupOriginalDeviceBoot *d,CupOriginalDeviceBootServices *v,uint32_t g)
+{
+    assert(context==&mount && d==&boot && v==&services && !v->context && g==cup_rt_generation());
+    assert(graphics && gfx && !d->attempted);
+    ++attaching;
+    assert(!cup_startup_provider_mount_3ds_open(&mount,d,v,1024,4096,&ops));
+    assert(!cup_startup_provider_mount_3ds_close(&mount,d,v));
+    v->context=context;
+    old=cup_rt_new(0x02000001u,4);
+    assert(old);
+    return !asset_failure;
+}
+static void detach_assets(void *context,CupOriginalDeviceBoot *d,CupOriginalDeviceBootServices *v,uint32_t g)
+{
+    assert(context==&mount && d==&boot && v==&services && v->context==context && g==cup_rt_generation());
+    assert(graphics && gfx && cup_rt_typeof(old)==0x02000001u);
+    assert(!cup_startup_provider_mount_3ds_close(&mount,d,v));
+    ++detaching;
+}
+
 int main(void)
 {
     assert(!cup_startup_platform_owner_3ds_open(&one,8,4096));
@@ -65,5 +94,22 @@ int main(void)
     old=cup_rt_new(0x02000001u,4);
     assert(old && cup_startup_platform_owner_3ds_close(&one));
     assert(!cup_rt_generation() && close_gpu==2 && close_gfx==3);
+    failed=1;
+    assert(!cup_startup_provider_mount_3ds_open(&mount,&boot,&services,1024,4096,&ops));
+    assert(cup_startup_provider_mount_3ds_close(&mount,&boot,&services));
+    assert(!attaching && !detaching && !cup_rt_generation());
+    failed=0;
+    asset_failure=1;
+    assert(!cup_startup_provider_mount_3ds_open(&mount,&boot,&services,1024,4096,&ops));
+    assert(attaching==1 && !detaching && graphics && services.context==&mount);
+    assert(!cup_startup_provider_mount_3ds_close(&mount,&unexpected,&services));
+    assert(cup_startup_provider_mount_3ds_close(&mount,&boot,&services));
+    assert(cup_startup_provider_mount_3ds_close(&mount,&boot,&services));
+    assert(detaching==1 && !graphics && !cup_rt_generation() && !services.context);
+    asset_failure=0;
+    assert(cup_startup_provider_mount_3ds_open(&mount,&boot,&services,1024,4096,&ops));
+    assert(attaching==2 && !boot.attempted && !boot.generation);
+    assert(cup_startup_provider_mount_3ds_close(&mount,&boot,&services));
+    assert(detaching==2 && !mount.owner && !graphics && !services.context);
     return 0;
 }

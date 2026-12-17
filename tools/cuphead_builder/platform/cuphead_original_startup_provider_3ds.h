@@ -4,6 +4,34 @@
 #include "cuphead_original_startup_3ds.h"
 #include "cuphead_startup_platform_owner_3ds.h"
 
+/* Shared lifetime for the platform half of a real provider. The private
+ * attach callback still implements the original asset/lifecycle/renderer
+ * services; it may not open a scene or replace the arena. Detach must
+ * release all partially or fully attached resources before returning. */
+typedef struct {
+    void *context;
+    int (*attach)(void *,CupOriginalDeviceBoot *,CupOriginalDeviceBootServices *,uint32_t);
+    void (*detach)(void *,CupOriginalDeviceBoot *,CupOriginalDeviceBootServices *,uint32_t);
+} CupStartupProviderMountOps3ds;
+
+typedef struct CupStartupProviderMount3ds {
+    const struct CupStartupProviderMount3ds *owner;
+    CupStartupPlatformOwner3ds platform;
+    CupOriginalDeviceBoot *boot;
+    CupOriginalDeviceBootServices *services;
+    CupStartupProviderMountOps3ds ops;
+    uint32_t state;
+} CupStartupProviderMount3ds;
+
+/* Fresh zeroed persistent mount, boot and service table; all three must be
+ * distinct and exclusively owned by the caller. Even after a failed open,
+ * call close with the same boot/table, as the startup adapter already does.
+ * Private providers still supply the mandatory prepare/release symbols. */
+int cup_startup_provider_mount_3ds_open(CupStartupProviderMount3ds *,CupOriginalDeviceBoot *,
+    CupOriginalDeviceBootServices *,uint32_t,size_t,const CupStartupProviderMountOps3ds *);
+int cup_startup_provider_mount_3ds_close(CupStartupProviderMount3ds *,CupOriginalDeviceBoot *,
+    CupOriginalDeviceBootServices *);
+
 /* Mandatory private SDK provider. Mount the original data, acquire SDK
  * services via the SDK owner and bind a fresh arena; fill the real services
  * table. Release the asset and render-target borrowers before the SDK owner.
