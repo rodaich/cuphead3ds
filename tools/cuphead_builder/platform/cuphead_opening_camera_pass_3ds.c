@@ -70,9 +70,13 @@ static int compose(void *ctx,uint32_t g,uint32_t epoch,uint32_t frame,unsigned c
     const uint8_t *raw=0;
     const int reserved=s->ops.reserve(targets_context(s),&camera,g,epoch,frame,
                                      &request.source,&request.destination)==1;
-    const int ok=reserved && matches(s,&request) &&
-        cup_opening_offscreen_3ds_render(s->offscreen,g,epoch,frame,fx,s->ops.draw,s->ops.context,&raw) &&
-        readback_current(s,&request) && raw==(const uint8_t *)s->offscreen->linear &&
+    int drained=0,rendered=0;
+    if (reserved && matches(s,&request)) {
+        rendered=cup_opening_offscreen_3ds_render(s->offscreen,g,epoch,frame,fx,
+                                                s->ops.draw,s->ops.context,&raw);
+        drained=!s->ops.settle || s->ops.settle(s->ops.context,g,frame)==1;
+    }
+    const int ok=rendered && drained && readback_current(s,&request) && raw==(const uint8_t *)s->offscreen->linear &&
         cup_opening_unpack_tilted_gx(raw,CUP_OPENING_RT_BYTES,&s->source) && matches(s,&request) &&
         readback_current(s,&request);
     if (ok) {

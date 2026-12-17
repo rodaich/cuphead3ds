@@ -44,6 +44,9 @@ typedef struct {
      * active CPU draw. Existing source or publish hooks are refused. */
     CupOpeningDescribeCameraSource describe_source;
     void *source_context; /* NULL retains the legacy draw context */
+    /* Retire this draw's GPU borrowers after the offscreen call returns,
+       including on failed draws. This is not permission to publish an image. */
+    int (*settle)(void *,uint32_t generation,uint32_t frame);
 } CupOpeningCameraPassOps;
 
 typedef struct CupOpeningCameraPass3ds {

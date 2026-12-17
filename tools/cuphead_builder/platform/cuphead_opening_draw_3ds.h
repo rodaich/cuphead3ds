@@ -54,4 +54,8 @@ int cup_opening_draw_3ds_bind(CupOpeningDraw3ds *,CupOriginalDeviceBoot *,CupOpe
 /* Actual draw callback for cup_opening_offscreen_3ds_render. Only submits
  * inside the already begun frame; errors never authorize presentation. */
 int cup_opening_draw_3ds_render(void *,const CupOpeningCameraComponents *);
+/* Only after this frame's exclusive offscreen pass returns. Refuse work
+ * without the same GPU fence and retire a sealed frame even if its image
+ * was rejected. Clear-only frames may have no borrowed textures. */
+int cup_opening_draw_3ds_settle(void *,uint32_t generation,uint32_t frame);
 #endif

@@ -90,3 +90,21 @@ done:
     s->busy=0;
     return ok;
 }
+
+int cup_opening_draw_3ds_settle(void *context,uint32_t g,uint32_t frame)
+{
+    CupOpeningDraw3ds *s=context;
+    if (!s || s->owner!=s || s->busy || s->render.owner || !g || !frame ||
+        !s->boot || g!=s->boot->generation || s->boot->session.frame!=frame ||
+        !cup_opening_offscreen_3ds_device_done(s->offscreen,g,frame)) return 0;
+    CupPicaPageCache *pages=s->pages;
+    if (!pages || pages->busy || pages->open || pages->issued>frame ||
+        (pages->owner && (pages->owner!=pages || pages->generation!=g))) return 0;
+    if (pages->issued<frame)
+        return pages->issued==pages->sealed && pages->sealed==pages->done;
+    if (!pages->owner || pages->sealed!=frame) return 0;
+    s->busy=1;
+    const int ok=cup_pica_pages_ack(pages,g,frame);
+    s->busy=0;
+    return ok;
+}

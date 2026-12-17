@@ -39,14 +39,27 @@ const CupBoundSpriteLinks *cup_original_device_boot_opening_sprite(const CupOrig
 bool cup_pica_pages_begin(CupPicaPageCache *c,uint32_t g,uint64_t frame)
 {
     assert(c==&cache && g==generation && frame==boot.session.frame && !c->open);
-    c->open=true;
+    c->open=true;c->issued=frame;
     return true;
 }
 bool cup_pica_pages_seal(CupPicaPageCache *c,uint32_t g)
 {
     assert(c==&cache && g==generation && c->open && !draw.render.owner);
-    c->open=false;
+    c->open=false;c->sealed=c->issued;
     ++sealed;
+    return true;
+}
+bool cup_opening_offscreen_3ds_device_done(void *ctx,uint32_t g,uint64_t frame)
+{
+    assert(ctx==&offscreen);
+    return g==offscreen.generation && !offscreen.busy && frame==offscreen.completed_frame;
+}
+bool cup_pica_pages_ack(CupPicaPageCache *c,uint32_t g,uint64_t frame)
+{
+    assert(c==&cache && c->owner==c && g==generation && c->sealed==frame &&
+           !c->open && draw.busy && !offscreen.busy);
+    if (frame<=c->done) return false;
+    c->done=frame;
     return true;
 }
 bool cup_pica_sprite_begin(CupPicaSpriteFrame *r,const CupPicaSpriteDrawOps *ops,void *context,uint32_t order)
@@ -115,6 +128,7 @@ int main(void)
 {
     const CupOpeningDrawOps3ds ops={&draw,capture,sprite_auth,{pipeline,configure}};
     assert(cup_opening_draw_3ds_bind(&draw,&boot,&offscreen,&cache,scratch,3,&ops));
+    cache.owner=&cache;cache.generation=generation;
     boot.owner=&boot;boot.generation=generation;boot.opening_drawing=1;boot.session.busy=1;
     boot.session.phase=CUP_ORIGINAL_BOOT_OPENING;boot.session.boot_epoch=epoch;boot.session.frame=1;
     target.frameBuf.width=CUP_OPENING_RT_WIDTH;target.frameBuf.height=CUP_OPENING_RT_HEIGHT;
@@ -129,8 +143,19 @@ int main(void)
     assert(!cup_opening_draw_3ds_render(&draw,&components) && !cleared && !sealed);
     no_rows=0;
     assert(cup_opening_draw_3ds_render(&draw,&components) && cleared==1 && sealed==1 && calls==2);
+    offscreen.completed_frame=1;
+    assert(!cup_opening_draw_3ds_settle(&draw,generation,1));
+    offscreen.busy=0;
+    assert(cup_opening_draw_3ds_settle(&draw,generation,1) && cache.done==1);
+    assert(!cup_opening_draw_3ds_settle(&draw,generation,1));
+    offscreen.busy=1;
     boot.session.frame=2;offscreen.last_frame=2;views[0].frame=2;views[1].frame=2;fail_second=1;
     assert(!cup_opening_draw_3ds_render(&draw,&components) && cleared==2 && sealed==2 && calls==4);
+    offscreen.busy=0;
+    assert(!cup_opening_draw_3ds_settle(&draw,generation,2) && cache.done==1);
+    offscreen.completed_frame=2;
+    assert(cup_opening_draw_3ds_settle(&draw,generation,2) && cache.done==2);
+    offscreen.busy=1;
     boot.session.frame=3;offscreen.last_frame=3;
     clear_only=2;
     assert(!cup_opening_draw_3ds_render(&draw,&components) && !plain_clears);
@@ -141,6 +166,9 @@ int main(void)
     assert(!cup_opening_draw_3ds_render(&draw,&components) && !plain_clears);
     cache.open=false;
     assert(cup_opening_draw_3ds_render(&draw,&components) && plain_clears==1 && sealed==2 && calls==4);
+    offscreen.completed_frame=3;offscreen.busy=0;
+    assert(cup_opening_draw_3ds_settle(&draw,generation,3) && cache.done==2);
+    offscreen.busy=1;
     boot.session.frame=4;offscreen.last_frame=4;
     stale_on_clear=1;
     assert(!cup_opening_draw_3ds_render(&draw,&components) && plain_clears==2 && sealed==2 && calls==4);

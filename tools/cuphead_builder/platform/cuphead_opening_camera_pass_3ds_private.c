@@ -78,7 +78,7 @@ int cup_original_opening_camera_pass_3ds_bind(CupOpeningCameraPass3ds *pass,
     const CupOpeningCameraPassOps ops={
         .context=draw,.reserve=cup_opening_targets_3ds_reserve,.matches=cup_opening_target_lease_matches,
         .release=cup_opening_target_lease_release,.draw=cup_opening_draw_3ds_render,.target_context=lease,
-        .describe_source=describe,.source_context=source_context
+        .describe_source=describe,.source_context=source_context,.settle=cup_opening_draw_3ds_settle
     };
     if (!cup_opening_camera_pass_3ds_bind(pass,draw->offscreen,scanout,&ops,rows,bytes,unity,cpu,&staged))
         return 0;

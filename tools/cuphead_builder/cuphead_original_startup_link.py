@@ -50,7 +50,7 @@ TARGET_REGISTRATION=frozenset({"cup_opening_targets_3ds_bind"})
 TARGET_VALIDATION=frozenset({"cup_opening_targets_3ds_read","cup_opening_targets_3ds_reserve","cup_opening_targets_3ds_output",
                              "cup_opening_targets_3ds_plain_destination","cup_opening_scanout_3ds_stage_plain",
                              "cup_opening_copy_identity_rgba"})
-CAMERA_ROUTES=frozenset({"cup_opening_draw_3ds_render","cup_opening_target_lease_reserve",
+CAMERA_ROUTES=frozenset({"cup_opening_draw_3ds_render","cup_opening_draw_3ds_settle","cup_opening_target_lease_reserve",
                          "cup_opening_target_lease_matches","cup_opening_target_lease_release"})
 PRIVATE_CAMERA_UNIT=PLATFORM/"cuphead_opening_camera_pass_3ds_private.c"
 CAMERA_ENGINE=frozenset({"cup_boot_camera_reset_original","cup_boot_renderer_setup_original",

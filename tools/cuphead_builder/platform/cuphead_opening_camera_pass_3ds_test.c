@@ -79,10 +79,11 @@ int cup_opening_offscreen_3ds_render(CupOpeningOffscreen3ds *v,uint32_t g,uint32
     assert(callback==cup_opening_draw_3ds_render ? frame==1 : frame==scene.last_frame);
     CupOpeningCameraComponents c={0};
     c.effect=&fx;
-    if (!callback(ctx,&c)) return 0;
+    const int rendered=callback(ctx,&c);
+    v->generation=g;v->last_frame=frame;v->completed_frame=frame;
+    if (!rendered) return 0;
     size_t index=(size_t)239*4;
     tinted[index+0]=201;tinted[index+1]=33;tinted[index+2]=22;tinted[index+3]=11;
-    v->generation=g;v->last_frame=frame;
     *raw=refuse==2 ? dest_pixels : tinted;
     return 1;
 }
@@ -148,6 +149,20 @@ int cup_opening_draw_3ds_render(void *ctx,const CupOpeningCameraComponents *c)
     CupOpeningDraw3ds *d=ctx;
     assert(d->owner==d && d->boot->opening_frame.busy && c->effect==&fx);
     ++private_drawn;
+    return 1;
+}
+static unsigned settled,private_settled;
+static int settle(void *ctx,uint32_t g,uint32_t frame)
+{
+    assert(ctx==&pass && pass.busy && g==generation && frame==offscreen.completed_frame);
+    ++settled;
+    return refuse!=3;
+}
+int cup_opening_draw_3ds_settle(void *ctx,uint32_t g,uint32_t frame)
+{
+    CupOpeningDraw3ds *d=ctx;
+    assert(d->owner==d && g==generation && frame==1 && frame==offscreen.completed_frame);
+    ++private_settled;
     return 1;
 }
 uint32_t cup_rt_typeof(const unsigned char *p)
@@ -290,7 +305,7 @@ int main(void)
     offscreen.linear=(uint32_t *)(void *)tinted;
     scanout.owner=&scanout;scanout.camera=&camera;scanout.awake=&awake;scanout.layout=&layout;
     scanout.scene=&scene;scanout.bgr=scanout_pixels;
-    const CupOpeningCameraPassOps ops={&pass,reserve,match,release,draw,&lease_context,describe_source,0};
+    const CupOpeningCameraPassOps ops={&pass,reserve,match,release,draw,&lease_context,describe_source,0,settle};
     test_private_composition();
     assert(!cup_opening_camera_pass_3ds_bind(&pass,&offscreen,&scanout,&ops,
         scanout_pixels,CUP_OPENING_RT_BYTES,&unity,&cpu,&services));
@@ -340,6 +355,9 @@ int main(void)
     assert(!services.finish(&pass,&scene.targets,1) && released==3 && displayed==1 && drawn==3);
     scene.last_frame=5;refuse=2;
     assert(!services.compose(&pass,generation,epoch,5,&fx,&scene.targets));
-    assert(reserved==4 && released==4 && displayed==1 && !pass.targets.frame);
+    assert(reserved==4 && released==4 && displayed==1 && !pass.targets.frame && settled==4);
+    scene.last_frame=6;refuse=3;
+    assert(!services.compose(&pass,generation,epoch,6,&fx,&scene.targets));
+    assert(reserved==5 && released==5 && displayed==1 && settled==5 && private_settled==1);
     return 0;
 }
