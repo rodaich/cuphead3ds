@@ -22,6 +22,11 @@ typedef struct CupOpeningTargets3ds {
     uint32_t generation,epoch,registered_frame;
     CupOpeningResolveTargets resolve;
     void *resolve_context;
+    /* Private compositor owns immutable scratch ranges while mounted.
+     * Runtime destination resolution may not target either range. */
+    const CupOpeningFxViews *fx_views;
+    const void *fx_encoded,*fx_rgba;
+    size_t fx_encoded_bytes,fx_rgba_bytes;
     uint8_t resolving;
 } CupOpeningTargets3ds;
 

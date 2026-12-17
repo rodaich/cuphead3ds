@@ -182,6 +182,9 @@ static int private_read(void *ctx,const CupOpeningCameraComponents *c,uint32_t g
 static CupOpeningCameraPass3ds *private_pass;
 static CupOpeningRasterSurface private_destination={dest_pixels,400,240,1600,sizeof dest_pixels};
 static unsigned resolve_calls,resolve_mode;
+static unsigned char fx_decoded[CUP_OPENING_RT_BYTES],fx_encoded[CUP_OPENING_RT_BYTES];
+static CupOpeningRasterSurface alias_decoded={fx_decoded,400,240,1600,sizeof fx_decoded},
+    alias_encoded={fx_encoded,400,240,1600,sizeof fx_encoded};
 static int resolve_targets(void *ctx,const CupOpeningCameraComponents *c,uint32_t g,uint32_t e,uint32_t frame,
     unsigned char **a,unsigned char **b,const CupOpeningRasterSurface **d)
 {
@@ -191,7 +194,7 @@ static int resolve_targets(void *ctx,const CupOpeningCameraComponents *c,uint32_
     assert(!private_pass->ops.reserve(private_pass->ops.target_context,c,g,e,frame,a,b));
     assert(!cup_opening_targets_3ds_register(registry,e,frame,&source,&dest,&private_destination));
     ++resolve_calls;
-    *a=&source;*b=resolve_mode==2 ? &source : &dest;*d=&private_destination;
+    *a=&source;*b=resolve_mode==2 ? &source : &dest;*d=resolve_mode==4 ? &alias_decoded : resolve_mode==5 ? &alias_encoded : &private_destination;
     if (resolve_mode==1) ++revision;
     return resolve_mode!=3;
 }
@@ -217,13 +220,12 @@ static void test_private_composition(void)
     CupOpeningTargetLease lease={0};
     assert(cup_opening_target_lease_bind(&lease,private_read,&lease_context));
 
-    unsigned char encoded[32],rgba[16];
-    CupOpeningFxViews fx_view={.encoded=encoded,.encoded_capacity=sizeof encoded,
-        .rgba=source_pixels,.rgba_capacity=sizeof rgba};
+    CupOpeningFxViews fx_view={.encoded=fx_encoded,.encoded_capacity=sizeof fx_encoded,
+        .rgba=source_pixels,.rgba_capacity=sizeof fx_decoded};
     assert(!cup_original_opening_camera_pass_3ds_bind(&p,&mount.scanout,&drawing,&lease,describe_source,attest_plain,resolve_targets,&pass,source_pixels,
         sizeof source_pixels,&unity,&c,&fx_view,&v));
     assert(!attachment_calls && !p.owner && !c.publish && v.cpu==&cpu);
-    fx_view.rgba=rgba;
+    fx_view.rgba=fx_decoded;
     assert(!cup_original_opening_camera_pass_3ds_bind(&p,&mount.scanout,&drawing,&lease,describe_source,attest_plain,resolve_targets,&pass,
         source_pixels,sizeof source_pixels,&unity,&c,&fx_view,&v));
     assert(!attachment_calls); /* scanout is from a different boot graph */
@@ -253,7 +255,7 @@ static void test_private_composition(void)
     assert(!cup_original_opening_camera_pass_3ds_bind(&p,&mount.scanout,&drawing,&lease,describe_source,
         attest_plain,resolve_targets,&pass,source_pixels,sizeof source_pixels,&unity,&c,&fx_view,&v));
     assert(!attachment_calls); /* effect scratch cannot alias the GX readback */
-    fx_view.rgba=rgba;
+    fx_view.rgba=fx_decoded;
     assert(!cup_original_opening_camera_pass_3ds_bind(&p,&mount.scanout,&drawing,&lease,describe_source,attest_plain,resolve_targets,&pass,source_pixels,
         sizeof source_pixels,&unity,&c,&fx_view,&v));
     assert(attachment_calls==1 && !p.owner && !p.cpu && !p.scanout && !c.source_view &&
@@ -289,14 +291,14 @@ static void test_private_composition(void)
     assert(!cup_opening_targets_3ds_register(&registry,epoch,1,&source,&dest,&private_destination));
     unsigned char *src=0,*dst=0;
     assert(!p.ops.reserve(p.ops.target_context,&authored,generation,epoch,2,&src,&dst) && !resolve_calls);
-    for (resolve_mode=1;resolve_mode<=3;++resolve_mode) {
+    for (resolve_mode=1;resolve_mode<=5;++resolve_mode) {
         assert(!p.ops.reserve(p.ops.target_context,&authored,generation,epoch,1,&src,&dst));
         assert(!src && !dst && !registry.pair.revision && !registry.resolving && !lease.held.frame);
     }
     resolve_mode=0;
-    assert(v.compose(v.context,generation,epoch,1,&fx,active) && resolve_calls==4 && private_drawn==1);
+    assert(v.compose(v.context,generation,epoch,1,&fx,active) && resolve_calls==6 && private_drawn==1);
     assert(active->source==&source && active->destination==&dest && lease.held.frame==1);
-    assert(!p.ops.reserve(p.ops.target_context,&authored,generation,epoch,1,&src,&dst) && resolve_calls==4);
+    assert(!p.ops.reserve(p.ops.target_context,&authored,generation,epoch,1,&src,&dst) && resolve_calls==6);
     uint32_t width=0,height=0;
     CupOpeningSceneTargets foreign=*active;
     assert(v.source_extent && !v.source_extent(v.context,&foreign,&width,&height) && !width && !height);
@@ -305,6 +307,9 @@ static void test_private_composition(void)
     assert(!v.source_extent(v.context,active,&width,&height) && width==400 && height==240);
     --mount.offscreen.last_frame;
     source_pixels[0]=74;source_pixels[3]=29;
+    --fx_view.rgba_capacity;
+    assert(!v.plain(v.context,active) && !dest_pixels[0] && !plain_stages);
+    ++fx_view.rgba_capacity;
     plain_mode=1;
     assert(!v.plain(v.context,active) && !dest_pixels[0] && !plain_stages);
     plain_mode=2;

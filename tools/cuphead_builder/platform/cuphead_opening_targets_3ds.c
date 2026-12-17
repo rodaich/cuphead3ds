@@ -18,6 +18,14 @@ static int mounted(const CupOpeningTargets3ds *s)
         m->rows && m->rows==m->scratch && m->rows==s->source_rows;
 }
 
+static int fx_storage_current(const CupOpeningTargets3ds *s)
+{
+    const CupOpeningFxViews *fx=s->fx_views;
+    return !s->resolve || (fx && s->fx_encoded && s->fx_rgba &&
+        fx->encoded==s->fx_encoded && fx->rgba==s->fx_rgba &&
+        fx->encoded_capacity==s->fx_encoded_bytes && fx->rgba_capacity==s->fx_rgba_bytes);
+}
+
 static int scaled_storage(const CupOpeningTargets3ds *s,const CupOpeningRasterSurface *d)
 {
     const C3D_RenderTarget *rt=s->offscreen->target;
@@ -36,13 +44,15 @@ static int scaled_storage(const CupOpeningTargets3ds *s,const CupOpeningRasterSu
         for (unsigned i=0;i<sizeof slots/sizeof slots[0];++i)
             if (!apart(slots[i],i==4 ? CUP_OPENING_SCANOUT_BYTES : n,s->source_rows,n)) return 0;
     }
-    return 1;
+    return !s->resolve ||
+        (apart(d->rgba,n,s->fx_encoded,s->fx_encoded_bytes) &&
+         apart(d->rgba,n,s->fx_rgba,s->fx_rgba_bytes));
 }
 
 static int context_current(const CupOpeningTargets3ds *s,uint32_t g,uint32_t e)
 {
     return s && s->owner==s && g && g==s->generation && g==cup_rt_generation() &&
-        (!s->surfaces || mounted(s)) && e && e==cup_u_scene_membership_world_epoch(g) &&
+        (!s->surfaces || mounted(s)) && fx_storage_current(s) && e && e==cup_u_scene_membership_world_epoch(g) &&
         s->boot->owner==s->boot && s->boot->generation==g && s->boot->session.boot_epoch==e &&
         s->offscreen->owner==s->offscreen && !s->offscreen->busy &&
         s->scanout->owner==s->scanout && s->scanout->scene==&s->boot->opening_frame &&

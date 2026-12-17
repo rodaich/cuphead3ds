@@ -71,7 +71,9 @@ int cup_original_opening_camera_pass_3ds_bind(CupOpeningCameraPass3ds *pass,
     if (!registry || registry->owner!=registry || registry->lease!=lease ||
         registry->boot!=draw->boot || registry->offscreen!=draw->offscreen ||
         registry->scanout!=scanout || registry->generation!=lease->generation ||
-        !registry->surfaces || registry->resolve || registry->resolve_context || registry->resolving)
+        !registry->surfaces || registry->resolve || registry->resolve_context || registry->resolving ||
+        registry->fx_views || registry->fx_encoded || registry->fx_rgba ||
+        registry->fx_encoded_bytes || registry->fx_rgba_bytes)
         return 0;
     const CupOpeningSurfaces3ds *mounted=registry->surfaces;
     const CupOpeningOffscreen3ds *offscreen=draw->offscreen;
@@ -110,6 +112,11 @@ int cup_original_opening_camera_pass_3ds_bind(CupOpeningCameraPass3ds *pass,
         *cpu=prior_cpu;
         return 0;
     }
+    registry->fx_views=fx;
+    registry->fx_encoded=fx->encoded;
+    registry->fx_rgba=fx->rgba;
+    registry->fx_encoded_bytes=fx->encoded_capacity;
+    registry->fx_rgba_bytes=fx->rgba_capacity;
     registry->resolve=resolve;
     registry->resolve_context=source_context;
     cpu->admit_output=cup_opening_targets_3ds_output;
