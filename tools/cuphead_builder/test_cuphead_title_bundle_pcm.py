@@ -28,10 +28,14 @@ def clip_file(resource,nbytes):
                        m_SubsoundIndex=0,m_PreloadAudioData=True,m_LoadInBackground=False,m_Legacy3D=False,
                        m_Resource=dict(m_Source=resource,m_Offset=3,m_Size=nbytes),m_CompressionFormat=0),
                    get_typetree_node(83,UnityVersion.from_str(VERSION)),payload)
+    return serialized_clip(payload.bytes,-7)
+
+
+def serialized_clip(payload,pid):
     meta=VERSION.encode()+b"\0"+struct.pack("<IBIIBh",19,0,1,83,0,-1)+bytes(16)+struct.pack("<I",1)
-    meta+=bytes((-len(meta))%4)+struct.pack("<qIII",-7,0,len(payload.bytes),0)+bytes(9)
+    meta+=bytes((-len(meta))%4)+struct.pack("<qIII",pid,0,len(payload),0)+bytes(9)
     offset=(20+len(meta)+15)&~15
-    return struct.pack(">4I",len(meta),offset+len(payload.bytes),17,offset)+bytes(4)+meta+bytes(offset-20-len(meta))+payload.bytes
+    return struct.pack(">4I",len(meta),offset+len(payload),17,offset)+bytes(4)+meta+bytes(offset-20-len(meta))+payload
 
 
 class TitleBundlePCMTests(unittest.TestCase):
@@ -80,6 +84,10 @@ class TitleBundlePCMTests(unittest.TestCase):
             rows=[dict(kind="AudioClip",cab=CAB,path_id=-i,key=f"clip_{i}",location=1,
                        bundle=f"music_clip_{i}",bytes=100+i,sha256=f"{i:064x}")
                   for i in (1,2)]
+            for row in rows:
+                packet=unityfs([(CAB,serialized_clip(b"Clip object",row["path_id"]))])
+                (tmp/row["bundle"]).write_bytes(packet)
+                row.update(bytes=len(packet),sha256=sha256(packet).hexdigest())
             def decode(_,row):
                 return PCM16(44100,2,4097,(b"ABCD" if row is rows[0] else b"EFGH")*4097)
             self.assertEqual(pack_music(tmp,rows,directory,decode),2)
@@ -128,7 +136,22 @@ int main(int argc,char **argv) {
     fake_catalog.banks[1].rows=fake;
     bundle.row=fake+1;
     if (cup_title_music_pcm_select(catalog,&fake_catalog,1,&bundle,&object) || fclose(input)) return 5;
-    if (argc!=3 ||
+    unsigned char work[5][256];
+    CupTitleMusicWorkspaces w={{work[0],256},{work[1],256},{work[2],256},{work[3],256},{work[4],256}};
+    const uint16_t key[]={'c','l','i','p','_','2'};
+    if (argc!=4 ||
+        cup_title_music_pcm_authenticate(catalog,original,1,key,6,1,argv[3],&w)!=selected ||
+        cup_title_music_pcm_authenticate(catalog,original,0,key,6,1,argv[3],&w) ||
+        cup_title_music_pcm_authenticate(catalog,original,1,key,6,0,argv[3],&w)) return 6;
+    w.metadata.data=work[3]+1;
+    if (cup_title_music_pcm_authenticate(catalog,original,1,key,6,1,argv[3],&w)) return 7;
+    w.metadata.data=work[4];
+    char path[768];
+    if (snprintf(path,sizeof path,"%s/music_clip_2",argv[3])<=0) return 8;
+    FILE *bad=fopen(path,"r+b");
+    if (!bad || fputc(0,bad)==EOF || fclose(bad) ||
+        cup_title_music_pcm_authenticate(catalog,original,1,key,6,1,argv[3],&w)) return 9;
+    if (
         cup_stage_pcm_file_open(&state,1,argv[1],&cup_title_music_0001_pcm_catalog,0,3,scratch,sizeof scratch)!=CUP_NDSP_PCM16_OK ||
         cup_stage_pcm_file_pump(&state)!=CUP_NDSP_PCM16_BACKEND_ERROR || calls ||
         cup_stage_pcm_file_close(&state)!=CUP_NDSP_PCM16_OK ||
@@ -145,7 +168,8 @@ int main(int argc,char **argv) {
             subprocess.run(["cc","-std=c11","-Wall","-Wextra","-Werror","-fsanitize=undefined",
                 "-fno-sanitize-recover=undefined","-I",str(native),"-I",str(platform),str(test),
                 str(tmp/"bundle-sources.c"),str(directory/"music-catalog.c"),str(platform/"cuphead_title_music_pcm.c"),
+                str(platform/"cuphead_title_bundle_file.c"),
                 *(str(directory/f"music-{i:04}.c") for i in range(2)),
                 *(str(native/name) for name in ("cuphead_stage_pcm_file_3ds.c","cuphead_sha256.c")),
                 "-o",str(exe)],check=True)
-            subprocess.run([str(exe),*(str(directory/f"music-{i:04}.pcm16") for i in range(2))],check=True)
+            subprocess.run([str(exe),*(str(directory/f"music-{i:04}.pcm16") for i in range(2)),str(tmp)],check=True)

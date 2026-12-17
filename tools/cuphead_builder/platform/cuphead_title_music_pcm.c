@@ -33,3 +33,34 @@ const CupTitleMusicPcmTrack *cup_title_music_pcm_select(const CupTitleMusicPcmCa
         return NULL;
     return track;
 }
+
+const CupTitleMusicPcmTrack *cup_title_music_pcm_authenticate(const CupTitleMusicPcmCatalog *pcm,
+    const CupTitleBundleCatalog *original,uint32_t ordinal,const uint16_t *key,uint32_t units,
+    uint32_t location,const char *directory,const CupTitleMusicWorkspaces *w)
+{
+    if (!pcm || !original || !w || !pcm->count || pcm->count>64u || ordinal>=pcm->count)
+        return NULL;
+    const CupTitleMusicWorkspaces work=*w;
+    w=&work;
+    const CupTitleMusicScratch spans[]={w->index_packed,w->index,w->block_packed,w->block,w->metadata};
+    uintptr_t starts[5],ends[5];
+    for (uint32_t i=0;i<5;++i) {
+        starts[i]=(uintptr_t)spans[i].data;
+        if (!starts[i] || !spans[i].capacity || spans[i].capacity>UINTPTR_MAX-starts[i]) return NULL;
+        ends[i]=starts[i]+spans[i].capacity;
+        for (uint32_t j=0;j<i;++j)
+            if (starts[i]<ends[j] && starts[j]<ends[i]) return NULL;
+    }
+    CupTitleBundleFile file={0};
+    if (!cup_title_bundle_open(&file,original,AUDIO_LOADER,ordinal,key,units,location,directory,
+            w->index_packed.data,w->index_packed.capacity)) return NULL;
+    CupTitleBundleCab cab={0};
+    CupTitleCabObject object={0};
+    const CupTitleMusicPcmTrack *selected=NULL;
+    if (cup_title_bundle_locate_cab(&file,w->index_packed.data,w->index_packed.capacity,
+            w->index.data,w->index.capacity,&cab) &&
+        cup_title_cab_find_object(&cab,w->metadata.data,w->metadata.capacity,
+            w->block_packed.data,w->block_packed.capacity,w->block.data,w->block.capacity,&object))
+        selected=cup_title_music_pcm_select(pcm,original,ordinal,&file,&object);
+    return cup_title_bundle_close(&file)?selected:NULL;
+}

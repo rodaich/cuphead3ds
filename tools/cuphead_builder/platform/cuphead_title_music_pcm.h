@@ -21,4 +21,15 @@ extern const CupTitleMusicPcmCatalog cup_original_title_music_pcm;
  * have to pass the separate disk catalog's per-block digest checks. */
 const CupTitleMusicPcmTrack *cup_title_music_pcm_select(const CupTitleMusicPcmCatalog *,
     const CupTitleBundleCatalog *,uint32_t ordinal,const CupTitleBundleFile *,const CupTitleCabObject *);
+typedef struct { void *data; uint32_t capacity; } CupTitleMusicScratch;
+typedef struct {
+    CupTitleMusicScratch index_packed,index,block_packed,block,metadata;
+} CupTitleMusicWorkspaces;
+/* Authenticate a live typed loader request end-to-end and return its immutable
+ * prepared track only after the exact bundle is closed. The five bounded
+ * workspaces are exclusive, pairwise disjoint, and may be reused afterwards.
+ * This is admission for a future AudioClip provider, not an instruction to play. */
+const CupTitleMusicPcmTrack *cup_title_music_pcm_authenticate(const CupTitleMusicPcmCatalog *,
+    const CupTitleBundleCatalog *,uint32_t ordinal,const uint16_t *,uint32_t key_units,uint32_t location,
+    const char *bundle_directory,const CupTitleMusicWorkspaces *);
 #endif
