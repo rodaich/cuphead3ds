@@ -86,7 +86,10 @@ typedef struct {
 typedef struct {
     const unsigned char *camera,*camera_transform;
     uint32_t generation,epoch,frame,revision,aspect_binary32;
-    uint32_t clear_color,clear_depth_stencil;
+    /* Already quantized, linear final bytes witnessed for this pass.
+     * Depth/stencil is an independently verified native packed word. */
+    uint8_t clear_rgba8[4];
+    uint32_t clear_depth_stencil;
     uint32_t clear_only;
     const CupOpeningObservedDraw3ds *draws;
     uint32_t count;

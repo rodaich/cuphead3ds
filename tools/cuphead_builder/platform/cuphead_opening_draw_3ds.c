@@ -1,4 +1,5 @@
 #include "cuphead_opening_draw_3ds.h"
+#include "cuphead_opening_scanout.h"
 #include "cuphead_object_arena.h"
 #include "cuphead_scene_membership.h"
 
@@ -167,8 +168,10 @@ int cup_opening_draw_3ds_capture_batch(CupOpeningDraw3ds *s,const CupOpeningCame
     const CupOpeningObservedPass3ds pass=*input;
     const uint32_t g=pass.generation,e=pass.epoch,f=pass.frame,r=pass.revision;
     if (!pass.camera || pass.camera!=camera->camera || !current(s,camera,g,e,f,r)) return 0;
+    const uint8_t *rgba=pass.clear_rgba8;
     CupOpeningDrawPlan3ds staged={
-        .clear_color=pass.clear_color,.clear_depth_stencil=pass.clear_depth_stencil
+        .clear_color=cup_opening_c3d_clear_rgba8(rgba[0],rgba[1],rgba[2],rgba[3]),
+        .clear_depth_stencil=pass.clear_depth_stencil
     };
     if (pass.clear_only) {
         if (pass.clear_only!=CUP_OPENING_CLEAR_ONLY_VERIFIED || pass.draws || pass.count ||
