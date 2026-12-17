@@ -5,10 +5,11 @@ from pathlib import Path
 from functools import partial
 import stat
 
-from .cuphead_audio_pcm import AudioPCMError, decode_clip_resource, demand
+from .cuphead_audio_pcm import AudioPCMError, decode_clip_resource, demand, dimensions
 from .cuphead_bundle_texture_payload import MAX_BUNDLE_FILE, _stamp, read_payload_bundle
 from .cuphead_title_bundle_routes import SAFE_NAME
 from .cuphead_stage_forest_binding import exclusive_write
+from .cuphead_pcm_disk_catalog import block_digests, emit_pcm_catalog
 
 _AUDIO_BUNDLE_READER=partial(read_payload_bundle,resource_kind="audio")
 
@@ -68,7 +69,8 @@ def pack_music(root,rows,directory,decode=extract_clip):
     try:
         for ordinal,row in enumerate(rows):
             pcm=decode(root,row)
-            demand(row.get("kind")=="AudioClip" and
+            dimensions(pcm.rate,pcm.channels)
+            demand(type(pcm.frames) is int and row.get("kind")=="AudioClip" and
                    type(pcm.data) is bytes and 0<len(pcm.data)<=64<<20 and
                    len(pcm.data)==pcm.frames*pcm.channels*2 and
                    total+len(pcm.data)<=256<<20,"invalid_title_pcm_extent")
@@ -76,14 +78,24 @@ def pack_music(root,rows,directory,decode=extract_clip):
             output=directory/name
             created.append(output)
             exclusive_write(output,pcm.data)
-            entries.append(dict(ordinal=ordinal,file=name,bundle_sha256=row["sha256"],
+            blocks=tuple(block_digests(pcm))
+            compiled=f"music-{ordinal:04}.c"
+            prefix=f"title_music_{ordinal:04}"
+            symbol=f"cup_{prefix}_pcm_catalog"
+            catalog_path=directory/compiled
+            created.append(catalog_path)
+            clip=dict(first_block=0,block_count=len(blocks),rate=pcm.rate,
+                      channels=pcm.channels,frames=pcm.frames)
+            exclusive_write(catalog_path,emit_pcm_catalog(len(pcm.data),(clip,),blocks,prefix,symbol))
+            entries.append(dict(ordinal=ordinal,file=name,compiled=compiled,symbol=symbol,
+                                block_count=len(blocks),bundle_sha256=row["sha256"],
                                 cab=row["cab"],path_id=row["path_id"],key=row["key"],location=row["location"],
                                 channels=pcm.channels,rate=pcm.rate,frames=pcm.frames,
                                 bytes=len(pcm.data),sha256=sha256(pcm.data).hexdigest()))
             total+=len(pcm.data)
         receipt=directory/"music.json"
         created.append(receipt)
-        exclusive_write(receipt,json.dumps(dict(schema="cuphead-title-pcm16-v1",entries=entries),
+        exclusive_write(receipt,json.dumps(dict(schema="cuphead-title-pcm16-v2",entries=entries),
                                              ensure_ascii=True).encode("ascii")+b"\n")
     except BaseException:
         for file in created:

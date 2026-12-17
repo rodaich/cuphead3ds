@@ -9,6 +9,7 @@ from pathlib import Path
 
 from .cuphead_audio_pcm import MAX_PCM_BYTES, dimensions
 from .cuphead_levels_private_data import exclusive_write
+from .cuphead_pcm_disk_catalog import block_digests, emit_pcm_catalog
 from .cuphead_stage_audio_links import decode_source_clip, need, validated_source
 
 MAX_TOTAL_PCM_BYTES=64<<20
@@ -16,7 +17,6 @@ ARCHIVE="root-pack-audio.pcm16"
 CATALOG="root-pack-audio.json"
 NATIVE="root-pack-audio.inc"
 RESTORE="root-pack-audio-restore.inc"
-FRAMES_PER_BLOCK=4096
 
 
 def clip_requests(rows):
@@ -37,20 +37,7 @@ def clip_requests(rows):
 
 
 def native_catalog(end,entries,blocks):
-    lines=['/* PRIVATE: compile only with the matching original clip bank. */',
-           '#include "cuphead_stage_pcm_file_3ds.h"',
-           "static const CupStagePcmDiskBlock root_pack_audio_blocks[]={"]
-    for offset,size,frames,digest in blocks:
-        hexes=",".join(f"0x{n:02x}u" for n in bytes.fromhex(digest))
-        lines.append(f"    {{{offset}u,{size}u,{frames}u,{{{hexes}}}}},")
-    lines.extend(("};","static const CupStagePcmDiskClip root_pack_audio_clips[]={"))
-    for clip in entries:
-        line=",".join(f"{clip[key]}u" for key in ("first_block","block_count","rate","channels","frames"))
-        lines.append("    {"+line+"},")
-    lines.extend(("};","const CupStagePcmDiskCatalog cup_root_pack_pcm_catalog={",
-                  f"    {end}u,{len(blocks)}u,{len(entries)}u,root_pack_audio_blocks,root_pack_audio_clips",
-                  "};",""))
-    return "\n".join(lines).encode("ascii")
+    return emit_pcm_catalog(end,entries,blocks,"root_pack_audio","cup_root_pack_pcm_catalog")
 
 
 def pack(rows,resolver,directory,verify_scene=None,restore=None):
@@ -70,11 +57,7 @@ def pack(rows,resolver,directory,verify_scene=None,restore=None):
                      end<=MAX_TOTAL_PCM_BYTES-expected,"stage_pcm_bad_frame_extent")
                 need(bank.write(pcm.data)==expected,"stage_pcm_short_write")
                 first=len(blocks)
-                stride=pcm.channels*2
-                for start in range(0,pcm.frames,FRAMES_PER_BLOCK):
-                    count=min(FRAMES_PER_BLOCK,pcm.frames-start)
-                    chunk=memoryview(pcm.data)[start*stride:(start+count)*stride]
-                    blocks.append((end+start*stride,len(chunk),count,sha256(chunk).hexdigest()))
+                blocks.extend(block_digests(pcm,end))
                 entries.append({"clip":key,"offset":end,"bytes":expected,"rate":pcm.rate,
                                 "channels":pcm.channels,"frames":pcm.frames,
                                 "first_block":first,"block_count":len(blocks)-first,
