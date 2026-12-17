@@ -46,10 +46,17 @@ NO_WRITES=set(("AddRef","Release","QueryInterface","GetDevice","GetType","GetDes
                "PSSetShaderResources","OMSetRenderTargets","OMSetBlendState","OMSetDepthStencilState",
                "RSSetState","RSSetViewports","RSSetScissorRects","ClearDepthStencilView"))
 
+# A depth-first clear can only bridge state calls that cannot write or
+# rebind either view. A fuller color history is still tracked separately.
+DEPTH_FIRST_STATE=NO_WRITES-{"OMSetRenderTargets","ClearState","ClearDepthStencilView",
+                             "Release","AddRef","QueryInterface","GetDevice","GetType","GetDesc"}
+
+
 def source_color_history(data,source,ctx,before):
     """Find the last exact full clear and ordered simple draws targeting its color subresource.
 
-    An optional associated depth/stencil clear is limited to a proven bound D24S8 view.
+    An optional associated depth/stencil clear can precede or follow the
+    color clear, but must use the exact bound view pair before any draw.
     Never infers visibility, scene ownership, or a SpriteRenderer identity.
     """
     need(0<len(data)<=REPORT_MAX and source>0 and ctx>0 and before>0)
@@ -58,8 +65,8 @@ def source_color_history(data,source,ctx,before):
     depth_textures={}
     depth_views={}
     candidate=None
-    depth=None
-    bound=bound_depth=0
+    depth=pending_depth=None
+    color_view=bound=bound_depth=0
     draws=[]
     last=-1
     closed=False
@@ -80,6 +87,10 @@ def source_color_history(data,source,ctx,before):
         name=method.decode("ascii")
         obj=THIS.search(args)
         obj=int(obj[1],16) if obj else 0
+        context=owner.startswith(b"ID3D11DeviceContext")
+        if not (context and obj==ctx and
+                (name in DEPTH_FIRST_STATE or name=="ClearRenderTargetView")):
+            pending_depth=None
         if owner.startswith(b"ID3D11Device") and name in MARKER_CREATES and ret in SUCCESS:
             m=TEX_OUT.search(args)
             if not m:
@@ -168,7 +179,6 @@ def source_color_history(data,source,ctx,before):
             if obj==bound:
                 bound=0
             continue
-        context=owner.startswith(b"ID3D11DeviceContext")
         if context and name=="OMSetRenderTargets":
             if obj==ctx:
                 om=OM_SINGLE.fullmatch(args)
@@ -190,16 +200,13 @@ def source_color_history(data,source,ctx,before):
             continue
         if context and name=="ClearDepthStencilView":
             called=DEPTH_CLEAR.fullmatch(args)
-            if candidate and not draws and obj==ctx and called and bound and int(called[1],16)==bound_depth:
+            if obj==ctx and called and bound in views and int(called[1],16)==bound_depth:
                 resource=depth_views.get(bound_depth)
                 storage=depth_textures.get(resource)
                 z,stencil=Decimal(called[2].decode("ascii")),int(called[3])
                 if storage and storage[:2]==(live["width"],live["height"]) and z in (0,1) and stencil<=255:
-                    depth=(n,int(z),stencil,bound_depth,resource)
-                else:
-                    depth=None
-            else:
-                depth=None
+                    pending_depth=(n,int(z),stencil,bound_depth,resource,bound)
+            depth=pending_depth if candidate and not draws and bound==color_view else None
             continue
         if context and name=="ClearRenderTargetView":
             depth=None
@@ -209,9 +216,14 @@ def source_color_history(data,source,ctx,before):
                 live["format"]==RGBA and live["mips"]==live["arrays"]==live["samples"]==1):
                 colors=tuple(Decimal(v.decode("ascii")) for v in m.groups()[2:])
                 candidate=(n,colors) if all(0<=v<=1 for v in colors) else None
+                color_view=int(m[2],16) if candidate else 0
+                if pending_depth and bound==color_view==pending_depth[5] and bound_depth==pending_depth[3]:
+                    depth=pending_depth
+                pending_depth=None
                 draws.clear()
             else:
                 candidate=None
+                pending_depth=None
             continue
         if owner.startswith(b"ID3D11DeviceContext") and name in (
             "CopyResource","CopySubresourceRegion","CopySubresourceRegion1","ResolveSubresource",

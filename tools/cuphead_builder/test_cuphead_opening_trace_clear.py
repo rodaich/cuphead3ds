@@ -51,6 +51,26 @@ class ColorHistoryTests(unittest.TestCase):
         self.assertEqual(source_color_history(lead+d24+explicit+om+depth+DRAW,0x123,0x42,9)[3],(7,1,254))
         typeless=d24.replace(b"D24_UNORM_S8_UINT",b"R24G8_TYPELESS")
         self.assertEqual(source_color_history(lead+typeless+explicit+om+depth+DRAW,0x123,0x42,9)[3],(7,1,254))
+        late=CLEAR.replace(b"3 ID3D",b"8 ID3D",1)
+        prefix=CREATE+VIEW+typeless+explicit+om+depth
+        self.assertEqual(source_color_history(prefix+late+DRAW,0x123,0x42,9)[3],(7,1,254))
+        late=late.replace(b"8 ID3D",b"9 ID3D",1)
+        last=DRAW.replace(b"9 ID3D",b"10 ID3D",1)
+        state=b"8 ID3D11DeviceContext::OMSetDepthStencilState(this = 0x42, pDepthStencilState = NULL, StencilRef = 0)\n"
+        self.assertEqual(source_color_history(prefix+state+late+last,0x123,0x42,10)[3],(7,1,254))
+        for barrier in (
+            state.replace(b"0x42",b"0x92"),
+            om.replace(b"6 ID3D",b"8 ID3D",1).replace(b"0x345",b"NULL"),
+            DRAW.replace(b"9 ID3D",b"8 ID3D",1),
+            b"8 ID3D11DeviceContext::ClearState(this = 0x42)\n",
+            b"8 ID3D11DeviceContext::CopyResource(this = 0x42, pDstResource = 0x444, pSrcResource = 0x999)\n",
+            b"8 ID3D11DepthStencilView::Release(this = 0x345) = 0\n",
+        ):
+            with self.subTest(barrier=barrier):
+                result=source_color_history(prefix+barrier+late+last,0x123,0x42,10)
+                self.assertEqual(result[:2],(9,tuple(map(Decimal,("0.625",0,1,1)))))
+                self.assertIsNone(result[3])
+
         for tail in (
             typeless+dsv+om+depth,
             typeless+explicit.replace(b"D24_UNORM_S8_UINT",b"R24G8_TYPELESS")+om+depth,
