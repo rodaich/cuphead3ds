@@ -4,6 +4,9 @@
 #include "cuphead_pica_page_archive.h"
 #include "cuphead_opening_page_catalog.h"
 
+/* Same private SD layout written by startup-link. */
+#define CUP_OPENING_PAGE_ARCHIVE_SD "sdmc:/3ds/cuphead3ds/boot-pages.bin"
+
 typedef struct CupOpeningPages3ds {
     const struct CupOpeningPages3ds *owner;
     const CupOpeningOffscreen3ds *offscreen;

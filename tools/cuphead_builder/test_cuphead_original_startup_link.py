@@ -29,7 +29,7 @@ class OriginalStartupLinkTests(unittest.TestCase):
                                         original_assembly_sha256=link.digest(assembly),
                                         scene={"build_index":0,"serialized_level":"level0"})),encoding="utf-8")
         manifest=dict(schema=link.SCHEMA,assembly_sha256=link.digest(assembly),boot_scene_sha256=link.digest(boot),
-                      objects={role:link.digest(obj) for role,obj in files.items()})
+                      opening_page_archive_sha256=None,objects={role:link.digest(obj) for role,obj in files.items()})
         (root/"original-startup.json").write_text(json.dumps(manifest),encoding="utf-8")
         return assembly,files,manifest
 
@@ -71,11 +71,68 @@ class OriginalStartupLinkTests(unittest.TestCase):
                 link.build(root,root/"Assembly-CSharp.dll",output,root)
             self.assertFalse(output.exists())
 
+    def test_private_opening_page_archive_is_manifest_bound(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root=Path(tmp)
+            assembly,files,manifest=self.inputs(root)
+            pages=root/link.BOOT_PAGE_ARCHIVE
+            pages.write_bytes(b"synthetic archive")
+            with self.assertRaisesRegex(link.StartupLinkError,"startup_unlisted_opening_page_archive"):
+                link.load_inputs(root,assembly)
+            expected=link.digest(pages)
+            manifest["opening_page_archive_sha256"]=expected
+            (root/"original-startup.json").write_text(json.dumps(manifest),encoding="utf-8")
+            self.assertEqual(link.load_inputs(root,assembly),(files,expected))
+            staged=root/"staged"
+            link.stage_boot_page_archive(pages,expected,staged)
+            self.assertEqual(staged.read_bytes(),pages.read_bytes())
+            staged.unlink()
+            pages.write_bytes(b"wrong archive")
+            with self.assertRaisesRegex(link.StartupLinkError,"startup_wrong_opening_page_archive"):
+                link.stage_boot_page_archive(pages,expected,staged)
+            self.assertFalse(staged.exists())
+            pages.unlink()
+            pages.symlink_to(assembly)
+            with self.assertRaisesRegex(link.StartupLinkError,"startup_missing_opening_page_archive"):
+                link.load_inputs(root,assembly)
+
+    def test_builder_stages_archive_at_original_sd_path_and_receipts_hash(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root=Path(tmp)
+            assembly,_,manifest=self.inputs(root)
+            archive=root/link.BOOT_PAGE_ARCHIVE
+            archive.write_bytes(b"synthetic private page payload")
+            manifest["opening_page_archive_sha256"]=link.digest(archive)
+            (root/"original-startup.json").write_text(json.dumps(manifest),encoding="utf-8")
+            for rel in ("devkitARM/bin/arm-none-eabi-gcc","devkitARM/bin/arm-none-eabi-nm",
+                        "tools/bin/3dsxtool","libctru/lib/libctru.a"):
+                path=root/rel
+                path.parent.mkdir(parents=True,exist_ok=True)
+                path.touch()
+                path.chmod(0o700)
+
+            def output(command,kind,env):
+                if kind=="startup_original_link_failed":
+                    Path(command[-1]).write_bytes(b"synthetic test executable")
+                    option=next(x for x in command if str(x).startswith("-Wl,-Map,"))
+                    Path(option.split(",")[2]).write_text("test map")
+                else:
+                    self.assertEqual(kind,"startup_3dsx_conversion_failed")
+                    Path(command[-1]).write_bytes(b"3DSX"+bytes(64))
+            with patch.object(link,"validate_roles"), patch.object(link,"compile_sdk_units",return_value=[]), \
+                 patch.object(link,"check_link"), patch.object(link,"invoke",side_effect=output):
+                result=root/"private"
+                link.build(root,assembly,result,root)
+            self.assertEqual((result/"sd"/link.BOOT_PAGE_SD).read_bytes(),archive.read_bytes())
+            receipt=json.loads((result/(link.EXE+".json")).read_text())
+            self.assertEqual(receipt["opening_page_archive_sha256"],manifest["opening_page_archive_sha256"])
+            self.assertFalse(receipt["azahar_boot_verified"])
+
     def test_wrong_assembly_stale_file_and_non_arm_are_rejected(self):
         with tempfile.TemporaryDirectory() as tmp:
             root=Path(tmp)
             assembly,files,manifest=self.inputs(root)
-            self.assertEqual(link.load_inputs(root,assembly),files)
+            self.assertEqual(link.load_inputs(root,assembly),(files,None))
             other=root/"Other.dll"
             other.write_bytes(b"other assembly")
             with self.assertRaisesRegex(link.StartupLinkError,"startup_wrong_original_assembly"):
