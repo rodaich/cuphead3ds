@@ -36,7 +36,7 @@ static int current(const CupOpeningOffscreen3ds *s,uint32_t generation,uint32_t 
         cam->effect==effect;
 }
 
-int cup_opening_offscreen_3ds_readback(C3D_RenderTarget *target,u32 *linear)
+static int transfer(C3D_RenderTarget *target,u32 *linear)
 {
     if (!target || target->linked || !target->frameBuf.colorBuf ||
         target->frameBuf.width!=CUP_OPENING_RT_WIDTH ||
@@ -48,7 +48,20 @@ int cup_opening_offscreen_3ds_readback(C3D_RenderTarget *target,u32 *linear)
     C3D_SyncDisplayTransfer((u32 *)target->frameBuf.colorBuf,dim,linear,dim,
         GX_TRANSFER_OUT_TILED(0)|GX_TRANSFER_IN_FORMAT(GX_TRANSFER_FMT_RGBA8)|
         GX_TRANSFER_OUT_FORMAT(GX_TRANSFER_FMT_RGBA8)|GX_TRANSFER_SCALING(GX_TRANSFER_SCALE_NO));
-    return R_SUCCEEDED(GSPGPU_InvalidateDataCache(linear,CUP_OPENING_RT_BYTES));
+    return 1;
+}
+
+int cup_opening_offscreen_3ds_readback(C3D_RenderTarget *target,u32 *linear)
+{
+    return transfer(target,linear) &&
+        R_SUCCEEDED(GSPGPU_InvalidateDataCache(linear,CUP_OPENING_RT_BYTES));
+}
+
+bool cup_opening_offscreen_3ds_device_done(void *context,uint32_t generation,uint64_t frame)
+{
+    const CupOpeningOffscreen3ds *s=context;
+    return s && s->owner==s && !s->busy && generation && generation==s->generation &&
+        frame && frame==s->completed_frame;
 }
 
 int cup_opening_offscreen_3ds_render(CupOpeningOffscreen3ds *s,uint32_t generation,
@@ -64,11 +77,17 @@ int cup_opening_offscreen_3ds_render(CupOpeningOffscreen3ds *s,uint32_t generati
     if (!C3D_FrameBegin(0)) goto end;
     s->generation=generation;
     s->last_frame=frame;
-    int drew=C3D_FrameDrawOn(s->target) && draw(context,&cam);
+    s->completed_frame=0;
+    const int bound=C3D_FrameDrawOn(s->target);
+    const int drew=bound && draw(context,&cam);
     C3D_FrameEnd(0);
-    if (!drew || !current(s,generation,epoch,effect,&verified) ||
-        !cup_opening_offscreen_3ds_readback(s->target,s->linear) ||
-        !current(s,generation,epoch,effect,&verified)) goto end;
+    /* Citro3D's outside-frame synchronous transfer waits for the prior
+     * command queue before the transfer. FrameEnd alone is not a fence.
+     * Drain even a rejected draw, which may have queued a partial pass. */
+    if (!bound || !transfer(s->target,s->linear)) goto end;
+    s->completed_frame=frame;
+    if (R_FAILED(GSPGPU_InvalidateDataCache(s->linear,CUP_OPENING_RT_BYTES)) ||
+        !drew || !current(s,generation,epoch,effect,&verified)) goto end;
     *raw=(const uint8_t *)s->linear;
     ok=1;
 end:

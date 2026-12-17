@@ -16,7 +16,7 @@ typedef struct CupOpeningOffscreen3ds {
     const CupBootRendererSetupLayout *layout;
     C3D_RenderTarget *target;
     u32 *linear;
-    uint32_t generation,last_frame;
+    uint32_t generation,last_frame,completed_frame;
     uint8_t busy;
 } CupOpeningOffscreen3ds;
 
@@ -32,6 +32,12 @@ int cup_opening_offscreen_3ds_close(CupOpeningOffscreen3ds *);
  * Call only after FrameEnd on the owning thread, with a full-sized,
  * 128-byte-aligned linear allocation disjoint from the render target. */
 int cup_opening_offscreen_3ds_readback(C3D_RenderTarget *,u32 *linear);
+
+/* Page-archive device_done hook for this offscreen queue only. The cache
+ * owner calls ack outside the draw, before starting the next frame. A
+ * completion may retire textures even when the image is rejected. It
+ * does not attest any other GPU submission or permit a scanout. */
+bool cup_opening_offscreen_3ds_device_done(void *,uint32_t generation,uint64_t frame);
 
 /* Render the actual authored camera, including its clear state. The callback
  * may emit draw commands but must not begin/end frames or change the target.
