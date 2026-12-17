@@ -23,6 +23,8 @@ bool cup_pica_sprite_check_draw(const CupPicaSpriteDraw *);
 
 #if defined(__3DS__) || defined(CUPHEAD_PICA_SPRITE_HOST_TEST)
 #ifdef CUPHEAD_PICA_SPRITE_HOST_TEST
+#include <3ds/types.h>
+#include <3ds/gpu/enums.h>
 #include <3ds/gpu/shaderProgram.h>
 #include <c3d/texture.h>
 #else
@@ -44,7 +46,8 @@ typedef struct {
     bool (*authorize)(void *ctx,const CupPicaSpriteDraw *draw,CupPicaSpritePipeline *out);
     /* Called after geometry, links and texture have passed admission. Set only
      * the independently verified material/sampler state; do not draw, reenter,
-     * switch command buffers, retire resources, or mutate input draw records.
+     * switch command buffers, bind texture units, retire resources, or mutate
+     * input draw records. The adapter exclusively owns texture unit zero.
      * Keep the context and bound resources live until the submitted frame retires. */
     void (*configure)(void *ctx,const CupPicaSpriteDraw *draw,C3D_Tex *tex);
 } CupPicaSpriteDrawOps;
@@ -54,7 +57,7 @@ typedef struct CupPicaSpriteFrame {
     CupPicaSpriteDrawOps ops;
     void *context;
     uint32_t next_order;
-    bool submitting;
+    bool submitting,unit0_bound;
 } CupPicaSpriteFrame;
 
 /* Zero-init and keep this address stable; single render thread, C3D frame
@@ -65,6 +68,7 @@ bool cup_pica_sprite_submit(CupPicaSpriteFrame *,const CupPicaSpriteDraw *);
  * same resident texture as the verified current-frame page packet. */
 bool cup_pica_sprite_submit_on_page(CupPicaSpriteFrame *,const CupPicaSpriteDraw *,
                                     CupPicaPageCache *,const CupPicaPageTicket *);
+/* Clears the adapter's sole CPU texture binding, never a GPU fence. */
 bool cup_pica_sprite_end(CupPicaSpriteFrame *);
 #endif
 #endif

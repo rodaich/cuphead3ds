@@ -34,7 +34,7 @@ bool cup_pica_sprite_check_draw(const CupPicaSpriteDraw *draw)
     return true;
 }
 
-#ifdef __3DS__
+#if defined(__3DS__) || defined(CUPHEAD_PICA_SPRITE_RETIRE_HOST_TEST)
 
 static bool valid_frame(const CupPicaSpriteFrame *frame)
 {
@@ -45,7 +45,7 @@ static bool valid_frame(const CupPicaSpriteFrame *frame)
 bool cup_pica_sprite_begin(CupPicaSpriteFrame *frame,const CupPicaSpriteDrawOps *ops,
                           void *context,uint32_t first)
 {
-    if (!frame || frame->owner || frame->submitting || !ops || !ops->authorize
+    if (!frame || frame->owner || frame->submitting || frame->unit0_bound || !ops || !ops->authorize
         || !ops->configure || first==UINT32_MAX)
         return false;
     frame->ops=*ops;
@@ -59,6 +59,12 @@ bool cup_pica_sprite_end(CupPicaSpriteFrame *frame)
 {
     if (!valid_frame(frame))
         return false;
+    /* Citro3D TexBind accepts NULL on unit zero (texture.c). Do not
+     * pass NULL to units 1/2: those check the texture type first.
+     * Already submitted GPU work still requires the offscreen fence. */
+    if (frame->unit0_bound)
+        C3D_TexBind(0,NULL);
+    frame->unit0_bound=false;
     frame->owner=NULL;
     frame->context=NULL;
     frame->ops=(CupPicaSpriteDrawOps){0};
@@ -66,6 +72,9 @@ bool cup_pica_sprite_end(CupPicaSpriteFrame *frame)
     return true;
 }
 
+#endif
+
+#ifdef __3DS__
 static bool citro_texture(const CupPicaTextureSlot *slot)
 {
     if (!slot)
@@ -122,6 +131,7 @@ static bool submit(CupPicaSpriteFrame *frame,const CupPicaSpriteDraw *draw,
     C3D_BindProgram(pipeline.program);
     C3D_SetAttrInfo(&attrs);
     C3D_TexBind(0,tex);
+    frame->unit0_bound=true;
     C3D_ImmDrawBegin(GPU_TRIANGLES);
     for (size_t i=0;i<draw->index_count;++i) {
         const CupPicaSpriteVertex *v=&draw->vertices[draw->indices[i]];

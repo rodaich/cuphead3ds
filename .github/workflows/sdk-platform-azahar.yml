@@ -43,7 +43,7 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends xvfb xauth libxcb-cursor0 libgl1-mesa-dri libegl1 libopengl0 libxkbcommon-x11-0 libxcb-xinerama0 libxcb-icccm4 libxcb-image0 libxcb-keysyms1 libxcb-render-util0 libpulse0 libjack-jackd2-0 libasound2t64 libvulkan1 libusb-1.0-0 libxrandr2 libxi6 imagemagick
-          curl -fL --retry 3 https://github.com/azahar-emu/azahar/releases/download/2127.1.1/azahar.AppImage -o azahar.AppImage
+          curl -fL --http1.1 --retry 3 --retry-all-errors --connect-timeout 20 --max-time 180 https://github.com/azahar-emu/azahar/releases/download/2127.1.1/azahar.AppImage -o azahar.AppImage
           echo "0338235f2391744ec4ce11b624e5d4b1ff59b344175f91d5e7d7c2c65fd59641  azahar.AppImage" | sha256sum --check
           chmod +x azahar.AppImage
       - name: Verify actual platform loop and GPU output on the emulator

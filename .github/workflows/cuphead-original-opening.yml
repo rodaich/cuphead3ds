@@ -211,6 +211,11 @@ jobs:
             -I "$native" -isystem "$CUPHEAD_CTRU_SRC/libctru/include" -isystem "$CUPHEAD_CITRO_SRC/include" \
             "$platform"/cuphead_opening_draw_3ds{,_test}.c -o "$RUNNER_TEMP/cuphead-opening-draw-test"
           "$RUNNER_TEMP/cuphead-opening-draw-test"
+          cc -DCUPHEAD_PICA_SPRITE_HOST_TEST -DCUPHEAD_PICA_SPRITE_RETIRE_HOST_TEST -ffunction-sections -Wl,--gc-sections \
+            -std=gnu11 -Wall -Wextra -Werror -fsanitize=undefined -fno-sanitize-recover=undefined \
+            -I "$native" -isystem "$CUPHEAD_CTRU_SRC/libctru/include" -isystem "$CUPHEAD_CITRO_SRC/include" \
+            "$native"/cuphead_pica_sprite_{draw,retire_test}.c -o "$RUNNER_TEMP/cuphead-sprite-retire-test"
+          "$RUNNER_TEMP/cuphead-sprite-retire-test"
           cc -std=gnu11 -Wall -Wextra -Werror -fsanitize=undefined -fno-sanitize-recover=undefined \
             -I "$native" -isystem "$CUPHEAD_CTRU_SRC/libctru/include" -isystem "$CUPHEAD_CITRO_SRC/include" \
             "$platform"/cuphead_opening_pages_3ds{,_test}.c \
