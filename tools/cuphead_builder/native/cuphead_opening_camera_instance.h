@@ -42,6 +42,13 @@ int cup_original_opening_camera_bind_instance(CupOpeningCameraInstance *,CupOpen
                     unsigned char *const *,uint32_t,unsigned char *const *,uint32_t),
     void *context);
 
+/* Private linked setup-layout entry. Calls original Awake, checked cached
+ * Transform and original camera reset; parenting and deferred destruction
+ * still use the live Unity lifecycle owner's services. */
+int cup_original_opening_renderer_awake(CupOpeningCameraInstance *,CupBootRendererAwakeState *,
+    unsigned char *receiver,void *context,
+    int (*parent)(void *,unsigned char *,unsigned char *),
+    int (*destroy)(void *,unsigned char *));
 /* CupBootRendererSetupServices.instantiate implementation. Neither a failed
  * constructor nor failed Awake can be retried in the same staged runtime. */
 int cup_opening_camera_instantiate(void *,unsigned char *,unsigned char **);

@@ -8,6 +8,8 @@ import unittest
 from tools.cuphead_builder.cuphead_opening_camera_forest import emit, emit_clone, plan, render_words
 from tools.cuphead_builder.cuphead_opening_grain_source import emit as emit_grain, layout as grain_layout
 
+from tools.cuphead_builder.cuphead_start_fx_shader_source import emit_setup_layout
+
 ROOT=("a",1)
 LEAF=("b",1)
 WRAPPER=("a",4)
@@ -135,27 +137,22 @@ static int dispatch(void *ctx,uint32_t g,const CupOpeningCameraComponents *x,
         cup_u_scene_membership_world_revision(g)==3 && ++activated==1 &&
         cup_u_publish_complete_world_pose(c[0],&identity);
 }
-static int inst(void *ctx,unsigned char *p,unsigned char **out)
-{
-    return ctx==&instance && cup_opening_camera_instantiate(ctx,p,out);
-}
-static int trans(void *ctx,unsigned char *obj,uint32_t virt,unsigned char **out)
-{
-    if (ctx!=&instance) return 0;
-    if (obj==renderer && !virt) *out=render_t;
-    else if (obj==acomponents[1] && virt) *out=acomponents[0];
-    else return 0;
-    return 1;
-}
 static int parent(void *ctx,unsigned char *c,unsigned char *p)
 {
     return ctx==&instance && c==acomponents[0] && p==render_t &&
         cup_u_scene_reparent_subtree_to_persistent_identity(cup_rt_generation(),c,p);
 }
-static int reset(void *ctx,unsigned char *t)
-{ return ctx==&instance && t==acomponents[0]; }
-static int base(void *ctx,unsigned char *r)
-{ return ctx==&instance && r==renderer; }
+/* Source operation sequence fixture, not the original DLL. The bridge must
+   call the real native reset gate and only those three checked writes. */
+extern int cup_u_set_transform_local_position(unsigned char *,const uint32_t *);
+extern int cup_u_set_transform_local_euler_angles(unsigned char *,const uint32_t *);
+extern int cup_u_set_transform_local_scale(unsigned char *,const uint32_t *);
+void cup_aot_06000a17(unsigned char *t)
+{
+    const uint32_t zero[3]={0,0,0},one[3]={0x3f800000u,0x3f800000u,0x3f800000u};
+    if (cup_u_set_transform_local_position(t,zero) && cup_u_set_transform_local_euler_angles(t,zero))
+        (void)cup_u_set_transform_local_scale(t,one);
+}
 static int forbid_destroy(void *ctx,unsigned char *r)
 { (void)ctx;(void)r; return 0; }
 
@@ -174,18 +171,17 @@ int run_instance(void)
     const CupPrefabOwnerBoot owner_row={go,render_t,UINT32_MAX,1u,CUP_U_TRANSFORM_PLAIN,0u,&identity};
     const CupPrefabComponentBoot native_rows[]={{render_t,0},{renderer,0}};
     if (!cup_u_register_prefab_structure(&owner_row,1u,native_rows,2u) ||
+        !cup_u_publish_monobehaviour_provenance(renderer) ||
         !cup_u_publish_complete_world_pose(render_t,&identity)) return 32;
     const CupSceneMembershipComponent placed[]={{renderer,render_t,0},{render_t,render_t,0}};
     const CupSceneWorldRoot root={render_t,placed,2u};
     if (!cup_u_scene_membership_publish_world(g,&root,1,order,0) ||
         !cup_u_scene_membership_mark_persistent(g,go) ||
-        !cup_rt_store_ref(renderer+4u,prefab,CUP_BOOT_RENDERER_CAMERA)) return 33;
+        !cup_rt_store_ref(renderer+8u,prefab,CUP_BOOT_RENDERER_CAMERA)) return 33;
     const uint32_t revision=cup_u_scene_membership_world_revision(g);
     static const uint8_t excluded[]={0,0,0,0,0};
     static CupOpeningCameraInstanceServices svc;
-    const CupBootRendererSetupServices setup={&instance,inst,trans,parent,reset};
-    const CupBootRendererAwakeServices hooks={&instance,base,forbid_destroy,&setup};
-    const CupBootRendererSetupLayout layout={24u,4u,12u};
+    const CupBootRendererSetupLayout layout=cup_original_opening_renderer_setup_layout;
     CupOpeningCameraComponents out;
     if (revision!=2u ||
         cup_original_opening_camera_bind_instance(&instance,&svc,prefab,excluded,4,aowners,2,
@@ -196,7 +192,9 @@ int run_instance(void)
         cup_original_opening_camera_bind_instance(&instance,&svc,prefab,excluded,5,aowners,2,
             acomponents,5,resolve_shader,dispatch,&shader) ||
         cup_opening_camera_instance_read(&instance,&awake,&layout,&out)) return 34;
-    if (!cup_boot_renderer_awake_original(&awake,&layout,&hooks,renderer)) return activated?36:37;
+    if (cup_original_opening_renderer_awake(&instance,&awake,renderer,&instance,0,forbid_destroy) ||
+        !cup_original_opening_renderer_awake(&instance,&awake,renderer,&instance,parent,forbid_destroy))
+        return activated?36:37;
     if (!cup_opening_camera_instance_read(&instance,&awake,&layout,&out) ||
         out.camera!=acomponents[4] || activated!=1) return 38;
     const CupOpeningCameraRenderAuthored *render=0;
@@ -298,7 +296,8 @@ class OpeningCameraForestTests(unittest.TestCase):
         slots=grain_layout(storage)
         authored={"intensity":0x80000000,"early":-1,"channels":((0,0),)*3,"animated":1}
         generated=(emit(record())+emit_clone(record(),(source,4,components),bind_grain=True)+
-                   emit_grain(slots,authored,bytes([7])+bytes(31))).decode("ascii")
+                   emit_grain(slots,authored,bytes([7])+bytes(31))+
+                   emit_setup_layout((24,8,12),(8,0,4))).decode("ascii")
         storage["fields"]["r"]["offset"]=28
         with self.assertRaises(ValueError):
             grain_layout(storage)
@@ -307,7 +306,7 @@ class OpeningCameraForestTests(unittest.TestCase):
         self.check_program(generated+fixture,("cuphead_opening_camera_forest.c","cuphead_unity_scene_view_state.c",
             "cuphead_prefab_materialize.c","cuphead_prefab_reference_boot.c","cuphead_managed_string.c",
             "cuphead_opening_grain_source.c","cuphead_opening_camera_instance.c",
-            "cuphead_boot_renderer_setup.c","cuphead_scene_membership.c"))
+            "cuphead_boot_renderer_setup.c","cuphead_boot_camera_reset.c","cuphead_scene_membership.c"))
 
     def check_program(self,program,units):
         compiler=os.getenv("ARM11_CC")

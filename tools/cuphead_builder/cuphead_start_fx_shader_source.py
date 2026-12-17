@@ -316,11 +316,51 @@ def emit_setup_layout(layout,cache):
          source!=dest and (source|dest)%4==0,"camera_route_layout")
     need(type(cache) is tuple and len(cache)==3 and all(type(v) is int and 0<=v<=65532 for v in cache),
          "camera_cache_layout")
-    return ('#include "cuphead_boot_renderer_setup.h"\n'
+    return ('#include "cuphead_opening_camera_instance.h"\n'
+            '#include "cuphead_boot_camera_reset.h"\n'
+            '#include "cuphead_object_arena.h"\n'
             'const CupBootRendererSetupLayout cup_original_opening_renderer_setup_layout={'+
             ",".join(f"{x}u" for x in layout)+"};\n"+
             "const CupBootRendererCacheLayout cup_original_opening_renderer_cache_layout={"+
-            ",".join(f"{x}u" for x in cache)+"};\n").encode("ascii")
+            ",".join(f"{x}u" for x in cache)+"};\n"+r'''
+typedef struct {
+    CupOpeningCameraInstance *instance;
+    void *context;
+    int (*parent)(void *,unsigned char *,unsigned char *);
+} PrivateCameraSetup;
+
+static int clone_original_camera(void *ctx,unsigned char *asset,unsigned char **out)
+{
+    return cup_opening_camera_instantiate(((PrivateCameraSetup *)ctx)->instance,asset,out);
+}
+
+static int cached_original_transform(void *ctx,unsigned char *receiver,uint32_t virt,unsigned char **out)
+{
+    (void)ctx;
+    return cup_boot_renderer_transform_cached(&cup_original_opening_renderer_cache_layout,receiver,virt,out);
+}
+
+static int parent_original_camera(void *ctx,unsigned char *child,unsigned char *parent)
+{
+    PrivateCameraSetup *s=ctx;
+    return s->parent(s->context,child,parent);
+}
+
+int cup_original_opening_renderer_awake(CupOpeningCameraInstance *instance,
+    CupBootRendererAwakeState *awake,unsigned char *receiver,void *context,
+    int (*parent)(void *,unsigned char *,unsigned char *),int (*destroy)(void *,unsigned char *))
+{
+    const uint32_t generation=cup_rt_generation();
+    if (!generation || !instance || instance->owner!=instance || instance->generation!=generation ||
+        instance->busy || instance->failed || !awake || !parent || !destroy)
+        return 0;
+    PrivateCameraSetup c={instance,context,parent};
+    const CupBootRendererSetupServices setup={&c,clone_original_camera,cached_original_transform,
+        parent_original_camera,cup_boot_camera_reset_original};
+    const CupBootRendererAwakeServices hooks={context,cup_boot_renderer_base_awake,destroy,&setup};
+    return cup_boot_renderer_awake_original(awake,&cup_original_opening_renderer_setup_layout,&hooks,receiver);
+}
+''').encode("ascii")
 
 
 def verify_native_camera_setup(layout,cache,cc):

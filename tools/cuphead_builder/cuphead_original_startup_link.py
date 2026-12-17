@@ -64,10 +64,11 @@ CAMERA_ROUTES=frozenset({"cup_opening_draw_3ds_render","cup_opening_draw_3ds_set
     "cup_opening_draw_3ds_bind_source","cup_opening_draw_3ds_has_source","cup_opening_target_lease_reserve",
                          "cup_opening_target_lease_matches","cup_opening_target_lease_release"})
 PRIVATE_CAMERA_UNIT=PLATFORM/"cuphead_opening_camera_pass_3ds_private.c"
-CAMERA_ENGINE=frozenset({"cup_boot_camera_reset_original","cup_boot_renderer_setup_original",
+CAMERA_ENGINE=frozenset({"cup_boot_camera_reset_original",
                          "cup_boot_renderer_awake_original","cup_boot_renderer_base_awake",
                          "cup_boot_renderer_transform_cached"})
-CAMERA_LAYOUT=frozenset({"cup_original_opening_renderer_setup_layout","cup_original_opening_renderer_cache_layout"})
+CAMERA_AWAKE="cup_original_opening_renderer_awake"
+CAMERA_LAYOUT=frozenset({CAMERA_AWAKE,"cup_original_opening_renderer_setup_layout","cup_original_opening_renderer_cache_layout"})
 DEVICE_BOOT=frozenset({"cup_original_device_boot_open","cup_original_device_boot_tick",
                        "cup_original_device_boot_load"})
 TITLE_LOADER=frozenset({"cup_original_title_loader_bind","cup_original_title_loader_step"})
@@ -94,14 +95,14 @@ ROLES={
                         {CLONE_ADMISSION,CLONE_STRUCTURE,CLONE_RESOURCE,"cup_boot_start_pipeline_bind"}),
     # The generator also emits a standalone structural test entry. The
     # device uses the boot session instead, so that function may be GC'd.
-    "original-data":(SUPPORT | MATERIAL_RULES | {"cup_boot_scene_publish"},MATERIAL_ATTACH | {BOOT_MATERIALIZER,BOOT_ADMISSION,"cup_title_sprites_bind","cup_boot_sprites_bind",SD_FX_OPEN,"cup_opening_camera_instance_bind"}),
+    "original-data":(SUPPORT | MATERIAL_RULES | {"cup_boot_scene_publish"},MATERIAL_ATTACH | {BOOT_MATERIALIZER,BOOT_ADMISSION,"cup_title_sprites_bind","cup_boot_sprites_bind",SD_FX_OPEN} | CAMERA_NATIVE | CAMERA_ENGINE),
     "startup-provider":(PROVIDER,
         (MANAGED-{"cup_aot_06000d9b","cup_aot_06000d9c","cup_boot_start_pipeline_bind_original"}) |
         {"cup_scene_destination_start","cup_scene_destination_step","cup_scene_destination_publish_forest",
          CLONE_BIND,"cup_root_pack_forest_contract","cup_original_title_bind_sprites",SD_FX_BIND,SD_FX_CLOSE} |
-        SETTINGS_SESSION | CAMERA_ENGINE | CAMERA_LAYOUT | SDK_MOUNT | SDK_SURFACES | {CAMERA_MOUNT,ORIGINAL_DRAW_MOUNT,"cup_3ds_rewired_digital_bind","cup_opening_targets_3ds_unmount", CAMERA_INSTANCE, "cup_opening_camera_instantiate"}),
+        SETTINGS_SESSION | {CAMERA_AWAKE,"cup_original_opening_renderer_setup_layout"} | SDK_MOUNT | SDK_SURFACES | {CAMERA_MOUNT,ORIGINAL_DRAW_MOUNT,"cup_3ds_rewired_digital_bind","cup_opening_targets_3ds_unmount", CAMERA_INSTANCE}),
 }
-SCHEMA="cuphead-original-startup-link-v25"
+SCHEMA="cuphead-original-startup-link-v26"
 ARM_EXPORT=re.compile(r"^(?:[0-9a-fA-F]+\s+)?([A-Za-z])\s+([A-Za-z_.$][\w.$@]*)$")
 SHA=re.compile(r"[0-9a-f]{64}")
 
