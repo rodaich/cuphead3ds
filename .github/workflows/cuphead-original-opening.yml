@@ -1,9 +1,15 @@
 name: Cuphead original opening
 on:
   workflow_dispatch:
+    inputs:
+      synthetic_only:
+        description: Run without the private game installation
+        type: boolean
+        default: false
   push:
     branches:
       - feat/cuphead-diagnostic-driven-builder
+      - 'codex/offline-*'
     paths:
       - .github/workflows/cuphead-original-opening.yml
       - tools/cuphead_builder/cuphead_opening_*.py
@@ -84,6 +90,9 @@ concurrency:
 
 jobs:
   validate-opening:
+    name: ${{ (startsWith(github.ref_name, 'codex/offline-') || inputs.synthetic_only) && 'Synthetic opening only' || 'Opening with original data' }}
+    env:
+      SYNTHETIC_ONLY: ${{ startsWith(github.ref_name, 'codex/offline-') || inputs.synthetic_only || false }}
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     steps:
@@ -288,7 +297,16 @@ jobs:
           cc -std=c11 -Wall -Wextra -Werror -fsanitize=undefined -I "$native" -I "$platform" \
             "$platform"/cuphead_original_startup_adapter_3ds{,_test}.c -o "$RUNNER_TEMP/cuphead-startup-adapter-test"
           for case_id in 0 1 2 3 4 5; do "$RUNNER_TEMP/cuphead-startup-adapter-test" "$case_id"; done
+      - name: Check startup link contracts with synthetic objects
+        run: python -m unittest -v tools.cuphead_builder.test_cuphead_original_startup_link
+      - name: Record synthetic coverage
+        run: |
+          echo 'Host and ARM11 fixture checks passed. No game execution or emulator validation in this step.' >> "$GITHUB_STEP_SUMMARY"
+          if [[ "$SYNTHETIC_ONLY" == true ]]; then
+            echo 'Original installation and scene checks skipped by request.' >> "$GITHUB_STEP_SUMMARY"
+          fi
       - name: Get only the original installation
+        if: env.SYNTHETIC_ONLY != 'true'
         timeout-minutes: 25
         env:
           CUPHEAD_INSTALLATION_URL: ${{ secrets.CUPHEAD_INSTALLATION_URL }}
@@ -345,6 +363,7 @@ jobs:
           7z x -y "-o$root/install" "$root/install.archive" >/dev/null 2>&1
           rm -- "$root/install.archive"
       - name: Read only the original game assembly and opening sources
+        if: env.SYNTHETIC_ONLY != 'true'
         run: |
           set -euo pipefail
           umask 077
@@ -449,6 +468,7 @@ jobs:
           print("Original opening focused check: camera_layout=true dxbc_passes=3 gpu_draw=false")
           PY
       - name: Compile the exact original scene-0 sprite bindings privately
+        if: env.SYNTHETIC_ONLY != 'true'
         run: |
           set -euo pipefail
           umask 077
