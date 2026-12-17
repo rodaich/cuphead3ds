@@ -8,13 +8,16 @@ from decimal import Decimal, InvalidOperation
 import json
 from pathlib import Path
 import re
+import struct
 import subprocess
 import time
 
 from .cuphead_boot_noise_observation import opening_readback
+from .cuphead_opening_camera_census import NAME as CAMERA_CENSUS, parse_evidence
 from .cuphead_opening_trace_prior import bounded, receipt
 from .cuphead_opening_trace import (
-    CALL, MARKER_CREATES, PTR, REPORT_MAX, SUCCESS, THIS, VIEWS, marker_window, need, trace_inputs,
+    CALL, MARKER_CREATES, PTR, REPORT_MAX, SUCCESS, SURFACE_IDS, THIS, VIEWS,
+    marker_window, need, read_surface_identity, trace_inputs,
 )
 from .cuphead_opening_trace_ia_words import load
 from .cuphead_opening_trace_target import TEX_OUT, VIEW, resource_desc, target_at_draw, typed_view
@@ -248,6 +251,52 @@ def matches_uniform_readback(raw,colors,width,height):
     return all(raw[channel::4].count(value)==pixels for channel,value in enumerate(rgba))
 
 
+def clear_camera_candidate(history,blit,camera_raw,surface_before,surface_after,width,height,draw_binding,marker):
+    """Join independent same-frame Windows observations for the restricted clear-only path.
+
+    It does not prove original camera instance identity on 3DS or authorize
+    GPU clear values there (depth convention and pixel encoding are separate).
+    Refusal here must not invalidate the general color history.
+    """
+    if history[2] or history[3] is None:
+        return None
+    camera,state=parse_evidence(camera_raw,blit)
+    source_pass,_,_=read_surface_identity(surface_before,surface_after)
+    frame=int(SURFACE_IDS.fullmatch(surface_before.replace(b"\r\n",b"\n"))[1])
+    if not (state and state["frame"]==frame and state["shader_pass"]==source_pass and
+            source_pass==draw_binding["shader_pass"]==marker["shader_pass"] and
+            marker["shader_candidates"]==[draw_binding["draw_call"]] and
+            marker["range"][0]<draw_binding["draw_call"]<marker["range"][1]):
+        return None
+    if not (all(camera.get(k) is True for k in ("camera_current","camera_in_scene0",
+              "camera_enabled","orthographic","full_viewport")) and
+            camera.get("clear_kind")=="solid" and camera.get("target_kind")=="source" and
+            all(camera[k]==0 for k in ("enabled_bound_sprites","other_renderers","canvases"))):
+        return None
+
+    def floats(words):
+        return struct.unpack("<4f",struct.pack("<4i",*words))
+
+    if floats(state["pixel_rect"])!=(0.0,0.0,float(width),float(height)):
+        return None
+    bg=floats(state["background"])
+    rgba=[round(x*255) for x in history[1]]
+    if not all(0<=x<=1 for x in bg) or [round(x*255) for x in bg]!=rgba:
+        return None
+    return {"frame":frame,"shader_pass":source_pass,"color_rgba8":rgba,
+            "depth_stencil_clear":history[3],"native_clear_authorized":False}
+
+
+def maybe_clear_camera(history,blit,records,width,height,binding,marker):
+    try:
+        census=receipt(records,CAMERA_CENSUS,1024)
+        before=receipt(records,"opening-surfaces-before.private.txt",256)
+        after=receipt(records,"opening-surfaces-after.private.txt",256)
+        return clear_camera_candidate(history,blit,census,before,after,width,height,binding,marker)
+    except (OSError,ValueError,TypeError,KeyError,IndexError,struct.error):
+        return None
+
+
 def main(argv=None):
     p=ArgumentParser(description=__doc__)
     p.add_argument("root",type=Path)
@@ -274,11 +323,13 @@ def main(argv=None):
         raw=bounded(records/"opening-source.private.rgba",width*height*4)
         if not color[2]:
             need(classification=="uniform" and matches_uniform_readback(raw,color[1],width,height))
+        stock_camera=maybe_clear_camera(color,blit,records,width,height,binding,marker)
         result={"schema":"cuphead-opening-source-color-history-v1",
                 "blit_call":binding["draw_call"],"source_clear_call":color[0],
                 "draws":[{"call":call,"method":method} for call,method in color[2]],
                 "uniform_readback_verified":not color[2],
-                "depth_stencil_clear":color[3],"camera_draw_order_verified":False}
+                "depth_stencil_clear":color[3],"stock_clear_camera_candidate":stock_camera,
+                "camera_draw_order_verified":False}
         with (root/"opening-source-color-history.private.json").open("x",encoding="ascii") as out:
             json.dump(result,out)
     except (OSError,ValueError,TypeError,KeyError,IndexError,InvalidOperation):
@@ -286,7 +337,8 @@ def main(argv=None):
         return 1
     print(f"Original Windows opening source clear: color_history=candidate color_draws={len(color[2])} "
           f"depth_stencil_clear={str(color[3] is not None).lower()} "
-          "camera_clear_only=false camera_draw_order_verified=false azahar=false")
+          f"stock_clear_camera_candidate={str(stock_camera is not None).lower()} "
+          "native_clear_authorized=false camera_clear_only=false camera_draw_order_verified=false azahar=false")
     return 0
 
 

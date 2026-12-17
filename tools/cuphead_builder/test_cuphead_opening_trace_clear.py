@@ -1,7 +1,10 @@
 from decimal import Decimal
+import struct
 import unittest
 
-from tools.cuphead_builder.cuphead_opening_trace_clear import full_color_clear, matches_uniform_readback, source_color_history
+from tools.cuphead_builder.cuphead_opening_trace_clear import (
+    clear_camera_candidate, full_color_clear, matches_uniform_readback, source_color_history,
+)
 
 CREATE=b"1 ID3D11Device::CreateTexture2D(this = 0x1, pDesc = &{Width = 400, Height = 240, MipLevels = 1, ArraySize = 1, Format = DXGI_FORMAT_R8G8B8A8_UNORM, SampleDesc = {Count = 1, Quality = 0}, Usage = D3D11_USAGE_DEFAULT, BindFlags = 40, CPUAccessFlags = 0, MiscFlags = 0}, pInitialData = NULL, ppTexture2D = &0x123) = S_OK\n"
 VIEW=b"2 ID3D11Device::CreateRenderTargetView(this = 0x1, pResource = 0x123, pDesc = NULL, ppRTView = &0x234) = S_OK\n"
@@ -61,6 +64,37 @@ class ColorHistoryTests(unittest.TestCase):
         ):
             with self.subTest(tail=tail):
                 self.assertIsNone(source_color_history(lead+tail+DRAW,0x123,0x42,9)[3])
+
+    def test_stock_camera_clear_candidate_requires_matching_frame_viewport_and_background(self):
+        def words(*values):
+            return b" ".join(str(v).encode() for v in struct.unpack("<"+len(values)*"i", struct.pack("<"+len(values)*"f",*values)))
+        blit=(b"cuphead-opening-material-blit-v1 0 1 2 1\n"
+              b"R 400 240 0 1 0 0\nR 400 240 0 1 0 0\nend\n")
+        cam=(b"cuphead-opening-camera-census-v2 240 2 1 0 0 0 0\ncamera 1 1 1 1 2 0 1 "+
+             words(0,0,1,1,.625,0,1,1)+b"\npixels "+words(0,0,400,240)+b" -1\n"+
+             b"view "+words(1,0,0,0,0,1,0,0,0,0,1,0,0,0,0,1)+b"\n"+
+             b"projection "+words(1,0,0,0,0,1,0,0,0,0,1,0,0,0,0,1)+b"\nend\n")
+        ids=b"cuphead-opening-surface-ids-v1 240 2 0000000000000123 0000000000000234\nend\n"
+        binding={"draw_call":9,"shader_pass":2}
+        marker={"range":[8,10],"shader_pass":2,"shader_candidates":[9]}
+        data=(3,tuple(map(Decimal,("0.625",0,1,1))),(),(7,1,254))
+        found=clear_camera_candidate(data,blit,cam,ids,ids,400,240,binding,marker)
+        self.assertEqual(found["color_rgba8"],[159,0,255,255])
+        self.assertEqual(found["frame"],240)
+        self.assertFalse(found["native_clear_authorized"])
+        for altered in (
+            cam.replace(b"240 2 1",b"241 2 1",1),
+            cam.replace(b"2 1 0 0 0 0",b"2 1 0 0 0 1",1),
+            cam.replace(b"camera 1 1 1 1 2 0 1",b"camera 1 1 1 1 2 0 0",1),
+            cam.replace(words(0,0,400,240),words(1,0,400,240)),
+            cam.replace(words(0,0,1,1,.625,0,1,1),words(0,0,1,1,1,0,1,1)),
+        ):
+            self.assertIsNone(clear_camera_candidate(data,blit,altered,ids,ids,400,240,binding,marker))
+        self.assertIsNone(clear_camera_candidate(data[:-1]+(None,),blit,cam,ids,ids,400,240,binding,marker))
+        self.assertIsNone(clear_camera_candidate(data[:2]+(((8,"Draw"),),data[3]),blit,cam,ids,ids,400,240,binding,marker))
+        self.assertIsNone(clear_camera_candidate(data,blit,cam,ids,ids,400,240,binding,{**marker,"shader_candidates":[8]}))
+        with self.assertRaises(ValueError):
+            clear_camera_candidate(data,blit,cam,ids,ids.replace(b"00000234",b"00000999"),400,240,binding,marker)
 
     def test_other_lifetimes_formats_and_views_are_not_proof(self):
         for data in (CREATE.replace(b"MiscFlags = 0",b"MiscFlags = D3D11_RESOURCE_MISC_SHARED")+VIEW+CLEAR,
