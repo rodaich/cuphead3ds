@@ -67,6 +67,17 @@ int cup_opening_draw_3ds_has_source(const CupOpeningDraw3ds *);
 int cup_opening_draw_3ds_resolve_row(CupOpeningDraw3ds *,const CupOpeningCameraComponents *,
     uint32_t generation,uint32_t epoch,uint32_t frame,uint32_t revision,
     const CupSpriteOrthoProjection *,uint32_t material_ordinal,CupOpeningDrawRow3ds *);
+/* Provider convenience path: capture current camera/renderer state and
+ * resolve the same ordered observed draw to its private catalog row. Outputs
+ * are distinct, exclusive caller storage and retained through submission.
+ * This does not attest draw order, material state, or the matrix source. */
+int cup_opening_draw_3ds_capture_row(CupOpeningDraw3ds *,const CupOpeningCameraComponents *,
+    uint32_t generation,uint32_t epoch,uint32_t frame,uint32_t revision,
+    const unsigned char *camera_transform,const unsigned char *renderer,
+    const unsigned char *renderer_transform,uint32_t aspect_binary32,
+    const uint32_t (*observed_local_to_world)[4],uint32_t material_ordinal,
+    CupSpriteOrthoProjection *,CupOpeningDrawRow3ds *);
+
 /* Actual draw callback for cup_opening_offscreen_3ds_render. Only submits
  * inside the already begun frame; errors never authorize presentation. */
 int cup_opening_draw_3ds_render(void *,const CupOpeningCameraComponents *);

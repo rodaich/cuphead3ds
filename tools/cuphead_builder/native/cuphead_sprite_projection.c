@@ -110,6 +110,46 @@ static int snapshot(const CupSpriteOrthoProjection *p,uint32_t width,uint32_t he
         (camera.culling_mask&(UINT32_C(1)<<layer)) && affine_matrix(p->sprite_local_to_world);
 }
 
+int cup_u_capture_opening_sprite_projection(uint32_t generation,uint64_t frame,
+    const unsigned char *camera,const unsigned char *camera_transform,
+    const unsigned char *renderer,const unsigned char *renderer_transform,
+    uint32_t aspect_binary32,const uint32_t (*observed_local_to_world)[4],
+    CupSpriteOrthoProjection *out)
+{
+    if (!out || !observed_local_to_world || !generation || generation!=cup_rt_generation() ||
+        !frame || !camera || !camera_transform || !renderer || !renderer_transform ||
+        !affine_matrix(observed_local_to_world)) return 0;
+    CupSpriteOrthoProjection staged;
+    /* This path also links in the freestanding ARM11 witness, without libc. */
+    volatile unsigned char *bytes=(volatile unsigned char *)&staged;
+    for (unsigned i=0;i<sizeof(staged);++i) bytes[i]=0;
+    staged.generation=generation;
+    staged.width=400u;
+    staged.height=240u;
+    staged.frame=frame;
+    staged.camera=camera;
+    staged.camera_transform=camera_transform;
+    staged.renderer=renderer;
+    staged.renderer_transform=renderer_transform;
+    uint32_t camera_active,renderer_active;
+    CupOpeningOrthoProjection verified;
+    if (!cup_u_read_camera_state(camera,&staged.camera_state) ||
+        !cup_u_read_complete_world_pose(camera_transform,&staged.camera_pose) ||
+        !cup_u_read_complete_world_pose(renderer_transform,&staged.renderer_pose) ||
+        !cup_u_read_transform_owner_active_in_hierarchy(camera_transform,CUP_NATIVE_TRANSFORM,&camera_active) ||
+        !cup_u_read_transform_owner_active_in_hierarchy(renderer_transform,CUP_NATIVE_TRANSFORM,&renderer_active) ||
+        camera_active!=1u || renderer_active!=1u ||
+        !cup_opening_ortho_projection(&staged.camera_state,&staged.camera_pose,aspect_binary32,&verified))
+        return 0;
+    for (unsigned row=0;row<3u;++row)
+        for (unsigned col=0;col<4u;++col)
+            staged.sprite_local_to_world[row][col]=observed_local_to_world[row][col];
+    if (!snapshot(&staged,400u,240u,frame)) return 0;
+    unsigned char *dest=(unsigned char *)out;
+    for (unsigned i=0;i<sizeof(staged);++i) dest[i]=bytes[i];
+    return 1;
+}
+
 int cup_u_project_orthographic_sprite(const CupSpriteOrthoProjection *p,uint32_t width,uint32_t height,
     uint64_t frame,const uint32_t (*local_xyz)[3],uint32_t count,float (*clip)[4])
 {

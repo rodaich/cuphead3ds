@@ -149,6 +149,16 @@ bool cup_original_device_boot_submit_opening_mesh(CupOriginalDeviceBoot *b,uint3
     ++r->next_order;
     return true;
 }
+static const uint32_t live_matrix[3][4]={{1u}};
+int cup_u_capture_opening_sprite_projection(uint32_t g,uint64_t frame,const unsigned char *cam,
+    const unsigned char *ct,const unsigned char *spr,const unsigned char *rt,uint32_t aspect,
+    const uint32_t (*matrix)[4],CupSpriteOrthoProjection *out)
+{
+    assert(g==generation && frame==boot.session.frame && cam==&camera_obj &&
+        ct==&camera_obj && rt==spr && matrix==live_matrix && aspect==0x3f800000u);
+    *out=(CupSpriteOrthoProjection){.generation=g,.frame=frame,.camera=cam,.renderer=spr};
+    return 1;
+}
 static int capture(void *ctx,const CupOpeningCameraComponents *cam,uint32_t g,uint32_t e,
     uint32_t frame,uint32_t rev,CupOpeningDrawPlan3ds *p)
 {
@@ -160,8 +170,13 @@ static int capture(void *ctx,const CupOpeningCameraComponents *cam,uint32_t g,ui
         assert(!cup_opening_draw_3ds_resolve_row(&draw,cam,g,e,frame,rev+1,&views[0],0,&out));
         assert(!cup_opening_draw_3ds_resolve_row(&draw,cam,g,e,frame,rev,&views[0],1,&out));
         assert(out.route==rows[1].route && out.mesh==rows[1].mesh && out.projection==rows[1].projection);
+        CupSpriteOrthoProjection staged={.frame=99};
+        assert(!cup_opening_draw_3ds_capture_row(&draw,cam,g,e,frame,rev,&camera_obj,
+            &renderer[0],&renderer[0],0x3f800000u,live_matrix,1,&staged,&out));
+        assert(staged.frame==99 && out.projection==rows[1].projection);
         for (uint32_t i=0;i<2;++i)
-            if (!cup_opening_draw_3ds_resolve_row(&draw,cam,g,e,frame,rev,&views[i],i,&source_rows[i]))
+            if (!cup_opening_draw_3ds_capture_row(&draw,cam,g,e,frame,rev,&camera_obj,
+                &renderer[i],&renderer[i],0x3f800000u,live_matrix,i,&views[i],&source_rows[i]))
                 return 0;
     }
     if (clear_only) {

@@ -129,6 +129,28 @@ int cup_opening_draw_3ds_resolve_row(CupOpeningDraw3ds *s,const CupOpeningCamera
     return 1;
 }
 
+int cup_opening_draw_3ds_capture_row(CupOpeningDraw3ds *s,const CupOpeningCameraComponents *camera,
+    uint32_t g,uint32_t epoch,uint32_t frame,uint32_t revision,const unsigned char *camera_transform,
+    const unsigned char *renderer,const unsigned char *renderer_transform,uint32_t aspect,
+    const uint32_t (*matrix)[4],uint32_t ordinal,CupSpriteOrthoProjection *projection,
+    CupOpeningDrawRow3ds *out)
+{
+    if (!s || s->owner!=s || !s->busy || !s->capturing || !camera || !projection || !out ||
+        !current(s,camera,g,epoch,frame,revision)) return 0;
+    const uintptr_t p=(uintptr_t)projection,r=(uintptr_t)out;
+    if (p<=r?r-p<sizeof(*projection):p-r<sizeof(*out)) return 0;
+    CupSpriteOrthoProjection staged;
+    CupOpeningDrawRow3ds selected;
+    if (!cup_u_capture_opening_sprite_projection(g,frame,camera->camera,camera_transform,renderer,
+            renderer_transform,aspect,matrix,&staged) ||
+        !cup_opening_draw_3ds_resolve_row(s,camera,g,epoch,frame,revision,&staged,ordinal,&selected))
+        return 0;
+    *projection=staged;
+    selected.projection=projection;
+    *out=selected;
+    return 1;
+}
+
 int cup_opening_draw_3ds_render(void *context,const CupOpeningCameraComponents *camera)
 {
     CupOpeningDraw3ds *s=context;

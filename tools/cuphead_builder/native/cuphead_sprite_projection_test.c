@@ -145,6 +145,25 @@ int main(void)
     pica[0].clip[0]=7.0f;
     if (cup_u_pack_opening_sprite_vertices(&projected,22,0x40000000u,points,attributes,2,pica) ||
         pica[0].clip[0]!=7.0f) return 14;
+    const uint32_t g=cup_rt_generation();
+    static CupSpriteOrthoProjection captured;
+    captured.frame=99;
+    if (!cup_u_publish_gameobject_active_self(co,0) ||
+        cup_u_capture_opening_sprite_projection(g,22,c,ct,r,rt,0x40000000u,projected.sprite_local_to_world,&captured) ||
+        captured.frame!=99 || !cup_u_publish_gameobject_active_self(co,1) ||
+        cup_u_capture_opening_sprite_projection(g,22,c,rt,r,ct,0x40000000u,projected.sprite_local_to_world,&captured) ||
+        cup_u_capture_opening_sprite_projection(g,22,c,ct,r,rt,0,projected.sprite_local_to_world,&captured) ||
+        cup_u_capture_opening_sprite_projection(g+1,22,c,ct,r,rt,0x40000000u,projected.sprite_local_to_world,&captured) ||
+        captured.frame!=99 ||
+        !cup_u_capture_opening_sprite_projection(g,22,c,ct,r,rt,0x40000000u,projected.sprite_local_to_world,&captured) ||
+        captured.sprite_local_to_world[0][1]!=0x3f000000u || captured.world_to_gpu_clip[0][0] ||
+        captured.frame!=22 || captured.camera_transform!=ct || captured.renderer_transform!=rt ||
+        cup_u_project_orthographic_sprite(&captured,400,240,22,points,2,out))
+        return 16;
+    attributes[1].uv[0]=0;
+    if (!cup_u_pack_opening_sprite_vertices(&captured,22,0x40000000u,points,attributes,2,pica) ||
+        pica[0].clip[0]!=2.0f || pica[1].clip[0]!=2.5f)
+        return 17;
     if (!check_packet(&projected)) return 15;
     if (!cup_rt_bind_arena(other,sizeof other) ||
         cup_u_project_orthographic_sprite(&projected,400,240,22,points,2,out) || out[0][0]!=7)

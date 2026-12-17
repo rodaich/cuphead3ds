@@ -35,6 +35,16 @@ typedef struct {
 int cup_u_project_orthographic_sprite(const CupSpriteOrthoProjection *,uint32_t width,uint32_t height,
     uint64_t frame,const uint32_t (*local_xyz)[3],uint32_t count,float (*clip)[4]);
 
+/* Capture native scene state for an observed opening draw. The caller
+ * supplies the actual transform handles and renderer matrix from that draw,
+ * and must independently attest the stock camera/viewport and matrix identity.
+ * No inferred local-to-world matrix or generic world-to-clip snapshot. */
+int cup_u_capture_opening_sprite_projection(uint32_t generation,uint64_t frame,
+    const unsigned char *camera,const unsigned char *camera_transform,
+    const unsigned char *renderer,const unsigned char *renderer_transform,
+    uint32_t aspect_binary32,const uint32_t (*observed_local_to_world)[4],
+    CupSpriteOrthoProjection *);
+
 typedef struct {
     uint32_t uv[2],rgba[4];
 } CupOpeningSpriteAttributes;
