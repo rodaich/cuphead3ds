@@ -27,7 +27,7 @@ def _stamp(status):
     return (status.st_dev,status.st_ino,status.st_size,status.st_mtime_ns,status.st_ctime_ns)
 
 
-def read_payload_bundle(path, expected_stamp, visit):
+def read_payload_bundle(path, expected_stamp, visit, *, resource_kind="texture"):
     """Load one bounded UnityFS archive; report only exact raw member readers."""
     from UnityPy import Environment
     from UnityPy.files.BundleFile import BundleFile
@@ -68,7 +68,8 @@ def read_payload_bundle(path, expected_stamp, visit):
         stream.seek(0)
         bundle=PayloadBundle(EndianBinaryReader(stream),Environment(),name=path.name)
         def read_companion(cab,name,offset,size):
-            expected=cab+".resS"
+            require(resource_kind in ("texture","audio"),"unverified_bundle_stream_namespace")
+            expected=cab+(".resS" if resource_kind=="texture" else ".resource")
             # UnityFS stream URI plus bare member are accepted only when both
             # name the exact companion of the authenticated serialized CAB.
             require(name in (expected,f"archive:/{cab}/{expected}"),

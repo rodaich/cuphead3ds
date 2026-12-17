@@ -1,5 +1,6 @@
 """Read original title preload names from the closed loaders' serialized databases."""
 import argparse
+import json
 from contextlib import contextmanager
 from hashlib import sha256
 from pathlib import Path, PurePosixPath
@@ -387,9 +388,12 @@ def main(argv=None):
     p.add_argument("--private-source",type=Path,required=True)
     p.add_argument("--private-routes",type=Path)
     p.add_argument("--private-bundle-catalog",type=Path)
+    p.add_argument("--private-music-pcm",type=Path)
     args=p.parse_args(argv)
     if args.private_bundle_catalog is not None and args.private_routes is None:
         p.error("--private-bundle-catalog requires --private-routes")
+    if args.private_music_pcm is not None and args.private_routes is None:
+        p.error("--private-music-pcm requires --private-routes")
     phase="managed_route"
     try:
         import UnityPy
@@ -430,6 +434,14 @@ def main(argv=None):
                           for (_,entries),bank in zip(rows,dlc,strict=True) for name in entries or ())
             print(f"Original title bundle routes: atlas={verified[0]} music={verified[1]} loaded=false "
                   f"dlc_locations={dlc_count}")
+            if args.private_music_pcm is not None:
+                from .cuphead_title_bundle_pcm import pack_music
+                phase="title_music_pcm"
+                doc=json.loads(args.private_routes.read_text(encoding="ascii"))
+                need(doc["schema"]=="cuphead-original-title-bundles-v3" and
+                     doc["banks"][1]["loader"]==0x020003af)
+                count=pack_music(root,doc["banks"][1]["rows"],args.private_music_pcm)
+                print(f"Original title music PCM: clips={count} playback=false")
     except SOURCE_ERRORS as exc:
         if isinstance(exc,SourceError) and str(exc) in SAFE_REPORT_PHASES:
             phase=str(exc)
