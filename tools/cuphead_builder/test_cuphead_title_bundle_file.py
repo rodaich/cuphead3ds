@@ -105,13 +105,13 @@ class TitleBundleFileTests(unittest.TestCase):
     def test_unityfs_index_locates_exact_cab(self):
         import struct
 
-        def index(cabs):
+        def index(cabs,blocks=((16,16,0),)):
             nodes=b"".join(struct.pack(">QQI",offset,size,4)+name+b"\0"
                            for name,offset,size in cabs)
-            return b"\0"*16+struct.pack(">IIIHI",1,16,16,0,len(cabs))+nodes
+            table=b"".join(struct.pack(">IIH",*block) for block in blocks)
+            return b"\0"*16+struct.pack(">I",len(blocks))+table+struct.pack(">I",len(cabs))+nodes
 
-        def archive(directory,flags,encode):
-            data=bytes(range(16))
+        def archive(directory,flags,encode,data=bytes(range(16))):
             wire=encode(directory)
             header=b"UnityFS\0"+struct.pack(">I",6)+b"5.x.x\x002017.4.9f1\0"
             header+=struct.pack(">QIII",len(header)+20+len(wire)+len(data),len(wire),len(directory),flags)
@@ -139,11 +139,25 @@ int main(int argc,char **argv)
     CupTitleBundleCab found={0};
     unsigned char packed[512],decoded[512];
     const int ok=cup_title_bundle_locate_cab(&bundle,packed,sizeof(packed),decoded,sizeof(decoded),&found);
-    if (ok!=atoi(argv[3])) return 4;
-    if (ok && (found.block_count!=1 || found.cab_offset!=2 || found.cab_bytes!=7 ||
-               found.data_bytes!=16 || found.logical_bytes!=16 ||
+    const int want=atoi(argv[3]);
+    if (ok!=(want!=0)) return 4;
+    if (ok && ((found.block_count!=1 && found.block_count!=2) ||
+               found.cab_offset!=2 || found.cab_bytes!=7 || found.logical_bytes!=16 ||
                ftell(stream)!=(long)found.data_offset || fgetc(stream)!=0)) return 5;
     if (!ok && (found.data_bytes || found.cab_bytes)) return 6;
+    if (ok) {
+        unsigned char block[64],raw[64],bytes[9];
+        memset(bytes,0xff,sizeof(bytes));
+        if (cup_title_bundle_read_cab(&found,6,bytes+1,2,block,sizeof(block),raw,sizeof(raw)) ||
+            cup_title_bundle_read_cab(&found,0,decoded,1,block,sizeof(block),raw,sizeof(raw))) return 7;
+        /* The first four CAB bytes lie in a stored block, even when a
+           separate compressed block not in the requested range is bad. */
+        if (!cup_title_bundle_read_cab(&found,0,bytes+1,4,NULL,0,NULL,0) ||
+            memcmp(bytes+1,"\x02\x03\x04\x05",4)) return 8;
+        const int read=cup_title_bundle_read_cab(&found,0,bytes+1,7,block,sizeof(block),raw,sizeof(raw));
+        if (read!=(want==1) || bytes[0]!=0xff || bytes[8]!=0xff ||
+            (read && memcmp(bytes+1,"\x02\x03\x04\x05\x06\x07\x08",7))) return 9;
+    }
     return fclose(stream)!=0;
 }
 """
@@ -164,7 +178,11 @@ int main(int argc,char **argv)
                                  "666978747572651d00410000000a0600d0000004000000046f7468657200")
             duplicate=index([(b"CAB-fixture",2,7),(b"CAB-fixture",10,4)])
             out_of_range=index([(b"CAB-fixture",2,17)])
+            compressed_tail=b"\xa0"+bytes(range(6,16))
+            mixed=index([(b"CAB-fixture",2,7)],((6,6,0),(10,len(compressed_tail),2)))
             for contents,cab,want in (
+                (archive(mixed,194,literals,bytes(range(6))+compressed_tail),"CAB-fixture",1),
+                (archive(mixed,194,literals,bytes(range(6))+b"\0"*len(compressed_tail)),"CAB-fixture",-1),
                 (archive(normal,64,lambda x:x),"CAB-fixture",1),
                 (archive(normal,194,literals),"CAB-fixture",1),
                 (archive(normal,194,lambda _:packed),"CAB-fixture",1),

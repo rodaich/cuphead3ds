@@ -25,6 +25,12 @@ int cup_title_bundle_close(CupTitleBundleFile *);
 typedef struct {
     uint32_t data_offset,data_bytes,logical_bytes;
     uint32_t cab_offset,cab_bytes,block_count;
+    /* Borrowed from the authenticated stream and untouched decoded index. */
+    const CupTitleBundleFile *bundle;
+    const CupTitleBundleRow *row;
+    FILE *stream;
+    const unsigned char *index;
+    uint32_t index_bytes;
 } CupTitleBundleCab;
 
 /* Read the bounded UnityFS v6 directory for the already authenticated stream.
@@ -33,4 +39,10 @@ typedef struct {
  * the exact serialized file; it does not decode payload blocks or objects. */
 int cup_title_bundle_locate_cab(const CupTitleBundleFile *,void *,uint32_t,
     void *,uint32_t,CupTitleBundleCab *);
+/* CAB-relative range, on the same live stream and intact index workspace.
+ * Only compressed blocks intersecting the range need the two block scratch
+ * buffers. The caller must discard output on failure (which may be partial);
+ * no bytes outside the requested destination extent are touched. */
+int cup_title_bundle_read_cab(const CupTitleBundleCab *,uint32_t,void *,uint32_t,
+    void *,uint32_t,void *,uint32_t);
 #endif

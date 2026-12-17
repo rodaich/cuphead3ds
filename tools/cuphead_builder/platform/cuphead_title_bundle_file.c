@@ -88,13 +88,13 @@ static int read_string(FILE *file,char *text,size_t capacity)
     return 0;
 }
 
-static int extend(const unsigned char **p,const unsigned char *end,uint32_t *length)
+static int extend(const unsigned char **p,const unsigned char *end,uint32_t *length,uint32_t limit)
 {
     unsigned value;
     do {
         if (*p==end) return 0;
         value=*(*p)++;
-        if (value>MAX_INDEX_BYTES-*length) return 0;
+        if (*length>limit || value>limit-*length) return 0;
         *length+=value;
     } while (value==255u);
     return 1;
@@ -102,14 +102,14 @@ static int extend(const unsigned char **p,const unsigned char *end,uint32_t *len
 
 /* Raw independent LZ4 blocks: no frame header or external dictionary.
  * Format reference: https://github.com/lz4/lz4/blob/dev/doc/lz4_Block_format.md */
-static int index_lz4(const unsigned char *p,uint32_t packed,unsigned char *out,uint32_t bytes)
+static int block_lz4(const unsigned char *p,uint32_t packed,unsigned char *out,uint32_t bytes)
 {
     const unsigned char *end=p+packed;
     uint32_t written=0;
     while (p<end) {
         const unsigned token=*p++;
         uint32_t literal=token>>4,match=token&15u;
-        if (literal==15u && !extend(&p,end,&literal)) return 0;
+        if (literal==15u && !extend(&p,end,&literal,bytes)) return 0;
         if (literal>(uint32_t)(end-p) || literal>bytes-written) return 0;
         memcpy(out+written,p,literal);
         written+=literal;
@@ -118,7 +118,7 @@ static int index_lz4(const unsigned char *p,uint32_t packed,unsigned char *out,u
         if (end-p<2) return 0;
         const uint32_t distance=(uint32_t)p[0] | (uint32_t)p[1]<<8;
         p+=2;
-        if (!distance || distance>written || (match==15u && !extend(&p,end,&match))) return 0;
+        if (!distance || distance>written || (match==15u && !extend(&p,end,&match,bytes))) return 0;
         match+=4u;
         if (match>bytes-written) return 0;
         while (match--) {
@@ -200,10 +200,71 @@ int cup_title_bundle_locate_cab(const CupTitleBundleFile *bundle,void *compresse
     } else {
         const uintptr_t a=(uintptr_t)compressed,b=(uintptr_t)decoded;
         if (packed>packed_cap || (a<=b?b-a<packed:a-b<raw) ||
-            fread(compressed,1,packed,file)!=packed || !index_lz4(compressed,packed,decoded,raw)) return 0;
+            fread(compressed,1,packed,file)!=packed || !block_lz4(compressed,packed,decoded,raw)) return 0;
     }
     if (!parse_index(decoded,raw,bundle->row->cab,&found) ||
         fseek(file,(long)found.data_offset,SEEK_SET)) return 0;
+    found.bundle=bundle; found.row=bundle->row; found.stream=file;
+    found.index=decoded; found.index_bytes=raw;
     *out=found;
     return 1;
+}
+
+#define MAX_COMPRESSED_BLOCK_BYTES (UINT32_C(8)<<20)
+
+static int disjoint(const void *a,uint32_t a_bytes,const void *b,uint32_t b_bytes)
+{
+    const uintptr_t x=(uintptr_t)a,y=(uintptr_t)b;
+    return x<=y?y-x>=a_bytes:x-y>=b_bytes;
+}
+
+int cup_title_bundle_read_cab(const CupTitleBundleCab *cab,uint32_t offset,void *output,uint32_t count,
+    void *packed_scratch,uint32_t packed_cap,void *raw_scratch,uint32_t raw_cap)
+{
+    if (!cab || !cab->bundle || !cab->stream || cab->bundle->stream!=cab->stream ||
+        !cab->row || cab->bundle->row!=cab->row ||
+        !cab->index || cab->index_bytes<24u || cab->index_bytes>MAX_INDEX_BYTES ||
+        !cab->block_count || cab->block_count>16384u || cab->block_count>(cab->index_bytes-24u)/10u ||
+        be32(cab->index+16u)!=cab->block_count || !output || !count ||
+        offset>cab->cab_bytes || count>cab->cab_bytes-offset ||
+        cab->logical_bytes>MAX_LOGICAL_BYTES || cab->cab_offset>cab->logical_bytes ||
+        cab->cab_bytes>cab->logical_bytes-cab->cab_offset ||
+        cab->data_offset>cab->bundle->row->bytes || cab->data_bytes>cab->bundle->row->bytes-cab->data_offset ||
+        !disjoint(output,count,cab->index,cab->index_bytes)) return 0;
+    const uint32_t start=cab->cab_offset+offset,end=start+count;
+    uint32_t disk=0,logical=0,written=0;
+    const unsigned char *b=cab->index+20u;
+    unsigned char *dst=output;
+    FILE *file=cab->stream;
+    for (uint32_t i=0;i<cab->block_count && written<count;++i,b+=10u) {
+        const uint32_t raw=be32(b),packed=be32(b+4u),flags=(uint32_t)b[8]<<8|b[9],codec=flags&63u;
+        if (!raw || !packed || raw>cab->logical_bytes-logical || packed>cab->data_bytes-disk ||
+            (flags&~UINT32_C(0x7f)) || (codec!=0u && codec!=2u && codec!=3u) ||
+            (!codec && raw!=packed)) return 0;
+        const uint32_t hi=logical+raw;
+        if (start<hi && logical<end) {
+            const uint32_t from=(start>logical?start:logical)-logical;
+            const uint32_t to=(end<hi?end:hi)-logical;
+            const uint32_t n=to-from;
+            const uint32_t position=cab->data_offset+disk;
+            if (!codec) {
+                if (fseek(file,(long)(position+from),SEEK_SET) ||
+                    fread(dst+written,1,n,file)!=n) return 0;
+            } else {
+                if (!packed_scratch || !raw_scratch || packed>packed_cap || raw>raw_cap ||
+                    raw>MAX_COMPRESSED_BLOCK_BYTES || packed>MAX_COMPRESSED_BLOCK_BYTES ||
+                    !disjoint(packed_scratch,packed,raw_scratch,raw) ||
+                    !disjoint(cab->index,cab->index_bytes,packed_scratch,packed) ||
+                    !disjoint(cab->index,cab->index_bytes,raw_scratch,raw) ||
+                    !disjoint(output,count,packed_scratch,packed) || !disjoint(output,count,raw_scratch,raw) ||
+                    fseek(file,(long)position,SEEK_SET) || fread(packed_scratch,1,packed,file)!=packed ||
+                    !block_lz4(packed_scratch,packed,raw_scratch,raw)) return 0;
+                memcpy(dst+written,(unsigned char *)raw_scratch+from,n);
+            }
+            written+=n;
+        }
+        disk+=packed;
+        logical=hi;
+    }
+    return written==count;
 }
