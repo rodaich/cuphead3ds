@@ -216,13 +216,28 @@ int main(int argc,char **argv)
             return (struct.pack(">IIII",len(meta),data_start+8,version,data_start-int(overlap))+
                     b"\0"*4+meta+b"awayHERE")
 
-        def wrap(serialized):
+        def wrap(serialized,compressed):
+            def literals(v):
+                n=len(v)
+                return ((bytes((n<<4,)) if n<15 else bytes((240,))+
+                        b"\xff"*((n-15)//255)+bytes(((n-15)%255,)))+v)
             bytes_=len(serialized)
-            index=(b"\0"*16+struct.pack(">IIIHI",1,bytes_,bytes_,0,1)+
-                   struct.pack(">QQI",0,bytes_,4)+b"CAB-object\0")
+            if compressed:
+                # A compressed block includes the CAB header and half the
+                # metadata. A larger neighboring compressed block outside
+                # the CAB must not inflate the object lookup's RAM budget.
+                a=serialized[:60]
+                b=serialized[60:]
+                blocks=[(a,literals(a),2),(b,b,0),(bytes(600),literals(bytes(600)),2)]
+            else:
+                blocks=[(serialized,serialized,0)]
+            index=(b"\0"*16+struct.pack(">I",len(blocks))+
+                   b"".join(struct.pack(">IIH",len(raw),len(wire),codec) for raw,wire,codec in blocks)+
+                   struct.pack(">IQQI",1,0,bytes_,4)+b"CAB-object\0")
+            wire=b"".join(wire for _,wire,_ in blocks)
             header=b"UnityFS\0"+struct.pack(">I",6)+b"5.x.x\x002017.4.9f1\0"
-            header+=struct.pack(">QIII",len(header)+20+len(index)+bytes_,len(index),len(index),64)
-            return header+index+serialized
+            header+=struct.pack(">QIII",len(header)+20+len(index)+len(wire),len(index),len(index),64)
+            return header+index+wire
 
         driver=r"""
 #include "cuphead_title_bundle_file.h"
@@ -230,18 +245,26 @@ int main(int argc,char **argv)
 #include <string.h>
 int main(int argc,char **argv)
 {
-    if (argc!=4) return 2;
+    if (argc!=5) return 2;
     FILE *stream=fopen(argv[1],"rb");
     if (!stream || fseek(stream,0,SEEK_END)) return 3;
     CupTitleBundleRow row={.bytes=(uint32_t)ftell(stream),.cab="CAB-object",.path_id_bits=UINT64_MAX};
     const int atlas=atoi(argv[2]);
     CupTitleBundleFile bundle={stream,&row,atlas?0x020003b2u:0x020003afu};
     CupTitleBundleCab found={0};
-    unsigned char packed[512],decoded[512],metadata[2048],payload[4];
+    unsigned char packed[512],decoded[512],raw[512],metadata[2048],payload[4];
     if (!cup_title_bundle_locate_cab(&bundle,packed,sizeof(packed),decoded,sizeof(decoded),&found)) return 4;
     CupTitleCabObject object={0};
-    const int ok=cup_title_cab_find_object(&found,metadata,sizeof(metadata),
-                                          packed,sizeof(packed),NULL,0,&object);
+    CupTitleCabObjectWorkspace size={0};
+    const int compressed=atoi(argv[4]);
+    const int planned=cup_title_cab_object_workspace(&found,packed,sizeof(packed),raw,sizeof(raw),&size);
+    if ((atoi(argv[3]) && !planned) || (!planned && (size.packed || size.raw || size.metadata))) return 7;
+    if (planned && (size.packed!=(compressed?62u:0u) || size.raw!=(compressed?60u:0u) ||
+        !size.metadata || size.metadata>=sizeof(metadata))) return 8;
+    const int ok=cup_title_cab_find_object(&found,metadata,size.metadata,
+                                          packed,size.packed,raw,size.raw,&object);
+    if (ok && cup_title_cab_find_object(&found,metadata,size.metadata-1,
+                                        packed,size.packed,raw,size.raw,&object)) return 9;
     if (ok!=atoi(argv[3]) || (!ok && object.bytes)) return 5;
     if (ok && (object.bytes!=sizeof(payload) || object.path_id_bits!=UINT64_MAX ||
         object.class_id!=(atlas?687078895u:83u) ||
@@ -269,5 +292,6 @@ int main(int argc,char **argv)
             ):
                 with self.subTest(atlas=atlas,want=want,bytes=len(serialized)):
                     path=tmp/"archive"
-                    path.write_bytes(wrap(serialized))
-                    subprocess.run([str(exe),str(path),str(atlas),str(want)],check=True)
+                    for compressed in (0,1):
+                        path.write_bytes(wrap(serialized,compressed))
+                        subprocess.run([str(exe),str(path),str(atlas),str(want),str(compressed)],check=True)

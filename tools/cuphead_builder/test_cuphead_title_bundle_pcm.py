@@ -180,8 +180,10 @@ int main(int argc,char **argv) {
                   ("title_music_pcm","title_music_pcm_check","title_bundle_file")),
                 str(native/"cuphead_sha256.c"),"-o",str(verifier)],check=True)
             check=[str(verifier),str(tmp),str(directory)]
-            self.assertEqual(subprocess.check_output(check,text=True).strip(),
-                "Original title music bank: tracks=2 authenticated=true playback=false")
+            lines=subprocess.check_output(check,text=True).splitlines()
+            self.assertEqual(lines[0], "Original title music bank: tracks=2 authenticated=true playback=false")
+            self.assertEqual(len(lines),2)
+            self.assertRegex(lines[1],r"^Original title music CAB reusable scratch: bytes=[1-9][0-9]*$")
             track=directory/"music-0001.pcm16"
             correct=track.read_bytes()
             track.write_bytes((directory/"music-0000.pcm16").read_bytes())

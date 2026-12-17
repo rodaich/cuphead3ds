@@ -330,6 +330,49 @@ static int find_object(const unsigned char *base,uint32_t size,uint32_t data_off
     return 1;
 }
 
+static int object_header(const CupTitleBundleCab *cab,void *packed,uint32_t packed_cap,
+    void *raw,uint32_t raw_cap,uint32_t *metadata_bytes,uint32_t *data_offset)
+{
+    unsigned char h[20];
+    if (!cup_title_bundle_read_cab(cab,0,h,sizeof(h),packed,packed_cap,raw,raw_cap) ||
+        be32(h+4)!=cab->cab_bytes || be32(h+8)!=17u || be32(h+16)!=0u) return 0;
+    const uint32_t bytes=be32(h),offset=be32(h+12);
+    if (!bytes || bytes>MAX_CAB_METADATA_BYTES || offset<sizeof(h) ||
+        offset>cab->cab_bytes || bytes>offset-sizeof(h)) return 0;
+    *metadata_bytes=bytes;
+    *data_offset=offset;
+    return 1;
+}
+
+int cup_title_cab_object_workspace(const CupTitleBundleCab *cab,
+    void *packed,uint32_t packed_cap,void *raw,uint32_t raw_cap,
+    CupTitleCabObjectWorkspace *out)
+{
+    uint32_t bytes,data_offset;
+    if (!out || !object_header(cab,packed,packed_cap,raw,raw_cap,&bytes,&data_offset)) return 0;
+    CupTitleCabObjectWorkspace need={.metadata=bytes};
+    const uint32_t start=cab->cab_offset,end=start+20u+bytes;
+    uint32_t logical=0,disk=0;
+    const unsigned char *b=cab->index+20u;
+    for (uint32_t i=0;i<cab->block_count && logical<end;++i,b+=10u) {
+        const uint32_t n=be32(b),p=be32(b+4u),flags=(uint32_t)b[8]<<8|b[9],codec=flags&63u;
+        if (!n || !p || n>cab->logical_bytes-logical || p>cab->data_bytes-disk ||
+            (flags&~UINT32_C(0x7f)) || (codec!=0u && codec!=2u && codec!=3u) || (!codec && n!=p))
+            return 0;
+        const uint32_t next=logical+n;
+        if (start<next && codec) {
+            if (n>MAX_COMPRESSED_BLOCK_BYTES || p>MAX_COMPRESSED_BLOCK_BYTES) return 0;
+            if (need.raw<n) need.raw=n;
+            if (need.packed<p) need.packed=p;
+        }
+        logical=next;
+        disk+=p;
+    }
+    if (logical<end) return 0;
+    *out=need;
+    return 1;
+}
+
 int cup_title_cab_find_object(const CupTitleBundleCab *cab,void *metadata,uint32_t metadata_cap,
     void *packed,uint32_t packed_cap,void *raw,uint32_t raw_cap,CupTitleCabObject *out)
 {
@@ -340,12 +383,9 @@ int cup_title_cab_find_object(const CupTitleBundleCab *cab,void *metadata,uint32
     case UINT32_C(0x020003af): class_id=83u; break; /* AudioClip */
     default: return 0;
     }
-    unsigned char h[20];
-    if (!cup_title_bundle_read_cab(cab,0,h,sizeof(h),packed,packed_cap,raw,raw_cap) ||
-        be32(h+4)!=cab->cab_bytes || be32(h+8)!=17u || be32(h+16)!=0u) return 0;
-    const uint32_t bytes=be32(h),data_offset=be32(h+12);
-    if (!bytes || bytes>metadata_cap || bytes>MAX_CAB_METADATA_BYTES ||
-        data_offset<sizeof(h) || data_offset>cab->cab_bytes || bytes>data_offset-sizeof(h) ||
-        !cup_title_bundle_read_cab(cab,sizeof(h),metadata,bytes,packed,packed_cap,raw,raw_cap)) return 0;
+    uint32_t bytes,data_offset;
+    if (!object_header(cab,packed,packed_cap,raw,raw_cap,&bytes,&data_offset) ||
+        bytes>metadata_cap ||
+        !cup_title_bundle_read_cab(cab,20u,metadata,bytes,packed,packed_cap,raw,raw_cap)) return 0;
     return find_object(metadata,bytes,data_offset,cab->cab_bytes,cab->row->path_id_bits,class_id,out);
 }

@@ -51,6 +51,16 @@ typedef struct {
     uint32_t class_id,cab_offset,bytes;
 } CupTitleCabObject;
 
+typedef struct {
+    uint32_t packed,raw,metadata;
+} CupTitleCabObjectWorkspace;
+/* Report the scratch extents for this exact CAB's object table, not for the
+ * entire UnityFS bundle. The caller still needs enough initial scratch to
+ * decompress a block containing the v17 header. Zero block sizes mean the
+ * object table requires no LZ4 buffers. Does not admit an object. */
+int cup_title_cab_object_workspace(const CupTitleBundleCab *,
+    void *,uint32_t,void *,uint32_t,CupTitleCabObjectWorkspace *);
+
 /* Resolve the exact catalog object in a Unity 2017 little-endian SerializedFile
  * v17. Metadata scratch is separate from both block scratch buffers and the
  * validated index. Returns an object span, not a decoded Unity instance. */

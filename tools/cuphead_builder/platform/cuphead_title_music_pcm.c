@@ -34,9 +34,9 @@ const CupTitleMusicPcmTrack *cup_title_music_pcm_select(const CupTitleMusicPcmCa
     return track;
 }
 
-const CupTitleMusicPcmTrack *cup_title_music_pcm_authenticate(const CupTitleMusicPcmCatalog *pcm,
+const CupTitleMusicPcmTrack *cup_title_music_pcm_authenticate_measured(const CupTitleMusicPcmCatalog *pcm,
     const CupTitleBundleCatalog *original,uint32_t ordinal,const uint16_t *key,uint32_t units,
-    uint32_t location,const char *directory,const CupTitleMusicWorkspaces *w)
+    uint32_t location,const char *directory,const CupTitleMusicWorkspaces *w,CupTitleCabObjectWorkspace *measured)
 {
     if (!pcm || !original || !w || !pcm->count || pcm->count>64u || ordinal>=pcm->count)
         return NULL;
@@ -57,10 +57,25 @@ const CupTitleMusicPcmTrack *cup_title_music_pcm_authenticate(const CupTitleMusi
     CupTitleBundleCab cab={0};
     CupTitleCabObject object={0};
     const CupTitleMusicPcmTrack *selected=NULL;
+    CupTitleCabObjectWorkspace needed={0};
     if (cup_title_bundle_locate_cab(&file,w->index_packed.data,w->index_packed.capacity,
             w->index.data,w->index.capacity,&cab) &&
-        cup_title_cab_find_object(&cab,w->metadata.data,w->metadata.capacity,
-            w->block_packed.data,w->block_packed.capacity,w->block.data,w->block.capacity,&object))
+        (!measured || (cup_title_cab_object_workspace(&cab,
+            w->block_packed.data,w->block_packed.capacity,w->block.data,w->block.capacity,&needed) &&
+            needed.metadata<=w->metadata.capacity && needed.packed<=w->block_packed.capacity &&
+            needed.raw<=w->block.capacity)) &&
+        cup_title_cab_find_object(&cab,w->metadata.data,measured?needed.metadata:w->metadata.capacity,
+            w->block_packed.data,measured?needed.packed:w->block_packed.capacity,
+            w->block.data,measured?needed.raw:w->block.capacity,&object))
         selected=cup_title_music_pcm_select(pcm,original,ordinal,&file,&object);
-    return cup_title_bundle_close(&file)?selected:NULL;
+    if (!cup_title_bundle_close(&file) || !selected) return NULL;
+    if (measured) *measured=needed;
+    return selected;
+}
+
+const CupTitleMusicPcmTrack *cup_title_music_pcm_authenticate(const CupTitleMusicPcmCatalog *pcm,
+    const CupTitleBundleCatalog *original,uint32_t ordinal,const uint16_t *key,uint32_t units,
+    uint32_t location,const char *directory,const CupTitleMusicWorkspaces *w)
+{
+    return cup_title_music_pcm_authenticate_measured(pcm,original,ordinal,key,units,location,directory,w,NULL);
 }

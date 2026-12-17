@@ -46,13 +46,20 @@ int main(int argc,char **argv)
     const CupTitleBundleBank *bank=&cup_original_title_bundles.banks[1];
     if (!bank->rows || !bank->count || bank->count>64u ||
         bank->count!=cup_original_title_music_pcm.count) return 2;
+    CupTitleCabObjectWorkspace max_cab={0};
     for (uint32_t i=0;i<bank->count;++i) {
         const CupTitleBundleRow *route=bank->rows+i;
-        const CupTitleMusicPcmTrack *track=cup_title_music_pcm_authenticate(&cup_original_title_music_pcm,
-            &cup_original_title_bundles,i,route->key,route->key_units,route->location,argv[1],&w);
+        CupTitleCabObjectWorkspace sizes={0};
+        const CupTitleMusicPcmTrack *track=cup_title_music_pcm_authenticate_measured(&cup_original_title_music_pcm,
+            &cup_original_title_bundles,i,route->key,route->key_units,route->location,argv[1],&w,&sizes);
         if (!track) return 3;
         if (!verify_pcm(argv[2],track)) return 4;
+        if (sizes.packed>max_cab.packed) max_cab.packed=sizes.packed;
+        if (sizes.raw>max_cab.raw) max_cab.raw=sizes.raw;
+        if (sizes.metadata>max_cab.metadata) max_cab.metadata=sizes.metadata;
     }
     printf("Original title music bank: tracks=%lu authenticated=true playback=false\n",(unsigned long)bank->count);
+    printf("Original title music CAB reusable scratch: bytes=%lu\n",
+        (unsigned long)(max_cab.packed+max_cab.raw+max_cab.metadata));
     return 0;
 }
