@@ -56,7 +56,8 @@ def emit(profile):
     codes=",".join(f"0x{action:08x}u" for action,_ in profile.rows)
     values=",\n".join(f"    {{0x{action:08x}u,KEY_{key}}}" for action,key in profile.rows)
     return f'''/* Private builder-generated assignments; no original controller map is assumed. */
-#include "cuphead_3ds_rewired_digital.h"
+#include "cuphead_original_device_boot.h"
+#include "cuphead_object_arena.h"
 #include <3ds/types.h>
 #include <3ds/services/hid.h>
 static const uint32_t cup_profile_action_ids[] = {{{codes}}};
@@ -64,4 +65,41 @@ static const Cup3dsDigitalAction cup_profile_digital_map[] = {{
 {values}
 }};
 enum {{ CUP_PROFILE_ACTION_COUNT = {len(profile.rows)} }};
+
+/* State owned by the private lifecycle provider. Bind only after it has
+ * resolved the actual managed Rewired.Player for this profile's scope.
+ * A tag match alone does not establish that scene association. */
+typedef struct CupProfileDigitalOwner {{
+    const struct CupProfileDigitalOwner *owner;
+    CupRewiredButtonProfile profile;
+    uint32_t generation;
+}} CupProfileDigitalOwner;
+
+static inline int cup_profile_bind_live(CupProfileDigitalOwner *owner,uint32_t generation,
+                                       const unsigned char *receiver)
+{{
+    if (!owner || owner->owner || owner->generation || owner->profile.receiver)
+        return 0;
+    const CupRewiredButtonProfile profile={{receiver,cup_profile_action_ids,CUP_PROFILE_ACTION_COUNT}};
+    if (!cup_3ds_rewired_digital_bind(generation,&profile,cup_profile_digital_map,CUP_PROFILE_ACTION_COUNT))
+        return 0;
+    owner->profile=profile;
+    owner->generation=generation;
+    owner->owner=owner;
+    return 1;
+}}
+
+/* Borrow only from the bound owner. Suitable for a private select_input
+ * callback after scene/receiver admission. No implicit no-Rewired mode. */
+static inline int cup_profile_select_live(const CupProfileDigitalOwner *owner,
+    const Cup3dsHidSample *sample,CupDeviceBootDigitalInput *out)
+{{
+    if (!owner || owner->owner!=owner || !sample || !out || !owner->generation ||
+        owner->generation!=sample->generation || owner->generation!=cup_rt_generation() ||
+        owner->profile.actions!=cup_profile_action_ids || owner->profile.count!=CUP_PROFILE_ACTION_COUNT ||
+        !owner->profile.receiver || cup_rt_typeof(owner->profile.receiver)!=CUP_REWIRED_PLAYER_TAG)
+        return 0;
+    *out=(CupDeviceBootDigitalInput){{&owner->profile,cup_profile_digital_map,CUP_PROFILE_ACTION_COUNT}};
+    return CUP_DEVICE_BOOT_INPUT_DIGITAL;
+}}
 '''
