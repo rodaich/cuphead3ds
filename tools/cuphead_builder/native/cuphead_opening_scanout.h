@@ -6,6 +6,14 @@
 #define CUP_OPENING_SCANOUT_RGBA_BYTES (CUP_OPENING_SCANOUT_W*CUP_OPENING_SCANOUT_H*4u)
 #define CUP_OPENING_SCANOUT_BYTES (CUP_OPENING_SCANOUT_W*CUP_OPENING_SCANOUT_H*3u)
 
+/* Citro3D direct clear word for an already verified linear GPU_RB_RGBA8
+ * target. Caller supplies final RGBA8 bytes; this neither quantizes color
+ * nor admits a camera pass or provides a depth/stencil clear word. */
+static inline uint32_t cup_opening_c3d_clear_rgba8(uint8_t r,uint8_t g,uint8_t b,uint8_t a)
+{
+    return (uint32_t)r<<24 | (uint32_t)g<<16 | (uint32_t)b<<8 | (uint32_t)a;
+}
+
 /* Direct top-screen output for the completed, top-first RGBA8 CPU Blit.
    libctru BGR8 stores each logical column bottom-to-top. No resampling,
    color transform, blending, or in-place conversion. */

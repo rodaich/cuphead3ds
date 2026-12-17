@@ -26,6 +26,7 @@ FIXTURE=r"""
 _Alignas(8) static unsigned char arena[1024];
 static C3D_RenderTarget *target;
 static unsigned frames, loads, changed, proof;
+static uint8_t unpacked[CUP_OPENING_SCANOUT_RGBA_BYTES];
 static uint32_t first_generation;
 
 /* These test colors and camera geometry never enter the game runtime.
@@ -81,11 +82,10 @@ static int probe_readback(C3D_RenderTarget *off,u32 *buffer,unsigned variant,uns
 
 static int probe_tilted_source(C3D_RenderTarget *off,u32 *raw)
 {
-    static uint8_t rgba[CUP_OPENING_SCANOUT_RGBA_BYTES];
     static const struct { unsigned x,y; uint8_t r,g,b; } marks[]={
         {13,31,255,0,0},{361,19,0,255,0},{28,205,0,0,255},{373,221,255,255,255},
         {177,91,255,255,0}};
-    CupOpeningRasterSurface surface={rgba,400,240,1600,sizeof rgba};
+    CupOpeningRasterSurface surface={unpacked,400,240,1600,sizeof unpacked};
     if (!C3D_FrameBegin(0)) return 0;
     C2D_TargetClear(off,C2D_Color32(0,0,0,255));
     C2D_SceneBegin(off);
@@ -100,7 +100,7 @@ static int probe_tilted_source(C3D_RenderTarget *off,u32 *raw)
         !cup_opening_unpack_tilted_gx((const uint8_t *)raw,CUP_OPENING_RT_BYTES,&surface)) return 0;
     for (unsigned y=0;y<surface.height;++y)
         for (unsigned x=0;x<surface.width;++x) {
-            const uint8_t *p=rgba+y*surface.stride+x*4u;
+            const uint8_t *p=unpacked+y*surface.stride+x*4u;
             uint8_t r=0,g=0,b=0;
             for (unsigned i=0;i<sizeof marks/sizeof marks[0];++i)
                 if (x>=marks[i].x-3u && x<marks[i].x+4u &&
@@ -109,6 +109,32 @@ static int probe_tilted_source(C3D_RenderTarget *off,u32 *raw)
                 }
             if (p[0]!=r || p[1]!=g || p[2]!=b || p[3]!=255) return 0;
         }
+    return 1;
+}
+
+/* Exercise the production camera's direct Citro3D clear, not C2D's
+ * separate conversion. Every pixel and alpha byte must match, after the
+ * same GX transfer and top-first unpack used by the opening. */
+static int probe_direct_clear_rgba8(C3D_RenderTarget *off,u32 *raw)
+{
+    static const uint8_t colors[][4]={{23,97,181,39},{243,15,122,210}};
+    CupOpeningRasterSurface surface={unpacked,400,240,1600,sizeof unpacked};
+    const unsigned pixels=surface.width*surface.height;
+    if (off->frameBuf.colorFmt!=GPU_RB_RGBA8 || off->frameBuf.depthFmt!=GPU_RB_DEPTH24_STENCIL8)
+        return 0;
+    for (unsigned n=0;n<sizeof colors/sizeof colors[0];++n) {
+        const uint8_t *c=colors[n];
+        if (!C3D_FrameBegin(0)) return 0;
+        const int bound=C3D_FrameDrawOn(off);
+        if (bound) C3D_RenderTargetClear(off,C3D_CLEAR_ALL,
+            cup_opening_c3d_clear_rgba8(c[0],c[1],c[2],c[3]),0);
+        C3D_FrameEnd(0);
+        if (!bound || !cup_opening_offscreen_3ds_readback(off,raw) ||
+            !cup_opening_unpack_tilted_gx((const uint8_t *)raw,CUP_OPENING_RT_BYTES,&surface)) return 0;
+        for (unsigned i=0;i<pixels;++i)
+            for (unsigned j=0;j<4u;++j)
+                if (unpacked[4u*i+j]!=c[j]) return 0;
+    }
     return 1;
 }
 
@@ -121,13 +147,15 @@ static int calibrate_offscreen(void)
     const int ok=off && buffer && probe_readback(off,buffer,0,&first) &&
         probe_readback(off,buffer,1,&second) && first==second;
     const int tilted=ok && first==27u && probe_tilted_source(off,buffer);
+    const int clear_rgba=tilted && probe_direct_clear_rgba8(off,buffer);
     if (off) C3D_RenderTargetDelete(off);
     if (buffer) linearFree(buffer);
     FILE *f=fopen("sdmc:/sdk-offscreen-readback.txt","wb");
     if (!f) return 0;
-    const int wrote=fprintf(f,"SDK_OFFSCREEN_READBACK_%s flip=%u rgba_offsets=%u,%u,%u,%u tilted=%u\n",
-        ok?"PASS":"FAIL",first>>8,first&3,(first>>2)&3,(first>>4)&3,(first>>6)&3,(unsigned)tilted);
-    return fclose(f)==0 && wrote>=0 && ok && tilted;
+    const int wrote=fprintf(f,"SDK_OFFSCREEN_READBACK_%s flip=%u rgba_offsets=%u,%u,%u,%u tilted=%u clear_rgba=%u\n",
+        clear_rgba?"PASS":"FAIL",first>>8,first&3,(first>>2)&3,(first>>4)&3,(first>>6)&3,(unsigned)tilted,
+        (unsigned)clear_rgba);
+    return fclose(f)==0 && wrote>=0 && ok && tilted && clear_rgba;
 }
 
 int cup_original_startup_open(void) {
