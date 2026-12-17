@@ -35,6 +35,7 @@ on:
       - tools/cuphead_builder/native/cuphead_opening_scanout*
       - tools/cuphead_builder/platform/cuphead_opening_scanout_3ds*
       - tools/cuphead_builder/platform/cuphead_opening_offscreen_3ds*
+      - tools/cuphead_builder/platform/cuphead_opening_surfaces_3ds*
       - tools/cuphead_builder/platform/cuphead_opening_camera_pass_3ds*
       - tools/cuphead_builder/platform/cuphead_opening_targets_3ds*
       - tools/cuphead_builder/native/cuphead_opening_target_lease*
@@ -232,6 +233,10 @@ jobs:
             "$platform"/cuphead_startup_platform_owner_3ds{,_test}.c "$native/cuphead_object_arena.c" \
             -o "$RUNNER_TEMP/cuphead-startup-owner-test"
           "$RUNNER_TEMP/cuphead-startup-owner-test"
+          cc -std=gnu11 -Wall -Wextra -Werror -fsanitize=undefined -fno-sanitize-recover=undefined \
+            -I "$native" -isystem "$CUPHEAD_CTRU_SRC/libctru/include" -isystem "$CUPHEAD_CITRO_SRC/include" \
+            "$platform"/cuphead_opening_surfaces_3ds{,_test}.c -o "$RUNNER_TEMP/cuphead-opening-surfaces-test"
+          "$RUNNER_TEMP/cuphead-opening-surfaces-test"
           cc -std=gnu11 -Wall -Wextra -Werror -fsanitize=undefined \
             -I "$native" -isystem "$CUPHEAD_CTRU_SRC/libctru/include" \
             "$platform"/cuphead_start_fx_file_3ds{,_test}.c "$native"/cuphead_{object_arena,start_fx_payload,sha256}.c \

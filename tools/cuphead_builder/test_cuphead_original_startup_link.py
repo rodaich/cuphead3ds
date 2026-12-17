@@ -133,6 +133,10 @@ class OriginalStartupLinkTests(unittest.TestCase):
                 b"         U cup_startup_provider_mount_3ds_close\n",b"")
             with self.assertRaisesRegex(link.StartupLinkError,"startup_startup_provider_incomplete"):
                 link.validate_roles(roles,"nm")
+            symbols["startup-provider"]=table("startup-provider").replace(
+                b"         U cup_opening_surfaces_3ds_open\n",b"")
+            with self.assertRaisesRegex(link.StartupLinkError,"startup_startup_provider_incomplete"):
+                link.validate_roles(roles,"nm")
             symbols["startup-provider"]=table("startup-provider")+b"00000000 T cup_startup_provider_mount_3ds_open\n"
             with self.assertRaisesRegex(link.StartupLinkError,"startup_sdk_mount_shadowed"):
                 link.validate_roles(roles,"nm")

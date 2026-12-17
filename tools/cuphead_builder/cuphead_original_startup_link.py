@@ -66,6 +66,7 @@ BOOT_SESSION=frozenset({"cup_original_boot_session_open","cup_original_boot_sess
                         "cup_original_boot_session_activate_title","cup_original_boot_session_bind_preloads"})
 SDK_OWNER=frozenset({"cup_startup_platform_owner_3ds_open","cup_startup_platform_owner_3ds_close"})
 SDK_MOUNT=frozenset({"cup_startup_provider_mount_3ds_open","cup_startup_provider_mount_3ds_close"})
+SDK_SURFACES=frozenset({"cup_opening_surfaces_3ds_open","cup_opening_surfaces_3ds_close"})
 RUNTIME=frozenset({"cup_rt_generation","cup_rt_unbind_arena","cup_scene_destination_start","cup_scene_destination_step",
                    "cup_scene_destination_publish_forest","cup_u_first_awake_read_frame_rate",BOOT_MATERIALIZER,BOOT_ADMISSION,
                    CLONE_ADMISSION,CLONE_STRUCTURE,CLONE_RESOURCE,
@@ -88,9 +89,9 @@ ROLES={
         (MANAGED-{"cup_aot_06000d9b","cup_aot_06000d9c","cup_boot_start_pipeline_bind_original"}) |
         {"cup_scene_destination_start","cup_scene_destination_step","cup_scene_destination_publish_forest",
          CLONE_BIND,"cup_root_pack_forest_contract","cup_original_title_bind_sprites",SD_FX_BIND,SD_FX_CLOSE} |
-        SETTINGS_SESSION | CAMERA_ENGINE | CAMERA_LAYOUT | SDK_MOUNT | {CAMERA_COMPOSE} | TARGET_REGISTRATION),
+        SETTINGS_SESSION | CAMERA_ENGINE | CAMERA_LAYOUT | SDK_MOUNT | SDK_SURFACES | {CAMERA_COMPOSE} | TARGET_REGISTRATION),
 }
-SCHEMA="cuphead-original-startup-link-v14"
+SCHEMA="cuphead-original-startup-link-v15"
 ARM_EXPORT=re.compile(r"^(?:[0-9a-fA-F]+\s+)?([A-Za-z])\s+([A-Za-z_.$][\w.$@]*)$")
 SHA=re.compile(r"[0-9a-f]{64}")
 
@@ -153,7 +154,7 @@ def validate_roles(units,nm):
         need(defs<=found and refs<=needed and "main" not in found and not (seen & found),
              "startup_"+role.replace("-","_")+"_incomplete")
         need(not (found & ENTRY_ADAPTER),"startup_entry_adapter_shadowed")
-        need(not (found & (SDK_OWNER | SDK_MOUNT)),"startup_sdk_mount_shadowed")
+        need(not (found & (SDK_OWNER | SDK_MOUNT | SDK_SURFACES)),"startup_sdk_mount_shadowed")
         seen.update(found)
 
 
@@ -199,7 +200,7 @@ def load_inputs(directory,assembly):
     return paths
 
 
-LINK_REQUIRED={CAMERA_COMPOSE} | TARGET_REGISTRATION | TARGET_VALIDATION | CAMERA_ROUTES | MATERIAL_RULES | MATERIAL_ATTACH | MANAGED | SETTINGS_METHODS | SETTINGS_SESSION | CLONE_METHODS | RUNTIME | SUPPORT | PROVIDER | ENTRY_ADAPTER | SDK_MOUNT | TITLE_LOADER | DEVICE_BOOT | CAMERA_METHODS | CAMERA_ENGINE | RENDER_METHODS | {SD_FX_OPEN,SD_FX_CLOSE,"main","aptMainLoop","cup_3ds_hid_poll"}
+LINK_REQUIRED={CAMERA_COMPOSE} | TARGET_REGISTRATION | TARGET_VALIDATION | CAMERA_ROUTES | MATERIAL_RULES | MATERIAL_ATTACH | MANAGED | SETTINGS_METHODS | SETTINGS_SESSION | CLONE_METHODS | RUNTIME | SUPPORT | PROVIDER | ENTRY_ADAPTER | SDK_MOUNT | SDK_SURFACES | TITLE_LOADER | DEVICE_BOOT | CAMERA_METHODS | CAMERA_ENGINE | RENDER_METHODS | {SD_FX_OPEN,SD_FX_CLOSE,"main","aptMainLoop","cup_3ds_hid_poll"}
 
 
 def check_link(elf,link_map,nm):
@@ -223,7 +224,7 @@ def sdk_units(*, private=False):
         "cuphead_original_startup_3ds.c", "cuphead_original_title_loader.c",
         "cuphead_original_startup_adapter_3ds.c", "cuphead_startup_platform_owner_3ds.c", "cuphead_start_fx_file_3ds.c",
         "cuphead_original_device_boot.c", "cuphead_title_pica_session.c", "cuphead_title_bundle_file.c", "cuphead_title_music_pcm.c",
-        "cuphead_opening_scanout_3ds.c", "cuphead_opening_offscreen_3ds.c",
+        "cuphead_opening_scanout_3ds.c", "cuphead_opening_offscreen_3ds.c", "cuphead_opening_surfaces_3ds.c",
         "cuphead_opening_camera_pass_3ds.c", "cuphead_opening_draw_3ds.c", "cuphead_opening_pages_3ds.c"))
     if private:
         platform += (PRIVATE_CAMERA_UNIT, PLATFORM/"cuphead_opening_targets_3ds.c")
