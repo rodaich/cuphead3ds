@@ -266,6 +266,79 @@ class StartupPrefabSourceTests(unittest.TestCase):
                 with self.assertRaisesRegex(ValueError,"boot_behaviour_source_changed"):
                     source_enabled(owners,resources,directory)
 
+    def test_generated_awake_dispatch_requires_exactly_one_completed_original_call(self):
+        import os
+        import shutil
+        import subprocess
+        import tempfile
+        from pathlib import Path
+        from tools.cuphead_builder.cuphead_boot_prefab_abi import emit_source_clone_awake
+
+        cc=shutil.which("cc")
+        if os.name=="nt" or not cc:
+            self.skipTest("requires host C compiler")
+        fixture=r'''
+static unsigned char actor,other,noise;
+static unsigned phase,generation=1,mode,called;
+static CupBootCloneInvokeCuphead saved;
+static void *saved_ticket;
+uint32_t cup_rt_generation(void) { return generation; }
+int cup_boot_prefab_admit_source_clone(uint32_t g,uint32_t c,unsigned char *const *o,uint32_t n,
+    unsigned char *const *p,uint32_t q,const uint8_t *e,uint32_t ne,unsigned char **out)
+{
+    if (g!=generation || c!=9 || phase || !o || n!=1 || !p || q!=1 || !e || ne!=1) return 0;
+    phase=1; *out=&actor; return 1;
+}
+static int instantiate(void *ctx,unsigned char *asset,unsigned char **out)
+{ (void)ctx;(void)asset;(void)out;return 0; }
+static int settings(void *ctx,unsigned char **out)
+{ (void)ctx;(void)out;return 0; }
+CupBootPrefabAwake cup_aot_boot_prefab_awake(unsigned char *receiver,unsigned char *asset,
+    CupBootNoiseInstantiate create,void *cx,CupBootSettingsGetData read,void *rx)
+{
+    if (phase!=2 || receiver!=&actor || asset!=&noise || create!=instantiate || read!=settings ||
+        cx!=&phase || rx!=&phase) return CUP_PREFAB_AWAKE_FAULT;
+    ++called;
+    return mode==4 ? CUP_PREFAB_AWAKE_CONTINUE : CUP_PREFAB_AWAKE_COMPLETE;
+}
+static int schedule(void *ctx,uint32_t g,unsigned char *receiver,unsigned char *const *o,uint32_t n,
+    unsigned char *const *p,uint32_t q,CupBootCloneInvokeCuphead invoke,void *ticket)
+{
+    if (ctx!=&mode || phase!=1 || g!=generation || receiver!=&actor || !o || n!=1 || !p || q!=1) return 0;
+    phase=2;
+    saved=invoke; saved_ticket=ticket;
+    if (mode==1) return 1;
+    if (mode==2) (void)invoke(ticket,&other);
+    const int ok=invoke(ticket,receiver);
+    if (mode==3) (void)invoke(ticket,receiver);
+    if (mode==5) ++generation;
+    return mode==4 ? 1 : ok;
+}
+int main(void)
+{
+    const CupBootCloneAwakeServices services={
+        &noise,instantiate,&phase,settings,&phase,schedule,&mode};
+    unsigned char *owners[]={&other},*components[]={&actor};
+    const uint8_t excluded[]={0};
+    for (mode=0;mode<=5;++mode) {
+        phase=called=0;
+        unsigned char *out=&other;
+        const int ok=cup_boot_prefab_awake_source_clone(generation,9,owners,1,components,1,excluded,1,&services,&out);
+        if (ok!=(mode==0) || out!=(ok ? &actor : &other) || called!=(mode!=1 && mode!=2) ||
+            saved(saved_ticket,&actor)) return 1+(int)mode;
+    }
+    return 0;
+}
+'''
+        native=Path(__file__).with_name("native")
+        with tempfile.TemporaryDirectory() as tmp:
+            source=Path(tmp)/"fixture.c"
+            binary=Path(tmp)/"fixture"
+            source.write_text(emit_source_clone_awake()+fixture,encoding="ascii")
+            subprocess.run([cc,"-std=c11","-Wall","-Wextra","-Werror","-fsanitize=undefined",
+                            "-I",str(native),str(source),"-o",str(binary)],check=True)
+            subprocess.run([str(binary)],check=True)
+
     def test_clone_fixups_bind_all_three_verified_clr_reference_slots(self):
         import os
         from tools.cuphead_builder.cuphead_boot_prefab_fixups import bind_activation_fixups,emit_fixups
@@ -417,6 +490,14 @@ CupBootPrefabAwake cup_aot_boot_prefab_awake(unsigned char *actor,unsigned char 
     return status;
 }
 
+static int dispatch_lifecycle(void *ctx,uint32_t gen,unsigned char *receiver,
+    unsigned char *const *owners,uint32_t owner_count,unsigned char *const *components,uint32_t count,
+    CupBootCloneInvokeCuphead invoke,void *ticket)
+{
+    return ctx==&status && gen==cup_rt_generation() && owner_count==2 && count==9 && owners[0] &&
+        receiver==components[1] && invoke(ticket,receiver);
+}
+
 int main(void)
 {
     static unsigned char *owners[2],*components[9];
@@ -459,7 +540,8 @@ int main(void)
         status=(CupBootPrefabAwake)i;
         expected_actor=components[1];
         expected_noise=expected_transform=components[0];
-        const CupBootCloneAwakeServices services={components[0],noise_test,&calls,settings_test,&status};
+        const CupBootCloneAwakeServices services={
+            components[0],noise_test,&calls,settings_test,&status,dispatch_lifecycle,&status};
         value=components[2];
         if (cup_boot_prefab_awake_source_clone(g,checkpoint,owners,2,components,9,exclusion,9,0,&value) ||
             calls!=i || value!=components[2]) return 10;
@@ -474,7 +556,7 @@ int main(void)
         if (!cup_u_scene_membership_open(g,0,0) || !cup_u_scene_membership_set_complete(g,1)) return 13;
         expected_noise=cup_rt_new(CUP_NATIVE_TRANSFORM,4);
         const CupBootPrefabResourceServices provider={
-            restore,&restore_mode,{expected_noise,noise_test,&calls,settings_test,&status}};
+            restore,&restore_mode,{expected_noise,noise_test,&calls,settings_test,&status,dispatch_lifecycle,&status}};
         resource_key=cup_rt_intern_string(exact_key,16);
         const unsigned before_calls=calls;
         if (!expected_noise || !resource_key ||

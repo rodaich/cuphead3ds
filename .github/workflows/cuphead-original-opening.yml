@@ -20,6 +20,10 @@ on:
       - tools/cuphead_builder/test_cuphead_3ds_rewired_digital.py
       - tools/cuphead_builder/cuphead_3ds_digital_profile.py
       - tools/cuphead_builder/test_cuphead_3ds_digital_profile.py
+      - tools/cuphead_builder/cuphead_boot_prefab_abi.py
+      - tools/cuphead_builder/native/cuphead_boot_prefab_admission.h
+      - tools/cuphead_builder/native/cuphead_boot_prefab_resource_provider.c
+      - tools/cuphead_builder/test_cuphead_startup_prefab_source.py
       - tools/cuphead_builder/cuphead_stage_sprite_sources.py
       - tools/cuphead_builder/*stage_page_archive.py
       - tools/cuphead_builder/*pica_page_geometry.py
@@ -103,6 +107,8 @@ jobs:
         run: ARM11_CC=arm-none-eabi-gcc python -m unittest tools.cuphead_builder.test_cuphead_opening_page_mesh tools.cuphead_builder.test_cuphead_opening_uniform_source tools.cuphead_builder.test_cuphead_opening_pixel_ir tools.cuphead_builder.test_cuphead_opening_vertex_cpu tools.cuphead_builder.test_cuphead_opening_managed_scan tools.cuphead_builder.test_cuphead_opening_fragment_constants
       - name: Verify native nested Camera ownership and authored state
         run: ARM11_CC=arm-none-eabi-gcc python -m unittest tools.cuphead_builder.test_cuphead_opening_camera_forest tools.cuphead_builder.test_cuphead_sprite_projection tools.cuphead_builder.test_cuphead_stage_sprite_sources tools.cuphead_builder.test_cuphead_stage_page_archive tools.cuphead_builder.test_cuphead_pica_page_geometry tools.cuphead_builder.test_cuphead_sprite_uv_observation tools.cuphead_builder.test_cuphead_original_boot_session tools.cuphead_builder.test_cuphead_3ds_rewired_digital tools.cuphead_builder.test_cuphead_3ds_digital_profile
+      - name: Verify boot prefab lifecycle dispatch without game files
+        run: python -m unittest tools.cuphead_builder.test_cuphead_startup_prefab_source.StartupPrefabSourceTests.test_generated_awake_dispatch_requires_exactly_one_completed_original_call
       - name: Verify native opening texture sampling
         run: |
           set -euo pipefail

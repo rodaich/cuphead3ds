@@ -23,12 +23,23 @@ int cup_boot_prefab_admit_source_clone(uint32_t generation,uint32_t allocation_c
     const uint8_t *excluded_by_dontsave,uint32_t exclusion_count,
     unsigned char **receiver_out);
 
+typedef int (*CupBootCloneInvokeCuphead)(void *,unsigned char *);
+typedef int (*CupBootCloneLifecycle)(void *,uint32_t,unsigned char *,
+    unsigned char *const *,uint32_t,unsigned char *const *,uint32_t,
+    CupBootCloneInvokeCuphead,void *);
+
 typedef struct {
     unsigned char *noise_prototype;
     CupBootNoiseInstantiate instantiate_noise;
     void *noise_context;
     CupBootSettingsGetData get_settings;
     void *settings_context;
+    /* Live Unity activation dispatcher, not a presumed cross-object Awake
+     * order. It must execute all eligible original callbacks (including the
+     * renderer) and invoke the private Cuphead entry exactly once, in place.
+     * Both callback and ticket are borrowed for this synchronous call only. */
+    CupBootCloneLifecycle dispatch_lifecycle;
+    void *lifecycle_context;
 } CupBootCloneAwakeServices;
 
 /* Private generated continuation, only when full original Awake was

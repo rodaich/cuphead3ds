@@ -42,7 +42,8 @@ int cup_u_bind_boot_prefab_source_resource(uint32_t generation,
     if (!generation || generation!=cup_rt_generation() || generation==bound.generation ||
         !plan || !plan->source || !plan->literal || !plan->literal_length || plan->literal_length>240u ||
         !plan->materialize || !plan->awake || !plan->restore_behaviours || !services || !services->restore ||
-        !services->awake.noise_prototype || !services->awake.instantiate_noise || !services->awake.get_settings)
+        !services->awake.noise_prototype || !services->awake.instantiate_noise || !services->awake.get_settings ||
+        !services->awake.dispatch_lifecycle)
         return 0;
     const uint32_t owners_count=plan->source->owner_count, count=plan->source->component_count;
     const uint32_t receiver=plan->source->receiver_component_index;

@@ -425,24 +425,55 @@ def emit_source_clone_awake():
     """No synthetic Awake completion: propagate only the original full return."""
     return r'''
 #include "cuphead_boot_prefab_admission.h"
+#include "cuphead_object_arena.h"
+
+typedef struct {
+    CupBootCloneAwakeServices services;
+    unsigned char *receiver;
+    uint32_t generation;
+    uint8_t attempted,complete,fault;
+} CupheadAwakeDispatch;
+static CupheadAwakeDispatch *active_awake;
+
+static int invoke_cuphead(void *ticket,unsigned char *receiver)
+{
+    CupheadAwakeDispatch *a=active_awake;
+    if (!a || ticket!=a) return 0;
+    if (!a->receiver || a->fault || a->attempted || receiver!=a->receiver ||
+        a->generation!=cup_rt_generation()) {
+        a->fault=1;
+        return 0;
+    }
+    a->attempted=1;
+    const CupBootCloneAwakeServices *s=&a->services;
+    a->complete=cup_aot_boot_prefab_awake(receiver,s->noise_prototype,s->instantiate_noise,
+           s->noise_context,s->get_settings,s->settings_context)==CUP_PREFAB_AWAKE_COMPLETE;
+    return a->complete && !a->fault && a->generation==cup_rt_generation();
+}
 
 int cup_boot_prefab_awake_source_clone(uint32_t generation,uint32_t checkpoint,
     unsigned char *const *owners,uint32_t owner_count,unsigned char *const *components,
     uint32_t component_count,const uint8_t *excluded,uint32_t exclusion_count,
     const CupBootCloneAwakeServices *services,unsigned char **out)
 {
-    unsigned char *receiver=0;
-    if (!out || !services || !services->noise_prototype || !services->instantiate_noise ||
-        !services->get_settings ||
-        !cup_boot_prefab_admit_source_clone(generation,checkpoint,owners,owner_count,components,
-                                            component_count,excluded,exclusion_count,&receiver))
+    if (active_awake || !out || !services || !services->noise_prototype ||
+        !services->instantiate_noise || !services->get_settings || !services->dispatch_lifecycle ||
+        !generation || generation!=cup_rt_generation())
         return 0;
-    if (cup_aot_boot_prefab_awake(receiver,services->noise_prototype,services->instantiate_noise,
-           services->noise_context,services->get_settings,services->settings_context)!=CUP_PREFAB_AWAKE_COMPLETE)
-        return 0;
-    *out=receiver;
+    CupheadAwakeDispatch a={.services=*services,.generation=generation};
+    active_awake=&a;
+    const int ok=cup_boot_prefab_admit_source_clone(generation,checkpoint,owners,owner_count,components,
+                        component_count,excluded,exclusion_count,&a.receiver) && a.receiver &&
+        generation==cup_rt_generation() &&
+        a.services.dispatch_lifecycle(a.services.lifecycle_context,generation,a.receiver,owners,owner_count,
+                        components,component_count,invoke_cuphead,&a)==1 &&
+        a.attempted && a.complete && !a.fault && generation==cup_rt_generation();
+    active_awake=0;
+    if (!ok) return 0;
+    *out=a.receiver;
     return 1;
 }
+
 '''
 
 
