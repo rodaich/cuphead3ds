@@ -33,7 +33,7 @@ typedef struct {
     int (*prepare)(void *,const CupVerifiedSceneForestInstance *);
     int (*input)(void *,const Cup3dsHidSample *);
     /* Authenticates the live managed receiver and already-bound original
-     * map for this frame. No-Rewired is explicit, only before active title,
+     * map (registered by cup_3ds_rewired_digital_bind) for this frame. No-Rewired is explicit, only before active title,
      * and must not publish a profile. The selector must not run scene code. */
     CupDeviceBootSelectInput select_input;
     /* Real scene-0 camera draw before the original effect has registered.

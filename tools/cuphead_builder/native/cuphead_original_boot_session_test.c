@@ -424,7 +424,7 @@ int main(int argc,char **argv)
     svc.input=input;
     svc.select_input=select_input;
     authored_profile=(CupRewiredButtonProfile){cup_rt_new(CUP_REWIRED_PLAYER_TAG,4u),authored_actions,1};
-    if (!cup_rewired_buttons_bind(g,&authored_profile,1)) return 32;
+    if (!cup_3ds_rewired_digital_bind(g,&authored_profile,authored_mapping,1)) return 32;
     svc.draw_before_effect=before_effect;
     svc.draw_title=title_draw;
     cpu.active=cpu_active;

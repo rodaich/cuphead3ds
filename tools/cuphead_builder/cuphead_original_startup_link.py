@@ -72,7 +72,7 @@ BOOT_SESSION=frozenset({"cup_original_boot_session_open","cup_original_boot_sess
 SDK_OWNER=frozenset({"cup_startup_platform_owner_3ds_open","cup_startup_platform_owner_3ds_close"})
 SDK_MOUNT=frozenset({"cup_startup_provider_mount_3ds_open","cup_startup_provider_mount_3ds_close"})
 SDK_SURFACES=frozenset({"cup_opening_surfaces_3ds_open","cup_opening_surfaces_3ds_close"})
-RUNTIME=frozenset({"cup_3ds_rewired_digital_step","cup_rt_generation","cup_rt_unbind_arena","cup_scene_destination_start","cup_scene_destination_step",
+RUNTIME=frozenset({"cup_3ds_rewired_digital_bind","cup_3ds_rewired_digital_step","cup_rt_generation","cup_rt_unbind_arena","cup_scene_destination_start","cup_scene_destination_step",
                    "cup_scene_destination_publish_forest","cup_u_first_awake_read_frame_rate",BOOT_MATERIALIZER,BOOT_ADMISSION,
                    CLONE_ADMISSION,CLONE_STRUCTURE,CLONE_RESOURCE,
                    "cup_title_sprites_bind","cup_boot_sprites_bind","cup_boot_start_pipeline_bind","cup_u_apply_known_transform_local_position"}) | BOOT_SESSION
@@ -94,9 +94,9 @@ ROLES={
         (MANAGED-{"cup_aot_06000d9b","cup_aot_06000d9c","cup_boot_start_pipeline_bind_original"}) |
         {"cup_scene_destination_start","cup_scene_destination_step","cup_scene_destination_publish_forest",
          CLONE_BIND,"cup_root_pack_forest_contract","cup_original_title_bind_sprites",SD_FX_BIND,SD_FX_CLOSE} |
-        SETTINGS_SESSION | CAMERA_ENGINE | CAMERA_LAYOUT | SDK_MOUNT | SDK_SURFACES | {CAMERA_COMPOSE,ORIGINAL_DRAW_MOUNT} | TARGET_REGISTRATION),
+        SETTINGS_SESSION | CAMERA_ENGINE | CAMERA_LAYOUT | SDK_MOUNT | SDK_SURFACES | {CAMERA_COMPOSE,ORIGINAL_DRAW_MOUNT,"cup_3ds_rewired_digital_bind"} | TARGET_REGISTRATION),
 }
-SCHEMA="cuphead-original-startup-link-v20"
+SCHEMA="cuphead-original-startup-link-v21"
 ARM_EXPORT=re.compile(r"^(?:[0-9a-fA-F]+\s+)?([A-Za-z])\s+([A-Za-z_.$][\w.$@]*)$")
 SHA=re.compile(r"[0-9a-f]{64}")
 
