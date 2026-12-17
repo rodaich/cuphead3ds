@@ -268,3 +268,84 @@ int cup_title_bundle_read_cab(const CupTitleBundleCab *cab,uint32_t offset,void 
     }
     return written==count;
 }
+
+#define MAX_CAB_METADATA_BYTES (UINT32_C(8)<<20)
+#define MAX_SERIALIZED_TYPES 4096u
+
+static uint32_t le32(const unsigned char *p)
+{
+    return (uint32_t)p[0] | (uint32_t)p[1]<<8 | (uint32_t)p[2]<<16 | (uint32_t)p[3]<<24;
+}
+
+/* The v17 type/asset table layout follows UnityPy SerializedFile and
+ * ObjectReader. Type tree data is skipped by its exact v17 recorded extent. */
+static int find_object(const unsigned char *base,uint32_t size,uint32_t data_offset,
+    uint32_t file_size,uint64_t path,uint32_t class_id,CupTitleCabObject *object)
+{
+    const unsigned char *end=base+size,*p=memchr(base,0,size);
+    if (!p || p-base<5 || p-base>63 || memcmp(base,"2017.",5)) return 0;
+    ++p;
+    if (end-p<9 || p[4]>1u) return 0;
+    const uint32_t tree=p[4],types=le32(p+5);
+    unsigned char correct[MAX_SERIALIZED_TYPES/8]={0};
+    p+=9u; /* platform, type tree flag, type count */
+    if (!types || types>MAX_SERIALIZED_TYPES) return 0;
+    for (uint32_t i=0;i<types;++i) {
+        if (end-p<23 || p[4]>1u) return 0;
+        const uint32_t kind=le32(p);
+        if (kind==class_id && !p[4]) correct[i/8u]|=(unsigned char)(1u<<(i%8u));
+        const uint32_t type_bytes=kind==114u?39u:23u;
+        if ((uint32_t)(end-p)<type_bytes) return 0;
+        p+=type_bytes; /* includes optional MonoBehaviour script identifier */
+        if (tree) {
+            if (end-p<8) return 0;
+            const uint32_t nodes=le32(p),strings=le32(p+4);
+            p+=8u;
+            if (nodes>(uint32_t)(end-p)/24u) return 0;
+            p+=nodes*24u;
+            if (strings>(uint32_t)(end-p)) return 0;
+            p+=strings;
+        }
+    }
+    if (end-p<4) return 0;
+    const uint32_t count=le32(p);
+    p+=4u;
+    /* Header size 20 and object stride 20 are both 4-aligned. */
+    const uint32_t pad=(4u-((uint32_t)(p-base)&3u))&3u;
+    if ((uint32_t)(end-p)<pad) return 0;
+    p+=pad;
+    if (!count || count>65536u || count>(uint32_t)(end-p)/20u) return 0;
+    CupTitleCabObject found={0};
+    for (uint32_t i=0;i<count;++i,p+=20u) {
+        const uint64_t id=(uint64_t)le32(p) | (uint64_t)le32(p+4)<<32;
+        const uint32_t off=le32(p+8),bytes=le32(p+12),type=le32(p+16);
+        if (off>file_size-data_offset || bytes>file_size-data_offset-off || type>=types) return 0;
+        if (id==path) {
+            if (found.bytes || !bytes || !(correct[type/8u]&(1u<<(type%8u)))) return 0;
+            found=(CupTitleCabObject){id,class_id,data_offset+off,bytes};
+        }
+    }
+    if (!found.bytes) return 0;
+    *object=found;
+    return 1;
+}
+
+int cup_title_cab_find_object(const CupTitleBundleCab *cab,void *metadata,uint32_t metadata_cap,
+    void *packed,uint32_t packed_cap,void *raw,uint32_t raw_cap,CupTitleCabObject *out)
+{
+    if (!cab || !cab->bundle || !cab->row || !cab->row->path_id_bits || !out || !metadata) return 0;
+    uint32_t class_id;
+    switch (cab->bundle->loader_tag) {
+    case UINT32_C(0x020003b2): class_id=UINT32_C(687078895); break; /* SpriteAtlas */
+    case UINT32_C(0x020003af): class_id=83u; break; /* AudioClip */
+    default: return 0;
+    }
+    unsigned char h[20];
+    if (!cup_title_bundle_read_cab(cab,0,h,sizeof(h),packed,packed_cap,raw,raw_cap) ||
+        be32(h+4)!=cab->cab_bytes || be32(h+8)!=17u || be32(h+16)!=0u) return 0;
+    const uint32_t bytes=be32(h),data_offset=be32(h+12);
+    if (!bytes || bytes>metadata_cap || bytes>MAX_CAB_METADATA_BYTES ||
+        data_offset<sizeof(h) || data_offset>cab->cab_bytes || bytes>data_offset-sizeof(h) ||
+        !cup_title_bundle_read_cab(cab,sizeof(h),metadata,bytes,packed,packed_cap,raw,raw_cap)) return 0;
+    return find_object(metadata,bytes,data_offset,cab->cab_bytes,cab->row->path_id_bits,class_id,out);
+}

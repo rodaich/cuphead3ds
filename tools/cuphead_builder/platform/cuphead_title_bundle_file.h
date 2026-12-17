@@ -45,4 +45,15 @@ int cup_title_bundle_locate_cab(const CupTitleBundleFile *,void *,uint32_t,
  * no bytes outside the requested destination extent are touched. */
 int cup_title_bundle_read_cab(const CupTitleBundleCab *,uint32_t,void *,uint32_t,
     void *,uint32_t,void *,uint32_t);
+
+typedef struct {
+    uint64_t path_id_bits;
+    uint32_t class_id,cab_offset,bytes;
+} CupTitleCabObject;
+
+/* Resolve the exact catalog object in a Unity 2017 little-endian SerializedFile
+ * v17. Metadata scratch is separate from both block scratch buffers and the
+ * validated index. Returns an object span, not a decoded Unity instance. */
+int cup_title_cab_find_object(const CupTitleBundleCab *,void *,uint32_t,
+    void *,uint32_t,void *,uint32_t,CupTitleCabObject *);
 #endif

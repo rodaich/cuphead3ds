@@ -197,3 +197,77 @@ int main(int argc,char **argv)
                     path=tmp/"archive"
                     path.write_bytes(contents)
                     subprocess.run([str(exe),str(path),cab,str(want)],check=True)
+
+    def test_serialized_cab_resolves_exact_signed_path_and_class(self):
+        import struct
+
+        def cab(kind,*,version=17,tree=False,duplicate=False,type_index=1,overlap=False):
+            meta=b"2017.4.9f1\0"+struct.pack("<IBI",5,tree,2)
+            for cls in (114,kind):
+                meta+=struct.pack("<IBh",cls,0,-1)+b"\0"*(32 if cls==114 else 16)
+                if tree:
+                    meta+=struct.pack("<II",1,3)+b"\0"*24+b"xy\0"
+            meta+=struct.pack("<I",2)
+            meta+=b"\0"*((-len(meta))%4)
+            meta+=struct.pack("<qIII",-1 if duplicate else 1,0,4,1 if duplicate else 0)
+            meta+=struct.pack("<qIII",-1,4,4,type_index)
+            meta+=b"\0"*9
+            data_start=20+len(meta)
+            return (struct.pack(">IIII",len(meta),data_start+8,version,data_start-int(overlap))+
+                    b"\0"*4+meta+b"awayHERE")
+
+        def wrap(serialized):
+            bytes_=len(serialized)
+            index=(b"\0"*16+struct.pack(">IIIHI",1,bytes_,bytes_,0,1)+
+                   struct.pack(">QQI",0,bytes_,4)+b"CAB-object\0")
+            header=b"UnityFS\0"+struct.pack(">I",6)+b"5.x.x\x002017.4.9f1\0"
+            header+=struct.pack(">QIII",len(header)+20+len(index)+bytes_,len(index),len(index),64)
+            return header+index+serialized
+
+        driver=r"""
+#include "cuphead_title_bundle_file.h"
+#include <stdlib.h>
+#include <string.h>
+int main(int argc,char **argv)
+{
+    if (argc!=4) return 2;
+    FILE *stream=fopen(argv[1],"rb");
+    if (!stream || fseek(stream,0,SEEK_END)) return 3;
+    CupTitleBundleRow row={.bytes=(uint32_t)ftell(stream),.cab="CAB-object",.path_id_bits=UINT64_MAX};
+    const int atlas=atoi(argv[2]);
+    CupTitleBundleFile bundle={stream,&row,atlas?0x020003b2u:0x020003afu};
+    CupTitleBundleCab found={0};
+    unsigned char packed[512],decoded[512],metadata[2048],payload[4];
+    if (!cup_title_bundle_locate_cab(&bundle,packed,sizeof(packed),decoded,sizeof(decoded),&found)) return 4;
+    CupTitleCabObject object={0};
+    const int ok=cup_title_cab_find_object(&found,metadata,sizeof(metadata),
+                                          packed,sizeof(packed),NULL,0,&object);
+    if (ok!=atoi(argv[3]) || (!ok && object.bytes)) return 5;
+    if (ok && (object.bytes!=sizeof(payload) || object.path_id_bits!=UINT64_MAX ||
+        object.class_id!=(atlas?687078895u:83u) ||
+        !cup_title_bundle_read_cab(&found,object.cab_offset,payload,sizeof(payload),NULL,0,NULL,0) ||
+        memcmp(payload,"HERE",4))) return 6;
+    return fclose(stream)!=0;
+}
+"""
+        base=Path(__file__).resolve().parent
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp=Path(tmp)
+            fixture=tmp/"object.c"
+            fixture.write_text(driver,encoding="ascii")
+            exe=tmp/("object-test.exe" if os.name=="nt" else "object-test")
+            sanitizer=[] if os.name=="nt" else ["-fsanitize=undefined","-fno-sanitize-recover=undefined"]
+            subprocess.run(["cc","-std=c11","-Wall","-Wextra","-Werror",*sanitizer,
+                            "-I",str(base/"native"),"-I",str(base/"platform"),str(fixture),
+                            str(base/"native/cuphead_sha256.c"),
+                            str(base/"platform/cuphead_title_bundle_file.c"),"-o",str(exe)],check=True)
+            for serialized,atlas,want in (
+                (cab(83),0,1),(cab(687078895,tree=True),1,1),
+                (cab(83),1,0),(cab(83,duplicate=True),0,0),
+                (cab(83,type_index=2),0,0),(cab(83,version=18),0,0),
+                (cab(83,overlap=True),0,0),
+            ):
+                with self.subTest(atlas=atlas,want=want,bytes=len(serialized)):
+                    path=tmp/"archive"
+                    path.write_bytes(wrap(serialized))
+                    subprocess.run([str(exe),str(path),str(atlas),str(want)],check=True)
