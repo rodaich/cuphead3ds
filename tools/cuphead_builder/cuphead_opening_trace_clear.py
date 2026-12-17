@@ -30,6 +30,7 @@ DEST=re.compile(rb"(?:^|, )pDstResource = ("+PTR+rb"), ")
 OM_SINGLE=re.compile(rb"this = ("+PTR+rb"), NumViews = 1, ppRenderTargetViews = &("+PTR+
                      rb"), pDepthStencilView = (NULL|"+PTR+rb")")
 D24="DXGI_FORMAT_D24_UNORM_S8_UINT"
+D24_STORAGE="DXGI_FORMAT_R24G8_TYPELESS"
 DEPTH_VIEW=re.compile(rb"this = "+PTR+rb", pResource = ("+PTR+rb"), pDesc = (NULL|"
     rb"&?\{Format = DXGI_FORMAT_D24_UNORM_S8_UINT, ViewDimension = D3D11_DSV_DIMENSION_TEXTURE2D, "
     rb"Flags = (?:0|0x0), Texture2D = \{MipSlice = 0\}\}), ppDepthStencilView = &("+PTR+rb")")
@@ -95,8 +96,9 @@ def source_color_history(data,source,ctx,before):
                 bound_depth=0
             if prior_depth is not None:
                 depth_views={v:r for v,r in depth_views.items() if r!=resource}
-            if tex and tex["format"]==D24 and tex["mips"]==tex["arrays"]==tex["samples"]==1 and tex["quality"] in ("0","0x0"):
-                depth_textures[resource]=(tex["width"],tex["height"])
+            if (tex and tex["format"] in (D24,D24_STORAGE) and
+                tex["mips"]==tex["arrays"]==tex["samples"]==1 and tex["quality"] in ("0","0x0")):
+                depth_textures[resource]=(tex["width"],tex["height"],tex["format"])
             if resource==source:
                 live=tex
                 views.clear()
@@ -119,8 +121,13 @@ def source_color_history(data,source,ctx,before):
                 bound_depth=0
                 depth=None
             m=DEPTH_VIEW.fullmatch(args)
-            if m and int(m[1],16) in depth_textures:
-                depth_views[vp]=int(m[1],16)
+            if m:
+                resource=int(m[1],16)
+                storage=depth_textures.get(resource)
+                # A typeless resource cannot prove a default DSV format.
+                # Admit it only with the explicit typed mip-zero view above.
+                if storage and (storage[2]==D24 or m[2]!=b"NULL"):
+                    depth_views[vp]=resource
             continue
         if owner.startswith(b"ID3D11Device") and name in VIEWS and ret in SUCCESS:
             param,role=VIEWS[name]
@@ -185,9 +192,9 @@ def source_color_history(data,source,ctx,before):
             called=DEPTH_CLEAR.fullmatch(args)
             if candidate and not draws and obj==ctx and called and bound and int(called[1],16)==bound_depth:
                 resource=depth_views.get(bound_depth)
-                size=depth_textures.get(resource)
+                storage=depth_textures.get(resource)
                 z,stencil=Decimal(called[2].decode("ascii")),int(called[3])
-                if size==(live["width"],live["height"]) and z in (0,1) and stencil<=255:
+                if storage and storage[:2]==(live["width"],live["height"]) and z in (0,1) and stencil<=255:
                     depth=(n,int(z),stencil,bound_depth,resource)
                 else:
                     depth=None

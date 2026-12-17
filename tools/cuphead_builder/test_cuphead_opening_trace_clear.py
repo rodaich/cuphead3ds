@@ -49,7 +49,14 @@ class ColorHistoryTests(unittest.TestCase):
         self.assertEqual(source_color_history(lead+d24+dsv+om+depth+DRAW,0x123,0x42,9)[3],(7,1,254))
         explicit=dsv.replace(b"pDesc = NULL",b"pDesc = &{Format = DXGI_FORMAT_D24_UNORM_S8_UINT, ViewDimension = D3D11_DSV_DIMENSION_TEXTURE2D, Flags = 0, Texture2D = {MipSlice = 0}}")
         self.assertEqual(source_color_history(lead+d24+explicit+om+depth+DRAW,0x123,0x42,9)[3],(7,1,254))
+        typeless=d24.replace(b"D24_UNORM_S8_UINT",b"R24G8_TYPELESS")
+        self.assertEqual(source_color_history(lead+typeless+explicit+om+depth+DRAW,0x123,0x42,9)[3],(7,1,254))
         for tail in (
+            typeless+dsv+om+depth,
+            typeless+explicit.replace(b"D24_UNORM_S8_UINT",b"R24G8_TYPELESS")+om+depth,
+            typeless+explicit.replace(b"MipSlice = 0",b"MipSlice = 1")+om+depth,
+            typeless.replace(b"Count = 1",b"Count = 4")+explicit+om+depth,
+            typeless+explicit+om+depth+b"8 ID3D11Texture2D::Release(this = 0x444) = 0\n",
             d24.replace(b"Width = 400",b"Width = 800")+dsv+om+depth,
             d24+dsv+om.replace(b"0x345",b"NULL")+depth,
             d24+explicit.replace(b"Flags = 0",b"Flags = 1")+om+depth,
