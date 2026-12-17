@@ -10,6 +10,7 @@ static CupOpeningCameraPass3ds pass;
 static CupOpeningSceneFrame scene;
 static CupOpeningCameraInstance camera;
 static CupOpeningOffscreen3ds offscreen;
+static CupOpeningOffscreen3ds *private_offscreen;
 static CupOpeningScanout3ds scanout;
 static CupBootRendererAwakeState awake;
 static CupBootRendererSetupLayout layout;
@@ -75,7 +76,7 @@ static int draw(void *ctx,const CupOpeningCameraComponents *c)
 int cup_opening_offscreen_3ds_render(CupOpeningOffscreen3ds *v,uint32_t g,uint32_t e,uint32_t frame,
     const unsigned char *effect,CupOpeningOffscreenDraw callback,void *ctx,const uint8_t **raw)
 {
-    assert(v==&offscreen && g==generation && e==epoch && effect==&fx);
+    assert(v==(callback==cup_opening_draw_3ds_render ? private_offscreen : &offscreen) && g==generation && e==epoch && effect==&fx);
     assert(callback==cup_opening_draw_3ds_render ? frame==1 : frame==scene.last_frame);
     CupOpeningCameraComponents c={0};
     c.effect=&fx;
@@ -109,7 +110,7 @@ static int attest_plain(void *ctx,const CupOpeningSceneTargets *t,uint32_t *proo
 {
     assert(ctx==&pass && t->frame==1u);
     *proof=plain_mode==1 ? CUP_OPENING_PLAIN_PROOF ^ CUP_OPENING_PLAIN_REPLACE_RGBA : CUP_OPENING_PLAIN_PROOF;
-    if (plain_mode==2) ++offscreen.last_frame;
+    if (plain_mode==2) ++private_offscreen->last_frame;
     return 1;
 }
 int cup_opening_scanout_3ds_stage_plain(CupOpeningScanout3ds *v,const CupOpeningSceneTargets *t,
@@ -164,7 +165,7 @@ static int settle(void *ctx,uint32_t g,uint32_t frame)
 int cup_opening_draw_3ds_settle(void *ctx,uint32_t g,uint32_t frame)
 {
     CupOpeningDraw3ds *d=ctx;
-    assert(d->owner==d && g==generation && frame==1 && frame==offscreen.completed_frame);
+    assert(d->owner==d && g==generation && frame==1 && frame==d->offscreen->completed_frame);
     ++private_settled;
     return 1;
 }
@@ -202,38 +203,58 @@ static void test_private_composition(void)
         .builtin=fixture_builtin,.material_texture=fixture_material};
     CupOpeningSceneFrameServices v={.context=&lease_context,.cpu=&cpu};
     static CupOriginalDeviceBoot boot;
-    CupOpeningDraw3ds drawing={.owner=&drawing,.boot=&boot,.offscreen=&offscreen};
+    CupOpeningSurfaces3ds mount={.owner=&mount,.generation=generation,.offscreen=offscreen,.scanout=scanout,
+        .rows=source_pixels,.scratch=source_pixels,.rows_bytes=sizeof source_pixels};
+    mount.offscreen.owner=&mount.offscreen;
+    mount.scanout.owner=&mount.scanout;
+    private_offscreen=&mount.offscreen;
+    C3D_RenderTarget target={0};
+    target.frameBuf.colorBuf=private_color;target.frameBuf.depthBuf=private_depth;
+    target.frameBuf.width=CUP_OPENING_RT_WIDTH;target.frameBuf.height=CUP_OPENING_RT_HEIGHT;
+    target.frameBuf.colorFmt=GPU_RB_RGBA8;target.frameBuf.depthFmt=GPU_RB_DEPTH24_STENCIL8;
+    mount.offscreen.target=&target;
+    CupOpeningDraw3ds drawing={.owner=&drawing,.boot=&boot,.offscreen=&mount.offscreen};
     CupOpeningTargetLease lease={0};
     assert(cup_opening_target_lease_bind(&lease,private_read,&lease_context));
-    CupOpeningScanout3ds local_scan=scanout;
-    local_scan.owner=&local_scan;
+
     unsigned char encoded[32],rgba[16];
     CupOpeningFxViews fx_view={.encoded=encoded,.encoded_capacity=sizeof encoded,
         .rgba=source_pixels,.rgba_capacity=sizeof rgba};
-    assert(!cup_original_opening_camera_pass_3ds_bind(&p,&local_scan,&drawing,&lease,describe_source,attest_plain,resolve_targets,&pass,source_pixels,
+    assert(!cup_original_opening_camera_pass_3ds_bind(&p,&mount.scanout,&drawing,&lease,describe_source,attest_plain,resolve_targets,&pass,source_pixels,
         sizeof source_pixels,&unity,&c,&fx_view,&v));
     assert(!attachment_calls && !p.owner && !c.publish && v.cpu==&cpu);
     fx_view.rgba=rgba;
-    assert(!cup_original_opening_camera_pass_3ds_bind(&p,&local_scan,&drawing,&lease,describe_source,attest_plain,resolve_targets,&pass,
+    assert(!cup_original_opening_camera_pass_3ds_bind(&p,&mount.scanout,&drawing,&lease,describe_source,attest_plain,resolve_targets,&pass,
         source_pixels,sizeof source_pixels,&unity,&c,&fx_view,&v));
     assert(!attachment_calls); /* scanout is from a different boot graph */
-    local_scan.scene=&boot.opening_frame;
-    assert(!cup_original_opening_camera_pass_3ds_bind(&p,&local_scan,&drawing,&lease,describe_source,attest_plain,resolve_targets,&pass,
+    mount.scanout.scene=&boot.opening_frame;
+    assert(!cup_original_opening_camera_pass_3ds_bind(&p,&mount.scanout,&drawing,&lease,describe_source,attest_plain,resolve_targets,&pass,
         source_pixels,sizeof source_pixels,&unity,&c,&fx_view,&v));
     assert(!attachment_calls); /* caller-supplied target reader is not allowed */
     lease=(CupOpeningTargetLease){0};
     CupOpeningTargets3ds registry={0};
-    assert(cup_opening_targets_3ds_bind(&registry,&boot,&offscreen,&local_scan,&lease));
+    assert(cup_opening_targets_3ds_bind(&registry,&boot,&mount.offscreen,&mount.scanout,&lease));
     ++lease.generation;
-    assert(!cup_original_opening_camera_pass_3ds_bind(&p,&local_scan,&drawing,&lease,describe_source,attest_plain,resolve_targets,&pass,
+    assert(!cup_original_opening_camera_pass_3ds_bind(&p,&mount.scanout,&drawing,&lease,describe_source,attest_plain,resolve_targets,&pass,
         source_pixels,sizeof source_pixels,&unity,&c,&fx_view,&v));
     assert(!attachment_calls);
     --lease.generation;
-    assert(!cup_original_opening_camera_pass_3ds_bind(&p,&local_scan,&drawing,&lease,describe_source,
+    assert(!cup_original_opening_camera_pass_3ds_bind(&p,&mount.scanout,&drawing,&lease,describe_source,
         attest_plain,resolve_targets,&pass,source_pixels,sizeof source_pixels,&unity,&c,&fx_view,&v));
     assert(!attachment_calls);
     drawing.catalog=&fixture_source;
-    assert(!cup_original_opening_camera_pass_3ds_bind(&p,&local_scan,&drawing,&lease,describe_source,attest_plain,resolve_targets,&pass,source_pixels,
+    assert(!cup_original_opening_camera_pass_3ds_bind(&p,&mount.scanout,&drawing,&lease,describe_source,
+        attest_plain,resolve_targets,&pass,source_pixels,sizeof source_pixels,&unity,&c,&fx_view,&v));
+    assert(!attachment_calls); /* low-level lease cannot back a private compositor */
+    lease=(CupOpeningTargetLease){0};
+    registry=(CupOpeningTargets3ds){0};
+    assert(cup_opening_targets_3ds_mount(&registry,&boot,&mount,&lease));
+    fx_view.rgba=tinted;
+    assert(!cup_original_opening_camera_pass_3ds_bind(&p,&mount.scanout,&drawing,&lease,describe_source,
+        attest_plain,resolve_targets,&pass,source_pixels,sizeof source_pixels,&unity,&c,&fx_view,&v));
+    assert(!attachment_calls); /* effect scratch cannot alias the GX readback */
+    fx_view.rgba=rgba;
+    assert(!cup_original_opening_camera_pass_3ds_bind(&p,&mount.scanout,&drawing,&lease,describe_source,attest_plain,resolve_targets,&pass,source_pixels,
         sizeof source_pixels,&unity,&c,&fx_view,&v));
     assert(attachment_calls==1 && !p.owner && !p.cpu && !p.scanout && !c.source_view &&
         !c.source_context && !c.publish_context && !c.publish && !c.sample_context &&
@@ -241,27 +262,22 @@ static void test_private_composition(void)
         !fx_view.rules && !fx_view.submit && v.context==&lease_context && v.cpu==&cpu);
     assert(c.context==&layout && c.frame==17 && c.active==fixture_active &&
         c.capture==fixture_capture && c.builtin==fixture_builtin && c.material_texture==fixture_material);
-    assert(!cup_original_opening_camera_pass_3ds_bind(&p,&local_scan,&drawing,&lease,describe_source,attest_plain,0,
+    assert(!cup_original_opening_camera_pass_3ds_bind(&p,&mount.scanout,&drawing,&lease,describe_source,attest_plain,0,
         &pass,source_pixels,sizeof source_pixels,&unity,&c,&fx_view,&v));
     assert(!registry.resolve && !registry.resolve_context && attachment_calls==1);
     material_admitted=1;
-    assert(cup_original_opening_camera_pass_3ds_bind(&p,&local_scan,&drawing,&lease,describe_source,attest_plain,resolve_targets,&pass,source_pixels,
+    assert(cup_original_opening_camera_pass_3ds_bind(&p,&mount.scanout,&drawing,&lease,describe_source,attest_plain,resolve_targets,&pass,source_pixels,
         sizeof source_pixels,&unity,&c,&fx_view,&v));
     assert(attachment_calls==2 && p.owner==&p && p.cpu==&c && v.context==&p && v.cpu==&c &&
         c.source_context==&p && c.publish_context==&p && c.publish==cup_opening_camera_pass_3ds_publish &&
         c.sample_context==&fx_view && fx_view.rules==&test_catalog && fx_view.require_catalog);
-    assert(!cup_original_opening_camera_pass_3ds_bind(&p,&local_scan,&drawing,&lease,describe_source,attest_plain,resolve_targets,&pass,source_pixels,
+    assert(!cup_original_opening_camera_pass_3ds_bind(&p,&mount.scanout,&drawing,&lease,describe_source,attest_plain,resolve_targets,&pass,source_pixels,
         sizeof source_pixels,&unity,&c,&fx_view,&v));
     assert(attachment_calls==2 && v.cpu==&c && !reserved && !drawn && !displayed);
     assert(p.ops.draw==cup_opening_draw_3ds_render && p.ops.context==&drawing &&
         p.ops.target_context==&lease && p.ops.source_context==&pass);
     assert(c.admit_output==cup_opening_targets_3ds_output && c.output_context==&registry &&
         v.plain && v.source_extent && v.use_boot_settings==1);
-    C3D_RenderTarget target={0};
-    target.frameBuf.colorBuf=private_color;target.frameBuf.depthBuf=private_depth;
-    target.frameBuf.width=CUP_OPENING_RT_WIDTH;target.frameBuf.height=CUP_OPENING_RT_HEIGHT;
-    target.frameBuf.colorFmt=GPU_RB_RGBA8;target.frameBuf.depthFmt=GPU_RB_DEPTH24_STENCIL8;
-    offscreen.target=&target;
     boot.owner=&boot;boot.generation=generation;boot.session.boot_epoch=epoch;
     boot.session.phase=CUP_ORIGINAL_BOOT_OPENING;boot.session.busy=1;boot.session.frame=1;
     boot.opening_drawing=1;boot.opening_frame.owner=&boot.opening_frame;
@@ -285,22 +301,22 @@ static void test_private_composition(void)
     CupOpeningSceneTargets foreign=*active;
     assert(v.source_extent && !v.source_extent(v.context,&foreign,&width,&height) && !width && !height);
     assert(v.source_extent(v.context,active,&width,&height) && width==400 && height==240);
-    ++offscreen.last_frame;
+    ++mount.offscreen.last_frame;
     assert(!v.source_extent(v.context,active,&width,&height) && width==400 && height==240);
-    --offscreen.last_frame;
+    --mount.offscreen.last_frame;
     source_pixels[0]=74;source_pixels[3]=29;
     plain_mode=1;
     assert(!v.plain(v.context,active) && !dest_pixels[0] && !plain_stages);
     plain_mode=2;
     assert(!v.plain(v.context,active) && !dest_pixels[0] && !plain_stages);
-    --offscreen.last_frame;
+    --mount.offscreen.last_frame;
     plain_mode=0;
     const CupOpeningSceneTargets copied=*active;
     assert(!v.plain(v.context,&copied) && !plain_stages);
     assert(v.plain(v.context,active) && dest_pixels[0]==74 && dest_pixels[3]==29 && plain_stages==1);
     assert(!v.plain(v.context,active) && plain_stages==1);
     p.ops.release(p.ops.target_context,active);
-    offscreen.target=0;offscreen.generation=offscreen.last_frame=0;
+    private_offscreen=0;
     source_pixels[0]=source_pixels[3]=dest_pixels[0]=dest_pixels[3]=0;
 
 }

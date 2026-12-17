@@ -69,7 +69,8 @@ int cup_opening_camera_pass_3ds_bind(CupOpeningCameraPass3ds *,CupOpeningOffscre
     CupOpeningScanout3ds *,const CupOpeningCameraPassOps *,uint8_t *,size_t,
     const CupStartFxRender *,CupOpeningSubmitCpu *,CupOpeningSceneFrameServices *);
 /* Original-only composition. Requires private generated mip proof, dedicated
- * camera/source and scanout/publish hooks, and independent scratch. Neither
+ * camera/source and scanout/publish hooks, and a mounted SDK surface lease.
+ * Rejects any alias between GPU/readback storage and compositor scratch. Neither
  * provider callbacks nor hardware are invoked during this transaction.
  * On refusal the prior CPU, camera, material and service configs survive. */
 int cup_original_opening_camera_pass_3ds_bind(CupOpeningCameraPass3ds *,

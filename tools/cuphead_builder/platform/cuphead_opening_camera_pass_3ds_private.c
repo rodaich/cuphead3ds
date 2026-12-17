@@ -71,9 +71,30 @@ int cup_original_opening_camera_pass_3ds_bind(CupOpeningCameraPass3ds *pass,
     if (!registry || registry->owner!=registry || registry->lease!=lease ||
         registry->boot!=draw->boot || registry->offscreen!=draw->offscreen ||
         registry->scanout!=scanout || registry->generation!=lease->generation ||
-        (registry->surfaces && (registry->surfaces->registry!=registry || registry->source_rows!=rows ||
-            registry->surfaces->rows!=rows || registry->surfaces->rows_bytes!=bytes)) ||
-        registry->resolve || registry->resolve_context || registry->resolving) return 0;
+        !registry->surfaces || registry->resolve || registry->resolve_context || registry->resolving)
+        return 0;
+    const CupOpeningSurfaces3ds *mounted=registry->surfaces;
+    const CupOpeningOffscreen3ds *offscreen=draw->offscreen;
+    const C3D_RenderTarget *target=offscreen->target;
+    if (mounted->owner!=mounted || mounted->busy || mounted->registry!=registry ||
+        mounted->generation!=lease->generation || &mounted->offscreen!=offscreen ||
+        &mounted->scanout!=scanout || registry->source_rows!=rows || mounted->rows!=rows ||
+        mounted->scratch!=rows || mounted->rows_bytes!=bytes || bytes!=CUP_OPENING_RT_BYTES ||
+        !target || target->linked || target->frameBuf.width!=CUP_OPENING_RT_WIDTH ||
+        target->frameBuf.height!=CUP_OPENING_RT_HEIGHT || target->frameBuf.colorFmt!=GPU_RB_RGBA8 ||
+        target->frameBuf.depthFmt!=GPU_RB_DEPTH24_STENCIL8 || !offscreen->linear ||
+        ((uintptr_t)offscreen->linear&127u))
+        return 0;
+    const void *gpu[]={target->frameBuf.colorBuf,target->frameBuf.depthBuf,offscreen->linear};
+    for (unsigned i=0;i<sizeof gpu/sizeof gpu[0];++i) {
+        if (!disjoint(rows,bytes,gpu[i],bytes) ||
+            !disjoint(scanout->bgr,CUP_OPENING_SCANOUT_BYTES,gpu[i],bytes) ||
+            !disjoint(fx->encoded,fx->encoded_capacity,gpu[i],bytes) ||
+            !disjoint(fx->rgba,fx->rgba_capacity,gpu[i],bytes))
+            return 0;
+        for (unsigned j=0;j<i;++j)
+            if (!disjoint(gpu[i],bytes,gpu[j],bytes)) return 0;
+    }
     const CupOpeningCameraPass3ds prior_pass=*pass;
     const CupOpeningSubmitCpu prior_cpu=*cpu;
     CupOpeningSceneFrameServices staged={0};
