@@ -256,8 +256,10 @@ static void test_private_composition(void)
         attest_plain,resolve_targets,&pass,source_pixels,sizeof source_pixels,&unity,&c,&fx_view,&v));
     assert(!attachment_calls); /* effect scratch cannot alias the GX readback */
     fx_view.rgba=fx_decoded;
-    assert(!cup_original_opening_camera_pass_3ds_bind(&p,&mount.scanout,&drawing,&lease,describe_source,attest_plain,resolve_targets,&pass,source_pixels,
-        sizeof source_pixels,&unity,&c,&fx_view,&v));
+    assert(cup_opening_targets_3ds_unmount(&registry));
+    assert(!cup_original_opening_camera_pass_3ds_mount(&p,&drawing,&mount,&registry,&lease,describe_source,
+        attest_plain,resolve_targets,&pass,&unity,&c,&fx_view,&v));
+    assert(!registry.owner && !lease.owner && !mount.registry);
     assert(attachment_calls==1 && !p.owner && !p.cpu && !p.scanout && !c.source_view &&
         !c.source_context && !c.publish_context && !c.publish && !c.sample_context &&
         !c.admit_output && !c.output_context &&
@@ -268,8 +270,9 @@ static void test_private_composition(void)
         &pass,source_pixels,sizeof source_pixels,&unity,&c,&fx_view,&v));
     assert(!registry.resolve && !registry.resolve_context && attachment_calls==1);
     material_admitted=1;
-    assert(cup_original_opening_camera_pass_3ds_bind(&p,&mount.scanout,&drawing,&lease,describe_source,attest_plain,resolve_targets,&pass,source_pixels,
-        sizeof source_pixels,&unity,&c,&fx_view,&v));
+    assert(cup_original_opening_camera_pass_3ds_mount(&p,&drawing,&mount,&registry,&lease,describe_source,
+        attest_plain,resolve_targets,&pass,&unity,&c,&fx_view,&v));
+    assert(registry.owner==&registry && lease.owner==&lease && mount.registry==&registry);
     assert(attachment_calls==2 && p.owner==&p && p.cpu==&c && v.context==&p && v.cpu==&c &&
         c.source_context==&p && c.publish_context==&p && c.publish==cup_opening_camera_pass_3ds_publish &&
         c.sample_context==&fx_view && fx_view.rules==&test_catalog && fx_view.require_catalog);

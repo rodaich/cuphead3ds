@@ -46,6 +46,8 @@ static int source_extent(void *ctx,const CupOpeningSceneTargets *t,uint32_t *wid
     return 1;
 }
 
+/* Keep the checked entry visible to the final startup link audit. */
+__attribute__((noinline))
 int cup_original_opening_camera_pass_3ds_bind(CupOpeningCameraPass3ds *pass,
     CupOpeningScanout3ds *scanout,CupOpeningDraw3ds *draw,CupOpeningTargetLease *lease,
     CupOpeningDescribeCameraSource describe,CupOpeningAttestPlain attest,CupOpeningResolveTargets resolve,
@@ -129,6 +131,29 @@ int cup_original_opening_camera_pass_3ds_bind(CupOpeningCameraPass3ds *pass,
     return 1;
 }
 
+
+int cup_original_opening_camera_pass_3ds_mount(CupOpeningCameraPass3ds *pass,
+    CupOpeningDraw3ds *draw,CupOpeningSurfaces3ds *surfaces,CupOpeningTargets3ds *registry,
+    CupOpeningTargetLease *lease,CupOpeningDescribeCameraSource describe,CupOpeningAttestPlain attest,
+    CupOpeningResolveTargets resolve,void *context,const CupStartFxRender *unity,
+    CupOpeningSubmitCpu *cpu,CupOpeningFxViews *fx,CupOpeningSceneFrameServices *out)
+{
+    if (!pass || pass->owner || !draw || draw->owner!=draw || !draw->boot ||
+        draw->busy || !surfaces || draw->offscreen!=&surfaces->offscreen ||
+        draw->boot->owner || draw->boot->session.busy || draw->boot->opening_drawing ||
+        draw->boot->opening_frame.owner || draw->boot->opening_frame.busy ||
+        surfaces->offscreen.busy || surfaces->scanout.busy || surfaces->scanout.staged.frame ||
+        !registry || !lease || !out ||
+        !cup_opening_targets_3ds_mount(registry,draw->boot,surfaces,lease))
+        return 0;
+    if (cup_original_opening_camera_pass_3ds_bind(pass,&surfaces->scanout,draw,lease,describe,attest,
+            resolve,context,surfaces->rows,surfaces->rows_bytes,unity,cpu,fx,out))
+        return 1;
+    /* No callbacks or draw happened in bind. These same fresh mounted
+       objects still satisfy the registry unmount preconditions. */
+    (void)cup_opening_targets_3ds_unmount(registry);
+    return 0;
+}
 
 #ifdef __3DS__
 int cup_original_opening_draw_3ds_mount(CupOpeningDraw3ds *draw,CupOriginalDeviceBoot *boot,

@@ -27,6 +27,8 @@ typedef int (*CupOpeningResolveTargets)(void *,const CupOpeningCameraComponents 
     unsigned char **,unsigned char **,const CupOpeningRasterSurface **);
 struct CupOpeningDraw3ds;
 struct CupOpeningTargetLease;
+struct CupOpeningTargets3ds;
+struct CupOpeningSurfaces3ds;
 
 typedef struct {
     void *context;
@@ -78,6 +80,14 @@ int cup_original_opening_camera_pass_3ds_bind(CupOpeningCameraPass3ds *,
     CupOpeningDescribeCameraSource,CupOpeningAttestPlain,CupOpeningResolveTargets,void *,uint8_t *,size_t,
     const CupStartFxRender *,CupOpeningSubmitCpu *,CupOpeningFxViews *,
     CupOpeningSceneFrameServices *);
+/* Startup provider entry: reserve the real surface owner and publish the
+ * frame services together. On rejected composition the lease is rolled back.
+ * Stop the consumers and unmount the registry before closing these surfaces. */
+int cup_original_opening_camera_pass_3ds_mount(CupOpeningCameraPass3ds *,
+    struct CupOpeningDraw3ds *,struct CupOpeningSurfaces3ds *,struct CupOpeningTargets3ds *,
+    struct CupOpeningTargetLease *,CupOpeningDescribeCameraSource,CupOpeningAttestPlain,
+    CupOpeningResolveTargets,void *,const CupStartFxRender *,CupOpeningSubmitCpu *,
+    CupOpeningFxViews *,CupOpeningSceneFrameServices *);
 int cup_opening_camera_pass_3ds_current(void *,const CupOpeningSceneTargets *);
 /* Same-ticket camera source for the source texture route, only. The caller
  * still verifies sampler flags, original view route and sampling orientation. */
