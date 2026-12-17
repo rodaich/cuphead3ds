@@ -1,0 +1,24 @@
+#ifndef CUPHEAD_OPENING_PAGES_3DS_H
+#define CUPHEAD_OPENING_PAGES_3DS_H
+#include "cuphead_opening_offscreen_3ds.h"
+#include "cuphead_pica_page_archive.h"
+
+typedef struct CupOpeningPages3ds {
+    const struct CupOpeningPages3ds *owner;
+    const CupOpeningOffscreen3ds *offscreen;
+    CupPicaArchive archive;
+    CupPicaPageCache cache;
+    uint32_t generation;
+} CupOpeningPages3ds;
+
+/* Mount the private scene-0 boot-pages.bin with its independently generated
+ * catalog. The render owner borrows this cache only for this offscreen pass;
+ * never share it with scanout or scene 1. The caller owns archive scratch and
+ * the actual texture backend through close. Empty camera passes need no bank. */
+bool cup_opening_pages_3ds_open(CupOpeningPages3ds *,CupOpeningOffscreen3ds *,const char *,
+    const CupPicaArchiveRow *,uint32_t,void *,size_t,size_t,const CupPicaTextureOps *,void *);
+CupPicaPageCache *cup_opening_pages_3ds_cache(CupOpeningPages3ds *,const CupOpeningOffscreen3ds *);
+/* Close after the compositor settles its last pass and unbinds textures.
+ * Refusal keeps the file and any remaining texture debt owned for retry. */
+bool cup_opening_pages_3ds_close(CupOpeningPages3ds *);
+#endif

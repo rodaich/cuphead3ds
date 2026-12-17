@@ -221,7 +221,7 @@ def sdk_units(*, private=False):
         "cuphead_original_startup_adapter_3ds.c", "cuphead_startup_platform_owner_3ds.c", "cuphead_start_fx_file_3ds.c",
         "cuphead_original_device_boot.c", "cuphead_title_pica_session.c", "cuphead_title_bundle_file.c",
         "cuphead_opening_scanout_3ds.c", "cuphead_opening_offscreen_3ds.c",
-        "cuphead_opening_camera_pass_3ds.c", "cuphead_opening_draw_3ds.c"))
+        "cuphead_opening_camera_pass_3ds.c", "cuphead_opening_draw_3ds.c", "cuphead_opening_pages_3ds.c"))
     if private:
         platform += (PRIVATE_CAMERA_UNIT, PLATFORM/"cuphead_opening_targets_3ds.c")
     units = platform + tuple(NATIVE / name for name in sorted(PLATFORM_ONLY))

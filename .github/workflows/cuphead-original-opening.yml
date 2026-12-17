@@ -39,6 +39,7 @@ on:
       - tools/cuphead_builder/platform/cuphead_opening_targets_3ds*
       - tools/cuphead_builder/native/cuphead_opening_target_lease*
       - tools/cuphead_builder/platform/cuphead_opening_draw_3ds*
+      - tools/cuphead_builder/platform/cuphead_opening_pages_3ds*
       - tools/cuphead_builder/native/cuphead_opening_camera_forest*
       - tools/cuphead_builder/native/cuphead_opening_camera_instance*
       - tools/cuphead_builder/native/cuphead_opening_camera_projection*
@@ -207,11 +208,18 @@ jobs:
             -I "$native" -isystem "$CUPHEAD_CTRU_SRC/libctru/include" -isystem "$CUPHEAD_CITRO_SRC/include" \
             "$platform"/cuphead_opening_draw_3ds{,_test}.c -o "$RUNNER_TEMP/cuphead-opening-draw-test"
           "$RUNNER_TEMP/cuphead-opening-draw-test"
+          cc -std=gnu11 -Wall -Wextra -Werror -fsanitize=undefined -fno-sanitize-recover=undefined \
+            -I "$native" -isystem "$CUPHEAD_CTRU_SRC/libctru/include" -isystem "$CUPHEAD_CITRO_SRC/include" \
+            "$platform"/cuphead_opening_pages_3ds{,_test}.c \
+            "$native"/cuphead_{pica_page_archive,pica_page_residency,pica_tex_upload,sha256}.c \
+            -o "$RUNNER_TEMP/cuphead-opening-pages-test"
+          "$RUNNER_TEMP/cuphead-opening-pages-test" "$RUNNER_TEMP/cuphead-fixture-pages.bin"
+          echo "Opening sprite page mount: host_ubsan=true fixture=true azahar=false"
           arm-none-eabi-gcc -DCUPHEAD_PICA_SPRITE_HOST_TEST -march=armv6k -marm -mfloat-abi=hard -mfpu=vfp \
             -std=gnu11 -Wall -Wextra -Werror -I "$native" -isystem "$CUPHEAD_CTRU_SRC/libctru/include" \
             -isystem "$CUPHEAD_CITRO_SRC/include" -c "$platform/cuphead_opening_draw_3ds.c" \
             -o "$RUNNER_TEMP/cuphead-opening-draw-3ds.o"
-          for source in "$platform"/cuphead_opening_camera_pass_3ds{,_private}.c "$platform/cuphead_opening_targets_3ds.c" "$native/cuphead_opening_scanout.c" "$platform/cuphead_opening_scanout_3ds.c" "$platform/cuphead_opening_offscreen_3ds.c"; do
+          for source in "$platform"/cuphead_opening_camera_pass_3ds{,_private}.c "$platform/cuphead_opening_targets_3ds.c" "$native/cuphead_opening_scanout.c" "$platform/cuphead_opening_scanout_3ds.c" "$platform/cuphead_opening_offscreen_3ds.c" "$platform/cuphead_opening_pages_3ds.c"; do
             arm-none-eabi-gcc -DCUPHEAD_PICA_SPRITE_HOST_TEST -march=armv6k -marm -mfloat-abi=hard -mfpu=vfp \
               -std=gnu11 -Wall -Wextra -Werror -I "$native" -isystem "$CUPHEAD_CTRU_SRC/libctru/include" \
               -isystem "$CUPHEAD_CITRO_SRC/include" \

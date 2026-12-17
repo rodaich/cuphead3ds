@@ -1,0 +1,58 @@
+#include "cuphead_opening_pages_3ds.h"
+#include "cuphead_object_arena.h"
+
+static bool attached(const CupOpeningPages3ds *s)
+{
+    return s && s->owner==s && s->generation &&
+        s->archive.owner==&s->archive && s->archive.generation==s->generation &&
+        s->cache.owner==&s->cache && s->cache.generation==s->generation;
+}
+
+static bool disjoint(const void *a,size_t an,const void *b,size_t bn)
+{
+    const uintptr_t x=(uintptr_t)a,y=(uintptr_t)b;
+    return x && y && an && bn && an<=UINTPTR_MAX-x && bn<=UINTPTR_MAX-y &&
+        (x+an<=y || y+bn<=x);
+}
+
+bool cup_opening_pages_3ds_open(CupOpeningPages3ds *s,CupOpeningOffscreen3ds *offscreen,
+    const char *path,const CupPicaArchiveRow *rows,uint32_t count,void *scratch,size_t scratch_bytes,
+    size_t budget,const CupPicaTextureOps *ops,void *texture_ctx)
+{
+    const uint32_t g=cup_rt_generation();
+    if (!s || s->owner || s->generation || !g || g<=s->cache.newest_generation ||
+        !offscreen || offscreen->owner!=offscreen || offscreen->busy ||
+        !offscreen->target || offscreen->generation || offscreen->last_frame ||
+        !disjoint(scratch,scratch_bytes,offscreen->linear,CUP_OPENING_RT_BYTES) ||
+        !rows || !count || count>4096u || budget<256u || !ops ||
+        !ops->permit || !ops->create || !ops->upload || !ops->destroy) return false;
+    for (uint32_t i=0;i<count;++i)
+        if (rows[i].bytes>budget) return false;
+    if (!cup_pica_archive_open(&s->archive,g,path,rows,count,scratch,scratch_bytes,
+            cup_opening_offscreen_3ds_device_done,offscreen)) return false;
+    if (!cup_pica_pages_init(&s->cache,g,budget,cup_pica_archive_ops(),&s->archive,ops,texture_ctx)) {
+        (void)cup_pica_archive_close(&s->archive,g);
+        return false;
+    }
+    s->generation=g;
+    s->offscreen=offscreen;
+    s->owner=s;
+    return true;
+}
+
+CupPicaPageCache *cup_opening_pages_3ds_cache(CupOpeningPages3ds *s,const CupOpeningOffscreen3ds *offscreen)
+{
+    return attached(s) && s->generation==cup_rt_generation() && offscreen &&
+        s->offscreen==offscreen && offscreen->owner==offscreen ? &s->cache : NULL;
+}
+
+bool cup_opening_pages_3ds_close(CupOpeningPages3ds *s)
+{
+    if (!attached(s) || s->offscreen->owner!=s->offscreen || s->offscreen->busy ||
+        !cup_pica_pages_close(&s->cache,s->generation)) return false;
+    const bool closed=cup_pica_archive_close(&s->archive,s->generation);
+    s->offscreen=NULL;
+    s->generation=0;
+    s->owner=NULL;
+    return closed;
+}
