@@ -151,6 +151,57 @@ int cup_opening_draw_3ds_capture_row(CupOpeningDraw3ds *s,const CupOpeningCamera
     return 1;
 }
 
+static int distinct_ranges(const void *x,size_t nx,const void *y,size_t ny)
+{
+    const uintptr_t a=(uintptr_t)x,b=(uintptr_t)y;
+    return x && y && nx && ny && nx<=UINTPTR_MAX-a && ny<=UINTPTR_MAX-b &&
+        (a<=b?b-a>=nx:a-b>=ny);
+}
+
+int cup_opening_draw_3ds_capture_batch(CupOpeningDraw3ds *s,const CupOpeningCameraComponents *camera,
+    const CupOpeningObservedPass3ds *input,CupSpriteOrthoProjection *projections,CupOpeningDrawRow3ds *rows,
+    uint32_t capacity,CupOpeningDrawPlan3ds *out)
+{
+    if (!s || s->owner!=s || !s->busy || !s->capturing || !camera || !input || !out ||
+        !distinct_ranges(input,sizeof(*input),out,sizeof(*out))) return 0;
+    const CupOpeningObservedPass3ds pass=*input;
+    const uint32_t g=pass.generation,e=pass.epoch,f=pass.frame,r=pass.revision;
+    if (!pass.camera || pass.camera!=camera->camera || !current(s,camera,g,e,f,r)) return 0;
+    CupOpeningDrawPlan3ds staged={
+        .clear_color=pass.clear_color,.clear_depth_stencil=pass.clear_depth_stencil
+    };
+    if (pass.clear_only) {
+        if (pass.clear_only!=CUP_OPENING_CLEAR_ONLY_VERIFIED || pass.draws || pass.count ||
+            pass.aspect_binary32) return 0;
+        staged.clear_only=pass.clear_only;
+    } else {
+        if (!pass.camera_transform || !pass.draws || !pass.count || pass.count>256u ||
+            pass.count>capacity || capacity>256u || !pass.aspect_binary32) return 0;
+        const size_t pbytes=pass.count*sizeof(*projections),rbytes=pass.count*sizeof(*rows),
+            obytes=pass.count*sizeof(*pass.draws);
+        if (!distinct_ranges(projections,pbytes,rows,rbytes) ||
+            !distinct_ranges(projections,pbytes,out,sizeof(*out)) ||
+            !distinct_ranges(rows,rbytes,out,sizeof(*out)) ||
+            !distinct_ranges(pass.draws,obytes,out,sizeof(*out)) ||
+            !distinct_ranges(pass.draws,obytes,projections,pbytes) ||
+            !distinct_ranges(pass.draws,obytes,rows,rbytes) ||
+            !distinct_ranges(input,sizeof(*input),projections,pbytes) ||
+            !distinct_ranges(input,sizeof(*input),rows,rbytes)) return 0;
+        for (uint32_t i=0;i<pass.count;++i) {
+            const CupOpeningObservedDraw3ds *d=pass.draws+i;
+            if (!cup_opening_draw_3ds_capture_row(s,camera,g,e,f,r,pass.camera_transform,d->renderer,
+                d->transform,pass.aspect_binary32,d->local_to_world,d->material_ordinal,
+                projections+i,rows+i)) return 0;
+        }
+        staged.rows=rows;
+        staged.count=pass.count;
+        staged.aspect_binary32=pass.aspect_binary32;
+    }
+    if (!current(s,camera,g,e,f,r)) return 0;
+    *out=staged;
+    return 1;
+}
+
 int cup_opening_draw_3ds_render(void *context,const CupOpeningCameraComponents *camera)
 {
     CupOpeningDraw3ds *s=context;

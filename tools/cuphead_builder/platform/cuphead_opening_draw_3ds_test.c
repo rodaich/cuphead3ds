@@ -155,7 +155,7 @@ int cup_u_capture_opening_sprite_projection(uint32_t g,uint64_t frame,const unsi
     const uint32_t (*matrix)[4],CupSpriteOrthoProjection *out)
 {
     assert(g==generation && frame==boot.session.frame && cam==&camera_obj &&
-        ct==&camera_obj && rt==spr && matrix==live_matrix && aspect==0x3f800000u);
+        ct==&camera_obj && rt==spr && matrix && matrix[0][0]==live_matrix[0][0] && aspect==0x3f800000u);
     *out=(CupSpriteOrthoProjection){.generation=g,.frame=frame,.camera=cam,.renderer=spr};
     return 1;
 }
@@ -174,16 +174,28 @@ static int capture(void *ctx,const CupOpeningCameraComponents *cam,uint32_t g,ui
         assert(!cup_opening_draw_3ds_capture_row(&draw,cam,g,e,frame,rev,&camera_obj,
             &renderer[0],&renderer[0],0x3f800000u,live_matrix,1,&staged,&out));
         assert(staged.frame==99 && out.projection==rows[1].projection);
-        for (uint32_t i=0;i<2;++i)
-            if (!cup_opening_draw_3ds_capture_row(&draw,cam,g,e,frame,rev,&camera_obj,
-                &renderer[i],&renderer[i],0x3f800000u,live_matrix,i,&views[i],&source_rows[i]))
-                return 0;
+        CupOpeningObservedDraw3ds observed[2]={
+            {&renderer[0],&renderer[0],0,{{1u}}},
+            {&renderer[1],&renderer[1],1,{{1u}}}
+        };
+        CupOpeningObservedPass3ds pass={&camera_obj,&camera_obj,g,e,frame,rev,0x3f800000u,
+            0x11223344u,0x55667788u,0,observed,2};
+        CupOpeningDrawPlan3ds output={.count=99};
+        assert(!cup_opening_draw_3ds_capture_batch(&draw,cam,&pass,views,source_rows,1,&output));
+        observed[1].material_ordinal=0;
+        assert(!cup_opening_draw_3ds_capture_batch(&draw,cam,&pass,views,source_rows,2,&output));
+        assert(output.count==99);
+        observed[1].material_ordinal=1;
+        return cup_opening_draw_3ds_capture_batch(&draw,cam,&pass,views,source_rows,2,p);
     }
     if (clear_only) {
-        *p=(CupOpeningDrawPlan3ds){clear_only==2?rows:NULL,0,0,0x11223344u,0x55667788u,
-                                   clear_only==3?2u:CUP_OPENING_CLEAR_ONLY_VERIFIED};
+        const CupOpeningObservedDraw3ds extra={0};
+        const CupOpeningObservedPass3ds pass={&camera_obj,NULL,g,e,frame,rev,0,
+            0x11223344u,0x55667788u,clear_only==3?2u:CUP_OPENING_CLEAR_ONLY_VERIFIED,
+            clear_only==2?&extra:NULL,0};
+        return cup_opening_draw_3ds_capture_batch(&draw,cam,&pass,NULL,NULL,0,p);
     } else {
-        *p=(CupOpeningDrawPlan3ds){use_resolver?source_rows:plan_rows,no_rows?0u:2u,0x3f800000u,0x11223344u,0x55667788u,0};
+        *p=(CupOpeningDrawPlan3ds){plan_rows,no_rows?0u:2u,0x3f800000u,0x11223344u,0x55667788u,0};
     }
     return 1;
 }

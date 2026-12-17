@@ -78,6 +78,29 @@ int cup_opening_draw_3ds_capture_row(CupOpeningDraw3ds *,const CupOpeningCameraC
     const uint32_t (*observed_local_to_world)[4],uint32_t material_ordinal,
     CupSpriteOrthoProjection *,CupOpeningDrawRow3ds *);
 
+typedef struct {
+    const unsigned char *renderer,*transform;
+    uint32_t material_ordinal;
+    uint32_t local_to_world[3][4];
+} CupOpeningObservedDraw3ds;
+typedef struct {
+    const unsigned char *camera,*camera_transform;
+    uint32_t generation,epoch,frame,revision,aspect_binary32;
+    uint32_t clear_color,clear_depth_stencil;
+    uint32_t clear_only;
+    const CupOpeningObservedDraw3ds *draws;
+    uint32_t count;
+} CupOpeningObservedPass3ds;
+
+/* Lower an already attested, complete observed pass while capture is active.
+ * The provider certifies that the ordered records cover the entire original
+ * camera pass, with supported viewport, clear, materials and matrices.
+ * This bridge does not infer a missing/zero draw list is a clear pass.
+ * On failure the GPU plan is untouched; scratch may be partially written. */
+int cup_opening_draw_3ds_capture_batch(CupOpeningDraw3ds *,const CupOpeningCameraComponents *,
+    const CupOpeningObservedPass3ds *,CupSpriteOrthoProjection *,CupOpeningDrawRow3ds *,
+    uint32_t capacity,CupOpeningDrawPlan3ds *);
+
 /* Actual draw callback for cup_opening_offscreen_3ds_render. Only submits
  * inside the already begun frame; errors never authorize presentation. */
 int cup_opening_draw_3ds_render(void *,const CupOpeningCameraComponents *);
