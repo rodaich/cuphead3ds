@@ -36,6 +36,32 @@ class ColorHistoryTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             source_color_history(trace[:-len(DRAW)]+DRAW.replace(b"0x42",b"0x98"),0x123,0x42,9)
 
+    def test_depth_stencil_requires_a_typed_same_extent_view_bound_with_the_color_source(self):
+        d24=(CREATE.replace(b"1 ID3D",b"4 ID3D",1).replace(b"R8G8B8A8_UNORM",b"D24_UNORM_S8_UINT")
+             .replace(b"0x123",b"0x444"))
+        dsv=b"5 ID3D11Device::CreateDepthStencilView(this = 0x1, pResource = 0x444, pDesc = NULL, ppDepthStencilView = &0x345) = S_OK\n"
+        om=b"6 ID3D11DeviceContext::OMSetRenderTargets(this = 0x42, NumViews = 1, ppRenderTargetViews = &0x234, pDepthStencilView = 0x345)\n"
+        depth=b"7 ID3D11DeviceContext::ClearDepthStencilView(this = 0x42, pDepthStencilView = 0x345, ClearFlags = D3D11_CLEAR_DEPTH | D3D11_CLEAR_STENCIL, Depth = 1, Stencil = 254)\n"
+        lead=CREATE+VIEW+CLEAR
+        self.assertEqual(source_color_history(lead+d24+dsv+om+depth+DRAW,0x123,0x42,9)[3],(7,1,254))
+        explicit=dsv.replace(b"pDesc = NULL",b"pDesc = &{Format = DXGI_FORMAT_D24_UNORM_S8_UINT, ViewDimension = D3D11_DSV_DIMENSION_TEXTURE2D, Flags = 0, Texture2D = {MipSlice = 0}}")
+        self.assertEqual(source_color_history(lead+d24+explicit+om+depth+DRAW,0x123,0x42,9)[3],(7,1,254))
+        for tail in (
+            d24.replace(b"Width = 400",b"Width = 800")+dsv+om+depth,
+            d24+dsv+om.replace(b"0x345",b"NULL")+depth,
+            d24+explicit.replace(b"Flags = 0",b"Flags = 1")+om+depth,
+            d24+dsv+om+depth.replace(b"D3D11_CLEAR_DEPTH | D3D11_CLEAR_STENCIL",b"D3D11_CLEAR_DEPTH"),
+            d24+dsv+om+depth.replace(b"Depth = 1",b"Depth = 0.5"),
+            d24+dsv+om+depth.replace(b"Stencil = 254",b"Stencil = 256"),
+            d24+dsv+om+depth.replace(b"0x42",b"0x77"),
+            d24+dsv+om+depth+b"8 ID3D11Texture2D::Release(this = 0x444) = 0\n",
+            d24+dsv+om+depth+b"8 ID3D11DeviceContext::CopyResource(this = 0x42, pDstResource = 0x444, pSrcResource = 0x999)\n",
+            d24+dsv+d24.replace(b"4 ID3D",b"6 ID3D",1)+om.replace(b"6 ID3D",b"7 ID3D",1)
+               +depth.replace(b"7 ID3D",b"8 ID3D",1),
+        ):
+            with self.subTest(tail=tail):
+                self.assertIsNone(source_color_history(lead+tail+DRAW,0x123,0x42,9)[3])
+
     def test_other_lifetimes_formats_and_views_are_not_proof(self):
         for data in (CREATE.replace(b"MiscFlags = 0",b"MiscFlags = D3D11_RESOURCE_MISC_SHARED")+VIEW+CLEAR,
                      CREATE.replace(b"MipLevels = 1",b"MipLevels = 2")+VIEW+CLEAR,

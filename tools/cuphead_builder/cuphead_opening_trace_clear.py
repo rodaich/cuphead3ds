@@ -25,7 +25,14 @@ CLEAR=re.compile(rb"this = ("+PTR+rb"), pRenderTargetView = ("+PTR+
                  rb"), ColorRGBA = \{"+rb", ".join([COLOR]*4)+rb"\}")
 DEST=re.compile(rb"(?:^|, )pDstResource = ("+PTR+rb"), ")
 OM_SINGLE=re.compile(rb"this = ("+PTR+rb"), NumViews = 1, ppRenderTargetViews = &("+PTR+
-                     rb"), pDepthStencilView = (?:NULL|"+PTR+rb")")
+                     rb"), pDepthStencilView = (NULL|"+PTR+rb")")
+D24="DXGI_FORMAT_D24_UNORM_S8_UINT"
+DEPTH_VIEW=re.compile(rb"this = "+PTR+rb", pResource = ("+PTR+rb"), pDesc = (NULL|"
+    rb"&?\{Format = DXGI_FORMAT_D24_UNORM_S8_UINT, ViewDimension = D3D11_DSV_DIMENSION_TEXTURE2D, "
+    rb"Flags = (?:0|0x0), Texture2D = \{MipSlice = 0\}\}), ppDepthStencilView = &("+PTR+rb")")
+DEPTH_CLEAR=re.compile(rb"this = "+PTR+rb", pDepthStencilView = ("+PTR+
+    rb"), ClearFlags = (?:D3D11_CLEAR_DEPTH \| D3D11_CLEAR_STENCIL|D3D11_CLEAR_STENCIL \| D3D11_CLEAR_DEPTH|3|0x3), "
+    rb"Depth = "+COLOR+rb", Stencil = ([0-9]{1,3})")
 DRAW_ONE=re.compile(rb"this = ("+PTR+rb"), VertexCount = ([0-9]{1,10}), StartVertexLocation = [0-9]{1,10}")
 DRAW_INDEXED=re.compile(rb"this = ("+PTR+rb"), IndexCount = ([0-9]{1,10}), StartIndexLocation = [0-9]{1,10}, BaseVertexLocation = -?[0-9]{1,10}")
 MAX_SOURCE_DRAWS=256
@@ -38,13 +45,17 @@ NO_WRITES=set(("AddRef","Release","QueryInterface","GetDevice","GetType","GetDes
 def source_color_history(data,source,ctx,before):
     """Find the last exact full clear and ordered simple draws targeting its color subresource.
 
-    Never infers visibility, scene ownership, depth, or a SpriteRenderer identity.
+    An optional associated depth/stencil clear is limited to a proven bound D24S8 view.
+    Never infers visibility, scene ownership, or a SpriteRenderer identity.
     """
     need(0<len(data)<=REPORT_MAX and source>0 and ctx>0 and before>0)
     live=None
     views={}
+    depth_textures={}
+    depth_views={}
     candidate=None
-    bound=0
+    depth=None
+    bound=bound_depth=0
     draws=[]
     last=-1
     closed=False
@@ -67,13 +78,46 @@ def source_color_history(data,source,ctx,before):
         obj=int(obj[1],16) if obj else 0
         if owner.startswith(b"ID3D11Device") and name in MARKER_CREATES and ret in SUCCESS:
             m=TEX_OUT.search(args)
-            if m and int(m[1],16)==source:
-                live=resource_desc(args) if re.search(rb", MiscFlags = (?:0|0x0)\},",args) else None
+            if not m:
+                candidate=None
+                depth=None
+                bound=bound_depth=0
+                continue
+            resource=int(m[1],16)
+            tex=resource_desc(args) if re.search(rb", MiscFlags = (?:0|0x0)\},",args) else None
+            prior_depth=depth_textures.pop(resource,None)
+            if depth and depth[4]==resource:
+                depth=None
+            if depth_views.get(bound_depth)==resource:
+                bound_depth=0
+            if prior_depth is not None:
+                depth_views={v:r for v,r in depth_views.items() if r!=resource}
+            if tex and tex["format"]==D24 and tex["mips"]==tex["arrays"]==tex["samples"]==1 and tex["quality"] in ("0","0x0"):
+                depth_textures[resource]=(tex["width"],tex["height"])
+            if resource==source:
+                live=tex
                 views.clear()
+                bound=bound_depth=0
+                candidate=depth=None
+            continue
+        if owner.startswith(b"ID3D11Device") and name=="CreateDepthStencilView" and ret in SUCCESS:
+            out=re.search(rb", ppDepthStencilView = &("+PTR+rb")$",args)
+            if not out:
+                depth_views.clear()
+                bound_depth=0
+                depth=None
+                continue
+            vp=int(out[1],16)
+            depth_views.pop(vp,None)
+            views.pop(vp,None)
+            if vp==bound:
                 bound=0
-                candidate=None
-            elif not m:
-                candidate=None
+            if vp==bound_depth or (depth and vp==depth[3]):
+                bound_depth=0
+                depth=None
+            m=DEPTH_VIEW.fullmatch(args)
+            if m and int(m[1],16) in depth_textures:
+                depth_views[vp]=int(m[1],16)
             continue
         if owner.startswith(b"ID3D11Device") and name in VIEWS and ret in SUCCESS:
             param,role=VIEWS[name]
@@ -83,8 +127,12 @@ def source_color_history(data,source,ctx,before):
                 continue
             vp=int(out[1],16)
             views.pop(vp,None)
+            depth_views.pop(vp,None)
             if vp==bound:
                 bound=0
+            if vp==bound_depth or (depth and vp==depth[3]):
+                bound_depth=0
+                depth=None
             m=VIEW.search(args)
             if role==1 and live and m and int(m[1],16)==source:
                 v=typed_view(m[2],live,1)
@@ -92,6 +140,15 @@ def source_color_history(data,source,ctx,before):
                     views[vp]=v
             continue
         if name=="Release" and ret in (b"0",b"0x0"):
+            prior_depth=depth_textures.pop(obj,None)
+            depth_views.pop(obj,None)
+            if prior_depth is not None:
+                if depth_views.get(bound_depth)==obj:
+                    bound_depth=0
+                depth_views={v:r for v,r in depth_views.items() if r!=obj}
+            if obj==bound_depth or (depth and obj in depth[3:]):
+                bound_depth=0
+                depth=None
             if obj in (source,ctx):
                 live=None
                 views.clear()
@@ -106,19 +163,36 @@ def source_color_history(data,source,ctx,before):
             if obj==ctx:
                 om=OM_SINGLE.fullmatch(args)
                 bound=int(om[2],16) if om and int(om[2],16) in views else 0
+                bound_depth=int(om[3],16) if bound and om[3]!=b"NULL" else 0
             continue
         if context and name=="ClearState" and obj==ctx:
-            bound=0
+            bound=bound_depth=0
             continue
         if context and name in ("Draw","DrawIndexed"):
             draw=(DRAW_ONE if name=="Draw" else DRAW_INDEXED).fullmatch(args)
             if (candidate and obj==ctx and bound in views and draw and
                  0<int(draw[2])<=0xffffffff and len(draws)<MAX_SOURCE_DRAWS):
                 draws.append((n,name))
+                if depth and bound_depth!=depth[3]:
+                    depth=None
             else:
                 candidate=None
             continue
-        if owner.startswith(b"ID3D11DeviceContext") and name=="ClearRenderTargetView":
+        if context and name=="ClearDepthStencilView":
+            called=DEPTH_CLEAR.fullmatch(args)
+            if candidate and not draws and obj==ctx and called and bound and int(called[1],16)==bound_depth:
+                resource=depth_views.get(bound_depth)
+                size=depth_textures.get(resource)
+                z,stencil=Decimal(called[2].decode("ascii")),int(called[3])
+                if size==(live["width"],live["height"]) and z in (0,1) and stencil<=255:
+                    depth=(n,int(z),stencil,bound_depth,resource)
+                else:
+                    depth=None
+            else:
+                depth=None
+            continue
+        if context and name=="ClearRenderTargetView":
+            depth=None
             m=CLEAR.fullmatch(args)
             view=views.get(int(m[2],16)) if m else None
             if (obj==ctx and view and view["format"]==RGBA and view["mip"]==0 and
@@ -135,12 +209,15 @@ def source_color_history(data,source,ctx,before):
         ):
             dest=DEST.search(args)
             if dest and int(dest[1],16) not in (0,source):
+                if depth and int(dest[1],16)==depth[4]:
+                    depth=None
                 continue
         if name not in NO_WRITES:
             candidate=None
-            bound=0
+            bound=bound_depth=0
+            depth=None
     need(closed)
-    return (*candidate,tuple(draws)) if candidate else None
+    return (*candidate,tuple(draws),depth[:3] if depth else None) if candidate else None
 
 
 def full_color_clear(data,source,ctx,before):
@@ -200,13 +277,15 @@ def main(argv=None):
         result={"schema":"cuphead-opening-source-color-history-v1",
                 "blit_call":binding["draw_call"],"source_clear_call":color[0],
                 "draws":[{"call":call,"method":method} for call,method in color[2]],
-                "uniform_readback_verified":not color[2],"camera_draw_order_verified":False}
+                "uniform_readback_verified":not color[2],
+                "depth_stencil_clear":color[3],"camera_draw_order_verified":False}
         with (root/"opening-source-color-history.private.json").open("x",encoding="ascii") as out:
             json.dump(result,out)
     except (OSError,ValueError,TypeError,KeyError,IndexError,InvalidOperation):
         print("Original Windows opening source clear: unverified camera_clear_only=false azahar=false")
         return 1
     print(f"Original Windows opening source clear: color_history=candidate color_draws={len(color[2])} "
+          f"depth_stencil_clear={str(color[3] is not None).lower()} "
           "camera_clear_only=false camera_draw_order_verified=false azahar=false")
     return 0
 
