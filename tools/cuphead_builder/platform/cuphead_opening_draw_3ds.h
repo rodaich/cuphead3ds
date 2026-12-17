@@ -49,6 +49,7 @@ typedef struct CupOpeningDraw3ds {
     uint32_t scratch_capacity;
     CupOpeningDrawOps3ds ops;
     CupPicaSpriteFrame render;
+    CupPicaCitro3dGate texture_gate;
     uint8_t busy,capturing;
 } CupOpeningDraw3ds;
 
@@ -64,13 +65,16 @@ int cup_opening_draw_3ds_bind_source(CupOpeningDraw3ds *,CupOpeningPages3ds *,
 int cup_opening_draw_3ds_has_source(const CupOpeningDraw3ds *);
 /* Original SDK provider entry. Uses the privately linked page/mesh
  * inventories and only the builder's fixed SD archive path. On an empty
- * catalog there is no file or texture bank. Otherwise keep bank and the
- * immutable render-thread Citro3D gate alive until all GPU work is fenced. */
+ * catalog there is no file or texture bank. Exclusive renderer: these pages
+ * may only bind through this adapter. Keep draw/bank alive through retirement. */
 #ifdef __3DS__
 int cup_original_opening_draw_3ds_mount(CupOpeningDraw3ds *,CupOriginalDeviceBoot *,
     CupOpeningOffscreen3ds *,CupOpeningPages3ds *,size_t max_scratch,size_t texture_budget,
-    CupPicaCitro3dGate *,CupPicaSpriteVertex *,uint32_t,const CupOpeningDrawOps3ds *);
+    CupPicaSpriteVertex *,uint32_t,const CupOpeningDrawOps3ds *);
 #endif
+/* Gate used only by this compositor's real bank. Prior GPU completion
+ * comes from the cache's offscreen-fenced acknowledgement, never CPU unbind. */
+bool cup_opening_draw_3ds_page_permit(void *,const void *,CupPicaTextureUse);
 /* In the live capture callback, resolve its observed renderer and material
  * slot to unique mounted rows using current managed handles. Caller still
  * owns the original projection, order and render-state attestation. No

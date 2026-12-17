@@ -64,7 +64,7 @@ bool cup_pica_sprite_end(CupPicaSpriteFrame *frame)
      * Already submitted GPU work still requires the offscreen fence. */
     if (frame->unit0_bound)
         C3D_TexBind(0,NULL);
-    frame->unit0_bound=false;
+    frame->unit0_bound=NULL;
     frame->owner=NULL;
     frame->context=NULL;
     frame->ops=(CupPicaSpriteDrawOps){0};
@@ -131,7 +131,7 @@ static bool submit(CupPicaSpriteFrame *frame,const CupPicaSpriteDraw *draw,
     C3D_BindProgram(pipeline.program);
     C3D_SetAttrInfo(&attrs);
     C3D_TexBind(0,tex);
-    frame->unit0_bound=true;
+    frame->unit0_bound=tex;
     C3D_ImmDrawBegin(GPU_TRIANGLES);
     for (size_t i=0;i<draw->index_count;++i) {
         const CupPicaSpriteVertex *v=&draw->vertices[draw->indices[i]];

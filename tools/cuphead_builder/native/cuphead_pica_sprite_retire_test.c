@@ -5,6 +5,7 @@
 
 static unsigned unbound;
 static CupPicaSpriteFrame frame;
+static C3D_Tex bound;
 void C3D_TexBind(int unit,C3D_Tex *texture)
 {
     assert(unit==0 && !texture && frame.owner==&frame && frame.unit0_bound);
@@ -20,7 +21,7 @@ int main(void)
     assert(cup_pica_sprite_begin(&frame,&ops,&frame,0));
     assert(cup_pica_sprite_end(&frame) && !unbound);
     assert(cup_pica_sprite_begin(&frame,&ops,&frame,0));
-    frame.unit0_bound=true; /* state recorded by the real sprite submission */
+    frame.unit0_bound=&bound; /* state recorded by the real sprite submission */
     frame.submitting=true;
     assert(!cup_pica_sprite_end(&frame) && !unbound);
     frame.submitting=false;

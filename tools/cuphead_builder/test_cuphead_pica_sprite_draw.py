@@ -39,7 +39,7 @@ static CupPicaTextureSlot texture;
 static C3D_Tex tex={&renderer,GPU_RGBA8,0,0,GPU_TEX_2D};
 static shaderProgram_s program={&renderer,0};
 static u32 buf_size=128, dummy;
-static unsigned configured,ended,count,shader_count,units;
+static unsigned configured,ended,count,shader_count,units,unbound;
 static bool authorize=true,ready=true;
 static CupPicaPageCache ticket_cache;
 static CupPicaPageTicket page_ticket;
@@ -84,7 +84,11 @@ int AttrInfo_AddLoader(C3D_AttrInfo *a,int r,int t,int n) {
 }
 void C3D_BindProgram(shaderProgram_s *p){assert(p==&program);++shader_count;}
 void C3D_SetAttrInfo(C3D_AttrInfo *a){assert(a->count==3);}
-void C3D_TexBind(int unit,C3D_Tex *t){assert(unit==0&&t==&tex);++units;}
+void C3D_TexBind(int unit,C3D_Tex *t){
+    assert(unit==0);
+    if(t){assert(t==&tex);++units;}
+    else{assert(ended==2 && frame.owner==&frame);++unbound;}
+}
 void C3D_ImmDrawBegin(int p){assert(p==GPU_TRIANGLES&&configured&&count%9==0);}
 void C3D_ImmDrawEnd(void){assert(count%9==0);++ended;}
 void C3D_ImmSendAttrib(float a,float b,float c,float d){
@@ -132,7 +136,9 @@ int main(void) {
     draw.order=8;
     assert(cup_pica_sprite_submit(&frame,&draw));
     assert(count==18&&ended==2&&shader_count==2&&units==2);
-    assert(cup_pica_sprite_end(&frame));
+    assert(cup_pica_sprite_end(&frame) && unbound==1);
+    assert(cup_pica_sprite_begin(&frame,&draw_ops,&frame,0));
+    assert(cup_pica_sprite_end(&frame) && unbound==1);
     assert(!cup_pica_sprite_submit(&frame,&draw));
     return 0;
 }

@@ -57,7 +57,8 @@ typedef struct CupPicaSpriteFrame {
     CupPicaSpriteDrawOps ops;
     void *context;
     uint32_t next_order;
-    bool submitting,unit0_bound;
+    const C3D_Tex *unit0_bound;
+    bool submitting;
 } CupPicaSpriteFrame;
 
 /* Zero-init and keep this address stable; single render thread, C3D frame

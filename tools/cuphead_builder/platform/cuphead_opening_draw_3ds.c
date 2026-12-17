@@ -71,6 +71,40 @@ int cup_opening_draw_3ds_has_source(const CupOpeningDraw3ds *s)
     return s && matches_source(s,s->bank,s->catalog,s->meshes);
 }
 
+bool cup_opening_draw_3ds_page_permit(void *opaque,const void *texture,CupPicaTextureUse use)
+{
+    const CupOpeningDraw3ds *s=opaque;
+    const uint32_t g=cup_rt_generation();
+    if (!s || s->owner!=s || !s->boot || s->boot->owner!=s->boot ||
+        !g || s->boot->generation!=g || !s->bank || !s->offscreen ||
+        s->offscreen->owner!=s->offscreen || s->bank->offscreen!=s->offscreen ||
+        s->bank->owner!=s->bank || s->bank->generation!=g ||
+        s->pages!=&s->bank->cache || s->pages->owner!=s->pages ||
+        s->pages->texture_ctx!=&s->texture_gate || s->pages->generation!=g) return false;
+    const CupPicaPageCache *cache=s->pages;
+    const uint32_t frame=s->offscreen->last_frame;
+    const bool drawing=s->busy && !s->capturing && s->offscreen->busy &&
+        s->offscreen->generation==g && frame && s->boot->opening_drawing &&
+        s->boot->session.busy && s->boot->session.frame==frame &&
+        s->render.owner==&s->render && cache->open && cache->issued==frame;
+    if (use==CUP_PICA_BEFORE_CREATE)
+        return drawing && cache->busy && !texture;
+    if (!texture) return false;
+    for (unsigned i=0;i<CUP_PICA_RESIDENT_SLOTS;++i) {
+        const CupPicaResidentPage *row=&cache->entries[i];
+        if (!row->bytes || row->texture.owner!=&row->texture || row->texture.handle!=texture ||
+            row->texture.ctx!=&s->texture_gate) continue;
+        if (use==CUP_PICA_BEFORE_BORROW)
+            return drawing && !cache->busy && s->render.submitting && row->last_frame==frame;
+        if (use==CUP_PICA_BEFORE_RETIRE)
+            return cache->busy && row->last_frame && row->last_frame<=cache->done &&
+                s->render.unit0_bound!=texture &&
+                (drawing || (!s->busy && !s->offscreen->busy && !s->render.owner && !cache->open));
+        break;
+    }
+    return false;
+}
+
 static int row_in_source(const CupOpeningDraw3ds *s,const CupOpeningDrawRow3ds *r)
 {
     if (!s->bank || !r->route || !r->mesh) return 0;
