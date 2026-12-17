@@ -9,6 +9,7 @@ from tools.cuphead_builder.cuphead_player_template_native import run_private_arm
 
 NATIVE=Path(__file__).with_name("native")
 UNITS=("../platform/cuphead_original_device_boot","../platform/cuphead_original_title_loader","cuphead_original_boot_session", "cuphead_title_scene_request","cuphead_scene_destination_async",
+       "cuphead_3ds_rewired_digital","cuphead_rewired_buttons",
        "cuphead_scene_destination_world","cuphead_scene_handoff","cuphead_scene_membership","cuphead_boot_statics",
        "cuphead_managed_string","cuphead_title_preload_names","cuphead_unity_create","cuphead_first_awake","cuphead_boot_start_flow",
        "cuphead_first_start","cuphead_start_wait_clock","cuphead_start_title_coroutine","cuphead_start_fx_animation_task","cuphead_start_fx_cache","cuphead_opening_scene_frame",
@@ -28,7 +29,7 @@ class OriginalBootSessionTests(unittest.TestCase):
                             "-fsanitize=undefined","-I",str(NATIVE),str(FIXTURE),
                             *(str(NATIVE/(n+".c")) for n in (*UNITS,"cuphead_unity_objects","cuphead_object_arena")),
                             "-o",str(exe)],check=True)
-            for argc in range(1,5):
+            for argc in range(1,6):
                 argv=["fixture-mode"]*(argc-1)
                 with self.subTest(mode=argc-1):
                     subprocess.run([str(exe),*argv],check=True)
@@ -36,7 +37,7 @@ class OriginalBootSessionTests(unittest.TestCase):
     @unittest.skipUnless(os.getenv("ARM11_CC"),"requires ARM11 compiler")
     def test_same_contract_on_arm11(self):
         fixture="#define main host_case\n"+FIXTURE.read_text(encoding="ascii")+"\n#undef main\n"
-        for argc in range(1,5):
+        for argc in range(1,6):
             with self.subTest(mode=argc-1):
                 run_private_arm11(fixture+f"int main(void) {{ return host_case({argc},0); }}",
                                   os.environ["ARM11_CC"],extra_sources=tuple(n+".c" for n in UNITS))

@@ -8,6 +8,16 @@
 #include "cuphead_stage_sprite_pages.h"
 #include "cuphead_pica_sprite_draw.h"
 #include "cuphead_sprite_projection.h"
+#include "cuphead_3ds_rewired_digital.h"
+
+enum { CUP_DEVICE_BOOT_INPUT_DIGITAL=1, CUP_DEVICE_BOOT_INPUT_NO_REWIRED=2 };
+typedef struct {
+    const CupRewiredButtonProfile *profile;
+    const Cup3dsDigitalAction *mapping;
+    uint32_t count;
+} CupDeviceBootDigitalInput;
+typedef int (*CupDeviceBootSelectInput)(void *,const Cup3dsHidSample *,uint32_t phase,
+    CupDeviceBootDigitalInput *);
 
 typedef struct {
     CupBootStartPipelineServices pipeline;
@@ -22,6 +32,10 @@ typedef struct {
     void *context;
     int (*prepare)(void *,const CupVerifiedSceneForestInstance *);
     int (*input)(void *,const Cup3dsHidSample *);
+    /* Authenticates the live managed receiver and already-bound original
+     * map for this frame. No-Rewired is explicit, only before active title,
+     * and must not publish a profile. The selector must not run scene code. */
+    CupDeviceBootSelectInput select_input;
     /* Real scene-0 camera draw before the original effect has registered.
      * The owner must verify that the effect is not attached/enabled yet.
      * No fallback to this callback once the original effect is registered. */
@@ -51,6 +65,7 @@ typedef struct CupOriginalDeviceBoot {
     CupOpeningSceneFrameServices opening_services;
     void *frame_context;
     int (*frame_input)(void *,const Cup3dsHidSample *);
+    CupDeviceBootSelectInput select_input;
     int (*draw_before_effect)(void *,uint32_t,uint32_t,uint32_t);
     int (*draw_title)(void *,uint32_t,uint32_t,uint32_t);
     CupTitlePreloadNames preload_names;
@@ -58,7 +73,7 @@ typedef struct CupOriginalDeviceBoot {
     int (*preload_ready)(void *,uint32_t,const CupTitlePreloadCatalog *);
     unsigned char *owners[CUP_TITLE_FOREST_LIMIT],*components[CUP_TITLE_FOREST_LIMIT];
     uint32_t generation;
-    uint8_t attempted,opening_drawing,opening_sprite_preparing;
+    uint8_t attempted,opening_drawing,opening_sprite_preparing,input_scope_busy;
 } CupOriginalDeviceBoot;
 
 /* Requires a fresh live arena plus already bound original resource services.

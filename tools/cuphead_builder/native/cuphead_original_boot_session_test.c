@@ -42,9 +42,27 @@ int cup_aot_06000d9b(unsigned char *receiver)
     if (receiver!=boot || ++awake_count!=1u || !cup_u_first_awake_request_frame_rate(60)) return 0;
     return cup_u_scene_membership_world_epoch(cup_rt_generation())==1u;
 }
+static const uint32_t authored_actions[]={19u};
+static const Cup3dsDigitalAction authored_mapping[]={{19u,1u<<4}};
+static CupRewiredButtonProfile authored_profile;
+
+static int select_input(void *context,const Cup3dsHidSample *sample,uint32_t phase,CupDeviceBootDigitalInput *out)
+{
+    uint32_t value=123u;
+    if (context!=&inputs || !sample || sample->frame!=inputs+1u ||
+        cup_original_device_boot_tick(&device,sample) || cup_original_device_boot_load(&device) ||
+        cup_rt_rewired_get_button(authored_profile.receiver,19u,0,&value) || value!=123u) return 0;
+    if (mode==4u && phase==CUP_ORIGINAL_BOOT_TITLE) return CUP_DEVICE_BOOT_INPUT_NO_REWIRED;
+    *out=(CupDeviceBootDigitalInput){&authored_profile,authored_mapping,1};
+    return CUP_DEVICE_BOOT_INPUT_DIGITAL;
+}
 static int input(void *opaque,const Cup3dsHidSample *sample)
 {
-    if (opaque!=&inputs || ++inputs!=sample->frame || cup_original_boot_session_step(&session,sample) ||
+    uint32_t held=0,down=0;
+    if (!cup_rt_rewired_get_button(authored_profile.receiver,19u,CUP_REWIRED_BUTTON_HELD,&held) ||
+        !cup_rt_rewired_get_button(authored_profile.receiver,19u,CUP_REWIRED_BUTTON_DOWN,&down) ||
+        held!=1u || down!=(sample->frame==1u) ||
+        opaque!=&inputs || ++inputs!=sample->frame || cup_original_boot_session_step(&session,sample) ||
         cup_original_device_boot_opening_sprite(&device,sample->generation,1u,sample->frame,boot_renderer))
         return 0;
     /* Model effect registration by the original flow; rendering contracts
@@ -55,7 +73,9 @@ static int input(void *opaque,const Cup3dsHidSample *sample)
 }
 static int draw(void *opaque,uint32_t g,uint32_t epoch,uint32_t frame,uint32_t scene)
 {
-    if (opaque!=&inputs || g!=cup_rt_generation() || epoch!=scene+1u || frame!=inputs || scene>1)
+    uint32_t held=0;
+    if (!cup_rt_rewired_get_button(authored_profile.receiver,19u,CUP_REWIRED_BUTTON_HELD,&held) || !held ||
+        opaque!=&inputs || g!=cup_rt_generation() || epoch!=scene+1u || frame!=inputs || scene>1)
         return 0;
     ++draws;
     label=scene;
@@ -402,6 +422,9 @@ int main(int argc,char **argv)
     svc.opening_resolve_asset=resolve_boot;
     svc.opening_resolve_context=&boot_sprite;
     svc.input=input;
+    svc.select_input=select_input;
+    authored_profile=(CupRewiredButtonProfile){cup_rt_new(CUP_REWIRED_PLAYER_TAG,4u),authored_actions,1};
+    if (!cup_rewired_buttons_bind(g,&authored_profile,1)) return 32;
     svc.draw_before_effect=before_effect;
     svc.draw_title=title_draw;
     cpu.active=cpu_active;
@@ -422,10 +445,11 @@ int main(int argc,char **argv)
     if (device_pipeline.services.preload.dlc_load(device_pipeline.services.preload.context,&op) ||
         cup_original_boot_session_request_title(&session,1,0,&op) ||
         cup_original_boot_session_activate_title(&session,97u)) return 4;
-    Cup3dsHidSample sample={.generation=g,.frame=1u};
+    Cup3dsHidSample sample={.generation=g,.frame=1u,.held=1u<<4,.down=1u<<4};
     if (!cup_original_device_boot_tick(&device,&sample) || draws!=1u || label!=0u ||
         cup_original_device_boot_tick(&device,&sample) || title_loader.ticket) return 5;
-    if (mode>=2u) {
+    sample.down=0;
+    if (mode==2u || mode==3u) {
         sample.frame=2u;
         if (mode==3u) {
             if (!cup_original_device_boot_tick(&device,&sample)) return 19;
@@ -458,6 +482,8 @@ int main(int argc,char **argv)
     if (step!=CUP_TITLE_LOADER_ACTIVE || cup_original_title_loader_step(&title_loader)!=CUP_TITLE_LOADER_ACTIVE ||
         activated!=1u) return 10;
     sample.frame=7u;
+    if (mode==4u)
+        return !cup_original_device_boot_tick(&device,&sample) && session.failed && draws==3u ? 0 : 33;
     if (!cup_original_device_boot_tick(&device,&sample) || draws!=4u || label!=1u ||
         !cup_original_device_boot_load(&device) ||
         !cup_rt_bind_arena(arena,sizeof arena) || cup_original_device_boot_tick(&device,&sample) ||

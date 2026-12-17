@@ -64,7 +64,7 @@ int cup_original_device_boot_open(CupOriginalDeviceBoot *d,const CupOriginalDevi
     const uint32_t g=cup_rt_generation();
     const CupBootSceneStructureInfo *info=&cup_boot_scene_source_info;
     const CupSceneForestContract *forest=&cup_boot_scene_forest_contract;
-    if (!d || d->owner || d->attempted || d->generation || !g || !v || !v->prepare || !v->input ||
+    if (!d || d->owner || d->attempted || d->generation || !g || !v || !v->prepare || !v->input || !v->select_input ||
         !v->draw_before_effect || !v->draw_title || !v->preload_ready || !v->pipeline.preload.dlc_load || !v->pipeline.preload.load_asset ||
         v->pipeline.preload.preload_names || v->pipeline.preload.load_scene_async || !v->excluded_by_dontsave || !v->root_slots || !v->order ||
         !info->root_count || info->root_count>info->owner_count || info->owner_count>info->component_count ||
@@ -80,6 +80,7 @@ int cup_original_device_boot_open(CupOriginalDeviceBoot *d,const CupOriginalDevi
     d->opening_services=v->opening;
     d->frame_context=v->context;
     d->frame_input=v->input;
+    d->select_input=v->select_input;
     d->draw_before_effect=v->draw_before_effect;
     d->draw_title=v->draw_title;
     const CupStartPreload authored={d,dlc,names,asset,0};
@@ -105,14 +106,50 @@ int cup_original_device_boot_open(CupOriginalDeviceBoot *d,const CupOriginalDevi
     return 1;
 }
 
+typedef struct {
+    CupOriginalDeviceBoot *boot;
+    const Cup3dsHidSample *sample;
+} CupDeviceBootFrame;
+
+static int dispatch_input_frame(void *opaque,uint32_t frame)
+{
+    CupDeviceBootFrame *f=opaque;
+    return f && f->boot->input_scope_busy && live(f->boot) && frame==f->sample->frame &&
+        cup_original_boot_session_step(&f->boot->session,f->sample);
+}
+
 int cup_original_device_boot_tick(CupOriginalDeviceBoot *d,const Cup3dsHidSample *sample)
 {
-    return live(d) && cup_original_boot_session_step(&d->session,sample);
+    if (!live(d) || !sample || !d->select_input || d->input_scope_busy || d->session.busy ||
+        !sample->generation || sample->generation!=d->generation || sample->frame<=d->session.frame)
+        return 0;
+
+    const Cup3dsHidSample stable=*sample;
+    const uint32_t phase=d->session.phase, previous=d->session.frame;
+    const uint32_t epoch=cup_u_scene_membership_world_epoch(d->generation);
+    CupDeviceBootDigitalInput digital={0};
+    d->input_scope_busy=1;
+    const int mode=d->select_input(d->frame_context,&stable,phase,&digital);
+    int ok=0;
+    if (live(d) && d->session.phase==phase && d->session.frame==previous &&
+        epoch && epoch==cup_u_scene_membership_world_epoch(d->generation)) {
+        CupDeviceBootFrame frame={d,&stable};
+        if (mode==CUP_DEVICE_BOOT_INPUT_DIGITAL) {
+            ok=cup_3ds_rewired_digital_step(&stable,digital.profile,digital.mapping,digital.count,
+                dispatch_input_frame,&frame);
+        } else if (mode==CUP_DEVICE_BOOT_INPUT_NO_REWIRED && phase!=CUP_ORIGINAL_BOOT_TITLE &&
+                   !digital.profile && !digital.mapping && !digital.count) {
+            ok=dispatch_input_frame(&frame,stable.frame);
+        }
+    }
+    d->input_scope_busy=0;
+    if (!ok) d->session.failed=1;
+    return ok && live(d);
 }
 
 int cup_original_device_boot_load(CupOriginalDeviceBoot *d)
 {
-    if (!live(d)) return 0;
+    if (!live(d) || d->input_scope_busy || d->session.busy) return 0;
     const CupOriginalTitleLoadStep step=cup_original_title_loader_step(&d->title);
     return step==CUP_TITLE_LOADER_WAIT || step==CUP_TITLE_LOADER_ACTIVE;
 }
