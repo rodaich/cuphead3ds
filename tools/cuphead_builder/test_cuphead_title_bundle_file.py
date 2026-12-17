@@ -100,3 +100,82 @@ class TitleBundleFileTests(unittest.TestCase):
                     body=bytes((n-i)&255 for i in range(n))
                     subprocess.run([str(exe),str(tmp/"bundle"),str(n),sha256(body).hexdigest(),str(tmp)],
                                    check=True)
+
+
+    def test_unityfs_index_locates_exact_cab(self):
+        import struct
+
+        def index(cabs):
+            nodes=b"".join(struct.pack(">QQI",offset,size,4)+name+b"\0"
+                           for name,offset,size in cabs)
+            return b"\0"*16+struct.pack(">IIIHI",1,16,16,0,len(cabs))+nodes
+
+        def archive(directory,flags,encode):
+            data=bytes(range(16))
+            wire=encode(directory)
+            header=b"UnityFS\0"+struct.pack(">I",6)+b"5.x.x\x002017.4.9f1\0"
+            header+=struct.pack(">QIII",len(header)+20+len(wire)+len(data),len(wire),len(directory),flags)
+            return header+(data+wire if flags&128 else wire+data)
+
+        def literals(data):
+            n=len(data)-15
+            return b"\xf0"+b"\xff"*(n//255)+bytes((n%255,))+data
+
+        # First sequence: zero literal and offset=0, illegal even with valid archive extent.
+        def bad_lz4(data):
+            return b"\x00\x00\x00"+literals(data)
+
+        driver=r"""
+#include "cuphead_title_bundle_file.h"
+#include <stdlib.h>
+#include <string.h>
+int main(int argc,char **argv)
+{
+    if (argc!=4) return 2;
+    FILE *stream=fopen(argv[1],"rb");
+    if (!stream || fseek(stream,0,SEEK_END)) return 3;
+    CupTitleBundleRow row={.bytes=(uint32_t)ftell(stream),.cab=argv[2]};
+    CupTitleBundleFile bundle={stream,&row,0x020003b2};
+    CupTitleBundleCab found={0};
+    unsigned char packed[512],decoded[512];
+    const int ok=cup_title_bundle_locate_cab(&bundle,packed,sizeof(packed),decoded,sizeof(decoded),&found);
+    if (ok!=atoi(argv[3])) return 4;
+    if (ok && (found.block_count!=1 || found.cab_offset!=2 || found.cab_bytes!=7 ||
+               found.data_bytes!=16 || found.logical_bytes!=16 ||
+               ftell(stream)!=(long)found.data_offset || fgetc(stream)!=0)) return 5;
+    if (!ok && (found.data_bytes || found.cab_bytes)) return 6;
+    return fclose(stream)!=0;
+}
+"""
+        base=Path(__file__).resolve().parent
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp=Path(tmp)
+            fixture=tmp/"cab.c"
+            fixture.write_text(driver,encoding="ascii")
+            exe=tmp/("cab-test.exe" if os.name=="nt" else "cab-test")
+            sanitizer=[] if os.name=="nt" else ["-fsanitize=undefined","-fno-sanitize-recover=undefined"]
+            subprocess.run(["cc","-std=c11","-Wall","-Wextra","-Werror",*sanitizer,
+                            "-I",str(base/"native"),"-I",str(base/"platform"),str(fixture),
+                            str(base/"native/cuphead_sha256.c"),
+                            str(base/"platform/cuphead_title_bundle_file.c"),"-o",str(exe)],check=True)
+            normal=index([(b"CAB-fixture",2,7),(b"other",10,4)])
+            # Generated independently by liblz4 LZ4_compress_default for this 92-byte index.
+            packed=bytes.fromhex("1e0001005301000000100400300000020500070800f10107000000044341422d"
+                                 "666978747572651d00410000000a0600d0000004000000046f7468657200")
+            duplicate=index([(b"CAB-fixture",2,7),(b"CAB-fixture",10,4)])
+            out_of_range=index([(b"CAB-fixture",2,17)])
+            for contents,cab,want in (
+                (archive(normal,64,lambda x:x),"CAB-fixture",1),
+                (archive(normal,194,literals),"CAB-fixture",1),
+                (archive(normal,194,lambda _:packed),"CAB-fixture",1),
+                (archive(normal,66,literals),"CAB-fixture",1),
+                (archive(normal,194,literals),"cab-fixture",0),
+                (archive(duplicate,64,lambda x:x),"CAB-fixture",0),
+                (archive(out_of_range,64,lambda x:x),"CAB-fixture",0),
+                (archive(normal,194,bad_lz4),"CAB-fixture",0),
+                (archive(normal,194,literals)[:-1],"CAB-fixture",0),
+            ):
+                with self.subTest(cab=cab,want=want,bytes=len(contents)):
+                    path=tmp/"archive"
+                    path.write_bytes(contents)
+                    subprocess.run([str(exe),str(path),cab,str(want)],check=True)

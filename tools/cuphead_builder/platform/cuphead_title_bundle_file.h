@@ -21,4 +21,16 @@ typedef struct {
 int cup_title_bundle_open(CupTitleBundleFile *,const CupTitleBundleCatalog *,
     uint32_t,uint32_t,const uint16_t *,uint32_t,uint32_t,const char *,void *,uint32_t);
 int cup_title_bundle_close(CupTitleBundleFile *);
+
+typedef struct {
+    uint32_t data_offset,data_bytes,logical_bytes;
+    uint32_t cab_offset,cab_bytes,block_count;
+} CupTitleBundleCab;
+
+/* Read the bounded UnityFS v6 directory for the already authenticated stream.
+ * Workspaces must be separate (compressed index, decoded index). CAB offsets
+ * are in the logical decompressed stream, never raw SD offsets. This locates
+ * the exact serialized file; it does not decode payload blocks or objects. */
+int cup_title_bundle_locate_cab(const CupTitleBundleFile *,void *,uint32_t,
+    void *,uint32_t,CupTitleBundleCab *);
 #endif
