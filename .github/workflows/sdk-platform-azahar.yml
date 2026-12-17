@@ -63,7 +63,7 @@ jobs:
             for attempt in $(seq 1 45); do
               sleep 2
               if import -window root evidence/screen.png &&
-                 grep -Eq "^SDK_OFFSCREEN_READBACK_PASS flip=0 rgba_offsets=3,2,1,0 tilted=1 clear_rgba=1$" "$XDG_DATA_HOME/azahar-emu/sdmc/sdk-offscreen-readback.txt" 2>/dev/null &&
+                 grep -Eq "^SDK_OFFSCREEN_READBACK_PASS flip=0 rgba_offsets=3,2,1,0 tilted=1 clear_rgba=1 clear_d24s8=1$" "$XDG_DATA_HOME/azahar-emu/sdmc/sdk-offscreen-readback.txt" 2>/dev/null &&
                  grep -Fxq "SDK_PLATFORM_LOOP_PASS" "$XDG_DATA_HOME/azahar-emu/sdmc/sdk-platform-pass.txt" 2>/dev/null; then
                 m=$(convert evidence/screen.png -fuzz 5% -fill black +opaque "#ff00ff" -fill white -opaque "#ff00ff" -colorspace gray -format "%[fx:mean*w*h]" info:)
                 g=$(convert evidence/screen.png -fuzz 5% -fill black +opaque "#00ff00" -fill white -opaque "#00ff00" -colorspace gray -format "%[fx:mean*w*h]" info:)

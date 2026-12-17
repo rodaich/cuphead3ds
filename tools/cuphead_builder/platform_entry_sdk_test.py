@@ -138,6 +138,58 @@ static int probe_direct_clear_rgba8(C3D_RenderTarget *off,u32 *raw)
     return 1;
 }
 
+/* Independently exercise the D24 low bytes and S8 high byte observed
+ * in Azahar's DecodeD24S8 (2127.1.1, src/common/color.h). A stencil-only
+ * draw has a positive and a negative control on each depth endpoint;
+ * a depth-only draw distinguishes the two endpoints. No depth/stencil
+ * writes after the clear. Do not infer the stock D3D depth convention. */
+static int probe_direct_clear_d24s8(C3D_RenderTarget *off,u32 *raw)
+{
+    CupOpeningRasterSurface surface={unpacked,400,240,1600,sizeof unpacked};
+    for (unsigned direction=0;direction<2;++direction)
+    for (unsigned pattern=0;pattern<2;++pattern) {
+        const unsigned stencil=pattern ? 0xcau : 0x35u;
+        const u32 depth=direction ? 0xffffffu : 0u;
+        if (!C3D_FrameBegin(0)) return 0;
+        const int bound=C3D_FrameDrawOn(off);
+        int ok=bound;
+        if (bound) {
+            C3D_RenderTargetClear(off,C3D_CLEAR_ALL,
+                cup_opening_c3d_clear_rgba8(0,0,0,255),(stencil<<24)|depth);
+            C2D_SceneSize(CUP_OPENING_RT_WIDTH,CUP_OPENING_RT_HEIGHT,true);
+            C3D_StencilOp(GPU_STENCIL_KEEP,GPU_STENCIL_KEEP,GPU_STENCIL_KEEP);
+            C3D_DepthTest(false,GPU_ALWAYS,GPU_WRITE_COLOR);
+            C3D_StencilTest(true,GPU_EQUAL,stencil,0xff,0);
+            ok &= C2D_DrawRectSolid(11,17,0.5f,9,7,C2D_Color32(255,0,0,255));
+            C2D_Flush();
+            C3D_StencilTest(true,GPU_EQUAL,stencil^0xffu,0xff,0);
+            ok &= C2D_DrawRectSolid(109,41,0.5f,9,7,C2D_Color32(0,0,255,255));
+            C2D_Flush();
+            C3D_StencilTest(false,GPU_ALWAYS,0,0xff,0);
+            C3D_DepthTest(true,GPU_GEQUAL,GPU_WRITE_COLOR);
+            ok &= C2D_DrawRectSolid(239,87,0.5f,9,7,C2D_Color32(0,255,0,255));
+            C2D_Flush();
+        }
+        C3D_DepthTest(true,GPU_GEQUAL,GPU_WRITE_ALL);
+        C3D_FrameEnd(0);
+        if (!ok || !cup_opening_offscreen_3ds_readback(off,raw) ||
+            !cup_opening_unpack_tilted_gx((const uint8_t *)raw,CUP_OPENING_RT_BYTES,&surface))
+            return 0;
+        for (unsigned y=0;y<surface.height;++y)
+        for (unsigned x=0;x<surface.width;++x) {
+            const uint8_t *p=unpacked+y*surface.stride+x*4u;
+            const unsigned r=(x>=11 && x<20 && y>=17 && y<24) ? 255u : 0u;
+            const unsigned g=(!direction && x>=239 && x<248 && y>=87 && y<94) ? 255u : 0u;
+            if (p[0]!=r || p[1]!=g || p[2]!=0 || p[3]!=255) {
+                printf("D24S8 test mismatch endpoint=%u stencil_pattern=%u x=%u y=%u rgba=%u,%u,%u,%u\n",
+                    direction,pattern,x,y,(unsigned)p[0],(unsigned)p[1],(unsigned)p[2],(unsigned)p[3]);
+                return 0;
+            }
+        }
+    }
+    return 1;
+}
+
 static int calibrate_offscreen(void)
 {
     C3D_RenderTarget *off=C3D_RenderTargetCreate(CUP_OPENING_RT_WIDTH,
@@ -148,14 +200,15 @@ static int calibrate_offscreen(void)
         probe_readback(off,buffer,1,&second) && first==second;
     const int tilted=ok && first==27u && probe_tilted_source(off,buffer);
     const int clear_rgba=tilted && probe_direct_clear_rgba8(off,buffer);
+    const int clear_d24s8=clear_rgba && probe_direct_clear_d24s8(off,buffer);
     if (off) C3D_RenderTargetDelete(off);
     if (buffer) linearFree(buffer);
     FILE *f=fopen("sdmc:/sdk-offscreen-readback.txt","wb");
     if (!f) return 0;
-    const int wrote=fprintf(f,"SDK_OFFSCREEN_READBACK_%s flip=%u rgba_offsets=%u,%u,%u,%u tilted=%u clear_rgba=%u\n",
-        clear_rgba?"PASS":"FAIL",first>>8,first&3,(first>>2)&3,(first>>4)&3,(first>>6)&3,(unsigned)tilted,
-        (unsigned)clear_rgba);
-    return fclose(f)==0 && wrote>=0 && ok && tilted && clear_rgba;
+    const int wrote=fprintf(f,"SDK_OFFSCREEN_READBACK_%s flip=%u rgba_offsets=%u,%u,%u,%u tilted=%u clear_rgba=%u clear_d24s8=%u\n",
+        clear_d24s8?"PASS":"FAIL",first>>8,first&3,(first>>2)&3,(first>>4)&3,(first>>6)&3,(unsigned)tilted,
+        (unsigned)clear_rgba,(unsigned)clear_d24s8);
+    return fclose(f)==0 && wrote>=0 && ok && tilted && clear_rgba && clear_d24s8;
 }
 
 int cup_original_startup_open(void) {
