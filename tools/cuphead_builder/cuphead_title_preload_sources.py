@@ -19,6 +19,7 @@ from .cuphead_stage_managed_storage import RawStorage
 from .cuphead_start_preload_arm import verify_archive as verify_preload_archive
 from .cuphead_stage_forest_binding import exclusive_write
 from . import cuphead_title_bundle_routes as bundle_routes
+from . import cuphead_title_audio_clip_type as audio_clip_type
 from .cuphead_startup_prefab_source import bound_resource,lookup_boot_resource,resource_prefab
 from .cuphead_transform_list_proof import GAME,at,exact_body
 
@@ -45,7 +46,7 @@ LOCATION_FIELDS=((0x1520,"dlcAssetNames","061d0e"),(0x1521,"_dlcAssets","0615123
 
 
 SOURCE_PHASES=frozenset({
-    "resource_index", "startup_resource", "startup_forest", "source_stability",
+    "resource_index", "startup_resource", "startup_forest", "source_stability", "audio_clip_metadata",
     "bundle_managed_route", "bundle_location_schema", "bundle_dlc_platform", "bundle_loader_scope", "bundle_objects",
     *(f"{bank}_location{suffix}" for bank in ("atlas","music") for suffix in (
         "_script","_payload","_pointer","_names","_local_header","_local_extent")),
@@ -389,11 +390,14 @@ def main(argv=None):
     p.add_argument("--private-routes",type=Path)
     p.add_argument("--private-bundle-catalog",type=Path)
     p.add_argument("--private-music-pcm",type=Path)
+    p.add_argument("--private-audio-clip-type",type=Path)
     args=p.parse_args(argv)
     if args.private_bundle_catalog is not None and args.private_routes is None:
         p.error("--private-bundle-catalog requires --private-routes")
     if args.private_music_pcm is not None and args.private_routes is None:
         p.error("--private-music-pcm requires --private-routes")
+    if args.private_audio_clip_type is not None and args.private_routes is None:
+        p.error("--private-audio-clip-type requires --private-routes")
     phase="managed_route"
     try:
         import UnityPy
@@ -401,6 +405,10 @@ def main(argv=None):
         assembly=data/"Managed"/GAME
         need(assembly.is_file() and not assembly.is_symlink())
         image=file_sha(assembly)
+        if args.private_audio_clip_type is not None:
+            phase="audio_clip_metadata"
+            audio_images=audio_clip_type.stable_images(assembly.parent)
+            phase="managed_route"
         md=Metadata(assembly)
         try:
             methods=read_methods(args.methods,GAME)
@@ -410,6 +418,9 @@ def main(argv=None):
             if args.private_routes is not None:
                 with source_phase("bundle_managed_route"):
                     prefixes=bundle_routes.prove(md,methods)
+                if args.private_audio_clip_type is not None:
+                    with source_phase("audio_clip_metadata"):
+                        clip_type=audio_clip_type.prove(md,image,audio_images)
                 with source_phase("bundle_location_schema"):
                     location_wire=prove_location_wire(md)
                 with source_phase("bundle_dlc_platform"):
@@ -430,6 +441,11 @@ def main(argv=None):
                 root=data.resolve(strict=True)/"StreamingAssets"/"AssetBundles"
                 verified=bundle_routes.prepare(root,prefixes,rows,dlc,args.private_routes,
                             native_output=args.private_bundle_catalog,dlc_source=dlc_source)
+            if args.private_audio_clip_type is not None:
+                with source_phase("audio_clip_metadata"):
+                    need(file_sha(assembly)==image and audio_clip_type.stable_images(assembly.parent)==audio_images)
+                    exclusive_write(args.private_audio_clip_type, (json.dumps(clip_type,sort_keys=True)+"\n").encode("ascii"))
+                print("Original title audio clip metadata: linked=true allocated=false")
             dlc_count=sum("".join(chr(v) for v in name) in bank
                           for (_,entries),bank in zip(rows,dlc,strict=True) for name in entries or ())
             print(f"Original title bundle routes: atlas={verified[0]} music={verified[1]} loaded=false "

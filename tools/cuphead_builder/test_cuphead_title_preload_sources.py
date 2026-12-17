@@ -11,6 +11,80 @@ from tools.cuphead_builder.cuphead_player_template_native import run_private_arm
 
 
 class TitlePreloadSourceTests(unittest.TestCase):
+    def test_music_clip_metadata_keeps_game_audio_core_and_serialized_ids_separate(self):
+        from tools.cuphead_builder import cuphead_title_audio_clip_type as clip
+        from tools.cuphead_builder.cuphead_collision_layout import Metadata
+
+        def ix(table,row):
+            return SimpleNamespace(table=SimpleNamespace(name=table),row=row)
+
+        def typ(name,scope=None):
+            ns,_,leaf=name.rpartition(".")
+            return SimpleNamespace(TypeNamespace=ns,TypeName=leaf,ResolutionScope=scope,
+                 Flags=SimpleNamespace(tdInterface=False,tdAbstract=False))
+
+        def assembly(name,rev=1):
+            return SimpleNamespace(Name=name,MajorVersion=1,MinorVersion=0,BuildNumber=0,
+                RevisionNumber=rev,Culture="",PublicKey=b"",Flags=SimpleNamespace(afPublicKey=False))
+
+        def tables(**kwargs):
+            return SimpleNamespace(**{key:SimpleNamespace(rows=val) for key,val in kwargs.items()})
+
+        def image(t):
+            return SimpleNamespace(net=SimpleNamespace(mdtables=t))
+
+        audio_ref=assembly(clip.AUDIO_MODULE)
+        core_ref=assembly(clip.CORE_MODULE)
+        callback=typ("System.Action`1",ix("AssemblyRef",assembly("System.Core")))
+        game_clip=typ(clip.AUDIO_TYPE,ix("AssemblyRef",audio_ref))
+        base=typ("UnityEngine.Object",ix("AssemblyRef",core_ref))
+        real_clip=typ(clip.AUDIO_TYPE)
+        real_clip.Extends=ix("TypeRef",base)
+        refs=[typ("Unused") for _ in range(0x48)]
+        refs[0x17-1]=callback
+        refs[0x48-1]=game_clip
+        audio=tables(Assembly=[assembly(clip.AUDIO_MODULE)],AssemblyRef=[core_ref],TypeRef=[base],
+                     TypeDef=[typ("Unused"),real_clip])
+        core=tables(Assembly=[assembly(clip.CORE_MODULE)],
+                    TypeDef=[typ("Unused"),typ("Other"),typ("UnityEngine.Object")])
+        md=Metadata.__new__(Metadata)
+        md.directory=Path(".")
+        md.game=image(tables(TypeRef=refs,AssemblyRef=[audio_ref,callback.ResolutionScope.row]))
+        md.load=lambda p: image({clip.AUDIO_MODULE:audio,clip.CORE_MODULE:core}[p.stem])
+        hashes={clip.AUDIO_MODULE:"b"*64,clip.CORE_MODULE:"c"*64}
+        with patch.object(clip,"linked_clr_type",return_value=callback) as resolve:
+            receipt=clip.prove(md,"a"*64,hashes)
+            resolve.assert_called_once_with(md,callback,"System.Core")
+            self.assertEqual(tuple(receipt[k] for k in ("method","game_element_ref",
+                "clip_definition","audio_base_ref","object_definition","serialized_class")),
+                (0x06000b5d,0x01000048,0x02000002,0x01000001,0x02000003,83))
+            self.assertEqual(receipt["audio_module_sha256"],"b"*64)
+            self.assertNotIn("native_tag",receipt)
+            for obj,attr,val in ((game_clip,"ResolutionScope",ix("AssemblyRef",core_ref)),
+              (audio.Assembly.rows[0],"RevisionNumber",2),
+              (audio.TypeDef,"rows",[real_clip,typ(clip.AUDIO_TYPE)]),
+              (real_clip,"Extends",ix("TypeDef",core.TypeDef.rows[-1])),
+              (base,"TypeName","Component")):
+                with self.subTest(attr=attr), patch.object(obj,attr,val), self.assertRaises(ValueError):
+                    clip.prove(md,"a"*64,hashes)
+
+    def test_music_clip_metadata_refuses_module_symlink(self):
+        from tools.cuphead_builder import cuphead_title_audio_clip_type as clip
+        with tempfile.TemporaryDirectory() as tmp:
+            root=Path(tmp)
+            audio=root/(clip.AUDIO_MODULE+".dll")
+            core=root/(clip.CORE_MODULE+".dll")
+            audio.write_bytes(b"audio")
+            core.write_bytes(b"core")
+            self.assertNotEqual(*clip.stable_images(root).values())
+            audio.unlink()
+            try:
+                audio.symlink_to(core)
+            except (OSError,NotImplementedError):
+                self.skipTest("symlink unavailable")
+            with self.assertRaises(ValueError):
+                clip.stable_images(root)
+
     def test_serialized_keys_use_ordinal_comparison_and_names_keep_duplicates(self):
         rows=[{"sceneName":"Scene_title","assetNames":["unrelated"]},
               {"sceneName":"scene_title","assetNames":["entry","A","entry",""]}]
