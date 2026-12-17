@@ -70,6 +70,47 @@ int main(void)
     change_epoch=0;
     assert(!cup_opening_target_lease_reserve(&lease,&camera,g,epoch,3,&src,&dst));
     assert(cup_opening_target_lease_reserve(&lease,&camera,g,epoch,4,&src,&dst));
+    /* Reuse the same two arena objects across changing frames. A late release
+     * must never clear the next frame, even when both pointers are recycled. */
+    CupOpeningSceneTargets previous=lease.held;
+    cup_opening_target_lease_release(&lease,&previous);
+    unsigned rejected=0,completed=0;
+    for (uint32_t f=5; f<10005; ++f) {
+        provider.source=(f&1)?a:b;
+        provider.destination=(f&1)?b:a;
+        provider.source_view=&views[f&1];
+        provider.destination_view=&views[1-(f&1)];
+        ++provider.revision;
+        src=dst=0;
+        if (f%100==0) {
+            /* A transient alias is invalid. Consume this frame and recover
+             * on the next one, without publishing partial output. */
+            provider.destination_view=provider.source_view;
+            assert(!cup_opening_target_lease_reserve(&lease,&camera,g,epoch,f,&src,&dst));
+            assert(!src && !dst && !lease.held.frame && !lease.busy);
+            provider.destination_view=&views[1-(f&1)];
+            assert(!cup_opening_target_lease_reserve(&lease,&camera,g,epoch,f,&src,&dst));
+            ++rejected;
+            continue;
+        }
+        assert(cup_opening_target_lease_reserve(&lease,&camera,g,epoch,f,&src,&dst));
+        assert(src==provider.source && dst==provider.destination);
+        CupOpeningSceneTargets live={g,epoch,f,camera.effect,src,dst};
+        cup_opening_target_lease_release(&lease,&previous);
+        assert(!cup_opening_target_lease_matches(&lease,&camera,&previous));
+        assert(cup_opening_target_lease_matches(&lease,&camera,&live));
+        if (f%37==0) {
+            ++provider.revision;
+            assert(!cup_opening_target_lease_matches(&lease,&camera,&live));
+        }
+        cup_opening_target_lease_release(&lease,&live);
+        assert(!lease.held.frame && !lease.pair.source && !lease.pair.destination &&
+               !lease.camera.camera && !lease.busy);
+        previous=live;
+        ++completed;
+    }
+    assert(completed==9900 && rejected==100);
+    assert(cup_opening_target_lease_reserve(&lease,&camera,g,epoch,10005,&src,&dst));
     assert(cup_rt_bind_arena(arena,sizeof arena));
     other=lease.held;
     assert(!cup_opening_target_lease_matches(&lease,&camera,&other));
