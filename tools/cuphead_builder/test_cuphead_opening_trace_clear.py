@@ -1,7 +1,7 @@
 from decimal import Decimal
 import unittest
 
-from tools.cuphead_builder.cuphead_opening_trace_clear import full_color_clear, matches_uniform_readback
+from tools.cuphead_builder.cuphead_opening_trace_clear import full_color_clear, matches_uniform_readback, source_color_history
 
 CREATE=b"1 ID3D11Device::CreateTexture2D(this = 0x1, pDesc = &{Width = 400, Height = 240, MipLevels = 1, ArraySize = 1, Format = DXGI_FORMAT_R8G8B8A8_UNORM, SampleDesc = {Count = 1, Quality = 0}, Usage = D3D11_USAGE_DEFAULT, BindFlags = 40, CPUAccessFlags = 0, MiscFlags = 0}, pInitialData = NULL, ppTexture2D = &0x123) = S_OK\n"
 VIEW=b"2 ID3D11Device::CreateRenderTargetView(this = 0x1, pResource = 0x123, pDesc = NULL, ppRTView = &0x234) = S_OK\n"
@@ -14,6 +14,27 @@ class ColorHistoryTests(unittest.TestCase):
         self.assertEqual(full_color_clear(CREATE+VIEW+CLEAR+marker+DRAW,0x123,0x42,9),
                          (3,tuple(map(Decimal,("0.625",0,1,1)))))
         self.assertIsNone(full_color_clear(CREATE+VIEW+CLEAR+marker.replace(b"0x444",b"0x123")+DRAW,0x123,0x42,9))
+
+    def test_orders_only_draws_with_the_exact_bound_source_after_last_clear(self):
+        om=b"4 ID3D11DeviceContext::OMSetRenderTargets(this = 0x42, NumViews = 1, ppRenderTargetViews = &0x234, pDepthStencilView = 0x345)\n"
+        first=DRAW.replace(b"9 ",b"5 ",1)
+        second=b"6 ID3D11DeviceContext::DrawIndexed(this = 0x42, IndexCount = 12, StartIndexLocation = 0, BaseVertexLocation = -1)\n"
+        trace=CREATE+VIEW+CLEAR+om+first+second+DRAW
+        self.assertEqual(source_color_history(trace,0x123,0x42,9)[2],((5,"Draw"),(6,"DrawIndexed")))
+        self.assertIsNone(full_color_clear(trace,0x123,0x42,9))
+        newer=CLEAR.replace(b"3 ",b"7 ",1)
+        self.assertEqual(source_color_history(trace[:-len(DRAW)]+newer+DRAW,0x123,0x42,9)[2],())
+        for interrupted in (
+            om.replace(b"0x234",b"0x345"),
+            om.replace(b"NumViews = 1",b"NumViews = 2"),
+            om.replace(b"0x42",b"0x92"),
+            om+b"5 ID3D11DeviceContext::ClearState(this = 0x42)\n",
+            om+b"5 ID3D11RenderTargetView::Release(this = 0x234) = 0\n",
+            om+b"5 ID3D11DeviceContext::ExecuteCommandList(this = 0x42)\n",
+        ):
+            self.assertIsNone(source_color_history(CREATE+VIEW+CLEAR+interrupted+second+DRAW,0x123,0x42,9))
+        with self.assertRaises(ValueError):
+            source_color_history(trace[:-len(DRAW)]+DRAW.replace(b"0x42",b"0x98"),0x123,0x42,9)
 
     def test_other_lifetimes_formats_and_views_are_not_proof(self):
         for data in (CREATE.replace(b"MiscFlags = 0",b"MiscFlags = D3D11_RESOURCE_MISC_SHARED")+VIEW+CLEAR,
