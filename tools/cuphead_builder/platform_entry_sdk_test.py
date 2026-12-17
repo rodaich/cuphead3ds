@@ -149,13 +149,16 @@ static int probe_direct_clear_d24s8(C3D_RenderTarget *off,u32 *raw)
     for (unsigned direction=0;direction<2;++direction)
     for (unsigned pattern=0;pattern<2;++pattern) {
         const unsigned stencil=pattern ? 0xcau : 0x35u;
-        const u32 depth=direction ? 0xffffffu : 0u;
+        uint32_t depth_stencil;
+        if (!cup_opening_c3d_clear_d24s8(
+                direction?CUP_OPENING_D24_NATIVE_MAX:CUP_OPENING_D24_NATIVE_ZERO,
+                (uint8_t)stencil,&depth_stencil)) return 0;
         if (!C3D_FrameBegin(0)) return 0;
         const int bound=C3D_FrameDrawOn(off);
         int ok=bound;
         if (bound) {
             C3D_RenderTargetClear(off,C3D_CLEAR_ALL,
-                cup_opening_c3d_clear_rgba8(0,0,0,255),(stencil<<24)|depth);
+                cup_opening_c3d_clear_rgba8(0,0,0,255),depth_stencil);
             C2D_SceneSize(CUP_OPENING_RT_WIDTH,CUP_OPENING_RT_HEIGHT,true);
             C3D_StencilOp(GPU_STENCIL_KEEP,GPU_STENCIL_KEEP,GPU_STENCIL_KEEP);
             C3D_DepthTest(false,GPU_ALWAYS,GPU_WRITE_COLOR);

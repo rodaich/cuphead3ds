@@ -124,7 +124,8 @@ bool cup_pica_sprite_end(CupPicaSpriteFrame *r)
 void C3D_FrameBufClear(C3D_FrameBuf *t,C3D_ClearBits flags,u32 color,u32 depth)
 {
     assert(t==&target.frameBuf && flags==C3D_CLEAR_ALL);
-    assert(color==(clear_only||use_resolver?0x1761b527u:0x11223344u) && depth==0x55667788u);
+    assert(color==(clear_only||use_resolver?0x1761b527u:0x11223344u) &&
+           depth==(clear_only?0xca000000u:(use_resolver?0x35ffffffu:0x55667788u)));
     if (clear_only) {
         assert(!cache.open && !draw.render.owner && draw.busy);
         ++plain_clears;
@@ -180,9 +181,13 @@ static int capture(void *ctx,const CupOpeningCameraComponents *cam,uint32_t g,ui
             {&renderer[1],&renderer[1],1,{{1u}}}
         };
         CupOpeningObservedPass3ds pass={&camera_obj,&camera_obj,g,e,frame,rev,0x3f800000u,
-            {23,97,181,39},0x55667788u,0,observed,2};
+            {23,97,181,39},CUP_OPENING_D24_NATIVE_MAX,0x35u,0,observed,2};
         CupOpeningDrawPlan3ds output={.count=99};
         assert(!cup_opening_draw_3ds_capture_batch(&draw,cam,&pass,views,source_rows,1,&output));
+        pass.clear_native_depth=0;
+        assert(!cup_opening_draw_3ds_capture_batch(&draw,cam,&pass,views,source_rows,2,&output));
+        assert(output.count==99);
+        pass.clear_native_depth=CUP_OPENING_D24_NATIVE_MAX;
         observed[1].material_ordinal=0;
         assert(!cup_opening_draw_3ds_capture_batch(&draw,cam,&pass,views,source_rows,2,&output));
         assert(output.count==99);
@@ -192,7 +197,8 @@ static int capture(void *ctx,const CupOpeningCameraComponents *cam,uint32_t g,ui
     if (clear_only) {
         const CupOpeningObservedDraw3ds extra={0};
         const CupOpeningObservedPass3ds pass={&camera_obj,NULL,g,e,frame,rev,0,
-            {23,97,181,39},0x55667788u,clear_only==3?2u:CUP_OPENING_CLEAR_ONLY_VERIFIED,
+            {23,97,181,39},CUP_OPENING_D24_NATIVE_ZERO,0xcau,
+            clear_only==3?2u:CUP_OPENING_CLEAR_ONLY_VERIFIED,
             clear_only==2?&extra:NULL,0};
         return cup_opening_draw_3ds_capture_batch(&draw,cam,&pass,NULL,NULL,0,p);
     } else {
@@ -209,6 +215,9 @@ static void configure(void *c,const CupPicaSpriteDraw *d,C3D_Tex *t)
 { (void)c;(void)d;(void)t; }
 int main(void)
 {
+    uint32_t rejected=0xabcdef01u;
+    assert(!cup_opening_c3d_clear_d24s8(99,0xff,&rejected) && rejected==0xabcdef01u);
+    assert(!cup_opening_c3d_clear_d24s8(CUP_OPENING_D24_NATIVE_ZERO,0,NULL));
     const CupOpeningDrawOps3ds ops={&draw,capture,sprite_auth,{pipeline,configure}};
     assert(cup_opening_draw_3ds_bind(&draw,&boot,&offscreen,&cache,scratch,3,&ops));
     assert(!cup_opening_draw_3ds_has_source(&draw));

@@ -170,9 +170,10 @@ int cup_opening_draw_3ds_capture_batch(CupOpeningDraw3ds *s,const CupOpeningCame
     if (!pass.camera || pass.camera!=camera->camera || !current(s,camera,g,e,f,r)) return 0;
     const uint8_t *rgba=pass.clear_rgba8;
     CupOpeningDrawPlan3ds staged={
-        .clear_color=cup_opening_c3d_clear_rgba8(rgba[0],rgba[1],rgba[2],rgba[3]),
-        .clear_depth_stencil=pass.clear_depth_stencil
+        .clear_color=cup_opening_c3d_clear_rgba8(rgba[0],rgba[1],rgba[2],rgba[3])
     };
+    if (!cup_opening_c3d_clear_d24s8(pass.clear_native_depth,pass.clear_stencil,
+            &staged.clear_depth_stencil)) return 0;
     if (pass.clear_only) {
         if (pass.clear_only!=CUP_OPENING_CLEAR_ONLY_VERIFIED || pass.draws || pass.count ||
             pass.aspect_binary32) return 0;

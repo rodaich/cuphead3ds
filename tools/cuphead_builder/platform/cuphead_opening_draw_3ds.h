@@ -3,6 +3,7 @@
 #include "cuphead_opening_offscreen_3ds.h"
 #include "cuphead_original_device_boot.h"
 #include "cuphead_opening_pages_3ds.h"
+#include "cuphead_opening_scanout.h"
 
 typedef struct {
     const CupSpriteOrthoProjection *projection;
@@ -87,9 +88,11 @@ typedef struct {
     const unsigned char *camera,*camera_transform;
     uint32_t generation,epoch,frame,revision,aspect_binary32;
     /* Already quantized, linear final bytes witnessed for this pass.
-     * Depth/stencil is an independently verified native packed word. */
+     * The independently verified native depth endpoint is not inferred
+     * from D3D observations. Stencil is compared and supplied separately. */
     uint8_t clear_rgba8[4];
-    uint32_t clear_depth_stencil;
+    uint32_t clear_native_depth; /* CUP_OPENING_D24_NATIVE_* */
+    uint8_t clear_stencil;
     uint32_t clear_only;
     const CupOpeningObservedDraw3ds *draws;
     uint32_t count;

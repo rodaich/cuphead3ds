@@ -14,6 +14,22 @@ static inline uint32_t cup_opening_c3d_clear_rgba8(uint8_t r,uint8_t g,uint8_t b
     return (uint32_t)r<<24 | (uint32_t)g<<16 | (uint32_t)b<<8 | (uint32_t)a;
 }
 
+/* Restricted native GPU_RB_DEPTH24_STENCIL8 clear. These are native
+ * numeric endpoints, not D3D/Unity depth or semantic near/far. Zero enum
+ * means no attestation. Stencil is the original, independently observed byte.
+ * Layout was exercised by positive/negative GPU tests in Azahar. */
+enum {
+    CUP_OPENING_D24_NATIVE_ZERO=1u,
+    CUP_OPENING_D24_NATIVE_MAX=2u
+};
+static inline int cup_opening_c3d_clear_d24s8(uint32_t endpoint,uint8_t stencil,uint32_t *out)
+{
+    if (!out || (endpoint!=CUP_OPENING_D24_NATIVE_ZERO && endpoint!=CUP_OPENING_D24_NATIVE_MAX))
+        return 0;
+    *out=(uint32_t)stencil<<24 | (endpoint==CUP_OPENING_D24_NATIVE_MAX?0xffffffu:0u);
+    return 1;
+}
+
 /* Direct top-screen output for the completed, top-first RGBA8 CPU Blit.
    libctru BGR8 stores each logical column bottom-to-top. No resampling,
    color transform, blending, or in-place conversion. */
