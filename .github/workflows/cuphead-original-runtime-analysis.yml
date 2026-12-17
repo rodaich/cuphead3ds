@@ -684,7 +684,12 @@ jobs:
           trap 'rm -rf -- "$dir"' EXIT
           python -m tools.cuphead_builder.cuphead_title_preload_sources "$game" \
             build/cuphead-full-runtime-audit/CUPHEAD-MANAGED-METHODS.jsonl \
-            --private-source "$dir/title-names.c" --private-routes "$dir/title-routes.json" 2>/dev/null
+            --private-source "$dir/title-names.c" --private-routes "$dir/title-routes.json" \
+            --private-bundle-catalog "$dir/title-catalog.c" 2>/dev/null
+          arm-none-eabi-gcc -march=armv6k -marm -mfloat-abi=hard -mfpu=vfp -ffreestanding \
+            -std=c11 -Wall -Wextra -Werror -I tools/cuphead_builder/platform \
+            -c "$dir/title-catalog.c" -o "$dir/title-catalog.o" >/dev/null 2>&1
+          echo "Original title bundle catalog: native_compile=true loaded=false"
 
       - name: Bind the original opening camera effect to its authored shader privately
         continue-on-error: true

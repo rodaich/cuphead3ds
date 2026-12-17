@@ -228,7 +228,38 @@ def object_for(members,name,kind):
     return next(iter(candidates))
 
 
-def prepare(root,prefixes,catalog,dlc_banks,output,*,dlc_source=None,loader=read_payload_bundle):
+def emit_native(banks):
+    """Compile only the rows produced by original manifest and digest proof."""
+    out=['#include "cuphead_title_bundle_catalog.h"']
+    defs=[]
+    need(len(banks)==2,"bundle_catalog_row")
+    for idx,(bank,tag,kind) in enumerate(zip(banks,(0x020003b2,0x020003af),
+                                             ("SpriteAtlas","AudioClip"),strict=True)):
+        rows=bank["rows"]
+        need(bank["loader"]==tag and len(rows)<=2048,"bundle_catalog_row")
+        items=[]
+        for ordinal,r in enumerate(rows):
+            need(r["kind"]==kind and SAFE_NAME.fullmatch(r["key"]) and
+                 re.fullmatch(r"[A-Za-z0-9_]{1,320}",r["bundle"]) and
+                 re.fullmatch(r"[A-Za-z0-9_-]{1,160}",r["cab"]) and
+                 type(r["path_id"]) is int and -(1<<63)<=r["path_id"]<1<<63 and r["path_id"] and
+                 type(r["bytes"]) is int and 0<r["bytes"]<=MAX_BUNDLE_FILE and
+                 type(r["location"]) is int and r["location"] in (0,1) and
+                 re.fullmatch(r"[0-9a-f]{64}",r["sha256"]),"bundle_catalog_row")
+            key=f"k{idx}_{ordinal}"
+            out.append(f"static const uint16_t {key}[]={{"+",".join(str(ord(x)) for x in r["key"])+"};")
+            digest="{"+",".join(str(x) for x in bytes.fromhex(r["sha256"]))+"}"
+            pid=f"UINT64_C({r['path_id'] & ((1<<64)-1)})"
+            items.append("{"+",".join((key,json.dumps(r["bundle"]),json.dumps(r["cab"]),pid,
+                str(len(r["key"])),str(r["bytes"]),str(r["location"]),digest))+"}")
+        if items:
+            out.append(f"static const CupTitleBundleRow bank{idx}[]={{"+",\n".join(items)+"};")
+        defs.append("{"+(f"bank{idx}" if rows else "0")+f",{tag}u,{len(rows)}u"+"}")
+    out.append("const CupTitleBundleCatalog cup_original_title_bundles={{"+",".join(defs)+"}};")
+    return ("\n".join(out)+"\n").encode("ascii")
+
+
+def prepare(root,prefixes,catalog,dlc_banks,output,*,native_output=None,dlc_source=None,loader=read_payload_bundle):
     root=Path(root)
     need(root.is_dir() and not root.is_symlink() and root.resolve(strict=True)==root and
          len(prefixes)==len(catalog)==len(dlc_banks)==2,"bundle_root")
@@ -274,6 +305,9 @@ def prepare(root,prefixes,catalog,dlc_banks,output,*,dlc_source=None,loader=read
             unique[filename]=row
             rows.append(row)
         bank.append(dict(loader=tag,rows=rows))
+    native=emit_native(bank) if native_output is not None else None
     exclusive_write(output,json.dumps(dict(schema="cuphead-original-title-bundles-v3",banks=bank),
                                        ensure_ascii=True).encode("ascii")+b"\n")
+    if native is not None:
+        exclusive_write(native_output,native)
     return tuple(len(x["rows"]) for x in bank)

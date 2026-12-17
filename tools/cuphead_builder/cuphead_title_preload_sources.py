@@ -386,7 +386,10 @@ def main(argv=None):
     p.add_argument("methods",type=Path)
     p.add_argument("--private-source",type=Path,required=True)
     p.add_argument("--private-routes",type=Path)
+    p.add_argument("--private-bundle-catalog",type=Path)
     args=p.parse_args(argv)
+    if args.private_bundle_catalog is not None and args.private_routes is None:
+        p.error("--private-bundle-catalog requires --private-routes")
     phase="managed_route"
     try:
         import UnityPy
@@ -421,7 +424,8 @@ def main(argv=None):
             dlc=location_banks(data,ctx,location_wire)
             with source_phase("bundle_objects"):
                 root=data.resolve(strict=True)/"StreamingAssets"/"AssetBundles"
-                verified=bundle_routes.prepare(root,prefixes,rows,dlc,args.private_routes,dlc_source=dlc_source)
+                verified=bundle_routes.prepare(root,prefixes,rows,dlc,args.private_routes,
+                            native_output=args.private_bundle_catalog,dlc_source=dlc_source)
             dlc_count=sum("".join(chr(v) for v in name) in bank
                           for (_,entries),bank in zip(rows,dlc,strict=True) for name in entries or ())
             print(f"Original title bundle routes: atlas={verified[0]} music={verified[1]} loaded=false "
