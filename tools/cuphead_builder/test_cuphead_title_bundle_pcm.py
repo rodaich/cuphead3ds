@@ -172,4 +172,22 @@ int main(int argc,char **argv) {
                 *(str(directory/f"music-{i:04}.c") for i in range(2)),
                 *(str(native/name) for name in ("cuphead_stage_pcm_file_3ds.c","cuphead_sha256.c")),
                 "-o",str(exe)],check=True)
+            verifier=tmp/"verify-bank"
+            subprocess.run(["cc","-std=c11","-Wall","-Wextra","-Werror","-I",str(native),"-I",str(platform),
+                str(tmp/"bundle-sources.c"),str(directory/"music-catalog.c"),
+                *(str(directory/f"music-{i:04}.c") for i in range(2)),
+                *(str(platform/f"cuphead_{unit}.c") for unit in
+                  ("title_music_pcm","title_music_pcm_check","title_bundle_file")),
+                str(native/"cuphead_sha256.c"),"-o",str(verifier)],check=True)
+            check=[str(verifier),str(tmp),str(directory)]
+            self.assertEqual(subprocess.check_output(check,text=True).strip(),
+                "Original title music bank: tracks=2 authenticated=true playback=false")
+            track=directory/"music-0001.pcm16"
+            correct=track.read_bytes()
+            track.write_bytes((directory/"music-0000.pcm16").read_bytes())
+            bad=subprocess.run(check,capture_output=True,text=True)
+            self.assertEqual((bad.returncode,bad.stdout,bad.stderr),(4,"",""))
+            track.write_bytes(correct)
             subprocess.run([str(exe),*(str(directory/f"music-{i:04}.pcm16") for i in range(2)),str(tmp)],check=True)
+            bad=subprocess.run(check,capture_output=True,text=True)
+            self.assertEqual((bad.returncode,bad.stdout,bad.stderr),(3,"",""))
