@@ -3,6 +3,8 @@ from pathlib import Path
 import json
 import os
 import stat
+import shutil
+import subprocess
 import tempfile
 from types import SimpleNamespace as Row
 import unittest
@@ -119,13 +121,25 @@ class StagePageArchiveTests(unittest.TestCase):
             self.assertEqual(result["packed_pages"],2)
             self.assertIn("{1u,12u,0u},{1u,91u,0u}",(out/"boot-texture-routes.inc").read_text())
             self.assertEqual(json.loads((out/"boot-textures.json").read_text())["build_index"],0)
+            catalog=out/"boot-page-catalog.c"
+            self.assertIn("cup_original_boot_page_catalog={0u,2u,2u,pages,geometry,routes}",catalog.read_text())
+            if shutil.which("cc"):
+                subprocess.run(["cc","-std=c11","-Wall","-Wextra","-Werror","-c",str(catalog),
+                    "-I",str(Path(__file__).with_name("native")),"-o",str(install/"catalog.o")],check=True)
+            missing=install/"omitted-native-routes"
+            requests,bindings=stage.texture_inputs(rows,None,bundle)
+            with self.assertRaisesRegex(SpriteLinkError,"missing_native_routes"):
+                stage.write_bundle(missing,requests,bindings,None,bundle,build_index=0)
+            self.assertFalse(missing.exists())
             for name,inventory in (("no-renderers",()),("only-null",rows[1:])):
                 out=install/name
                 empty=stage.prepare_collected(install,world,out,inventory,None,bundle)
                 self.assertEqual(empty["renderer_rows"],len(inventory))
                 self.assertEqual(empty["packed_pages"],0)
                 self.assertFalse(empty["covers_gpu_draw"])
-                self.assertEqual([f.name for f in out.iterdir()],["boot-textures.json"])
+                self.assertEqual({f.name for f in out.iterdir()},{"boot-textures.json","boot-page-catalog.c"})
+                self.assertIn("cup_original_boot_page_catalog={0u,0u,0u,0,0,0}",
+                              (out/"boot-page-catalog.c").read_text())
             paired=install/"empty-paired"
             stage.prepare_collected(install,world,paired,(),None,bundle,opening_mesh_observations=())
             self.assertIn("cup_original_boot_page_meshes={0u,0}",(paired/"boot-page-meshes.c").read_text())

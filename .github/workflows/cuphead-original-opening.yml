@@ -40,6 +40,8 @@ on:
       - tools/cuphead_builder/native/cuphead_opening_target_lease*
       - tools/cuphead_builder/platform/cuphead_opening_draw_3ds*
       - tools/cuphead_builder/platform/cuphead_opening_pages_3ds*
+      - tools/cuphead_builder/native/cuphead_opening_page_catalog.h
+      - tools/cuphead_builder/cuphead_stage_page_archive.py
       - tools/cuphead_builder/native/cuphead_opening_camera_forest*
       - tools/cuphead_builder/native/cuphead_opening_camera_instance*
       - tools/cuphead_builder/native/cuphead_opening_camera_projection*
@@ -445,7 +447,10 @@ jobs:
             2>/dev/null
           arm-none-eabi-gcc -std=gnu11 -Wall -Wextra -Werror -march=armv6k -marm -mfloat-abi=hard -mfpu=vfp \
             -I tools/cuphead_builder/native -c "$root/boot-sprites.c" -o "$root/boot-sprites.o" 2>/dev/null
-          echo "Original boot sprite catalog: arm11_compile=true drawing=false"
+          arm-none-eabi-gcc -std=gnu11 -Wall -Wextra -Werror -march=armv6k -marm -mfloat-abi=hard -mfpu=vfp \
+            -I tools/cuphead_builder/native -c "$root/boot-pages/boot-page-catalog.c" \
+            -o "$root/boot-page-catalog.o" 2>/dev/null
+          echo "Original boot sprite and page catalogs: arm11_compile=true drawing=false"
       - name: Remove private inputs and work files
         if: ${{ always() }}
         run: |

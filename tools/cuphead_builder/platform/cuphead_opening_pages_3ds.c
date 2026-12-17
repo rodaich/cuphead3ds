@@ -40,6 +40,31 @@ bool cup_opening_pages_3ds_open(CupOpeningPages3ds *s,CupOpeningOffscreen3ds *of
     return true;
 }
 
+bool cup_opening_pages_3ds_open_catalog(CupOpeningPages3ds *s,CupOpeningOffscreen3ds *offscreen,
+    const char *path,const CupOpeningPageCatalog *catalog,void *scratch,size_t scratch_bytes,
+    size_t budget,const CupPicaTextureOps *ops,void *texture_ctx)
+{
+    if (!catalog || catalog->build_index || !catalog->pages || !catalog->geometry || !catalog->routes ||
+        !catalog->page_count || catalog->page_count>4096u ||
+        !catalog->route_count || catalog->route_count>256u) return false;
+    for (uint32_t i=0;i<catalog->page_count;++i) {
+        const CupPicaArchiveRow *p=&catalog->pages[i];
+        const CupPicaPageGeometryRow *r=&catalog->geometry[i];
+        if (p->key.file!=r->key.file || p->key.path_lo!=r->key.path_lo ||
+            p->key.path_hi!=r->key.path_hi || p->key.page!=r->key.page ||
+            p->width!=r->source_rect[2] || p->height!=r->source_rect[3]) return false;
+        bool matches=false;
+        for (uint32_t j=0;j<catalog->route_count && !matches;++j) {
+            const CupRenderObjectKey a=catalog->routes[j].color,b=catalog->routes[j].alpha;
+            matches=(p->key.file==a.file && p->key.path_lo==a.path_lo && p->key.path_hi==a.path_hi) ||
+                (p->key.file==b.file && p->key.path_lo==b.path_lo && p->key.path_hi==b.path_hi);
+        }
+        if (!matches) return false;
+    }
+    return cup_opening_pages_3ds_open(s,offscreen,path,catalog->pages,catalog->page_count,scratch,
+        scratch_bytes,budget,ops,texture_ctx);
+}
+
 CupPicaPageCache *cup_opening_pages_3ds_cache(CupOpeningPages3ds *s,const CupOpeningOffscreen3ds *offscreen)
 {
     return attached(s) && s->generation==cup_rt_generation() && offscreen &&

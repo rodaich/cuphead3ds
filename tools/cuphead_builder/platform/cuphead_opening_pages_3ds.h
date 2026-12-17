@@ -2,6 +2,7 @@
 #define CUPHEAD_OPENING_PAGES_3DS_H
 #include "cuphead_opening_offscreen_3ds.h"
 #include "cuphead_pica_page_archive.h"
+#include "cuphead_opening_page_catalog.h"
 
 typedef struct CupOpeningPages3ds {
     const struct CupOpeningPages3ds *owner;
@@ -17,6 +18,10 @@ typedef struct CupOpeningPages3ds {
  * the actual texture backend through close. Empty camera passes need no bank. */
 bool cup_opening_pages_3ds_open(CupOpeningPages3ds *,CupOpeningOffscreen3ds *,const char *,
     const CupPicaArchiveRow *,uint32_t,void *,size_t,size_t,const CupPicaTextureOps *,void *);
+/* Typed startup mount from the scene-0 builder manifest. Empty means no
+ * archive to open, not successful camera initialization. */
+bool cup_opening_pages_3ds_open_catalog(CupOpeningPages3ds *,CupOpeningOffscreen3ds *,const char *,
+    const CupOpeningPageCatalog *,void *,size_t,size_t,const CupPicaTextureOps *,void *);
 CupPicaPageCache *cup_opening_pages_3ds_cache(CupOpeningPages3ds *,const CupOpeningOffscreen3ds *);
 /* Close after the compositor settles its last pass and unbinds textures.
  * Refusal keeps the file and any remaining texture debt owned for retry. */

@@ -106,6 +106,34 @@ def c_native_geometry(pages,geometry,requests):
     return "{\n"+",\n".join(lines)+"\n}"
 
 
+def c_boot_catalog(page_count,route_count):
+    """Declare scene-0 archive, matching geometry and routes as one input."""
+    need(type(page_count) is int and 0<=page_count<=4096 and
+         type(route_count) is int and 0<=route_count<=256 and
+         (not page_count or route_count),"boot_pages_bad_catalog_counts")
+    lines=['#include "cuphead_opening_page_catalog.h"']
+    if page_count:
+        lines.extend((
+            'static const CupPicaArchiveRow pages[]=',
+            '#include "boot-pages.inc"',
+            ';',
+            'static const CupPicaPageGeometryRow geometry[]=',
+            '#include "boot-page-geometry.inc"',
+            ';',
+            'static const CupStageSpritePageRoute routes[]=',
+            '#include "boot-texture-routes.inc"',
+            ';',
+            f'_Static_assert(sizeof pages/sizeof *pages=={page_count}u,"page count");',
+            f'_Static_assert(sizeof geometry/sizeof *geometry=={page_count}u,"geometry count");',
+            f'_Static_assert(sizeof routes/sizeof *routes=={route_count}u,"route count");',
+        ))
+    else:
+        need(not route_count,"boot_pages_bad_catalog_counts")
+    pointers="pages,geometry,routes" if page_count else "0,0,0"
+    lines.append(f"const CupOpeningPageCatalog cup_original_boot_page_catalog={{0u,{page_count}u,{route_count}u,{pointers}}};")
+    return "\n".join(lines).encode("ascii")+b"\n"
+
+
 def write_bundle(directory,requests,bindings,resolver,bundle_source,check_source=None,*,native_routes=None,build_index=12,opening_mesh_emitter=None):
     """Use a fresh output directory inside the user's own private workspace."""
     need(type(build_index) is int and build_index in (0,1,12),"stage_pages_invalid_scene")
@@ -124,6 +152,7 @@ def write_bundle(directory,requests,bindings,resolver,bundle_source,check_source
     native=named(ROUTE_FILE)
     shape=named(GEOMETRY_FILE)
     mesh=directory/"boot-page-meshes.c"
+    boot_catalog=directory/"boot-page-catalog.c"
     try:
         geometry=[]
         def observe(key,page):
@@ -142,12 +171,15 @@ def write_bundle(directory,requests,bindings,resolver,bundle_source,check_source
                            separators=(",",":")).encode("ascii"))
         if native_routes is not None and pages:
             exclusive_write(native,native_routes.encode("ascii"))
+        if build_index==0:
+            need(not pages or (native_routes is not None and bindings),"boot_pages_missing_native_routes")
+            exclusive_write(boot_catalog,c_boot_catalog(len(pages),len(bindings) if pages else 0))
         if opening_mesh_emitter is not None:
             exclusive_write(mesh,opening_mesh_emitter(geometry).encode("ascii"))
         if check_source is not None:
             check_source()
     except BaseException:
-        for path in (archive,catalog,routes,native,shape,mesh):
+        for path in (archive,catalog,routes,native,shape,mesh,boot_catalog):
             path.unlink(missing_ok=True)
         directory.rmdir()
         raise
