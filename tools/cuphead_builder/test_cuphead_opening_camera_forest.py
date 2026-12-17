@@ -182,13 +182,19 @@ int run_instance(void)
         !cup_rt_store_ref(renderer+4u,prefab,CUP_BOOT_RENDERER_CAMERA)) return 33;
     const uint32_t revision=cup_u_scene_membership_world_revision(g);
     static const uint8_t excluded[]={0,0,0,0,0};
-    const CupOpeningCameraInstanceServices svc={&shader,prefab,&cup_original_opening_camera_forest,
-        excluded,5,aowners,acomponents,2,5,cup_original_opening_camera_prepare,resolve_shader,dispatch};
+    static CupOpeningCameraInstanceServices svc;
     const CupBootRendererSetupServices setup={&instance,inst,trans,parent,reset};
     const CupBootRendererAwakeServices hooks={&instance,base,forbid_destroy,&setup};
     const CupBootRendererSetupLayout layout={24u,4u,12u};
     CupOpeningCameraComponents out;
-    if (revision!=2u || !cup_opening_camera_instance_bind(&instance,&svc) ||
+    if (revision!=2u ||
+        cup_original_opening_camera_bind_instance(&instance,&svc,prefab,excluded,4,aowners,2,
+            acomponents,5,resolve_shader,dispatch,&shader) || svc.plan || instance.owner ||
+        !cup_original_opening_camera_bind_instance(&instance,&svc,prefab,excluded,5,aowners,2,
+            acomponents,5,resolve_shader,dispatch,&shader) || instance.services!=&svc ||
+        svc.plan!=&cup_original_opening_camera_forest || svc.prepare!=cup_original_opening_camera_prepare ||
+        cup_original_opening_camera_bind_instance(&instance,&svc,prefab,excluded,5,aowners,2,
+            acomponents,5,resolve_shader,dispatch,&shader) ||
         cup_opening_camera_instance_read(&instance,&awake,&layout,&out)) return 34;
     if (!cup_boot_renderer_awake_original(&awake,&layout,&hooks,renderer)) return activated?36:37;
     if (!cup_opening_camera_instance_read(&instance,&awake,&layout,&out) ||

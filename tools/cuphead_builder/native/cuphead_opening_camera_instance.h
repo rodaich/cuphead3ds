@@ -30,6 +30,18 @@ typedef struct CupOpeningCameraInstance {
 } CupOpeningCameraInstance;
 
 int cup_opening_camera_instance_bind(CupOpeningCameraInstance *,const CupOpeningCameraInstanceServices *);
+/* Emitted with the private camera forest and original grain source. Pins
+ * the generated clone constructor; the caller cannot select another plan.
+ * The storage and exact tables must remain exclusive through scene 0.
+ * On refusal neither the instance nor its previous service storage is used. */
+int cup_original_opening_camera_bind_instance(CupOpeningCameraInstance *,CupOpeningCameraInstanceServices *,
+    unsigned char *prefab,const uint8_t *excluded,uint32_t exclusion_count,
+    unsigned char **owners,uint32_t owner_count,unsigned char **components,uint32_t component_count,
+    CupOpeningShaderResolve shader,
+    int (*activate)(void *,uint32_t,const CupOpeningCameraComponents *,
+                    unsigned char *const *,uint32_t,unsigned char *const *,uint32_t),
+    void *context);
+
 /* CupBootRendererSetupServices.instantiate implementation. Neither a failed
  * constructor nor failed Awake can be retried in the same staged runtime. */
 int cup_opening_camera_instantiate(void *,unsigned char *,unsigned char **);

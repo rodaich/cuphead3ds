@@ -43,6 +43,10 @@ TITLE_SCENE=frozenset({"cup_title_scene_source_info","cup_title_scene_forest_con
                       "cup_original_title_sprites","cup_original_title_bind_sprites",
                       "cup_original_title_preload_catalog"})
 CAMERA_METHODS=frozenset({"cup_aot_06000a17"})
+CAMERA_INSTANCE="cup_original_opening_camera_bind_instance"
+CAMERA_FOREST=frozenset({CAMERA_INSTANCE,"cup_original_opening_camera_forest",
+                        "cup_original_opening_camera_prepare","cup_original_opening_grain_source"})
+CAMERA_NATIVE=frozenset({"cup_opening_camera_instance_bind","cup_opening_camera_instantiate"})
 # The privately generated render entry belongs to original-methods, not a
 # platform fallback. Keep it mandatory even if final section GC could hide it.
 RENDER_METHODS=frozenset({"cup_start_fx_render_original"})
@@ -76,11 +80,11 @@ SDK_SURFACES=frozenset({"cup_opening_surfaces_3ds_open","cup_opening_surfaces_3d
 RUNTIME=frozenset({"cup_3ds_rewired_digital_bind","cup_3ds_rewired_digital_step","cup_rt_generation","cup_rt_unbind_arena","cup_scene_destination_start","cup_scene_destination_step",
                    "cup_scene_destination_publish_forest","cup_u_first_awake_read_frame_rate",BOOT_MATERIALIZER,BOOT_ADMISSION,
                    CLONE_ADMISSION,CLONE_STRUCTURE,CLONE_RESOURCE,
-                   "cup_title_sprites_bind","cup_boot_sprites_bind","cup_boot_start_pipeline_bind","cup_u_apply_known_transform_local_position"}) | BOOT_SESSION
+                   "cup_title_sprites_bind","cup_boot_sprites_bind","cup_boot_start_pipeline_bind","cup_u_apply_known_transform_local_position"}) | BOOT_SESSION | CAMERA_NATIVE
 SD_FX_BIND="cup_original_screen_fx_sd_open"
 SD_FX_OPEN="cup_start_fx_file_3ds_open"
 SD_FX_CLOSE="cup_start_fx_file_3ds_close"
-SUPPORT=frozenset({"cup_levels_verified_source","cup_root_pack_forest_contract",SD_FX_BIND}) | BOOT_PAGE_EXPORTS | BOOT_SCENE | TITLE_SCENE | CAMERA_LAYOUT | RENDER_DATA
+SUPPORT=frozenset({"cup_levels_verified_source","cup_root_pack_forest_contract",SD_FX_BIND}) | BOOT_PAGE_EXPORTS | BOOT_SCENE | TITLE_SCENE | CAMERA_LAYOUT | CAMERA_FOREST | RENDER_DATA
 ENTRY_ADAPTER=frozenset({"cup_original_startup_open","cup_original_startup_tick","cup_original_startup_close",
                     "cup_original_loader_step"})
 PROVIDER=frozenset({"cup_original_startup_provider_prepare","cup_original_startup_provider_release"})
@@ -90,14 +94,14 @@ ROLES={
                         {CLONE_ADMISSION,CLONE_STRUCTURE,CLONE_RESOURCE,"cup_boot_start_pipeline_bind"}),
     # The generator also emits a standalone structural test entry. The
     # device uses the boot session instead, so that function may be GC'd.
-    "original-data":(SUPPORT | MATERIAL_RULES | {"cup_boot_scene_publish"},MATERIAL_ATTACH | {BOOT_MATERIALIZER,BOOT_ADMISSION,"cup_title_sprites_bind","cup_boot_sprites_bind",SD_FX_OPEN}),
+    "original-data":(SUPPORT | MATERIAL_RULES | {"cup_boot_scene_publish"},MATERIAL_ATTACH | {BOOT_MATERIALIZER,BOOT_ADMISSION,"cup_title_sprites_bind","cup_boot_sprites_bind",SD_FX_OPEN,"cup_opening_camera_instance_bind"}),
     "startup-provider":(PROVIDER,
         (MANAGED-{"cup_aot_06000d9b","cup_aot_06000d9c","cup_boot_start_pipeline_bind_original"}) |
         {"cup_scene_destination_start","cup_scene_destination_step","cup_scene_destination_publish_forest",
          CLONE_BIND,"cup_root_pack_forest_contract","cup_original_title_bind_sprites",SD_FX_BIND,SD_FX_CLOSE} |
-        SETTINGS_SESSION | CAMERA_ENGINE | CAMERA_LAYOUT | SDK_MOUNT | SDK_SURFACES | {CAMERA_MOUNT,ORIGINAL_DRAW_MOUNT,"cup_3ds_rewired_digital_bind","cup_opening_targets_3ds_unmount"}),
+        SETTINGS_SESSION | CAMERA_ENGINE | CAMERA_LAYOUT | SDK_MOUNT | SDK_SURFACES | {CAMERA_MOUNT,ORIGINAL_DRAW_MOUNT,"cup_3ds_rewired_digital_bind","cup_opening_targets_3ds_unmount", CAMERA_INSTANCE, "cup_opening_camera_instantiate"}),
 }
-SCHEMA="cuphead-original-startup-link-v24"
+SCHEMA="cuphead-original-startup-link-v25"
 ARM_EXPORT=re.compile(r"^(?:[0-9a-fA-F]+\s+)?([A-Za-z])\s+([A-Za-z_.$][\w.$@]*)$")
 SHA=re.compile(r"[0-9a-f]{64}")
 

@@ -144,7 +144,7 @@ def emit_clone(camera, body, *, bind_grain=False):
         spans.append((len(names),len(units)))
         names.extend(units)
     bind = r'''
-#include "cuphead_opening_grain_source.h"
+#include "cuphead_opening_camera_instance.h"
 int cup_original_opening_camera_prepare(uint32_t g,unsigned char **owners,uint32_t n,
     unsigned char **components,uint32_t count,CupOpeningCameraComponents *out,
     CupOpeningShaderResolve resolve,void *context)
@@ -156,6 +156,27 @@ int cup_original_opening_camera_prepare(uint32_t g,unsigned char **owners,uint32
     out->renderer_camera=ready.renderer_camera;
     out->camera=ready.camera;
     out->effect=ready.effect;
+    return 1;
+}
+
+int cup_original_opening_camera_bind_instance(CupOpeningCameraInstance *instance,
+    CupOpeningCameraInstanceServices *storage,unsigned char *prefab,
+    const uint8_t *excluded,uint32_t exclusion_count,unsigned char **owners,uint32_t owner_count,
+    unsigned char **components,uint32_t component_count,CupOpeningShaderResolve shader,
+    int (*activate)(void *,uint32_t,const CupOpeningCameraComponents *,unsigned char *const *,
+                    uint32_t,unsigned char *const *,uint32_t),void *context)
+{
+    if (!instance || instance->owner || !storage || storage->plan || storage->prepare)
+        return 0;
+    const CupOpeningCameraInstanceServices staged={
+        .context=context,.prefab_asset=prefab,.plan=&cup_original_opening_camera_forest,
+        .excluded=excluded,.exclusion_count=exclusion_count,.owners=owners,.components=components,
+        .owner_count=owner_count,.component_count=component_count,
+        .prepare=cup_original_opening_camera_prepare,.shader=shader,.activate=activate
+    };
+    if (!cup_opening_camera_instance_bind(instance,&staged)) return 0;
+    *storage=staged;
+    instance->services=storage;
     return 1;
 }
 ''' if bind_grain else ""
