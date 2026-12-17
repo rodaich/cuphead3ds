@@ -10,6 +10,7 @@ import tempfile
 import unittest
 
 from tools.cuphead_builder.cuphead_audio_pcm import AudioPCMError, PCM16
+from tools.cuphead_builder.cuphead_title_bundle_routes import emit_native
 from tools.cuphead_builder.cuphead_title_bundle_pcm import extract_clip, pack_music
 from tools.cuphead_builder.test_cuphead_audio_pcm import wav
 from tools.cuphead_builder.test_cuphead_bundle_texture_payload import CAB, VERSION, unityfs
@@ -76,15 +77,19 @@ class TitleBundlePCMTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             tmp=Path(tmp)
             directory=tmp/"private"
-            rows=[dict(kind="AudioClip",cab=CAB,path_id=-i,key=f"clip_{i}",location=1,sha256=f"{i:064x}")
+            rows=[dict(kind="AudioClip",cab=CAB,path_id=-i,key=f"clip_{i}",location=1,
+                       bundle=f"music_clip_{i}",bytes=100+i,sha256=f"{i:064x}")
                   for i in (1,2)]
             def decode(_,row):
                 return PCM16(44100,2,4097,(b"ABCD" if row is rows[0] else b"EFGH")*4097)
             self.assertEqual(pack_music(tmp,rows,directory,decode),2)
             native=Path(__file__).with_name("native")
+            platform=Path(__file__).with_name("platform")
+            (tmp/"bundle-sources.c").write_bytes(emit_native((
+                {"loader":0x020003b2,"rows":[]},{"loader":0x020003af,"rows":rows})))
             test=tmp/"test.c"
             test.write_text(r"""
-#include "cuphead_stage_pcm_file_3ds.h"
+#include "cuphead_title_music_pcm.h"
 #include <string.h>
 extern const CupStagePcmDiskCatalog cup_title_music_0000_pcm_catalog,cup_title_music_0001_pcm_catalog;
 static unsigned calls;
@@ -104,13 +109,32 @@ CupNdspPcm16Result cup_ndsp_pcm16_close(uint32_t token) {
 }
 int main(int argc,char **argv) {
     CupStagePcmFile state={0};
+    const CupTitleBundleCatalog *original=&cup_original_title_bundles;
+    const CupTitleMusicPcmCatalog *catalog=&cup_original_title_music_pcm;
+    FILE *input=tmpfile();
+    if (!input) return 2;
+    CupTitleBundleFile bundle={input,original->banks[1].rows+1,0x020003afu};
+    CupTitleCabObject object={UINT64_MAX-1u,83u,512u,120u};
+    const CupTitleMusicPcmTrack *selected=cup_title_music_pcm_select(catalog,original,1,&bundle,&object);
+    if (!selected || strcmp(selected->basename,"music-0001.pcm16") ||
+        selected->disk!=&cup_title_music_0001_pcm_catalog ||
+        cup_title_music_pcm_select(catalog,original,0,&bundle,&object)) return 3;
+    --object.path_id_bits;
+    if (cup_title_music_pcm_select(catalog,original,1,&bundle,&object)) return 4;
+    ++object.path_id_bits;
+    CupTitleBundleRow fake[2]={original->banks[1].rows[0],original->banks[1].rows[1]};
+    fake[1].digest[0]^=1;
+    CupTitleBundleCatalog fake_catalog=*original;
+    fake_catalog.banks[1].rows=fake;
+    bundle.row=fake+1;
+    if (cup_title_music_pcm_select(catalog,&fake_catalog,1,&bundle,&object) || fclose(input)) return 5;
     if (argc!=3 ||
         cup_stage_pcm_file_open(&state,1,argv[1],&cup_title_music_0001_pcm_catalog,0,3,scratch,sizeof scratch)!=CUP_NDSP_PCM16_OK ||
         cup_stage_pcm_file_pump(&state)!=CUP_NDSP_PCM16_BACKEND_ERROR || calls ||
         cup_stage_pcm_file_close(&state)!=CUP_NDSP_PCM16_OK ||
         cup_stage_pcm_file_open(&state,1,argv[1],&cup_title_music_0000_pcm_catalog,0,3,scratch,sizeof scratch)!=CUP_NDSP_PCM16_OK ||
         cup_stage_pcm_file_close(&state)!=CUP_NDSP_PCM16_OK ||
-        cup_stage_pcm_file_open(&state,1,argv[2],&cup_title_music_0001_pcm_catalog,0,3,scratch,sizeof scratch)!=CUP_NDSP_PCM16_OK ||
+        cup_stage_pcm_file_open(&state,1,argv[2],selected->disk,0,3,scratch,sizeof scratch)!=CUP_NDSP_PCM16_OK ||
         cup_stage_pcm_file_pump(&state)!=CUP_NDSP_PCM16_OK || cup_stage_pcm_file_pump(&state)!=CUP_NDSP_PCM16_OK ||
         cup_stage_pcm_file_pump(&state)!=CUP_STAGE_PCM_EOF || calls!=2 ||
         cup_stage_pcm_file_close(&state)!=CUP_NDSP_PCM16_OK) return 1;
@@ -119,7 +143,8 @@ int main(int argc,char **argv) {
 """,encoding="ascii")
             exe=tmp/"check"
             subprocess.run(["cc","-std=c11","-Wall","-Wextra","-Werror","-fsanitize=undefined",
-                "-fno-sanitize-recover=undefined","-I",str(native),str(test),
+                "-fno-sanitize-recover=undefined","-I",str(native),"-I",str(platform),str(test),
+                str(tmp/"bundle-sources.c"),str(directory/"music-catalog.c"),str(platform/"cuphead_title_music_pcm.c"),
                 *(str(directory/f"music-{i:04}.c") for i in range(2)),
                 *(str(native/name) for name in ("cuphead_stage_pcm_file_3ds.c","cuphead_sha256.c")),
                 "-o",str(exe)],check=True)

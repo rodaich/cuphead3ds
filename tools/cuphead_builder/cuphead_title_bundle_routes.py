@@ -228,7 +228,7 @@ def object_for(members,name,kind):
     return next(iter(candidates))
 
 
-def emit_native(banks):
+def emit_native(banks, *, pcm_companion=False):
     """Compile only the rows produced by original manifest and digest proof."""
     out=['#include "cuphead_title_bundle_catalog.h"']
     defs=[]
@@ -255,7 +255,9 @@ def emit_native(banks):
         if items:
             out.append(f"static const CupTitleBundleRow bank{idx}[]={{"+",\n".join(items)+"};")
         defs.append("{"+(f"bank{idx}" if rows else "0")+f",{tag}u,{len(rows)}u"+"}")
-    out.append("const CupTitleBundleCatalog cup_original_title_bundles={{"+",".join(defs)+"}};")
+    symbol=("static const CupTitleBundleCatalog pcm_sources" if pcm_companion else
+            "const CupTitleBundleCatalog cup_original_title_bundles")
+    out.append(symbol+"={{"+",".join(defs)+"}};")
     return ("\n".join(out)+"\n").encode("ascii")
 
 

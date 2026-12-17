@@ -7,7 +7,7 @@ import stat
 
 from .cuphead_audio_pcm import AudioPCMError, decode_clip_resource, demand, dimensions
 from .cuphead_bundle_texture_payload import MAX_BUNDLE_FILE, _stamp, read_payload_bundle
-from .cuphead_title_bundle_routes import SAFE_NAME
+from .cuphead_title_bundle_routes import SAFE_NAME, emit_native
 from .cuphead_stage_forest_binding import exclusive_write
 from .cuphead_pcm_disk_catalog import block_digests, emit_pcm_catalog
 
@@ -59,6 +59,17 @@ def extract_clip(root,row,loader=_AUDIO_BUNDLE_READER):
     except (OSError,KeyError,IndexError):
         raise AudioPCMError("unverified_title_pcm_bundle") from None
 
+def music_catalog(rows,entries):
+    exact=emit_native(({"loader":0x020003b2,"rows":()},
+                       {"loader":0x020003af,"rows":rows}),pcm_companion=True)
+    lines=['#include "cuphead_title_music_pcm.h"']
+    lines.extend(f'extern const CupStagePcmDiskCatalog {entry["symbol"]};' for entry in entries)
+    lines.append('static const CupTitleMusicPcmTrack tracks[]={')
+    lines.extend('    {"'+entry["file"]+'",&'+entry["symbol"]+'},' for entry in entries)
+    lines.extend(('};',f'const CupTitleMusicPcmCatalog cup_original_title_music_pcm={{&pcm_sources,tracks,{len(entries)}u}};'))
+    return exact+("\n".join(lines)+"\n").encode("ascii")
+
+
 def pack_music(root,rows,directory,decode=extract_clip):
     """Emit only into a fresh private directory; preserve original title order."""
     demand(0<len(rows)<=64,"unverified_title_pcm_catalog")
@@ -93,6 +104,9 @@ def pack_music(root,rows,directory,decode=extract_clip):
                                 channels=pcm.channels,rate=pcm.rate,frames=pcm.frames,
                                 bytes=len(pcm.data),sha256=sha256(pcm.data).hexdigest()))
             total+=len(pcm.data)
+        compiled_bank=directory/"music-catalog.c"
+        created.append(compiled_bank)
+        exclusive_write(compiled_bank,music_catalog(rows,entries))
         receipt=directory/"music.json"
         created.append(receipt)
         exclusive_write(receipt,json.dumps(dict(schema="cuphead-title-pcm16-v2",entries=entries),
