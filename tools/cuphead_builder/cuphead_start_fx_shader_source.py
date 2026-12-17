@@ -155,7 +155,8 @@ def camera_prefab(resources,owners,startup):
     with phase("camera_renderer_pointer"):
         source=prefab_node(resources.resolver,startup)
         renderer,_=resolve(startup,one_ref(source,"/renderer"),{"MonoBehaviour"})
-        slots=[c for o in owners for c in o["components"] if c["scope"]==renderer and
+        components=[c for o in owners for c in o["components"]]
+        slots=[i for i,c in enumerate(components) if c["scope"]==renderer and
                c.get("script") and match_script(c["script"],RENDERER)]
         need(len(slots)==1,"camera_renderer_pointer")
     with phase("camera_prefab_pointer"):
@@ -172,7 +173,8 @@ def camera_prefab(resources,owners,startup):
              "camera_prefab_hierarchy")
         merge_sources(before,source_digests(resources,[o["scope"] for o in forest]+
                       [x["scope"] for o in forest for x in o["components"]]))
-    return {"renderer":renderer,"camera_component":camera,"root":root,"owners":forest,"sources":before}
+    return {"renderer":renderer,"camera_component":camera,"root":root,"owners":forest,"sources":before,
+            "startup_slot":(len(owners),len(components),slots[0])}
 
 
 def prove(md,game,image):
@@ -319,6 +321,7 @@ def emit_setup_layout(layout,cache):
     return ('#include "cuphead_opening_camera_instance.h"\n'
             '#include "cuphead_boot_camera_reset.h"\n'
             '#include "cuphead_object_arena.h"\n'
+            '#include "cuphead_unity_objects.h"\n'
             'const CupBootRendererSetupLayout cup_original_opening_renderer_setup_layout={'+
             ",".join(f"{x}u" for x in layout)+"};\n"+
             "const CupBootRendererCacheLayout cup_original_opening_renderer_cache_layout={"+
@@ -361,6 +364,44 @@ int cup_original_opening_renderer_awake(CupOpeningCameraInstance *instance,
     return cup_boot_renderer_awake_original(awake,&cup_original_opening_renderer_setup_layout,&hooks,receiver);
 }
 ''').encode("ascii")
+
+
+def emit_camera_asset_slot(startup_slot,camera_component):
+    """Keep the exact scoped prefab PPtr in the private generated unit."""
+    import re
+    owners,count,slot=startup_slot
+    name,path=camera_component
+    need(all(type(x) is int for x in (owners,count,slot)) and
+         0<owners<=count<=512 and 0<=slot<count,"camera_asset_slot")
+    need(type(name) is str and re.fullmatch(r"[A-Za-z0-9_][A-Za-z0-9_. -]{0,127}",name) and
+         type(path) is int and -(1<<63)<=path<(1<<63) and path!=0,"camera_asset_pointer")
+    return f'''int cup_original_opening_bind_camera_asset(uint32_t generation,unsigned char *const *owners,
+    uint32_t owner_count,unsigned char *const *components,uint32_t component_count,
+    CupOpeningCameraAssetResolve resolve,void *context,unsigned char **out)
+{{
+    const uint64_t path=UINT64_C(0x{path & ((1<<64)-1):016x});
+    if (!resolve || !out || owner_count!={owners}u || component_count!={count}u ||
+        !cup_u_match_registered_forest(generation,owners,owner_count,components,component_count))
+        return 0;
+    unsigned char *renderer=components[{slot}u],*asset=0;
+    const CupBootRendererSetupLayout *layout=&cup_original_opening_renderer_setup_layout;
+    if (!cup_rt_matches_payload(renderer,CUP_BOOT_RENDERER,layout->renderer_bytes) ||
+        resolve(context,"{name}",(uint32_t)path,(uint32_t)(path>>32),&asset)!=1 ||
+        !cup_u_match_registered_forest(generation,owners,owner_count,components,component_count) ||
+        components[{slot}u]!=renderer ||
+        !cup_rt_matches_payload(renderer,CUP_BOOT_RENDERER,layout->renderer_bytes) ||
+        cup_rt_typeof(asset)!=CUP_BOOT_RENDERER_CAMERA ||
+        cup_u_is_known_component(asset,CUP_BOOT_RENDERER_CAMERA))
+        return 0;
+    unsigned char *field=renderer+layout->camera_prefab_offset;
+    const uint32_t prior=(uint32_t)field[0]|(uint32_t)field[1]<<8|(uint32_t)field[2]<<16|(uint32_t)field[3]<<24;
+    if ((prior && prior!=(uint32_t)(uintptr_t)asset) ||
+        !cup_rt_store_ref(field,asset,CUP_BOOT_RENDERER_CAMERA))
+        return 0;
+    *out=asset;
+    return 1;
+}}
+'''.encode("ascii")
 
 
 def verify_native_camera_setup(layout,cache,cc):
@@ -491,7 +532,8 @@ def main(argv=None):
                         exclusive_write(args.private_camera_clone_source,emit_clone(camera_forest,clone,bind_grain=bool(args.private_grain_source)))
                     print(f"Original opening camera clone: owners={len(clone[0])} components={len(clone[2])} awake=false")
             if args.private_setup_source:
-                exclusive_write(args.private_setup_source,emit_setup_layout(setup,cache))
+                exclusive_write(args.private_setup_source,emit_setup_layout(setup,cache)+
+                                emit_camera_asset_slot(camera_source["startup_slot"],camera_source["camera_component"]))
     except ShaderSourceError as error:
         print(f"Original opening FX shader: phase={error}; gpu_draw=false")
         return 1

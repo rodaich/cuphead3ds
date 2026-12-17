@@ -8,7 +8,7 @@ import unittest
 from tools.cuphead_builder.cuphead_opening_camera_forest import emit, emit_clone, plan, render_words
 from tools.cuphead_builder.cuphead_opening_grain_source import emit as emit_grain, layout as grain_layout
 
-from tools.cuphead_builder.cuphead_start_fx_shader_source import emit_setup_layout
+from tools.cuphead_builder.cuphead_start_fx_shader_source import emit_setup_layout, emit_camera_asset_slot, ShaderSourceError
 
 ROOT=("a",1)
 LEAF=("b",1)
@@ -153,6 +153,14 @@ void cup_aot_06000a17(unsigned char *t)
     if (cup_u_set_transform_local_position(t,zero) && cup_u_set_transform_local_euler_angles(t,zero))
         (void)cup_u_set_transform_local_scale(t,one);
 }
+static int resolve_camera(void *ctx,const char *name,uint32_t low,uint32_t high,unsigned char **out)
+{
+    if (ctx!=&instance || name[0]!='f' || low!=0xfffffffeu || high!=0xffffffffu)
+        return 0;
+    *out=prefab;
+    return 1;
+}
+
 static int forbid_destroy(void *ctx,unsigned char *r)
 { (void)ctx;(void)r; return 0; }
 
@@ -175,9 +183,11 @@ int run_instance(void)
         !cup_u_publish_complete_world_pose(render_t,&identity)) return 32;
     const CupSceneMembershipComponent placed[]={{renderer,render_t,0},{render_t,render_t,0}};
     const CupSceneWorldRoot root={render_t,placed,2u};
-    if (!cup_u_scene_membership_publish_world(g,&root,1,order,0) ||
-        !cup_u_scene_membership_mark_persistent(g,go) ||
-        !cup_rt_store_ref(renderer+8u,prefab,CUP_BOOT_RENDERER_CAMERA)) return 33;
+    unsigned char *owners[]={go},*slots[]={render_t,renderer},*flipped[]={renderer,render_t},*asset=0;
+    if (cup_original_opening_bind_camera_asset(g,owners,1,flipped,2,resolve_camera,&instance,&asset) || asset ||
+        !cup_original_opening_bind_camera_asset(g,owners,1,slots,2,resolve_camera,&instance,&asset) ||
+        asset!=prefab || !cup_u_scene_membership_publish_world(g,&root,1,order,0) ||
+        !cup_u_scene_membership_mark_persistent(g,go)) return 33;
     const uint32_t revision=cup_u_scene_membership_world_revision(g);
     static const uint8_t excluded[]={0,0,0,0,0};
     static CupOpeningCameraInstanceServices svc;
@@ -297,7 +307,9 @@ class OpeningCameraForestTests(unittest.TestCase):
         authored={"intensity":0x80000000,"early":-1,"channels":((0,0),)*3,"animated":1}
         generated=(emit(record())+emit_clone(record(),(source,4,components),bind_grain=True)+
                    emit_grain(slots,authored,bytes([7])+bytes(31))+
-                   emit_setup_layout((24,8,12),(8,0,4))).decode("ascii")
+                   emit_setup_layout((24,8,12),(8,0,4))+emit_camera_asset_slot((1,2,1),("fixture.assets",-2))).decode("ascii")
+        with self.assertRaises(ShaderSourceError):
+            emit_camera_asset_slot((1,2,1),("../fixture.assets",-2))
         storage["fields"]["r"]["offset"]=28
         with self.assertRaises(ValueError):
             grain_layout(storage)

@@ -42,6 +42,12 @@ int cup_original_opening_camera_bind_instance(CupOpeningCameraInstance *,CupOpen
                     unsigned char *const *,uint32_t,unsigned char *const *,uint32_t),
     void *context);
 
+/* Private serialized camera prefab resolver. It must return an asset-only
+ * wrapper authenticated by the precise source file and signed path-ID bits. */
+typedef int (*CupOpeningCameraAssetResolve)(void *,const char *,uint32_t,uint32_t,unsigned char **);
+int cup_original_opening_bind_camera_asset(uint32_t generation,unsigned char *const *owners,
+    uint32_t owner_count,unsigned char *const *components,uint32_t component_count,
+    CupOpeningCameraAssetResolve,void *,unsigned char **);
 /* Private linked setup-layout entry. Calls original Awake, checked cached
  * Transform and original camera reset; parenting and deferred destruction
  * still use the live Unity lifecycle owner's services. */

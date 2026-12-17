@@ -257,6 +257,7 @@ class OriginalStartupLinkTests(unittest.TestCase):
             ("startup-provider",link.CAMERA_INSTANCE,False),
             ("original-data","cup_opening_camera_instantiate",False),
             ("startup-provider",link.CAMERA_AWAKE,False),
+            ("startup-provider",link.CAMERA_ASSET,False),
             ("startup-provider","cup_opening_targets_3ds_unmount",False),
         ):
             with self.subTest(role=role,symbol=symbol):
