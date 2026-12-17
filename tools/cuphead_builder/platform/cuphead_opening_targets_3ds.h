@@ -4,6 +4,7 @@
 #include "cuphead_opening_scanout_3ds.h"
 #include "cuphead_opening_target_lease.h"
 #include "cuphead_original_device_boot.h"
+#include "cuphead_opening_surfaces_3ds.h"
 
 typedef struct CupOpeningTargets3ds {
     const struct CupOpeningTargets3ds *owner;
@@ -11,6 +12,8 @@ typedef struct CupOpeningTargets3ds {
     const CupOpeningOffscreen3ds *offscreen;
     const CupOpeningScanout3ds *scanout;
     CupOpeningTargetLease *lease;
+    CupOpeningSurfaces3ds *surfaces;
+    const void *source_rows;
     CupOpeningCameraComponents camera;
     CupOpeningTargetPair pair;
     const C3D_RenderTarget *target;
@@ -26,6 +29,13 @@ typedef struct CupOpeningTargets3ds {
  * actual camera and stock render-target mapping are registered. */
 int cup_opening_targets_3ds_bind(CupOpeningTargets3ds *,const CupOriginalDeviceBoot *,
     const CupOpeningOffscreen3ds *,const CupOpeningScanout3ds *,CupOpeningTargetLease *);
+/* Private mounted route: pin the exclusive source rows and hold the
+ * surfaces until the exact registry and lease can be disconnected. */
+int cup_opening_targets_3ds_mount(CupOpeningTargets3ds *,const CupOriginalDeviceBoot *,
+    CupOpeningSurfaces3ds *,CupOpeningTargetLease *);
+/* Stop compositor consumers first. Cannot disconnect during a held ticket,
+ * resolver callback, or running scene frame. No target copy/rebind. */
+int cup_opening_targets_3ds_unmount(CupOpeningTargets3ds *);
 /* Low-level explicit registration for non-private adapters/tests.
  * Private composition installs its own resolver and refuses this entry.
  * It supplies the existing managed RenderTexture wrappers and stable native

@@ -6,7 +6,7 @@ int cup_opening_surfaces_3ds_open(CupOpeningSurfaces3ds *s,CupOriginalDeviceBoot
     const CupOpeningCameraInstance *camera,const CupBootRendererAwakeState *awake,
     const CupBootRendererSetupLayout *layout,uint32_t g)
 {
-    if (!s || s->owner || s->busy || s->scratch || s->offscreen.owner || s->scanout.owner ||
+    if (!s || s->owner || s->busy || s->registry || s->scratch || s->offscreen.owner || s->scanout.owner ||
         !boot || boot->owner || boot->attempted || boot->opening_frame.owner ||
         !camera || !awake || !layout || !g || g!=cup_rt_generation() ||
         gfxGetScreenFormat(GFX_TOP)!=GSP_BGR8_OES || gfxIsWide() || gfxIs3D()) return 0;
@@ -35,7 +35,7 @@ fail:
 
 int cup_opening_surfaces_3ds_close(CupOpeningSurfaces3ds *s)
 {
-    if (!s || s->owner!=s || s->busy || s->scanout.owner!=&s->scanout ||
+    if (!s || s->owner!=s || s->busy || s->registry || s->scanout.owner!=&s->scanout ||
         s->scanout.busy || s->scanout.staged.frame || s->scanout.scene->busy ||
         s->generation!=cup_rt_generation()) return 0;
     s->busy=1;

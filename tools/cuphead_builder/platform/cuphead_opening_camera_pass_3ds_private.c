@@ -71,6 +71,8 @@ int cup_original_opening_camera_pass_3ds_bind(CupOpeningCameraPass3ds *pass,
     if (!registry || registry->owner!=registry || registry->lease!=lease ||
         registry->boot!=draw->boot || registry->offscreen!=draw->offscreen ||
         registry->scanout!=scanout || registry->generation!=lease->generation ||
+        (registry->surfaces && (registry->surfaces->registry!=registry || registry->source_rows!=rows ||
+            registry->surfaces->rows!=rows || registry->surfaces->rows_bytes!=bytes)) ||
         registry->resolve || registry->resolve_context || registry->resolving) return 0;
     const CupOpeningCameraPass3ds prior_pass=*pass;
     const CupOpeningSubmitCpu prior_cpu=*cpu;

@@ -9,6 +9,15 @@ static int apart(const void *a,size_t na,const void *b,size_t nb)
         (x+na<=y || y+nb<=x);
 }
 
+static int mounted(const CupOpeningTargets3ds *s)
+{
+    const CupOpeningSurfaces3ds *m=s->surfaces;
+    return m && m->owner==m && !m->busy && m->registry==s &&
+        m->generation==s->generation && s->offscreen==&m->offscreen &&
+        s->scanout==&m->scanout && m->rows_bytes==CUP_OPENING_SCANOUT_RGBA_BYTES &&
+        m->rows && m->rows==m->scratch && m->rows==s->source_rows;
+}
+
 static int scaled_storage(const CupOpeningTargets3ds *s,const CupOpeningRasterSurface *d)
 {
     const C3D_RenderTarget *rt=s->offscreen->target;
@@ -22,13 +31,18 @@ static int scaled_storage(const CupOpeningTargets3ds *s,const CupOpeningRasterSu
     for (unsigned i=0;i<sizeof slots/sizeof slots[0];++i)
         for (unsigned j=0;j<i;++j)
             if (!apart(slots[i],i==4 ? CUP_OPENING_SCANOUT_BYTES : n,slots[j],n)) return 0;
+    if (s->surfaces) {
+        if (!mounted(s)) return 0;
+        for (unsigned i=0;i<sizeof slots/sizeof slots[0];++i)
+            if (!apart(slots[i],i==4 ? CUP_OPENING_SCANOUT_BYTES : n,s->source_rows,n)) return 0;
+    }
     return 1;
 }
 
 static int context_current(const CupOpeningTargets3ds *s,uint32_t g,uint32_t e)
 {
     return s && s->owner==s && g && g==s->generation && g==cup_rt_generation() &&
-        e && e==cup_u_scene_membership_world_epoch(g) &&
+        (!s->surfaces || mounted(s)) && e && e==cup_u_scene_membership_world_epoch(g) &&
         s->boot->owner==s->boot && s->boot->generation==g && s->boot->session.boot_epoch==e &&
         s->offscreen->owner==s->offscreen && !s->offscreen->busy &&
         s->scanout->owner==s->scanout && s->scanout->scene==&s->boot->opening_frame &&
@@ -59,6 +73,37 @@ int cup_opening_targets_3ds_bind(CupOpeningTargets3ds *s,const CupOriginalDevice
         return 0;
     *s=(CupOpeningTargets3ds){.owner=s,.boot=boot,.offscreen=offscreen,.scanout=scanout,
         .lease=lease,.generation=lease->generation};
+    return 1;
+}
+
+int cup_opening_targets_3ds_mount(CupOpeningTargets3ds *s,const CupOriginalDeviceBoot *boot,
+    CupOpeningSurfaces3ds *m,CupOpeningTargetLease *lease)
+{
+    if (!s || !boot || !m || m->owner!=m || m->busy || m->registry ||
+        !m->generation || m->generation!=cup_rt_generation() ||
+        !m->rows || m->rows!=m->scratch || m->rows_bytes!=CUP_OPENING_SCANOUT_RGBA_BYTES ||
+        m->offscreen.owner!=&m->offscreen || m->scanout.owner!=&m->scanout ||
+        m->offscreen.camera!=m->scanout.camera || !m->offscreen.camera ||
+        !apart(m->rows,m->rows_bytes,m->scanout.bgr,CUP_OPENING_SCANOUT_BYTES) ||
+        !cup_opening_targets_3ds_bind(s,boot,&m->offscreen,&m->scanout,lease)) return 0;
+    m->registry=s;
+    s->surfaces=m;
+    s->source_rows=m->rows;
+    return 1;
+}
+
+int cup_opening_targets_3ds_unmount(CupOpeningTargets3ds *s)
+{
+    if (!s || s->owner!=s || !mounted(s) || s->resolving ||
+        !s->generation || s->generation!=cup_rt_generation() ||
+        s->offscreen->busy || s->scanout->busy || s->scanout->staged.frame ||
+        s->boot->opening_drawing || s->boot->session.busy || s->boot->opening_frame.busy ||
+        s->lease->owner!=s->lease || s->lease->context!=s ||
+        s->lease->read!=cup_opening_targets_3ds_read || s->lease->generation!=s->generation ||
+        s->lease->busy || s->lease->held.frame) return 0;
+    s->surfaces->registry=NULL;
+    *s->lease=(CupOpeningTargetLease){0};
+    *s=(CupOpeningTargets3ds){0};
     return 1;
 }
 

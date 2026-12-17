@@ -62,6 +62,9 @@ int main(void)
     surfaces.scanout.bgr[0]=37;
     surfaces.scanout.bgr[CUP_OPENING_SCANOUT_BYTES-1]=57;
     assert(surfaces.rows[surfaces.rows_bytes-1]==25 && surfaces.scanout.bgr[0]==37);
+    surfaces.registry=(struct CupOpeningTargets3ds *)&surfaces;
+    assert(!cup_opening_surfaces_3ds_close(&surfaces));
+    surfaces.registry=NULL;
     ++generation;
     assert(!cup_opening_surfaces_3ds_close(&surfaces));
     --generation;

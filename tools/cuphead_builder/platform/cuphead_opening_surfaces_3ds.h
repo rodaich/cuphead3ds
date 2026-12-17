@@ -4,8 +4,11 @@
 #include "cuphead_opening_scanout_3ds.h"
 #include "cuphead_original_device_boot.h"
 
+struct CupOpeningTargets3ds;
+
 typedef struct CupOpeningSurfaces3ds {
     const struct CupOpeningSurfaces3ds *owner;
+    struct CupOpeningTargets3ds *registry; /* held until target leases are disconnected */
     CupOpeningOffscreen3ds offscreen;
     CupOpeningScanout3ds scanout;
     uint8_t *rows,*scratch;
