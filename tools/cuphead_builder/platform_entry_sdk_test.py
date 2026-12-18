@@ -208,6 +208,8 @@ static CupPicaPageTicket sprite_ticket;
 static shaderProgram_s sprite_program;
 static _Alignas(128) uint8_t sprite_tiled[256];
 static bool sprite_drained;
+static const char *sprite_stage="not_run";
+static unsigned sprite_x,sprite_y,sprite_seen[4];
 static const CupPicaPageKey fixture_page={2,1,0,0};
 
 static const unsigned char *fixture_asset(void *ctx,uint32_t type,CupRenderObjectKey key)
@@ -258,7 +260,10 @@ static int probe_indexed_sprite(C3D_RenderTarget *off,u32 *raw)
         {{.5f,.5f,-.5f,1},{.5f,.5f},{1,1,1,1}},{{-.5f,.5f,-.5f,1},{.5f,.5f},{1,1,1,1}}};
     static const uint16_t indices[]={0,1,2,0,2,3};
     unsigned char *owner=cup_rt_new(CUP_NATIVE_GAMEOBJECT,4u);
-    unsigned char *renderer=cup_rt_new(CUP_NATIVE_SPRITE_RENDERER,4u);
+    /* The typed linker requires the full renderer payload, not merely
+     * an object header carrying the SpriteRenderer tag. */
+    unsigned char *renderer=cup_rt_new(CUP_NATIVE_SPRITE_RENDERER,cup_u_sprite_renderer_payload_bytes());
+    sprite_stage="sprite_links";
     probe_sprite=cup_u_new_render_asset_identity(CUP_U_SPRITE_ASSET,authored.sprite);
     probe_material=cup_u_new_render_asset_identity(CUP_U_MATERIAL_ASSET,material_key);
     if (!owner || !renderer || !cup_u_register(owner,owner) || !cup_u_register(renderer,owner) ||
@@ -268,18 +273,22 @@ static int probe_indexed_sprite(C3D_RenderTarget *off,u32 *raw)
     for (unsigned i=0;i<sizeof sprite_tiled;i+=4) {
         sprite_tiled[i]=255; sprite_tiled[i+1]=64; sprite_tiled[i+2]=128; sprite_tiled[i+3]=255;
     }
+    sprite_stage="sprite_shader";
     DVLB_s *dvlb=DVLB_ParseFile((u32 *)fixture_sprite_shbin,sizeof fixture_sprite_shbin);
     if (!dvlb) return 0;
     shaderProgramInit(&sprite_program);
     shaderProgramSetVsh(&sprite_program,&dvlb->DVLE[0]);
     int ok=0;
+    sprite_stage="sprite_page";
     if (!cup_pica_pages_init(&sprite_cache,first_generation,sizeof sprite_tiled,&pages,NULL,
                             cup_pica_citro3d_ops(),&sprite_gate) ||
         !cup_pica_pages_begin(&sprite_cache,first_generation,1) ||
-        !cup_pica_pages_acquire(&sprite_cache,first_generation,fixture_page,&sprite_ticket) ||
-        !C3D_FrameBegin(0)) goto done;
+        !cup_pica_pages_acquire(&sprite_cache,first_generation,fixture_page,&sprite_ticket)) goto done;
+    sprite_stage="sprite_frame";
+    if (!C3D_FrameBegin(0)) goto done;
     int bound=C3D_FrameDrawOn(off);
     if (bound) {
+        sprite_stage="sprite_submit";
         C3D_RenderTargetClear(off,C3D_CLEAR_ALL,cup_opening_c3d_clear_rgba8(0,0,0,255),0);
         C3D_CullFace(GPU_CULL_NONE);
         C3D_DepthTest(false,GPU_ALWAYS,GPU_WRITE_COLOR);
@@ -296,22 +305,27 @@ static int probe_indexed_sprite(C3D_RenderTarget *off,u32 *raw)
     C3D_FrameEnd(0);
     if (bound) sprite_drained=cup_opening_offscreen_3ds_readback(off,raw);
     CupOpeningRasterSurface surface={unpacked,400,240,1600,sizeof unpacked};
+    if (ok) sprite_stage="sprite_readback";
     ok=ok && sprite_drained && cup_opening_unpack_tilted_gx((const uint8_t *)raw,CUP_OPENING_RT_BYTES,&surface);
     if (ok) {
+        sprite_stage="sprite_pixels";
         /* Stay away from rasterization edge conventions while distinguishing
          * a textured quad from a clear, untextured, or fullscreen draw. */
         for (unsigned y=70;y<170 && ok;++y)
             for (unsigned x=115;x<285 && ok;++x) {
                 const uint8_t *p=unpacked+y*surface.stride+x*4u;
                 ok=p[0]==255 && p[1]==128 && p[2]==64 && p[3]==255;
+                if (!ok) { sprite_x=x; sprite_y=y; for (unsigned i=0;i<4;++i) sprite_seen[i]=p[i]; }
             }
         for (unsigned y=0;y<20 && ok;++y)
             for (unsigned x=0;x<20 && ok;++x) {
                 const uint8_t *p=unpacked+y*surface.stride+x*4u;
                 ok=!p[0] && !p[1] && !p[2] && p[3]==255;
+                if (!ok) { sprite_x=x; sprite_y=y; for (unsigned i=0;i<4;++i) sprite_seen[i]=p[i]; }
             }
     }
 done:
+    if (ok) sprite_stage="sprite_retire";
     ok=cup_pica_pages_seal(&sprite_cache,first_generation) &&
        cup_pica_pages_ack(&sprite_cache,first_generation,1) &&
        cup_pica_pages_close(&sprite_cache,first_generation) && ok;
@@ -342,6 +356,8 @@ static int calibrate_offscreen(void)
     const int wrote=fprintf(f,"SDK_OFFSCREEN_READBACK_%s flip=%u rgba_offsets=%u,%u,%u,%u tilted=%u clear_rgba=%u clear_d24s8=%u indexed_sprite=%u\n",
         indexed_sprite?"PASS":"FAIL",first>>8,first&3,(first>>2)&3,(first>>4)&3,(first>>6)&3,(unsigned)tilted,
         (unsigned)clear_rgba,(unsigned)clear_d24s8,(unsigned)indexed_sprite);
+    if (!indexed_sprite) fprintf(f,"SDK_INDEXED_SPRITE_FAILURE stage=%s pixel=%u,%u rgba=%u,%u,%u,%u\n",
+        sprite_stage,sprite_x,sprite_y,sprite_seen[0],sprite_seen[1],sprite_seen[2],sprite_seen[3]);
     return fclose(f)==0 && wrote>=0 && ok && tilted && clear_rgba && indexed_sprite;
 }
 
