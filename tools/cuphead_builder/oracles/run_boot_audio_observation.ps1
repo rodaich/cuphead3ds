@@ -154,7 +154,9 @@ try {
     $titleBranch = Join-Path $receipt 'title-branch.private.txt'
     $openingBlit = Join-Path $receipt 'opening-material-blit.private.txt'
     $openingRgba = Join-Path $receipt 'opening-rgba.private.txt'
+    $openingTime = Join-Path $receipt 'opening-time.private.txt'
     $eventGrace = $null
+    $clockGrace = $null
     $deadline = [DateTime]::UtcNow.AddSeconds(125)
     $managerValid = $false
     $selectionValid = $false
@@ -181,8 +183,15 @@ try {
                  ((Test-CompleteReceipt $openingRgba 384 'cuphead-opening-rgba-v1') -or
                   (Test-Path -LiteralPath "$openingRgba.refused" -PathType Leaf)))
             if ($OpeningTrace -and $blitDone -and $fxDone) { break }
-            if (($eventsDone -and $fxDone -and $titleDone -and $blitDone) -or
-                [DateTime]::UtcNow -ge $eventGrace) { break }
+            $regularDone = $eventsDone -and $fxDone -and $titleDone -and $blitDone
+            if ($regularDone) {
+                if ($Mode -eq 'headless' -or $OpeningTrace) { break }
+                if ($null -eq $clockGrace) { $clockGrace = [DateTime]::UtcNow.AddSeconds(3) }
+                if ((Test-CompleteReceipt $openingTime 1024 'cuphead-opening-coroutine-time-v1') -or
+                    (Test-Path -LiteralPath "$openingTime.refused" -PathType Leaf) -or
+                    [DateTime]::UtcNow -ge $clockGrace) { break }
+            }
+            if ([DateTime]::UtcNow -ge $eventGrace) { break }
         }
     }
     if (!$selectionValid -or $proc.HasExited) {

@@ -2,7 +2,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from .cuphead_opening_time_observation import GAME_SHA, RECEIPT, classify, read_observation
+from tools.cuphead_builder.cuphead_opening_time_observation import GAME_SHA, RECEIPT, classify, read_observation
 
 
 class OpeningTimeObservationTests(unittest.TestCase):
