@@ -243,9 +243,21 @@ int main(int argc,char **argv)
 #include "cuphead_title_bundle_file.h"
 #include <stdlib.h>
 #include <string.h>
+static int visit(void *context,const CupTitleBundleRow *row,const CupTitleCabObject *object,
+    CupTitleBundleReadObject read_bytes,void *reader)
+{
+    unsigned *seen=context;
+    unsigned char data[5]={0,0,0,0,0x9f};
+    ++*seen;
+    if (row->path_id_bits!=UINT64_MAX || object->bytes!=4 ||
+        read_bytes(reader,3,data,2) || read_bytes(reader,UINT32_MAX,data,1) ||
+        data[0] || !read_bytes(reader,0,data,4) || memcmp(data,"HERE",4) || data[4]!=0x9f)
+        return 0;
+    return *seen==1;
+}
 int main(int argc,char **argv)
 {
-    if (argc!=5) return 2;
+    if (argc!=7) return 2;
     FILE *stream=fopen(argv[1],"rb");
     if (!stream || fseek(stream,0,SEEK_END)) return 3;
     CupTitleBundleRow row={.bytes=(uint32_t)ftell(stream),.cab="CAB-object",.path_id_bits=UINT64_MAX};
@@ -270,7 +282,28 @@ int main(int argc,char **argv)
         object.class_id!=(atlas?687078895u:83u) ||
         !cup_title_bundle_read_cab(&found,object.cab_offset,payload,sizeof(payload),NULL,0,NULL,0) ||
         memcmp(payload,"HERE",4))) return 6;
-    return fclose(stream)!=0;
+    if (fclose(stream)) return 10;
+    static const uint16_t key[]={'D','e','m','o'};
+    row.key=key;
+    row.key_units=4u;
+    row.bundle="archive";
+    for (unsigned i=0;i<32;++i)
+        if (sscanf(argv[6]+i*2,"%2hhx",row.digest+i)!=1) return 11;
+    const CupTitleBundleCatalog catalog={{{atlas?&row:NULL,0x020003b2u,atlas?1u:0u},
+        {atlas?NULL:&row,0x020003afu,atlas?0u:1u}}};
+    unsigned char block[512];
+    CupTitleBundleWorkspaces work={{packed,sizeof packed},{decoded,sizeof decoded},
+        {block,sizeof block},{raw,sizeof raw},{metadata,sizeof metadata}};
+    unsigned seen=0;
+    if (cup_title_bundle_visit_object(&catalog,bundle.loader_tag,0,key,3,0,argv[5],&work,visit,&seen,NULL)
+        || seen) return 12;
+    const int accepted=cup_title_bundle_visit_object(&catalog,bundle.loader_tag,0,key,4,0,argv[5],
+        &work,visit,&seen,NULL);
+    if (accepted!=ok || seen!=(unsigned)ok) return 13;
+    row.digest[0]^=1;
+    if (cup_title_bundle_visit_object(&catalog,bundle.loader_tag,0,key,4,0,argv[5],&work,visit,&seen,NULL)
+        || seen!=(unsigned)ok) return 14;
+    return 0;
 }
 """
         base=Path(__file__).resolve().parent
@@ -293,5 +326,7 @@ int main(int argc,char **argv)
                 with self.subTest(atlas=atlas,want=want,bytes=len(serialized)):
                     path=tmp/"archive"
                     for compressed in (0,1):
-                        path.write_bytes(wrap(serialized,compressed))
-                        subprocess.run([str(exe),str(path),str(atlas),str(want),str(compressed)],check=True)
+                        contents=wrap(serialized,compressed)
+                        path.write_bytes(contents)
+                        subprocess.run([str(exe),str(path),str(atlas),str(want),str(compressed),
+                                        str(tmp),sha256(contents).hexdigest()],check=True)

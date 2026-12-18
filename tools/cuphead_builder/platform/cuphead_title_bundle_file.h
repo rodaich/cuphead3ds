@@ -66,4 +66,22 @@ int cup_title_cab_object_workspace(const CupTitleBundleCab *,
  * validated index. Returns an object span, not a decoded Unity instance. */
 int cup_title_cab_find_object(const CupTitleBundleCab *,void *,uint32_t,
     void *,uint32_t,void *,uint32_t,CupTitleCabObject *);
+typedef struct { void *data; uint32_t capacity; } CupTitleBundleScratch;
+typedef struct {
+    CupTitleBundleScratch index_packed,index,block_packed,block,metadata;
+} CupTitleBundleWorkspaces;
+
+typedef int (*CupTitleBundleReadObject)(void *,uint32_t offset,void *,uint32_t count);
+typedef int (*CupTitleBundleVisitObject)(void *,const CupTitleBundleRow *,
+    const CupTitleCabObject *,CupTitleBundleReadObject,void *reader);
+
+/* Open one original route, authenticate its complete SD file and visit only
+ * its exact typed CAB object. The callback may read object-relative ranges,
+ * not adjacent objects or arbitrary bundle bytes. All borrows expire when it
+ * returns. Stage callback results privately and publish only on return 1.
+ * Workspaces are exclusive and cannot overlap; do not recurse using them. */
+int cup_title_bundle_visit_object(const CupTitleBundleCatalog *,uint32_t loader,uint32_t ordinal,
+    const uint16_t *,uint32_t key_units,uint32_t location,const char *directory,
+    const CupTitleBundleWorkspaces *,CupTitleBundleVisitObject,void *context,
+    CupTitleCabObjectWorkspace *optional_measured);
 #endif

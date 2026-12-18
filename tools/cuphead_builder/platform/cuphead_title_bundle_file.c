@@ -389,3 +389,58 @@ int cup_title_cab_find_object(const CupTitleBundleCab *cab,void *metadata,uint32
         !cup_title_bundle_read_cab(cab,20u,metadata,bytes,packed,packed_cap,raw,raw_cap)) return 0;
     return find_object(metadata,bytes,data_offset,cab->cab_bytes,cab->row->path_id_bits,class_id,out);
 }
+
+
+typedef struct {
+    const CupTitleBundleCab *cab;
+    CupTitleCabObject object;
+    const CupTitleBundleWorkspaces *work;
+} CupTitleObjectReader;
+
+static int read_object(void *context,uint32_t offset,void *output,uint32_t count)
+{
+    const CupTitleObjectReader *r=context;
+    if (!r || offset>r->object.bytes || !count || count>r->object.bytes-offset) return 0;
+    const CupTitleBundleWorkspaces *w=r->work;
+    return cup_title_bundle_read_cab(r->cab,r->object.cab_offset+offset,output,count,
+        w->block_packed.data,w->block_packed.capacity,w->block.data,w->block.capacity);
+}
+
+int cup_title_bundle_visit_object(const CupTitleBundleCatalog *original,uint32_t loader,uint32_t ordinal,
+    const uint16_t *key,uint32_t units,uint32_t location,const char *directory,
+    const CupTitleBundleWorkspaces *work,CupTitleBundleVisitObject visit,void *context,
+    CupTitleCabObjectWorkspace *measured)
+{
+    if (!work || !visit) return 0;
+    const CupTitleBundleWorkspaces snapshot=*work;
+    const CupTitleBundleWorkspaces *w=&snapshot;
+    const CupTitleBundleScratch spans[]={w->index_packed,w->index,w->block_packed,w->block,w->metadata};
+    for (uint32_t i=0;i<5u;++i) {
+        if (!spans[i].data || !spans[i].capacity ||
+            spans[i].capacity>UINTPTR_MAX-(uintptr_t)spans[i].data ||
+            (measured && !disjoint(spans[i].data,spans[i].capacity,measured,sizeof *measured)))
+            return 0;
+        for (uint32_t j=0;j<i;++j)
+            if (!disjoint(spans[i].data,spans[i].capacity,spans[j].data,spans[j].capacity))
+                return 0;
+    }
+    CupTitleBundleFile file={0};
+    if (!cup_title_bundle_open(&file,original,loader,ordinal,key,units,location,directory,
+            w->index_packed.data,w->index_packed.capacity)) return 0;
+    CupTitleBundleCab cab={0};
+    CupTitleCabObjectWorkspace needed={0};
+    CupTitleObjectReader reader={.cab=&cab,.work=w};
+    int ok=cup_title_bundle_locate_cab(&file,w->index_packed.data,w->index_packed.capacity,
+            w->index.data,w->index.capacity,&cab) &&
+        (!measured || (cup_title_cab_object_workspace(&cab,
+            w->block_packed.data,w->block_packed.capacity,w->block.data,w->block.capacity,&needed) &&
+            needed.metadata<=w->metadata.capacity && needed.packed<=w->block_packed.capacity &&
+            needed.raw<=w->block.capacity)) &&
+        cup_title_cab_find_object(&cab,w->metadata.data,measured?needed.metadata:w->metadata.capacity,
+            w->block_packed.data,measured?needed.packed:w->block_packed.capacity,
+            w->block.data,measured?needed.raw:w->block.capacity,&reader.object);
+    if (ok) ok=visit(context,file.row,&reader.object,read_object,&reader)==1;
+    if (!cup_title_bundle_close(&file) || !ok) return 0;
+    if (measured) *measured=needed;
+    return 1;
+}
