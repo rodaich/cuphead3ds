@@ -7,9 +7,35 @@
 typedef struct CupTitleMusicPrepared {
     const struct CupTitleMusicPrepared *owner;
     const CupTitleMusicPcmTrack *track;
+    const CupTitleBundleRow *source;
     uint32_t generation;
     uint8_t preparing;
 } CupTitleMusicPrepared;
+
+/* The real loader must attest the exact managed AudioClip identity and
+ * liveness for this loaded original CAB/path ID, not just a numeric tag.
+ * The same read-only callback is checked on bind and every playback lookup. */
+typedef int (*CupTitleMusicClipAuthority)(void *,const unsigned char *,uint32_t,uint32_t,
+    const CupTitleBundleRow *);
+
+typedef struct CupTitleMusicClipBinding {
+    const struct CupTitleMusicClipBinding *owner;
+    const CupTitleMusicPrepared *prepared;
+    const CupTitleMusicPcmTrack *track;
+    const CupTitleBundleRow *source;
+    const unsigned char *clip;
+    CupTitleMusicClipAuthority authority;
+    void *context;
+    uint32_t generation,type;
+    uint8_t checking;
+} CupTitleMusicClipBinding;
+
+/* Keep the proof, binding, and callback context at stable addresses for the
+ * arena lifetime. A binding never owns the clip or the PCM catalog. */
+int cup_title_music_bind_clip(CupTitleMusicClipBinding *,const CupTitleMusicPrepared *,
+    const unsigned char *,CupTitleMusicClipAuthority,void *);
+int cup_title_music_open_bound_clip(CupStagePcmFile *,CupTitleMusicClipBinding *,
+    const unsigned char *,const char *pcm_directory,uint32_t channel,void *,uint32_t);
 
 /* Authenticate the original AudioClip route once during preload. No PCM
  * file or NDSP channel is opened here. The builder catalog must be immutable

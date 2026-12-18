@@ -118,12 +118,12 @@ class TitleBundlePCMTests(unittest.TestCase):
             test=tmp/"test.c"
             test.write_text(r"""
 #include "cuphead_title_music_play_3ds.h"
+#include "cuphead_object_arena.h"
 #include <string.h>
 extern const CupStagePcmDiskCatalog cup_title_music_0000_pcm_catalog,cup_title_music_0001_pcm_catalog;
 static unsigned calls,opens;
-static uint32_t generation=1;
+static _Alignas(8) unsigned char arena[4096];
 static unsigned char scratch[16384];
-uint32_t cup_rt_generation(void) {return generation;}
 CupNdspPcm16Result cup_ndsp_pcm16_open(uint32_t ch,uint32_t rate,uint32_t n,uint32_t max,uint32_t *token) {
     if (ch!=3 || rate!=44100 || n!=2 || max!=4096) return CUP_NDSP_PCM16_INVALID;
     ++opens;*token=5;return CUP_NDSP_PCM16_OK;
@@ -175,8 +175,22 @@ static int stage_clip(void *context,const CupTitleBundleRow *row,const CupTitleC
     return p->reject?0:1;
 }
 
+typedef struct {
+    const unsigned char *clip;
+    const CupTitleBundleRow *source;
+    unsigned live,calls;
+} ClipAuthority;
+
+static int attest(void *context,const unsigned char *clip,uint32_t g,uint32_t type,const CupTitleBundleRow *source)
+{
+    ClipAuthority *a=context;
+    ++a->calls;
+    return a->live && clip==a->clip && source==a->source && type==0x0200f123u && g==cup_rt_generation();
+}
+
 int main(int argc,char **argv) {
     CupStagePcmFile state={0};
+    if (!cup_rt_bind_arena(arena,sizeof arena)) return 20;
     const CupTitleBundleCatalog *original=&cup_original_title_bundles;
     const CupTitleMusicPcmCatalog *catalog=&cup_original_title_music_pcm;
     FILE *input=tmpfile();
@@ -266,9 +280,29 @@ int main(int argc,char **argv) {
     if (cup_title_music_open_prepared(&state,&prepared,argv[4],3,scratch,sizeof scratch)!=CUP_NDSP_PCM16_OK ||
         cup_stage_pcm_file_pump(&state)!=CUP_NDSP_PCM16_OK || calls!=3 || opens!=3 ||
         cup_stage_pcm_file_close(&state)!=CUP_NDSP_PCM16_OK) return 16;
-    ++generation;
-    if (cup_title_music_open_prepared(&state,&prepared,argv[4],3,scratch,sizeof scratch)!=CUP_NDSP_PCM16_INVALID ||
-        opens!=3 || state.owner) return 17;
+    const unsigned char *clip=cup_rt_new(0x0200f123u,8u),*decoy=cup_rt_new(0x0200f123u,8u);
+    ClipAuthority auth={clip,request.row,1,0};
+    CupTitleMusicClipBinding bound={0};
+    if (!clip || !decoy || cup_title_music_bind_clip(&bound,&prepared,decoy,attest,&auth) ||
+        !cup_title_music_bind_clip(&bound,&prepared,clip,attest,&auth) || opens!=3 || auth.calls!=2) return 21;
+    CupTitleMusicClipBinding copy=bound;
+    if (cup_title_music_open_bound_clip(&state,&copy,clip,argv[4],3,scratch,sizeof scratch)!=CUP_NDSP_PCM16_INVALID ||
+        cup_title_music_open_bound_clip(&state,&bound,decoy,argv[4],3,scratch,sizeof scratch)!=CUP_NDSP_PCM16_INVALID ||
+        auth.calls!=2) return 22;
+    auth.live=0;
+    if (cup_title_music_open_bound_clip(&state,&bound,clip,argv[4],3,scratch,sizeof scratch)!=CUP_NDSP_PCM16_INVALID ||
+        opens!=3 || state.owner || auth.calls!=3) return 23;
+    auth.live=1;
+    prepared.source=original->banks[1].rows;
+    if (cup_title_music_open_bound_clip(&state,&bound,clip,argv[4],3,scratch,sizeof scratch)!=CUP_NDSP_PCM16_INVALID ||
+        opens!=3 || auth.calls!=3) return 24;
+    prepared.source=request.row;
+    if (cup_title_music_open_bound_clip(&state,&bound,clip,argv[4],3,scratch,sizeof scratch)!=CUP_NDSP_PCM16_OK ||
+        opens!=4 || auth.calls!=4 || cup_stage_pcm_file_close(&state)!=CUP_NDSP_PCM16_OK ||
+        !cup_rt_bind_arena(arena,sizeof arena) ||
+        cup_title_music_open_bound_clip(&state,&bound,clip,argv[4],3,scratch,sizeof scratch)!=CUP_NDSP_PCM16_INVALID ||
+        cup_title_music_open_prepared(&state,&prepared,argv[4],3,scratch,sizeof scratch)!=CUP_NDSP_PCM16_INVALID ||
+        opens!=4 || auth.calls!=4 || state.owner) return 17;
     return 0;
 }
 """,encoding="ascii")
@@ -278,7 +312,7 @@ int main(int argc,char **argv) {
                 str(tmp/"bundle-sources.c"),str(directory/"music-catalog.c"),str(platform/"cuphead_title_music_pcm.c"),
                 str(platform/"cuphead_title_bundle_file.c"),str(platform/"cuphead_title_music_play_3ds.c"),
                 *(str(directory/f"music-{i:04}.c") for i in range(2)),
-                *(str(native/name) for name in ("cuphead_stage_pcm_file_3ds.c","cuphead_sha256.c")),
+                *(str(native/name) for name in ("cuphead_stage_pcm_file_3ds.c","cuphead_sha256.c","cuphead_object_arena.c")),
                 "-o",str(exe)],check=True)
             verifier=tmp/"verify-bank"
             subprocess.run(["cc","-std=c11","-Wall","-Wextra","-Werror","-I",str(native),"-I",str(platform),
