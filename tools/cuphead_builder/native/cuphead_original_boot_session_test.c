@@ -329,8 +329,42 @@ static int scaled_dt(void *ctx,uint32_t *word)
     *word=session.frame==2u?0u:UINT32_C(0x3d800000); /* paused, then 1/16 each frame */
     return 1;
 }
+typedef struct { CupBootStartFlow *flow; uint32_t bits,calls; } FrameDeltaProbe;
+static int probe_delta(void *ctx,uint32_t *word)
+{
+    FrameDeltaProbe *p=ctx;
+    uint32_t rejected=11u;
+    if (cup_boot_start_flow_delta_time(p->flow,&rejected) || rejected!=11u) return 0;
+    ++p->calls;
+    *word=p->bits;
+    return 1;
+}
+
+static int test_frame_delta(void)
+{
+    CupBootStartFlow flow={0};
+    FrameDeltaProbe probe={&flow,0x80000000u,0};
+    uint32_t dt=99u,other=88u;
+    flow.owner=&flow;
+    flow.generation=cup_rt_generation();
+    flow.frame=1;
+    flow.services.clock=(CupStartFxAnimation){&probe,probe_delta};
+    if (cup_boot_start_flow_delta_time(&flow,&dt) || dt!=99u || probe.calls) return 0;
+    flow.busy=1;
+    if (!cup_boot_start_flow_delta_time(&flow,&dt) || dt!=0x80000000u) return 0;
+    probe.bits=0x3d800000u;
+    if (!cup_boot_start_flow_delta_time(&flow,&other) || other!=dt || probe.calls!=1u) return 0;
+    flow.frame=2;
+    if (!cup_boot_start_flow_delta_time(&flow,&dt) || dt!=probe.bits || probe.calls!=2u) return 0;
+    flow.frame=3;
+    probe.bits=0x7fc00000u;
+    return !cup_boot_start_flow_delta_time(&flow,&other) && other==0x80000000u &&
+        flow.delta_frame==2u && probe.calls==3u;
+}
+
 static int test_invalid_wait_samples(unsigned char *object)
 {
+    if (!test_frame_delta()) return 0;
     CupStartWaitClock s={0};
     uint32_t ready=9;
     if (!cup_start_wait_clock_begin(&s,1u,object) ||

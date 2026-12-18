@@ -6,6 +6,29 @@ static int live(const CupBootStartFlow *s)
     return s && s->owner==s && !s->failed && s->generation && s->generation==cup_rt_generation();
 }
 
+int cup_boot_start_flow_delta_time(void *ctx,uint32_t *out)
+{
+    CupBootStartFlow *s=ctx;
+    if (!live(s) || !s->busy || !s->frame || !out || s->reading_delta ||
+        !s->services.clock.delta_time) return 0;
+    if (s->delta_frame==s->frame) {
+        *out=s->delta_bits;
+        return 1;
+    }
+    const uint32_t frame=s->frame;
+    uint32_t delta=UINT32_MAX;
+    s->reading_delta=1;
+    const int sampled=s->services.clock.delta_time(s->services.clock.context,&delta);
+    s->reading_delta=0;
+    if (sampled!=1 || !live(s) || !s->busy || s->frame!=frame ||
+        (delta&UINT32_C(0x7f800000))==UINT32_C(0x7f800000) || delta>UINT32_C(0x80000000))
+        return 0;
+    s->delta_bits=delta;
+    s->delta_frame=frame;
+    *out=delta;
+    return 1;
+}
+
 static int retained(void *ctx,const unsigned char *key,unsigned char **out)
 {
     CupBootStartFlow *s=ctx;
@@ -64,7 +87,7 @@ static int await(void *ctx,uint32_t frame,const unsigned char *object,uint32_t *
     if (cup_rt_typeof(object)==CUP_START_WAIT_FOR_SECONDS) {
         uint32_t delta=UINT32_MAX;
         if (s->scaled_wait.object!=object || frame-1u!=s->scaled_wait.last_frame ||
-            s->services.clock.delta_time(s->services.clock.context,&delta)!=1 || !live(s)) return 0;
+            !cup_boot_start_flow_delta_time(s,&delta)) return 0;
         return cup_start_wait_clock_advance(&s->scaled_wait,frame,object,delta,ready);
     }
     return s->services.await_engine(s->services.await_context,frame,object,ready)==1 && live(s);
@@ -81,7 +104,8 @@ int cup_boot_start_flow_bind(CupBootStartFlow *s,uint32_t g,const CupBootStartMe
         !v->renderer.material_truth || !v->renderer.destroy_material_immediately || v->renderer.start_animation ||
         !v->settings.settings || !v->fonts.legacy || !v->fonts.tmp ||
         !v->later.move || !v->await_engine) return 0;
-    if (!cup_start_fx_animation_task_bind(&s->grain,g,&v->clock,m->animate_child) ||
+    const CupStartFxAnimation shared_clock={s,cup_boot_start_flow_delta_time};
+    if (!cup_start_fx_animation_task_bind(&s->grain,g,&shared_clock,m->animate_child) ||
         !cup_start_title_coroutine_bind(&s->title_task,&s->parent,m->title_child)) return 0;
     s->original=*m;
     /* Bind the engine services individually; the freestanding ARM11

@@ -323,7 +323,7 @@ int main(void)
             return 8;
     }
 #ifdef VERIFY_BOOT_PIPELINE
-    if (dt_calls!=62u || scene_call!=1u || finals || services!=8u || loads!=2u) return 9;
+    if (dt_calls!=61u || scene_call!=1u || finals || services!=8u || loads!=2u) return 9;
 #else
     if (dt_calls!=53u || finals!=1u) return 9;
 #endif

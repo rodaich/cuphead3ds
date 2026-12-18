@@ -37,8 +37,8 @@ typedef struct CupBootStartFlow {
     CupStartTitleCoroutine title_task;
     CupStartFonts fonts;
     CupStartWaitClock scaled_wait;
-    uint32_t generation,frame,parent_frame;
-    uint8_t started,busy,failed;
+    uint32_t generation,frame,parent_frame,delta_frame,delta_bits;
+    uint8_t started,busy,failed,reading_delta;
 } CupBootStartFlow;
 
 /* Bind once to the live scene-0 generation, after source archive admission.
@@ -48,6 +48,9 @@ int cup_boot_start_flow_bind(CupBootStartFlow *,uint32_t,const CupBootStartMetho
 /* Defined only when all linked original phase-0 fragments pass raw CLR proof. */
 int cup_boot_start_flow_bind_original(CupBootStartFlow *,uint32_t,const CupBootStartServices *);
 int cup_boot_start_flow_begin_frame(CupBootStartFlow *,uint32_t);
+/* Internal scaled-delta service for original startup coroutines. Samples
+ * the provider once on demand and returns identical bits in that frame. */
+int cup_boot_start_flow_delta_time(void *,uint32_t *);
 CupFirstStartStep cup_boot_start_flow_start(CupBootStartFlow *,unsigned char *);
 CupFirstStartStep cup_boot_start_flow_resume(CupBootStartFlow *);
 /* The engine calls this at its coroutine update phase. The first synchronous
