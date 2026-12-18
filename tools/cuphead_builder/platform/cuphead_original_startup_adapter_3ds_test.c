@@ -35,6 +35,7 @@ int cup_original_device_boot_tick(CupOriginalDeviceBoot *boot,const Cup3dsHidSam
 {
     assert(boot->owner==boot && input->generation==epoch && input->frame==boot->session.frame+1);
     assert(input->held==33 && input->down==32 && input->up==4 && input->circle_x==-13);
+    assert(input->system_tick==UINT64_C(0x100000015) && input->elapsed_ticks==55);
     assert(!cup_original_loader_step() && cup_original_startup_tick(input)==CUP_STARTUP_FRAME_ERROR);
     assert(loads==ticks);
     ++ticks;
@@ -63,7 +64,7 @@ int main(int argc,char **argv)
     } else {
         assert(cup_original_startup_open() && prepares==1 && opens==1);
         assert(!cup_original_startup_open() && !cup_original_loader_step());
-        Cup3dsHidSample sample={epoch,2,33,32,4,-13,1};
+        Cup3dsHidSample sample={epoch,2,33,32,4,-13,1,UINT64_C(0x100000015),55};
         assert(cup_original_startup_tick(&sample)==CUP_STARTUP_FRAME_ERROR && !ticks);
         sample.frame=1;
         --sample.generation;

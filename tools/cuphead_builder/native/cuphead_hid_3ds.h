@@ -5,12 +5,16 @@
 typedef struct {
     uint32_t generation,frame,held,down,up;
     int16_t circle_x,circle_y;
+    /* Unscaled system ticks at this scan, and elapsed since the prior scan
+     * (since HID opened for the first scan). Not Unity Time.deltaTime. */
+    uint64_t system_tick,elapsed_ticks;
 } Cup3dsHidSample;
 
 typedef struct Cup3dsHidSession {
     const struct Cup3dsHidSession *owner;
     uint32_t generation;
     uint8_t has_frame;
+    uint64_t last_tick;
     Cup3dsHidSample sample;
 } Cup3dsHidSession;
 

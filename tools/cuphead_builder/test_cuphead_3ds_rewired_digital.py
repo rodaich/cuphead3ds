@@ -29,7 +29,7 @@ int main(void) {
     unsigned char *player=cup_rt_new(CUP_REWIRED_PLAYER_TAG,4);
     const CupRewiredButtonProfile p={player,ids,2};
     Cup3dsDigitalAction supplied[]={actions[0],actions[1]};
-    Cup3dsHidSample sample={g,7,1,1,2,91,-102};
+    Cup3dsHidSample sample={g,7,1,1,2,91,-102,0,0};
     if (!player || cup_3ds_rewired_digital_step(&sample,&p,actions,2,check,player) ||
         cup_3ds_rewired_digital_bind(g,&p,invalid,2) ||
         !cup_3ds_rewired_digital_bind(g,&p,supplied,2) ||

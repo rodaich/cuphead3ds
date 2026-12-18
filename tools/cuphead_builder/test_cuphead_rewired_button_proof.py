@@ -44,7 +44,7 @@ int main(void) {
     if (!input || !player || !cup_rt_store_ref(input,player,CUP_REWIRED_PLAYER_TAG)) return 2;
     CupRewiredButtonProfile profile={player,actions,2};
     uint32_t generation=cup_rt_generation(),unavailable=313;
-    const Cup3dsHidSample sampled={generation,4,0x10u,0x10u,0x20u,91,-102};
+    const Cup3dsHidSample sampled={generation,4,0x10u,0x10u,0x20u,91,-102,0,0};
     if (!cup_3ds_rewired_digital_bind(generation,&profile,direct,2) ||
         !cup_3ds_rewired_digital_step(&sampled,&profile,direct,2,step,input) ||
         cup_3ds_rewired_digital_step(&sampled,&profile,direct,2,step,input) ||

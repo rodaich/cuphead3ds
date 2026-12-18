@@ -48,7 +48,7 @@ int main(void) {
     unsigned char *player=cup_rt_new(CUP_REWIRED_PLAYER_TAG,4);
     unsigned char *wrong=cup_rt_new(0x02000012u,4);
     CupProfileDigitalOwner owner={0};
-    Cup3dsHidSample s={generation,1,KEY_B,KEY_B,KEY_START,0,0};
+    Cup3dsHidSample s={generation,1,KEY_B,KEY_B,KEY_START,0,0,0,0};
     CupDeviceBootDigitalInput input={0};
     if (!player || !wrong || cup_profile_select_live(&owner,&s,&input) || input.profile ||
         cup_profile_bind_live(&owner,generation,wrong) ||
