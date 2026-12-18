@@ -1,0 +1,28 @@
+name: Cuphead private source availability
+on:
+  workflow_dispatch:
+  push:
+    branches: [feat/cuphead-diagnostic-driven-builder]
+    paths:
+      - '.github/workflows/cuphead-private-source-probe.yml'
+      - 'tools/cuphead_builder/*cuphead_private_source_probe.py'
+
+permissions:
+  contents: read
+
+jobs:
+  source-prefix:
+    if: github.ref == 'refs/heads/feat/cuphead-diagnostic-driven-builder'
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Test status and bounded response handling
+        run: python3 -m unittest tools.cuphead_builder.test_cuphead_private_source_probe
+      - name: Check both private archive prefixes independently
+        env:
+          CUPHEAD_INSTALLATION_URL: ${{ secrets.CUPHEAD_INSTALLATION_URL }}
+          CUPHEAD_ASSETBUNDLE_URL: ${{ secrets.CUPHEAD_ASSETBUNDLE_URL }}
+        run: python3 -m tools.cuphead_builder.cuphead_private_source_probe
