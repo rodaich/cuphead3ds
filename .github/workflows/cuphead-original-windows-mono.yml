@@ -30,6 +30,8 @@ on:
       - 'tools/cuphead_builder/native/cuphead_boot_statics*'
       - 'tools/cuphead_builder/cuphead_arm11_aot.py'
       - 'tools/cuphead_builder/oracles/CupheadUnityOrthographicObservation.cs'
+      - 'tools/cuphead_builder/oracles/CupheadUnitySpriteUvObservation.cs'
+      - 'tools/cuphead_builder/oracles/CupheadUnityTitleDrawObservation.cs'
       - 'tools/cuphead_builder/oracles/CupheadUnitySceneQueryObservation.cs'
       - 'tools/cuphead_builder/oracles/CupheadUnityBootAudioObservation.cs'
       - 'tools/cuphead_builder/cuphead_raycast_compile_probe.py'
@@ -96,6 +98,24 @@ jobs:
           if (-not (Test-Path -LiteralPath $observer -PathType Leaf) -or
               -not (Test-Path -LiteralPath $sceneObserver -PathType Leaf)) { throw 'Observer source is missing.' }
           & $csc /nologo /target:library "/reference:$core" "/out:$out" "$observer" "$sceneObserver"
+          exit $LASTEXITCODE
+
+      - name: Compile the read-only title draw observer against original Unity assemblies
+        continue-on-error: true
+        shell: pwsh
+        run: |
+          $privatePath = Join-Path $env:RUNNER_TEMP 'cuphead-mono-private'
+          $managed = Join-Path $privatePath 'Cuphead_Data/Managed'
+          $core = Join-Path $managed 'UnityEngine.CoreModule.dll'
+          $json = Join-Path $managed 'UnityEngine.JSONSerializeModule.dll'
+          $csc = Join-Path $env:WINDIR 'Microsoft.NET/Framework64/v4.0.30319/csc.exe'
+          $out = Join-Path $privatePath 'title-draw-observer-private.dll'
+          $oracles = Join-Path $env:GITHUB_WORKSPACE 'tools/cuphead_builder/oracles'
+          $sources = @('CupheadUnityOrthographicObservation.cs','CupheadUnitySpriteUvObservation.cs','CupheadUnityTitleDrawObservation.cs') |
+            ForEach-Object { Join-Path $oracles $_ }
+          $references = @("/reference:$core")
+          if (Test-Path -LiteralPath $json -PathType Leaf) { $references += "/reference:$json" }
+          & $csc /nologo /target:library @references "/out:$out" @sources
           exit $LASTEXITCODE
 
       - name: Compile the pre-Awake audio observer against original Unity assemblies
