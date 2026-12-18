@@ -15,7 +15,7 @@ from .cuphead_original_startup_link import BOOT_PAGE_SD
 from .cuphead_title_sd import plain_dir
 
 PHASES={"local_input","managed_methods","title_structure","title_preload","local_output",
-        "opening_scene","opening_shaders"}
+        "opening_scene","opening_shaders","opening_screen_fx"}
 
 
 class LocalTitleError(ValueError):
@@ -41,14 +41,63 @@ OPENING_PROGRAMS={
 }
 
 
+def screen_fx_order_for_source(receipt,source):
+    """Reuse a private Windows observation only for the same assembly and bank."""
+    from .cuphead_start_fx_order import emit_plan, LIMIT
+
+    phase="opening_screen_fx"
+    need(receipt.is_file() and not receipt.is_symlink(),phase)
+    with receipt.open("rb") as stream:
+        raw=stream.read(LIMIT+1)
+    need(0<len(raw)<=LIMIT,phase)
+    document=json.loads(raw)
+    need(type(document) is dict and set(document)=={
+        "source_sha","bundle_sha","ordered_cab_path_ids"
+    } and document["source_sha"]==source["source_sha"] and
+         document["bundle_sha"]==source["bundle_sha"],phase)
+    rows=document["ordered_cab_path_ids"]
+    need(type(rows) is list and all(type(row) is list and len(row)==2 and
+         type(row[0]) is str and type(row[1]) is int for row in rows),phase)
+    order=tuple(map(tuple,rows))
+    emit_plan(source,order)  # exact one-to-one membership and typed identities
+    return order
+
+
+def stage_screen_fx(data,bundles,methods,observation,decoder,scratch,private,sd):
+    from .cuphead_arm11_aot import read_methods
+    from .cuphead_original_boot_scene import file_sha
+    from .cuphead_start_fx_bc3 import restore
+    from .cuphead_start_fx_order import prepare as inventory
+    from .cuphead_start_fx_payload import prepare_payload
+    from .cuphead_start_fx_sd import MIP_INDEX_NAME, SD_RELATIVE, stage_opening_sd
+    from .cuphead_start_fx_source import GAME
+
+    assembly=data/"Managed"/GAME
+    digest=file_sha(assembly)
+    inventory(scratch,data,read_methods(methods,GAME),digest,bundle_root=bundles)
+    source=json.loads((scratch/"screen-fx-source.private.json").read_text(encoding="ascii"))
+    order=screen_fx_order_for_source(observation,source)
+    raw,bc3=scratch/"raw-screen-fx.bin",scratch/"restored-screen-fx.bin"
+    catalog=prepare_payload(data,source,order,raw,bundle_root=bundles)
+    restored,_=restore(raw,source,order,catalog,bc3,decoder)
+    need(file_sha(assembly)==digest,"opening_screen_fx")
+    staging=scratch/"screen-fx"
+    data_path,native=stage_opening_sd(staging,bc3,source,order,catalog,restored)
+    data_path.rename(sd/SD_RELATIVE)
+    native.rename(private/native.name)
+    (staging/MIP_INDEX_NAME).rename(private/MIP_INDEX_NAME)
+
+
 def prepare(installation,output,*,bundle_root=None,methods=None,arm11_cc=None,
-            prepare_opening=False,picasso=None):
+            prepare_opening=False,picasso=None,screen_fx_order=None,crunch_decoder=None):
     """Write private native source and SD data, but no runnable package."""
     phase="local_input"
     created=False
     opening_pages=False
     try:
         need(not prepare_opening or (arm11_cc and picasso),phase)
+        need((screen_fx_order is None and crunch_decoder is None) or
+             (prepare_opening and screen_fx_order is not None and crunch_decoder is not None),phase)
         data=plain_dir(data_directory(Path(installation)))
         managed=plain_dir(data/"Managed")
         assembly=managed/"Assembly-CSharp.dll"
@@ -130,6 +179,10 @@ def prepare(installation,output,*,bundle_root=None,methods=None,arm11_cc=None,
                 need(shaders.main(options)==0,phase)
                 verify_outputs(generated,OPENING_PROGRAMS.values(),phase)
 
+                if screen_fx_order is not None:
+                    phase="opening_screen_fx"
+                    stage_screen_fx(data,bundles,methods,Path(screen_fx_order),
+                                    crunch_decoder,scratch,generated,output/"sd")
                 phase="local_output"
                 # Same filesystem, freshly generated original bytes. Keep a
                 # single copy of the page payload at the native runtime path.
@@ -139,6 +192,7 @@ def prepare(installation,output,*,bundle_root=None,methods=None,arm11_cc=None,
         receipt={"schema":"cuphead-local-title-prep-v1","sd_relative":"sd/3ds/cuphead3ds/title",
                  "private_native_source":True,"opening_prepared":bool(prepare_opening),
                  "opening_pages_staged":opening_pages,
+                 "opening_screen_fx_staged":screen_fx_order is not None,
                  "startup_linked":False,"azahar_boot_verified":False}
         with (output/"status.json").open("x",encoding="ascii") as out:
             json.dump(receipt,out,sort_keys=True)
@@ -161,12 +215,15 @@ def main(argv=None):
     parser.add_argument("--arm11-cc",help="optional ARM cross compiler for source-structure validation")
     parser.add_argument("--prepare-opening",action="store_true",help="also prepare original scene 0 and its effect shaders")
     parser.add_argument("--picasso",help="devkitPro picasso binary for --prepare-opening")
+    parser.add_argument("--screen-fx-order",type=Path,help="private original Windows Screen-FX order receipt")
+    parser.add_argument("--crunch-decoder",type=Path,help="local repository Unity Crunch CLI executable")
     args=parser.parse_args(argv)
     try:
         with redirect_stdout(io.StringIO()),redirect_stderr(io.StringIO()):
             receipt=prepare(args.installation,args.output,bundle_root=args.bundle_root,
                     methods=args.managed_methods,arm11_cc=args.arm11_cc,
-                    prepare_opening=args.prepare_opening,picasso=args.picasso)
+                    prepare_opening=args.prepare_opening,picasso=args.picasso,
+                    screen_fx_order=args.screen_fx_order,crunch_decoder=args.crunch_decoder)
     except LocalTitleError as exc:
         print(f"Original Cuphead local title: phase={exc if str(exc) in PHASES else 'unverified'} prepared=false")
         return 1

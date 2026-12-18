@@ -150,3 +150,29 @@ class LocalTitleTests(unittest.TestCase):
         self.assertTrue((output/"private/opening/opening-vertex.c").is_file())
         self.assertFalse((output/"private/opening/pages/boot-pages.bin").exists())
         self.assertFalse(list((output/"sd").rglob("*.c")))
+
+    def test_screen_fx_observation_is_bound_to_assembly_bundle_and_exact_members(self):
+        import json
+        source={"source_sha":"a"*64,"bundle_sha":"b"*64,"textures":[
+            ("0041",4,4,1,"CAB-test",5),("0042",4,4,1,"CAB-test",6)]}
+        receipt=self.methods.with_name("screen-fx-order.private.json")
+        expected=[["CAB-test",6],["CAB-test",5]]
+        base={"source_sha":source["source_sha"],"bundle_sha":source["bundle_sha"],
+              "ordered_cab_path_ids":expected}
+        def read(**changes):
+            receipt.write_text(json.dumps({**base,**changes}),encoding="ascii")
+            return local.screen_fx_order_for_source(receipt,source)
+        self.assertEqual(read(),(("CAB-test",6),("CAB-test",5)))
+        for mismatch in ({"source_sha":"c"*64},{"bundle_sha":"d"*64},
+                         {"ordered_cab_path_ids":[expected[0]]},
+                         {"ordered_cab_path_ids":[expected[0],expected[0]]},
+                         {"ordered_cab_path_ids":[["CAB-test",True],expected[1]]}):
+            with self.subTest(mismatch=mismatch), self.assertRaises(ValueError):
+                read(**mismatch)
+
+    def test_screen_fx_requires_both_private_receipt_and_decoder(self):
+        with self.assertRaisesRegex(local.LocalTitleError,"local_input"):
+            local.prepare(self.game,self.output,bundle_root=self.bundles,methods=self.methods,
+                          prepare_opening=True,arm11_cc="arm-none-eabi-gcc",picasso="picasso",
+                          screen_fx_order=self.methods)
+        self.assertFalse(self.output.exists())

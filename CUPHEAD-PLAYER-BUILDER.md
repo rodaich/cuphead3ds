@@ -79,8 +79,16 @@ py -m tools.cuphead_builder.cuphead_prepare_local_title "C:\Jogos\Cuphead" --out
 A cena 0, o catálogo e os programas do efeito ficam em `private/opening`.
 Se a cena tiver páginas de textura, `boot-pages.bin` vai para
 `sd/3ds/cuphead3ds`. Este modo não captura um quadro ao vivo, não inclui a
-montagem do runtime nem o pacote de texturas Screen-FX e não comprova que
-a abertura apareceu no Azahar.
+montagem do runtime e não comprova que a abertura apareceu no Azahar.
+
+Para incluir o pacote Screen-FX, acrescente `--screen-fx-order` com o
+`screen-fx-order.private.json` produzido pelo observador Windows da mesma
+instalação e `--crunch-decoder` com o executável preparado pelo módulo
+`tools.cuphead_builder.cuphead_start_fx_bc3`. Não é possível substituir
+a observação pela ordem dos arquivos no bundle. O modo offline confere
+a DLL e o bundle, restaura os níveis de textura e salva
+`sd/3ds/cuphead3ds/opening-screen-fx.bc3`. O catálogo e os hashes
+permanecem em `private/opening`; nenhum desses dados deve ser publicado.
 
 ## Menu, levels, enemies and bosses: next native-runtime data stage
 

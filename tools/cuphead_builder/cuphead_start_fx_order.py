@@ -1,5 +1,6 @@
 """Join an authenticated, privately observed Unity order to original CAB identities."""
 import json
+from pathlib import Path
 import re
 
 from .cuphead_start_fx_source import data_directory,read_exact_texture_bundle,verified_route
@@ -72,12 +73,14 @@ def join_order(source,observed):
     return tuple(by_key[k] for k in observed)
 
 
-def prepare(root,player,game,digest):
-    path=data_directory(player).resolve(strict=True)/"StreamingAssets"/"AssetBundles"/verified_route(game)
+def prepare(root,player,game,digest,*,bundle_root=None):
+    bundles=(data_directory(player).resolve(strict=True)/"StreamingAssets"/"AssetBundles"
+             if bundle_root is None else Path(bundle_root).absolute())
+    path=bundles/verified_route(game)
     need(path.is_file() and path.resolve(strict=True)==path and not path.is_symlink() and
          0<path.stat().st_size<=512*1024**2)
     bundle_sha=file_sha(path)
-    rows=read_exact_texture_bundle(player,game,identities)
+    rows=read_exact_texture_bundle(player,game,identities,bundle_root=bundle_root)
     need(0<len(rows)<=MAX_ROWS and len({tuple(row[:4]) for row in rows})==len(rows))
     need(file_sha(path)==bundle_sha)
     private={"source_sha":digest,"bundle_sha":bundle_sha,"bundle_route":path.name,"textures":rows}

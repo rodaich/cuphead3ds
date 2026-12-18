@@ -52,9 +52,10 @@ def verified_route(methods):
     return prefix+key.lower()
 
 
-def read_exact_texture_bundle(installation,methods,visit,*,loader=read_payload_bundle):
+def read_exact_texture_bundle(installation,methods,visit,*,loader=read_payload_bundle,bundle_root=None):
     data=data_directory(installation).resolve(strict=True)
-    path=data/"StreamingAssets"/"AssetBundles"/verified_route(methods)
+    root=(data/"StreamingAssets"/"AssetBundles" if bundle_root is None else Path(bundle_root).absolute())
+    path=root/verified_route(methods)
     try:
         need(path.resolve(strict=True)==path and not path.is_symlink(),"start_fx_source_namespace_unverified")
         return loader(path,_stamp(path.stat(follow_symlinks=False)),visit)

@@ -6,6 +6,7 @@ separate; neither the archive nor the catalog includes a renderer fallback.
 from binascii import crc_hqx
 from hashlib import sha256
 import os
+from pathlib import Path
 import re
 import stat
 
@@ -107,13 +108,15 @@ def encoded_chain(tree,obj,companion):
     return raw,fmt,lengths[0]
 
 
-def prepare_payload(player, source, order, output, *, loader=read_payload_bundle):
+def prepare_payload(player, source, order, output, *, loader=read_payload_bundle,bundle_root=None):
     """Write original bytes in the observed ordinal order and return a trusted catalog."""
     # Reuse the native plan's strict identity, order and shape checks.
     emit_plan(source,order)
     route=source["bundle_route"]
     need(type(route) is str and re.fullmatch(r"[a-zA-Z0-9_]{1,96}",route) is not None)
-    bundle=data_directory(player).resolve(strict=True)/"StreamingAssets"/"AssetBundles"/route
+    bundles=(data_directory(player).resolve(strict=True)/"StreamingAssets"/"AssetBundles"
+             if bundle_root is None else Path(bundle_root).absolute())
+    bundle=bundles/route
     need(bundle.resolve(strict=True)==bundle and not bundle.is_symlink())
     status=bundle.stat(follow_symlinks=False)
     stamp=_stamp(status)
