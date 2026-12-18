@@ -56,6 +56,10 @@ typedef struct {
     void *order_context;
 } CupOriginalDeviceBootServices;
 
+typedef struct {
+    uint64_t system_tick,elapsed_ticks;
+} CupDeviceBootFrameTiming;
+
 typedef struct CupOriginalDeviceBoot {
     const struct CupOriginalDeviceBoot *owner;
     CupOriginalBootSession session;
@@ -73,7 +77,8 @@ typedef struct CupOriginalDeviceBoot {
     CupStartPreload assets;
     int (*preload_ready)(void *,uint32_t,const CupTitlePreloadCatalog *);
     unsigned char *owners[CUP_TITLE_FOREST_LIMIT],*components[CUP_TITLE_FOREST_LIMIT];
-    uint32_t generation;
+    uint32_t generation,timing_frame,timing_epoch;
+    CupDeviceBootFrameTiming timing;
     uint8_t attempted,opening_drawing,opening_sprite_preparing,input_scope_busy,title_drawing,title_sprite_pass;
 } CupOriginalDeviceBoot;
 
@@ -82,6 +87,10 @@ typedef struct CupOriginalDeviceBoot {
 int cup_original_device_boot_open(CupOriginalDeviceBoot *,const CupOriginalDeviceBootServices *);
 int cup_original_device_boot_tick(CupOriginalDeviceBoot *,const Cup3dsHidSample *);
 int cup_original_device_boot_load(CupOriginalDeviceBoot *);
+/* Raw 3DS time for this admitted scene frame only, including from the original
+ * coroutine clock callback. Does not convert to Unity Time.deltaTime. */
+int cup_original_device_boot_read_frame_timing(const CupOriginalDeviceBoot *,
+    uint32_t generation,uint32_t frame,CupDeviceBootFrameTiming *);
 /* Only the exact current scene-0 draw may borrow its SpriteRenderer links.
  * A catalog link is not a claim about a dynamically changed sprite/page. */
 const CupBoundSpriteLinks *cup_original_device_boot_opening_sprite(const CupOriginalDeviceBoot *,

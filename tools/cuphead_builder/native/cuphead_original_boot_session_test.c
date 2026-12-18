@@ -51,6 +51,9 @@ static CupRewiredButtonProfile authored_profile;
 static int select_input(void *context,const Cup3dsHidSample *sample,uint32_t phase,CupDeviceBootDigitalInput *out)
 {
     uint32_t value=123u;
+    CupDeviceBootFrameTiming unavailable={7,8};
+    if (cup_original_device_boot_read_frame_timing(&device,sample->generation,sample->frame,&unavailable) ||
+        unavailable.system_tick!=7 || unavailable.elapsed_ticks!=8) return 0;
     if (context!=&inputs || !sample || sample->frame!=inputs+1u ||
         cup_original_device_boot_tick(&device,sample) || cup_original_device_boot_load(&device) ||
         cup_rt_rewired_get_button(authored_profile.receiver,19u,0,&value) || value!=123u) return 0;
@@ -325,7 +328,14 @@ static CupFirstStartStep start(CupFirstStart *s,uint32_t frame,unsigned char *re
 }
 static int scaled_dt(void *ctx,uint32_t *word)
 {
-    if (ctx!=&delta_calls || session.frame!=++delta_calls+1u) return 0;
+    CupDeviceBootFrameTiming timing={17,19};
+    const uint32_t g=cup_rt_generation(),f=session.frame;
+    if (cup_original_device_boot_read_frame_timing(&device,g,f-1u,&timing) ||
+        cup_original_device_boot_read_frame_timing(&device,g+1u,f,&timing) ||
+        timing.system_tick!=17 || timing.elapsed_ticks!=19 ||
+        !cup_original_device_boot_read_frame_timing(&device,g,f,&timing) ||
+        timing.system_tick!=UINT64_C(0x100000015) || timing.elapsed_ticks!=55u ||
+        ctx!=&delta_calls || f!=++delta_calls+1u) return 0;
     *word=session.frame==2u?0u:UINT32_C(0x3d800000); /* paused, then 1/16 each frame */
     return 1;
 }
@@ -569,9 +579,15 @@ int main(int argc,char **argv)
     if (device_pipeline.services.preload.dlc_load(device_pipeline.services.preload.context,&op) ||
         cup_original_boot_session_request_title(&session,1,0,&op) ||
         cup_original_boot_session_activate_title(&session,97u)) return 4;
-    Cup3dsHidSample sample={.generation=g,.frame=1u,.held=1u<<4,.down=1u<<4};
+    Cup3dsHidSample sample={.generation=g,.frame=1u,.held=1u<<4,.down=1u<<4,
+        .system_tick=UINT64_C(0x100000015),.elapsed_ticks=UINT64_MAX};
+    if (cup_original_device_boot_tick(&device,&sample) || session.frame || inputs) return 35;
+    sample.elapsed_ticks=55u;
+    CupDeviceBootFrameTiming unavailable={7,8};
     if (!cup_original_device_boot_tick(&device,&sample) || draws!=1u || label!=0u ||
-        cup_original_device_boot_tick(&device,&sample) || title_loader.ticket) return 5;
+        cup_original_device_boot_tick(&device,&sample) || title_loader.ticket ||
+        cup_original_device_boot_read_frame_timing(&device,g,1u,&unavailable) ||
+        unavailable.system_tick!=7 || unavailable.elapsed_ticks!=8) return 5;
     sample.down=0;
     if (mode==2u || mode==3u) {
         sample.frame=2u;

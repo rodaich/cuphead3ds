@@ -115,17 +115,36 @@ typedef struct {
     const Cup3dsHidSample *sample;
 } CupDeviceBootFrame;
 
+int cup_original_device_boot_read_frame_timing(const CupOriginalDeviceBoot *d,
+    uint32_t generation,uint32_t frame,CupDeviceBootFrameTiming *out)
+{
+    if (!out || !live(d) || !d->input_scope_busy || !d->session.busy ||
+        generation!=d->generation || !frame || frame!=d->session.frame ||
+        frame!=d->timing_frame || !d->timing_epoch ||
+        d->timing_epoch!=cup_u_scene_membership_world_epoch(generation)) return 0;
+    *out=d->timing;
+    return 1;
+}
+
 static int dispatch_input_frame(void *opaque,uint32_t frame)
 {
     CupDeviceBootFrame *f=opaque;
-    return f && f->boot->input_scope_busy && live(f->boot) && frame==f->sample->frame &&
-        cup_original_boot_session_step(&f->boot->session,f->sample);
+    if (!f || !live(f->boot) || !f->boot->input_scope_busy || frame!=f->sample->frame) return 0;
+    CupOriginalDeviceBoot *d=f->boot;
+    d->timing=(CupDeviceBootFrameTiming){f->sample->system_tick,f->sample->elapsed_ticks};
+    d->timing_epoch=cup_u_scene_membership_world_epoch(d->generation);
+    d->timing_frame=frame;
+    const int ok=cup_original_boot_session_step(&d->session,f->sample);
+    d->timing_frame=0;
+    d->timing_epoch=0;
+    return ok;
 }
 
 int cup_original_device_boot_tick(CupOriginalDeviceBoot *d,const Cup3dsHidSample *sample)
 {
     if (!live(d) || !sample || !d->select_input || d->input_scope_busy || d->session.busy ||
-        !sample->generation || sample->generation!=d->generation || sample->frame<=d->session.frame)
+        !sample->generation || sample->generation!=d->generation || sample->frame<=d->session.frame ||
+        sample->elapsed_ticks>sample->system_tick)
         return 0;
 
     const Cup3dsHidSample stable=*sample;
