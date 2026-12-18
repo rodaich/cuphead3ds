@@ -29,7 +29,7 @@ class OriginalStartupLinkTests(unittest.TestCase):
                                         original_assembly_sha256=link.digest(assembly),
                                         scene={"build_index":0,"serialized_level":"level0"})),encoding="utf-8")
         manifest=dict(schema=link.SCHEMA,assembly_sha256=link.digest(assembly),boot_scene_sha256=link.digest(boot),
-                      opening_page_archive_sha256=None,objects={role:link.digest(obj) for role,obj in files.items()})
+                      opening_page_archive_sha256=None,title_page_archive_sha256=None,objects={role:link.digest(obj) for role,obj in files.items()})
         (root/"original-startup.json").write_text(json.dumps(manifest),encoding="utf-8")
         return assembly,files,manifest
 
@@ -83,7 +83,7 @@ class OriginalStartupLinkTests(unittest.TestCase):
             expected=link.digest(pages)
             manifest["opening_page_archive_sha256"]=expected
             (root/"original-startup.json").write_text(json.dumps(manifest),encoding="utf-8")
-            self.assertEqual(link.load_inputs(root,assembly),(files,expected))
+            self.assertEqual(link.load_inputs(root,assembly),(files,{"opening":expected,"title":None}))
             staged=root/"staged"
             link.stage_boot_page_archive(pages,expected,staged)
             self.assertEqual(staged.read_bytes(),pages.read_bytes())
@@ -103,7 +103,10 @@ class OriginalStartupLinkTests(unittest.TestCase):
             assembly,_,manifest=self.inputs(root)
             archive=root/link.BOOT_PAGE_ARCHIVE
             archive.write_bytes(b"synthetic private page payload")
+            title=root/link.TITLE_PAGE_ARCHIVE
+            title.write_bytes(b"synthetic title page payload")
             manifest["opening_page_archive_sha256"]=link.digest(archive)
+            manifest["title_page_archive_sha256"]=link.digest(title)
             (root/"original-startup.json").write_text(json.dumps(manifest),encoding="utf-8")
             for rel in ("devkitARM/bin/arm-none-eabi-gcc","devkitARM/bin/arm-none-eabi-nm",
                         "tools/bin/3dsxtool","libctru/lib/libctru.a"):
@@ -125,15 +128,59 @@ class OriginalStartupLinkTests(unittest.TestCase):
                 result=root/"private"
                 link.build(root,assembly,result,root)
             self.assertEqual((result/"sd"/link.BOOT_PAGE_SD).read_bytes(),archive.read_bytes())
+            self.assertEqual((result/"sd"/link.TITLE_PAGE_SD).read_bytes(),title.read_bytes())
             receipt=json.loads((result/(link.EXE+".json")).read_text())
+            self.assertEqual(receipt["title_page_archive_sha256"],manifest["title_page_archive_sha256"])
             self.assertEqual(receipt["opening_page_archive_sha256"],manifest["opening_page_archive_sha256"])
             self.assertFalse(receipt["azahar_boot_verified"])
+
+    def test_title_archive_needs_manifest_and_build_uses_the_title_role(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root=Path(tmp)
+            assembly,files,manifest=self.inputs(root)
+            title=root/link.TITLE_PAGE_ARCHIVE
+            title.write_bytes(b"title fixture")
+            with self.assertRaisesRegex(link.StartupLinkError,"unlisted_title_page_archive"):
+                link.load_inputs(root,assembly)
+            manifest["title_page_archive_sha256"]=link.digest(title)
+            (root/"original-startup.json").write_text(json.dumps(manifest),encoding="utf-8")
+            self.assertEqual(link.load_inputs(root,assembly),(files,{"opening":None,"title":link.digest(title)}))
+            title.write_bytes(b"title changed")
+            with self.assertRaisesRegex(link.StartupLinkError,"wrong_title_page_archive"):
+                link.load_inputs(root,assembly)
+        roles={role:Path(role) for role in link.ROLES}
+        def table(command,_):
+            role=command[-1].name
+            defs,refs=link.ROLES[role]
+            if role=="original-data":
+                defs=defs | link.TITLE_PAGE_EXPORTS
+            return ("\n".join(f"00000000 T {x}" for x in defs)+"\n"+
+                    "\n".join(f"         U {x}" for x in refs)).encode("ascii")
+        with patch.object(link,"invoke",side_effect=table):
+            link.validate_roles(roles,"nm")
+            with self.assertRaisesRegex(link.StartupLinkError,"startup_provider_incomplete"):
+                link.validate_roles(roles,"nm",title_pages=True)
+
+    def test_title_pages_cannot_enter_a_link_with_discarded_title_renderer(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            elf,link_map=Path(tmp)/"startup.elf",Path(tmp)/"startup.map"
+            elf.write_bytes(elf_header(2))
+            required=link.LINK_REQUIRED | link.TITLE_PAGE_EXPORTS | link.TITLE_DRAW_EXPORTS
+            symbols="\n".join(f"00010000 T {name}" for name in required).encode("ascii")
+            lines={name:f" 0x00010000 {name}" for name in required}
+            with patch.object(link,"invoke",return_value=symbols):
+                link_map.write_text("\n".join(lines.values()),encoding="ascii")
+                link.check_link(elf,link_map,"nm",title_pages=True)
+                del lines["cup_original_title_page_meshes"]
+                link_map.write_text("\n".join(lines.values()),encoding="ascii")
+                with self.assertRaisesRegex(link.StartupLinkError,"startup_original_symbol_missing_from_link_map"):
+                    link.check_link(elf,link_map,"nm",title_pages=True)
 
     def test_wrong_assembly_stale_file_and_non_arm_are_rejected(self):
         with tempfile.TemporaryDirectory() as tmp:
             root=Path(tmp)
             assembly,files,manifest=self.inputs(root)
-            self.assertEqual(link.load_inputs(root,assembly),(files,None))
+            self.assertEqual(link.load_inputs(root,assembly),(files,{"opening":None,"title":None}))
             other=root/"Other.dll"
             other.write_bytes(b"other assembly")
             with self.assertRaisesRegex(link.StartupLinkError,"startup_wrong_original_assembly"):

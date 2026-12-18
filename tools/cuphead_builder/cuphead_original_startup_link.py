@@ -17,7 +17,14 @@ PLATFORM=Path(__file__).with_name("platform")
 EXE="cuphead-original-startup"
 BOOT_PAGE_ARCHIVE="boot-pages.bin"
 BOOT_PAGE_SD=Path("3ds/cuphead3ds")/BOOT_PAGE_ARCHIVE
-BOOT_PAGE_LIMIT=1<<29
+PAGE_LIMIT=1<<29
+TITLE_PAGE_ARCHIVE="title-pages.bin"
+TITLE_PAGE_SD=Path("3ds/cuphead3ds/title")/TITLE_PAGE_ARCHIVE
+TITLE_PAGE_EXPORTS=frozenset({"cup_original_title_page_catalog","cup_original_title_page_meshes"})
+TITLE_DRAW_EXPORTS=frozenset({"cup_title_pica_open_catalog","cup_original_device_boot_draw_title_sprites",
+                             "cup_title_offscreen_3ds_open","cup_title_offscreen_3ds_render"})
+TITLE_PROVIDER_REFS=TITLE_PAGE_EXPORTS | {"cup_title_pica_open_catalog","cup_title_offscreen_3ds_open",
+                                        "cup_title_offscreen_3ds_render"}
 BOOT_PAGE_EXPORTS=frozenset({"cup_original_boot_page_catalog","cup_original_boot_page_meshes"})
 
 # Defined symbols and real cross-object references. The managed exports are
@@ -103,7 +110,7 @@ ROLES={
          CLONE_BIND,"cup_root_pack_forest_contract","cup_original_title_bind_sprites",SD_FX_BIND,SD_FX_CLOSE} |
         SETTINGS_SESSION | {CAMERA_AWAKE,CAMERA_ASSET,"cup_original_opening_renderer_setup_layout"} | SDK_MOUNT | SDK_SURFACES | {CAMERA_MOUNT,ORIGINAL_DRAW_MOUNT,"cup_3ds_rewired_digital_bind","cup_opening_targets_3ds_unmount", CAMERA_INSTANCE}),
 }
-SCHEMA="cuphead-original-startup-link-v29"
+SCHEMA="cuphead-original-startup-link-v30"
 ARM_EXPORT=re.compile(r"^(?:[0-9a-fA-F]+\s+)?([A-Za-z])\s+([A-Za-z_.$][\w.$@]*)$")
 SHA=re.compile(r"[0-9a-f]{64}")
 
@@ -159,14 +166,18 @@ def symbol_sets(data):
     return strong,undefined
 
 
-def validate_roles(units,nm):
+def validate_roles(units,nm,*,title_pages=False):
     seen=set()
     for role,(defs,refs) in ROLES.items():
+        if title_pages and role=="original-data":
+            defs=defs | TITLE_PAGE_EXPORTS
+        if title_pages and role=="startup-provider":
+            refs=refs | TITLE_PROVIDER_REFS
         found,needed=symbol_sets(invoke((nm,"-g",units[role]),"startup_symbol_inspection_failed"))
         need(defs<=found and refs<=needed and "main" not in found and not (seen & found),
              "startup_"+role.replace("-","_")+"_incomplete")
         need(not (found & ENTRY_ADAPTER),"startup_entry_adapter_shadowed")
-        need(not (found & (SDK_OWNER | SDK_MOUNT | SDK_SURFACES | {CAMERA_MOUNT})),"startup_sdk_mount_shadowed")
+        need(not (found & (SDK_OWNER | SDK_MOUNT | SDK_SURFACES | TITLE_DRAW_EXPORTS | {CAMERA_MOUNT})),"startup_sdk_mount_shadowed")
         seen.update(found)
 
 
@@ -186,7 +197,7 @@ def document(path,label,maximum):
 
 def load_inputs(directory,assembly):
     entry=document(directory/"original-startup.json","startup_missing_or_invalid_private_manifest",8192)
-    need(isinstance(entry,dict) and set(entry)=={"schema","assembly_sha256","boot_scene_sha256","opening_page_archive_sha256","objects"} and
+    need(isinstance(entry,dict) and set(entry)=={"schema","assembly_sha256","boot_scene_sha256","opening_page_archive_sha256","title_page_archive_sha256","objects"} and
          entry["schema"]==SCHEMA and isinstance(entry["assembly_sha256"],str) and
          SHA.fullmatch(entry["assembly_sha256"]) and isinstance(entry["objects"],dict) and
          set(entry["objects"])==set(ROLES),"startup_invalid_private_manifest")
@@ -201,14 +212,17 @@ def load_inputs(directory,assembly):
          isinstance(boot.get("scene"),dict) and boot["scene"].get("build_index")==0 and
          boot["scene"].get("serialized_level")=="level0",
          "startup_unverified_original_boot_scene_plan")
-    archive_hash=entry["opening_page_archive_sha256"]
-    path=directory/BOOT_PAGE_ARCHIVE
-    if archive_hash is None:
-        need(not path.exists() and not path.is_symlink(),"startup_unlisted_opening_page_archive")
-    else:
-        need(isinstance(archive_hash,str) and SHA.fullmatch(archive_hash),
-             "startup_invalid_opening_page_archive_receipt")
-        stage_boot_page_archive(path,archive_hash)
+    archives={}
+    for scope,name in (("opening",BOOT_PAGE_ARCHIVE),("title",TITLE_PAGE_ARCHIVE)):
+        checksum=entry[f"{scope}_page_archive_sha256"]
+        path=directory/name
+        if checksum is None:
+            need(not path.exists() and not path.is_symlink(),f"startup_unlisted_{scope}_page_archive")
+        else:
+            need(isinstance(checksum,str) and SHA.fullmatch(checksum),
+                 f"startup_invalid_{scope}_page_archive_receipt")
+            stage_page_archive(path,checksum,scope=scope)
+        archives[scope]=checksum
     paths={}
     for role,expected in entry["objects"].items():
         candidate=directory/(role+".o")
@@ -217,45 +231,51 @@ def load_inputs(directory,assembly):
              "startup_wrong_"+role.replace("-","_")+"_object")
         arm_elf(candidate,1)
         paths[role]=candidate
-    return paths,archive_hash
+    return paths,archives
 
 
 def stage_boot_page_archive(path,expected,destination=None):
+    return stage_page_archive(path,expected,destination,scope="opening")
+
+
+def stage_page_archive(path,expected,destination=None,*,scope):
     """Check private packed bytes again when copying; never trust a filename."""
-    need(path.is_file() and not path.is_symlink(),"startup_missing_opening_page_archive")
+    need(scope in ("opening","title"),"startup_invalid_page_scope")
+    need(path.is_file() and not path.is_symlink(),f"startup_missing_{scope}_page_archive")
     state=sha256()
     count=0
     def read(source,dest):
         nonlocal count
         size=os.fstat(source.fileno()).st_size
-        need(0<size<=BOOT_PAGE_LIMIT,"startup_invalid_opening_page_archive_size")
+        need(0<size<=PAGE_LIMIT,f"startup_invalid_{scope}_page_archive_size")
         for chunk in iter(lambda:source.read(1024*1024),b""):
             count+=len(chunk)
-            need(count<=size,"startup_invalid_opening_page_archive_size")
+            need(count<=size,f"startup_invalid_{scope}_page_archive_size")
             state.update(chunk)
             if dest is not None:
                 dest.write(chunk)
-        need(count==size,"startup_invalid_opening_page_archive_size")
-        need(state.hexdigest()==expected,"startup_wrong_opening_page_archive")
+        need(count==size,f"startup_invalid_{scope}_page_archive_size")
+        need(state.hexdigest()==expected,f"startup_wrong_{scope}_page_archive")
     with path.open("rb") as source:
         if destination is None:
             read(source,None)
         else:
+            fd=os.open(destination,os.O_WRONLY|os.O_CREAT|os.O_EXCL,0o600)
             try:
-                with os.fdopen(os.open(destination,os.O_WRONLY|os.O_CREAT|os.O_EXCL,0o600),"wb") as dest:
+                with os.fdopen(fd,"wb") as dest:
                     read(source,dest)
-            except StartupLinkError:
-                destination.unlink()
+            except BaseException:
+                destination.unlink(missing_ok=True)
                 raise
 
 
 LINK_REQUIRED={CAMERA_COMPOSE,CAMERA_MOUNT,ORIGINAL_DRAW_MOUNT} | TARGET_REGISTRATION | TARGET_VALIDATION | CAMERA_ROUTES | MATERIAL_RULES | MATERIAL_ATTACH | MANAGED | SETTINGS_METHODS | SETTINGS_SESSION | CLONE_METHODS | RUNTIME | SUPPORT | PROVIDER | ENTRY_ADAPTER | SDK_MOUNT | SDK_SURFACES | TITLE_LOADER | DEVICE_BOOT | CAMERA_METHODS | CAMERA_ENGINE | RENDER_METHODS | {SD_FX_OPEN,SD_FX_CLOSE,"main","aptMainLoop","cup_3ds_hid_poll"}
 
 
-def check_link(elf,link_map,nm):
+def check_link(elf,link_map,nm,*,title_pages=False):
     arm_elf(elf,2)
     strong,undefined=symbol_sets(invoke((nm,"-g",elf),"startup_symbol_inspection_failed"))
-    required=LINK_REQUIRED
+    required=LINK_REQUIRED | (TITLE_PAGE_EXPORTS | TITLE_DRAW_EXPORTS if title_pages else set())
     need(required<=strong and not undefined,"startup_original_exports_not_linked")
     script=link_map.read_text(encoding="utf-8",errors="replace")
     for symbol in required:
@@ -309,7 +329,8 @@ def compile_sdk_units(cc, arch, ctrulib, portlibs, tmp, env, *, diagnostic=False
 
 def build(directory,assembly,output,devkitpro):
     need(not output.exists() and not output.is_symlink(),"startup_output_already_exists")
-    inputs,archive_hash=load_inputs(directory,assembly)
+    inputs,archives=load_inputs(directory,assembly)
+    title_pages=archives["title"] is not None
     binroot=devkitpro/"devkitARM/bin"
     cc,nm=(binroot/x for x in ("arm-none-eabi-gcc","arm-none-eabi-nm"))
     converter=devkitpro/"tools/bin/3dsxtool"
@@ -317,7 +338,7 @@ def build(directory,assembly,output,devkitpro):
     portlibs=devkitpro/"portlibs/3ds"
     need(all(x.is_file() and os.access(x,os.X_OK) for x in (cc,nm,converter)) and
          (ctrulib/"lib/libctru.a").is_file(),"startup_devkitarm_or_libctru_missing")
-    validate_roles(inputs,nm)
+    validate_roles(inputs,nm,title_pages=title_pages)
     env={**os.environ,"DEVKITPRO":str(devkitpro),"DEVKITARM":str(devkitpro/"devkitARM")}
     arch=(*FLAGS,"-mtp=soft")
     with tempfile.TemporaryDirectory(prefix="cuphead-private-startup-") as temporary:
@@ -328,28 +349,33 @@ def build(directory,assembly,output,devkitpro):
                 *objs,*inputs.values(),"-L",portlibs/"lib","-L",ctrulib/"lib",
                 "-Wl,--start-group","-lcitro2d","-lcitro3d","-lctru","-lm","-Wl,--end-group","-o",elf),
                "startup_original_link_failed",env)
-        check_link(elf,link_map,nm)
+        check_link(elf,link_map,nm,title_pages=title_pages)
         invoke((converter,elf,image),"startup_3dsx_conversion_failed",env)
         with image.open("rb") as source:
             need(source.read(4)==b"3DSX" and os.fstat(source.fileno()).st_size>32,
                  "startup_invalid_3dsx")
-        archive_stage=tmp/BOOT_PAGE_ARCHIVE
-        if archive_hash is not None:
-            stage_boot_page_archive(directory/BOOT_PAGE_ARCHIVE,archive_hash,archive_stage)
+        staged_pages={}
+        for scope,sd_path in (("opening",BOOT_PAGE_SD),("title",TITLE_PAGE_SD)):
+            if archives[scope] is not None:
+                source=directory/sd_path.name
+                archive_stage=tmp/source.name
+                stage_page_archive(source,archives[scope],archive_stage,scope=scope)
+                staged_pages[sd_path]=archive_stage
         receipt=tmp/(EXE+".json")
         receipt.write_text(json.dumps({"schema":SCHEMA,"assembly_sha256":digest(assembly),
                                        "elf_sha256":digest(elf),"3dsx_sha256":digest(image),
-                                       "opening_page_archive_sha256":archive_hash,
+                                       "opening_page_archive_sha256":archives["opening"],
+                                       "title_page_archive_sha256":archives["title"],
                                        "link_verified":True,"azahar_boot_verified":False},indent=2)+"\n",
                            encoding="ascii")
         # No files are exposed until after link and package checks. Only an
         # explicitly named fresh private directory may receive original code.
         output.mkdir(mode=0o700)
         files={output/src.name:src for src in (elf,link_map,image,receipt)}
-        if archive_hash is not None:
-            sd_file=output/"sd"/BOOT_PAGE_SD
-            sd_file.parent.mkdir(mode=0o700,parents=True)
-            files[sd_file]=archive_stage
+        for path,stage in staged_pages.items():
+            sd_file=output/"sd"/path
+            sd_file.parent.mkdir(mode=0o700,parents=True,exist_ok=True)
+            files[sd_file]=stage
         for dst,src in files.items():
             with os.fdopen(os.open(dst,os.O_WRONLY|os.O_CREAT|os.O_EXCL,0o600),"wb") as dest:
                 with src.open("rb") as source:
