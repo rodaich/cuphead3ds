@@ -152,7 +152,7 @@ def c_title_catalog(page_count,route_count):
 
 
 
-def write_bundle(directory,requests,bindings,resolver,bundle_source,check_source=None,*,native_routes=None,build_index=12,opening_mesh_emitter=None):
+def write_bundle(directory,requests,bindings,resolver,bundle_source,check_source=None,*,native_routes=None,build_index=12,opening_mesh_emitter=None,title_mesh_emitter=None):
     """Use a fresh output directory inside the user's own private workspace."""
     need(type(build_index) is int and build_index in (0,1,12),"stage_pages_invalid_scene")
     need(all(typed_identity(renderer,"SpriteRenderer")[0]==f"level{build_index}"
@@ -165,11 +165,14 @@ def write_bundle(directory,requests,bindings,resolver,bundle_source,check_source
         return directory/name.replace("root-pack",prefix,1)
     need(opening_mesh_emitter is None or (build_index==0 and callable(opening_mesh_emitter)),
          "stage_pages_wrong_mesh_scope")
+    need(title_mesh_emitter is None or (build_index==1 and callable(title_mesh_emitter)),
+         "stage_pages_wrong_mesh_scope")
+    mesh_emitter=opening_mesh_emitter if build_index==0 else title_mesh_emitter
     directory.mkdir(mode=0o700,exist_ok=False)
     archive,catalog,routes=map(named,FILES)
     native=named(ROUTE_FILE)
     shape=named(GEOMETRY_FILE)
-    mesh=directory/"boot-page-meshes.c"
+    mesh=directory/f"{prefix}-page-meshes.c"
     boot_catalog=directory/"boot-page-catalog.c"
     title_catalog=directory/"title-page-catalog.c"
     try:
@@ -196,8 +199,8 @@ def write_bundle(directory,requests,bindings,resolver,bundle_source,check_source
         if build_index==1:
             need(native_routes is not None and bindings,"title_pages_missing_native_routes")
             exclusive_write(title_catalog,c_title_catalog(len(pages),len(bindings)))
-        if opening_mesh_emitter is not None:
-            exclusive_write(mesh,opening_mesh_emitter(geometry).encode("ascii"))
+        if mesh_emitter is not None:
+            exclusive_write(mesh,mesh_emitter(geometry).encode("ascii"))
         if check_source is not None:
             check_source()
     except BaseException:
@@ -224,8 +227,10 @@ def collect(installation,world,bundle_root,loader=None):
     return rows,LocalExternalResolver(data_directory(installation),loader),bundle
 
 
-def prepare_collected(installation,world,directory,rows,resolver,bundle,*,opening_mesh_observations=None):
+def prepare_collected(installation,world,directory,rows,resolver,bundle,*,opening_mesh_observations=None,title_mesh_observations=None):
     index,level,_=scene_scope(world)
+    need((opening_mesh_observations is None or index==0) and
+         (title_mesh_observations is None or index==1),"stage_pages_wrong_mesh_scope")
     requests,bindings=texture_inputs(rows,resolver,bundle,allow_empty=index==0)
     def checked_scene():
         path=data_directory(installation)/level
@@ -233,13 +238,15 @@ def prepare_collected(installation,world,directory,rows,resolver,bundle,*,openin
         with path.open("rb") as f:
             need(file_digest(f,"sha256").hexdigest()==world.get("serialized_sha256"),"stage_pages_scene_changed")
     emitter=None
-    if opening_mesh_observations is not None:
+    observations=opening_mesh_observations if index==0 else title_mesh_observations
+    if observations is not None:
         from .cuphead_opening_page_mesh import emit_c, original_mesh_loader
         def emitter(geometry):
-            return emit_c(world,rows,bindings,geometry,opening_mesh_observations,original_mesh_loader(resolver))
+            return emit_c(world,rows,bindings,geometry,observations,original_mesh_loader(resolver),build_index=index)
     return write_bundle(directory,requests,bindings,resolver,bundle,checked_scene,
                         native_routes=c_native_routes(rows,bindings) if requests else None,
-                        build_index=index,opening_mesh_emitter=emitter)
+                        build_index=index,opening_mesh_emitter=emitter if index==0 else None,
+                        title_mesh_emitter=emitter if index==1 else None)
 
 
 def prepare(installation,world,directory,bundle_root,loader=None):

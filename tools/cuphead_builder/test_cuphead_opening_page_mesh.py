@@ -18,17 +18,19 @@ from tools.cuphead_builder.cuphead_sprite_uv_observation import ExpectedSpriteUv
 
 
 class OpeningPageMeshTests(unittest.TestCase):
-    def inputs(self):
-        world={"build_index":0,"schema":1,"serialized_file":"level0",
-               "status":"verified_original_boot_structure","serialized_sha256":"a"*64}
-        renderer=("level0",3,"SpriteRenderer")
+    def inputs(self,index=0):
+        level=f"level{index}"
+        label="title" if index else "boot"
+        world={"build_index":index,"schema":1,"serialized_file":level,
+               "status":f"verified_original_{label}_structure","serialized_sha256":"a"*64}
+        renderer=(level,3,"SpriteRenderer")
         sprite=("sharedassets0.assets",9,"Sprite")
         material=("sharedassets0.assets",11,"Material")
         row=SimpleNamespace(links=SpriteLinks(renderer,Link("resolved_external",sprite),
             (Link("explicit_null"),Link("resolved_external",material)),True,True),
             texture_receipt={"sprite":sprite,"texture":("sharedassets0.assets",19,"Texture2D"),"alpha_texture":None})
         route=(4,5,0)
-        b=boot.binding_sha256(world,row,1)
+        b=boot.binding_sha256(world,row,1,build_index=index)
         expected=ExpectedSpriteUv(b,"b"*64,"2017.4.9f1",8,(8,8),True)
         sampling=VerifiedPageSampling(b,route,False,True,True)
         mesh={"positions":((0.,0.,-0.0),(1.,0.,0.),(0.,1.,0.)),"submesh_triangles":(((0,2,1),),)}
@@ -46,12 +48,7 @@ class OpeningPageMeshTests(unittest.TestCase):
         return world,(row,),((renderer,route,None),),(
             ((*route,0),p.source_rect,p.core_rect,p.sampling_halo,p.clipped_halo_lrtb),),(o,),read_mesh
 
-    def test_emits_compilable_private_c_with_exact_slot_and_page(self):
-        c=boot.emit_c(*self.inputs())
-        self.assertIn("{{1u,3u,0u},{2u,9u,0u},{2u,11u,0u},{4u,5u,0u,0u},xyz_0,uv_0,indices_0,3u,3u},1u}",c)
-        self.assertIn("indices_0[]={0u,2u,1u};",c)
-        self.assertIn("{0u,0u,2147483648u}",c)
-        self.assertNotIn("2017.4.9f1",c)
+    def assert_compiles(self,c):
         cc=shutil.which("cc")
         arm=os.getenv("ARM11_CC")
         compilers=([[cc]] if cc else [])+(
@@ -63,6 +60,14 @@ class OpeningPageMeshTests(unittest.TestCase):
                 subprocess.run([*compiler,"-std=c11","-Wall","-Wextra","-Werror",
                                 "-I",str(Path(__file__).with_name("native")),"-c",str(source),
                                 "-o",str(Path(tmp)/"private.o")],check=True)
+
+    def test_emits_compilable_private_c_with_exact_slot_and_page(self):
+        c=boot.emit_c(*self.inputs())
+        self.assertIn("{{1u,3u,0u},{2u,9u,0u},{2u,11u,0u},{4u,5u,0u,0u},xyz_0,uv_0,indices_0,3u,3u},1u}",c)
+        self.assertIn("indices_0[]={0u,2u,1u};",c)
+        self.assertIn("{0u,0u,2147483648u}",c)
+        self.assertNotIn("2017.4.9f1",c)
+        self.assert_compiles(c)
         self.assertIn("cup_original_boot_page_meshes={0u,0}",boot.emit_c(self.inputs()[0],(),(),(),()))
 
     def test_refuses_wrong_material_stale_binding_duplicate_and_wrong_page_namespace(self):
@@ -74,3 +79,19 @@ class OpeningPageMeshTests(unittest.TestCase):
                        (w,rows,routes,geom,(o,o))):
             with self.subTest(),self.assertRaises(ValueError):
                 boot.emit_c(*inputs,loader)
+
+    def test_title_meshes_require_separately_witnessed_title_binding(self):
+        w,rows,routes,geometry,obs,loader=self.inputs(1)
+        c=boot.emit_c(w,rows,routes,geometry,obs,loader,build_index=1)
+        self.assertIn("cup_original_title_page_meshes={1u,rows}",c)
+        self.assertNotIn("cup_original_boot_page_meshes",c)
+        self.assert_compiles(c)
+        self.assertIn("indices_0[]={0u,2u,1u};",c)
+        with self.assertRaisesRegex(ValueError,"wrong_scene"):
+            boot.emit_c(w,rows,routes,geometry,obs,loader)
+        with self.assertRaisesRegex(ValueError,"missing_observations"):
+            boot.emit_c(w,rows,routes,geometry,(),loader,build_index=1)
+        wrong=self.inputs()[4][0]
+        wrong=replace(wrong,renderer=obs[0].renderer)
+        with self.assertRaisesRegex(ValueError,"binding_mismatch"):
+            boot.emit_c(w,rows,routes,geometry,(wrong,),loader,build_index=1)

@@ -107,6 +107,29 @@ class StagePageArchiveTests(unittest.TestCase):
                 stage.write_bundle(omitted,requests,binds,None,bundle,build_index=1)
             self.assertFalse(omitted.exists())
 
+            from hashlib import sha256
+            install=Path(tmp)
+            data=install/"Cuphead_Data"
+            data.mkdir()
+            scene=data/"level1"
+            scene.write_bytes(b"title materializer fixture")
+            world={"build_index":1,"schema":1,"serialized_file":"level1",
+                   "status":"verified_original_title_structure","serialized_sha256":sha256(scene.read_bytes()).hexdigest()}
+            joined=install/"joined"
+            def emitted(w,r,b,g,o,loader,*,build_index):
+                self.assertEqual((w,tuple(r),b,o,build_index),(world,tuple(rows),binds,(object_token,),1))
+                self.assertEqual([entry[0] for entry in g],[(*key,0) for key,_,_ in requests])
+                return "/* joined private frame evidence */"
+            object_token=object()
+            with patch("tools.cuphead_builder.cuphead_opening_page_mesh.emit_c",side_effect=emitted):
+                stage.prepare_collected(install,world,joined,rows,None,bundle,title_mesh_observations=(object_token,))
+            self.assertTrue((joined/"title-page-meshes.c").is_file())
+            self.assertFalse((joined/"boot-page-meshes.c").exists())
+            rolled_back=install/"bad-title-mesh"
+            with self.assertRaisesRegex(SpriteLinkError,"unverified_inventory"):
+                stage.prepare_collected(install,world,rolled_back,rows,None,bundle,title_mesh_observations=(object(),))
+            self.assertFalse(rolled_back.exists())
+
 
     def test_boot_pages_preserve_exact_renderer_scope_and_allow_no_static_textures(self):
         from hashlib import sha256

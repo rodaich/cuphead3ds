@@ -82,6 +82,8 @@ typedef struct {
 /* Defined only by the privately generated optional opening mesh unit.
  * This catalog identifies asset/material inputs, not frame draw order. */
 extern const CupOpeningPageMeshCatalog cup_original_boot_page_meshes;
+/* Optional separate unit, generated only from witnessed title data. */
+extern const CupOpeningPageMeshCatalog cup_original_title_page_meshes;
 
 /* Join one privately verified single-page mesh with current poses and exact
  * renderer tint. Only for a material independently verified to use this
