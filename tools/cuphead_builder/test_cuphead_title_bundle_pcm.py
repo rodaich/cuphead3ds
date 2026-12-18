@@ -100,12 +100,13 @@ class TitleBundlePCMTests(unittest.TestCase):
 #include "cuphead_title_music_play_3ds.h"
 #include <string.h>
 extern const CupStagePcmDiskCatalog cup_title_music_0000_pcm_catalog,cup_title_music_0001_pcm_catalog;
-static unsigned calls;
+static unsigned calls,opens;
+static uint32_t generation=1;
 static unsigned char scratch[16384];
-uint32_t cup_rt_generation(void) {return 1;}
+uint32_t cup_rt_generation(void) {return generation;}
 CupNdspPcm16Result cup_ndsp_pcm16_open(uint32_t ch,uint32_t rate,uint32_t n,uint32_t max,uint32_t *token) {
     if (ch!=3 || rate!=44100 || n!=2 || max!=4096) return CUP_NDSP_PCM16_INVALID;
-    *token=5;return CUP_NDSP_PCM16_OK;
+    ++opens;*token=5;return CUP_NDSP_PCM16_OK;
 }
 CupNdspPcm16Result cup_ndsp_pcm16_submit(uint32_t token,const void *data,uint32_t bytes,uint32_t frames) {
     if (token!=5 || (frames!=4096 && frames!=1) || bytes!=frames*4 ||
@@ -149,6 +150,14 @@ int main(int argc,char **argv) {
     CupTitleBundleRequest request={original->banks[1].rows+1,0x020003afu,1,1};
     CupTitleBundleRequest wrong_request=request;
     wrong_request.generation=2;
+    CupTitleMusicPrepared prepared={0};
+    if (cup_title_music_prepare(&prepared,&request,original,catalog,argv[3],&w)!=CUP_NDSP_PCM16_OK ||
+        !prepared.track || opens || calls ||
+        cup_title_music_prepare(&prepared,&request,original,catalog,argv[3],&w)!=CUP_NDSP_PCM16_INVALID)
+        return 13;
+    CupTitleMusicPrepared copied=prepared;
+    if (cup_title_music_open_prepared(&state,&copied,argv[4],3,scratch,sizeof scratch)!=CUP_NDSP_PCM16_INVALID ||
+        opens || state.owner) return 14;
     if (cup_title_music_play_open(&state,&wrong_request,original,catalog,argv[3],argv[4],&w,3,scratch,
             sizeof scratch)!=CUP_NDSP_PCM16_INVALID || state.owner ||
         cup_title_music_play_open(&state,&request,original,catalog,argv[3],argv[4],&w,3,work[4],
@@ -161,10 +170,11 @@ int main(int argc,char **argv) {
         cup_stage_pcm_file_close(&state)!=CUP_NDSP_PCM16_OK) return 9;
     FILE *bad=fopen(argv[2],"r+b");
     if (!bad || fputc(0,bad)==EOF || fclose(bad) ||
-        cup_title_music_play_open(&state,&request,original,catalog,argv[3],argv[4],&w,3,scratch,
-            sizeof scratch)!=CUP_NDSP_PCM16_OK ||
+        cup_title_music_open_prepared(&state,&prepared,argv[4],3,scratch,sizeof scratch)!=CUP_NDSP_PCM16_OK ||
         cup_stage_pcm_file_pump(&state)!=CUP_NDSP_PCM16_BACKEND_ERROR ||
         calls!=2 || cup_stage_pcm_file_close(&state)!=CUP_NDSP_PCM16_OK) return 10;
+    bad=fopen(argv[2],"r+b");
+    if (!bad || fputc('E',bad)==EOF || fclose(bad)) return 15;
     char path[768];
     if (snprintf(path,sizeof path,"%s/music_clip_2",argv[3])<=0) return 11;
     bad=fopen(path,"r+b");
@@ -172,6 +182,14 @@ int main(int argc,char **argv) {
         cup_title_music_pcm_authenticate(catalog,original,1,key,6,1,argv[3],&w) ||
         cup_title_music_play_open(&state,&request,original,catalog,argv[3],argv[4],&w,3,scratch,
             sizeof scratch)!=CUP_NDSP_PCM16_BACKEND_ERROR || state.owner || calls!=2) return 12;
+    // Playback after preload uses admitted track metadata, not another
+    // UnityFS read. PCM bytes remain authenticated per block.
+    if (cup_title_music_open_prepared(&state,&prepared,argv[4],3,scratch,sizeof scratch)!=CUP_NDSP_PCM16_OK ||
+        cup_stage_pcm_file_pump(&state)!=CUP_NDSP_PCM16_OK || calls!=3 || opens!=3 ||
+        cup_stage_pcm_file_close(&state)!=CUP_NDSP_PCM16_OK) return 16;
+    ++generation;
+    if (cup_title_music_open_prepared(&state,&prepared,argv[4],3,scratch,sizeof scratch)!=CUP_NDSP_PCM16_INVALID ||
+        opens!=3 || state.owner) return 17;
     return 0;
 }
 """,encoding="ascii")

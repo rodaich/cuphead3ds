@@ -16,14 +16,12 @@ static int scratch_disjoint(const CupTitleMusicWorkspaces *w,const void *stream,
     return 1;
 }
 
-int cup_title_music_play_open(CupStagePcmFile *stream,const CupTitleBundleRequest *request,
+int cup_title_music_prepare(CupTitleMusicPrepared *prepared,const CupTitleBundleRequest *request,
     const CupTitleBundleCatalog *bundles,const CupTitleMusicPcmCatalog *pcm,
-    const char *bundle_directory,const char *pcm_directory,const CupTitleMusicWorkspaces *work,
-    uint32_t channel,void *scratch,uint32_t scratch_bytes)
+    const char *bundle_directory,const CupTitleMusicWorkspaces *work)
 {
-    if (!stream || stream->owner || !request || !bundles || !pcm ||
-        !bundle_directory || !*bundle_directory || !pcm_directory || !*pcm_directory || channel>=24u ||
-        !scratch_disjoint(work,scratch,scratch_bytes))
+    if (!prepared || prepared->owner || prepared->track || prepared->generation ||
+        !request || !bundles || !pcm || !bundle_directory || !*bundle_directory || !work)
         return CUP_NDSP_PCM16_INVALID;
     const uint32_t generation=request->generation,ordinal=request->ordinal;
     const CupTitleBundleBank *bank=&bundles->banks[1];
@@ -45,8 +43,34 @@ int cup_title_music_play_open(CupStagePcmFile *stream,const CupTitleBundleReques
     const CupStagePcmDiskBlock *last=disk->blocks+disk->block_count-1u;
     if (last->offset>disk->bank_bytes || last->bytes!=disk->bank_bytes-last->offset)
         return CUP_NDSP_PCM16_INVALID;
+    *prepared=(CupTitleMusicPrepared){prepared,track,generation};
+    return CUP_NDSP_PCM16_OK;
+}
+
+int cup_title_music_open_prepared(CupStagePcmFile *stream,const CupTitleMusicPrepared *prepared,
+    const char *pcm_directory,uint32_t channel,void *scratch,uint32_t scratch_bytes)
+{
+    if (!stream || stream->owner || !prepared || prepared->owner!=prepared ||
+        !prepared->generation || prepared->generation!=cup_rt_generation() || !prepared->track ||
+        !pcm_directory || !*pcm_directory || channel>=24u || !scratch || !scratch_bytes)
+        return CUP_NDSP_PCM16_INVALID;
+    const CupTitleMusicPcmTrack *track=prepared->track;
     char path[768];
     const int n=snprintf(path,sizeof path,"%s/%s",pcm_directory,track->basename);
     if (n<=0 || (size_t)n>=sizeof path) return CUP_NDSP_PCM16_INVALID;
-    return cup_stage_pcm_file_open(stream,generation,path,disk,0u,channel,scratch,scratch_bytes);
+    return cup_stage_pcm_file_open(stream,prepared->generation,path,track->disk,0u,channel,scratch,scratch_bytes);
+}
+
+
+int cup_title_music_play_open(CupStagePcmFile *stream,const CupTitleBundleRequest *request,
+    const CupTitleBundleCatalog *bundles,const CupTitleMusicPcmCatalog *pcm,
+    const char *bundle_directory,const char *pcm_directory,const CupTitleMusicWorkspaces *work,
+    uint32_t channel,void *scratch,uint32_t scratch_bytes)
+{
+    if (!stream || stream->owner || !pcm_directory || !*pcm_directory || channel>=24u ||
+        !scratch_disjoint(work,scratch,scratch_bytes)) return CUP_NDSP_PCM16_INVALID;
+    CupTitleMusicPrepared prepared={0};
+    const int status=cup_title_music_prepare(&prepared,request,bundles,pcm,bundle_directory,work);
+    return status==CUP_NDSP_PCM16_OK ?
+        cup_title_music_open_prepared(stream,&prepared,pcm_directory,channel,scratch,scratch_bytes) : status;
 }

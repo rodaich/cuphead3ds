@@ -4,6 +4,25 @@
 #include "cuphead_title_bundle_request.h"
 #include "cuphead_title_music_pcm.h"
 
+typedef struct CupTitleMusicPrepared {
+    const struct CupTitleMusicPrepared *owner;
+    const CupTitleMusicPcmTrack *track;
+    uint32_t generation;
+} CupTitleMusicPrepared;
+
+/* Authenticate the original AudioClip route once during preload. No PCM
+ * file or NDSP channel is opened here. The builder catalog must be immutable
+ * and the prepared handle must stay at this address for the arena lifetime. */
+int cup_title_music_prepare(CupTitleMusicPrepared *,const CupTitleBundleRequest *,
+    const CupTitleBundleCatalog *,const CupTitleMusicPcmCatalog *,
+    const char *bundle_directory,const CupTitleMusicWorkspaces *);
+
+/* A real AudioSource playback request can open the prepared track without
+ * rereading the UnityFS bundle. Reads PCM from its exact basename and
+ * leaves per-block verification to cup_stage_pcm_file_pump. */
+int cup_title_music_open_prepared(CupStagePcmFile *,const CupTitleMusicPrepared *,
+    const char *pcm_directory,uint32_t channel,void *stream_scratch,uint32_t scratch_bytes);
+
 /* Open exact prepared title PCM for an already selected original request.
  * Only the live AudioSource backend may call this after gameplay logic
  * requests playback; mere preload must not call it. Authentication does
