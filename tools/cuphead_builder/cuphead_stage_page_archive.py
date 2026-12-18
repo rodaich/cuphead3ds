@@ -4,6 +4,7 @@ from contextlib import redirect_stdout, redirect_stderr
 import io
 import json
 from pathlib import Path
+import re
 from hashlib import file_digest
 
 from .cuphead_levels_private_data import exclusive_write
@@ -152,7 +153,7 @@ def c_title_catalog(page_count,route_count):
 
 
 
-def write_bundle(directory,requests,bindings,resolver,bundle_source,check_source=None,*,native_routes=None,build_index=12,opening_mesh_emitter=None,title_mesh_emitter=None):
+def write_bundle(directory,requests,bindings,resolver,bundle_source,check_source=None,*,native_routes=None,build_index=12,opening_mesh_emitter=None,title_mesh_emitter=None,title_scene_sha256=None):
     """Use a fresh output directory inside the user's own private workspace."""
     need(type(build_index) is int and build_index in (0,1,12),"stage_pages_invalid_scene")
     need(all(typed_identity(renderer,"SpriteRenderer")[0]==f"level{build_index}"
@@ -167,6 +168,8 @@ def write_bundle(directory,requests,bindings,resolver,bundle_source,check_source
          "stage_pages_wrong_mesh_scope")
     need(title_mesh_emitter is None or (build_index==1 and callable(title_mesh_emitter)),
          "stage_pages_wrong_mesh_scope")
+    need(title_scene_sha256 is None or (build_index==1 and type(title_scene_sha256) is str and
+         re.fullmatch(r"[0-9a-f]{64}",title_scene_sha256)),"title_pages_invalid_scene_digest")
     mesh_emitter=opening_mesh_emitter if build_index==0 else title_mesh_emitter
     directory.mkdir(mode=0o700,exist_ok=False)
     archive,catalog,routes=map(named,FILES)
@@ -175,6 +178,7 @@ def write_bundle(directory,requests,bindings,resolver,bundle_source,check_source
     mesh=directory/f"{prefix}-page-meshes.c"
     boot_catalog=directory/"boot-page-catalog.c"
     title_catalog=directory/"title-page-catalog.c"
+    title_receipt=directory/"title-pages-receipt.json"
     try:
         geometry=[]
         def observe(key,page):
@@ -203,8 +207,14 @@ def write_bundle(directory,requests,bindings,resolver,bundle_source,check_source
             exclusive_write(mesh,mesh_emitter(geometry).encode("ascii"))
         if check_source is not None:
             check_source()
+        if title_scene_sha256 is not None:
+            with archive.open("rb") as f:
+                digest=file_digest(f,"sha256").hexdigest()
+            exclusive_write(title_receipt,json.dumps({"schema":"cuphead-title-sd-pages-v1",
+                "scene_sha256":title_scene_sha256,"bytes":sum(p.length for p in pages),
+                "sha256":digest},separators=(",",":")).encode("ascii"))
     except BaseException:
-        for path in (archive,catalog,routes,native,shape,mesh,boot_catalog,title_catalog):
+        for path in (archive,catalog,routes,native,shape,mesh,boot_catalog,title_catalog,title_receipt):
             path.unlink(missing_ok=True)
         directory.rmdir()
         raise
@@ -246,7 +256,8 @@ def prepare_collected(installation,world,directory,rows,resolver,bundle,*,openin
     return write_bundle(directory,requests,bindings,resolver,bundle,checked_scene,
                         native_routes=c_native_routes(rows,bindings) if requests else None,
                         build_index=index,opening_mesh_emitter=emitter if index==0 else None,
-                        title_mesh_emitter=emitter if index==1 else None)
+                        title_mesh_emitter=emitter if index==1 else None,
+                        title_scene_sha256=world.get("serialized_sha256") if index==1 else None)
 
 
 def prepare(installation,world,directory,bundle_root,loader=None):

@@ -124,6 +124,11 @@ class StagePageArchiveTests(unittest.TestCase):
             with patch("tools.cuphead_builder.cuphead_opening_page_mesh.emit_c",side_effect=emitted):
                 stage.prepare_collected(install,world,joined,rows,None,bundle,title_mesh_observations=(object_token,))
             self.assertTrue((joined/"title-page-meshes.c").is_file())
+            receipt=json.loads((joined/"title-pages-receipt.json").read_text())
+            packed_bytes=(joined/"title-pages.bin").read_bytes()
+            self.assertEqual(receipt,{"schema":"cuphead-title-sd-pages-v1",
+                "scene_sha256":world["serialized_sha256"],"bytes":len(packed_bytes),
+                "sha256":sha256(packed_bytes).hexdigest()})
             self.assertFalse((joined/"boot-page-meshes.c").exists())
             rolled_back=install/"bad-title-mesh"
             with self.assertRaisesRegex(SpriteLinkError,"unverified_inventory"):

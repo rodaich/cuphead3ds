@@ -76,3 +76,30 @@ class TitleSdTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             self.stage()
         self.assertFalse(self.target.exists())
+
+    def test_packs_exact_pages_beside_music_and_rolls_back_on_invalid_receipt_or_archive(self):
+        pages=self.target.parent/"page-prep"
+        pages.mkdir()
+        archive=pages/"title-pages.bin"
+        payload=b"test-only packed texture data"
+        archive.write_bytes(payload)
+        (pages/"title-page-catalog.c").write_bytes(b"private C")
+        scene="a"*64
+        receipt=dict(schema="cuphead-title-sd-pages-v1",scene_sha256=scene,bytes=len(payload),
+                     sha256=sha256(payload).hexdigest())
+        (pages/"title-pages-receipt.json").write_text(json.dumps(receipt),encoding="ascii")
+        def stage(scene_sha):
+            return stage_title_sd(self.bundles,self.routes,self.music,self.target,
+                                  pages=pages,expected_scene_sha256=scene_sha)
+        with self.assertRaises(ValueError):
+            stage("b"*64)
+        self.assertFalse(self.target.exists())
+        archive.write_bytes(bytes(len(payload)))
+        with self.assertRaises(ValueError):
+            stage(scene)
+        self.assertFalse(self.target.exists())
+        archive.write_bytes(payload)
+        self.assertEqual(stage(scene),(2,1))
+        self.assertEqual((self.target/"title-pages.bin").read_bytes(),payload)
+        self.assertFalse((self.target/"title-page-catalog.c").exists())
+        self.assertFalse((self.target/"title-pages-receipt.json").exists())

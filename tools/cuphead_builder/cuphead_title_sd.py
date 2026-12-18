@@ -1,4 +1,4 @@
-"""Stage only the authenticated title bundle and converted PCM bytes for private SD use."""
+"""Stage only the authenticated title bundle and converted PCM/texture bytes for private SD use."""
 from hashlib import sha256
 import os
 import json
@@ -9,6 +9,7 @@ import stat
 from .cuphead_audio_pcm import dimensions
 from .cuphead_bundle_texture_payload import MAX_BUNDLE_FILE, _stamp
 from .cuphead_title_bundle_routes import emit_native
+from .cuphead_pica_page_archive import MAX_BYTES as MAX_PAGE_BYTES
 
 
 def require(value):
@@ -45,12 +46,32 @@ def checked_copy(source, target, size, digest, limit, created):
                     _stamp(source.stat(follow_symlinks=False)) == _stamp(before))
 
 
-def stage_title_sd(bundles, routes, music, output):
+def page_receipt(pages,expected_scene_sha256):
+    require(type(expected_scene_sha256) is str and re.fullmatch(r"[0-9a-f]{64}",expected_scene_sha256))
+    receipt=pages/"title-pages-receipt.json"
+    require(receipt.is_file() and not receipt.is_symlink())
+    with receipt.open("rb") as source:
+        payload=source.read(1025)
+    require(len(payload)<=1024)
+    raw=json.loads(payload)
+    require(type(raw) is dict and set(raw)=={"schema","scene_sha256","bytes","sha256"} and
+            raw["schema"]=="cuphead-title-sd-pages-v1" and raw["scene_sha256"]==expected_scene_sha256)
+    return raw
+
+
+def stage_title_sd(bundles, routes, music, output, *, pages=None, expected_scene_sha256=None):
     """Create a fresh title directory, keeping route receipts and C units off SD."""
     bundles, music = plain_dir(bundles), plain_dir(music)
     output = Path(output).absolute()
     plain_dir(output.parent)
     require(not output.is_relative_to(bundles) and not output.is_relative_to(music))
+    page=None
+    if pages is not None:
+        pages=plain_dir(pages)
+        require(not output.is_relative_to(pages))
+        page=page_receipt(pages,expected_scene_sha256)
+    else:
+        require(expected_scene_sha256 is None)
     require(routes["schema"] == "cuphead-original-title-bundles-v3")
     banks = routes["banks"]
     emit_native(banks)  # Same strict route and basename schemas used by the linked catalogs.
@@ -97,6 +118,9 @@ def stage_title_sd(bundles, routes, music, output):
             name = entry["file"]
             checked_copy(music / name, output / "music" / name,
                          entry["bytes"], entry["sha256"], 64 << 20, created)
+        if page is not None:
+            checked_copy(pages/"title-pages.bin",output/"title-pages.bin",
+                         page["bytes"],page["sha256"],MAX_PAGE_BYTES,created)
     except BaseException:
         for file in reversed(created):
             file.unlink(missing_ok=True)
