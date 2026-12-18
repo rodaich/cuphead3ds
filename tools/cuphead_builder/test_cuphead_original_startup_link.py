@@ -28,8 +28,11 @@ class OriginalStartupLinkTests(unittest.TestCase):
         boot.write_text(json.dumps(dict(schema="cuphead-original-boot-scene-v1",
                                         original_assembly_sha256=link.digest(assembly),
                                         scene={"build_index":0,"serialized_level":"level0"})),encoding="utf-8")
+        fx=root/link.SCREEN_FX_SD.name
+        fx.write_bytes(b"synthetic BC3 catalog payload")
         manifest=dict(schema=link.SCHEMA,assembly_sha256=link.digest(assembly),boot_scene_sha256=link.digest(boot),
-                      opening_page_archive_sha256=None,title_page_archive_sha256=None,objects={role:link.digest(obj) for role,obj in files.items()})
+                      opening_page_archive_sha256=None,title_page_archive_sha256=None,
+                      opening_screen_fx_sha256=link.digest(fx),objects={role:link.digest(obj) for role,obj in files.items()})
         (root/"original-startup.json").write_text(json.dumps(manifest),encoding="utf-8")
         return assembly,files,manifest
 
@@ -72,6 +75,19 @@ class OriginalStartupLinkTests(unittest.TestCase):
                 link.build(root,root/"Assembly-CSharp.dll",output,root)
             self.assertFalse(output.exists())
 
+    def test_screen_fx_is_mandatory_before_sdk_build(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root=Path(tmp)
+            assembly,_,manifest=self.inputs(root)
+            fx=root/link.SCREEN_FX_SD.name
+            fx.unlink()
+            with self.assertRaisesRegex(link.StartupLinkError,"startup_missing_opening_screen_fx"):
+                link.load_inputs(root,assembly)
+            manifest["opening_screen_fx_sha256"]=None
+            (root/"original-startup.json").write_text(json.dumps(manifest),encoding="utf-8")
+            with self.assertRaisesRegex(link.StartupLinkError,"startup_invalid_opening_screen_fx_receipt"):
+                link.load_inputs(root,assembly)
+
     def test_private_opening_page_archive_is_manifest_bound(self):
         with tempfile.TemporaryDirectory() as tmp:
             root=Path(tmp)
@@ -83,7 +99,7 @@ class OriginalStartupLinkTests(unittest.TestCase):
             expected=link.digest(pages)
             manifest["opening_page_archive_sha256"]=expected
             (root/"original-startup.json").write_text(json.dumps(manifest),encoding="utf-8")
-            self.assertEqual(link.load_inputs(root,assembly),(files,{"opening":expected,"title":None}))
+            self.assertEqual(link.load_inputs(root,assembly),(files,{"opening":expected,"title":None,"screen_fx":manifest["opening_screen_fx_sha256"]}))
             staged=root/"staged"
             link.stage_boot_page_archive(pages,expected,staged)
             self.assertEqual(staged.read_bytes(),pages.read_bytes())
@@ -132,7 +148,19 @@ class OriginalStartupLinkTests(unittest.TestCase):
             receipt=json.loads((result/(link.EXE+".json")).read_text())
             self.assertEqual(receipt["title_page_archive_sha256"],manifest["title_page_archive_sha256"])
             self.assertEqual(receipt["opening_page_archive_sha256"],manifest["opening_page_archive_sha256"])
+            self.assertEqual((result/"sd"/link.SCREEN_FX_SD).read_bytes(),(root/link.SCREEN_FX_SD.name).read_bytes())
+            self.assertEqual(receipt["opening_screen_fx_sha256"],manifest["opening_screen_fx_sha256"])
             self.assertFalse(receipt["azahar_boot_verified"])
+            result2=root/"changed"
+            def change_after_load(command,kind,env):
+                output(command,kind,env)
+                if kind=="startup_3dsx_conversion_failed":
+                    (root/link.SCREEN_FX_SD.name).write_bytes(b"modified after validation")
+            with patch.object(link,"validate_roles"), patch.object(link,"compile_sdk_units",return_value=[]), \
+                 patch.object(link,"check_link"), patch.object(link,"invoke",side_effect=change_after_load):
+                with self.assertRaisesRegex(link.StartupLinkError,"startup_wrong_opening_screen_fx"):
+                    link.build(root,assembly,result2,root)
+            self.assertFalse(result2.exists())
 
     def test_title_archive_needs_manifest_and_build_uses_the_title_role(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -144,7 +172,7 @@ class OriginalStartupLinkTests(unittest.TestCase):
                 link.load_inputs(root,assembly)
             manifest["title_page_archive_sha256"]=link.digest(title)
             (root/"original-startup.json").write_text(json.dumps(manifest),encoding="utf-8")
-            self.assertEqual(link.load_inputs(root,assembly),(files,{"opening":None,"title":link.digest(title)}))
+            self.assertEqual(link.load_inputs(root,assembly),(files,{"opening":None,"title":link.digest(title),"screen_fx":manifest["opening_screen_fx_sha256"]}))
             title.write_bytes(b"title changed")
             with self.assertRaisesRegex(link.StartupLinkError,"wrong_title_page_archive"):
                 link.load_inputs(root,assembly)
@@ -180,7 +208,7 @@ class OriginalStartupLinkTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             root=Path(tmp)
             assembly,files,manifest=self.inputs(root)
-            self.assertEqual(link.load_inputs(root,assembly),(files,{"opening":None,"title":None}))
+            self.assertEqual(link.load_inputs(root,assembly),(files,{"opening":None,"title":None,"screen_fx":manifest["opening_screen_fx_sha256"]}))
             other=root/"Other.dll"
             other.write_bytes(b"other assembly")
             with self.assertRaisesRegex(link.StartupLinkError,"startup_wrong_original_assembly"):

@@ -12,9 +12,12 @@ import subprocess
 import tempfile
 
 from .cuphead_arm11_runtime_link import FLAGS, NATIVE, PRIVATE_OPENING_INPUTS, PLATFORM_ONLY, sources
+from .cuphead_start_fx_sd import SD_RELATIVE as SCREEN_FX_RELATIVE
 
 PLATFORM=Path(__file__).with_name("platform")
 EXE="cuphead-original-startup"
+SCREEN_FX_SD=Path(SCREEN_FX_RELATIVE)
+SCREEN_FX_LIMIT=768<<20  # Same bound as CupStartFxPayload.
 BOOT_PAGE_ARCHIVE="boot-pages.bin"
 BOOT_PAGE_SD=Path("3ds/cuphead3ds")/BOOT_PAGE_ARCHIVE
 PAGE_LIMIT=1<<29
@@ -112,7 +115,7 @@ ROLES={
          CLONE_BIND,"cup_root_pack_forest_contract","cup_original_title_bind_sprites",SD_FX_BIND,SD_FX_CLOSE} |
         SETTINGS_SESSION | {CAMERA_AWAKE,CAMERA_ASSET,"cup_original_opening_renderer_setup_layout"} | SDK_MOUNT | SDK_SURFACES | {CAMERA_MOUNT,ORIGINAL_DRAW_MOUNT,"cup_3ds_rewired_digital_bind","cup_opening_targets_3ds_unmount", CAMERA_INSTANCE}),
 }
-SCHEMA="cuphead-original-startup-link-v33"
+SCHEMA="cuphead-original-startup-link-v34"
 ARM_EXPORT=re.compile(r"^(?:[0-9a-fA-F]+\s+)?([A-Za-z])\s+([A-Za-z_.$][\w.$@]*)$")
 SHA=re.compile(r"[0-9a-f]{64}")
 
@@ -199,7 +202,7 @@ def document(path,label,maximum):
 
 def load_inputs(directory,assembly):
     entry=document(directory/"original-startup.json","startup_missing_or_invalid_private_manifest",8192)
-    need(isinstance(entry,dict) and set(entry)=={"schema","assembly_sha256","boot_scene_sha256","opening_page_archive_sha256","title_page_archive_sha256","objects"} and
+    need(isinstance(entry,dict) and set(entry)=={"schema","assembly_sha256","boot_scene_sha256","opening_page_archive_sha256","title_page_archive_sha256","opening_screen_fx_sha256","objects"} and
          entry["schema"]==SCHEMA and isinstance(entry["assembly_sha256"],str) and
          SHA.fullmatch(entry["assembly_sha256"]) and isinstance(entry["objects"],dict) and
          set(entry["objects"])==set(ROLES),"startup_invalid_private_manifest")
@@ -214,7 +217,10 @@ def load_inputs(directory,assembly):
          isinstance(boot.get("scene"),dict) and boot["scene"].get("build_index")==0 and
          boot["scene"].get("serialized_level")=="level0",
          "startup_unverified_original_boot_scene_plan")
-    archives={}
+    fx=entry["opening_screen_fx_sha256"]
+    need(isinstance(fx,str) and SHA.fullmatch(fx),"startup_invalid_opening_screen_fx_receipt")
+    stage_screen_fx(directory/SCREEN_FX_SD.name,fx)
+    archives={"screen_fx":fx}
     for scope,name in (("opening",BOOT_PAGE_ARCHIVE),("title",TITLE_PAGE_ARCHIVE)):
         checksum=entry[f"{scope}_page_archive_sha256"]
         path=directory/name
@@ -243,21 +249,29 @@ def stage_boot_page_archive(path,expected,destination=None):
 def stage_page_archive(path,expected,destination=None,*,scope):
     """Check private packed bytes again when copying; never trust a filename."""
     need(scope in ("opening","title"),"startup_invalid_page_scope")
-    need(path.is_file() and not path.is_symlink(),f"startup_missing_{scope}_page_archive")
+    stage_checked(path,expected,destination,PAGE_LIMIT,f"{scope}_page_archive")
+
+
+def stage_screen_fx(path,expected,destination=None):
+    stage_checked(path,expected,destination,SCREEN_FX_LIMIT,"opening_screen_fx")
+
+
+def stage_checked(path,expected,destination,limit,label):
+    need(path.is_file() and not path.is_symlink(),f"startup_missing_{label}")
     state=sha256()
     count=0
     def read(source,dest):
         nonlocal count
         size=os.fstat(source.fileno()).st_size
-        need(0<size<=PAGE_LIMIT,f"startup_invalid_{scope}_page_archive_size")
+        need(0<size<=limit,f"startup_invalid_{label}_size")
         for chunk in iter(lambda:source.read(1024*1024),b""):
             count+=len(chunk)
-            need(count<=size,f"startup_invalid_{scope}_page_archive_size")
+            need(count<=size,f"startup_invalid_{label}_size")
             state.update(chunk)
             if dest is not None:
                 dest.write(chunk)
-        need(count==size,f"startup_invalid_{scope}_page_archive_size")
-        need(state.hexdigest()==expected,f"startup_wrong_{scope}_page_archive")
+        need(count==size,f"startup_invalid_{label}_size")
+        need(state.hexdigest()==expected,f"startup_wrong_{label}")
     with path.open("rb") as source:
         if destination is None:
             read(source,None)
@@ -356,7 +370,9 @@ def build(directory,assembly,output,devkitpro):
         with image.open("rb") as source:
             need(source.read(4)==b"3DSX" and os.fstat(source.fileno()).st_size>32,
                  "startup_invalid_3dsx")
-        staged_pages={}
+        fx_staged=tmp/SCREEN_FX_SD.name
+        stage_screen_fx(directory/SCREEN_FX_SD.name,archives["screen_fx"],fx_staged)
+        staged_pages={SCREEN_FX_SD:fx_staged}
         for scope,sd_path in (("opening",BOOT_PAGE_SD),("title",TITLE_PAGE_SD)):
             if archives[scope] is not None:
                 source=directory/sd_path.name
@@ -367,6 +383,7 @@ def build(directory,assembly,output,devkitpro):
         receipt.write_text(json.dumps({"schema":SCHEMA,"assembly_sha256":digest(assembly),
                                        "elf_sha256":digest(elf),"3dsx_sha256":digest(image),
                                        "opening_page_archive_sha256":archives["opening"],
+                                       "opening_screen_fx_sha256":archives["screen_fx"],
                                        "title_page_archive_sha256":archives["title"],
                                        "link_verified":True,"azahar_boot_verified":False},indent=2)+"\n",
                            encoding="ascii")

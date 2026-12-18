@@ -90,6 +90,12 @@ a DLL e o bundle, restaura os níveis de textura e salva
 `sd/3ds/cuphead3ds/opening-screen-fx.bc3`. O catálogo e os hashes
 permanecem em `private/opening`; nenhum desses dados deve ser publicado.
 
+Na linkedição privada da abertura, o arquivo `opening-screen-fx.bc3`
+é obrigatório. Coloque-o na pasta de entradas de `original-startup.json`
+e informe seu SHA-256 em `opening_screen_fx_sha256`. A versão 34 do
+manifesto valida o arquivo antes e depois da linkedição e o inclui na
+pasta SD resultante. Isso não substitui a validação do jogo no Azahar.
+
 ## Menu, levels, enemies and bosses: next native-runtime data stage
 
 The full diagnostic also reports **21,183 GameObjects, 14,099 MonoBehaviours,
