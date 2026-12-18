@@ -169,6 +169,31 @@ bool cup_title_pica_prepare_draw(CupTitlePicaSession *s,const unsigned char *tra
 }
 
 #ifdef __3DS__
+bool cup_title_pica_submit_projected(CupTitlePicaSession *s,const CupSpriteOrthoProjection *projection,
+    uint32_t width,uint32_t height,const CupOpeningPageMeshRow *row,const CupBoundSpriteLinks *links,
+    uint32_t order,CupPicaSpriteVertex *vertices,uint32_t capacity,CupTitlePicaDrawAuthority authority,
+    void *context,CupPicaSpriteFrame *frame)
+{
+    if (!live(s) || s->drawing || !s->catalog || !s->cache.open || !projection || !row ||
+        !frame || frame->owner!=frame || frame->submitting || frame->next_order!=order ||
+        !authority || projection->generation!=s->generation || projection->frame!=s->cache.issued ||
+        !cup_u_scene_contains_live(s->generation,projection->camera,CUP_NATIVE_CAMERA,
+                                   projection->camera_transform)) return false;
+    const CupOpeningPageMesh *mesh=&row->mesh;
+    const CupStageSpritePageRoute *route=route_for(s,links,projection->renderer);
+    if (!route) return false;
+    bool found=false;
+    for (uint32_t i=0;i<s->catalog->page_count && !found;++i) {
+        const CupPicaPageKey k=s->catalog->pages[i].key;
+        found=page_plane(k,route->color) && k.page==mesh->page.page;
+    }
+    CupPicaSpriteDraw draw;
+    return found && cup_u_prepare_orthographic_sprite_packet(projection,s->cache.issued,width,height,
+        mesh,route,links,row->material_ordinal,order,vertices,capacity,&draw) &&
+        cup_title_pica_submit_draw(s,projection->renderer_transform,mesh->page.page,&draw,
+                                   authority,context,frame);
+}
+
 bool cup_title_pica_submit_draw(CupTitlePicaSession *s,const unsigned char *transform,
     uint32_t page,const CupPicaSpriteDraw *draw,CupTitlePicaDrawAuthority authority,void *context,
     CupPicaSpriteFrame *frame)

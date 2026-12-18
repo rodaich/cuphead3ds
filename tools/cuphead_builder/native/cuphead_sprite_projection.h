@@ -93,4 +93,10 @@ int cup_u_prepare_opening_sprite_packet(const CupSpriteOrthoProjection *,uint64_
     uint32_t aspect_binary32,const CupOpeningPageMesh *,const CupStageSpritePageRoute *,
     const CupBoundSpriteLinks *,uint32_t material_ordinal,uint32_t draw_order,
     CupPicaSpriteVertex *,uint32_t vertex_capacity,CupPicaSpriteDraw *);
+/* Same typed single-plane packet, using the provider's exact orthographic
+ * world-to-GPU matrix instead of the opening camera's stock projection. */
+int cup_u_prepare_orthographic_sprite_packet(const CupSpriteOrthoProjection *,uint64_t frame,
+    uint32_t width,uint32_t height,const CupOpeningPageMesh *,const CupStageSpritePageRoute *,
+    const CupBoundSpriteLinks *,uint32_t material_ordinal,uint32_t draw_order,
+    CupPicaSpriteVertex *,uint32_t vertex_capacity,CupPicaSpriteDraw *);
 #endif

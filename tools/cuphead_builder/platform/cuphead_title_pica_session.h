@@ -5,6 +5,7 @@
 #include "cuphead_pica_page_archive.h"
 #include "cuphead_pica_sprite_draw.h"
 #include "cuphead_title_page_catalog.h"
+#include "cuphead_sprite_projection.h"
 
 
 typedef struct CupTitlePicaSession {
@@ -43,7 +44,14 @@ typedef bool (*CupTitlePicaDrawAuthority)(void *,uint32_t,uint32_t,uint64_t,
     const CupStageSpritePageRoute *,uint32_t,const CupPicaSpriteDraw *);
 bool cup_title_pica_prepare_draw(CupTitlePicaSession *,const unsigned char *transform,
     uint32_t page,const CupPicaSpriteDraw *,CupTitlePicaDrawAuthority,void *,CupPicaPageTicket *);
+/* SDK title owner supplies the witnessed matrices, mesh/UVs and current
+ * draw order. Packet memory is scratch until submit returns. No camera or
+ * Unity material/sort defaults are installed. */
 #ifdef __3DS__
+bool cup_title_pica_submit_projected(CupTitlePicaSession *,const CupSpriteOrthoProjection *,
+    uint32_t width,uint32_t height,const CupOpeningPageMeshRow *,const CupBoundSpriteLinks *,
+    uint32_t draw_order,CupPicaSpriteVertex *,uint32_t vertex_capacity,
+    CupTitlePicaDrawAuthority,void *,CupPicaSpriteFrame *);
 bool cup_title_pica_submit_draw(CupTitlePicaSession *,const unsigned char *transform,
     uint32_t page,const CupPicaSpriteDraw *,CupTitlePicaDrawAuthority,void *,CupPicaSpriteFrame *);
 #endif

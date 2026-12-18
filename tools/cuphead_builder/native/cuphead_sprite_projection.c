@@ -219,12 +219,25 @@ static int same_render_key(CupRenderObjectKey a,CupRenderObjectKey b)
     return a.file==b.file && a.path_lo==b.path_lo && a.path_hi==b.path_hi;
 }
 
-int cup_u_prepare_opening_sprite_packet(const CupSpriteOrthoProjection *p,uint64_t frame,
-    uint32_t aspect_binary32,const CupOpeningPageMesh *mesh,const CupStageSpritePageRoute *route,
+static int packet_vertex(const CupSpriteOrthoProjection *p,const CupOpeningOrthoProjection *opening,
+    const uint32_t point[3],const CupOpeningSpriteAttributes *attr,CupPicaSpriteVertex *out)
+{
+    if (opening) return opening_vertex(p,opening,point,attr,out);
+    if (!calculate(p,point,out->clip)) return 0;
+    out->clip[3]=1.0f;
+    for (unsigned i=0;i<4u;++i) {
+        out->color[i]=f32(attr->rgba[i]);
+        if (!bounded(out->color[i])) return 0;
+    }
+    for (unsigned i=0;i<2u;++i) out->uv[i]=f32(attr->uv[i]);
+    return 1;
+}
+
+static int prepare_packet(const CupSpriteOrthoProjection *p,uint64_t frame,
+    uint32_t width,uint32_t height,const CupOpeningOrthoProjection *opening,const CupOpeningPageMesh *mesh,const CupStageSpritePageRoute *route,
     const CupBoundSpriteLinks *links,uint32_t ordinal,uint32_t order,
     CupPicaSpriteVertex *vertices,uint32_t capacity,CupPicaSpriteDraw *out)
 {
-    CupOpeningOrthoProjection camera;
     CupSpriteRendererAppearance a;
     CupRenderObjectKey key;
     const unsigned char *sprite=0,*material=0;
@@ -243,10 +256,9 @@ int cup_u_prepare_opening_sprite_packet(const CupSpriteOrthoProjection *p,uint64
         !cup_u_read_render_asset_key(sprite,CUP_U_SPRITE_ASSET,&key) || !same_render_key(key,mesh->sprite) ||
         !cup_u_read_material_link(links,p->renderer,ordinal,&material) ||
         !cup_u_read_render_asset_key(material,CUP_U_MATERIAL_ASSET,&key) || !same_render_key(key,mesh->material) ||
-        !snapshot(p,400u,240u,frame) ||
+        !snapshot(p,width,height,frame) || (!opening && !affine_matrix(p->world_to_gpu_clip)) ||
         !cup_u_read_transform_owner_active_in_hierarchy(p->renderer_transform,CUP_NATIVE_TRANSFORM,&active) ||
-        active!=1u || !cup_u_read_sprite_renderer_appearance(p->renderer,&a) ||
-        !cup_opening_ortho_projection(&p->camera_state,&p->camera_pose,aspect_binary32,&camera))
+        active!=1u || !cup_u_read_sprite_renderer_appearance(p->renderer,&a))
         return 0;
     for (uint32_t i=0;i<mesh->index_count;++i)
         if (mesh->indices[i]>=mesh->vertices) return 0;
@@ -260,13 +272,33 @@ int cup_u_prepare_opening_sprite_packet(const CupSpriteOrthoProjection *p,uint64
             if (uv>UINT32_C(0x3f800000) && uv!=UINT32_C(0x80000000)) return 0;
             attr.uv[i]=uv;
         }
-        if (!opening_vertex(p,&camera,mesh->xyz[n],&attr,&v)) return 0;
+        if (!packet_vertex(p,opening,mesh->xyz[n],&attr,&v)) return 0;
     }
     for (uint32_t n=0;n<mesh->vertices;++n) {
         attr.uv[0]=mesh->uv[n][0];attr.uv[1]=mesh->uv[n][1];
-        (void)opening_vertex(p,&camera,mesh->xyz[n],&attr,vertices+n);
+        (void)packet_vertex(p,opening,mesh->xyz[n],&attr,vertices+n);
     }
     *out=(CupPicaSpriteDraw){links,p->renderer,sprite,material,ordinal,order,vertices,mesh->indices,
                             mesh->vertices,mesh->index_count};
     return 1;
+}
+
+int cup_u_prepare_opening_sprite_packet(const CupSpriteOrthoProjection *p,uint64_t frame,
+    uint32_t aspect_binary32,const CupOpeningPageMesh *mesh,const CupStageSpritePageRoute *route,
+    const CupBoundSpriteLinks *links,uint32_t ordinal,uint32_t order,
+    CupPicaSpriteVertex *vertices,uint32_t capacity,CupPicaSpriteDraw *out)
+{
+    CupOpeningOrthoProjection camera;
+    return p && cup_opening_ortho_projection(&p->camera_state,&p->camera_pose,aspect_binary32,&camera) &&
+        prepare_packet(p,frame,400u,240u,&camera,mesh,route,links,ordinal,order,vertices,capacity,out);
+}
+
+int cup_u_prepare_orthographic_sprite_packet(const CupSpriteOrthoProjection *p,uint64_t frame,
+    uint32_t width,uint32_t height,const CupOpeningPageMesh *mesh,const CupStageSpritePageRoute *route,
+    const CupBoundSpriteLinks *links,uint32_t ordinal,uint32_t order,
+    CupPicaSpriteVertex *vertices,uint32_t capacity,CupPicaSpriteDraw *out)
+{
+    uint32_t active=0;
+    return p && cup_u_read_transform_owner_active_in_hierarchy(p->camera_transform,CUP_NATIVE_TRANSFORM,&active) &&
+        active==1u && prepare_packet(p,frame,width,height,0,mesh,route,links,ordinal,order,vertices,capacity,out);
 }

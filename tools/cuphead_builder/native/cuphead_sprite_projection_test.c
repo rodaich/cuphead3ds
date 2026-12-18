@@ -37,6 +37,12 @@ static int prepare_packet(CupSpriteOrthoProjection *view,uint64_t frame)
                                                packet_vertices,3,&packet);
 }
 
+static int prepare_orthographic(CupSpriteOrthoProjection *view,uint64_t frame,uint32_t width)
+{
+    return cup_u_prepare_orthographic_sprite_packet(view,frame,width,240,&mesh,&route,&links,0,8,
+                                                    packet_vertices,3,&packet);
+}
+
 static int check_packet(CupSpriteOrthoProjection *view)
 {
     asset_s=cup_u_new_render_asset_identity(CUP_U_SPRITE_ASSET,mesh.sprite);
@@ -63,6 +69,24 @@ static int check_packet(CupSpriteOrthoProjection *view)
     mesh_indices[2]=1;
     mesh_uv[2][1]=0x3f800001u;
     if (prepare_packet(view,22) || packet.order!=77 || packet_vertices[0].clip[0]!=7.0f) return 0;
+    mesh_uv[2][1]=0;
+    if (!prepare_orthographic(view,22,400) || packet.order!=8 ||
+        packet.vertices[0].clip[0]!=1.0f || packet.vertices[0].clip[1]!=0.5f ||
+        packet.vertices[0].clip[2]!=-0.5f || packet.vertices[0].clip[3]!=1.0f ||
+        packet.vertices[0].uv[1]!=0.75f || packet.vertices[0].color[1]!=0.5f)
+        return 0;
+    packet.order=77;
+    packet_vertices[0].clip[0]=7.0f;
+    if (prepare_orthographic(view,23,400) || prepare_orthographic(view,22,320)) return 0;
+    view->world_to_gpu_clip[2][2]=0;
+    if (prepare_orthographic(view,22,400)) return 0;
+    view->world_to_gpu_clip[2][2]=0x3e000000u;
+    unsigned char *owner=0;
+    if (!cup_u_read_component_gameobject(view->camera,&owner) ||
+        !cup_u_publish_gameobject_active_self(owner,0) || prepare_orthographic(view,22,400) ||
+        !cup_u_publish_gameobject_active_self(owner,1) ||
+        packet.order!=77 || packet_vertices[0].clip[0]!=7.0f)
+        return 0;
     return 1;
 }
 
