@@ -11,15 +11,16 @@ int cup_original_startup_provider_prepare(CupOriginalDeviceBoot *boot,CupOrigina
     assert(boot && services && !boot->owner && !cup_original_startup_open());
     prepares++;
     if (mode!=2) ++epoch;
-    cup_original_startup_close();
-    return mode!=1;
+    assert(!cup_original_startup_close());
+    return mode!=1 && mode!=7;
 }
-void cup_original_startup_provider_release(CupOriginalDeviceBoot *boot,CupOriginalDeviceBootServices *services)
+int cup_original_startup_provider_release(CupOriginalDeviceBoot *boot,CupOriginalDeviceBootServices *services)
 {
     assert(boot && services);
     assert(!cup_original_startup_open() && !cup_original_loader_step());
-    cup_original_startup_close();
-    releases++;
+    assert(!cup_original_startup_close());
+    ++releases;
+    return (mode!=6 && mode!=7) || releases==2;
 }
 int cup_original_device_boot_open(CupOriginalDeviceBoot *boot,const CupOriginalDeviceBootServices *services)
 {
@@ -57,8 +58,8 @@ int main(int argc,char **argv)
     assert(argc==2 && strlen(argv[1])==1);
     mode=(unsigned)(argv[1][0]-'0');
     assert(!cup_original_loader_step());
-    cup_original_startup_close();
-    if (mode>=1 && mode<=3) {
+    assert(cup_original_startup_close());
+    if ((mode>=1 && mode<=3) || mode==7) {
         assert(!cup_original_startup_open());
         assert(prepares==1 && opens==(mode==3) && releases==1);
     } else {
@@ -73,15 +74,20 @@ int main(int argc,char **argv)
         assert(cup_original_startup_tick(&sample)==(mode==4?CUP_STARTUP_FRAME_ERROR:CUP_STARTUP_FRAME_CONTINUE));
         sample.frame=2;
         assert(cup_original_startup_tick(&sample)==CUP_STARTUP_FRAME_ERROR && ticks==1);
-        assert(cup_original_loader_step()==(mode==0));
+        assert(cup_original_loader_step()==(mode==0 || mode==6));
         assert(!cup_original_loader_step() && loads==(mode!=4));
         if (!mode) {
             assert(cup_original_startup_tick(&sample)==CUP_STARTUP_FRAME_CONTINUE);
             assert(cup_original_loader_step()==1 && loads==2);
         }
     }
-    cup_original_startup_close();
-    cup_original_startup_close();
-    assert(releases==1 && !cup_original_startup_open() && !cup_original_loader_step());
+    if (mode==6) {
+        assert(!cup_original_startup_close() && releases==1);
+        assert(!cup_original_startup_open() && !cup_original_loader_step());
+    }
+    assert(cup_original_startup_close());
+    assert(cup_original_startup_close());
+    assert(releases==((mode==6 || mode==7)?2u:1u));
+    assert(!cup_original_startup_open() && !cup_original_loader_step());
     return 0;
 }

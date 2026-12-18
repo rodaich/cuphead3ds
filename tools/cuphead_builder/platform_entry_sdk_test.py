@@ -361,6 +361,8 @@ static int calibrate_offscreen(void)
     return fclose(f)==0 && wrote>=0 && ok && tilted && clear_rgba && indexed_sprite;
 }
 
+static unsigned startup_active;
+
 int cup_original_startup_open(void) {
     if (!cup_rt_bind_arena(arena,sizeof arena) ||
         !cup_u_first_awake_request_frame_rate(60)) return 0;
@@ -374,6 +376,7 @@ int cup_original_startup_open(void) {
     C2D_Prepare();
     target=C2D_CreateScreenTarget(GFX_TOP,GFX_LEFT);
     if (!target || !calibrate_offscreen()) { C2D_Fini(); C3D_Fini(); gfxExit(); return 0; }
+    startup_active=1;
     puts("SDK platform loop integration test");
     return 1;
 }
@@ -414,8 +417,12 @@ int cup_original_loader_step(void) {
     return 1;
 }
 
-void cup_original_startup_close(void) {
-    C2D_Fini(); C3D_Fini(); gfxExit();
+int cup_original_startup_close(void) {
+    if (startup_active) {
+        startup_active=0;
+        C2D_Fini(); C3D_Fini(); gfxExit();
+    }
+    return 1;
 }
 """
 

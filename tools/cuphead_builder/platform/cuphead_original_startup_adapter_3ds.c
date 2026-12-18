@@ -1,7 +1,7 @@
 #include "cuphead_original_startup_provider_3ds.h"
 #include "cuphead_object_arena.h"
 
-enum { FRESH, OPENING, READY, TICKING, NEEDS_LOAD, LOADING, FAILED, CLOSING, CLOSED };
+enum { FRESH, OPENING, READY, TICKING, NEEDS_LOAD, LOADING, FAILED, CLOSING, DRAIN_PENDING, CLOSED };
 static CupOriginalDeviceBoot boot;
 static CupOriginalDeviceBootServices services;
 static uint32_t state, generation, frame;
@@ -12,11 +12,12 @@ static int live(void)
         boot.generation==generation && !boot.session.failed;
 }
 
-static void end(void)
+static int end(void)
 {
     state=CLOSING;
-    cup_original_startup_provider_release(&boot,&services);
-    state=CLOSED;
+    const int finished=cup_original_startup_provider_release(&boot,&services)==1;
+    state=finished?CLOSED:DRAIN_PENDING;
+    return finished;
 }
 
 int cup_original_startup_open(void)
@@ -68,7 +69,9 @@ int cup_original_loader_step(void)
     return 1;
 }
 
-void cup_original_startup_close(void)
+int cup_original_startup_close(void)
 {
-    if (state==READY || state==NEEDS_LOAD || state==FAILED) end();
+    if (state==READY || state==NEEDS_LOAD || state==FAILED || state==DRAIN_PENDING)
+        return end();
+    return state==FRESH || state==CLOSED;
 }

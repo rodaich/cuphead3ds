@@ -30,7 +30,7 @@ typedef struct CupStartupProviderMount3ds {
  * call close with the same boot/table, as the startup adapter already does.
  * A refused close retains the SDK/arena; retry only after settling the
  * remaining borrowers. Private providers still supply prepare/release and
- * must complete that drain before returning from release. */
+ * propagate the drain result from release. */
 int cup_startup_provider_mount_3ds_open(CupStartupProviderMount3ds *,CupOriginalDeviceBoot *,
     CupOriginalDeviceBootServices *,uint32_t,size_t,const CupStartupProviderMountOps3ds *);
 int cup_startup_provider_mount_3ds_close(CupStartupProviderMount3ds *,CupOriginalDeviceBoot *,
@@ -41,8 +41,9 @@ int cup_startup_provider_mount_3ds_close(CupStartupProviderMount3ds *,CupOrigina
  * table. Release the asset and render-target borrowers before the SDK owner.
  * Do not publish a scene or run Awake: the entry adapter owns exactly one
  * cup_original_device_boot_open call. Retain the resources until release.
- * Release is called once after any prepare attempt, including partial failure,
- * and must safely unwind whatever was acquired. No fixture or weak fallback. */
+ * Release runs after any prepare attempt, including partial failure. Return
+ * 1 only when everything is released; return 0 while a borrower is pending.
+ * Retry with the same cells, without advancing gameplay. No weak fallback. */
 int cup_original_startup_provider_prepare(CupOriginalDeviceBoot *,CupOriginalDeviceBootServices *);
-void cup_original_startup_provider_release(CupOriginalDeviceBoot *,CupOriginalDeviceBootServices *);
+int cup_original_startup_provider_release(CupOriginalDeviceBoot *,CupOriginalDeviceBootServices *);
 #endif

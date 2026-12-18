@@ -1,13 +1,27 @@
 #include <3ds/types.h>
 #include <3ds/services/apt.h>
+#include <3ds/svc.h>
 #include <3ds/services/gspgpu.h>
 #include "cuphead_object_arena.h"
 #include "cuphead_first_awake.h"
 #include "cuphead_original_startup_3ds.h"
 
+static int drain_startup(void)
+{
+    for (unsigned attempt=0;attempt<60;++attempt) {
+        if (cup_original_startup_close()) return 1;
+        /* No gameplay, input, or GPU dependency while partial owners drain. */
+        svcSleepThread(INT64_C(16666667));
+    }
+    return 0;
+}
+
 int main(void)
 {
-    if (!cup_original_startup_open()) return 1;
+    if (!cup_original_startup_open()) {
+        (void)drain_startup();
+        return 1;
+    }
 
     Cup3dsHidSession hid={0};
     uint32_t frame=0;
@@ -40,6 +54,6 @@ int main(void)
         gspWaitForVBlank();
     }
     if (hid.owner && !cup_3ds_hid_close(&hid)) result=1;
-    cup_original_startup_close();
+    if (!drain_startup()) result=1;
     return result;
 }

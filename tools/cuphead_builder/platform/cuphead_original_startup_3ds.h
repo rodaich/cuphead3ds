@@ -14,5 +14,6 @@ enum { CUP_STARTUP_FRAME_ERROR=-1, CUP_STARTUP_FRAME_EXIT=0, CUP_STARTUP_FRAME_C
 int cup_original_startup_open(void);
 int cup_original_startup_tick(const Cup3dsHidSample *);
 int cup_original_loader_step(void);
-void cup_original_startup_close(void);
+/* 1 if closed (or never opened), 0 when cleanup must still be retried. */
+int cup_original_startup_close(void);
 #endif
