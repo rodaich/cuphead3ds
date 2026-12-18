@@ -164,6 +164,7 @@ jobs:
             tools.cuphead_builder.test_cuphead_start_preload_arm \
             tools.cuphead_builder.test_cuphead_title_preload_sources \
             tools.cuphead_builder.test_cuphead_title_bundle_pcm \
+            tools.cuphead_builder.test_cuphead_title_sd \
             tools.cuphead_builder.test_cuphead_start_fx_shader_source \
             tools.cuphead_builder.test_cuphead_opening_dxbc \
             tools.cuphead_builder.test_cuphead_stage_sprite_sources \

@@ -2,6 +2,9 @@
 #define CUPHEAD_TITLE_BUNDLE_CATALOG_H
 #include <stdint.h>
 
+#define CUP_TITLE_BUNDLES_SD "sdmc:/3ds/cuphead3ds/title/bundles"
+#define CUP_TITLE_MUSIC_PCM_SD "sdmc:/3ds/cuphead3ds/title/music"
+
 typedef struct {
     const uint16_t *key;
     const char *bundle,*cab;

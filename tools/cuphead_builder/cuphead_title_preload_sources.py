@@ -391,6 +391,8 @@ def main(argv=None):
     p.add_argument("--private-bundle-catalog",type=Path)
     p.add_argument("--private-music-pcm",type=Path)
     p.add_argument("--private-audio-clip-type",type=Path)
+    p.add_argument("--private-sd-title",type=Path,
+                   help="fresh private SD subtree: 3ds/cuphead3ds/title")
     args=p.parse_args(argv)
     if args.private_bundle_catalog is not None and args.private_routes is None:
         p.error("--private-bundle-catalog requires --private-routes")
@@ -398,6 +400,8 @@ def main(argv=None):
         p.error("--private-music-pcm requires --private-routes")
     if args.private_audio_clip_type is not None and args.private_routes is None:
         p.error("--private-audio-clip-type requires --private-routes")
+    if args.private_sd_title is not None and args.private_music_pcm is None:
+        p.error("--private-sd-title requires --private-music-pcm")
     phase="managed_route"
     try:
         import UnityPy
@@ -458,6 +462,11 @@ def main(argv=None):
                      doc["banks"][1]["loader"]==0x020003af)
                 count=pack_music(root,doc["banks"][1]["rows"],args.private_music_pcm)
                 print(f"Original title music PCM: clips={count} playback=false")
+                if args.private_sd_title is not None:
+                    from .cuphead_title_sd import stage_title_sd
+                    phase="title_sd_staging"
+                    files,tracks=stage_title_sd(root,doc,args.private_music_pcm,args.private_sd_title)
+                    print(f"Original title private SD: bundles={files} music_pcm={tracks} loaded=false")
     except SOURCE_ERRORS as exc:
         if isinstance(exc,SourceError) and str(exc) in SAFE_REPORT_PHASES:
             phase=str(exc)

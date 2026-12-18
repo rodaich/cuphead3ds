@@ -708,7 +708,7 @@ jobs:
             build/cuphead-full-runtime-audit/CUPHEAD-MANAGED-METHODS.jsonl \
             --private-source "$dir/title-names.c" --private-routes "$dir/title-routes.json" \
             --private-bundle-catalog "$dir/title-catalog.c" --private-music-pcm "$dir/music" \
-            --private-audio-clip-type "$dir/clip-type.json" 2>/dev/null
+            --private-audio-clip-type "$dir/clip-type.json" --private-sd-title "$dir/title" 2>/dev/null
           n=tools/cuphead_builder/native
           p=tools/cuphead_builder/platform
           echo "Original title music check: phase=arm11_compile playback=false"
@@ -721,7 +721,7 @@ jobs:
           cc -std=c11 -O2 -Wall -Wextra -Werror -I "$n" -I "$p" \
             "$p"/cuphead_title_music_pcm{,_check}.c "$p/cuphead_title_bundle_file.c" "$n/cuphead_sha256.c" \
             "$dir/title-catalog.c" "$dir/music"/music-*.c -o "$dir/check" >/dev/null 2>&1
-          "$dir/check" "$game/Cuphead_Data/StreamingAssets/AssetBundles" "$dir/music"
+          "$dir/check" "$dir/title/bundles" "$dir/title/music"
 
       - name: Bind the original opening camera effect to its authored shader privately
         continue-on-error: true
