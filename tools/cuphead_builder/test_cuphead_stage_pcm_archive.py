@@ -58,7 +58,7 @@ class StagePCMArchiveTests(unittest.TestCase):
             test.write_text(r"""
 #include "root-pack-audio.inc"
 #include "cuphead_object_arena.h"
-static unsigned tries,accepted,busy=1;
+static unsigned tries,accepted,busy=128;
 static _Alignas(8) unsigned char arena[8192],scratch[16384];
 CupNdspPcm16Result cup_ndsp_pcm16_open(uint32_t channel,uint32_t rate,uint32_t channels,uint32_t capacity,uint32_t *token) {
     if (channel!=3 || (rate!=22050 && rate!=32000) || (channels!=1 && channels!=2) || !capacity)
@@ -67,14 +67,16 @@ CupNdspPcm16Result cup_ndsp_pcm16_open(uint32_t channel,uint32_t rate,uint32_t c
 }
 CupNdspPcm16Result cup_ndsp_pcm16_submit(uint32_t token,const void *data,uint32_t bytes,uint32_t frames) {
     if (token!=5 || !frames || !bytes || !data) return CUP_NDSP_PCM16_INVALID;
+    const unsigned char *actual=data;
+    if (accepted<2u && (actual[0]!=0x10 || actual[1]!=0x11)) return CUP_NDSP_PCM16_INVALID;
     ++tries;
-    if (busy) {busy=0;return CUP_NDSP_PCM16_BUSY;}
+    if (busy) {--busy;return CUP_NDSP_PCM16_BUSY;}
     ++accepted;
     return CUP_NDSP_PCM16_OK;
 }
 CupNdspPcm16Result cup_ndsp_pcm16_close(uint32_t token) {
     if (token!=5) return CUP_NDSP_PCM16_INVALID;
-    if (busy) {busy=0;return CUP_NDSP_PCM16_BUSY;}
+    if (busy) {--busy;return CUP_NDSP_PCM16_BUSY;}
     return CUP_NDSP_PCM16_OK;
 }
 int main(int argc,char **argv) {
@@ -84,9 +86,16 @@ int main(int argc,char **argv) {
     if (cup_stage_pcm_file_open(&state,g,argv[1],&cup_root_pack_pcm_catalog,0,3,scratch,sizeof scratch)
             !=CUP_NDSP_PCM16_OK) return 2;
     if (cup_stage_pcm_file_pump(&state)!=CUP_NDSP_PCM16_BUSY || state.next!=0 ||
-        cup_stage_pcm_file_pump(&state)!=CUP_NDSP_PCM16_OK || state.next!=1 ||
+        !state.staged || fseek(state.file,37L,SEEK_SET)) return 3;
+    // Every retry must leave the stream position untouched until submission.
+    for (unsigned i=1;i<128u;++i) {
+        if (cup_stage_pcm_file_pump(&state)!=CUP_NDSP_PCM16_BUSY || state.next!=0 ||
+            !state.staged || ftell(state.file)!=37L) return 8;
+    }
+    if (cup_stage_pcm_file_pump(&state)!=CUP_NDSP_PCM16_OK || state.next!=1 ||
+        state.staged || ftell(state.file)!=37L ||
         cup_stage_pcm_file_pump(&state)!=CUP_NDSP_PCM16_OK || state.next!=2 ||
-        cup_stage_pcm_file_pump(&state)!=CUP_STAGE_PCM_EOF || tries!=3 || accepted!=2) return 3;
+        cup_stage_pcm_file_pump(&state)!=CUP_STAGE_PCM_EOF || tries!=130 || accepted!=2) return 9;
     busy=1;
     if (cup_stage_pcm_file_close(&state)!=CUP_NDSP_PCM16_BUSY ||
         cup_stage_pcm_file_close(&state)!=CUP_NDSP_PCM16_OK) return 4;
@@ -94,12 +103,17 @@ int main(int argc,char **argv) {
             !=CUP_NDSP_PCM16_OK ||
         cup_stage_pcm_file_pump(&state)!=CUP_NDSP_PCM16_OK ||
         cup_stage_pcm_file_close(&state)!=CUP_NDSP_PCM16_OK) return 5;
+    busy=1;
+    if (cup_stage_pcm_file_open(&state,g,argv[1],&cup_root_pack_pcm_catalog,1,3,scratch,sizeof scratch)
+            !=CUP_NDSP_PCM16_OK ||
+        cup_stage_pcm_file_pump(&state)!=CUP_NDSP_PCM16_BUSY || !state.staged ||
+        cup_stage_pcm_file_close(&state)!=CUP_NDSP_PCM16_OK || state.staged || accepted!=3) return 10;
     FILE *bad=fopen(argv[1],"r+b");
     if (!bad || fputc(0,bad)==EOF || fclose(bad)) return 6;
     if (cup_stage_pcm_file_open(&state,g,argv[1],&cup_root_pack_pcm_catalog,0,3,scratch,sizeof scratch)
             !=CUP_NDSP_PCM16_OK ||
         cup_stage_pcm_file_pump(&state)!=CUP_NDSP_PCM16_BACKEND_ERROR ||
-        state.next!=0 || tries!=4 || cup_stage_pcm_file_close(&state)!=CUP_NDSP_PCM16_OK) return 7;
+        state.next!=0 || state.staged || tries!=132 || cup_stage_pcm_file_close(&state)!=CUP_NDSP_PCM16_OK) return 7;
     return 0;
 }
 """,encoding="ascii")

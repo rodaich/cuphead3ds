@@ -22,17 +22,19 @@ typedef struct CupStagePcmFile {
     const CupStagePcmDiskCatalog *catalog;
     void *scratch;
     uint32_t generation,token,next,end,scratch_bytes;
+    uint8_t staged;
 } CupStagePcmFile;
 
 enum { CUP_STAGE_PCM_EOF=4 };
 
 /* The builder-generated catalog is a trusted separate compile input. The
  * bank file must only supply raw bytes. The caller reserves the channel
- * and keeps the scratch buffer exclusive until successful drain/close. */
+ * and keeps the scratch buffer exclusive and unmodified until drain/close. */
 int cup_stage_pcm_file_open(CupStagePcmFile *,uint32_t generation,
     const char *path,const CupStagePcmDiskCatalog *,uint32_t clip_index,uint32_t channel,
     void *scratch,uint32_t scratch_bytes);
-/* One block per call. BUSY leaves the cursor intact; EOF means all blocks
+/* One block per call. BUSY holds the digest-checked bytes in exclusive
+ * scratch without rereading the SD card; EOF means all blocks
  * were submitted, not that the DSP has finished. Keep polling close. */
 int cup_stage_pcm_file_pump(CupStagePcmFile *);
 int cup_stage_pcm_file_close(CupStagePcmFile *);
