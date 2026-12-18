@@ -66,6 +66,30 @@ int cup_title_music_prepare_clip(CupTitleMusicPrepared *prepared,const CupTitleB
     return prepare(prepared,request,bundles,pcm,bundle_directory,work,visit,context);
 }
 
+static int read_fields(void *context,const CupTitleBundleRow *row,const CupTitleCabObject *object,
+    CupTitleBundleReadObject reader,void *borrow)
+{
+    return row && cup_title_music_read_clip_fields(object,reader,borrow,context);
+}
+
+int cup_title_music_prepare_fields(CupTitleMusicPrepared *prepared,const CupTitleBundleRequest *request,
+    const CupTitleBundleCatalog *bundles,const CupTitleMusicPcmCatalog *pcm,
+    const char *bundle_directory,const CupTitleMusicWorkspaces *work,CupTitleAudioClipFields *out)
+{
+    if (!prepared || prepared->owner || prepared->track || prepared->generation ||
+        prepared->preparing || !out) return CUP_NDSP_PCM16_INVALID;
+    CupTitleMusicPrepared candidate={0};
+    CupTitleAudioClipFields fields;
+    const int status=prepare(&candidate,request,bundles,pcm,bundle_directory,work,read_fields,&fields);
+    if (status!=CUP_NDSP_PCM16_OK) return status;
+    const CupStagePcmDiskClip *clip=candidate.track->disk->clips;
+    if (fields.channels!=clip->channels || fields.rate!=clip->rate)
+        return CUP_NDSP_PCM16_INVALID;
+    *out=fields;
+    *prepared=(CupTitleMusicPrepared){prepared,candidate.track,candidate.generation,0};
+    return CUP_NDSP_PCM16_OK;
+}
+
 int cup_title_music_open_prepared(CupStagePcmFile *stream,const CupTitleMusicPrepared *prepared,
     const char *pcm_directory,uint32_t channel,void *scratch,uint32_t scratch_bytes)
 {

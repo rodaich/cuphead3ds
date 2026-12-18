@@ -25,6 +25,13 @@ int cup_title_music_prepare_clip(CupTitleMusicPrepared *,const CupTitleBundleReq
     const CupTitleBundleCatalog *,const CupTitleMusicPcmCatalog *,
     const char *bundle_directory,const CupTitleMusicWorkspaces *,CupTitleBundleVisitObject,void *);
 
+/* Canonical metadata preload. Publish both outputs only after the matching
+ * serialized AudioClip and PCM catalog agree on channels and sample rate.
+ * Outputs and the workspace must be distinct; neither output starts audio. */
+int cup_title_music_prepare_fields(CupTitleMusicPrepared *,const CupTitleBundleRequest *,
+    const CupTitleBundleCatalog *,const CupTitleMusicPcmCatalog *,const char *,
+    const CupTitleMusicWorkspaces *,CupTitleAudioClipFields *);
+
 /* A real AudioSource playback request can open the prepared track without
  * rereading the UnityFS bundle. Reads PCM from its exact basename and
  * leaves per-block verification to cup_stage_pcm_file_pump. */

@@ -16,7 +16,7 @@ from tools.cuphead_builder.test_cuphead_audio_pcm import wav
 from tools.cuphead_builder.test_cuphead_bundle_texture_payload import CAB, VERSION, unityfs
 
 
-def clip_file(resource,nbytes):
+def typetree_clip_payload(resource,nbytes,offset=3):
     from UnityPy.helpers.Tpk import get_typetree_node
     from UnityPy.helpers.TypeTreeHelper import write_typetree
     from UnityPy.helpers.UnityVersion import UnityVersion
@@ -26,9 +26,21 @@ def clip_file(resource,nbytes):
     write_typetree(dict(m_Name="fixture",m_LoadType=2,m_Channels=2,m_Frequency=44100,
                        m_BitsPerSample=16,m_Length=2/44100,m_IsTrackerFormat=False,m_Ambisonic=False,
                        m_SubsoundIndex=0,m_PreloadAudioData=True,m_LoadInBackground=False,m_Legacy3D=False,
-                       m_Resource=dict(m_Source=resource,m_Offset=3,m_Size=nbytes),m_CompressionFormat=0),
+                       m_Resource=dict(m_Source=resource,m_Offset=offset,m_Size=nbytes),m_CompressionFormat=0),
                    get_typetree_node(83,UnityVersion.from_str(VERSION)),payload)
-    return serialized_clip(payload.bytes,-7)
+    return payload.bytes
+
+
+def clip_file(resource,nbytes):
+    return serialized_clip(typetree_clip_payload(resource,nbytes),-7)
+
+
+def native_fixture_payload():
+    def aligned_string(s):
+        return struct.pack("<I",len(s))+s+bytes((-len(s))%4)
+    return (aligned_string(b"fixture")+struct.pack("<iiiif??2xi???x",2,2,44100,16,2/44100,
+            False,False,0,True,False,False)+aligned_string(b"archive:/fixture.resource")+
+            struct.pack("<QQi",0x100000003,509,0))
 
 
 def serialized_clip(payload,pid):
@@ -39,6 +51,14 @@ def serialized_clip(payload,pid):
 
 
 class TitleBundlePCMTests(unittest.TestCase):
+    def test_native_fixture_agrees_with_unity_2017_4_class_tree(self):
+        try:
+            import UnityPy  # noqa: F401
+        except ImportError:
+            self.skipTest("UnityPy unavailable")
+        self.assertEqual(native_fixture_payload(),
+                         typetree_clip_payload("archive:/fixture.resource",509,0x100000003))
+
     def test_existing_pcm_decoder_reads_only_original_named_bundle_resource(self):
         try:
             import UnityPy # noqa: F401
@@ -85,7 +105,7 @@ class TitleBundlePCMTests(unittest.TestCase):
                        bundle=f"music_clip_{i}",bytes=100+i,sha256=f"{i:064x}")
                   for i in (1,2)]
             for row in rows:
-                packet=unityfs([(CAB,serialized_clip(b"Clip object",row["path_id"]))])
+                packet=unityfs([(CAB,serialized_clip(native_fixture_payload(),row["path_id"]))])
                 (tmp/row["bundle"]).write_bytes(packet)
                 row.update(bytes=len(packet),sha256=sha256(packet).hexdigest())
             def decode(_,row):
@@ -127,16 +147,29 @@ typedef struct {
 static int stage_clip(void *context,const CupTitleBundleRow *row,const CupTitleCabObject *object,
     CupTitleBundleReadObject read,void *reader)
 {
+    static const char source[]="archive:/fixture.resource";
     ClipProbe *p=context;
-    char bytes[11];
+    CupTitleAudioClipFields fields;
+    char bytes[sizeof source-1u],name[7];
     unsigned char unchanged=0x7eu;
     if (row!=p->request->row || object->class_id!=83u || object->path_id_bits!=UINT64_MAX-1u ||
-        object->bytes!=sizeof bytes || !read(reader,0,bytes,sizeof bytes) ||
-        memcmp(bytes,"Clip object",sizeof bytes) ||
+        !cup_title_music_read_clip_fields(object,read,reader,&fields) ||
+        fields.name_bytes!=sizeof name || fields.source_bytes!=sizeof bytes ||
+        fields.load_type!=2u || fields.channels!=2u || fields.rate!=44100u || fields.bits_per_sample!=16u ||
+        fields.length_binary32!=UINT32_C(0x383e37c6) || fields.subsound_index || fields.compression_format ||
+        fields.resource_offset!=UINT64_C(0x100000003) || fields.resource_size!=509u ||
+        fields.tracker || fields.ambisonic || !fields.preload || fields.background || fields.legacy3d ||
+        !read(reader,4,name,sizeof name) || memcmp(name,"fixture",sizeof name) ||
+        !read(reader,fields.source_offset,bytes,sizeof bytes) || memcmp(bytes,source,sizeof bytes) ||
         read(reader,object->bytes,&unchanged,1u) || unchanged!=0x7eu ||
         cup_title_music_prepare(p->prepared,p->request,&cup_original_title_bundles,
             &cup_original_title_music_pcm,p->directory,p->work)!=CUP_NDSP_PCM16_INVALID ||
         p->prepared->owner || opens || calls)
+        return 0;
+    CupTitleCabObject bad=*object;
+    --bad.bytes;
+    fields.rate=13u;
+    if (cup_title_music_read_clip_fields(&bad,read,reader,&fields) || fields.rate!=13u)
         return 0;
     ++p->calls;
     return p->reject?0:1;
@@ -186,6 +219,21 @@ int main(int argc,char **argv) {
         !prepared.track || opens || calls ||
         cup_title_music_prepare(&prepared,&request,original,catalog,argv[3],&w)!=CUP_NDSP_PCM16_INVALID)
         return 13;
+    CupTitleMusicPrepared authored={0};
+    CupTitleAudioClipFields authored_fields={0};
+    CupTitleMusicPcmTrack wrong_tracks[]={catalog->tracks[0],catalog->tracks[1]};
+    CupStagePcmDiskCatalog wrong_disk=*wrong_tracks[1].disk;
+    CupStagePcmDiskClip wrong_clip=wrong_disk.clips[0];
+    wrong_clip.rate=32000u;
+    wrong_disk.clips=&wrong_clip;
+    wrong_tracks[1].disk=&wrong_disk;
+    CupTitleMusicPcmCatalog wrong_pcm=*catalog;
+    wrong_pcm.tracks=wrong_tracks;
+    if (cup_title_music_prepare_fields(&authored,&request,original,&wrong_pcm,argv[3],&w,&authored_fields)
+            !=CUP_NDSP_PCM16_INVALID || authored.owner || authored_fields.rate ||
+        cup_title_music_prepare_fields(&authored,&request,original,catalog,argv[3],&w,&authored_fields)
+            !=CUP_NDSP_PCM16_OK || authored.owner!=&authored || authored.track!=prepared.track ||
+        authored_fields.rate!=44100u || opens || calls) return 19;
     CupTitleMusicPrepared copied=prepared;
     if (cup_title_music_open_prepared(&state,&copied,argv[4],3,scratch,sizeof scratch)!=CUP_NDSP_PCM16_INVALID ||
         opens || state.owner) return 14;

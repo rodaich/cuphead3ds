@@ -14,6 +14,20 @@ typedef struct {
 } CupTitleMusicPcmCatalog;
 extern const CupTitleMusicPcmCatalog cup_original_title_music_pcm;
 
+typedef struct {
+    uint32_t name_bytes,source_offset,source_bytes;
+    uint32_t load_type,channels,rate,bits_per_sample,length_binary32,subsound_index,compression_format;
+    uint64_t resource_offset,resource_size;
+    uint8_t tracker,ambisonic,preload,background,legacy3d;
+} CupTitleAudioClipFields;
+
+/* Read Unity 2017.4 class-83 scalar metadata within the authenticated
+ * object borrow. The name bytes start at object-relative offset 4; source
+ * bytes start at source_offset. Do not retain the reader beyond the visit.
+ * No audio decode, resampling, allocation, or managed state is implied. */
+int cup_title_music_read_clip_fields(const CupTitleCabObject *,CupTitleBundleReadObject,void *,
+    CupTitleAudioClipFields *);
+
 /* Join an authenticated, still-open AudioClip bundle/object to the exact
  * privately prepared track. The caller supplies both genuine proofs from
  * the bundle reader. Does not publish an AudioClip or begin playback.
