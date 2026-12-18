@@ -36,13 +36,12 @@ int cup_boot_prefab_run_ordered_awake(uint32_t generation,unsigned char *cuphead
     if (!epoch) return 0;
     const uint32_t count=plan->count;
     const CupBootOrderedAwakeServices service=*services;
-    uint8_t seen[CUP_BOOT_AWAKE_COMPONENT_LIMIT]={0};
     CupBootOrderedAwakeRow rows[CUP_BOOT_AWAKE_COMPONENT_LIMIT];
     unsigned char *targets[CUP_BOOT_AWAKE_COMPONENT_LIMIT];
     unsigned heads=0,renderers=0;
     for (uint32_t i=0;i<count;++i) {
         const CupBootOrderedAwakeRow row=plan->rows[i];
-        if (row.slot>=component_count || seen[row.slot] ||
+        if (row.slot>=component_count ||
             row.tag<=0x02000000u || row.tag>=0x02f00000u)
             return 0;
         unsigned char *p=components[row.slot];
@@ -52,10 +51,12 @@ int cup_boot_prefab_run_ordered_awake(uint32_t generation,unsigned char *cuphead
             (row.tag==CUP_BOOT_RENDERER && p!=renderer) ||
             (p==renderer && row.tag!=CUP_BOOT_RENDERER))
             return 0;
-        for (uint32_t j=0;j<i;++j) if (targets[j]==p) return 0;
+        /* Already walking the prior receivers: check slot duplication in
+         * the same pass, without a freestanding memset dependency. */
+        for (uint32_t j=0;j<i;++j)
+            if (rows[j].slot==row.slot || targets[j]==p) return 0;
         rows[i]=row;
         targets[i]=p;
-        seen[row.slot]=1;
         heads+=(p==cuphead);
         renderers+=(p==renderer);
     }
