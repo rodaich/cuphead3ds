@@ -21,7 +21,7 @@ extern const CupTitlePreloadCatalog cup_original_title_preload_catalog;
 typedef struct CupTitlePreloadNames {
     const struct CupTitlePreloadNames *owner;
     const CupTitlePreloadCatalog *catalog;
-    unsigned char *arrays[2];
+    unsigned char *arrays[2],*identity[2];
     uint32_t generation;
     uint8_t attempted;
 } CupTitlePreloadNames;
@@ -31,5 +31,11 @@ typedef struct CupTitlePreloadNames {
  * present arrays). Refuse other scene keys instead of simulating a miss. */
 int cup_title_preload_names_open(CupTitlePreloadNames *,const CupTitlePreloadCatalog *);
 int cup_title_preload_names_lookup(void *,uint32_t,const unsigned char *,unsigned char **);
+
+/* Resolve the exact reference just read from this loader's authored array.
+ * Equal text at different indices retains the original index. Arbitrary
+ * matching strings and changed array entries cannot name a boot route. */
+int cup_title_preload_names_ordinal(const CupTitlePreloadNames *,uint32_t loader,
+    const unsigned char *key,uint32_t *ordinal);
 
 #endif

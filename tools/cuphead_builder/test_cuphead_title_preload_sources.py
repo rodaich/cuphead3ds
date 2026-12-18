@@ -1,5 +1,8 @@
 import os
 import struct
+import shlex
+import shutil
+import subprocess
 import unittest
 from pathlib import Path
 import tempfile
@@ -229,12 +232,13 @@ class TitlePreloadSourceTests(unittest.TestCase):
                 with self.assertRaisesRegex(source.SourceError,"^atlas_location_local_extent$"):
                     source.decode_original_db(obj,head,source.LOCATION_WIRE,"atlas_location")
 
-    @unittest.skipUnless(os.getenv("ARM11_CC"),"requires ARM11 compiler")
-    def test_original_preload_shape_preserves_present_array_and_fresh_empty_miss(self):
-        fixture=source.emit("fixture_title",((0x020003b2,tuple(map(source.units,("A","B","A")))),
+    @staticmethod
+    def title_request_fixture():
+        return source.emit("fixture_title",((0x020003b2,tuple(map(source.units,("A","B","A")))),
                                               (0x020003af,None))).decode("ascii")+r"""
 #include "cuphead_object_arena.h"
 #include "cuphead_managed_string.h"
+#include "cuphead_title_bundle_request.h"
 static _Alignas(8) unsigned char arena[8192];
 static CupTitlePreloadNames state;
 static uint32_t word(const unsigned char *p) {
@@ -266,13 +270,58 @@ int main(void) {
     if (strings[0]==strings[2] ||
         !cup_title_preload_names_lookup(&state,0x020003af,key,&miss1) ||
         !cup_title_preload_names_lookup(&state,0x020003af,key,&miss2) || miss1==miss2 ||
-        !cup_rt_read_mapped_array_count(miss1,CUP_START_PRELOAD_NAMES,4u,0u,&count) || count ||
-        !cup_rt_bind_arena(arena,sizeof arena) || cup_title_preload_names_lookup(&state,0x020003b2,key,&a)) return 5;
+        !cup_rt_read_mapped_array_count(miss1,CUP_START_PRELOAD_NAMES,4u,0u,&count) || count) return 5;
+    static const uint16_t ca[]={'A'},cb[]={'B'};
+    static CupTitleBundleRow rows[]={{.key=ca,.key_units=1,.location=1},{.key=cb,.key_units=1},
+                              {.key=ca,.key_units=1,.location=1}};
+    static const CupTitleBundleCatalog catalog={{{rows,0x020003b2,3},{0,0x020003af,0}}};
+    unsigned char *option=cup_rt_new(CUP_START_ASSET_OPTION,8u);
+    const unsigned char *decoy=cup_rt_new_serialized_string(ca,1);
+    CupTitleBundleRequest request={0};
+    if (!decoy || !option ||
+        cup_title_bundle_resolve_request(&state,&catalog,0x020003b2,decoy,option,&request) ||
+        request.row ||
+        !cup_title_bundle_resolve_request(&state,&catalog,0x020003b2,strings[0],option,&request) ||
+        request.row!=&rows[0] || request.ordinal!=0u || request.generation!=cup_rt_generation() ||
+        !cup_title_bundle_resolve_request(&state,&catalog,0x020003b2,strings[2],option,&request) ||
+        request.row!=&rows[2] || request.ordinal!=2u || request.row->location!=1u) return 6;
+    option[4]=1;
+    if (cup_title_bundle_resolve_request(&state,&catalog,0x020003b2,strings[2],option,&request)) return 7;
+    option[4]=0;
+    rows[2].key=cb;
+    if (cup_title_bundle_resolve_request(&state,&catalog,0x020003b2,strings[2],option,&request)) return 8;
+    rows[2].key=ca;
+    unsigned char *at=cup_rt_array_reference_slot(a,CUP_START_PRELOAD_NAMES,2u);
+    if (!cup_rt_store_ref(at,(unsigned char *)decoy,CUP_MANAGED_STRING_TAG) ||
+        cup_title_bundle_resolve_request(&state,&catalog,0x020003b2,decoy,option,&request) ||
+        cup_title_bundle_resolve_request(&state,&catalog,0x020003b2,strings[2],option,&request) ||
+        request.row!=&rows[2] || request.ordinal!=2u) return 9;
+    if (!cup_rt_bind_arena(arena,sizeof arena) || cup_title_preload_names_lookup(&state,0x020003b2,key,&a) ||
+        cup_title_bundle_resolve_request(&state,&catalog,0x020003b2,strings[0],option,&request)) return 10;
     return 0;
 }
 """
-        run_private_arm11(fixture,os.environ["ARM11_CC"],extra_sources=(
-            "cuphead_title_preload_names.c","cuphead_managed_string.c"))
+    @unittest.skipUnless(os.getenv("ARM11_CC"),"requires ARM11 compiler")
+    def test_original_preload_shape_preserves_present_array_and_fresh_empty_miss(self):
+        platform=Path(__file__).resolve().with_name("platform")
+        run_private_arm11(self.title_request_fixture(),[*shlex.split(os.environ["ARM11_CC"]), "-I",str(platform)],
+            extra_sources=("cuphead_title_preload_names.c","cuphead_managed_string.c",
+                           platform/"cuphead_title_bundle_request.c"))
+
+    @unittest.skipUnless(os.name!="nt" and shutil.which("cc"),"requires host C compiler")
+    def test_native_title_request_proves_exact_preload_ordinal(self):
+        base=Path(__file__).resolve().parent
+        native,platform=base/"native",base/"platform"
+        with tempfile.TemporaryDirectory() as work:
+            fixture=Path(work)/"request.c"
+            fixture.write_text(self.title_request_fixture(),encoding="ascii")
+            exe=Path(work)/"request"
+            subprocess.run(["cc","-std=c11","-Wall","-Wextra","-Werror","-no-pie","-fsanitize=undefined",
+                "-fno-sanitize-recover=undefined","-I",str(native),"-I",str(platform),str(fixture),
+                *(str(native/name) for name in ("cuphead_title_preload_names.c","cuphead_managed_string.c",
+                                               "cuphead_object_arena.c")),
+                str(platform/"cuphead_title_bundle_request.c"),"-o",str(exe)],check=True)
+            subprocess.run([str(exe)],check=True)
 
 
 class TitleBundleTests(unittest.TestCase):
