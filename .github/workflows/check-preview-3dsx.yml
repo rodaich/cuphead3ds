@@ -69,7 +69,34 @@ jobs:
           capture action
           xdotool keyup Right keyup s
           find "$HOME/.local/share" -iname "*log*.txt" -path "*azahar*" -exec cp {} evidence/ \;
-          ! cmp -s evidence/menu.png evidence/play.png
+          xdotool keydown a
+          sleep .20
+          capture jump
+          xdotool keyup a
+          kill -TERM "$pid"
+          wait "$pid" || test "$?" -eq 143
+          trap - EXIT
+          if grep -q 'SIGSEGV' evidence/console.txt; then exit 1; fi
+          for screen in menu play action jump; do
+            convert "evidence/$screen.png" -depth 8 "rgb:$screen.rgb"
+          done
+          python3 - <<'PY'
+          from pathlib import Path
+          def pixels(name, color):
+              raw=Path(name+'.rgb').read_bytes()
+              assert len(raw)==1024*768*3
+              target=bytes.fromhex(color)
+              return [i//3 for i in range(0,len(raw),3) if raw[i:i+3]==target]
+          assert len(pixels('menu','233142'))>10000
+          assert len(pixels('play','be4b44'))>500
+          assert not pixels('play','ffe178') and len(pixels('action','ffe178'))>=10
+          def top(name):
+              points=pixels(name,'e6be5a')
+              assert len(points)>500
+              return min(points)//1024
+          print('Player y',top('play'),top('jump'))
+          assert top('jump') < top('play')-5
+          PY
           EOF
           xvfb-run -a -s '-screen 0 1024x768x24' bash smoke.sh
       - uses: actions/upload-artifact@v4
