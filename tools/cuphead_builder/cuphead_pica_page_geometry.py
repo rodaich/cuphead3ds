@@ -142,11 +142,18 @@ def prepare_single_page_sprite(observation,expected,mesh,sampling,archive_geomet
     from the observer. A sprite spanning multiple cores requires the separate
     clipped-triangle path. No projection, tint, sampler setup or draw claim.
     """
-    from .cuphead_sprite_uv_observation import accept_observed_sprite_uv,mesh_word
-    import struct
+    from .cuphead_sprite_uv_observation import accept_observed_sprite_uv
     observed=accept_observed_sprite_uv(observation,expected,mesh)
-    need(type(sampling) is VerifiedPageSampling and
-         sampling.binding_sha256==expected.binding_sha256 and
+    return _prepare_bound_single_page_sprite(observed,expected.binding_sha256,mesh,sampling,archive_geometry)
+
+
+def _prepare_bound_single_page_sprite(observed,binding_sha256,mesh,sampling,archive_geometry):
+    # Both call paths verify the same source mesh beforehand, either directly
+    # or as part of a paired title camera+sprite observation.
+    from .cuphead_sprite_uv_observation import BoundSpriteUv,mesh_word
+    import struct
+    need(type(observed) is BoundSpriteUv and type(sampling) is VerifiedPageSampling and
+         sampling.binding_sha256==binding_sha256 and
          type(sampling.unity_v_top) is bool and type(sampling.page_v_top) is bool and
          sampling.affine_color_only_verified is True, "unverified_atlas_sampling_basis")
     key=sampling.texture_key

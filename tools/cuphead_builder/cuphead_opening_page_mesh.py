@@ -4,10 +4,12 @@ import hashlib
 import json
 import re
 
-from .cuphead_pica_page_geometry import prepare_single_page_sprite
+from .cuphead_pica_page_geometry import VerifiedPageSampling, _prepare_bound_single_page_sprite, prepare_single_page_sprite
 from .cuphead_prefab_sprite_runtime import encode
 from .cuphead_stage_sprite_sources import namespace, need, scene_scope
 from .cuphead_sprite_mesh import read_sprite_mesh
+from .cuphead_sprite_uv_observation import ExpectedSpriteUv
+from .cuphead_title_draw_observation import verify as verify_title_observation
 
 
 @dataclass(frozen=True)
@@ -17,6 +19,17 @@ class OpeningMeshObservation:
     expected: object = field(repr=False)
     observed_uv: dict = field(repr=False)
     sampling: object = field(repr=False)
+
+
+@dataclass(frozen=True)
+class TitleMeshObservation:
+    renderer: tuple
+    material_ordinal: int
+    camera: tuple
+    expected: ExpectedSpriteUv = field(repr=False)
+    expected_camera: dict = field(repr=False)
+    record: dict = field(repr=False)
+    sampling: VerifiedPageSampling = field(repr=False)
 
 
 _SCOPES={
@@ -47,6 +60,34 @@ def binding_sha256(world,row,ordinal,*,build_index=0):
     return hashlib.sha256(json.dumps(identity,separators=(",",":"),ensure_ascii=True).encode("ascii")).hexdigest()
 
 
+def title_draw_digests(world,row,ordinal,camera):
+    """Tie the pair label to original level1's exact decoded component slots.
+
+    This does not find live Unity objects. A private observer must still
+    independently resolve both authored slots to the actual same-frame objects.
+    """
+    sprite_binding=binding_sha256(world,row,ordinal,build_index=1)
+    _,level,_=scene_scope(world)
+    def slot(identity,kind):
+        need(type(identity) is tuple and len(identity)==3 and identity[0]==level and
+             type(identity[1]) is int and identity[1]!=0 and identity[2]==kind,
+             "title_mesh_wrong_component_key")
+        matches=[(owner["game_object"],n) for root in world.get("roots",())
+                 for owner in root["owners"] for n,c in enumerate(owner["components"])
+                 if c["type"]==kind and c["path_id"]==identity[1] and c["source_status"]=="decoded"]
+        need(len(matches)==1,"title_mesh_unverified_component_slot")
+        return (identity,*matches[0])
+    camera_slot=slot(camera,"Camera")
+    renderer_slot=slot(row.links.renderer,"SpriteRenderer")
+    need((row.owner,row.ordinal)==((level,renderer_slot[1],"GameObject"),renderer_slot[2]),
+         "title_mesh_renderer_owner_slot_mismatch")
+    def digest(*value):
+        return hashlib.sha256(json.dumps(value,separators=(",",":"),ensure_ascii=True).encode("ascii")).hexdigest()
+    camera_binding=digest("cuphead-original-title-camera-slot-v1",world["serialized_sha256"],
+                          camera_slot,renderer_slot)
+    return camera_binding,digest("cuphead-original-title-camera-sprite-pair-v1",camera_binding,sprite_binding)
+
+
 def original_mesh_loader(resolver):
     def get(identity):
         path=namespace(resolver,identity[0])
@@ -69,7 +110,7 @@ def emit_c(world,rows,bindings,archive_geometry,observations,mesh_loader=None,*,
     rows,bindings,observations=tuple(rows),tuple(bindings),tuple(observations)
     need(build_index==0 or observations,"title_mesh_missing_observations")
     need(len(rows)==len(bindings)<=256 and len(observations)<=256 and
-         all(type(x) is OpeningMeshObservation for x in observations) and
+         all(type(x) is (TitleMeshObservation if build_index==1 else OpeningMeshObservation) for x in observations) and
          (not observations or callable(mesh_loader)),
          "boot_mesh_unverified_inventory")
     source=tuple(r.links for r in rows)
@@ -94,11 +135,22 @@ def emit_c(world,rows,bindings,archive_geometry,observations,mesh_loader=None,*,
         row,(renderer,sprite,materials),color,alpha=by_renderer[item.renderer]
         ordinal=item.material_ordinal
         fingerprint=binding_sha256(world,row,ordinal,build_index=build_index)
-        need(color is not None and alpha is None and item.sampling.texture_key==color and
+        need(color is not None and alpha is None and type(item.sampling) is VerifiedPageSampling and
+             type(item.expected) is ExpectedSpriteUv and item.sampling.texture_key==color and
              item.expected.binding_sha256==fingerprint and item.sampling.binding_sha256==fingerprint,
              "boot_mesh_binding_mismatch")
-        mesh=prepare_single_page_sprite(item.observed_uv,item.expected,mesh_loader(row.links.sprite.target),
-                                       item.sampling,archive_geometry)
+        source_mesh=mesh_loader(row.links.sprite.target)
+        if build_index==1:
+            camera_binding,pair=title_draw_digests(world,row,ordinal,item.camera)
+            need(type(item.expected_camera) is dict and item.expected_camera.get("binding_sha256")==camera_binding,
+                 "title_mesh_camera_binding_mismatch")
+            verified=verify_title_observation(item.record,verified_pair_sha256=pair,
+                expected_camera=item.expected_camera,expected_sprite=item.expected,
+                expected_material_ordinal=ordinal,mesh=source_mesh)
+            mesh=_prepare_bound_single_page_sprite(verified.sprite_uv,fingerprint,source_mesh,
+                                                  item.sampling,archive_geometry)
+        else:
+            mesh=prepare_single_page_sprite(item.observed_uv,item.expected,source_mesh,item.sampling,archive_geometry)
         xyz,uv,indices=f"xyz_{i}",f"uv_{i}",f"indices_{i}"
         array("uint32_t",xyz,mesh.local_xyz_words,"[3]")
         array("uint32_t",uv,mesh.page_uv_words,"[2]")

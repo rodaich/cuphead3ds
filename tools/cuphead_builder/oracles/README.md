@@ -63,6 +63,23 @@ The verified observation keeps those matrices in Unity's CPU convention.
 Do not pass them to the PICA renderer as GPU clip matrices without independent
 depth, viewport orientation and calibration evidence.
 
+### Paired title camera and sprite observation
+
+For a private title mesh catalog, the observer must provide a same-frame
+`CupheadUnityTitleDrawObservation` for the exact loaded level1 Camera and
+SpriteRenderer. The builder derives the camera and pair labels from the
+digested level1 structure, decoded component slots and exact
+renderer/sprite/material/texture binding. It rejects a stand-alone UV record,
+a different camera slot, stale frame metadata, and cross-scene substitution.
+
+After independently authenticating the live objects and sampler basis, the
+private runner may pass the paired record and its verified metadata as a
+`TitleMeshObservation` to `prepare_collected(..., title_mesh_observations=...)`.
+This writes the converted mesh into the same private output as the validated
+texture pages. The CPU camera matrices are checked but not shipped as live
+PICA matrices, and this does not establish visibility, Unity draw order or a
+working runner. Do not commit or upload the observations or generated C.
+
 ### Original scene membership order
 
 `CupheadUnitySceneQueryObservation.cs` accepts only the array returned by

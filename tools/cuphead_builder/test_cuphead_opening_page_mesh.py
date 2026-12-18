@@ -2,6 +2,7 @@
 from dataclasses import replace
 from pathlib import Path
 from types import SimpleNamespace
+import json
 import os
 import shlex
 import shutil
@@ -41,6 +42,24 @@ class OpeningPageMeshTests(unittest.TestCase):
              "position_xy_words":[w(v) for p in mesh["positions"] for v in p[:2]],
              "normalized_uv_xy_words":[w(v) for v in (.25,.25,.5,.25,.25,.5)],"triangle_indices":[0,2,1]}
         o=boot.OpeningMeshObservation(renderer,1,expected,obs,sampling)
+        if index==1:
+            camera=(level,7,"Camera")
+            world["roots"]=[{"owners":[{"game_object":2,"components":[
+                {"path_id":3,"type":"SpriteRenderer","source_status":"decoded"}]},
+                {"game_object":4,"components":[{"path_id":7,"type":"Camera","source_status":"decoded"}]}]}]
+            row.owner=(level,2,"GameObject")
+            row.ordinal=0
+            camera_binding,pair=boot.title_draw_digests(world,row,1,camera)
+            metadata=dict(binding_sha256=camera_binding,engine_image_sha256=expected.engine_image_sha256,
+                          unity_version=expected.unity_version,process_word_bytes=8,frame=19,
+                          pixel_width=1920,pixel_height=1080,culling_mask=-1)
+            identity=[0x3f800000 if i%5==0 else 0 for i in range(16)]
+            camera_record=dict(metadata,schema="cuphead-unity-orthographic-matrices-v1",
+                               camera_view=identity,camera_projection_gl=identity,
+                               renderer_local_to_world=identity,viewport_rect=[0,0,0x3f800000,0x3f800000])
+            o=boot.TitleMeshObservation(renderer,1,camera,expected,metadata,
+               dict(schema="cuphead-unity-title-draw-v1",pair_sha256=pair,build_index=1,frame=19,
+                    material_ordinal=1,sprite_uv=json.dumps(obs),camera=camera_record),sampling)
         p,=plan(8,8)
         def read_mesh(key):
             self.assertEqual(key,sprite)
@@ -93,5 +112,14 @@ class OpeningPageMeshTests(unittest.TestCase):
             boot.emit_c(w,rows,routes,geometry,(),loader,build_index=1)
         wrong=self.inputs()[4][0]
         wrong=replace(wrong,renderer=obs[0].renderer)
-        with self.assertRaisesRegex(ValueError,"binding_mismatch"):
+        with self.assertRaisesRegex(ValueError,"unverified_inventory"):
             boot.emit_c(w,rows,routes,geometry,(wrong,),loader,build_index=1)
+        title=obs[0]
+        for bad,why in (
+            (replace(title,camera=("level1",9,"Camera")),"unverified_component_slot"),
+            (replace(title,expected_camera=dict(title.expected_camera,binding_sha256="f"*64)),"camera_binding_mismatch"),
+            (replace(title,record=dict(title.record,pair_sha256="f"*64)),"observation_binding"),
+            (replace(title,record=dict(title.record,frame=20)),"frame_or_engine_mismatch"),
+        ):
+            with self.subTest(why=why),self.assertRaisesRegex(ValueError,why):
+                boot.emit_c(w,rows,routes,geometry,(bad,),loader,build_index=1)
