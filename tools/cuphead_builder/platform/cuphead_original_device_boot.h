@@ -8,6 +8,7 @@
 #include "cuphead_stage_sprite_pages.h"
 #include "cuphead_pica_sprite_draw.h"
 #include "cuphead_sprite_projection.h"
+#include "cuphead_title_pica_session.h"
 #include "cuphead_3ds_rewired_digital.h"
 
 enum { CUP_DEVICE_BOOT_INPUT_DIGITAL=1, CUP_DEVICE_BOOT_INPUT_NO_REWIRED=2 };
@@ -73,7 +74,7 @@ typedef struct CupOriginalDeviceBoot {
     int (*preload_ready)(void *,uint32_t,const CupTitlePreloadCatalog *);
     unsigned char *owners[CUP_TITLE_FOREST_LIMIT],*components[CUP_TITLE_FOREST_LIMIT];
     uint32_t generation;
-    uint8_t attempted,opening_drawing,opening_sprite_preparing,input_scope_busy,title_drawing;
+    uint8_t attempted,opening_drawing,opening_sprite_preparing,input_scope_busy,title_drawing,title_sprite_pass;
 } CupOriginalDeviceBoot;
 
 /* Requires a fresh live arena plus already bound original resource services.
@@ -113,5 +114,23 @@ bool cup_original_device_boot_submit_opening_mesh(CupOriginalDeviceBoot *,
     uint32_t aspect_binary32,const CupOpeningPageMesh *,const CupStageSpritePageRoute *,
     uint32_t material_ordinal,uint32_t draw_order,CupPicaSpriteVertex *,uint32_t vertex_capacity,
     CupOpeningSpriteAuthority,void *,CupPicaPageCache *,CupPicaSpriteFrame *);
+#ifdef __3DS__
+typedef struct {
+    const CupSpriteOrthoProjection *view;
+    const CupOpeningPageMeshRow *mesh;
+} CupDeviceTitleSpriteDraw;
+
+/* Within draw_title, issue a complete ordered batch for one witnessed camera
+ * into an ALREADY active offscreen C3D frame. The provider supplies the exact
+ * material, sampler, order and viewport authority; no fallback renderer.
+ * The cache is sealed and texture unit zero detached even on a partial
+ * refusal. The owner must drain the submitted frame, acknowledge its fence,
+ * and discard the offscreen result if this call returns false. */
+bool cup_original_device_boot_draw_title_sprites(CupOriginalDeviceBoot *,uint32_t generation,
+    uint32_t epoch,uint32_t frame,CupTitlePicaSession *,CupPicaSpriteFrame *,
+    const CupPicaSpriteDrawOps *,void *pipeline_context,uint32_t first_order,
+    uint32_t width,uint32_t height,const CupDeviceTitleSpriteDraw *,uint32_t count,
+    CupPicaSpriteVertex *,uint32_t capacity,CupTitlePicaDrawAuthority,void *);
+#endif
 #endif
 #endif

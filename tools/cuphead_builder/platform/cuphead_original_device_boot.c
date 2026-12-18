@@ -260,4 +260,48 @@ bool cup_original_device_boot_submit_opening_mesh(CupOriginalDeviceBoot *d,uint3
         cup_original_device_boot_submit_sprite(d,g,epoch,frame,view->renderer_transform,route,mesh->page.page,
                               &packet,authority,context,cache,render);
 }
+
+bool cup_original_device_boot_draw_title_sprites(CupOriginalDeviceBoot *d,uint32_t g,uint32_t epoch,
+    uint32_t frame,CupTitlePicaSession *pages,CupPicaSpriteFrame *gpu,const CupPicaSpriteDrawOps *pipeline,
+    void *pipeline_context,uint32_t first_order,uint32_t width,uint32_t height,
+    const CupDeviceTitleSpriteDraw *items,uint32_t count,CupPicaSpriteVertex *vertices,uint32_t capacity,
+    CupTitlePicaDrawAuthority authority,void *authority_context)
+{
+    if (!live(d) || d->title_sprite_pass || !pages || pages->title!=&d->session.title ||
+        !gpu || gpu->owner || gpu->submitting || gpu->unit0_bound ||
+        !pipeline || !authority || !width || !height || !items || !count ||
+        count>CUP_TITLE_FOREST_LIMIT || first_order>UINT32_MAX-count || !vertices || !capacity)
+        return false;
+    const CupSpriteOrthoProjection *first=items[0].view;
+    if (!first) return false;
+    /* Reject stale/mixed cameras and unbound original renderers before any
+     * command; per-draw verification still runs inside the real cache pass. */
+    for (uint32_t i=0;i<count;++i) {
+        const CupSpriteOrthoProjection *v=items[i].view;
+        if (!v || !items[i].mesh || v->generation!=g || v->frame!=frame ||
+            v->width!=width || v->height!=height || v->camera!=first->camera ||
+            v->camera_transform!=first->camera_transform ||
+            !cup_original_device_boot_title_sprite(d,g,epoch,frame,v->renderer)) return false;
+        for (unsigned row=0;row<3;++row)
+            for (unsigned col=0;col<4;++col)
+                if (v->world_to_gpu_clip[row][col]!=first->world_to_gpu_clip[row][col]) return false;
+    }
+    d->title_sprite_pass=1;
+    if (!cup_title_pica_begin(pages,frame)) {
+        d->title_sprite_pass=0;
+        return false;
+    }
+    bool ok=cup_pica_sprite_begin(gpu,pipeline,pipeline_context,first_order);
+    const bool began=ok;
+    for (uint32_t i=0;i<count && ok;++i) {
+        const CupSpriteOrthoProjection *v=items[i].view;
+        const CupBoundSpriteLinks *links=cup_original_device_boot_title_sprite(d,g,epoch,frame,v->renderer);
+        ok=links && cup_title_pica_submit_projected(pages,v,width,height,items[i].mesh,links,
+                               first_order+i,vertices,capacity,authority,authority_context,gpu);
+    }
+    const bool detached=!began || cup_pica_sprite_end(gpu);
+    const bool sealed=cup_title_pica_seal(pages);
+    d->title_sprite_pass=0;
+    return ok && detached && sealed && live(d);
+}
 #endif

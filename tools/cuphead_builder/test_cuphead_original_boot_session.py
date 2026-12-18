@@ -34,6 +34,22 @@ class OriginalBootSessionTests(unittest.TestCase):
                 with self.subTest(mode=argc-1):
                     subprocess.run([str(exe),*argv],check=True)
 
+    def test_title_sdk_pass_detaches_and_seals_after_partial_refusal(self):
+        from tools.cuphead_builder.test_cuphead_pica_sprite_draw import HEADER
+        cc=shutil.which("cc")
+        if os.name=="nt" or not cc:
+            self.skipTest("requires host C compiler")
+        with tempfile.TemporaryDirectory() as d:
+            d=Path(d)
+            (d/"citro3d.h").write_text(HEADER,encoding="ascii")
+            exe=d/"title-pass"
+            subprocess.run([cc,"-Werror","-Wall","-Wextra","-O2","-std=c11","-no-pie",
+                            "-D__3DS__","-DCUP_TITLE_PASS_TEST","-ffunction-sections","-fdata-sections",
+                            "-Wl,--gc-sections","-fsanitize=undefined","-I",str(d),"-I",str(NATIVE),str(FIXTURE),
+                            *(str(NATIVE/(n+".c")) for n in (*UNITS,"cuphead_unity_objects","cuphead_object_arena")),
+                            "-o",str(exe)],check=True)
+            subprocess.run([str(exe)],check=True)
+
     @unittest.skipUnless(os.getenv("ARM11_CC"),"requires ARM11 compiler")
     def test_same_contract_on_arm11(self):
         fixture="#define main host_case\n"+FIXTURE.read_text(encoding="ascii")+"\n#undef main\n"

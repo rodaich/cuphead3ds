@@ -159,8 +159,65 @@ static int before_effect(void *opaque,uint32_t g,uint32_t epoch,uint32_t frame)
         !cup_original_device_boot_opening_sprite(&device,g,epoch,frame,boot_transform) &&
         verify_opening_page(g,epoch,frame) && draw(opaque,g,epoch,frame,0);
 }
+#ifdef CUP_TITLE_PASS_TEST
+/* Only the Citro3D pass edge is stubbed. Title activation, typed links and
+ * frame admission run through the same objects as the other boot cases. */
+static CupTitlePicaSession pass;
+static CupPicaSpriteFrame gpu;
+static unsigned began,sealed,submitted,bound_zero;
+static bool refuse_second;
+bool cup_title_pica_begin(CupTitlePicaSession *p,uint64_t frame)
+{ return p==&pass && frame==7 && ++began!=0; }
+bool cup_title_pica_seal(CupTitlePicaSession *p)
+{ return p==&pass && !gpu.owner && ++sealed!=0; }
+bool cup_title_pica_submit_projected(CupTitlePicaSession *p,const CupSpriteOrthoProjection *v,
+    uint32_t w,uint32_t h,const CupOpeningPageMeshRow *row,const CupBoundSpriteLinks *links,
+    uint32_t order,CupPicaSpriteVertex *vertices,uint32_t cap,CupTitlePicaDrawAuthority authority,
+    void *ctx,CupPicaSpriteFrame *f)
+{
+    static C3D_Tex fixture_texture;
+    if (p!=&pass || v->renderer!=title_renderer || w!=400 || h!=240 || !row || links!=&title_links ||
+        order!=submitted+5 || !vertices || cap!=3 || !authority || ctx || f!=&gpu || f->owner!=f) return false;
+    ++submitted;
+    f->unit0_bound=&fixture_texture;
+    return !(refuse_second && submitted==2);
+}
+void C3D_TexBind(int unit,C3D_Tex *tex)
+{ if (!unit && !tex) ++bound_zero; }
+static bool pipeline(void *p,const CupPicaSpriteDraw *d,CupPicaSpritePipeline *out)
+{ (void)p;(void)d;(void)out; return false; }
+static void configure(void *p,const CupPicaSpriteDraw *d,C3D_Tex *tex)
+{ (void)p;(void)d;(void)tex; }
+static bool authority(void *p,uint32_t g,uint32_t rev,uint64_t f,const CupStageSpritePageRoute *r,
+                      uint32_t page,const CupPicaSpriteDraw *d)
+{ (void)p;(void)g;(void)rev;(void)f;(void)r;(void)page;(void)d; return false; }
+static int check_title_pass(uint32_t g,uint32_t epoch,uint32_t frame)
+{
+    CupSpriteOrthoProjection view={.generation=g,.width=400,.height=240,.frame=frame,.renderer=title_renderer};
+    CupSpriteOrthoProjection decoy=view;
+    decoy.world_to_gpu_clip[0][0]=1;
+    static const CupOpeningPageMeshRow row;
+    CupDeviceTitleSpriteDraw order[]={{&view,&row},{&decoy,&row}};
+    CupPicaSpriteVertex vertices[3];
+    const CupPicaSpriteDrawOps ops={pipeline,configure};
+    pass.title=&session.title;
+#define DRAW_PASS() cup_original_device_boot_draw_title_sprites(&device,g,epoch,frame,&pass,&gpu, \
+         &ops,0,5,400,240,order,2,vertices,3,authority,0)
+    if (DRAW_PASS() || began) return 0;
+    order[1].view=&view;
+    refuse_second=true;
+    if (DRAW_PASS() || began!=1 || sealed!=1 || submitted!=2 || bound_zero!=1 ||
+        gpu.owner || device.title_sprite_pass) return 0;
+#undef DRAW_PASS
+    return 1;
+}
+#endif
+
 static int title_draw(void *opaque,uint32_t g,uint32_t epoch,uint32_t frame)
 {
+#ifdef CUP_TITLE_PASS_TEST
+    if (!check_title_pass(g,epoch,frame)) return 0;
+#endif
     return cup_original_device_boot_title_sprite(&device,g,epoch,frame,title_renderer)==&title_links &&
         !cup_original_device_boot_title_sprite(&device,g,epoch,frame+1u,title_renderer) &&
         !cup_original_device_boot_title_sprite(&device,g,epoch-1u,frame,title_renderer) &&
