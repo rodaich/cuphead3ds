@@ -388,6 +388,7 @@ def main(argv=None):
     p.add_argument("methods",type=Path)
     p.add_argument("--private-source",type=Path,required=True)
     p.add_argument("--private-routes",type=Path)
+    p.add_argument("--bundle-root",type=Path,help="local private AssetBundles directory from the same edition")
     p.add_argument("--private-bundle-catalog",type=Path)
     p.add_argument("--private-music-pcm",type=Path)
     p.add_argument("--private-audio-clip-type",type=Path)
@@ -446,7 +447,8 @@ def main(argv=None):
         if ctx is not None:
             dlc=location_banks(data,ctx,location_wire)
             with source_phase("bundle_objects"):
-                root=data.resolve(strict=True)/"StreamingAssets"/"AssetBundles"
+                root=(args.bundle_root.absolute() if args.bundle_root else
+                      data.resolve(strict=True)/"StreamingAssets"/"AssetBundles")
                 verified=bundle_routes.prepare(root,prefixes,rows,dlc,args.private_routes,
                             native_output=args.private_bundle_catalog,dlc_source=dlc_source)
             if args.private_audio_clip_type is not None:

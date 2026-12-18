@@ -46,6 +46,27 @@ This is an actual Cuphead-specific asset builder using the user's local Unity da
 
 It does **not** yet reconstruct Unity scenes or custom MonoBehaviour gameplay, and it does not create a playable full-game CIA. The diagnostic inventory contains 21,183 GameObjects, 14,099 MonoBehaviours, 6,043 AnimationClips and 4,012 AudioClips; these systems require additional reverse-engineering and native runtime implementation. Asset conversion alone cannot turn the preview into the complete game.
 
+## Preparar a tela de título a partir de uma instalação local
+
+Este fluxo lê a instalação original sem usar os links privados do GitHub. Não
+baixa o jogo, não altera a instalação e não gera um executável jogável.
+
+```powershell
+py -m pip install UnityPy Pillow dnfile dncil
+py -m tools.cuphead_builder.cuphead_prepare_local_title "C:\Jogos\Cuphead" --output "C:\Cuphead-Privado\title-prep"
+```
+
+Use uma pasta de saída nova, fora da instalação, com a pasta pai já criada.
+Se os AssetBundles originais da mesma versão estiverem em outra pasta, acrescente
+`--bundle-root "C:\Cuphead-Privado\AssetBundles"`. A opção `--managed-methods`
+reaproveita o arquivo privado `CUPHEAD-MANAGED-METHODS.jsonl` da mesma instalação;
+sem ela, a ferramenta extrai o CIL localmente em uma pasta temporária.
+
+O resultado separa os dados do SD (`sd/3ds/cuphead3ds/title`) das fontes nativas
+e dos relatórios privados (`private`). Não publique essas pastas. Este passo
+prepara texturas, bundles e áudio; não valida inicialização no Azahar, não gera
+`.cia` e não substitui a implementação do runtime.
+
 ## Menu, levels, enemies and bosses: next native-runtime data stage
 
 The full diagnostic also reports **21,183 GameObjects, 14,099 MonoBehaviours,
