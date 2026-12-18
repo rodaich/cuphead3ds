@@ -44,6 +44,16 @@ def stage_opening_sd(output,archive,source,order,raw_catalog,bc3):
         f'    return cup_start_fx_file_3ds_open(file,generation,"/{SD_RELATIVE}",\n'
         '        &cup_original_screen_fx_textures,&cup_original_screen_fx_bc3,wrappers,capacity,out);\n'
         '}\n'
+        'int cup_original_screen_fx_sd_mount(CupStartFxFile3ds *file,uint32_t generation,\n'
+        '    unsigned char **wrappers,uint32_t capacity,CupStartFxTextureCache *cache,\n'
+        '    CupOpeningFxViews *views,CupBootStartServices *boot)\n'
+        '{\n'
+        '    CupStartFxTextureInput input={0};\n'
+        '    if (!cup_original_screen_fx_sd_open(file,generation,wrappers,capacity,&input)) return 0;\n'
+        '    if (cup_start_fx_file_3ds_mount_scene(file,cache,views,boot)) return 1;\n'
+        '    (void)cup_start_fx_file_3ds_close(file);\n'
+        '    return 0;\n'
+        '}\n'
     )
     output=Path(output)
     archive=Path(archive)

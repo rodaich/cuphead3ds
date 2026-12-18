@@ -82,11 +82,15 @@ int main(void)
     assert(cup_start_fx_file_3ds_open(&state,g,path,&plan,&catalog,&wrapper,1,&input));
     CupStartFxTextureCache cache={0}, unrelated={0};
     assert(!cup_start_fx_file_3ds_payload(&state,&cache));
-    assert(cup_start_fx_file_3ds_bind_cache(&state,&cache));
-    assert(!cup_start_fx_file_3ds_bind_cache(&state,&unrelated));
+    CupBootStartServices boot={0};
+    CupOpeningFxViews views={.busy=1};
+    assert(!cup_start_fx_file_3ds_mount_scene(&state,&cache,&views,&boot));
+    assert(!cache.generation && !state.cache && !state.views && !boot.textures);
+    views.busy=0;
+    assert(cup_start_fx_file_3ds_mount_scene(&state,&cache,&views,&boot));
+    assert(boot.textures==&cache);
+    assert(!cup_start_fx_file_3ds_mount_scene(&state,&unrelated,&views,&boot));
     assert(!cup_start_fx_file_3ds_payload(&state,&cache));
-    CupOpeningFxViews views={0};
-    assert(cup_start_fx_file_3ds_bind_views(&state,&views));
     assert(views.borrow_payload && !views.borrow_payload(views.payload_context,g));
     const uint16_t units[]={'s','c','r','e','e','n','_','f','x'};
     unsigned char *key=cup_rt_intern_string(units,9),*array=0,*again=0;
@@ -116,7 +120,7 @@ int main(void)
     assert(!input.open(input.context,digest) && !cup_start_fx_file_3ds_payload(&state,&cache));
     force_close=1;
     assert(!cup_start_fx_file_3ds_close(&state) && fallback==1 && closed==2 && !fs);
-    assert(!views.payload_context && !views.borrow_payload);
+    assert(!views.payload_context && !views.borrow_payload && !boot.textures);
     assert(!cache.generation && !cache.cached && !cup_start_fx_get_cached(&cache,key,&again));
     assert(!cup_start_fx_file_3ds_close(&state));
     assert(cup_rt_bind_arena(arena,sizeof arena));

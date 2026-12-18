@@ -149,6 +149,7 @@ class OpeningSDTests(unittest.TestCase):
 #include <assert.h>
 #include <string.h>
 static CupStartFxFile3ds file;
+static unsigned opened,mounted,closed,refuse;
 int cup_start_fx_file_3ds_open(CupStartFxFile3ds *f,uint32_t g,const char *path,
     const CupStartFxTexturePlan *p,const CupStartFxPayloadCatalog *c,
     unsigned char **wrappers,uint32_t cap,CupStartFxTextureInput *out)
@@ -159,12 +160,37 @@ int cup_start_fx_file_3ds_open(CupStartFxFile3ds *f,uint32_t g,const char *path,
     assert(c->rows[0].format==12 && c->rows[0].base_bytes==32 && c->rows[0].bytes==48);
     assert(!strcmp(c->bundle_sha256,p->bundle_sha256));
     assert(cup_original_screen_fx_samplers.rows[0].filter==1);
+    ++opened;
+    return 1;
+}
+int cup_start_fx_file_3ds_mount_scene(CupStartFxFile3ds *f,CupStartFxTextureCache *cache,
+    CupOpeningFxViews *views,CupBootStartServices *boot)
+{
+    assert(f==&file && cache && views && boot && !boot->textures);
+    ++mounted;
+    if (refuse) return 0;
+    boot->textures=cache;
+    return 1;
+}
+int cup_start_fx_file_3ds_close(CupStartFxFile3ds *f)
+{
+    assert(f==&file);
+    ++closed;
     return 1;
 }
 int main(void) {
     unsigned char *wrapper=0;
     CupStartFxTextureInput out={0};
     assert(cup_original_screen_fx_sd_open(&file,19,&wrapper,1,&out));
+    CupStartFxTextureCache cache={0};
+    CupOpeningFxViews views={0};
+    CupBootStartServices boot={0};
+    refuse=1;
+    assert(!cup_original_screen_fx_sd_mount(&file,19,&wrapper,1,&cache,&views,&boot));
+    assert(opened==2 && mounted==1 && closed==1 && !boot.textures);
+    refuse=0;
+    assert(cup_original_screen_fx_sd_mount(&file,19,&wrapper,1,&cache,&views,&boot));
+    assert(opened==3 && mounted==2 && closed==1 && boot.textures==&cache);
     return 0;
 }
 """,encoding="ascii")

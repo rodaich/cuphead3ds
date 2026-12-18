@@ -139,6 +139,21 @@ int cup_start_fx_file_3ds_bind_views(CupStartFxFile3ds *s,CupOpeningFxViews *v)
     return 1;
 }
 
+int cup_start_fx_file_3ds_mount_scene(CupStartFxFile3ds *s,CupStartFxTextureCache *cache,
+    CupOpeningFxViews *v,CupBootStartServices *boot)
+{
+    if (!s || s->boot || s->cache || s->views || !boot || boot->textures ||
+        !cup_start_fx_file_3ds_bind_cache(s,cache)) return 0;
+    if (!cup_start_fx_file_3ds_bind_views(s,v)) {
+        *cache=(CupStartFxTextureCache){0};
+        s->cache=NULL;
+        return 0;
+    }
+    s->boot=boot;
+    boot->textures=cache;
+    return 1;
+}
+
 int cup_start_fx_file_3ds_close(CupStartFxFile3ds *s)
 {
     /* The file is owned independently of its arena; failures can unbind the
@@ -151,6 +166,7 @@ int cup_start_fx_file_3ds_close(CupStartFxFile3ds *s)
         s->views->payload_context=NULL;
         s->views->borrow_payload=NULL;
     }
+    if (s->boot && s->boot->textures==s->cache) s->boot->textures=NULL;
     if (s->cache) *s->cache=(CupStartFxTextureCache){0};
     const Handle file=s->file;
     *s=(CupStartFxFile3ds){.used=s->used};
