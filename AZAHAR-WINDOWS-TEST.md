@@ -67,3 +67,14 @@ Depois do teste, envie:
 - `build\cuphead3ds\cuphead-build-report.json`;
 - uma captura de tela do Azahar;
 - qualquer mensagem de erro exibida ou log gerado pelo emulador.
+
+
+## Verificar a abertura sem baixar o jogo
+
+Na aba **Actions**, selecione **Cuphead original opening**, execute o
+workflow manualmente na branch `feat/cuphead-diagnostic-driven-builder`
+e marque `synthetic_only`. Esse modo roda os testes nativos da abertura,
+incluindo 10.000 quadros simulados de reuso dos alvos da câmera. Não acessa
+a instalação privada. Um resultado verde aqui **não** confirma captura no
+Azahar nem execução do Cuphead. Para checar o jogo original, deixe a opção
+desmarcada.
