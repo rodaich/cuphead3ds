@@ -11,7 +11,7 @@ int cup_opening_surfaces_3ds_open(CupOpeningSurfaces3ds *s,CupOriginalDeviceBoot
         !camera || !awake || !layout || !g || g!=cup_rt_generation() ||
         gfxGetScreenFormat(GFX_TOP)!=GSP_BGR8_OES || gfxIsWide() || gfxIs3D()) return 0;
     s->busy=1;
-    uint8_t *memory=malloc(CUP_OPENING_SCANOUT_RGBA_BYTES+CUP_OPENING_SCANOUT_BYTES);
+    uint8_t *memory=malloc(2u*CUP_OPENING_SCANOUT_RGBA_BYTES+CUP_OPENING_SCANOUT_BYTES);
     if (!memory) goto fail;
     if (!cup_opening_offscreen_3ds_open(&s->offscreen,camera,awake,layout)) goto release;
     if (g!=cup_rt_generation() ||
@@ -22,6 +22,11 @@ int cup_opening_surfaces_3ds_open(CupOpeningSurfaces3ds *s,CupOriginalDeviceBoot
     }
     s->scratch=s->rows=memory;
     s->rows_bytes=CUP_OPENING_SCANOUT_RGBA_BYTES;
+    s->destination=(CupOpeningRasterSurface){
+        .rgba=memory+CUP_OPENING_SCANOUT_RGBA_BYTES+CUP_OPENING_SCANOUT_BYTES,
+        .width=CUP_OPENING_SCANOUT_W,.height=CUP_OPENING_SCANOUT_H,
+        .stride=CUP_OPENING_SCANOUT_W*4u,.bytes=CUP_OPENING_SCANOUT_RGBA_BYTES
+    };
     s->generation=g;
     s->owner=s;
     s->busy=0;

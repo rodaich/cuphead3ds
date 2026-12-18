@@ -12,6 +12,7 @@ typedef struct CupOpeningSurfaces3ds {
     CupOpeningOffscreen3ds offscreen;
     CupOpeningScanout3ds scanout;
     uint8_t *rows,*scratch;
+    CupOpeningRasterSurface destination; /* exclusive tightly packed output rows */
     size_t rows_bytes;
     uint32_t generation;
     uint8_t busy;
@@ -20,7 +21,8 @@ typedef struct CupOpeningSurfaces3ds {
 /* The provider already owns SDK startup and exclusive top-screen swapping.
  * Acquire both surfaces before opening the sole scene-0 session. The
  * camera and renderer state are borrowed, not populated or activated here.
- * Dedicated CPU rows, BGR scratch, and GX readback do not share storage. */
+ * Dedicated source/destination CPU rows, BGR scratch and GX readback do
+ * not share storage. The live camera must still authorize the wrapper pair. */
 int cup_opening_surfaces_3ds_open(CupOpeningSurfaces3ds *,CupOriginalDeviceBoot *,
     const CupOpeningCameraInstance *,const CupBootRendererAwakeState *,
     const CupBootRendererSetupLayout *,uint32_t generation);

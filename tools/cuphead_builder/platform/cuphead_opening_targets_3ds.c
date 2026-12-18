@@ -178,9 +178,14 @@ int cup_opening_targets_3ds_reserve(void *ctx,const CupOpeningCameraComponents *
     s->resolving=1;
     const int found=resolve(context,&actual,g,e,frame,&src,&dst,&d);
     s->resolving=0;
-    if (found!=1 || s->resolve!=resolve || s->resolve_context!=context ||
+    if ((found!=CUP_OPENING_TARGET_EXTERNAL && found!=CUP_OPENING_TARGET_SURFACE_OWNED) ||
+        s->resolve!=resolve || s->resolve_context!=context ||
         !opening_scope(s,g,e,frame) || revision!=cup_u_scene_membership_world_revision(g) ||
         !authored(s,g,e,&actual) || !same_camera(actual,expected)) return 0;
+    if (found==CUP_OPENING_TARGET_SURFACE_OWNED) {
+        if (d || !mounted(s)) return 0;
+        d=&s->surfaces->destination;
+    }
     const CupOpeningTargets3ds prior=*s;
     if (!register_pair(s,e,frame,src,dst,d)) return 0;
     if (cup_opening_target_lease_reserve(lease,&expected,g,e,frame,source,destination)) return 1;

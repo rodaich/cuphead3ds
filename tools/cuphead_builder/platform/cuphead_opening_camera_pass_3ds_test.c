@@ -196,7 +196,9 @@ static int resolve_targets(void *ctx,const CupOpeningCameraComponents *c,uint32_
     ++resolve_calls;
     *a=&source;*b=resolve_mode==2 ? &source : &dest;*d=resolve_mode==4 ? &alias_decoded : resolve_mode==5 ? &alias_encoded : &private_destination;
     if (resolve_mode==1) ++revision;
-    return resolve_mode!=3;
+    if (resolve_mode==7) *d=NULL;
+    if (resolve_mode==6 || resolve_mode==7) return CUP_OPENING_TARGET_SURFACE_OWNED;
+    return resolve_mode!=3 ? CUP_OPENING_TARGET_EXTERNAL : 0;
 }
 
 static void test_private_composition(void)
@@ -208,6 +210,7 @@ static void test_private_composition(void)
     static CupOriginalDeviceBoot boot;
     CupOpeningSurfaces3ds mount={.owner=&mount,.generation=generation,.offscreen=offscreen,.scanout=scanout,
         .rows=source_pixels,.scratch=source_pixels,.rows_bytes=sizeof source_pixels};
+    mount.destination=private_destination;
     mount.offscreen.owner=&mount.offscreen;
     mount.scanout.owner=&mount.scanout;
     private_offscreen=&mount.offscreen;
@@ -294,14 +297,15 @@ static void test_private_composition(void)
     assert(!cup_opening_targets_3ds_register(&registry,epoch,1,&source,&dest,&private_destination));
     unsigned char *src=0,*dst=0;
     assert(!p.ops.reserve(p.ops.target_context,&authored,generation,epoch,2,&src,&dst) && !resolve_calls);
-    for (resolve_mode=1;resolve_mode<=5;++resolve_mode) {
+    for (resolve_mode=1;resolve_mode<=6;++resolve_mode) {
         assert(!p.ops.reserve(p.ops.target_context,&authored,generation,epoch,1,&src,&dst));
         assert(!src && !dst && !registry.pair.revision && !registry.resolving && !lease.held.frame);
     }
-    resolve_mode=0;
-    assert(v.compose(v.context,generation,epoch,1,&fx,active) && resolve_calls==6 && private_drawn==1);
+    resolve_mode=7;
+    assert(v.compose(v.context,generation,epoch,1,&fx,active) && resolve_calls==7 && private_drawn==1);
+    assert(registry.destination==&mount.destination);
     assert(active->source==&source && active->destination==&dest && lease.held.frame==1);
-    assert(!p.ops.reserve(p.ops.target_context,&authored,generation,epoch,1,&src,&dst) && resolve_calls==6);
+    assert(!p.ops.reserve(p.ops.target_context,&authored,generation,epoch,1,&src,&dst) && resolve_calls==7);
     uint32_t width=0,height=0;
     CupOpeningSceneTargets foreign=*active;
     assert(v.source_extent && !v.source_extent(v.context,&foreign,&width,&height) && !width && !height);

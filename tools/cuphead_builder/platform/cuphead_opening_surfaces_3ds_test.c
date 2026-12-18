@@ -58,10 +58,17 @@ int main(void)
     assert(cup_opening_surfaces_3ds_open(&surfaces,&boot,&camera,&awake,&layout,generation));
     assert(!boot.attempted && opened==3 && surfaces.rows_bytes==CUP_OPENING_SCANOUT_RGBA_BYTES);
     assert(surfaces.rows+surfaces.rows_bytes==surfaces.scanout.bgr);
+    assert(surfaces.destination.rgba==surfaces.scanout.bgr+CUP_OPENING_SCANOUT_BYTES);
+    assert(surfaces.destination.width==CUP_OPENING_SCANOUT_W &&
+        surfaces.destination.height==CUP_OPENING_SCANOUT_H &&
+        surfaces.destination.stride==CUP_OPENING_SCANOUT_W*4u &&
+        surfaces.destination.bytes==CUP_OPENING_SCANOUT_RGBA_BYTES);
+    surfaces.destination.rgba[surfaces.destination.bytes-1]=83;
     surfaces.rows[surfaces.rows_bytes-1]=25;
     surfaces.scanout.bgr[0]=37;
     surfaces.scanout.bgr[CUP_OPENING_SCANOUT_BYTES-1]=57;
-    assert(surfaces.rows[surfaces.rows_bytes-1]==25 && surfaces.scanout.bgr[0]==37);
+    assert(surfaces.rows[surfaces.rows_bytes-1]==25 && surfaces.scanout.bgr[0]==37 &&
+        surfaces.destination.rgba[surfaces.destination.bytes-1]==83);
     surfaces.registry=(struct CupOpeningTargets3ds *)&surfaces;
     assert(!cup_opening_surfaces_3ds_close(&surfaces));
     surfaces.registry=NULL;

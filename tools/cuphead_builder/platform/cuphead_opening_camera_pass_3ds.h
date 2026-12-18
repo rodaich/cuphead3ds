@@ -20,9 +20,13 @@ typedef int (*CupOpeningDescribeCameraSource)(void *,const CupOpeningCpuTicket *
     const CupOpeningSampleRoute *,const unsigned char *,CupOpeningCameraSourceBinding *);
 /* Read-only authority for the live, original plain Blit raster state. */
 typedef int (*CupOpeningAttestPlain)(void *,const CupOpeningSceneTargets *,uint32_t *proof);
+enum { CUP_OPENING_TARGET_EXTERNAL=1, CUP_OPENING_TARGET_SURFACE_OWNED=2 };
 /* The renderer's live camera owner returns its existing wrapper pair plus
  * borrowed destination storage. Resolution may not publish or run another
- * frame. The registry checks lifetime and publishes before taking the lease. */
+ * frame. Return EXTERNAL with explicit destination storage, or SURFACE_OWNED
+ * with a null destination descriptor to bind the exact pair to mounted
+ * compositor storage. Neither mode creates managed wrappers. The registry
+ * checks lifetime and publishes before taking the lease. */
 typedef int (*CupOpeningResolveTargets)(void *,const CupOpeningCameraComponents *,uint32_t,uint32_t,uint32_t,
     unsigned char **,unsigned char **,const CupOpeningRasterSurface **);
 struct CupOpeningDraw3ds;
