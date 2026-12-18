@@ -97,7 +97,7 @@ class TitleBundlePCMTests(unittest.TestCase):
                 {"loader":0x020003b2,"rows":[]},{"loader":0x020003af,"rows":rows})))
             test=tmp/"test.c"
             test.write_text(r"""
-#include "cuphead_title_music_pcm.h"
+#include "cuphead_title_music_play_3ds.h"
 #include <string.h>
 extern const CupStagePcmDiskCatalog cup_title_music_0000_pcm_catalog,cup_title_music_0001_pcm_catalog;
 static unsigned calls;
@@ -139,28 +139,39 @@ int main(int argc,char **argv) {
     unsigned char work[5][256];
     CupTitleMusicWorkspaces w={{work[0],256},{work[1],256},{work[2],256},{work[3],256},{work[4],256}};
     const uint16_t key[]={'c','l','i','p','_','2'};
-    if (argc!=4 ||
+    if (argc!=5 ||
         cup_title_music_pcm_authenticate(catalog,original,1,key,6,1,argv[3],&w)!=selected ||
         cup_title_music_pcm_authenticate(catalog,original,0,key,6,1,argv[3],&w) ||
         cup_title_music_pcm_authenticate(catalog,original,1,key,6,0,argv[3],&w)) return 6;
     w.metadata.data=work[3]+1;
     if (cup_title_music_pcm_authenticate(catalog,original,1,key,6,1,argv[3],&w)) return 7;
     w.metadata.data=work[4];
-    char path[768];
-    if (snprintf(path,sizeof path,"%s/music_clip_2",argv[3])<=0) return 8;
-    FILE *bad=fopen(path,"r+b");
-    if (!bad || fputc(0,bad)==EOF || fclose(bad) ||
-        cup_title_music_pcm_authenticate(catalog,original,1,key,6,1,argv[3],&w)) return 9;
-    if (
-        cup_stage_pcm_file_open(&state,1,argv[1],&cup_title_music_0001_pcm_catalog,0,3,scratch,sizeof scratch)!=CUP_NDSP_PCM16_OK ||
-        cup_stage_pcm_file_pump(&state)!=CUP_NDSP_PCM16_BACKEND_ERROR || calls ||
-        cup_stage_pcm_file_close(&state)!=CUP_NDSP_PCM16_OK ||
-        cup_stage_pcm_file_open(&state,1,argv[1],&cup_title_music_0000_pcm_catalog,0,3,scratch,sizeof scratch)!=CUP_NDSP_PCM16_OK ||
-        cup_stage_pcm_file_close(&state)!=CUP_NDSP_PCM16_OK ||
-        cup_stage_pcm_file_open(&state,1,argv[2],selected->disk,0,3,scratch,sizeof scratch)!=CUP_NDSP_PCM16_OK ||
+    CupTitleBundleRequest request={original->banks[1].rows+1,0x020003afu,1,1};
+    CupTitleBundleRequest wrong_request=request;
+    wrong_request.generation=2;
+    if (cup_title_music_play_open(&state,&wrong_request,original,catalog,argv[3],argv[4],&w,3,scratch,
+            sizeof scratch)!=CUP_NDSP_PCM16_INVALID || state.owner ||
+        cup_title_music_play_open(&state,&request,original,catalog,argv[3],argv[4],&w,3,work[4],
+            sizeof work[4])!=CUP_NDSP_PCM16_INVALID || state.owner)
+        return 8;
+    if (cup_title_music_play_open(&state,&request,original,catalog,argv[3],argv[4],&w,3,scratch,
+            sizeof scratch)!=CUP_NDSP_PCM16_OK ||
         cup_stage_pcm_file_pump(&state)!=CUP_NDSP_PCM16_OK || cup_stage_pcm_file_pump(&state)!=CUP_NDSP_PCM16_OK ||
         cup_stage_pcm_file_pump(&state)!=CUP_STAGE_PCM_EOF || calls!=2 ||
-        cup_stage_pcm_file_close(&state)!=CUP_NDSP_PCM16_OK) return 1;
+        cup_stage_pcm_file_close(&state)!=CUP_NDSP_PCM16_OK) return 9;
+    FILE *bad=fopen(argv[2],"r+b");
+    if (!bad || fputc(0,bad)==EOF || fclose(bad) ||
+        cup_title_music_play_open(&state,&request,original,catalog,argv[3],argv[4],&w,3,scratch,
+            sizeof scratch)!=CUP_NDSP_PCM16_OK ||
+        cup_stage_pcm_file_pump(&state)!=CUP_NDSP_PCM16_BACKEND_ERROR ||
+        calls!=2 || cup_stage_pcm_file_close(&state)!=CUP_NDSP_PCM16_OK) return 10;
+    char path[768];
+    if (snprintf(path,sizeof path,"%s/music_clip_2",argv[3])<=0) return 11;
+    bad=fopen(path,"r+b");
+    if (!bad || fputc(0,bad)==EOF || fclose(bad) ||
+        cup_title_music_pcm_authenticate(catalog,original,1,key,6,1,argv[3],&w) ||
+        cup_title_music_play_open(&state,&request,original,catalog,argv[3],argv[4],&w,3,scratch,
+            sizeof scratch)!=CUP_NDSP_PCM16_BACKEND_ERROR || state.owner || calls!=2) return 12;
     return 0;
 }
 """,encoding="ascii")
@@ -168,7 +179,7 @@ int main(int argc,char **argv) {
             subprocess.run(["cc","-std=c11","-Wall","-Wextra","-Werror","-fsanitize=undefined",
                 "-fno-sanitize-recover=undefined","-I",str(native),"-I",str(platform),str(test),
                 str(tmp/"bundle-sources.c"),str(directory/"music-catalog.c"),str(platform/"cuphead_title_music_pcm.c"),
-                str(platform/"cuphead_title_bundle_file.c"),
+                str(platform/"cuphead_title_bundle_file.c"),str(platform/"cuphead_title_music_play_3ds.c"),
                 *(str(directory/f"music-{i:04}.c") for i in range(2)),
                 *(str(native/name) for name in ("cuphead_stage_pcm_file_3ds.c","cuphead_sha256.c")),
                 "-o",str(exe)],check=True)
@@ -190,6 +201,8 @@ int main(int argc,char **argv) {
             bad=subprocess.run(check,capture_output=True,text=True)
             self.assertEqual((bad.returncode,bad.stdout,bad.stderr),(4,"",""))
             track.write_bytes(correct)
-            subprocess.run([str(exe),*(str(directory/f"music-{i:04}.pcm16") for i in range(2)),str(tmp)],check=True)
+            subprocess.run([str(exe),*(str(directory/f"music-{i:04}.pcm16") for i in range(2)),str(tmp),str(directory)],
+                           check=True)
+            track.write_bytes(correct)
             bad=subprocess.run(check,capture_output=True,text=True)
             self.assertEqual((bad.returncode,bad.stdout,bad.stderr),(3,"",""))
