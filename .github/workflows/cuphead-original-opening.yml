@@ -253,9 +253,9 @@ jobs:
             -I "$native" -isystem "$CUPHEAD_CTRU_SRC/libctru/include" -isystem "$CUPHEAD_CITRO_SRC/include" \
             "$platform"/cuphead_opening_surfaces_3ds{,_test}.c -o "$RUNNER_TEMP/cuphead-opening-surfaces-test"
           "$RUNNER_TEMP/cuphead-opening-surfaces-test"
-          cc -std=gnu11 -Wall -Wextra -Werror -fsanitize=undefined \
+          cc -std=gnu11 -Wall -Wextra -Werror -fsanitize=undefined -no-pie \
             -I "$native" -isystem "$CUPHEAD_CTRU_SRC/libctru/include" \
-            "$platform"/cuphead_start_fx_file_3ds{,_test}.c "$native"/cuphead_{object_arena,start_fx_payload,sha256}.c \
+            "$platform"/cuphead_start_fx_file_3ds{,_test}.c "$native"/cuphead_{object_arena,managed_string,start_fx_cache,start_fx_payload,sha256}.c \
             -o "$RUNNER_TEMP/cuphead-start-fx-file-test"
           "$RUNNER_TEMP/cuphead-start-fx-file-test"
           echo "Opening offscreen camera target: arm11_compile=true fixture=true azahar=false"

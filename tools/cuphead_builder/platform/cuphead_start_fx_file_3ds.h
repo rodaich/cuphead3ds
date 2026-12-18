@@ -6,6 +6,8 @@
 typedef struct CupStartFxFile3ds {
     const struct CupStartFxFile3ds *owner;
     CupStartFxPayload payload;
+    CupStartFxTextureInput input;
+    CupStartFxTextureCache *cache;
     Handle file;
     uint32_t generation,bytes;
     uint8_t busy,used;
@@ -18,6 +20,13 @@ typedef struct CupStartFxFile3ds {
 int cup_start_fx_file_3ds_open(CupStartFxFile3ds *,uint32_t,const char *,
     const CupStartFxTexturePlan *,const CupStartFxPayloadCatalog *,
     unsigned char **,uint32_t,CupStartFxTextureInput *);
+/* Mount this exact file-backed provider into the original Start flow's
+ * textures service (pipeline.boot.textures). Keep the cache address stable
+ * through close. Render callers borrow the corresponding payload only after
+ * original Start published the cached array; stop rendering before close. */
+int cup_start_fx_file_3ds_bind_cache(CupStartFxFile3ds *,CupStartFxTextureCache *);
+CupStartFxPayload *cup_start_fx_file_3ds_payload(CupStartFxFile3ds *,
+    const CupStartFxTextureCache *);
 int cup_start_fx_file_3ds_close(CupStartFxFile3ds *);
 /* Private aggregate C emitted alongside its exact SD sidecar. Use that unit
  * in lieu of the separately emitted order, BC3 and sampler catalogs. */

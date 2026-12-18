@@ -3,6 +3,7 @@
 #include <3ds/result.h>
 #include <3ds/services/fs.h>
 #include <3ds/svc.h>
+#include <stddef.h>
 
 #define CHUNK (UINT32_C(1)<<20)
 
@@ -95,15 +96,37 @@ int cup_start_fx_file_3ds_open(CupStartFxFile3ds *s,uint32_t generation,const ch
         (void)cup_start_fx_file_3ds_close(s);
         return 0;
     }
+    s->input=*out;
     s->used=1;
     return 1;
+}
+
+int cup_start_fx_file_3ds_bind_cache(CupStartFxFile3ds *s,CupStartFxTextureCache *cache)
+{
+    if (!live(s) || !s->used || s->busy || s->payload.busy || s->cache ||
+        s->input.context!=&s->payload ||
+        !cup_start_fx_bind(cache,s->generation,s->payload.plan,&s->input)) return 0;
+    s->cache=cache;
+    return 1;
+}
+
+CupStartFxPayload *cup_start_fx_file_3ds_payload(CupStartFxFile3ds *s,
+    const CupStartFxTextureCache *cache)
+{
+    if (!live(s) || !s->used || !cache || s->cache!=cache ||
+        cache->generation!=s->generation || cache->plan!=s->payload.plan ||
+        cache->input.context!=&s->payload || !s->payload.opened || !cache->cached ||
+        s->busy || s->payload.busy || cache->busy) return NULL;
+    return &s->payload;
 }
 
 int cup_start_fx_file_3ds_close(CupStartFxFile3ds *s)
 {
     /* The file is owned independently of its arena; failures can unbind the
      * arena first, but no in-progress reader may access a closing file. */
-    if (!s || s->owner!=s || !s->file || s->busy || s->payload.busy) return 0;
+    if (!s || s->owner!=s || !s->file || s->busy || s->payload.busy ||
+        (s->cache && s->cache->busy)) return 0;
+    if (s->cache) *s->cache=(CupStartFxTextureCache){0};
     const Handle file=s->file;
     *s=(CupStartFxFile3ds){.used=s->used};
     const int ok=R_SUCCEEDED(FSFILE_Close(file));
