@@ -82,3 +82,71 @@ class LocalTitleTests(unittest.TestCase):
         self.assertEqual(marker.read_text(),"existing")
         self.assertIn("phase=local_output prepared=false",stdout.getvalue())
         self.assertNotIn(str(self.output),stdout.getvalue())
+
+    def test_opening_stages_only_real_page_output_and_keeps_shader_units_private(self):
+        for pages in (True,False):
+            with self.subTest(pages=pages):
+                self.opening_prep(pages=pages, missing_unit=False)
+
+    def test_opening_refuses_reported_success_with_missing_shader_unit(self):
+        self.opening_prep(pages=True,missing_unit=True)
+
+    def test_opening_requires_explicit_toolchain_before_writing(self):
+        with self.assertRaisesRegex(local.LocalTitleError,"local_input"):
+            local.prepare(self.game,self.output,bundle_root=self.bundles,methods=self.methods,
+                          prepare_opening=True,arm11_cc="arm-none-eabi-gcc")
+        self.assertFalse(self.output.exists())
+
+    def opening_prep(self,*,pages,missing_unit):
+        import json
+        from tools.cuphead_builder import cuphead_original_boot_scene as boot
+        from tools.cuphead_builder import cuphead_start_fx_shader_source as shaders
+
+        output=self.output/("with-pages" if pages else "no-pages")
+        self.output.mkdir(exist_ok=True)
+
+        def boot_source(args):
+            self.assertEqual(Path(args[0]),self.data)
+            self.assertEqual(Path(args[args.index("--bundle-root")+1]),self.bundles)
+            for option in ("output","native-source","sprite-native-source"):
+                Path(args[args.index("--private-"+option)+1]).write_bytes(b"fixture")
+            root=Path(args[args.index("--private-page-dir")+1])
+            root.mkdir()
+            (root/"boot-page-catalog.c").write_bytes(b"private fixture")
+            (root/"boot-textures.json").write_text(json.dumps({
+                "build_index":0,"texture_dimensions":[["fixture",[1,1]]] if pages else [],
+            }),encoding="ascii")
+            if pages:
+                (root/"boot-pages.bin").write_bytes(b"fixture opening pages")
+            return 0
+
+        def shader_source(args):
+            self.assertEqual(tuple(map(Path,args[:2])),(self.data,self.methods))
+            self.assertEqual(args[args.index("--picasso")+1],"picasso")
+            for option in local.OPENING_PROGRAMS:
+                if not (missing_unit and option=="pica-source"):
+                    Path(args[args.index("--private-"+option)+1]).write_bytes(b"private fixture")
+            return 0
+
+        def prepare():
+            return local.prepare(self.game,output,bundle_root=self.bundles,methods=self.methods,
+                                 prepare_opening=True,arm11_cc="arm-none-eabi-gcc",picasso="picasso")
+
+        with patch.object(local.structure,"main",side_effect=self.title_structure), \
+             patch.object(local.preload,"main",side_effect=self.title_preload), \
+             patch.object(boot,"main",side_effect=boot_source), \
+             patch.object(shaders,"main",side_effect=shader_source):
+            if missing_unit:
+                with self.assertRaisesRegex(local.LocalTitleError,"opening_shaders"):
+                    prepare()
+                self.assertFalse(output.exists())
+                return
+            receipt=prepare()
+        self.assertTrue(receipt["opening_prepared"])
+        self.assertEqual(receipt["opening_pages_staged"],pages)
+        self.assertFalse(receipt["startup_linked"])
+        self.assertFalse(receipt["azahar_boot_verified"])
+        self.assertEqual((output/"sd"/local.BOOT_PAGE_SD).exists(),pages)
+        self.assertTrue((output/"private/opening/opening-vertex.c").is_file())
+        self.assertFalse((output/"private/opening/pages/boot-pages.bin").exists())
+        self.assertFalse(list((output/"sd").rglob("*.c")))

@@ -67,6 +67,21 @@ e dos relatórios privados (`private`). Não publique essas pastas. Este passo
 prepara texturas, bundles e áudio; não valida inicialização no Azahar, não gera
 `.cia` e não substitui a implementação do runtime.
 
+Para preparar também a cena de abertura original (cena 0), coloque
+`arm-none-eabi-gcc` e `picasso` do devkitPro no PATH e instale as
+dependências de validação ARM11. Use uma saída nova:
+
+```powershell
+py -m pip install pyelftools unicorn
+py -m tools.cuphead_builder.cuphead_prepare_local_title "C:\Jogos\Cuphead" --output "C:\Cuphead-Privado\opening-prep" --prepare-opening --arm11-cc arm-none-eabi-gcc --picasso picasso
+```
+
+A cena 0, o catálogo e os programas do efeito ficam em `private/opening`.
+Se a cena tiver páginas de textura, `boot-pages.bin` vai para
+`sd/3ds/cuphead3ds`. Este modo não captura um quadro ao vivo, não inclui a
+montagem do runtime nem o pacote de texturas Screen-FX e não comprova que
+a abertura apareceu no Azahar.
+
 ## Menu, levels, enemies and bosses: next native-runtime data stage
 
 The full diagnostic also reports **21,183 GameObjects, 14,099 MonoBehaviours,
