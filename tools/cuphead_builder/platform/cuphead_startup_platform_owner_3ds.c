@@ -85,8 +85,13 @@ int cup_startup_provider_mount_3ds_close(CupStartupProviderMount3ds *m,CupOrigin
         (m->state!=MOUNT_ATTACHED && m->state!=MOUNT_PARTIAL && m->state!=MOUNT_DRAINED))
         return 0;
     if (m->state!=MOUNT_DRAINED) {
+        const uint32_t prior=m->state,g=m->platform.generation;
         m->state=MOUNT_DETACHING;
-        m->ops.detach(m->ops.context,boot,services,m->platform.generation);
+        const int drained=m->ops.detach(m->ops.context,boot,services,g);
+        if (drained!=1 || cup_rt_generation()!=g) {
+            m->state=prior;
+            return 0;
+        }
         *services=(CupOriginalDeviceBootServices){0};
         m->state=MOUNT_DRAINED;
     }

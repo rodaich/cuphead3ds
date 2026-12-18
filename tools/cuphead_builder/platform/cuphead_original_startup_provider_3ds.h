@@ -6,12 +6,14 @@
 
 /* Shared lifetime for the platform half of a real provider. The private
  * attach callback still implements the original asset/lifecycle/renderer
- * services; it may not open a scene or replace the arena. Detach must
- * release all partially or fully attached resources before returning. */
+ * services; it may not open a scene or replace the arena. Detach returns 1
+ * only once every borrower is released, including partial attachment.
+ * Return 0 while a GPU/file borrower still owns resources. A retry sees
+ * the same service table and arena; already released borrowers stay released. */
 typedef struct {
     void *context;
     int (*attach)(void *,CupOriginalDeviceBoot *,CupOriginalDeviceBootServices *,uint32_t);
-    void (*detach)(void *,CupOriginalDeviceBoot *,CupOriginalDeviceBootServices *,uint32_t);
+    int (*detach)(void *,CupOriginalDeviceBoot *,CupOriginalDeviceBootServices *,uint32_t);
 } CupStartupProviderMountOps3ds;
 
 typedef struct CupStartupProviderMount3ds {
@@ -26,7 +28,9 @@ typedef struct CupStartupProviderMount3ds {
 /* Fresh zeroed persistent mount, boot and service table; all three must be
  * distinct and exclusively owned by the caller. Even after a failed open,
  * call close with the same boot/table, as the startup adapter already does.
- * Private providers still supply the mandatory prepare/release symbols. */
+ * A refused close retains the SDK/arena; retry only after settling the
+ * remaining borrowers. Private providers still supply prepare/release and
+ * must complete that drain before returning from release. */
 int cup_startup_provider_mount_3ds_open(CupStartupProviderMount3ds *,CupOriginalDeviceBoot *,
     CupOriginalDeviceBootServices *,uint32_t,size_t,const CupStartupProviderMountOps3ds *);
 int cup_startup_provider_mount_3ds_close(CupStartupProviderMount3ds *,CupOriginalDeviceBoot *,
