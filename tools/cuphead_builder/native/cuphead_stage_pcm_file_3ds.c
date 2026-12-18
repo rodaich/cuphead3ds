@@ -6,6 +6,13 @@
 #define MAX_BLOCKS 16384u
 #define MAX_CLIPS 256u
 
+static int distinct_storage(const CupStagePcmFile *state,const void *scratch,uint32_t bytes)
+{
+    const uintptr_t a=(uintptr_t)state,b=(uintptr_t)scratch;
+    return a && b && bytes && sizeof *state<=UINTPTR_MAX-a && bytes<=UINTPTR_MAX-b &&
+        (a+sizeof *state<=b || b+bytes<=a);
+}
+
 int cup_stage_pcm_file_open(CupStagePcmFile *s,uint32_t generation,
     const char *path,const CupStagePcmDiskCatalog *catalog,uint32_t clip_index,uint32_t channel,
     void *scratch,uint32_t scratch_bytes)
@@ -14,7 +21,7 @@ int cup_stage_pcm_file_open(CupStagePcmFile *s,uint32_t generation,
         !path || !catalog || !catalog->blocks || !catalog->clips ||
         !catalog->bank_bytes || catalog->bank_bytes>MAX_BYTES ||
         catalog->block_count>MAX_BLOCKS || catalog->clip_count>MAX_CLIPS ||
-        clip_index>=catalog->clip_count || !scratch)
+        clip_index>=catalog->clip_count || !distinct_storage(s,scratch,scratch_bytes))
         return CUP_NDSP_PCM16_INVALID;
     const CupStagePcmDiskClip *c=&catalog->clips[clip_index];
     if ((c->channels!=1u && c->channels!=2u) || c->rate<8000u || c->rate>48000u ||

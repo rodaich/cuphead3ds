@@ -235,6 +235,19 @@ int main(int argc,char **argv) {
         return 13;
     CupTitleMusicPrepared authored={0};
     CupTitleAudioClipFields authored_fields={0};
+    /* A reused staging buffer must not overwrite the publication cells,
+     * even when an authenticated file or callback would later be refused. */
+    union { CupTitleMusicPrepared prepared; CupTitleAudioClipFields fields; unsigned char bytes[256]; } alias;
+    memset(&alias,0,sizeof alias);
+    CupTitleMusicWorkspaces overlapping=w;
+    overlapping.metadata.data=alias.bytes;
+    if (cup_title_music_prepare(&alias.prepared,&request,original,catalog,argv[3],&overlapping)
+            !=CUP_NDSP_PCM16_INVALID ||
+        cup_title_music_prepare_fields(&authored,&request,original,catalog,argv[3],&overlapping,&alias.fields)
+            !=CUP_NDSP_PCM16_INVALID ||
+        cup_title_music_prepare_fields(&alias.prepared,&request,original,catalog,argv[3],&w,&alias.fields)
+            !=CUP_NDSP_PCM16_INVALID || authored.owner || alias.prepared.owner ||
+        alias.fields.rate || alias.bytes[255]) return 25;
     CupTitleMusicPcmTrack wrong_tracks[]={catalog->tracks[0],catalog->tracks[1]};
     CupStagePcmDiskCatalog wrong_disk=*wrong_tracks[1].disk;
     CupStagePcmDiskClip wrong_clip=wrong_disk.clips[0];
@@ -289,6 +302,9 @@ int main(int argc,char **argv) {
     if (cup_title_music_open_bound_clip(&state,&copy,clip,argv[4],3,scratch,sizeof scratch)!=CUP_NDSP_PCM16_INVALID ||
         cup_title_music_open_bound_clip(&state,&bound,decoy,argv[4],3,scratch,sizeof scratch)!=CUP_NDSP_PCM16_INVALID ||
         auth.calls!=2) return 22;
+    if (cup_title_music_open_bound_clip(&state,&bound,clip,argv[4],3,&bound,sizeof bound)!=CUP_NDSP_PCM16_INVALID ||
+        cup_title_music_open_prepared(&state,&prepared,argv[4],3,&prepared,sizeof prepared)!=CUP_NDSP_PCM16_INVALID ||
+        opens!=3 || auth.calls!=2 || bound.owner!=&bound || prepared.owner!=&prepared) return 26;
     auth.live=0;
     if (cup_title_music_open_bound_clip(&state,&bound,clip,argv[4],3,scratch,sizeof scratch)!=CUP_NDSP_PCM16_INVALID ||
         opens!=3 || state.owner || auth.calls!=3) return 23;

@@ -83,6 +83,12 @@ int main(int argc,char **argv) {
     CupStagePcmFile state={0};
     if (argc!=2 || !cup_rt_bind_arena(arena,sizeof arena)) return 1;
     const uint32_t g=cup_rt_generation();
+    union { CupStagePcmFile stream; unsigned char scratch[16384]; } alias={0};
+    if (cup_stage_pcm_file_open(&alias.stream,g,argv[1],&cup_root_pack_pcm_catalog,0,3,
+            alias.scratch,sizeof alias.scratch)!=CUP_NDSP_PCM16_INVALID || alias.stream.owner ||
+        cup_stage_pcm_file_open(&alias.stream,g,argv[1],&cup_root_pack_pcm_catalog,0,3,
+            alias.scratch+sizeof alias.stream-1,sizeof alias.scratch/2)!=CUP_NDSP_PCM16_INVALID ||
+        alias.stream.owner) return 13;
     if (cup_stage_pcm_file_open(&state,g,argv[1],&cup_root_pack_pcm_catalog,0,3,scratch,sizeof scratch)
             !=CUP_NDSP_PCM16_OK) return 2;
     if (cup_stage_pcm_file_pump(&state)!=CUP_NDSP_PCM16_BUSY || state.next!=0 ||
