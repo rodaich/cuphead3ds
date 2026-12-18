@@ -116,6 +116,32 @@ CupNdspPcm16Result cup_ndsp_pcm16_submit(uint32_t token,const void *data,uint32_
 CupNdspPcm16Result cup_ndsp_pcm16_close(uint32_t token) {
     return token==5 ? CUP_NDSP_PCM16_OK : CUP_NDSP_PCM16_INVALID;
 }
+typedef struct {
+    CupTitleMusicPrepared *prepared;
+    const CupTitleBundleRequest *request;
+    const CupTitleMusicWorkspaces *work;
+    const char *directory;
+    unsigned calls,reject;
+} ClipProbe;
+
+static int stage_clip(void *context,const CupTitleBundleRow *row,const CupTitleCabObject *object,
+    CupTitleBundleReadObject read,void *reader)
+{
+    ClipProbe *p=context;
+    char bytes[11];
+    unsigned char unchanged=0x7eu;
+    if (row!=p->request->row || object->class_id!=83u || object->path_id_bits!=UINT64_MAX-1u ||
+        object->bytes!=sizeof bytes || !read(reader,0,bytes,sizeof bytes) ||
+        memcmp(bytes,"Clip object",sizeof bytes) ||
+        read(reader,object->bytes,&unchanged,1u) || unchanged!=0x7eu ||
+        cup_title_music_prepare(p->prepared,p->request,&cup_original_title_bundles,
+            &cup_original_title_music_pcm,p->directory,p->work)!=CUP_NDSP_PCM16_INVALID ||
+        p->prepared->owner || opens || calls)
+        return 0;
+    ++p->calls;
+    return p->reject?0:1;
+}
+
 int main(int argc,char **argv) {
     CupStagePcmFile state={0};
     const CupTitleBundleCatalog *original=&cup_original_title_bundles;
@@ -151,7 +177,12 @@ int main(int argc,char **argv) {
     CupTitleBundleRequest wrong_request=request;
     wrong_request.generation=2;
     CupTitleMusicPrepared prepared={0};
-    if (cup_title_music_prepare(&prepared,&request,original,catalog,argv[3],&w)!=CUP_NDSP_PCM16_OK ||
+    ClipProbe probe={&prepared,&request,&w,argv[3],0,1};
+    if (cup_title_music_prepare_clip(&prepared,&request,original,catalog,argv[3],&w,stage_clip,&probe)
+            !=CUP_NDSP_PCM16_BACKEND_ERROR || probe.calls!=1 || prepared.owner || prepared.preparing) return 18;
+    probe.reject=0;
+    if (cup_title_music_prepare_clip(&prepared,&request,original,catalog,argv[3],&w,stage_clip,&probe)
+            !=CUP_NDSP_PCM16_OK || probe.calls!=2 ||
         !prepared.track || opens || calls ||
         cup_title_music_prepare(&prepared,&request,original,catalog,argv[3],&w)!=CUP_NDSP_PCM16_INVALID)
         return 13;

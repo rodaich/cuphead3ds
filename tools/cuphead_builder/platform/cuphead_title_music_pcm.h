@@ -30,6 +30,12 @@ typedef CupTitleBundleWorkspaces CupTitleMusicWorkspaces;
 const CupTitleMusicPcmTrack *cup_title_music_pcm_authenticate(const CupTitleMusicPcmCatalog *,
     const CupTitleBundleCatalog *,uint32_t ordinal,const uint16_t *,uint32_t key_units,uint32_t location,
     const char *bundle_directory,const CupTitleMusicWorkspaces *);
+/* Same exact typed join, with a scoped observer on the open CAB AudioClip.
+ * The callback stages any decoded fields; it may not publish until the
+ * bundle is closed and the function returns a track. Null visitor is allowed. */
+const CupTitleMusicPcmTrack *cup_title_music_pcm_visit(const CupTitleMusicPcmCatalog *,
+    const CupTitleBundleCatalog *,uint32_t,const uint16_t *,uint32_t,uint32_t,const char *,
+    const CupTitleMusicWorkspaces *,CupTitleBundleVisitObject,void *,CupTitleCabObjectWorkspace *);
 /* Optional private sizing probe; confirms the exact reported CAB scratch
  * capacities by doing the real lookup with them before returning. */
 const CupTitleMusicPcmTrack *cup_title_music_pcm_authenticate_measured(const CupTitleMusicPcmCatalog *,

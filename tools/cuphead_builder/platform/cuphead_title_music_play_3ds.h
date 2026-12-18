@@ -8,6 +8,7 @@ typedef struct CupTitleMusicPrepared {
     const struct CupTitleMusicPrepared *owner;
     const CupTitleMusicPcmTrack *track;
     uint32_t generation;
+    uint8_t preparing;
 } CupTitleMusicPrepared;
 
 /* Authenticate the original AudioClip route once during preload. No PCM
@@ -16,6 +17,13 @@ typedef struct CupTitleMusicPrepared {
 int cup_title_music_prepare(CupTitleMusicPrepared *,const CupTitleBundleRequest *,
     const CupTitleBundleCatalog *,const CupTitleMusicPcmCatalog *,
     const char *bundle_directory,const CupTitleMusicWorkspaces *);
+
+/* Prepare PCM and stage authored AudioClip fields in one authenticated bundle
+ * visit. Callback borrows are synchronous, non-reentrant, and object-relative.
+ * Commit any staged managed fields only after OK; this never starts NDSP. */
+int cup_title_music_prepare_clip(CupTitleMusicPrepared *,const CupTitleBundleRequest *,
+    const CupTitleBundleCatalog *,const CupTitleMusicPcmCatalog *,
+    const char *bundle_directory,const CupTitleMusicWorkspaces *,CupTitleBundleVisitObject,void *);
 
 /* A real AudioSource playback request can open the prepared track without
  * rereading the UnityFS bundle. Reads PCM from its exact basename and
