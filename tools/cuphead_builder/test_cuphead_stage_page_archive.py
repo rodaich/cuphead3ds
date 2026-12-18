@@ -97,6 +97,15 @@ class StagePageArchiveTests(unittest.TestCase):
             shape=(out/"title-page-geometry.inc").read_text()
             self.assertIn("{{1u,4294967295u,4294967295u,0u},{8u,8u},{0u,0u,8u,8u}",shape)
             self.assertEqual(manifest["texture_links"][0][0][:2],["level1",12])
+            catalog=out/"title-page-catalog.c"
+            self.assertIn("cup_original_title_page_catalog={1u,2u,2u,pages,geometry,routes}",catalog.read_text())
+            if shutil.which("cc"):
+                subprocess.run(["cc","-std=c11","-Wall","-Wextra","-Werror","-c",str(catalog),
+                    "-I",str(Path(__file__).with_name("native")),"-o",str(out/"catalog.o")],check=True)
+            omitted=Path(tmp)/"omitted"
+            with self.assertRaisesRegex(SpriteLinkError,"title_pages_missing_native_routes"):
+                stage.write_bundle(omitted,requests,binds,None,bundle,build_index=1)
+            self.assertFalse(omitted.exists())
 
 
     def test_boot_pages_preserve_exact_renderer_scope_and_allow_no_static_textures(self):

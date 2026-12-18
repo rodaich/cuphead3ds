@@ -164,6 +164,10 @@ to the `cuphead_title_preload_sources` command with `--private-routes` and
 bundles and converted PCM checked against the private preparation receipts.
 It contains no generated C or route reports and is not a runnable build. Do not
 publish this directory; it includes the original game's data.
+The private title materializer also accepts `--private-page-dir` alongside
+`--private-sprite-native-source`. Copy only the resulting `title-pages.bin`
+to the title SD directory; the C catalog and its includes are local build inputs,
+not SD files.
 
 The separate internal `startup-link` target is for the eventual original game,
 not the preview. Run `cuphead boot-scene <game> --private-output boot-scene.json`

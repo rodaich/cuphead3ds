@@ -28,6 +28,7 @@ class TitlePicaSessionTests(unittest.TestCase):
 
 static const CupPicaArchiveRow pages[]=@C@;
 static const CupStageSpritePageRoute routes[]={{{1,2,0},{1,3,0},{3,4,0},{0,0,0}}};
+static const CupPicaPageGeometryRow geometry[]={{{3,4,0,0},{8,8},{0,0,8,8},{0,0,8,8},1,{1,1,1,1}}};
 static const CupRenderObjectKey material_key={1,4,0};
 static const CupSpriteAuthoredLinks original={{1,2,0},{1,3,0},&material_key,1};
 static _Alignas(8) unsigned char arena[8192],scratch[256],slot;
@@ -100,9 +101,25 @@ int main(int argc,char **argv)
     assert(!cup_title_pica_open(&s,&title,pages,1,routes,1,argv[1],scratch,256,256,done,0,&ops,0));
     on=1;
     assert(!cup_title_pica_open(&s,&title,pages,1,routes,1,argv[1],scratch,256,255,done,0,&ops,0));
-    assert(cup_title_pica_open(&s,&title,pages,1,routes,1,argv[1],scratch,256,256,done,0,&ops,0));
+    CupTitlePageCatalog source={0,1,1,pages,geometry,routes};
+#define OPEN() cup_title_pica_open_catalog(&s,&title,&source,argv[1],scratch,256,256,done,0,&ops,0)
+    assert(!OPEN() && !s.owner);
+    source.build_index=1;
+    CupPicaPageGeometryRow wrong=geometry[0];
+    wrong.key.page=1;
+    source.geometry=&wrong;
+    assert(!OPEN() && !s.owner);
+    source.geometry=geometry;
+    CupStageSpritePageRoute bad=routes[0];
+    bad.alpha=(CupRenderObjectKey){4,4,0};
+    source.routes=&bad;
+    assert(!OPEN() && !s.owner);
+    source.routes=routes;
+    assert(OPEN());
+#undef OPEN
     CupPicaPageTicket t={.frame=99};
     assert(cup_title_pica_begin(&s,1u));
+    assert(!cup_title_pica_geometry(&s,&t));
     assert(!cup_title_pica_get(&s,&links,r,asset,CUP_STAGE_SPRITE_ALPHA,0,&t) && !uploaded);
     const CupPicaSpriteVertex vertices[]={{{0,0,0,1},{0,0},{1,1,1,1}},
         {{1,0,0,1},{1,0},{1,1,1,1}},{{0,1,0,1},{0,1},{1,1,1,1}}};
@@ -121,11 +138,13 @@ int main(int argc,char **argv)
     draw.order=4;
     assert(DRAW(x,witnessed) && uploaded==1u && approved==2u && t.frame==1u);
     assert(cup_title_pica_get(&s,&links,r,asset,CUP_STAGE_SPRITE_COLOR,0,&t) && uploaded==1u);
+    assert(cup_title_pica_geometry(&s,&t)==geometry);
     mutate=1;
     assert(!DRAW(x,witnessed) && approved==3u && t.frame==1u);
     mutate=0;
     assert(!DRAW(x,witnessed) && approved==3u);
     assert(cup_title_pica_seal(&s) && cup_title_pica_begin(&s,2u));
+    assert(!cup_title_pica_geometry(&s,&t));
     assert(DRAW(x,witnessed) && uploaded==1u && approved==4u && t.frame==2u);
     assert(cup_u_scene_membership_remove(title.generation,x));
     assert(!DRAW(x,witnessed) && approved==4u);

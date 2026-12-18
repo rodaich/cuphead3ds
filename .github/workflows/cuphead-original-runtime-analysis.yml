@@ -353,6 +353,7 @@ jobs:
             --private-world-plan "$RUNNER_TEMP/private-title-world.json" \
             --private-native-source "$RUNNER_TEMP/private-title-source.c" \
             --private-sprite-native-source "$RUNNER_TEMP/private-title-sprites.c" \
+            --private-page-dir "$RUNNER_TEMP/private-title-pages" \
             --bundle-root "$GAME/Cuphead_Data/StreamingAssets/AssetBundles" --arm11-cc arm-none-eabi-gcc \
             | tee "$title_summary" || status=$?
           python - "$title_summary" <<'PY'
@@ -379,17 +380,16 @@ jobs:
           fi
           exit "$status"
 
-      - name: Prepare original title sprite texture pages privately
+      - name: Compile the private title PICA catalog
         continue-on-error: true
         run: |
           set -euo pipefail
-          GAME="$(cat /tmp/cuphead-game-path.txt)"
           python -m unittest tools.cuphead_builder.test_cuphead_title_pica_session -v
-          private_dir="$(mktemp -d "$RUNNER_TEMP/private-title-graphics-XXXXXX")"
-          trap 'rm -rf -- "$private_dir"' EXIT
-          python -m tools.cuphead_builder.cuphead_stage_page_archive "$GAME" \
-            "$RUNNER_TEMP/private-title-world.json" --private-output-dir "$private_dir/pages" \
-            --bundle-root "$GAME/Cuphead_Data/StreamingAssets/AssetBundles"
+          arm-none-eabi-gcc -march=armv6k -marm -mfloat-abi=hard -mfpu=vfp -ffreestanding \
+            -std=c11 -Wall -Wextra -Werror -I tools/cuphead_builder/native \
+            -c "$RUNNER_TEMP/private-title-pages/title-page-catalog.c" \
+            -o "$RUNNER_TEMP/private-title-page-catalog.o" >/dev/null 2>&1
+          echo 'Original title PICA catalog: arm11_compile=true drawing=false'
 
       - name: Bind first original scene and its managed bootstrap candidates
         continue-on-error: true

@@ -49,6 +49,47 @@ bool cup_title_pica_open(CupTitlePicaSession *s,const CupTitleSceneRequest *titl
     return true;
 }
 
+static bool page_plane(CupPicaPageKey page,CupRenderObjectKey plane)
+{
+    return page.file==plane.file && page.path_lo==plane.path_lo && page.path_hi==plane.path_hi;
+}
+
+bool cup_title_pica_open_catalog(CupTitlePicaSession *s,const CupTitleSceneRequest *title,
+    const CupTitlePageCatalog *catalog,const char *path,void *scratch,size_t scratch_bytes,size_t budget,
+    bool (*done)(void *,uint32_t,uint64_t),void *device,const CupPicaTextureOps *ops,void *texture)
+{
+    if (!catalog || catalog->build_index!=1u || !catalog->page_count || catalog->page_count>4096u ||
+        !catalog->route_count || catalog->route_count>256u || !catalog->pages ||
+        !catalog->geometry || !catalog->routes) return false;
+    for (uint32_t i=0;i<catalog->page_count;++i) {
+        const CupPicaArchiveRow *p=catalog->pages+i;
+        const CupPicaPageGeometryRow *r=catalog->geometry+i;
+        const CupRenderObjectKey scope={r->key.file,r->key.path_lo,r->key.path_hi};
+        if (!page_plane(p->key,scope) || p->key.page!=r->key.page ||
+            p->width!=r->source_rect[2] || p->height!=r->source_rect[3]) return false;
+        bool found=false;
+        for (uint32_t j=0;j<catalog->route_count && !found;++j)
+            found=page_plane(p->key,catalog->routes[j].color) || page_plane(p->key,catalog->routes[j].alpha);
+        if (!found) return false;
+    }
+    for (uint32_t j=0;j<catalog->route_count;++j) {
+        const CupStageSpritePageRoute *route=catalog->routes+j;
+        const CupRenderObjectKey planes[]={route->color,route->alpha};
+        for (unsigned k=0;k<2u;++k) {
+            if (!planes[k].file && !planes[k].path_lo && !planes[k].path_hi) continue;
+            bool found=false;
+            for (uint32_t i=0;i<catalog->page_count && !found;++i)
+                found=page_plane(catalog->pages[i].key,planes[k]);
+            if (!found) return false;
+        }
+    }
+    if (!cup_title_pica_open(s,title,catalog->pages,catalog->page_count,catalog->routes,catalog->route_count,
+            path?path:CUP_TITLE_PAGE_ARCHIVE_SD,scratch,scratch_bytes,budget,done,device,ops,texture))
+        return false;
+    s->catalog=catalog;
+    return true;
+}
+
 bool cup_title_pica_begin(CupTitlePicaSession *s,uint64_t frame)
 {
     if (!live(s) || s->drawing) return false;
@@ -143,6 +184,17 @@ bool cup_title_pica_submit_draw(CupTitlePicaSession *s,const unsigned char *tran
 }
 #endif
 
+const CupPicaPageGeometryRow *cup_title_pica_geometry(CupTitlePicaSession *s,const CupPicaPageTicket *ticket)
+{
+    if (!live(s) || !s->catalog || !cup_pica_pages_ticket_slot(&s->cache,ticket)) return 0;
+    for (uint32_t i=0;i<s->catalog->page_count;++i) {
+        const CupPicaPageGeometryRow *row=s->catalog->geometry+i;
+        const CupRenderObjectKey scope={row->key.file,row->key.path_lo,row->key.path_hi};
+        if (page_plane(ticket->key,scope) && ticket->key.page==row->key.page) return row;
+    }
+    return 0;
+}
+
 void *cup_title_pica_borrow(CupTitlePicaSession *s,const CupPicaPageTicket *ticket)
 {
     if (!live(s)) return 0;
@@ -163,6 +215,7 @@ bool cup_title_pica_close(CupTitlePicaSession *s)
     s->generation=0;
     s->title=0;
     s->routes=0;
+    s->catalog=0;
     s->route_count=0;
     s->frame_revision=0;
     return closed;

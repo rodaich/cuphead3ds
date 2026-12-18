@@ -4,6 +4,7 @@
 #include "cuphead_stage_sprite_pages.h"
 #include "cuphead_pica_page_archive.h"
 #include "cuphead_pica_sprite_draw.h"
+#include "cuphead_title_page_catalog.h"
 
 
 typedef struct CupTitlePicaSession {
@@ -13,6 +14,7 @@ typedef struct CupTitlePicaSession {
     CupPicaPageCache cache;
     uint32_t generation,route_count,frame_revision;
     const CupStageSpritePageRoute *routes;
+    const CupTitlePageCatalog *catalog;
     bool drawing;
 } CupTitlePicaSession;
 
@@ -23,9 +25,15 @@ bool cup_title_pica_open(CupTitlePicaSession *,const CupTitleSceneRequest *,
     const CupPicaArchiveRow *,uint32_t,const CupStageSpritePageRoute *,uint32_t,
     const char *,void *,size_t,size_t,bool (*)(void *,uint32_t,uint64_t),void *,
     const CupPicaTextureOps *,void *);
+/* Open the exact title catalog emitted beside the private PICA archive. */
+bool cup_title_pica_open_catalog(CupTitlePicaSession *,const CupTitleSceneRequest *,
+    const CupTitlePageCatalog *,const char *path,void *,size_t,size_t,
+    bool (*)(void *,uint32_t,uint64_t),void *,const CupPicaTextureOps *,void *);
 bool cup_title_pica_begin(CupTitlePicaSession *,uint64_t);
 bool cup_title_pica_get(CupTitlePicaSession *,const CupBoundSpriteLinks *,
     const unsigned char *,const unsigned char *,uint32_t plane,uint32_t page,CupPicaPageTicket *);
+/* Borrow authored scanline geometry only for a live, pinned page ticket. */
+const CupPicaPageGeometryRow *cup_title_pica_geometry(CupTitlePicaSession *,const CupPicaPageTicket *);
 void *cup_title_pica_borrow(CupTitlePicaSession *,const CupPicaPageTicket *);
 /* Frame revision is captured at begin; a membership edit requires a
  * fresh frame. Frame authority must independently approve the exact projected UV/geometry,

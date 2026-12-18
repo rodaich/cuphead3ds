@@ -245,10 +245,13 @@ def main(argv=None):
     p.add_argument("--private-world-plan",type=Path)
     p.add_argument("--private-sprite-native-source",type=Path)
     p.add_argument("--bundle-root",type=Path)
+    p.add_argument("--private-page-dir",type=Path)
     p.add_argument("--arm11-cc",default=os.getenv("ARM11_CC"))
     args=p.parse_args(argv)
     if args.private_sprite_native_source and not args.private_native_source:
         p.error("--private-sprite-native-source requires --private-native-source")
+    if args.private_page_dir and not args.private_sprite_native_source:
+        p.error("--private-page-dir requires --private-sprite-native-source")
     try:
         original=read_title_source(args.installation)
         exclusive_write(args.private_output,json.dumps(original,separators=(",",":")).encode("ascii"))
@@ -286,8 +289,17 @@ def main(argv=None):
         from .cuphead_stage_sprite_sources import load_original_stage_renderers,render_private_title_sprite_catalog
         try:
             world=original["structure"]|{"serialized_sha256":original["serialized_sha256"]}
-            rows=load_original_stage_renderers(args.installation,world,bundle_root=args.bundle_root)
-            exclusive_write(args.private_sprite_native_source,render_private_title_sprite_catalog(batch,rows))
+            if args.private_page_dir:
+                from .cuphead_stage_page_archive import collect,prepare_collected
+                rows,resolver,bundle=collect(args.installation,world,args.bundle_root)
+                sprite_catalog=render_private_title_sprite_catalog(batch,rows)
+                prepared=prepare_collected(args.installation,world,args.private_page_dir,rows,resolver,bundle)
+                print(f"Original title PICA archive: routes={prepared['renderer_rows']} "
+                      f"pages={prepared['packed_pages']} drawing=false")
+            else:
+                rows=load_original_stage_renderers(args.installation,world,bundle_root=args.bundle_root)
+                sprite_catalog=render_private_title_sprite_catalog(batch,rows)
+            exclusive_write(args.private_sprite_native_source,sprite_catalog)
         except (ValueError,TypeError,KeyError,OSError,AttributeError,IndexError,RuntimeError):
             print("Original title sprite catalog: phase=unverified drawing=false")
             return 1

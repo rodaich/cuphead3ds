@@ -134,6 +134,24 @@ def c_boot_catalog(page_count,route_count):
     return "\n".join(lines).encode("ascii")+b"\n"
 
 
+def c_title_catalog(page_count,route_count):
+    """Bind the title SD archive, page geometry and renderer routes together."""
+    need(0<page_count<=4096 and 0<route_count<=256,"title_pages_bad_catalog_counts")
+    lines=['#include "cuphead_title_page_catalog.h"',
+           'static const CupPicaArchiveRow pages[]=',
+           '#include "title-pages.inc"', ';',
+           'static const CupPicaPageGeometryRow geometry[]=',
+           '#include "title-page-geometry.inc"', ';',
+           'static const CupStageSpritePageRoute routes[]=',
+           '#include "title-texture-routes.inc"', ';',
+           f'_Static_assert(sizeof pages/sizeof *pages=={page_count}u,"page count");',
+           f'_Static_assert(sizeof geometry/sizeof *geometry=={page_count}u,"geometry count");',
+           f'_Static_assert(sizeof routes/sizeof *routes=={route_count}u,"route count");',
+           f'const CupTitlePageCatalog cup_original_title_page_catalog={{1u,{page_count}u,{route_count}u,pages,geometry,routes}};']
+    return ("\n".join(lines)+"\n").encode("ascii")
+
+
+
 def write_bundle(directory,requests,bindings,resolver,bundle_source,check_source=None,*,native_routes=None,build_index=12,opening_mesh_emitter=None):
     """Use a fresh output directory inside the user's own private workspace."""
     need(type(build_index) is int and build_index in (0,1,12),"stage_pages_invalid_scene")
@@ -153,6 +171,7 @@ def write_bundle(directory,requests,bindings,resolver,bundle_source,check_source
     shape=named(GEOMETRY_FILE)
     mesh=directory/"boot-page-meshes.c"
     boot_catalog=directory/"boot-page-catalog.c"
+    title_catalog=directory/"title-page-catalog.c"
     try:
         geometry=[]
         def observe(key,page):
@@ -174,12 +193,15 @@ def write_bundle(directory,requests,bindings,resolver,bundle_source,check_source
         if build_index==0:
             need(not pages or (native_routes is not None and bindings),"boot_pages_missing_native_routes")
             exclusive_write(boot_catalog,c_boot_catalog(len(pages),len(bindings) if pages else 0))
+        if build_index==1:
+            need(native_routes is not None and bindings,"title_pages_missing_native_routes")
+            exclusive_write(title_catalog,c_title_catalog(len(pages),len(bindings)))
         if opening_mesh_emitter is not None:
             exclusive_write(mesh,opening_mesh_emitter(geometry).encode("ascii"))
         if check_source is not None:
             check_source()
     except BaseException:
-        for path in (archive,catalog,routes,native,shape,mesh,boot_catalog):
+        for path in (archive,catalog,routes,native,shape,mesh,boot_catalog,title_catalog):
             path.unlink(missing_ok=True)
         directory.rmdir()
         raise
