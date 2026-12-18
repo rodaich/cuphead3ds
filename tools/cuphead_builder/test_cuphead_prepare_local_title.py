@@ -1,5 +1,6 @@
 from contextlib import redirect_stdout
 import io
+import json
 from pathlib import Path
 from tempfile import TemporaryDirectory
 import unittest
@@ -22,7 +23,10 @@ class LocalTitleTests(unittest.TestCase):
         self.bundles.mkdir()
         self.output=root/"output"
         self.methods=root/"methods.jsonl"
-        self.methods.write_text("private fixture",encoding="ascii")
+        self.assembly=self.data/"Managed/Assembly-CSharp.dll"
+        self.method={"assembly":self.assembly.name,"assembly_sha256":local.file_sha(self.assembly),
+                     "metadata_token":"0x06000001"}
+        self.methods.write_text(json.dumps(self.method)+"\n",encoding="ascii")
 
     def title_structure(self,args):
         self.assertEqual(Path(args[0]),self.data)
@@ -52,12 +56,35 @@ class LocalTitleTests(unittest.TestCase):
             receipt=local.prepare(self.game,self.output,bundle_root=self.bundles,methods=self.methods)
         self.assertFalse(receipt["azahar_boot_verified"])
         self.assertFalse(receipt["startup_linked"])
-        self.assertEqual(Path(preload.call_args.args[0][1]),self.methods)
+        self.assertEqual(Path(preload.call_args.args[0][1]).name,"original-game-methods.jsonl")
         scan.assert_not_called()
         self.assertTrue((self.output/"status.json").is_file())
         self.assertTrue((self.output/"private/music/music-0000.c").is_file())
         self.assertFalse((self.output/"private/music/music-0000.pcm16").exists())
         self.assertFalse(list(self.output.rglob("*.3dsx")))
+
+    def test_refuses_legacy_wrong_or_mixed_cached_audits_before_asset_work(self):
+        for rows in ([self.method | {"assembly_sha256": "0"*64}],
+                     [{k:v for k,v in self.method.items() if k!="assembly_sha256"}],
+                     [self.method, self.method | {"metadata_token":"0x06000002","assembly_sha256":"f"*64}],
+                     [self.method,self.method]):
+            with self.subTest(rows=rows), patch.object(local.structure,"main") as structure:
+                self.methods.write_text("".join(json.dumps(row)+"\n" for row in rows),encoding="ascii")
+                with self.assertRaisesRegex(local.LocalTitleError,"managed_methods"):
+                    local.prepare(self.game,self.output,bundle_root=self.bundles,methods=self.methods)
+                self.assertFalse(self.output.exists())
+                structure.assert_not_called()
+
+    def test_rolls_back_if_installed_dll_changes_during_preparation(self):
+        def changed(args):
+            result=self.title_preload(args)
+            self.assembly.write_bytes(b"other installation")
+            return result
+        with patch.object(local.structure,"main",side_effect=self.title_structure), \
+             patch.object(local.preload,"main",side_effect=changed):
+            with self.assertRaisesRegex(local.LocalTitleError,"managed_methods"):
+                local.prepare(self.game,self.output,bundle_root=self.bundles,methods=self.methods)
+        self.assertFalse(self.output.exists())
 
     def test_scans_locally_if_missing_audit_and_rolls_back_partial_output(self):
         def scan(managed,output):
@@ -121,7 +148,8 @@ class LocalTitleTests(unittest.TestCase):
             return 0
 
         def shader_source(args):
-            self.assertEqual(tuple(map(Path,args[:2])),(self.data,self.methods))
+            self.assertEqual(Path(args[0]),self.data)
+            self.assertEqual(json.loads(Path(args[1]).read_text(encoding="ascii")),self.method)
             self.assertEqual(args[args.index("--picasso")+1],"picasso")
             for option in local.OPENING_PROGRAMS:
                 if not (missing_unit and option=="pica-source"):

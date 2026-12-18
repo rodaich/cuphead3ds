@@ -60,7 +60,9 @@ Use uma pasta de saída nova, fora da instalação, com a pasta pai já criada.
 Se os AssetBundles originais da mesma versão estiverem em outra pasta, acrescente
 `--bundle-root "C:\Cuphead-Privado\AssetBundles"`. A opção `--managed-methods`
 reaproveita o arquivo privado `CUPHEAD-MANAGED-METHODS.jsonl` da mesma instalação;
-sem ela, a ferramenta extrai o CIL localmente em uma pasta temporária.
+a auditoria precisa incluir o SHA-256 da DLL em cada linha do jogo. Para relatórios
+antigos sem esse campo, omita a opção: a ferramenta extrai o CIL da instalação
+local em uma pasta temporária.
 
 O resultado separa os dados do SD (`sd/3ds/cuphead3ds/title`) das fontes nativas
 e dos relatórios privados (`private`). Não publique essas pastas. Este passo

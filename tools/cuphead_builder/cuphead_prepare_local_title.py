@@ -12,6 +12,7 @@ from . import cuphead_original_title_source as structure
 from . import cuphead_title_preload_sources as preload
 from .cuphead_stage_index import data_directory
 from .cuphead_original_startup_link import BOOT_PAGE_SD
+from .cuphead_original_boot_scene import file_sha
 from .cuphead_title_sd import plain_dir
 
 PHASES={"local_input","managed_methods","title_structure","title_preload","local_output",
@@ -39,6 +40,28 @@ OPENING_PROGRAMS={
     "grain-source":"grain.c","pica-source":"opening-vertex.c",
     "fragment-source":"opening-fragment.c","cpu-vertex-source":"opening-cpu-vertex.c",
 }
+
+
+def snapshot_game_methods(source, destination, assembly, digest):
+    """Pin an optional cached audit to the actual DLL and one private snapshot."""
+    from .cuphead_arm11_aot import method_id
+
+    seen=set()
+    with source.open(encoding="utf-8") as stream, destination.open("x",encoding="utf-8") as out:
+        for line in stream:
+            if not line.strip():
+                continue
+            row=json.loads(line)
+            need(type(row) is dict,"managed_methods")
+            if row.get("assembly")!=assembly.name:
+                continue
+            need(row.get("assembly_sha256")==digest,"managed_methods")
+            token=method_id(row["metadata_token"])
+            need(token not in seen,"managed_methods")
+            seen.add(token)
+            out.write(line.rstrip("\r\n")+"\n")
+    need(bool(seen) and file_sha(assembly)==digest,"managed_methods")
+    return destination
 
 
 def screen_fx_order_for_source(receipt,source):
@@ -102,6 +125,7 @@ def prepare(installation,output,*,bundle_root=None,methods=None,arm11_cc=None,
         managed=plain_dir(data/"Managed")
         assembly=managed/"Assembly-CSharp.dll"
         need(assembly.is_file() and not assembly.is_symlink() and assembly.stat().st_size>0,phase)
+        image=file_sha(assembly)
         bundles=plain_dir(bundle_root if bundle_root is not None else data/"StreamingAssets"/"AssetBundles")
         output=Path(output).absolute()
         plain_dir(output.parent)
@@ -124,6 +148,9 @@ def prepare(installation,output,*,bundle_root=None,methods=None,arm11_cc=None,
                 need(result["dnfile_available"] and result["dncil_available"] and
                      result["methods_with_il"]>0,phase)
                 methods=scratch/result["il_dump"]
+            else:
+                phase="managed_methods"
+                methods=snapshot_game_methods(methods,scratch/"original-game-methods.jsonl",assembly,image)
             phase="title_structure"
             pages=private/"pages"
             options=[str(data),str(private/"title-source.json"),
@@ -188,6 +215,8 @@ def prepare(installation,output,*,bundle_root=None,methods=None,arm11_cc=None,
                 # single copy of the page payload at the native runtime path.
                 if opening_pages:
                     (boot_pages/BOOT_PAGE_SD.name).rename(output/"sd"/BOOT_PAGE_SD)
+        phase="managed_methods"
+        need(file_sha(assembly)==image,phase)
         phase="local_output"
         receipt={"schema":"cuphead-local-title-prep-v1","sd_relative":"sd/3ds/cuphead3ds/title",
                  "private_native_source":True,"opening_prepared":bool(prepare_opening),
