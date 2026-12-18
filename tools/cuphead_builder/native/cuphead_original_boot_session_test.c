@@ -342,7 +342,8 @@ static int probe_delta(void *ctx,uint32_t *word)
 
 static int test_frame_delta(void)
 {
-    CupBootStartFlow flow={0};
+    /* Fresh process or ARM11 image per case; BSS avoids an implicit libc memset. */
+    static CupBootStartFlow flow;
     FrameDeltaProbe probe={&flow,0x80000000u,0};
     uint32_t dt=99u,other=88u;
     flow.owner=&flow;
