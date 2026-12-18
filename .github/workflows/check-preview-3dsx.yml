@@ -1,0 +1,24 @@
+name: Verify preview 3DSX
+on:
+  workflow_dispatch:
+  push:
+    branches: ['codex/offline-*', feat/cuphead-diagnostic-driven-builder]
+    paths: ['cuphead_preview/**', 'tools/check_preview_3dsx.py', '.github/workflows/check-preview-3dsx.yml']
+permissions:
+  contents: read
+jobs:
+  preview:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    container: devkitpro/devkitarm:latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - run: make -C cuphead_preview
+      - run: python3 tools/check_preview_3dsx.py cuphead_preview/cuphead_preview.3dsx
+      - uses: actions/upload-artifact@v4
+        with:
+          name: verified-preview
+          path: cuphead_preview/cuphead_preview.3dsx
+          if-no-files-found: error
