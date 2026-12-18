@@ -29,9 +29,13 @@ static const CupBootOrderedAwakePlan plan_first={first,2},plan_second={second,2}
 static CupBootOrderedAwakeServices services;
 static int boot(void *ctx,unsigned char *p)
 {
-    if (ctx!=&mode || p!=actor || seen!=(mode==0 ? 8u : 0u)) return 0;
+    if (ctx!=&mode || p!=actor || seen!=(mode==0 ? 8u : mode>=3 ? 86u : 0u)) return 0;
     seen=seen*10u+3u;
     return 1;
+}
+static int disable(void *ctx,unsigned char *p,uint32_t enabled)
+{
+    return ctx==&mode && p==renderer && enabled==0u;
 }
 static int render(void *ctx,unsigned char *p,uint32_t slot,uint32_t tag)
 {
@@ -41,7 +45,15 @@ static int render(void *ctx,unsigned char *p,uint32_t slot,uint32_t tag)
             &services,boot,&mode))
         return 0;
     seen=seen*10u+8u;
+    if (mode==4) return cup_u_set_behaviour_enabled_scoped(renderer,CUP_BOOT_RENDERER,0,disable,&mode);
     return mode!=2 || cup_u_publish_gameobject_active_self(owner,0);
+}
+static int enable(void *ctx,unsigned char *p,uint32_t slot,uint32_t tag)
+{
+    if (ctx!=&mode || p!=renderer || slot!=2 || tag!=CUP_BOOT_RENDERER || seen!=8u)
+        return 0;
+    seen=86u;
+    return 1;
 }
 static int order(const CupSceneComponentRow *x,uint32_t n,uint32_t *out,void *ctx)
 {
@@ -77,6 +89,34 @@ int main(void)
     mode=2;seen=0;
     if (cup_boot_prefab_run_ordered_awake(g,actor,renderer,components,3,&plan_first,&services,boot,&mode) || seen!=8)
         return 6;
+    const CupAuthoredBehaviour flags[]={{actor,0x020003edu,0},{renderer,CUP_BOOT_RENDERER,1}};
+    if (!cup_u_publish_gameobject_active_self(owner,1) ||
+        !cup_u_restore_authored_behaviour_batch(g,flags,2)) return 7;
+    static const CupBootOrderedAwakeRow rows[]={{2,CUP_BOOT_RENDERER},{2,CUP_BOOT_RENDERER},
+        {1,0x020003edu},{1,0x020003edu}};
+    static const uint8_t events[]={CUP_BOOT_LIFECYCLE_AWAKE,CUP_BOOT_LIFECYCLE_ON_ENABLE,
+        CUP_BOOT_LIFECYCLE_AWAKE,CUP_BOOT_LIFECYCLE_ON_ENABLE};
+    static const uint8_t misordered[]={CUP_BOOT_LIFECYCLE_ON_ENABLE,CUP_BOOT_LIFECYCLE_AWAKE,
+        CUP_BOOT_LIFECYCLE_AWAKE};
+    static const uint8_t duplicate[]={CUP_BOOT_LIFECYCLE_AWAKE,CUP_BOOT_LIFECYCLE_AWAKE,
+        CUP_BOOT_LIFECYCLE_AWAKE};
+    const CupBootOrderedAwakePlan first_three={rows,3},all={rows,4};
+    const CupBootActivationPlan bad_order={&first_three,misordered},bad_duplicate={&first_three,duplicate},
+        interleaved={&first_three,events},disabled_enable={&all,events};
+    mode=3;seen=0;
+    if (cup_boot_prefab_run_activation(g,actor,renderer,components,3,&bad_order,&services,enable,boot,&mode) ||
+        cup_boot_prefab_run_activation(g,actor,renderer,components,3,&bad_duplicate,&services,enable,boot,&mode) ||
+        seen) return 8;
+    if (!cup_boot_prefab_run_activation(g,actor,renderer,components,3,&interleaved,&services,enable,boot,&mode) ||
+        seen!=863u) return 9;
+    seen=0;
+    if (cup_boot_prefab_run_activation(g,actor,renderer,components,3,&disabled_enable,&services,enable,boot,&mode) ||
+        seen!=863u) return 10;
+    mode=4;seen=0;
+    uint32_t authored=0,current=1;
+    if (cup_boot_prefab_run_activation(g,actor,renderer,components,3,&interleaved,&services,enable,boot,&mode) ||
+        seen!=8u || !cup_u_read_authored_behaviour_enabled(renderer,&authored) || authored!=1 ||
+        !cup_u_read_current_behaviour_enabled(renderer,&current) || current!=0) return 11;
     return 0;
 }
 """
