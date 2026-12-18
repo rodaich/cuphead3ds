@@ -22,3 +22,57 @@ jobs:
           name: verified-preview
           path: cuphead_preview/cuphead_preview.3dsx
           if-no-files-found: error
+  azahar:
+    needs: preview
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: verified-preview
+      - name: Prepare emulator
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y xvfb xdotool imagemagick libxcb-cursor0 libgl1-mesa-dri
+          curl -fsSL --retry 2 https://github.com/azahar-emu/azahar/releases/download/2127.1.1/azahar.AppImage -o az
+          echo '0338235f2391744ec4ce11b624e5d4b1ff59b344175f91d5e7d7c2c65fd59641  az' | sha256sum -c -
+          chmod +x az
+          ./az --appimage-extract >/dev/null
+      - name: Launch preview and exercise keyboard
+        run: |
+          mkdir evidence
+          cat > smoke.sh <<'EOF'
+          set -eu
+          export LIBGL_ALWAYS_SOFTWARE=1 QT_QPA_PLATFORM=xcb
+          ./squashfs-root/AppRun "$PWD/cuphead_preview.3dsx" >evidence/console.txt 2>&1 &
+          pid=$!
+          trap 'kill "$pid" 2>/dev/null || true' EXIT
+          sleep 6
+          capture(){
+            import -window root "evidence/$1.png"
+            xdotool getwindowfocus getwindowname || true
+            kill -0 "$pid"
+          }
+          capture initial
+          xdotool key Escape
+          sleep 3
+          capture menu
+          xdotool keydown a
+          sleep .4
+          xdotool keyup a
+          sleep 3
+          capture play
+          xdotool keydown Right keydown s
+          sleep .5
+          capture action
+          xdotool keyup Right keyup s
+          test -n "$(find "$HOME/.local/share" -iname '*log*.txt' -path '*azahar*' -print -quit)"
+          cp "$HOME"/.local/share/azahar-emu/log/azahar_log.txt evidence/ || true
+          ! cmp -s evidence/menu.png evidence/play.png
+          EOF
+          xvfb-run -a -s '-screen 0 1024x768x24' bash smoke.sh
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: azahar-evidence
+          path: evidence
