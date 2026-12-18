@@ -52,6 +52,11 @@ typedef struct {
     const CupOpeningCpuTicket *ticket_address;
     CupOpeningCpuTicket ticket;
     uint8_t busy,require_mip_proof,require_catalog;
+    /* A live SDK bank becomes borrowable only after Start publishes its
+       retained managed array. Mutually exclusive with fixed fixture payload. */
+    void *payload_context;
+    CupStartFxPayload *(*borrow_payload)(void *,uint32_t generation);
+    CupStartFxPayload *draw_payload;
 } CupOpeningFxViews;
 
 /* Use as the material half of the CPU view provider. Its owner must use the

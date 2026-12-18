@@ -93,7 +93,8 @@ RUNTIME=frozenset({"cup_3ds_rewired_digital_bind","cup_3ds_rewired_digital_step"
 SD_FX_BIND="cup_original_screen_fx_sd_open"
 SD_FX_OPEN="cup_start_fx_file_3ds_open"
 SD_FX_CLOSE="cup_start_fx_file_3ds_close"
-SD_FX_CACHE={"cup_start_fx_file_3ds_bind_cache","cup_start_fx_file_3ds_payload"}
+SD_FX_CACHE={"cup_start_fx_file_3ds_bind_cache","cup_start_fx_file_3ds_bind_views"}
+SD_FX_RENDER={"cup_start_fx_file_3ds_payload"}
 SUPPORT=frozenset({"cup_levels_verified_source","cup_root_pack_forest_contract",SD_FX_BIND}) | BOOT_PAGE_EXPORTS | BOOT_SCENE | TITLE_SCENE | CAMERA_LAYOUT | CAMERA_FOREST | RENDER_DATA
 ENTRY_ADAPTER=frozenset({"cup_original_startup_open","cup_original_startup_tick","cup_original_startup_close",
                     "cup_original_loader_step"})
@@ -111,7 +112,7 @@ ROLES={
          CLONE_BIND,"cup_root_pack_forest_contract","cup_original_title_bind_sprites",SD_FX_BIND,SD_FX_CLOSE} | SD_FX_CACHE |
         SETTINGS_SESSION | {CAMERA_AWAKE,CAMERA_ASSET,"cup_original_opening_renderer_setup_layout"} | SDK_MOUNT | SDK_SURFACES | {CAMERA_MOUNT,ORIGINAL_DRAW_MOUNT,"cup_3ds_rewired_digital_bind","cup_opening_targets_3ds_unmount", CAMERA_INSTANCE}),
 }
-SCHEMA="cuphead-original-startup-link-v31"
+SCHEMA="cuphead-original-startup-link-v32"
 ARM_EXPORT=re.compile(r"^(?:[0-9a-fA-F]+\s+)?([A-Za-z])\s+([A-Za-z_.$][\w.$@]*)$")
 SHA=re.compile(r"[0-9a-f]{64}")
 
@@ -270,7 +271,7 @@ def stage_page_archive(path,expected,destination=None,*,scope):
                 raise
 
 
-LINK_REQUIRED={CAMERA_COMPOSE,CAMERA_MOUNT,ORIGINAL_DRAW_MOUNT} | TARGET_REGISTRATION | TARGET_VALIDATION | CAMERA_ROUTES | MATERIAL_RULES | MATERIAL_ATTACH | MANAGED | SETTINGS_METHODS | SETTINGS_SESSION | CLONE_METHODS | RUNTIME | SUPPORT | PROVIDER | ENTRY_ADAPTER | SDK_MOUNT | SDK_SURFACES | TITLE_LOADER | DEVICE_BOOT | CAMERA_METHODS | CAMERA_ENGINE | RENDER_METHODS | SD_FX_CACHE | {SD_FX_OPEN,SD_FX_CLOSE,"main","aptMainLoop","cup_3ds_hid_poll"}
+LINK_REQUIRED={CAMERA_COMPOSE,CAMERA_MOUNT,ORIGINAL_DRAW_MOUNT} | TARGET_REGISTRATION | TARGET_VALIDATION | CAMERA_ROUTES | MATERIAL_RULES | MATERIAL_ATTACH | MANAGED | SETTINGS_METHODS | SETTINGS_SESSION | CLONE_METHODS | RUNTIME | SUPPORT | PROVIDER | ENTRY_ADAPTER | SDK_MOUNT | SDK_SURFACES | TITLE_LOADER | DEVICE_BOOT | CAMERA_METHODS | CAMERA_ENGINE | RENDER_METHODS | SD_FX_CACHE | SD_FX_RENDER | {SD_FX_OPEN,SD_FX_CLOSE,"main","aptMainLoop","cup_3ds_hid_poll"}
 
 
 def check_link(elf,link_map,nm,*,title_pages=False):

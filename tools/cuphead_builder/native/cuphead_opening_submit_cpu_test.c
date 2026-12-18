@@ -224,6 +224,12 @@ static int fx_describe(void *ctx,const CupOpeningCpuTicket *t,const CupOpeningSa
         .min_filter=CUP_OPENING_POINT,.mag_filter=CUP_OPENING_POINT,.mip_filter=CUP_OPENING_POINT};
     return 1;
 }
+typedef struct { CupStartFxPayload *payload; unsigned ready; } DelayedFx;
+static CupStartFxPayload *borrow_delayed(void *ctx,uint32_t gen)
+{
+    DelayedFx *s=ctx;
+    return s->ready && s->payload->generation==gen ? s->payload : NULL;
+}
 static void strict_material_integration(void) {
     static const char sha[]="0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef";
     const CupStartFxTextureId ids[]={{"fixture",7,4,4,2},{"fixture",8,4,4,2}};
@@ -256,12 +262,17 @@ static void strict_material_integration(void) {
     memcpy(candidates[0].mip.mip_digest,next_mip,32);
     CupOpeningFxMipRule *first=&candidates[1];
     CupOpeningFxMipRules rules={candidates,2};
-    CupOpeningFxViews adapter={.context=&backend,.describe=fx_describe,.payload=&payload,
+    DelayedFx delayed={&payload,0};
+    CupOpeningFxViews adapter={.context=&backend,.describe=fx_describe,
+        .payload_context=&delayed,.borrow_payload=borrow_delayed,
         .encoded=encoded,.rgba=rgba,.encoded_capacity=sizeof encoded,.rgba_capacity=sizeof rgba,
         .rules=&rules,.require_catalog=1};
     backend=(CupOpeningSubmitCpu){.context=&backend,.frame=20,.active=active,.capture=capture,
         .builtin=builtin,.material_texture=resolve,.view=view,.publish=publish};
     assert(cup_opening_fx_views_attach(&adapter,&backend));
+    assert(!cup_opening_submit_cpu(&backend,generation,epoch,&source,&destination,material,1,&numeric));
+    assert(!adapter.draw_payload && !adapter.ticket_address && !fx_reads);
+    delayed.ready=1;
     adapter.rules=0;
     assert(!cup_opening_submit_cpu(&backend,generation,epoch,&source,&destination,material,1,&numeric));
     assert(!adapter.busy && !backend.current && !fx_reads);

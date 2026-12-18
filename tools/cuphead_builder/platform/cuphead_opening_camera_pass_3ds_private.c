@@ -69,6 +69,11 @@ int cup_original_opening_camera_pass_3ds_bind(CupOpeningCameraPass3ds *pass,
         !disjoint(fx->encoded,fx->encoded_capacity,scanout->bgr,CUP_OPENING_SCANOUT_BYTES) ||
         !disjoint(fx->rgba,fx->rgba_capacity,scanout->bgr,CUP_OPENING_SCANOUT_BYTES)) return 0;
 
+#ifdef __3DS__
+    /* Setup is earlier than Start; the private provider must wire the
+       deferred, file-backed bank, not an already-open fixture payload. */
+    if (fx->payload || !fx->borrow_payload || !fx->payload_context) return 0;
+#endif
     CupOpeningTargets3ds *registry=lease->context;
     if (!registry || registry->owner!=registry || registry->lease!=lease ||
         registry->boot!=draw->boot || registry->offscreen!=draw->offscreen ||

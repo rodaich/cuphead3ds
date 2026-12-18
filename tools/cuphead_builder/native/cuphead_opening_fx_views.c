@@ -68,7 +68,8 @@ int cup_opening_fx_views_attach(CupOpeningFxViews *v,CupOpeningSubmitCpu *submit
 {
     if (!v || !submit || submit->busy || submit->sample_context || submit->material_view ||
         submit->begin_samples || submit->end_samples || (!submit->view && !submit->source_view) || !submit->material_texture ||
-        v->busy || v->ticket_address || v->submit || !v->describe || !v->payload ||
+        v->busy || v->ticket_address || v->submit || !v->describe || (!!v->payload==!!v->borrow_payload) ||
+        (!!v->payload_context!=!!v->borrow_payload) || v->draw_payload ||
         (v->require_catalog && !v->rules) ||
         (v->rules && (!v->rules->rows || !v->rules->count || v->rules->count>CUP_OPENING_FX_MAX_MIP_RULES)) ||
         !v->encoded || !v->encoded_capacity || !v->rgba || !v->rgba_capacity) return 0;
@@ -91,8 +92,13 @@ int cup_opening_fx_views_begin(void *ctx,const CupOpeningCpuTicket *t)
     const CupOpeningFxMipRules *rules=v->rules;
     const uint32_t last=v->pool.key.generation==t->generation ? v->pool.key.draw : 0;
     const CupStartFxDrawKey key={t->generation,t->epoch,t->frame,last+1u};
-    if (last==UINT32_MAX || !cup_start_fx_draw_begin(&v->pool,key,v->payload,
+    v->busy=1;
+    CupStartFxPayload *payload=v->borrow_payload ?
+        v->borrow_payload(v->payload_context,t->generation) : v->payload;
+    v->busy=0;
+    if (last==UINT32_MAX || !cup_start_fx_draw_begin(&v->pool,key,payload,
         v->encoded,v->encoded_capacity,v->rgba,v->rgba_capacity)) return 0;
+    v->draw_payload=payload;
     v->draw_rules=rules;
     v->ticket=*t;
     v->ticket_address=t;
@@ -108,7 +114,7 @@ int cup_opening_fx_views_material(void *ctx,const CupOpeningCpuTicket *t,
         return 0;
     if (!known_site(t,route)) return 0;
     CupStartFxEncodedInfo info;
-    if (!cup_start_fx_payload_info(v->payload,texture,&info) ||
+    if (!cup_start_fx_payload_info(v->draw_payload,texture,&info) ||
         info.format!=12u || !info.mips || info.mips>CUP_START_FX_LINEAR_MIPS) return 0;
     CupOpeningFxViewBinding b={0};
     v->busy=1;
@@ -129,7 +135,7 @@ int cup_opening_fx_views_material(void *ctx,const CupOpeningCpuTicket *t,
         uint32_t row=0;
         /* The active material wrapper selects its own archive row, never
          * whichever entry happened to be first for this shader and sampler. */
-        if (!cup_start_fx_payload_texture_index(v->payload,texture,&row)) return 0;
+        if (!cup_start_fx_payload_texture_index(v->draw_payload,texture,&row)) return 0;
         proof=select_mip(v->draw_rules,t,route,digest,&row,b.first);
         if (!proof) return 0;
     }
@@ -152,5 +158,6 @@ int cup_opening_fx_views_end(void *ctx,const CupOpeningCpuTicket *t)
     if (!exact(v,t) || !cup_start_fx_draw_end(&v->pool,v->pool.key)) return 0;
     v->ticket_address=0;
     v->draw_rules=0;
+    v->draw_payload=0;
     return 1;
 }

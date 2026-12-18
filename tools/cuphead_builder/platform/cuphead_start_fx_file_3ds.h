@@ -1,13 +1,14 @@
 #ifndef CUPHEAD_START_FX_FILE_3DS_H
 #define CUPHEAD_START_FX_FILE_3DS_H
 #include <3ds/types.h>
-#include "cuphead_start_fx_payload.h"
+#include "cuphead_opening_fx_views.h"
 
 typedef struct CupStartFxFile3ds {
     const struct CupStartFxFile3ds *owner;
     CupStartFxPayload payload;
     CupStartFxTextureInput input;
     CupStartFxTextureCache *cache;
+    CupOpeningFxViews *views;
     Handle file;
     uint32_t generation,bytes;
     uint8_t busy,used;
@@ -27,6 +28,9 @@ int cup_start_fx_file_3ds_open(CupStartFxFile3ds *,uint32_t,const char *,
 int cup_start_fx_file_3ds_bind_cache(CupStartFxFile3ds *,CupStartFxTextureCache *);
 CupStartFxPayload *cup_start_fx_file_3ds_payload(CupStartFxFile3ds *,
     const CupStartFxTextureCache *);
+/* Configure views before mounting the original camera. Both owners must
+ * remain live until close. A draw can borrow only after original Start. */
+int cup_start_fx_file_3ds_bind_views(CupStartFxFile3ds *,CupOpeningFxViews *);
 int cup_start_fx_file_3ds_close(CupStartFxFile3ds *);
 /* Private aggregate C emitted alongside its exact SD sidecar. Use that unit
  * in lieu of the separately emitted order, BC3 and sampler catalogs. */

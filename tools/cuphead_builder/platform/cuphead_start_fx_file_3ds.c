@@ -120,12 +120,37 @@ CupStartFxPayload *cup_start_fx_file_3ds_payload(CupStartFxFile3ds *s,
     return &s->payload;
 }
 
+static CupStartFxPayload *borrow_views(void *opaque,uint32_t generation)
+{
+    CupStartFxFile3ds *s=opaque;
+    if (!s || s->generation!=generation || !s->views ||
+        s->views->payload_context!=s || s->views->borrow_payload!=borrow_views) return NULL;
+    return cup_start_fx_file_3ds_payload(s,s->cache);
+}
+
+int cup_start_fx_file_3ds_bind_views(CupStartFxFile3ds *s,CupOpeningFxViews *v)
+{
+    if (!live(s) || !s->used || s->busy || !s->cache || s->views || !v ||
+        v->payload || v->borrow_payload || v->payload_context || v->draw_payload ||
+        v->busy || v->submit || v->ticket_address) return 0;
+    v->payload_context=s;
+    v->borrow_payload=borrow_views;
+    s->views=v;
+    return 1;
+}
+
 int cup_start_fx_file_3ds_close(CupStartFxFile3ds *s)
 {
     /* The file is owned independently of its arena; failures can unbind the
      * arena first, but no in-progress reader may access a closing file. */
     if (!s || s->owner!=s || !s->file || s->busy || s->payload.busy ||
-        (s->cache && s->cache->busy)) return 0;
+        (s->cache && s->cache->busy) ||
+        (s->views && (s->views->busy || s->views->ticket_address || s->views->draw_payload)))
+        return 0;
+    if (s->views) {
+        s->views->payload_context=NULL;
+        s->views->borrow_payload=NULL;
+    }
     if (s->cache) *s->cache=(CupStartFxTextureCache){0};
     const Handle file=s->file;
     *s=(CupStartFxFile3ds){.used=s->used};
