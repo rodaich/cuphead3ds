@@ -737,6 +737,9 @@ static class Program
                 ObserveStartupProgress(game,observer,assembly,true);
                 phase="weave_cuphead_init_prefix_refused";
                 ObserveFullInit(game,observer,assembly,true);
+                phase="weave_startup_prefab_awake_refused";
+                Prefix(game,observer,"CaptureBootCupheadAwake","Cuphead",0x020003ed,0x06000d96);
+                Prefix(game,observer,"CaptureBootRendererAwake","CupheadRenderer",0x02000af9,0x06004411);
                 phase="weave_online_boundary_prefix_refused";
                 ObserveOnlineBoundary(game,observer,assembly,true);
                 phase="weave_opening_blit_refused";
@@ -772,6 +775,9 @@ static class Program
                 ObserveStartupProgress(check,null,assembly,false);
                 phase="weave_cuphead_init_readback_refused";
                 ObserveFullInit(check,null,assembly,false);
+                phase="weave_startup_prefab_awake_readback_refused";
+                CheckPrefix(check,"Cuphead","CaptureBootCupheadAwake",assembly);
+                CheckPrefix(check,"CupheadRenderer","CaptureBootRendererAwake",assembly);
                 phase="weave_online_boundary_readback_refused";
                 ObserveOnlineBoundary(check,null,assembly,false);
                 phase="weave_opening_blit_readback_refused";

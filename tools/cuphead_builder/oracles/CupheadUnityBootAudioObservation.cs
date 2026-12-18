@@ -505,9 +505,55 @@ public static class CupheadUnityBootAudioObservation
     public static void CaptureSteamInit(bool value)
     { StartupMilestone(value?"steam-init-true":"steam-init-false"); }
 
+    // The original IL has adjacent Load and Instantiate calls (sites 1 and 2).
+    // This observes just two entry points in that synchronous window. It is not
+    // a receipt for every component or for the interleaving of OnEnable.
+    [ThreadStatic] private static int bootPrefabAwakeWindow;
+    [ThreadStatic] private static int bootPrefabAwakeOrder;
+
+    private static void CaptureBootPrefabAwake(int role)
+    {
+        if (bootPrefabAwakeWindow!=1) return;
+        int previous=bootPrefabAwakeOrder;
+        if (previous==0) bootPrefabAwakeOrder=role;
+        else if (previous==3-role) bootPrefabAwakeOrder=10*previous+role;
+        else bootPrefabAwakeOrder=-1;
+    }
+
+    public static void CaptureBootCupheadAwake(Component unused)
+    {
+        CaptureBootPrefabAwake(1);
+    }
+
+    public static void CaptureBootRendererAwake(Component unused)
+    {
+        CaptureBootPrefabAwake(2);
+    }
+
+    private static void ObserveBootPrefabWindow(int site)
+    {
+        if (site==1) {
+            if (bootPrefabAwakeWindow!=0) return;
+            bootPrefabAwakeWindow=1;
+            bootPrefabAwakeOrder=0;
+        } else if (site==2 && bootPrefabAwakeWindow==1) {
+            int order=bootPrefabAwakeOrder;
+            // Close before publishing. No marker can be written if Instantiate
+            // did not return or a nested Init invalidated the window.
+            bootPrefabAwakeWindow=0;
+            bootPrefabAwakeOrder=0;
+            string result=order==12?"cuphead_then_renderer":
+                          order==21?"renderer_then_cuphead":"incomplete";
+            Capture("boot-prefab-awake.private.txt",writer=>
+                writer.WriteLine("cuphead-boot-prefab-awake-v1 "+result+"\nend"));
+        }
+    }
+
     public static void CaptureCupheadInit(bool light,int site)
     {
         if (site<0 || site>9) return;
+        if (site==0 && bootPrefabAwakeWindow!=0) bootPrefabAwakeWindow=-1;
+        if (!light) ObserveBootPrefabWindow(site);
         StartupMilestone((light?"light-init-":"full-init-")+site.ToString(CultureInfo.InvariantCulture));
     }
 

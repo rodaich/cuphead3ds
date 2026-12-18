@@ -9,6 +9,23 @@ else:
 
 
 class LaunchStatusTest(unittest.TestCase):
+    def test_prefab_awake_pair_is_bounded_and_does_not_claim_full_order(self):
+        with TemporaryDirectory() as folder:
+            root = Path(folder)
+            receipt = root / "receipts"
+            receipt.mkdir()
+            path = receipt / "boot-prefab-awake.private.txt"
+            self.assertIn("startup_prefab_awake_pair=not_observed", summarize(root))
+            for value in ("cuphead_then_renderer", "renderer_then_cuphead", "incomplete"):
+                path.write_bytes(f"cuphead-boot-prefab-awake-v1 {value}\nend\r\n".encode())
+                self.assertIn(f"startup_prefab_awake_pair={value}", summarize(root))
+            path.write_bytes(b"cuphead-boot-prefab-awake-v1 renderer_then_cuphead\nend\nprivate")
+            self.assertIn("startup_prefab_awake_pair=refused", summarize(root))
+            self.assertNotIn("private", summarize(root))
+            path.write_bytes(b"cuphead-boot-prefab-awake-v1 cuphead_then_renderer\nend\n")
+            path.with_name(path.name + ".duplicate").touch()
+            self.assertIn("startup_prefab_awake_pair=refused", summarize(root))
+
     def test_known_milestones_do_not_echo_private_text(self):
         with TemporaryDirectory() as folder:
             root = Path(folder)

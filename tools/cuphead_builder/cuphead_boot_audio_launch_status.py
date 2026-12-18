@@ -123,6 +123,27 @@ def read_tail(path):
         return ""
 
 
+def prefab_awake_pair(receipt):
+    """Classify only the two observed entries, never a full activation schedule."""
+    leaf = "boot-prefab-awake.private.txt"
+    if any(read_marker(receipt, leaf + "." + state) for state in ("duplicate", "refused")):
+        return "refused"
+    path = receipt / leaf
+    try:
+        if not regular_file(path):
+            return "refused"
+        with path.open("rb") as file:
+            data = file.read(97).replace(b"\r\n", b"\n")
+    except FileNotFoundError:
+        return "not_observed"
+    except OSError:
+        return "refused"
+    for result in ("cuphead_then_renderer", "renderer_then_cuphead", "incomplete"):
+        if data == f"cuphead-boot-prefab-awake-v1 {result}\nend\n".encode("ascii"):
+            return result
+    return "refused"
+
+
 def summarize(root):
     path=root / "unity.private.log"
     log, text = read_log(path)
@@ -153,7 +174,8 @@ def summarize(root):
     return ("log=" + log + " " + " ".join(f"{name}={int(value)}" for name, value in bits.items())
             + f" manager_failure_stage={stage} manager_failure_class={error} roles_failure_class={role_error}"
             + f" startup_init_error={startup_init_errors(exceptions)}"
-            + f" startup_steam_error={startup_init_errors(exceptions,STEAM_FRAME)}")
+            + f" startup_steam_error={startup_init_errors(exceptions,STEAM_FRAME)}"
+            + f" startup_prefab_awake_pair={prefab_awake_pair(receipt)}")
 
 
 def main():

@@ -198,7 +198,7 @@ try {
         throw 'unexpected engine identity'
     }
     $phase = 'ambiguous_startup_instances'
-    if (@(Get-ChildItem -LiteralPath $receipt -Filter '*.duplicate' | Where-Object { $_.Name -cne 'screen-fx.private.txt.duplicate' -and $_.Name -cnotmatch '^title-(boot-start|request|awake|enter|branch|load|clone|cast)\.private\.txt\.duplicate$' }).Count -or
+    if (@(Get-ChildItem -LiteralPath $receipt -Filter '*.duplicate' | Where-Object { $_.Name -cne 'screen-fx.private.txt.duplicate' -and $_.Name -cne 'boot-prefab-awake.private.txt.duplicate' -and $_.Name -cnotmatch '^title-(boot-start|request|awake|enter|branch|load|clone|cast)\.private\.txt\.duplicate$' }).Count -or
         (Test-Path -LiteralPath "$selection.refused")) { throw 'ambiguous selection observation' }
     python -m tools.cuphead_builder.cuphead_title_audio_observation "$receipt" 2>$null
     python -m tools.cuphead_builder.cuphead_boot_audio_launch_status "$Root" 2>$null
