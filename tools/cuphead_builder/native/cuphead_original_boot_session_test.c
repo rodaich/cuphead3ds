@@ -12,7 +12,9 @@ static CupOriginalDeviceBoot device;
 #define session device.session
 #define device_pipeline device.pipeline
 #define title_loader device.title
-static unsigned char *boot,*boot_owner,*boot_transform,*title_owner,*title_transform;
+static unsigned char *boot,*boot_owner,*boot_transform,*title_owner,*title_transform,*title_renderer;
+static unsigned char *title_sprite,*title_material;
+static CupBoundSpriteLinks title_links;
 static uint32_t awake_count, inputs, draws, label, activated, delta_calls, hydration, retired, materialized;
 static unsigned char *wait;
 static unsigned mode;
@@ -159,7 +161,11 @@ static int before_effect(void *opaque,uint32_t g,uint32_t epoch,uint32_t frame)
 }
 static int title_draw(void *opaque,uint32_t g,uint32_t epoch,uint32_t frame)
 {
-    return draw(opaque,g,epoch,frame,1);
+    return cup_original_device_boot_title_sprite(&device,g,epoch,frame,title_renderer)==&title_links &&
+        !cup_original_device_boot_title_sprite(&device,g,epoch,frame+1u,title_renderer) &&
+        !cup_original_device_boot_title_sprite(&device,g,epoch-1u,frame,title_renderer) &&
+        !cup_original_device_boot_title_sprite(&device,g,epoch,frame,boot_renderer) &&
+        draw(opaque,g,epoch,frame,1);
 }
 static int compose(void *opaque,uint32_t g,uint32_t epoch,uint32_t frame,unsigned char *fx,CupOpeningSceneTargets *t)
 {
@@ -353,19 +359,41 @@ static int prepare_opening(void *opaque,const CupVerifiedSceneForestInstance *sc
 
 /* Test-only counterparts of the private builder-generated title translation
  * unit. They never enter the startup device link or emit original data. */
-const CupTitleSceneStructureInfo cup_title_scene_source_info={1u,1u,1u};
+const CupTitleSceneStructureInfo cup_title_scene_source_info={1u,1u,2u};
 static const CupPrefabOwnerSpec title_owners[]={{.payload_bytes=4u,.parent_owner_index=UINT32_MAX,.active_self=1u}};
-static const CupPrefabComponentSpec title_components[]={{0u,CUP_NATIVE_TRANSFORM,4u}};
-const CupSceneForestContract cup_title_scene_forest_contract={1u,1u,1u,1u,title_owners,title_components};
+static const CupPrefabComponentSpec title_components[]={{0u,CUP_NATIVE_TRANSFORM,4u},
+    {0u,CUP_NATIVE_SPRITE_RENDERER,28u}};
+static const CupRenderObjectKey title_material_key={3,11,0};
+static const CupTitleSpriteRow title_sprite_rows[]={
+    {0,1,{{1,2,0},{3,9,0},&title_material_key,1},{1,0,0,0,0,0,{0,0,0,0x3f800000}}}
+};
+static const CupTitleSpriteCatalog title_catalog={1,2,1,title_sprite_rows};
+const CupSceneForestContract cup_title_scene_forest_contract={1u,1u,1u,2u,title_owners,title_components};
 int cup_title_scene_materialize_structure(uint32_t g,unsigned char **owners,uint32_t n,
                                           unsigned char **components,uint32_t c)
 {
-    if (g!=cup_rt_generation() || n!=1u || c!=1u || ++materialized!=1u ||
+    if (g!=cup_rt_generation() || n!=1u || c!=2u || ++materialized!=1u ||
         session.frame!=5u || cup_original_title_loader_step(&title_loader)!=CUP_TITLE_LOADER_REJECT ||
         !init_world(&title_owner,&title_transform)) return 0;
+    title_renderer=cup_rt_new(CUP_NATIVE_SPRITE_RENDERER,cup_u_sprite_renderer_payload_bytes());
+    if (!title_renderer || !cup_u_register(title_renderer,title_owner)) return 0;
     owners[0]=title_owner;
     components[0]=title_transform;
+    components[1]=title_renderer;
     return 1;
+}
+static const unsigned char *resolve_title(void *ctx,uint32_t type,CupRenderObjectKey key)
+{
+    if (ctx!=&hydration || hydration!=2u || retired || key.file!=3 || key.path_hi || mode==5u) return 0;
+    if (type==CUP_U_SPRITE_ASSET && key.path_lo==9) return title_sprite;
+    if (type==CUP_U_MATERIAL_ASSET && key.path_lo==11) return title_material;
+    return 0;
+}
+int cup_original_title_bind_sprites(CupTitleSpriteBindings *bindings,const CupVerifiedSceneForestInstance *scene,
+    CupBoundSpriteLinks *links,uint32_t capacity,CupResolveRenderAsset resolve,void *context)
+{
+    return cup_title_sprites_bind(bindings,&title_catalog,scene,&cup_title_scene_forest_contract,
+                                  links,capacity,resolve,context);
 }
 static int hydrate_title(void *opaque,const CupVerifiedSceneForestInstance *scene)
 {
@@ -380,6 +408,8 @@ static int hydrate_title(void *opaque,const CupVerifiedSceneForestInstance *scen
 static int retire_opening(void *opaque,uint32_t g,uint32_t epoch)
 {
     return opaque==&hydration && g==cup_rt_generation() && epoch==1u && hydration==2u &&
+        cup_title_sprites_read(&title_loader.sprites,title_loader.ticket,title_renderer)==&title_links &&
+        !cup_original_device_boot_title_sprite(&device,g,epoch,session.frame,title_renderer) &&
         ++retired==1u && cup_u_finalize_destroy(boot_renderer) && cup_u_finalize_destroy(boot) &&
         cup_u_finalize_destroy(boot_transform) && cup_u_finalize_destroy(boot_owner);
 }
@@ -401,7 +431,7 @@ int main(int argc,char **argv)
     static const uint8_t excluded[]={0,0,0};
     static const uint32_t root_order[]={0};
     const CupOriginalTitleLoaderServices title_services={&hydration,hydrate_title,retire_opening,
-        activate_title,excluded,root_order,1u,1u,order,0};
+        activate_title,excluded,root_order,2u,1u,order,0,&title_links,1u,resolve_title,&hydration};
     const CupStartFxAnimation clock={&delta_calls,scaled_dt};
     wait=cup_rt_new(CUP_START_WAIT_FOR_SECONDS,4u);
     if (!wait) return 12;
@@ -416,7 +446,9 @@ int main(int argc,char **argv)
     svc.prepare=prepare_opening;
     boot_sprite=cup_u_new_render_asset_identity(CUP_U_SPRITE_ASSET,(CupRenderObjectKey){2,9,0});
     boot_material=cup_u_new_render_asset_identity(CUP_U_MATERIAL_ASSET,(CupRenderObjectKey){2,11,0});
-    if (!boot_sprite || !boot_material) return 31;
+    title_sprite=cup_u_new_render_asset_identity(CUP_U_SPRITE_ASSET,(CupRenderObjectKey){3,9,0});
+    title_material=cup_u_new_render_asset_identity(CUP_U_MATERIAL_ASSET,title_material_key);
+    if (!boot_sprite || !boot_material || !title_sprite || !title_material) return 31;
     svc.opening_sprite_links=&boot_links;
     svc.opening_sprite_capacity=1u;
     svc.opening_resolve_asset=resolve_boot;
@@ -472,6 +504,10 @@ int main(int argc,char **argv)
     sample.frame=6u;
     if (!cup_original_device_boot_tick(&device,&sample) || draws!=3u) return 10;
     const CupOriginalTitleLoadStep step=cup_original_title_loader_step(&title_loader);
+    if (mode==5u)
+        return step==CUP_TITLE_LOADER_FAIL && session.failed && materialized==1u && hydration==2u &&
+            !retired && !activated && !title_links.generation &&
+            cup_u_scene_membership_world_epoch(g)==1u ? 0 : 34;
     if (materialized!=1u || hydration!=2u || retired!=1u || activated!=1u) return 10;
     if (mode==1u) {
         sample.frame=7u;
@@ -486,6 +522,7 @@ int main(int argc,char **argv)
         return !cup_original_device_boot_tick(&device,&sample) && session.failed && draws==3u ? 0 : 33;
     if (!cup_original_device_boot_tick(&device,&sample) || draws!=4u || label!=1u ||
         !cup_original_device_boot_load(&device) ||
+        cup_original_device_boot_title_sprite(&device,g,2u,7u,title_renderer) ||
         !cup_rt_bind_arena(arena,sizeof arena) || cup_original_device_boot_tick(&device,&sample) ||
         cup_original_title_loader_step(&title_loader)!=CUP_TITLE_LOADER_REJECT) return 11;
     return 0;

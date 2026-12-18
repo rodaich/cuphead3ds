@@ -40,7 +40,7 @@ static int frame_input(void *opaque,const Cup3dsHidSample *sample)
 static int frame_draw(void *opaque,uint32_t g,uint32_t epoch,uint32_t frame,uint32_t scene)
 {
     CupOriginalDeviceBoot *d=opaque;
-    if (!live(d) || !d->session.busy || d->opening_drawing || g!=d->generation || frame!=d->session.frame ||
+    if (!live(d) || !d->session.busy || (d->opening_drawing || d->title_drawing) || g!=d->generation || frame!=d->session.frame ||
         epoch!=cup_u_scene_membership_world_epoch(g)) return 0;
     int ok=0;
     if (scene==0u && d->session.phase==CUP_ORIGINAL_BOOT_OPENING) {
@@ -54,7 +54,11 @@ static int frame_draw(void *opaque,uint32_t g,uint32_t epoch,uint32_t frame,uint
             ok=d->draw_before_effect(d->frame_context,g,epoch,frame)==1 && !flow->grain.receiver;
         d->opening_drawing=0;
     } else if (scene==1u && d->session.phase==CUP_ORIGINAL_BOOT_TITLE) {
+        if (!cup_title_scene_request_is_active(&d->session.title)) return 0;
+        d->title_drawing=1;
         ok=d->draw_title(d->frame_context,g,epoch,frame)==1;
+        d->title_drawing=0;
+        ok=ok && cup_title_scene_request_is_active(&d->session.title);
     }
     return ok && live(d) && epoch==cup_u_scene_membership_world_epoch(g);
 }
@@ -165,6 +169,19 @@ const CupBoundSpriteLinks *cup_original_device_boot_opening_sprite(const CupOrig
         !cup_u_scene_contains_live(g,renderer,CUP_NATIVE_SPRITE_RENDERER,
                                    cup_u_get_transform(owner,CUP_NATIVE_TRANSFORM))) return 0;
     return cup_boot_sprites_read(&d->opening_sprites,renderer);
+}
+
+const CupBoundSpriteLinks *cup_original_device_boot_title_sprite(const CupOriginalDeviceBoot *d,
+    uint32_t g,uint32_t epoch,uint32_t frame,const unsigned char *renderer)
+{
+    unsigned char *owner=0;
+    if (!live(d) || !d->title_drawing || !d->session.busy || d->session.phase!=CUP_ORIGINAL_BOOT_TITLE ||
+        !g || g!=d->generation || !epoch || epoch!=d->session.title.published_epoch ||
+        !frame || frame!=d->session.frame || !cup_title_scene_request_is_active(&d->session.title) ||
+        !cup_u_read_component_gameobject(renderer,&owner) || !owner ||
+        !cup_u_scene_contains_live(g,renderer,CUP_NATIVE_SPRITE_RENDERER,
+                                   cup_u_get_transform(owner,CUP_NATIVE_TRANSFORM))) return 0;
+    return cup_title_sprites_read(&d->title.sprites,d->title.ticket,renderer);
 }
 
 static bool opening_sprite_draw_valid(const CupOriginalDeviceBoot *d,uint32_t g,uint32_t epoch,

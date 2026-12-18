@@ -45,6 +45,7 @@ int cup_original_title_loader_bind(CupOriginalTitleLoader *s,CupOriginalBootSess
     if (!s || s->owner || s->generation || s->busy || s->phase!=IDLE ||
         !g || !boot || boot->owner || boot->busy || boot->failed || boot->title.owner ||
         !v || !out || !v->hydrate || !v->retire_opening || !v->activate ||
+        !v->sprite_links || !v->sprite_capacity || !v->resolve_sprite_asset ||
         !v->excluded_by_dontsave || !v->root_slots || !v->order || !p->owners || !p->components ||
         p->build_index!=1u || !i->root_count || i->root_count>i->owner_count ||
         i->owner_count>i->component_count || i->component_count>CUP_TITLE_FOREST_LIMIT ||
@@ -100,7 +101,10 @@ CupOriginalTitleLoadStep cup_original_title_loader_step(CupOriginalTitleLoader *
         return CUP_TITLE_LOADER_WAIT;
     }
     s->boot->busy=s->boot->title.busy=1;
-    const int retired=s->services.retire_opening(s->services.context,g,s->epoch);
+    const int linked=cup_original_title_bind_sprites(&s->sprites,&s->scene,s->services.sprite_links,
+        s->services.sprite_capacity,s->services.resolve_sprite_asset,s->services.sprite_asset_context);
+    const int retired=linked==1 && live(s) && cup_u_scene_membership_world_epoch(g)==s->epoch &&
+        s->services.retire_opening(s->services.context,g,s->epoch)==1;
     s->boot->busy=s->boot->title.busy=0;
     if (retired!=1 || !live(s) ||
         cup_u_scene_membership_world_epoch(g)!=s->epoch ||

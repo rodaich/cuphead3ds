@@ -73,7 +73,7 @@ typedef struct CupOriginalDeviceBoot {
     int (*preload_ready)(void *,uint32_t,const CupTitlePreloadCatalog *);
     unsigned char *owners[CUP_TITLE_FOREST_LIMIT],*components[CUP_TITLE_FOREST_LIMIT];
     uint32_t generation;
-    uint8_t attempted,opening_drawing,opening_sprite_preparing,input_scope_busy;
+    uint8_t attempted,opening_drawing,opening_sprite_preparing,input_scope_busy,title_drawing;
 } CupOriginalDeviceBoot;
 
 /* Requires a fresh live arena plus already bound original resource services.
@@ -84,6 +84,9 @@ int cup_original_device_boot_load(CupOriginalDeviceBoot *);
 /* Only the exact current scene-0 draw may borrow its SpriteRenderer links.
  * A catalog link is not a claim about a dynamically changed sprite/page. */
 const CupBoundSpriteLinks *cup_original_device_boot_opening_sprite(const CupOriginalDeviceBoot *,
+    uint32_t generation,uint32_t epoch,uint32_t frame,const unsigned char *renderer);
+/* Only the active title draw may borrow the exact loaded renderer's links. */
+const CupBoundSpriteLinks *cup_original_device_boot_title_sprite(const CupOriginalDeviceBoot *,
     uint32_t generation,uint32_t epoch,uint32_t frame,const unsigned char *renderer);
 typedef bool (*CupOpeningSpriteAuthority)(void *,uint32_t generation,uint32_t epoch,
     uint32_t frame,uint32_t revision,const CupStageSpritePageRoute *,uint32_t page,

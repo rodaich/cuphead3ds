@@ -3,6 +3,7 @@
 
 #include "cuphead_original_boot_session.h"
 #include "cuphead_title_scene_source.h"
+#include "cuphead_title_sprite_bindings.h"
 
 #define CUP_TITLE_FOREST_LIMIT 256u
 
@@ -23,6 +24,12 @@ typedef struct {
     uint32_t component_count,root_count;
     CupSceneMembershipOrder order;
     void *order_context;
+    /* Persistent caller-owned link storage. After hydrate returns ready the
+     * resolver must already know the original sprite/material handles. */
+    CupBoundSpriteLinks *sprite_links;
+    uint32_t sprite_capacity;
+    CupResolveRenderAsset resolve_sprite_asset;
+    void *sprite_asset_context;
 } CupOriginalTitleLoaderServices;
 
 typedef struct CupOriginalTitleLoader {
@@ -30,6 +37,7 @@ typedef struct CupOriginalTitleLoader {
     CupOriginalBootSession *boot;
     CupOriginalTitleLoaderServices services;
     CupVerifiedSceneForestInstance scene;
+    CupTitleSpriteBindings sprites;
     unsigned char *owners[CUP_TITLE_FOREST_LIMIT],*components[CUP_TITLE_FOREST_LIMIT];
     uint32_t generation,epoch,queued_frame,last_frame,ticket;
     uint8_t phase,busy;
