@@ -33,7 +33,7 @@ jobs:
       - name: Prepare emulator
         run: |
           sudo apt-get update -qq
-          sudo apt-get install -y xvfb xdotool imagemagick libxcb-cursor0 libgl1-mesa-dri libopengl0 libglu1-mesa libxcb-xinerama0 libxcb-icccm4 libxcb-keysyms1 libxcb-render-util0 libxkbcommon-x11-0 libxcb-shape0 libxcb-xkb1 libxcb-image0 libpulse0 libasound2t64 mesa-vulkan-drivers openbox
+          sudo apt-get install -y xvfb xdotool imagemagick libxcb-cursor0 libgl1-mesa-dri libopengl0 libegl1 libegl-mesa0 libglx-mesa0 libjack-jackd2-0 libgbm1 libusb-1.0-0 libwayland-client0 libx11-xcb1 libxcb-dri3-0 libgl1 libxcb-randr0 libxcb-sync1 libxcb-xfixes0 libxcb-shm0 libxcb-util1 libxcb-xinput0 libglu1-mesa libxcb-xinerama0 libxcb-icccm4 libxcb-keysyms1 libxcb-render-util0 libxkbcommon-x11-0 libxcb-shape0 libxcb-xkb1 libxcb-image0 libpulse0 libasound2t64 mesa-vulkan-drivers openbox
           curl -fsSL --retry 2 https://github.com/azahar-emu/azahar/releases/download/2127.1.1/azahar.AppImage -o az
           echo '0338235f2391744ec4ce11b624e5d4b1ff59b344175f91d5e7d7c2c65fd59641  az' | sha256sum -c -
           chmod +x az
