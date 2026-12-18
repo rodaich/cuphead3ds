@@ -532,6 +532,41 @@ static class Program
         entry.Operand=game.ImportReference(hook);
     }
 
+    // Exact original film-grain MoveNext consumes the stock Time.deltaTime.
+    // Observe a duplicate of the returned value, never substitute a clock.
+    static string ObserveOpeningTime(ModuleDefinition game,TypeDefinition observer,string assembly,string scope)
+    {
+        bool original=scope==null;
+        var move=original?(MethodDefinition)game.LookupToken(0x06005b42):
+            game.GetType(scope).Methods.Single(m=>m.Name=="MoveNext" && !m.IsStatic);
+        Require(move.Name=="MoveNext" && move.HasThis && move.HasBody && !move.Body.HasExceptionHandlers &&
+                move.Parameters.Count==0 && move.ReturnType.FullName=="System.Boolean");
+        if (original)
+            Require(move.DeclaringType.MetadataToken.ToUInt32()==0x02000e8a);
+        var getter=move.Body.Instructions.Single(i=>i.OpCode==OpCodes.Call && i.Operand is MethodReference m &&
+            m.Name=="get_deltaTime" && m.DeclaringType.FullName=="UnityEngine.Time" &&
+            m.DeclaringType.Scope.Name=="UnityEngine.CoreModule" && !m.HasThis &&
+            m.Parameters.Count==0 && m.ReturnType.FullName=="System.Single");
+        bool Hook(MethodReference m) => m.Name=="CaptureOpeningDeltaTime" && !m.HasThis &&
+            m.Parameters.Count==1 && m.Parameters[0].ParameterType.FullName=="System.Single" &&
+            m.ReturnType.FullName=="System.Void" &&
+            m.DeclaringType.FullName=="CupheadUnityBootAudioObservation";
+        if (original) {
+            Require(((MethodReference)getter.Operand).MetadataToken.ToUInt32()==0x0a000182);
+            var method=observer.Methods.Single(m=>Hook(m) && m.IsPublic && m.IsStatic && m.HasBody);
+            var il=move.Body.GetILProcessor();
+            var copy=il.Create(OpCodes.Dup);
+            il.InsertAfter(getter,copy);
+            il.InsertAfter(copy,il.Create(OpCodes.Call,game.ImportReference(method)));
+        } else {
+            Require(getter.Next!=null && getter.Next.OpCode==OpCodes.Dup &&
+                    getter.Next.Next!=null && getter.Next.Next.OpCode==OpCodes.Call &&
+                    getter.Next.Next.Operand is MethodReference m && Hook(m) &&
+                    m.DeclaringType.Scope is AssemblyNameReference a && a.Name==assembly);
+        }
+        return move.DeclaringType.FullName;
+    }
+
     static void ObserveFullInit(ModuleDefinition game,TypeDefinition observer,string assembly,bool original)
     {
         var cup=game.Types.Single(t=>t.FullName=="Cuphead");
@@ -701,7 +736,7 @@ static class Program
                 resolver.RemoveSearchDirectory(directory);
             resolver.AddSearchDirectory(managed);
             var parameters=new ReaderParameters { InMemory=true, AssemblyResolver=resolver };
-            string assembly;
+            string assembly,openingClockOwner;
             string[] scope,eventScope;
             using(var game=ModuleDefinition.ReadModule(games,parameters))
             using(var module=ModuleDefinition.ReadModule(helper,parameters)) {
@@ -746,6 +781,8 @@ static class Program
                 ObserveOpeningMaterialBlit(game,observer,assembly,true);
                 phase="weave_opening_plain_blit_refused";
                 ObserveOpeningPlainBlit(game,observer,assembly,true);
+                phase="weave_opening_time_refused";
+                openingClockOwner=ObserveOpeningTime(game,observer,assembly,null);
                 if (args.Length==3) {
                     phase="weave_opening_keys_refused";
                     string keyFile=Path.GetFullPath(args[2]);
@@ -784,6 +821,8 @@ static class Program
                 ObserveOpeningMaterialBlit(check,null,assembly,false);
                 phase="weave_opening_plain_blit_readback_refused";
                 ObserveOpeningPlainBlit(check,null,assembly,false);
+                phase="weave_opening_time_readback_refused";
+                ObserveOpeningTime(check,null,assembly,openingClockOwner);
             }
             phase="weave_replace_refused";
             File.Move(temporary,games,true);

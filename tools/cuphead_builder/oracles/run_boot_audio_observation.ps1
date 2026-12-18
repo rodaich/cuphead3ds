@@ -125,6 +125,7 @@ try {
         $launch.ArgumentList.Add('-nographics')
     } else {
         $launch.Environment['CUPHEAD_GRAPHICAL_READBACK'] = '1'
+        if (!$OpeningTrace) { $launch.Environment['CUPHEAD_OPENING_CLOCK_PROBE'] = '1' }
     }
     if ($OpeningTrace) {
         $phase = 'trace_launcher_unavailable'

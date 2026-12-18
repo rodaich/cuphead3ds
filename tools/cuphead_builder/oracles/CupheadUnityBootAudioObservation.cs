@@ -1033,6 +1033,42 @@ public static class CupheadUnityBootAudioObservation
         }
     }
 
+    // Keep eight distinct scene-0 updates in memory before the first IO.
+    // The sampled scaled word is the one actually returned to the coroutine.
+    private const int OpeningTimeLimit=8;
+    private static readonly int[,] OpeningTime=new int[OpeningTimeLimit,6];
+    private static int OpeningTimeCount;
+
+    public static void CaptureOpeningDeltaTime(float stockDelta)
+    {
+        try {
+            int row=OpeningTimeCount;
+            if (row>=OpeningTimeLimit || Environment.GetEnvironmentVariable("CUPHEAD_OPENING_CLOCK_PROBE")!="1" ||
+                UnityEngine.SceneManagement.SceneManager.GetActiveScene().buildIndex!=0) return;
+            int frame=Time.frameCount;
+            if (frame<0 || (row>0 && frame<=OpeningTime[row-1,0])) return;
+            OpeningTime[row,0]=frame;
+            OpeningTime[row,1]=FloatWord(stockDelta);
+            OpeningTime[row,2]=FloatWord(Time.unscaledDeltaTime);
+            OpeningTime[row,3]=FloatWord(Time.timeScale);
+            OpeningTime[row,4]=FloatWord(Time.maximumDeltaTime);
+            OpeningTime[row,5]=FloatWord(Time.fixedDeltaTime);
+            if (Time.frameCount!=frame) return;
+            if (++OpeningTimeCount!=OpeningTimeLimit) return;
+            Capture("opening-time.private.txt",writer=>{
+                writer.WriteLine("cuphead-opening-coroutine-time-v1");
+                for (int j=0; j<OpeningTimeLimit; ++j) {
+                    writer.Write("T");
+                    for (int k=0; k<6; ++k) Word(writer,OpeningTime[j,k]);
+                    writer.WriteLine();
+                }
+                writer.WriteLine("end");
+            });
+        } catch(Exception) {
+            // Optional observation cannot change the original call or result.
+        }
+    }
+
     public static void ObserveOpeningPlainBlit(Texture source,RenderTexture destination)
     {
         bool trace=Environment.GetEnvironmentVariable("CUPHEAD_OPENING_TRACE_SURFACES")=="1" &&
