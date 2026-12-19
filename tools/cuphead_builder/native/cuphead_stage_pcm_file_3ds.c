@@ -44,7 +44,8 @@ int cup_stage_pcm_file_open(CupStagePcmFile *s,uint32_t generation,
     if (frames!=c->frames) return CUP_NDSP_PCM16_INVALID;
     FILE *file=fopen(path,"rb");
     if (!file) return CUP_NDSP_PCM16_BACKEND_ERROR;
-    if (fseek(file,0,SEEK_END) || ftell(file)!=(long)catalog->bank_bytes) {
+    if (fseek(file,0,SEEK_END) || ftell(file)!=(long)catalog->bank_bytes ||
+        fseek(file,(long)catalog->blocks[c->first_block].offset,SEEK_SET)) {
         fclose(file);
         return CUP_NDSP_PCM16_BACKEND_ERROR;
     }
@@ -55,7 +56,8 @@ int cup_stage_pcm_file_open(CupStagePcmFile *s,uint32_t generation,
         return result;
     }
     s->owner=s;s->file=file;s->catalog=catalog;s->scratch=scratch;s->scratch_bytes=scratch_bytes;
-    s->generation=generation;s->token=token;s->next=c->first_block;s->end=end;s->staged=0;
+    s->generation=generation;s->token=token;s->next=c->first_block;s->end=end;
+    s->staged=0;s->failed=0;
     return CUP_NDSP_PCM16_OK;
 }
 
@@ -63,18 +65,29 @@ int cup_stage_pcm_file_pump(CupStagePcmFile *s)
 {
     if (!s || s->owner!=s || !s->generation || s->generation!=cup_rt_generation())
         return CUP_NDSP_PCM16_INVALID;
+    if (s->failed) return CUP_NDSP_PCM16_BACKEND_ERROR;
     if (s->next==s->end) return CUP_STAGE_PCM_EOF;
     const CupStagePcmDiskBlock *block=&s->catalog->blocks[s->next];
     if (!s->staged) {
-        if (fseek(s->file,(long)block->offset,SEEK_SET) ||
-            fread(s->scratch,1,block->bytes,s->file)!=block->bytes ||
-            !cup_sha256_matches(s->scratch,block->bytes,block->digest))
+        /* Open checked contiguous block ranges. Read sequentially, advancing
+         * the stream once per block even if the DSP queue is full. A short
+         * read, bad digest or failed submission cannot be retried implicitly:
+         * only drain/close is permitted after a terminal error. */
+        if (fread(s->scratch,1,block->bytes,s->file)!=block->bytes ||
+            !cup_sha256_matches(s->scratch,block->bytes,block->digest)) {
+            s->failed=1;
             return CUP_NDSP_PCM16_BACKEND_ERROR;
+        }
         s->staged=1;
     }
     const int result=cup_ndsp_pcm16_submit(s->token,s->scratch,block->bytes,block->frames);
-    if (result!=CUP_NDSP_PCM16_BUSY) s->staged=0;
-    if (result==CUP_NDSP_PCM16_OK) ++s->next;
+    if (result==CUP_NDSP_PCM16_OK) {
+        s->staged=0;
+        ++s->next;
+    } else if (result!=CUP_NDSP_PCM16_BUSY) {
+        s->staged=0;
+        s->failed=1;
+    }
     return result;
 }
 
@@ -84,7 +97,7 @@ int cup_stage_pcm_file_close(CupStagePcmFile *s)
     const int result=cup_ndsp_pcm16_close(s->token);
     if (result!=CUP_NDSP_PCM16_OK) return result;
     const int file_status=fclose(s->file);
-    s->owner=0;s->file=0;s->catalog=0;s->scratch=0;
-    s->generation=0;s->token=0;s->staged=0;
+    *s=(CupStagePcmFile){0};
     return file_status?CUP_NDSP_PCM16_BACKEND_ERROR:CUP_NDSP_PCM16_OK;
 }
+
