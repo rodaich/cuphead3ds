@@ -121,7 +121,7 @@ class TitleBundlePCMTests(unittest.TestCase):
 #include "cuphead_object_arena.h"
 #include <string.h>
 extern const CupStagePcmDiskCatalog cup_title_music_0000_pcm_catalog,cup_title_music_0001_pcm_catalog;
-static unsigned calls,opens;
+static unsigned calls,opens,close_busy,submit_busy,submit_attempts;
 static _Alignas(8) unsigned char arena[4096];
 static unsigned char scratch[16384];
 CupNdspPcm16Result cup_ndsp_pcm16_open(uint32_t ch,uint32_t rate,uint32_t n,uint32_t max,uint32_t *token) {
@@ -131,10 +131,14 @@ CupNdspPcm16Result cup_ndsp_pcm16_open(uint32_t ch,uint32_t rate,uint32_t n,uint
 CupNdspPcm16Result cup_ndsp_pcm16_submit(uint32_t token,const void *data,uint32_t bytes,uint32_t frames) {
     if (token!=5 || (frames!=4096 && frames!=1) || bytes!=frames*4 ||
         memcmp(data,"EFGH",4)) return CUP_NDSP_PCM16_INVALID;
+    ++submit_attempts;
+    if (submit_busy) { --submit_busy;return CUP_NDSP_PCM16_BUSY; }
     ++calls;return CUP_NDSP_PCM16_OK;
 }
 CupNdspPcm16Result cup_ndsp_pcm16_close(uint32_t token) {
-    return token==5 ? CUP_NDSP_PCM16_OK : CUP_NDSP_PCM16_INVALID;
+    if (token!=5) return CUP_NDSP_PCM16_INVALID;
+    if (close_busy) { --close_busy;return CUP_NDSP_PCM16_BUSY; }
+    return CUP_NDSP_PCM16_OK;
 }
 typedef struct {
     CupTitleMusicPrepared *prepared;
@@ -314,11 +318,53 @@ int main(int argc,char **argv) {
         opens!=3 || auth.calls!=3) return 24;
     prepared.source=request.row;
     if (cup_title_music_open_bound_clip(&state,&bound,clip,argv[4],3,scratch,sizeof scratch)!=CUP_NDSP_PCM16_OK ||
-        opens!=4 || auth.calls!=4 || cup_stage_pcm_file_close(&state)!=CUP_NDSP_PCM16_OK ||
-        !cup_rt_bind_arena(arena,sizeof arena) ||
+        opens!=4 || auth.calls!=4 || cup_stage_pcm_file_close(&state)!=CUP_NDSP_PCM16_OK) return 17;
+    CupTitleMusicFrameStream playing={0};
+    if (cup_title_music_frame_start(&playing,&bound,decoy,argv[4],3,scratch,sizeof scratch)!=CUP_NDSP_PCM16_INVALID ||
+        cup_title_music_frame_start(&playing,&bound,clip,argv[4],3,&playing,sizeof playing)!=CUP_NDSP_PCM16_INVALID ||
+        cup_title_music_frame_start(&playing,&bound,clip,argv[4],3,scratch,sizeof scratch)!=CUP_NDSP_PCM16_OK ||
+        opens!=5 || auth.calls!=5 || calls!=3 ||
+        cup_title_music_frame_start(&playing,&bound,clip,argv[4],3,scratch,sizeof scratch)!=CUP_NDSP_PCM16_INVALID)
+        return 27;
+    CupTitleMusicFrameStream moved=playing;
+    if (cup_title_music_frame_tick(&moved,1,1)!=CUP_NDSP_PCM16_INVALID ||
+        cup_title_music_frame_retire(&moved)!=CUP_NDSP_PCM16_INVALID) return 28;
+    const unsigned attempts=submit_attempts;
+    submit_busy=1;
+    close_busy=1;
+    if (cup_title_music_frame_tick(&playing,2,1)!=CUP_NDSP_PCM16_INVALID ||
+        cup_title_music_frame_tick(&playing,1,1)!=CUP_NDSP_PCM16_BUSY ||
+        cup_title_music_frame_tick(&playing,1,1)!=CUP_NDSP_PCM16_INVALID ||
+        submit_attempts!=attempts+1 || calls!=3 || !playing.file.staged ||
+        cup_title_music_frame_tick(&playing,1,2)!=CUP_NDSP_PCM16_BUSY ||
+        !playing.draining || !playing.file.owner || calls!=5 || submit_attempts!=attempts+3 ||
+        cup_title_music_frame_tick(&playing,1,2)!=CUP_NDSP_PCM16_INVALID ||
+        cup_title_music_frame_tick(&playing,1,3)!=CUP_STAGE_PCM_EOF || playing.owner ||
+        cup_title_music_frame_retire(&playing)!=CUP_NDSP_PCM16_OK) return 29;
+    bad=fopen(argv[2],"r+b");
+    if (!bad || fputc(0,bad)==EOF || fclose(bad) ||
+        cup_title_music_frame_start(&playing,&bound,clip,argv[4],3,scratch,sizeof scratch)!=CUP_NDSP_PCM16_OK)
+        return 33;
+    close_busy=1;
+    if (cup_title_music_frame_tick(&playing,1,1)!=CUP_NDSP_PCM16_BUSY ||
+        !playing.draining || submit_attempts!=attempts+3) return 34;
+    bad=fopen(argv[2],"r+b");
+    if (!bad || fputc('E',bad)==EOF || fclose(bad) ||
+        cup_title_music_frame_tick(&playing,1,2)!=CUP_NDSP_PCM16_BACKEND_ERROR ||
+        playing.owner || submit_attempts!=attempts+3) return 35;
+    if (cup_title_music_frame_start(&playing,&bound,clip,argv[4],3,scratch,sizeof scratch)!=CUP_NDSP_PCM16_OK)
+        return 30;
+    submit_busy=1;
+    if (cup_title_music_frame_tick(&playing,1,4)!=CUP_NDSP_PCM16_BUSY || !playing.file.staged ||
+        !cup_rt_bind_arena(arena,sizeof arena)) return 31;
+    close_busy=2;
+    if (cup_title_music_frame_tick(&playing,1,5)!=CUP_NDSP_PCM16_BUSY ||
+        cup_title_music_frame_retire(&playing)!=CUP_NDSP_PCM16_BUSY ||
+        cup_title_music_frame_retire(&playing)!=CUP_NDSP_PCM16_OK ||
+        calls!=5 || submit_attempts!=attempts+4 || playing.owner ||
         cup_title_music_open_bound_clip(&state,&bound,clip,argv[4],3,scratch,sizeof scratch)!=CUP_NDSP_PCM16_INVALID ||
         cup_title_music_open_prepared(&state,&prepared,argv[4],3,scratch,sizeof scratch)!=CUP_NDSP_PCM16_INVALID ||
-        opens!=4 || auth.calls!=4 || state.owner) return 17;
+        opens!=7 || auth.calls!=7 || state.owner) return 32;
     return 0;
 }
 """,encoding="ascii")

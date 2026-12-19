@@ -176,3 +176,72 @@ int cup_title_music_play_open(CupStagePcmFile *stream,const CupTitleBundleReques
     return status==CUP_NDSP_PCM16_OK ?
         cup_title_music_open_prepared(stream,&prepared,pcm_directory,channel,scratch,scratch_bytes) : status;
 }
+
+int cup_title_music_frame_start(CupTitleMusicFrameStream *s,CupTitleMusicClipBinding *clip_binding,
+    const unsigned char *clip,const char *directory,uint32_t channel,void *scratch,uint32_t bytes)
+{
+    if (!s || s->owner || s->file.owner || s->busy || s->draining || s->terminal || s->last_frame ||
+        !spans_disjoint(s,sizeof *s,scratch,bytes) ||
+        !spans_disjoint(s,sizeof *s,clip_binding,sizeof *clip_binding) ||
+        !spans_disjoint(s,sizeof *s,clip_binding->prepared,sizeof *clip_binding->prepared))
+        return CUP_NDSP_PCM16_INVALID;
+    s->owner=s;
+    s->busy=1;
+    const int status=cup_title_music_open_bound_clip(&s->file,clip_binding,clip,directory,channel,scratch,bytes);
+    s->busy=0;
+    if (status!=CUP_NDSP_PCM16_OK) *s=(CupTitleMusicFrameStream){0};
+    return status;
+}
+
+static int close_frame_stream(CupTitleMusicFrameStream *s,int final_status)
+{
+    const int status=cup_stage_pcm_file_close(&s->file);
+    if (!s->file.owner) {
+        *s=(CupTitleMusicFrameStream){0};
+        return status==CUP_NDSP_PCM16_OK?final_status:status;
+    }
+    s->busy=0;
+    return status;
+}
+
+int cup_title_music_frame_tick(CupTitleMusicFrameStream *s,uint32_t generation,uint32_t frame)
+{
+    if (!s || s->owner!=s || s->file.owner!=&s->file || s->busy ||
+        !generation || generation!=s->file.generation || frame<=s->last_frame)
+        return CUP_NDSP_PCM16_INVALID;
+    s->busy=1;
+    s->last_frame=frame;
+    if (!s->draining && generation!=cup_rt_generation()) {
+        s->draining=1;
+        s->terminal=CUP_NDSP_PCM16_INVALID;
+    }
+    if (!s->draining) {
+        /* The backend has two slots. Prime/refill both and allow one extra
+         * probe for EOF or backpressure; do not spin inside the frame. */
+        for (unsigned i=0;i<3u;++i) {
+            const int status=cup_stage_pcm_file_pump(&s->file);
+            if (status==CUP_NDSP_PCM16_OK) continue;
+            if (status==CUP_NDSP_PCM16_BUSY) {
+                s->busy=0;
+                return status;
+            }
+            s->draining=1;
+            s->terminal=(uint8_t)status;
+            break;
+        }
+    }
+    if (s->draining) return close_frame_stream(s,s->terminal);
+    s->busy=0;
+    return CUP_NDSP_PCM16_OK;
+}
+
+int cup_title_music_frame_retire(CupTitleMusicFrameStream *s)
+{
+    if (!s || s->busy || (s->owner && s->owner!=s)) return CUP_NDSP_PCM16_INVALID;
+    if (!s->owner) return !s->file.owner?CUP_NDSP_PCM16_OK:CUP_NDSP_PCM16_INVALID;
+    if (s->file.owner!=&s->file) return CUP_NDSP_PCM16_INVALID;
+    s->busy=1;
+    s->draining=1;
+    s->terminal=CUP_NDSP_PCM16_OK;
+    return close_frame_stream(s,CUP_NDSP_PCM16_OK);
+}

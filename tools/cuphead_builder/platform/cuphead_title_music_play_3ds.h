@@ -75,4 +75,25 @@ int cup_title_music_play_open(CupStagePcmFile *,const CupTitleBundleRequest *,
     const char *bundle_directory,const char *pcm_directory,const CupTitleMusicWorkspaces *,
     uint32_t channel,void *stream_scratch,uint32_t stream_scratch_bytes);
 
+/* A provider-owned, single-channel one-shot stream. Start only on the
+ * actual AudioSource playback request after admitting its exact clip. The
+ * provider retains exclusive scratch/channel until retire succeeds. It must
+ * not model a loop, fade, replacement, or pause using this one-shot API. */
+typedef struct CupTitleMusicFrameStream {
+    const struct CupTitleMusicFrameStream *owner;
+    CupStagePcmFile file;
+    uint32_t last_frame;
+    uint8_t busy,draining,terminal;
+} CupTitleMusicFrameStream;
+
+int cup_title_music_frame_start(CupTitleMusicFrameStream *,CupTitleMusicClipBinding *,
+    const unsigned char *clip,const char *directory,uint32_t channel,void *scratch,uint32_t bytes);
+/* Service once per admitted frame, with bounded work. EOF means the last
+ * queued DSP block has finished and the file is closed. BUSY includes drain
+ * or queue backpressure. Stale generations drain without submitting data. */
+int cup_title_music_frame_tick(CupTitleMusicFrameStream *,uint32_t generation,uint32_t frame);
+/* Stop submitting and wait for buffers the DSP already borrowed. Call
+ * repeatedly on BUSY. No frame advancement is required for retirement. */
+int cup_title_music_frame_retire(CupTitleMusicFrameStream *);
+
 #endif

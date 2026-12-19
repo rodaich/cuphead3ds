@@ -91,15 +91,17 @@ int main(int argc,char **argv) {
         alias.stream.owner) return 13;
     if (cup_stage_pcm_file_open(&state,g,argv[1],&cup_root_pack_pcm_catalog,0,3,scratch,sizeof scratch)
             !=CUP_NDSP_PCM16_OK) return 2;
+    const long next_offset=(long)cup_root_pack_pcm_catalog.blocks[1].offset;
     if (cup_stage_pcm_file_pump(&state)!=CUP_NDSP_PCM16_BUSY || state.next!=0 ||
-        !state.staged || fseek(state.file,37L,SEEK_SET)) return 3;
-    // Every retry must leave the stream position untouched until submission.
+        !state.staged || next_offset<=0 || ftell(state.file)!=next_offset) return 3;
+    // The reader owns the sequential cursor. Retrying a staged block must
+    // leave it at the start of the next block; don't seek behind its back.
     for (unsigned i=1;i<128u;++i) {
         if (cup_stage_pcm_file_pump(&state)!=CUP_NDSP_PCM16_BUSY || state.next!=0 ||
-            !state.staged || ftell(state.file)!=37L) return 8;
+            !state.staged || ftell(state.file)!=next_offset) return 8;
     }
     if (cup_stage_pcm_file_pump(&state)!=CUP_NDSP_PCM16_OK || state.next!=1 ||
-        state.staged || ftell(state.file)!=37L ||
+        state.staged || ftell(state.file)!=next_offset ||
         cup_stage_pcm_file_pump(&state)!=CUP_NDSP_PCM16_OK || state.next!=2 ||
         cup_stage_pcm_file_pump(&state)!=CUP_STAGE_PCM_EOF || tries!=130 || accepted!=2) return 9;
     busy=1;
@@ -119,7 +121,9 @@ int main(int argc,char **argv) {
     if (cup_stage_pcm_file_open(&state,g,argv[1],&cup_root_pack_pcm_catalog,0,3,scratch,sizeof scratch)
             !=CUP_NDSP_PCM16_OK ||
         cup_stage_pcm_file_pump(&state)!=CUP_NDSP_PCM16_BACKEND_ERROR ||
-        state.next!=0 || state.staged || tries!=132 || cup_stage_pcm_file_close(&state)!=CUP_NDSP_PCM16_OK) return 7;
+        state.next!=0 || state.staged || !state.failed ||
+        cup_stage_pcm_file_pump(&state)!=CUP_NDSP_PCM16_BACKEND_ERROR ||
+        tries!=132 || cup_stage_pcm_file_close(&state)!=CUP_NDSP_PCM16_OK) return 7;
     return 0;
 }
 """,encoding="ascii")
