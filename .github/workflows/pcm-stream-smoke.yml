@@ -1,0 +1,101 @@
+name: Native PCM streaming smoke
+on:
+  workflow_dispatch:
+  push:
+    branches: ['codex/offline-pcm-stream', 'feat/cuphead-diagnostic-driven-builder']
+    paths:
+      - 'tools/pcm_stream_smoke/**'
+      - 'tools/cuphead_builder/native/cuphead_stage_pcm_file_3ds.*'
+      - 'tools/cuphead_builder/native/cuphead_ndsp_pcm16_3ds.*'
+      - '.github/workflows/pcm-stream-smoke.yml'
+permissions:
+  contents: read
+
+jobs:
+  host:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - run: bash tools/pcm_stream_smoke/run_host.sh
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    container: devkitpro/devkitarm:latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Compile native ARM11 audio probe
+        run: |
+          set -eux
+          mkdir -p output
+          python3 tools/pcm_stream_smoke/generate.py output
+          n=tools/cuphead_builder/native
+          "$DEVKITARM/bin/arm-none-eabi-gcc" -O2 -Wall -Wextra -Werror -std=gnu11 \
+            -D__3DS__ -march=armv6k -mtune=mpcore -marm -mfloat-abi=hard -mtp=soft \
+            -I "$n" -I output -isystem "$DEVKITPRO/libctru/include" \
+            tools/pcm_stream_smoke/device_test.c \
+            "$n"/cuphead_stage_pcm_file_3ds.c "$n"/cuphead_ndsp_pcm16_3ds.c \
+            "$n"/cuphead_object_arena.c "$n"/cuphead_sha256.c \
+            -specs=3dsx.specs -L"$DEVKITPRO/libctru/lib" -lctru -lm -o output/pcm-stream.elf
+          3dsxtool output/pcm-stream.elf output/pcm-stream.3dsx
+      - uses: actions/upload-artifact@v4
+        with:
+          name: synthetic-pcm-device-test
+          path: |
+            output/pcm-stream.3dsx
+            output/pcm-stream-fixture.pcm
+          if-no-files-found: error
+  azahar:
+    needs: build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: synthetic-pcm-device-test
+      - name: Prepare the validated emulator
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends xvfb xauth libxcb-cursor0 libgl1-mesa-dri libegl1 libopengl0 libxkbcommon-x11-0 libxcb-xinerama0 libxcb-icccm4 libxcb-image0 libxcb-keysyms1 libxcb-render-util0 libpulse0 libjack-jackd2-0 libasound2t64 libvulkan1 libusb-1.0-0 libxrandr2 libxi6 imagemagick
+          curl -fsSL --http1.1 --retry 3 --max-time 180 https://github.com/azahar-emu/azahar/releases/download/2127.1.1/azahar.AppImage -o azahar.AppImage
+          echo '0338235f2391744ec4ce11b624e5d4b1ff59b344175f91d5e7d7c2c65fd59641  azahar.AppImage' | sha256sum -c -
+          chmod +x azahar.AppImage
+      - name: Verify DSP submission and drain
+        run: |
+          set -euo pipefail
+          export XDG_CONFIG_HOME="$PWD/evidence/config" XDG_DATA_HOME="$PWD/evidence/data"
+          export LIBGL_ALWAYS_SOFTWARE=1 APPIMAGE_EXTRACT_AND_RUN=1 SDL_AUDIODRIVER=dummy
+          mkdir -p "$XDG_DATA_HOME/azahar-emu/sdmc"
+          cp pcm-stream-fixture.pcm "$XDG_DATA_HOME/azahar-emu/sdmc/"
+          export REPORT="$XDG_DATA_HOME/azahar-emu/sdmc/pcm-stream-report.txt"
+          xvfb-run -a -s '-screen 0 1280x900x24' bash -e -c '
+            ./azahar.AppImage "$PWD/pcm-stream.3dsx" > evidence/emulator.log 2>&1 &
+            pid=$!
+            trap "kill -KILL $pid 2>/dev/null || true" EXIT
+            for attempt in $(seq 1 60); do
+              if test -s "$REPORT"; then
+                cp "$REPORT" evidence/report.txt
+                cat evidence/report.txt
+                import -window root evidence/screen.png || true
+                grep -Eq "^PCM_STREAM_DEVICE_PASS submitted_blocks=60 submitted_frames=61440 full_queue=[1-9][0-9]* draining=[1-9][0-9]* elapsed_ms=[0-9]+ result=1$" evidence/report.txt
+                exit 0
+              fi
+              kill -0 "$pid" || exit 1
+              sleep 1
+            done
+            import -window root evidence/screen.png || true
+            exit 1
+          '
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: pcm-stream-azahar-evidence
+          path: |
+            evidence/report.txt
+            evidence/screen.png
+            evidence/emulator.log
+            evidence/data/azahar-emu/log/*.txt
