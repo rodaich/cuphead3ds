@@ -131,6 +131,8 @@ static int register_pair(CupOpeningTargets3ds *s,uint32_t epoch,uint32_t frame,u
         cup_rt_typeof(source)!=CUP_U_OPENING_RENDER_TEXTURE ||
         cup_rt_typeof(destination)!=CUP_U_OPENING_RENDER_TEXTURE)
         return 0;
+    const uint32_t revision=cup_u_scene_membership_world_revision(s->generation);
+    if (!revision) return 0;
     s->camera=camera;
     s->target=s->offscreen->target;
     s->depth=s->target->frameBuf.depthBuf;
@@ -139,6 +141,7 @@ static int register_pair(CupOpeningTargets3ds *s,uint32_t epoch,uint32_t frame,u
     s->pair=(CupOpeningTargetPair){source,destination,s->target->frameBuf.colorBuf,d->rgba,frame};
     s->epoch=epoch;
     s->registered_frame=frame;
+    s->scene_revision=revision;
     return 1;
 }
 
@@ -199,6 +202,7 @@ int cup_opening_targets_3ds_read(void *ctx,const CupOpeningCameraComponents *cam
     const CupOpeningTargets3ds *s=ctx;
     CupOpeningCameraComponents observed;
     if (!out || !camera || !context_current(s,g,e) || e!=s->epoch || !s->pair.revision || frame!=s->registered_frame ||
+        !s->scene_revision || s->scene_revision!=cup_u_scene_membership_world_revision(g) ||
         !s->boot->opening_drawing || !s->boot->session.busy ||
         s->boot->session.phase!=CUP_ORIGINAL_BOOT_OPENING || !frame || frame!=s->boot->session.frame ||
         !s->boot->opening_frame.busy || s->boot->opening_frame.failed ||
@@ -208,7 +212,8 @@ int cup_opening_targets_3ds_read(void *ctx,const CupOpeningCameraComponents *cam
         !scaled_storage(s,s->destination) || s->target->frameBuf.colorBuf!=s->pair.source_view ||
         s->target->frameBuf.depthBuf!=s->depth || s->destination->rgba!=s->pair.destination_view ||
         cup_rt_typeof(s->pair.source)!=CUP_U_OPENING_RENDER_TEXTURE ||
-        cup_rt_typeof(s->pair.destination)!=CUP_U_OPENING_RENDER_TEXTURE)
+        cup_rt_typeof(s->pair.destination)!=CUP_U_OPENING_RENDER_TEXTURE ||
+        s->scene_revision!=cup_u_scene_membership_world_revision(g))
         return 0;
     *out=s->pair;
     return 1;

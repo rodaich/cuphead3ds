@@ -8,7 +8,7 @@ static uint8_t pixels[CUP_OPENING_SCANOUT_W*CUP_OPENING_SCANOUT_H*4u],staging[CU
                top[CUP_OPENING_SCANOUT_BYTES];
 static uint8_t raw[CUP_OPENING_SCANOUT_RGBA_BYTES],padded[1616u*240u];
 static unsigned char camera,fx,src,dst,mat;
-static uint32_t g=1,epoch=2,swaps,flushes,format_ok=1,flush_ok=1,camera_live=1;
+static uint32_t g=1,epoch=2,swaps,flushes,format_ok=1,flush_ok=1,camera_live=1,revision=1,invalidate_flush;
 static CupOpeningSceneFrame scene;
 static CupOpeningCameraInstance instance;
 static CupBootRendererAwakeState awake;
@@ -16,6 +16,7 @@ static CupBootRendererSetupLayout layout;
 static CupOpeningScanout3ds out;
 uint32_t cup_rt_generation(void) { return g; }
 uint32_t cup_u_scene_membership_world_epoch(uint32_t x) { return x==g?epoch:0; }
+uint32_t cup_u_scene_membership_world_revision(uint32_t x) { return x==g?revision:0; }
 int cup_opening_camera_instance_read(const CupOpeningCameraInstance *i,const CupBootRendererAwakeState *a,
     const CupBootRendererSetupLayout *l,CupOpeningCameraComponents *x)
 {
@@ -30,13 +31,14 @@ bool gfxIs3D(void) { return false; }
 u8 *gfxGetFramebuffer(gfxScreen_t s,gfx3dSide_t side,u16 *w,u16 *h)
 { assert(s==GFX_TOP && side==GFX_LEFT); *w=240; *h=400; return top; }
 Result GSPGPU_FlushDataCache(const void *p,u32 bytes)
-{ assert(p==top && bytes==sizeof top); ++flushes; return flush_ok?0:-1; }
+{ assert(p==top && bytes==sizeof top); ++flushes; if (invalidate_flush) ++revision; return flush_ok?0:-1; }
 void gfxScreenSwapBuffers(gfxScreen_t s,bool stereo)
 { assert(s==GFX_TOP && !stereo); ++swaps; }
 
 static CupOpeningCpuTicket frame(uint32_t id)
 {
     scene.last_frame=id;
+    scene.frame_revision=revision;
     scene.targets=(CupOpeningSceneTargets){g,epoch,id,&fx,&src,&dst};
     return (CupOpeningCpuTicket){g,epoch,id,1,&src,&dst,&mat};
 }
@@ -129,4 +131,14 @@ int main(void)
     assert(cup_opening_scanout_3ds_stage_plain(&out,targets,&surface) && swaps==1);
     assert(!cup_opening_scanout_3ds_stage(&out,&t,&surface)); /* never mix the two paths */
     assert(cup_opening_scanout_3ds_finish(&out,targets,1) && swaps==2 && flushes==3);
+    t=frame(7);
+    assert(cup_opening_scanout_3ds_stage(&out,&t,&surface));
+    ++revision;
+    assert(!cup_opening_scanout_3ds_finish(&out,targets,1) && swaps==2 && flushes==3);
+    t=frame(8);invalidate_flush=1;
+    assert(cup_opening_scanout_3ds_stage(&out,&t,&surface));
+    assert(!cup_opening_scanout_3ds_finish(&out,targets,1) && swaps==2 && flushes==4);
+    t=frame(9);invalidate_flush=0;
+    assert(cup_opening_scanout_3ds_stage(&out,&t,&surface));
+    assert(cup_opening_scanout_3ds_finish(&out,targets,1) && swaps==3 && flushes==5);
 }

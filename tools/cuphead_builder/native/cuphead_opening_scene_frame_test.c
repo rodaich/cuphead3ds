@@ -7,7 +7,7 @@ static CupBootStartFlow flow;
 static CupOpeningSubmitCpu cpu;
 static unsigned char effect,object,source,dest,material,services_cookie,settings_data,settings_cookie;
 static unsigned mode,composed,finals,commits,submitted,plain_calls,settings_calls;
-static uint32_t generation=7, epoch=11;
+static uint32_t generation=7, epoch=11, revision=1;
 static int filter(void *ctx,const unsigned char *data,uint32_t *out)
 { (void)ctx;(void)data;(void)out;return 0; }
 static const CupStartFxRender unity={.context=&services_cookie,.settings_filter=filter};
@@ -24,6 +24,7 @@ static int boot_settings(void *ctx,unsigned char **out)
 
 uint32_t cup_rt_generation(void) { return generation; }
 uint32_t cup_u_scene_membership_world_epoch(uint32_t g) { return g==generation?epoch:0; }
+uint32_t cup_u_scene_membership_world_revision(uint32_t g) { return g==generation?revision:0; }
 uint32_t cup_rt_typeof(const unsigned char *p) { return p==&effect ? CUP_START_FX_COMPONENT : 0; }
 int cup_u_read_component_gameobject(const unsigned char *p,unsigned char **go) {
     if (p!=&effect) return 0;
@@ -38,9 +39,11 @@ static int compose(void *ctx,uint32_t g,uint32_t e,uint32_t frame,unsigned char 
     *t=(CupOpeningSceneTargets){g,e,frame,fx,&source,&dest};
     if (mode==1) t->destination=&source;
     if (mode==2) ++epoch;
+    if (mode==10) ++revision;
     return 1;
 }
 static int active(void *ctx,const CupOpeningSceneTargets *t) {
+    if (mode==11) ++revision;
     return ctx==&owner && t->frame==flow.frame && t->source==&source && t->destination==&dest;
 }
 static int finish(void *ctx,const CupOpeningSceneTargets *t,int commit) {
@@ -74,7 +77,7 @@ int cup_opening_render_draw_with_scene_services(CupOpeningRenderDraw *draw,const
         return 0;
     }
     assert(data==&settings_data);
-    if (mode>=4) return plain(ctx,generation,e,src,dst);
+    if (mode>=4 && mode!=13) return plain(ctx,generation,e,src,dst);
     return submit(ctx,generation,e,src,dst,&material,1,0);
 }
 int cup_opening_submit_cpu(void *ctx,uint32_t g,uint32_t e,unsigned char *src,unsigned char *dst,
@@ -83,6 +86,7 @@ int cup_opening_submit_cpu(void *ctx,uint32_t g,uint32_t e,unsigned char *src,un
            mat==&material && g==generation && e==epoch && pass==1 && !numeric);
     ++submitted;
     if (mode==3) ++generation;
+    if (mode==13) ++revision;
     return 1;
 }
 
@@ -90,6 +94,7 @@ static int stage_plain(void *ctx,const CupOpeningSceneTargets *t) {
     assert(ctx==&owner && t==&owner.targets && owner.busy);
     ++plain_calls;
     if (mode==6) ++epoch;
+    if (mode==12) ++revision;
     return mode!=5;
 }
 
@@ -133,5 +138,17 @@ int main(void) {
         assert(cup_opening_scene_frame_draw(&owner,generation,epoch,3,0)==(mode==4));
     }
     assert(plain_calls==3 && commits==2 && finals==10 && submitted==2 && settings_calls==7);
+    const uint32_t previous_epoch=epoch;
+    for (mode=10;mode<=13;++mode) {
+        reset();
+        const uint32_t previous_revision=revision;
+        assert(!cup_opening_scene_frame_draw(&owner,generation,epoch,3,0));
+        assert(owner.failed && !owner.busy && !owner.frame_revision &&
+               revision==previous_revision+1 && epoch==previous_epoch);
+    }
+    assert(plain_calls==4 && commits==2 && finals==14 && submitted==3);
+    reset();
+    revision=0;
+    assert(!cup_opening_scene_frame_draw(&owner,generation,epoch,3,0) && !owner.last_frame);
     return 0;
 }

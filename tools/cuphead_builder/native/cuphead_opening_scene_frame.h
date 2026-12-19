@@ -34,14 +34,15 @@ typedef struct CupOpeningSceneFrame {
     const CupOpeningSceneFrameServices *services;
     CupOpeningRenderDraw draw;
     CupOpeningSceneTargets targets;
-    uint32_t generation,last_frame;
+    uint32_t generation,last_frame,frame_revision;
     uint8_t busy,failed;
 } CupOpeningSceneFrame;
 
 int cup_opening_scene_frame_bind(CupOpeningSceneFrame *,CupBootStartFlow *,
                                  const CupOpeningSceneFrameServices *);
 /* Called only after the original flow advanced for the same live scene-0
-   frame. Camera render/presentation and Unity services are real providers. */
+   frame. Camera render/presentation and Unity services are real providers.
+   Membership changes within an epoch invalidate the entire composition. */
 int cup_opening_scene_frame_draw(void *,uint32_t generation,uint32_t epoch,
                                  uint32_t frame,uint32_t scene);
 #endif

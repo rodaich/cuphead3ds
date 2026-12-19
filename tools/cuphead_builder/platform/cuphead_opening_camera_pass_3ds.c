@@ -22,6 +22,7 @@ static int live(CupOpeningCameraPass3ds *s,const CupOpeningSceneTargets *t,CupOp
         t->generation && t->generation==cup_rt_generation() &&
         t->epoch && t->epoch==cup_u_scene_membership_world_epoch(t->generation) &&
         scene->owner==scene && scene->busy && !scene->failed && t->frame==scene->last_frame &&
+        scene->frame_revision && scene->frame_revision==cup_u_scene_membership_world_revision(t->generation) &&
         s->offscreen->camera->generation==t->generation && s->offscreen->camera->epoch==t->epoch &&
         cup_opening_camera_instance_read(s->offscreen->camera,s->offscreen->awake,
                                          s->offscreen->layout,camera) && camera->effect==t->effect;

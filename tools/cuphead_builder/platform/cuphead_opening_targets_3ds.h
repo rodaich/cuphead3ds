@@ -19,7 +19,7 @@ typedef struct CupOpeningTargets3ds {
     const C3D_RenderTarget *target;
     const void *depth,*linear;
     const CupOpeningRasterSurface *destination;
-    uint32_t generation,epoch,registered_frame;
+    uint32_t generation,epoch,registered_frame,scene_revision;
     CupOpeningResolveTargets resolve;
     void *resolve_context;
     /* Private compositor owns immutable scratch ranges while mounted.
@@ -46,7 +46,8 @@ int cup_opening_targets_3ds_unmount(CupOpeningTargets3ds *);
  * It supplies the existing managed RenderTexture wrappers and stable native
  * destination, not a guessed pair. The registry does not create wrappers or
  * prove the stock Unity view/sampler properties. Publish once for each exact
- * opening frame before its offscreen draw, and never change a held lease. */
+ * opening frame before its offscreen draw, and never change a held lease.
+ * The admitted membership revision must still match at publication. */
 int cup_opening_targets_3ds_register(CupOpeningTargets3ds *,uint32_t epoch,uint32_t frame,
     unsigned char *source,unsigned char *destination,const CupOpeningRasterSurface *);
 /* Private camera compose callback: authenticate, publish and reserve inside

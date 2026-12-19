@@ -5,7 +5,7 @@ static _Alignas(128) uint32_t raw[CUP_OPENING_RT_BYTES/4],color[CUP_OPENING_RT_B
     depth[CUP_OPENING_RT_BYTES/4],other[CUP_OPENING_RT_BYTES/4];
 static uint8_t surface[CUP_OPENING_RT_BYTES],rows[CUP_OPENING_RT_BYTES],screen[CUP_OPENING_SCANOUT_BYTES];
 static unsigned char source,dest,cam,renderer,effect;
-static uint32_t gen=7,world=3;
+static uint32_t gen=7,world=3,revision=1;
 static CupOriginalDeviceBoot boot;
 static CupOpeningCameraInstance camera;
 static CupOpeningCameraComponents actual={0};
@@ -14,7 +14,7 @@ static CupOpeningSurfaces3ds mount;
 #define scanout (mount.scanout)
 static CupOpeningTargetLease lease;
 
-uint32_t cup_u_scene_membership_world_revision(uint32_t g) { return g==gen ? 1 : 0; }
+uint32_t cup_u_scene_membership_world_revision(uint32_t g) { return g==gen ? revision : 0; }
 uint32_t cup_rt_generation(void) { return gen; }
 uint32_t cup_u_scene_membership_world_epoch(uint32_t g) { return g==gen ? world : 0; }
 uint32_t cup_rt_typeof(const unsigned char *p)
@@ -84,6 +84,13 @@ int main(void)
     assert(!cup_opening_target_lease_matches(&lease,&actual,&ticket));
     --boot.session.frame;
     assert(cup_opening_target_lease_matches(&lease,&actual,&ticket));
+    ++revision; /* Same camera/epoch/frame and same buffer pointers; lease is stale. */
+    assert(!cup_opening_target_lease_matches(&lease,&actual,&ticket));
+    assert(!cup_opening_targets_3ds_output(&s,&cpu,&dst));
+    boot.opening_frame.targets=ticket;
+    CupOpeningRasterSurface borrowed={0};
+    assert(!cup_opening_targets_3ds_plain_destination(&s,&boot.opening_frame.targets,&borrowed)
+        && !borrowed.rgba);
     ++boot.session.frame;
     ++boot.opening_frame.last_frame;
     assert(!cup_opening_targets_3ds_register(&s,world,2,&source,&dest,&dst));
@@ -94,7 +101,7 @@ int main(void)
     assert(cup_opening_targets_3ds_register(&s,world,2,&dest,&source,&dst));
     assert(!cup_opening_targets_3ds_register(&s,world,2,&source,&dest,&dst));
     assert(cup_opening_target_lease_reserve(&lease,&actual,gen,world,2,&src,&dest_out));
-    assert(src==&dest && dest_out==&source && s.pair.revision==2);
+    assert(src==&dest && dest_out==&source && s.pair.revision==2 && s.scene_revision==revision);
     const CupOpeningSceneTargets next={gen,world,2,&effect,src,dest_out};
     assert(!cup_opening_target_lease_matches(&lease,&actual,&ticket));
     assert(cup_opening_target_lease_matches(&lease,&actual,&next));

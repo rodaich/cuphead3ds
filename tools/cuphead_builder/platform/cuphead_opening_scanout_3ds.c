@@ -19,6 +19,8 @@ static int live(const CupOpeningScanout3ds *s,const CupOpeningSceneTargets *t)
         t->epoch==cup_u_scene_membership_world_epoch(t->generation) &&
         s->scene->owner==s->scene && !s->scene->failed && s->scene->busy &&
         t->frame && t->frame==s->scene->last_frame && same(t,&s->scene->targets) &&
+        s->scene->frame_revision &&
+        s->scene->frame_revision==cup_u_scene_membership_world_revision(t->generation) &&
         t->effect && t->source && t->destination && t->source!=t->destination &&
         cup_opening_camera_instance_read(s->camera,s->awake,s->layout,&camera) && camera.effect==t->effect;
 }

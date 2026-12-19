@@ -11,6 +11,12 @@ static int current(const CupOpeningSceneFrame *s,uint32_t g,uint32_t epoch,uint3
         s->flow->generation==g && s->flow->frame==frame && s->flow->parent_frame==frame;
 }
 
+static int frame_current(const CupOpeningSceneFrame *s,uint32_t g,uint32_t epoch,uint32_t frame)
+{
+    return current(s,g,epoch,frame) && s->frame_revision &&
+        s->frame_revision==cup_u_scene_membership_world_revision(g);
+}
+
 static int effect_live(const CupOpeningSceneFrame *s,const unsigned char *effect) {
     unsigned char *go=0;
     return effect && s->flow->grain.owner==&s->flow->grain && s->flow->grain.receiver==effect && !s->flow->grain.failed &&
@@ -23,9 +29,9 @@ static int render_active(void *context,uint32_t g,uint32_t epoch) {
     CupOpeningSceneFrame *s=context;
     const CupOpeningSceneTargets *t=&s->targets;
     return s->busy && t->generation==g && t->epoch==epoch && t->frame==s->last_frame &&
-        current(s,g,epoch,t->frame) && effect_live(s,t->effect) &&
+        frame_current(s,g,epoch,t->frame) && effect_live(s,t->effect) &&
         s->services->active(s->services->context,t)==1 &&
-        current(s,g,epoch,t->frame);
+        frame_current(s,g,epoch,t->frame) && effect_live(s,t->effect);
 }
 
 static int render_cpu(void *context,uint32_t g,uint32_t epoch,unsigned char *src,
@@ -88,8 +94,11 @@ int cup_opening_scene_frame_draw(void *context,uint32_t g,uint32_t epoch,
     CupOpeningSceneFrame *s=context;
     if (scene || !current(s,g,epoch,frame) || s->busy || !frame || frame<=s->last_frame ||
         !effect_live(s,s->flow->grain.receiver) || s->services->cpu->busy) return 0;
+    const uint32_t revision=cup_u_scene_membership_world_revision(g);
+    if (!revision) return 0;
     s->busy=1;
     s->last_frame=frame;
+    s->frame_revision=revision;
     unsigned char *effect=s->flow->grain.receiver;
     const CupOpeningSceneFrameServices *v=s->services;
     CupOpeningSceneTargets *t=&s->targets;
@@ -107,7 +116,8 @@ int cup_opening_scene_frame_draw(void *context,uint32_t g,uint32_t epoch,
             render_active(s,g,epoch);
     }
     if (composed && v->finish(v->context,t,ok)!=1) ok=0;
-    if (!ok || !current(s,g,epoch,frame)) s->failed=1;
+    if (!ok || !frame_current(s,g,epoch,frame)) s->failed=1;
+    s->frame_revision=0;
     s->busy=0;
     return !s->failed;
 }

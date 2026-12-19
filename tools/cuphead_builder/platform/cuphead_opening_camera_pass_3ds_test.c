@@ -302,6 +302,7 @@ static void test_private_composition(void)
         assert(!src && !dst && !registry.pair.revision && !registry.resolving && !lease.held.frame);
     }
     resolve_mode=7;
+    boot.opening_frame.frame_revision=revision;
     assert(v.compose(v.context,generation,epoch,1,&fx,active) && resolve_calls==7 && private_drawn==1);
     assert(registry.destination==&mount.destination);
     assert(active->source==&source && active->destination==&dest && lease.held.frame==1);
@@ -346,7 +347,7 @@ int main(void)
         scanout_pixels,CUP_OPENING_RT_BYTES,&unity,&cpu,&services));
     assert(cup_opening_camera_pass_3ds_bind(&pass,&offscreen,&scanout,&ops,
         source_pixels,sizeof source_pixels,&unity,&cpu,&services));
-    scene.owner=&scene;scene.busy=1;scene.last_frame=1;
+    scene.owner=&scene;scene.busy=1;scene.last_frame=1;scene.frame_revision=revision;
     assert(services.compose(&pass,generation,epoch,1,&fx,&scene.targets));
     const CupOpeningCpuTicket ticket={generation,epoch,1,0,&source,&dest,&material};
     CupOpeningMip out={0};
@@ -394,5 +395,10 @@ int main(void)
     scene.last_frame=6;refuse=3;
     assert(!services.compose(&pass,generation,epoch,6,&fx,&scene.targets));
     assert(reserved==5 && released==5 && displayed==1 && settled==5 && private_settled==1);
+    scene.last_frame=7;refuse=0;
+    assert(services.compose(&pass,generation,epoch,7,&fx,&scene.targets));
+    ++revision;
+    assert(!services.active(&pass,&scene.targets) &&
+        !services.finish(&pass,&scene.targets,1) && reserved==6 && released==6 && displayed==1);
     return 0;
 }
