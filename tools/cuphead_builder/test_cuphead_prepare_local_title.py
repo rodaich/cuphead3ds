@@ -63,6 +63,27 @@ class LocalTitleTests(unittest.TestCase):
         self.assertFalse((self.output/"private/music/music-0000.pcm16").exists())
         self.assertFalse(list(self.output.rglob("*.3dsx")))
 
+    def test_accepts_relative_parent_without_relaxing_source_boundary(self):
+        with patch.object(local.Path,"cwd",return_value=self.game), \
+             patch.object(local.structure,"main",side_effect=self.title_structure), \
+             patch.object(local.preload,"main",side_effect=self.title_preload):
+            local.prepare(self.game,Path("../output"),bundle_root=self.bundles,methods=self.methods)
+            self.assertTrue((self.output/"status.json").is_file())
+            for output in ("../game/forbidden","../absent/../unsafe"):
+                with self.subTest(output=output), self.assertRaisesRegex(local.LocalTitleError,"local_input"):
+                    local.prepare(self.game,Path(output),bundle_root=self.bundles,methods=self.methods)
+
+    def test_output_refuses_symlink_even_before_parent_traversal(self):
+        alias=self.game/"alias"
+        try:
+            alias.symlink_to(self.bundles,target_is_directory=True)
+        except (NotImplementedError,OSError):
+            self.skipTest("directory symlinks unavailable")
+        with patch.object(local.Path,"cwd",return_value=self.game):
+            with self.assertRaisesRegex(local.LocalTitleError,"local_input"):
+                local.prepare(self.game,Path("alias/../../output"),bundle_root=self.bundles,methods=self.methods)
+        self.assertFalse(self.output.exists())
+
     def test_refuses_legacy_wrong_or_mixed_cached_audits_before_asset_work(self):
         for rows in ([self.method | {"assembly_sha256": "0"*64}],
                      [{k:v for k,v in self.method.items() if k!="assembly_sha256"}],

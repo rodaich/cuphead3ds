@@ -28,6 +28,25 @@ def need(ok,phase):
         raise LocalTitleError(phase)
 
 
+def local_output_path(value):
+    """Accept a relative parent path without following symlinks across ".."."""
+    value=Path(value)
+    path=value if value.is_absolute() else Path.cwd()/value
+    need(path.is_absolute() and path.name not in ("",".."),"local_input")
+    parent=path.parent
+    if ".." not in parent.parts:
+        return plain_dir(parent)/path.name
+    current=Path(parent.anchor)
+    for part in parent.parts[1:]:
+        if part=="..":
+            current=current.parent
+        else:
+            # Check directories before walking back over them. A lexical
+            # normpath alone would erase a symlink (or nonexistent segment).
+            current=plain_dir(current/part)
+    return plain_dir(current)/path.name
+
+
 def verify_outputs(directory,names,phase):
     for name in names:
         path=directory/name
@@ -127,8 +146,7 @@ def prepare(installation,output,*,bundle_root=None,methods=None,arm11_cc=None,
         need(assembly.is_file() and not assembly.is_symlink() and assembly.stat().st_size>0,phase)
         image=file_sha(assembly)
         bundles=plain_dir(bundle_root if bundle_root is not None else data/"StreamingAssets"/"AssetBundles")
-        output=Path(output).absolute()
-        plain_dir(output.parent)
+        output=local_output_path(output)
         need(not output.is_relative_to(data.parent) and not output.is_relative_to(bundles),phase)
         if methods is not None:
             methods=Path(methods).absolute()
