@@ -3,13 +3,26 @@
 #include <string.h>
 
 static uint32_t epoch=1;
-static unsigned prepares,opens,ticks,loads,releases,mode;
+static unsigned prepares,opens,ticks,loads,releases,mode,music_retire;
+
+static int music_frame(void *opaque,uint32_t generation,uint32_t scene_epoch,uint32_t frame)
+{
+    (void)opaque;(void)generation;(void)scene_epoch;(void)frame;
+    return 0; /* device frame loop tested separately */
+}
+
+static int music_release(void *opaque)
+{
+    assert(opaque==&music_retire && !releases && !cup_original_startup_close());
+    return ++music_retire==2;
+}
 uint32_t cup_rt_generation(void) { return epoch; }
 
 int cup_original_startup_provider_prepare(CupOriginalDeviceBoot *boot,CupOriginalDeviceBootServices *services)
 {
     assert(boot && services && !boot->owner && !cup_original_startup_open());
     prepares++;
+    if (mode==8) services->title_audio=(CupDeviceTitleAudio){&music_retire,music_frame,music_release};
     if (mode!=2) ++epoch;
     assert(!cup_original_startup_close());
     return mode!=1 && mode!=7;
@@ -20,7 +33,8 @@ int cup_original_startup_provider_release(CupOriginalDeviceBoot *boot,CupOrigina
     assert(!cup_original_startup_open() && !cup_original_loader_step());
     assert(!cup_original_startup_close());
     ++releases;
-    return (mode!=6 && mode!=7) || releases==2;
+    if (mode==8) assert(music_retire==2);
+    return (mode!=6 && mode!=7 && mode!=8) || releases==2;
 }
 int cup_original_device_boot_open(CupOriginalDeviceBoot *boot,const CupOriginalDeviceBootServices *services)
 {
@@ -74,7 +88,7 @@ int main(int argc,char **argv)
         assert(cup_original_startup_tick(&sample)==(mode==4?CUP_STARTUP_FRAME_ERROR:CUP_STARTUP_FRAME_CONTINUE));
         sample.frame=2;
         assert(cup_original_startup_tick(&sample)==CUP_STARTUP_FRAME_ERROR && ticks==1);
-        assert(cup_original_loader_step()==(mode==0 || mode==6));
+        assert(cup_original_loader_step()==(mode==0 || mode==6 || mode==8));
         assert(!cup_original_loader_step() && loads==(mode!=4));
         if (!mode) {
             assert(cup_original_startup_tick(&sample)==CUP_STARTUP_FRAME_CONTINUE);
@@ -85,9 +99,14 @@ int main(int argc,char **argv)
         assert(!cup_original_startup_close() && releases==1);
         assert(!cup_original_startup_open() && !cup_original_loader_step());
     }
+    if (mode==8) {
+        assert(!cup_original_startup_close() && music_retire==1 && !releases);
+        assert(!cup_original_startup_open() && !cup_original_loader_step());
+        assert(!cup_original_startup_close() && music_retire==2 && releases==1);
+    }
     assert(cup_original_startup_close());
     assert(cup_original_startup_close());
-    assert(releases==((mode==6 || mode==7)?2u:1u));
+    assert(releases==((mode==6 || mode==7 || mode==8)?2u:1u));
     assert(!cup_original_startup_open() && !cup_original_loader_step());
     return 0;
 }

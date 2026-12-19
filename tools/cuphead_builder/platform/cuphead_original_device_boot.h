@@ -21,6 +21,15 @@ typedef int (*CupDeviceBootSelectInput)(void *,const Cup3dsHidSample *,uint32_t 
     CupDeviceBootDigitalInput *);
 
 typedef struct {
+    void *context;
+    /* Service an original playback request after scene activation. This
+       callback must not run Unity lifecycle, render or change membership. */
+    int (*tick)(void *,uint32_t generation,uint32_t epoch,uint32_t frame);
+    /* 1 only when all outstanding audio buffers and files are retired. */
+    int (*retire)(void *);
+} CupDeviceTitleAudio;
+
+typedef struct {
     CupBootStartPipelineServices pipeline;
     CupOriginalTitleLoaderServices title;
     /* Verify the original closed loader Awake has published the current
@@ -54,6 +63,9 @@ typedef struct {
     uint32_t component_count,root_count;
     CupSceneMembershipOrder order;
     void *order_context;
+    /* Either all fields zero or a stable live owner and both callbacks.
+       Retire before releasing any SDK or arena resources. */
+    CupDeviceTitleAudio title_audio;
 } CupOriginalDeviceBootServices;
 
 typedef struct {
@@ -79,6 +91,7 @@ typedef struct CupOriginalDeviceBoot {
     unsigned char *owners[CUP_TITLE_FOREST_LIMIT],*components[CUP_TITLE_FOREST_LIMIT];
     uint32_t generation,timing_frame,timing_epoch;
     CupDeviceBootFrameTiming timing;
+    CupDeviceTitleAudio title_audio;
     uint8_t attempted,opening_drawing,opening_sprite_preparing,input_scope_busy,title_drawing,title_sprite_pass;
 } CupOriginalDeviceBoot;
 

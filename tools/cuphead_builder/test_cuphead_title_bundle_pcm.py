@@ -320,6 +320,9 @@ int main(int argc,char **argv) {
     if (cup_title_music_open_bound_clip(&state,&bound,clip,argv[4],3,scratch,sizeof scratch)!=CUP_NDSP_PCM16_OK ||
         opens!=4 || auth.calls!=4 || cup_stage_pcm_file_close(&state)!=CUP_NDSP_PCM16_OK) return 17;
     CupTitleMusicFrameStream playing={0};
+    if (!cup_title_music_frame_service(&playing,1,2,1) ||
+        cup_title_music_frame_service(&playing,1,0,1) ||
+        cup_title_music_frame_service(&playing,2,2,1)) return 36;
     if (cup_title_music_frame_start(&playing,&bound,decoy,argv[4],3,scratch,sizeof scratch)!=CUP_NDSP_PCM16_INVALID ||
         cup_title_music_frame_start(&playing,&bound,clip,argv[4],3,&playing,sizeof playing)!=CUP_NDSP_PCM16_INVALID ||
         cup_title_music_frame_start(&playing,&bound,clip,argv[4],3,scratch,sizeof scratch)!=CUP_NDSP_PCM16_OK ||
@@ -336,7 +339,7 @@ int main(int argc,char **argv) {
         cup_title_music_frame_tick(&playing,1,1)!=CUP_NDSP_PCM16_BUSY ||
         cup_title_music_frame_tick(&playing,1,1)!=CUP_NDSP_PCM16_INVALID ||
         submit_attempts!=attempts+1 || calls!=3 || !playing.file.staged ||
-        cup_title_music_frame_tick(&playing,1,2)!=CUP_NDSP_PCM16_BUSY ||
+        !cup_title_music_frame_service(&playing,1,2,2) ||
         !playing.draining || !playing.file.owner || calls!=5 || submit_attempts!=attempts+3 ||
         cup_title_music_frame_tick(&playing,1,2)!=CUP_NDSP_PCM16_INVALID ||
         cup_title_music_frame_tick(&playing,1,3)!=CUP_STAGE_PCM_EOF || playing.owner ||
@@ -350,7 +353,7 @@ int main(int argc,char **argv) {
         !playing.draining || submit_attempts!=attempts+3) return 34;
     bad=fopen(argv[2],"r+b");
     if (!bad || fputc('E',bad)==EOF || fclose(bad) ||
-        cup_title_music_frame_tick(&playing,1,2)!=CUP_NDSP_PCM16_BACKEND_ERROR ||
+        cup_title_music_frame_service(&playing,1,2,2) ||
         playing.owner || submit_attempts!=attempts+3) return 35;
     if (cup_title_music_frame_start(&playing,&bound,clip,argv[4],3,scratch,sizeof scratch)!=CUP_NDSP_PCM16_OK)
         return 30;
@@ -359,8 +362,8 @@ int main(int argc,char **argv) {
         !cup_rt_bind_arena(arena,sizeof arena)) return 31;
     close_busy=2;
     if (cup_title_music_frame_tick(&playing,1,5)!=CUP_NDSP_PCM16_BUSY ||
-        cup_title_music_frame_retire(&playing)!=CUP_NDSP_PCM16_BUSY ||
-        cup_title_music_frame_retire(&playing)!=CUP_NDSP_PCM16_OK ||
+        cup_title_music_frame_release(&playing) ||
+        !cup_title_music_frame_release(&playing) ||
         calls!=5 || submit_attempts!=attempts+4 || playing.owner ||
         cup_title_music_open_bound_clip(&state,&bound,clip,argv[4],3,scratch,sizeof scratch)!=CUP_NDSP_PCM16_INVALID ||
         cup_title_music_open_prepared(&state,&prepared,argv[4],3,scratch,sizeof scratch)!=CUP_NDSP_PCM16_INVALID ||

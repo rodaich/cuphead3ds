@@ -245,3 +245,18 @@ int cup_title_music_frame_retire(CupTitleMusicFrameStream *s)
     s->terminal=CUP_NDSP_PCM16_OK;
     return close_frame_stream(s,CUP_NDSP_PCM16_OK);
 }
+
+int cup_title_music_frame_service(void *context,uint32_t generation,uint32_t epoch,uint32_t frame)
+{
+    CupTitleMusicFrameStream *s=context;
+    if (!s || !generation || generation!=cup_rt_generation() || !epoch || !frame || s->busy)
+        return 0;
+    if (!s->owner) return !s->file.owner;
+    const int result=cup_title_music_frame_tick(s,generation,frame);
+    return result==CUP_NDSP_PCM16_OK || result==CUP_NDSP_PCM16_BUSY || result==CUP_STAGE_PCM_EOF;
+}
+
+int cup_title_music_frame_release(void *context)
+{
+    return cup_title_music_frame_retire(context)==CUP_NDSP_PCM16_OK;
+}

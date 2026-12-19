@@ -55,6 +55,14 @@ static int frame_draw(void *opaque,uint32_t g,uint32_t epoch,uint32_t frame,uint
         d->opening_drawing=0;
     } else if (scene==1u && d->session.phase==CUP_ORIGINAL_BOOT_TITLE) {
         if (!cup_title_scene_request_is_active(&d->session.title)) return 0;
+        const CupDeviceTitleAudio *audio=&d->title_audio;
+        const uint32_t revision=cup_u_scene_membership_world_revision(g);
+        if (audio->tick &&
+            (audio->tick(audio->context,g,epoch,frame)!=1 || !live(d) ||
+             !d->session.busy || d->session.phase!=CUP_ORIGINAL_BOOT_TITLE ||
+             d->session.frame!=frame || epoch!=cup_u_scene_membership_world_epoch(g) ||
+             revision!=cup_u_scene_membership_world_revision(g) ||
+             !cup_title_scene_request_is_active(&d->session.title))) return 0;
         d->title_drawing=1;
         ok=d->draw_title(d->frame_context,g,epoch,frame)==1;
         d->title_drawing=0;
@@ -71,6 +79,8 @@ int cup_original_device_boot_open(CupOriginalDeviceBoot *d,const CupOriginalDevi
     if (!d || d->owner || d->attempted || d->generation || !g || !v || !v->prepare || !v->input || !v->select_input ||
         !v->draw_before_effect || !v->draw_title || !v->preload_ready || !v->pipeline.preload.dlc_load || !v->pipeline.preload.load_asset ||
         v->pipeline.preload.preload_names || v->pipeline.preload.load_scene_async || !v->excluded_by_dontsave || !v->root_slots || !v->order ||
+        (!!v->title_audio.tick!=!!v->title_audio.retire) ||
+        (!!v->title_audio.tick!=!!v->title_audio.context) ||
         !info->root_count || info->root_count>info->owner_count || info->owner_count>info->component_count ||
         info->component_count>CUP_TITLE_FOREST_LIMIT || info->receiver_component_index>=info->component_count ||
         forest->build_index || info->component_count!=v->component_count || info->root_count!=v->root_count ||
@@ -87,6 +97,7 @@ int cup_original_device_boot_open(CupOriginalDeviceBoot *d,const CupOriginalDevi
     d->select_input=v->select_input;
     d->draw_before_effect=v->draw_before_effect;
     d->draw_title=v->draw_title;
+    d->title_audio=v->title_audio;
     const CupStartPreload authored={d,dlc,names,asset,0};
     if (!cup_title_preload_names_open(&d->preload_names,&cup_original_title_preload_catalog) ||
         !cup_original_boot_session_bind_preloads(&d->session,&authored,&pipe.preload) ||

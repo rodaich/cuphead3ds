@@ -5,6 +5,7 @@ enum { FRESH, OPENING, READY, TICKING, NEEDS_LOAD, LOADING, FAILED, CLOSING, DRA
 static CupOriginalDeviceBoot boot;
 static CupOriginalDeviceBootServices services;
 static uint32_t state, generation, frame;
+static uint8_t title_audio_retired;
 
 static int live(void)
 {
@@ -15,6 +16,14 @@ static int live(void)
 static int end(void)
 {
     state=CLOSING;
+    const CupDeviceTitleAudio *audio=&services.title_audio;
+    if (!title_audio_retired && audio->context && audio->tick && audio->retire) {
+        if (audio->retire(audio->context)!=1) {
+            state=DRAIN_PENDING;
+            return 0;
+        }
+        title_audio_retired=1;
+    }
     const int finished=cup_original_startup_provider_release(&boot,&services)==1;
     state=finished?CLOSED:DRAIN_PENDING;
     return finished;

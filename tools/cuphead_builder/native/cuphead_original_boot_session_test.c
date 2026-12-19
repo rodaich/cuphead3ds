@@ -18,7 +18,7 @@ static CupBoundSpriteLinks title_links;
 static uint32_t awake_count, inputs, draws, label, activated, delta_calls, hydration, retired, materialized, retire_attempts;
 static unsigned char *wait;
 static unsigned mode;
-static uint32_t before_count,fx_count,commits;
+static uint32_t before_count,fx_count,commits,audio_frames;
 static unsigned char *effect,*boot_renderer,*boot_sprite,*boot_material;
 static CupBoundSpriteLinks boot_links;
 static unsigned char src,dst,mat;
@@ -216,12 +216,27 @@ static int check_title_pass(uint32_t g,uint32_t epoch,uint32_t frame)
 }
 #endif
 
+static int title_audio_tick(void *opaque,uint32_t g,uint32_t epoch,uint32_t frame)
+{
+    if (opaque!=&audio_frames || audio_frames || draws!=3u || device.title_drawing ||
+        g!=cup_rt_generation() || epoch!=cup_u_scene_membership_world_epoch(g) ||
+        frame!=session.frame || !cup_title_scene_request_is_active(&session.title) ||
+        cup_original_device_boot_title_sprite(&device,g,epoch,frame,title_renderer)) return 0;
+    ++audio_frames;
+    return mode!=7u;
+}
+
+static int title_audio_retire(void *opaque)
+{
+    return opaque==&audio_frames;
+}
+
 static int title_draw(void *opaque,uint32_t g,uint32_t epoch,uint32_t frame)
 {
 #ifdef CUP_TITLE_PASS_TEST
     if (!check_title_pass(g,epoch,frame)) return 0;
 #endif
-    return cup_original_device_boot_title_sprite(&device,g,epoch,frame,title_renderer)==&title_links &&
+    return audio_frames==1u && cup_original_device_boot_title_sprite(&device,g,epoch,frame,title_renderer)==&title_links &&
         !cup_original_device_boot_title_sprite(&device,g,epoch,frame+1u,title_renderer) &&
         !cup_original_device_boot_title_sprite(&device,g,epoch-1u,frame,title_renderer) &&
         !cup_original_device_boot_title_sprite(&device,g,epoch,frame,boot_renderer) &&
@@ -564,6 +579,7 @@ int main(int argc,char **argv)
     if (!cup_3ds_rewired_digital_bind(g,&authored_profile,authored_mapping,1)) return 32;
     svc.draw_before_effect=before_effect;
     svc.draw_title=title_draw;
+    svc.title_audio=(CupDeviceTitleAudio){&audio_frames,title_audio_tick,title_audio_retire};
     cpu.active=cpu_active;
     cpu.capture=cpu_capture;
     cpu.publish=cpu_publish;
@@ -573,6 +589,9 @@ int main(int argc,char **argv)
     svc.component_count=3u;
     svc.root_count=1u;
     svc.order=order;
+    CupOriginalDeviceBootServices bad_audio=svc;
+    bad_audio.title_audio.retire=0;
+    if (cup_original_device_boot_open(&device,&bad_audio) || device.attempted) return 38;
     if (!cup_original_device_boot_open(&device,&svc) || cup_original_device_boot_open(&device,&svc) ||
         !cup_original_device_boot_load(&device) ||
         cup_original_device_boot_opening_sprite(&device,g,1u,1u,boot_renderer)) return 3;
@@ -639,8 +658,9 @@ int main(int argc,char **argv)
     if (step!=CUP_TITLE_LOADER_ACTIVE || cup_original_title_loader_step(&title_loader)!=CUP_TITLE_LOADER_ACTIVE ||
         activated!=1u) return 10;
     sample.frame=(mode==6u?8u:7u);
-    if (mode==4u)
-        return !cup_original_device_boot_tick(&device,&sample) && session.failed && draws==3u ? 0 : 33;
+    if (mode==4u || mode==7u)
+        return !cup_original_device_boot_tick(&device,&sample) && session.failed && draws==3u &&
+            audio_frames==(mode==7u?1u:0u) ? 0 : 33;
     if (!cup_original_device_boot_tick(&device,&sample) || draws!=4u || label!=1u ||
         !cup_original_device_boot_load(&device) ||
         cup_original_device_boot_title_sprite(&device,g,2u,sample.frame,title_renderer) ||

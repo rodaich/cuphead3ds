@@ -95,5 +95,9 @@ int cup_title_music_frame_tick(CupTitleMusicFrameStream *,uint32_t generation,ui
 /* Stop submitting and wait for buffers the DSP already borrowed. Call
  * repeatedly on BUSY. No frame advancement is required for retirement. */
 int cup_title_music_frame_retire(CupTitleMusicFrameStream *);
+/* CupDeviceTitleAudio callbacks: an idle stream is normal. Actual playback
+ * must still be started by the authenticated AudioSource backend. */
+int cup_title_music_frame_service(void *,uint32_t generation,uint32_t epoch,uint32_t frame);
+int cup_title_music_frame_release(void *);
 
 #endif
