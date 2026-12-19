@@ -71,6 +71,10 @@ jobs:
           export LIBGL_ALWAYS_SOFTWARE=1 APPIMAGE_EXTRACT_AND_RUN=1 SDL_AUDIODRIVER=dummy
           mkdir -p "$XDG_DATA_HOME/azahar-emu/sdmc"
           cp pcm-stream-fixture.pcm "$XDG_DATA_HOME/azahar-emu/sdmc/"
+          # HLE test only (devkitPro 3ds-examples/audio/README.md).
+          # Do not package this marker or use it on real hardware.
+          mkdir -p "$XDG_DATA_HOME/azahar-emu/sdmc/3ds"
+          : > "$XDG_DATA_HOME/azahar-emu/sdmc/3ds/dspfirm.cdc"
           export REPORT="$XDG_DATA_HOME/azahar-emu/sdmc/pcm-stream-report.txt"
           xvfb-run -a -s '-screen 0 1280x900x24' bash -e -c '
             ./azahar.AppImage "$PWD/pcm-stream.3dsx" > evidence/emulator.log 2>&1 &
