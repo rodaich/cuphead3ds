@@ -15,7 +15,7 @@ static CupOriginalDeviceBoot device;
 static unsigned char *boot,*boot_owner,*boot_transform,*title_owner,*title_transform,*title_renderer;
 static unsigned char *title_sprite,*title_material;
 static CupBoundSpriteLinks title_links;
-static uint32_t awake_count, inputs, draws, label, activated, delta_calls, hydration, retired, materialized;
+static uint32_t awake_count, inputs, draws, label, activated, delta_calls, hydration, retired, materialized, retire_attempts;
 static unsigned char *wait;
 static unsigned mode;
 static uint32_t before_count,fx_count,commits;
@@ -509,16 +509,19 @@ static int hydrate_title(void *opaque,const CupVerifiedSceneForestInstance *scen
 }
 static int retire_opening(void *opaque,uint32_t g,uint32_t epoch)
 {
-    return opaque==&hydration && g==cup_rt_generation() && epoch==1u && hydration==2u &&
-        cup_title_sprites_read(&title_loader.sprites,title_loader.ticket,title_renderer)==&title_links &&
-        !cup_original_device_boot_title_sprite(&device,g,epoch,session.frame,title_renderer) &&
-        ++retired==1u && cup_u_finalize_destroy(boot_renderer) && cup_u_finalize_destroy(boot) &&
+    if (opaque!=&hydration || g!=cup_rt_generation() || epoch!=1u || hydration!=2u ||
+        cup_title_sprites_read(&title_loader.sprites,title_loader.ticket,title_renderer)!=&title_links ||
+        cup_original_device_boot_title_sprite(&device,g,epoch,session.frame,title_renderer) ||
+        cup_original_title_loader_step(&title_loader)!=CUP_TITLE_LOADER_REJECT) return 0;
+    ++retire_attempts;
+    if (mode==6u && retire_attempts==1u) return CUP_TITLE_RETIRE_PENDING;
+    return ++retired==1u && cup_u_finalize_destroy(boot_renderer) && cup_u_finalize_destroy(boot) &&
         cup_u_finalize_destroy(boot_transform) && cup_u_finalize_destroy(boot_owner);
 }
 static int activate_title(void *opaque,const CupVerifiedSceneForestInstance *scene)
 {
     return opaque==&hydration && retired==1u && ++activated==1u &&
-        session.frame==6u && scene->loader_handle==title_loader.ticket &&
+        session.frame==(mode==6u?7u:6u) && scene->loader_handle==title_loader.ticket &&
         cup_u_scene_membership_world_epoch(scene->generation)==2u &&
         !cup_title_scene_request_is_active(&session.title) &&
         cup_original_title_loader_step(&title_loader)==CUP_TITLE_LOADER_REJECT && mode!=1u;
@@ -611,7 +614,17 @@ int main(int argc,char **argv)
         cup_original_title_loader_step(&title_loader)!=CUP_TITLE_LOADER_WAIT || hydration!=1u || retired) return 7;
     sample.frame=6u;
     if (!cup_original_device_boot_tick(&device,&sample) || draws!=3u) return 10;
-    const CupOriginalTitleLoadStep step=cup_original_title_loader_step(&title_loader);
+    CupOriginalTitleLoadStep step=cup_original_title_loader_step(&title_loader);
+    if (mode==6u) {
+        if (step!=CUP_TITLE_LOADER_WAIT || hydration!=2u || retire_attempts!=1u ||
+            retired || activated || session.failed || cup_u_scene_membership_world_epoch(g)!=1u ||
+            cup_original_title_loader_step(&title_loader)!=CUP_TITLE_LOADER_WAIT || retire_attempts!=1u)
+            return 35;
+        sample.frame=7u;
+        if (!cup_original_device_boot_tick(&device,&sample) || draws!=3u) return 36;
+        step=cup_original_title_loader_step(&title_loader);
+        if (retire_attempts!=2u) return 37;
+    }
     if (mode==5u)
         return step==CUP_TITLE_LOADER_FAIL && session.failed && materialized==1u && hydration==2u &&
             !retired && !activated && !title_links.generation &&
@@ -625,12 +638,12 @@ int main(int argc,char **argv)
     }
     if (step!=CUP_TITLE_LOADER_ACTIVE || cup_original_title_loader_step(&title_loader)!=CUP_TITLE_LOADER_ACTIVE ||
         activated!=1u) return 10;
-    sample.frame=7u;
+    sample.frame=(mode==6u?8u:7u);
     if (mode==4u)
         return !cup_original_device_boot_tick(&device,&sample) && session.failed && draws==3u ? 0 : 33;
     if (!cup_original_device_boot_tick(&device,&sample) || draws!=4u || label!=1u ||
         !cup_original_device_boot_load(&device) ||
-        cup_original_device_boot_title_sprite(&device,g,2u,7u,title_renderer) ||
+        cup_original_device_boot_title_sprite(&device,g,2u,sample.frame,title_renderer) ||
         !cup_rt_bind_arena(arena,sizeof arena) || cup_original_device_boot_tick(&device,&sample) ||
         cup_original_title_loader_step(&title_loader)!=CUP_TITLE_LOADER_REJECT) return 11;
     return 0;

@@ -1,7 +1,7 @@
 #include "cuphead_original_title_loader.h"
 #include "cuphead_object_arena.h"
 
-enum { IDLE, QUEUED, HYDRATING, PUBLISHED, ACTIVE, FAILED };
+enum { IDLE, QUEUED, HYDRATING, RETIRING, PUBLISHED, ACTIVE, FAILED };
 static uint32_t next_ticket;
 
 static int live(const CupOriginalTitleLoader *s)
@@ -92,22 +92,32 @@ CupOriginalTitleLoadStep cup_original_title_loader_step(CupOriginalTitleLoader *
             s->components,v->excluded_by_dontsave,v->order,v->order_context,v->root_slots,v->root_count};
         s->phase=HYDRATING;
     }
+    if (s->phase==HYDRATING) {
+        s->boot->busy=s->boot->title.busy=1;
+        const int ready=s->services.hydrate(s->services.context,&s->scene);
+        s->boot->busy=s->boot->title.busy=0;
+        if (!live(s) || cup_u_scene_membership_world_epoch(g)!=s->epoch || (ready!=0 && ready!=1)) goto fail;
+        if (!ready) {
+            s->busy=0;
+            return CUP_TITLE_LOADER_WAIT;
+        }
+        s->boot->busy=s->boot->title.busy=1;
+        const int linked=cup_original_title_bind_sprites(&s->sprites,&s->scene,s->services.sprite_links,
+            s->services.sprite_capacity,s->services.resolve_sprite_asset,s->services.sprite_asset_context);
+        s->boot->busy=s->boot->title.busy=0;
+        if (linked!=1 || !live(s) || cup_u_scene_membership_world_epoch(g)!=s->epoch) goto fail;
+        s->phase=RETIRING;
+    }
+    if (s->phase!=RETIRING) goto fail;
     s->boot->busy=s->boot->title.busy=1;
-    const int ready=s->services.hydrate(s->services.context,&s->scene);
+    const int retired=s->services.retire_opening(s->services.context,g,s->epoch);
     s->boot->busy=s->boot->title.busy=0;
-    if (!live(s) || cup_u_scene_membership_world_epoch(g)!=s->epoch || (ready!=0 && ready!=1)) goto fail;
-    if (!ready) {
+    if (!live(s) || cup_u_scene_membership_world_epoch(g)!=s->epoch) goto fail;
+    if (retired==CUP_TITLE_RETIRE_PENDING) {
         s->busy=0;
         return CUP_TITLE_LOADER_WAIT;
     }
-    s->boot->busy=s->boot->title.busy=1;
-    const int linked=cup_original_title_bind_sprites(&s->sprites,&s->scene,s->services.sprite_links,
-        s->services.sprite_capacity,s->services.resolve_sprite_asset,s->services.sprite_asset_context);
-    const int retired=linked==1 && live(s) && cup_u_scene_membership_world_epoch(g)==s->epoch &&
-        s->services.retire_opening(s->services.context,g,s->epoch)==1;
-    s->boot->busy=s->boot->title.busy=0;
-    if (retired!=1 || !live(s) ||
-        cup_u_scene_membership_world_epoch(g)!=s->epoch ||
+    if (retired!=1 ||
         !cup_original_boot_session_publish_title(s->boot,&cup_title_scene_forest_contract,&s->scene))
         goto fail;
     s->phase=PUBLISHED;

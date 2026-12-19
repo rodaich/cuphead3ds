@@ -6,6 +6,7 @@
 #include "cuphead_title_sprite_bindings.h"
 
 #define CUP_TITLE_FOREST_LIMIT 256u
+#define CUP_TITLE_RETIRE_PENDING 2
 
 typedef struct {
     void *context;
@@ -13,7 +14,11 @@ typedef struct {
      * 0 = not ready (retry next frame), -1 = terminal service failure.
      * Must not publish the scene or perform the boot world's lifecycle. */
     int (*hydrate)(void *,const CupVerifiedSceneForestInstance *);
-    /* Execute original boot scene unload; preserve persistent objects. */
+    /* Execute original boot scene unload; preserve persistent objects.
+     * 1 = complete; CUP_TITLE_RETIRE_PENDING = retry on next sampled frame
+     * while a graphics/asset borrower is pending. Keep the prior world
+     * epoch unchanged and never repeat destruction already performed.
+     * All other results are terminal. */
     int (*retire_opening)(void *,uint32_t generation,uint32_t epoch);
     /* Run the real authored title lifecycle before any title frame. */
     int (*activate)(void *,const CupVerifiedSceneForestInstance *);
