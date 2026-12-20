@@ -98,11 +98,23 @@ jobs:
         env:
           CHECK_COLLISION_LAYOUT: ${{ matrix.suite == 'integrated' }}
           CUPHEAD_INSTALLATION_URL: ${{ secrets.CUPHEAD_INSTALLATION_URL }}
+          CUPHEAD_INSTALLATION_MANIFEST: ${{ secrets.CUPHEAD_INSTALLATION_MANIFEST }}
         run: |
           set -euo pipefail
           umask 077
           workspace=$(mktemp -d)
           trap 'rm -rf "$workspace"' EXIT
+          if [[ -n "${CUPHEAD_INSTALLATION_MANIFEST:-}" ]]; then
+            names=(Assembly-CSharp.dll)
+            if [[ "$CHECK_COLLISION_LAYOUT" == true ]]; then
+              names+=(UnityEngine.Physics2DModule.dll UnityEngine.CoreModule.dll mscorlib.dll
+                UnityEngine.PhysicsModule.dll UnityEngine.AnimationModule.dll Rewired_Core.dll
+                System.Core.dll Assembly-CSharp-firstpass.dll)
+            fi
+            python tools/private_source/stage_drive.py --manifest-env CUPHEAD_INSTALLATION_MANIFEST \
+              --output "$workspace/managed-input" --managed-prefix Cuphead_Data/Managed --name "${names[@]}"
+            mv "$workspace/managed-input/"*.dll "$workspace/"
+          else
           python - "$workspace" <<'PY'
           import os, pathlib, subprocess, sys, urllib.parse, urllib.request
           url = os.environ.get("CUPHEAD_INSTALLATION_URL", "").strip()
@@ -165,6 +177,7 @@ jobs:
               for entry, leaf in engine_modules.values():
                   extract(entry, leaf)
           PY
+          fi
           python tools/cuphead_builder/cuphead_original_smoke.py "$workspace/Assembly-CSharp.dll" ${{ matrix.flags }}
           if [[ "$CHECK_COLLISION_LAYOUT" == true ]]; then
             python tools/cuphead_builder/cuphead_collision_layout.py "$workspace/Assembly-CSharp.dll" --execute-arm11-prefix --engine-base-chain
