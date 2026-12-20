@@ -5,7 +5,7 @@ static _Alignas(8) unsigned char arena[1024];
 static unsigned char src,tmp,dst,fixture_material;
 static unsigned char *mat=&fixture_material;
 #ifndef ARM_PASS_ZERO
-#include "cuphead_opening_blur_render.h"
+#include "cuphead_opening_effect_chain.h"
 #include "cuphead_start_fx_initialize.h"
 #include "cuphead_boot_settings.h"
 #include "cuphead_managed_string.h"
@@ -139,11 +139,16 @@ static int chain(void)
     if (!effect || !mat || !data || !cup_rt_store_ref(effect+16,mat,0x02006301u)) return 10;
     chain_mode=1; staged=0; ready=0;
     for (unsigned i=0;i<16u;++i) camera_pixels[i]=expected(i);
-    if (!cup_opening_blur_render_submit_original(&render,frame,3,effect,&src,&dst,&service) ||
+    CupOpeningSceneTargets scene={cup_rt_generation(),3,frame,0,&src,&dst};
+    CupOpeningChainPlan plan={.generation=scene.generation,.epoch=3,.frame=frame,
+        .count=1,.order={CUP_OPENING_EFFECT_BLUR,0}};
+    const CupOpeningChainStep step={&scene,&plan,effect,{&src,camera_pixels},{&dst,target_pixels},
+                                    CUP_OPENING_EFFECT_BLUR,0};
+    if (!cup_opening_effect_chain_blur(&step,&render,&service) ||
         staged!=2 || drop_status!=1 || ready) return 11;
     for (unsigned i=0;i<16u;++i) if (target_pixels[i]!=expected(i)) return 12;
     staged=0; drop_status=0; mode=3;
-    if (cup_opening_blur_render_submit_original(&render,frame,3,effect,&src,&dst,&service) ||
+    if (cup_opening_effect_chain_blur(&step,&render,&service) ||
         staged!=1 || drop_status!=-1 || ready || render.busy || service.busy) return 13;
     return 0;
 }

@@ -48,10 +48,14 @@ static int frame_draw(void *opaque,uint32_t g,uint32_t epoch,uint32_t frame,uint
         if (flow->owner!=flow || flow->failed || flow->busy || flow->generation!=g ||
             flow->frame!=frame || flow->parent_frame!=frame || flow->grain.failed) return 0;
         d->opening_drawing=1;
-        if (flow->grain.receiver || d->opening_frame.last_frame)
-            ok=cup_opening_scene_frame_draw(&d->opening_frame,g,epoch,frame,scene);
-        else
-            ok=d->draw_before_effect(d->frame_context,g,epoch,frame)==1 && !flow->grain.receiver;
+        unsigned char *receiver=0;
+        if (cup_opening_scene_frame_receiver(&d->opening_frame,&receiver)) {
+            if (receiver || d->opening_frame.last_frame)
+                ok=cup_opening_scene_frame_draw(&d->opening_frame,g,epoch,frame,scene);
+            else
+                ok=d->draw_before_effect(d->frame_context,g,epoch,frame)==1 &&
+                    cup_opening_scene_frame_receiver(&d->opening_frame,&receiver) && !receiver;
+        }
         d->opening_drawing=0;
     } else if (scene==1u && d->session.phase==CUP_ORIGINAL_BOOT_TITLE) {
         if (!cup_title_scene_request_is_active(&d->session.title)) return 0;
@@ -89,7 +93,8 @@ int cup_original_device_boot_open(CupOriginalDeviceBoot *d,const CupOriginalDevi
 #ifdef __3DS__
     /* The checked original device path must keep CheckResources independent
        of drawing and cannot fall back to a fixture render capability. */
-    if (!v->opening.resources.check || !v->opening.resources.context) return 0;
+    if (!v->opening.resources.check || !v->opening.resources.context ||
+        !v->opening.effects || !v->opening.effects_context || !v->opening.camera_effect) return 0;
 #endif
     d->attempted=1;
     CupBootStartPipelineServices pipe=v->pipeline;

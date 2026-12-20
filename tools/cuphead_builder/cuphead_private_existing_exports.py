@@ -392,7 +392,7 @@ def compile_opening_resources(installation,methods,output,cc):
     fx_resources.verify_arm11(source,initializer,cc,camera=camera)
     if file_sha(asm)!=image:
         raise ValueError("private_opening_resources_source_changed")
-    aot.compile_object(source,output,[*shlex.split(cc),"-I"+str(NATIVE)])
+    aot.compile_object(source+initializer,output,[*shlex.split(cc),"-I"+str(NATIVE)])
 
 
 def main(argv=None):

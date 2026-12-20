@@ -58,6 +58,10 @@ on:
       - tools/cuphead_builder/native/cuphead_opening_material*
       - tools/cuphead_builder/native/cuphead_opening_render_draw*
       - tools/cuphead_builder/native/cuphead_opening_scene_frame*
+      - tools/cuphead_builder/native/cuphead_opening_effect_chain.*
+      - tools/cuphead_builder/native/tests/opening_effect_chain_fixture.c
+      - tools/cuphead_builder/platform/cuphead_opening_effects_3ds.*
+      - tools/cuphead_builder/test_cuphead_opening_effect_chain.py
       - tools/cuphead_builder/native/cuphead_opening_scanout*
       - tools/cuphead_builder/platform/cuphead_opening_scanout_3ds*
       - tools/cuphead_builder/platform/cuphead_opening_offscreen_3ds*
@@ -175,6 +179,7 @@ jobs:
           cc -std=c11 -O2 -Wall -Wextra -Werror -fsanitize=undefined \
             "$native"/cuphead_opening_scene_frame{,_test}.c -o "$RUNNER_TEMP/cuphead-opening-scene-frame-test"
           "$RUNNER_TEMP/cuphead-opening-scene-frame-test"
+          ARM11_CC=arm-none-eabi-gcc python -m unittest tools.cuphead_builder.test_cuphead_opening_effect_chain
           cc -std=c11 -O2 -Wall -Wextra -Werror -fsanitize=undefined -fno-sanitize-recover=undefined \
             "$native"/cuphead_opening_render_draw{,_extent_test}.c \
             -o "$RUNNER_TEMP/cuphead-opening-render-extent-test"
@@ -264,7 +269,7 @@ jobs:
             -std=gnu11 -Wall -Wextra -Werror -I "$native" -isystem "$CUPHEAD_CTRU_SRC/libctru/include" \
             -isystem "$CUPHEAD_CITRO_SRC/include" -c "$platform/cuphead_opening_draw_3ds.c" \
             -o "$RUNNER_TEMP/cuphead-opening-draw-3ds.o"
-          for source in "$platform"/cuphead_opening_camera_pass_3ds{,_private}.c "$platform/cuphead_opening_targets_3ds.c" "$native/cuphead_opening_scanout.c" "$platform/cuphead_opening_scanout_3ds.c" "$platform/cuphead_opening_offscreen_3ds.c" "$platform/cuphead_opening_pages_3ds.c"; do
+          for source in "$platform"/cuphead_opening_camera_pass_3ds{,_private}.c "$platform/cuphead_opening_effects_3ds.c" "$platform/cuphead_opening_targets_3ds.c" "$native/cuphead_opening_scanout.c" "$platform/cuphead_opening_scanout_3ds.c" "$platform/cuphead_opening_offscreen_3ds.c" "$platform/cuphead_opening_pages_3ds.c"; do
             arm-none-eabi-gcc -DCUPHEAD_PICA_SPRITE_HOST_TEST -march=armv6k -marm -mfloat-abi=hard -mfpu=vfp \
               -std=gnu11 -Wall -Wextra -Werror -I "$native" -isystem "$CUPHEAD_CTRU_SRC/libctru/include" \
               -isystem "$CUPHEAD_CITRO_SRC/include" \
@@ -509,13 +514,14 @@ jobs:
           fx.verify_arm11(fx.emit(),fx.init._source(),"arm-none-eabi-gcc",camera=blur_camera,blur=True)
           print("Original BlurGamma authored resources: arm11=true shader_binding=fixture rendering=false")
           PY_ARM_OWNER
-          for source in "$root/opening-shader-identity.c" tools/cuphead_builder/native/cuphead_opening_fx_material_owner{,_private}.c; do
+          for source in "$root/opening-shader-identity.c" "$root/grain.c" "$root"/blur-{source,shader-identity,vertex,fragment,render,draw}.c; do
             arm-none-eabi-gcc -march=armv6k -marm -mfloat-abi=hard -mfpu=vfp -O2 \
               -std=c11 -Wall -Wextra -Werror -I tools/cuphead_builder/native \
               -c "$source" -o "$root/$(basename "$source").o" >/dev/null 2>&1
             extra+=(--object "$root/$(basename "$source").o")
           done
-          extra+=(--require cup_original_opening_fx_material_owner_bind)
+          extra+=(--require cup_original_opening_blur_draw_bindings
+                   --require cup_original_opening_blur_shader_identity)
           echo "Original opening material owner: arm11=true original_camera=true authored_behaviours=true ordered_activation=fixture grain_start=true blur_start=true grain_shader_passes=3 blur_shader_passes=4 material_lifecycle=true capabilities=fixture azahar=false"
           phase=bind_generated_objects
           python -m tools.cuphead_builder.cuphead_arm11_runtime_link \

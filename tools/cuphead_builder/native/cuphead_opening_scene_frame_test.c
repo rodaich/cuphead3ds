@@ -7,6 +7,7 @@ static CupBootStartFlow flow;
 static CupOpeningSubmitCpu cpu;
 static unsigned char effect,object,source,dest,material,services_cookie,settings_data,settings_cookie;
 static unsigned mode,composed,finals,commits,submitted,plain_calls,settings_calls;
+static unsigned chains;
 static uint32_t generation=7, epoch=11, revision=1;
 static int filter(void *ctx,const unsigned char *data,uint32_t *out)
 { (void)ctx;(void)data;(void)out;return 0; }
@@ -106,13 +107,32 @@ static int source_extent(void *ctx,const CupOpeningSceneTargets *t,uint32_t *w,u
     return 1;
 }
 
+static int camera_effect(void *ctx,unsigned char **out)
+{
+    assert(ctx==&chains);
+    *out=&effect;
+    return 1;
+}
+
+static int effect_chain(void *ctx,const CupOpeningSceneTargets *t)
+{
+    assert(ctx==&chains && t==&owner.targets && owner.busy && cpu.frame==t->frame);
+    ++chains;
+    return mode==14;
+}
+
 static void reset(void) {
     owner=(CupOpeningSceneFrame){0};
     flow=(CupBootStartFlow){.owner=&flow,.generation=generation,.frame=3,.parent_frame=3,
         .grain={.owner=&flow.grain,.receiver=&effect,.generation=generation}};
     flow.services.settings=(CupStartTitleSource){&settings_cookie,boot_settings};
     cpu=(CupOpeningSubmitCpu){.active=cpu_active,.capture=cpu_capture,.publish=cpu_publish};
-    static const CupOpeningSceneFrameServices services={&owner,compose,active,finish,&unity,&cpu,stage_plain,source_extent,1,{0}};
+    static CupOpeningSceneFrameServices services;
+    services=(CupOpeningSceneFrameServices){&owner,compose,active,finish,&unity,&cpu,stage_plain,source_extent,1,{0},0,0,0};
+    if (mode>=14) {
+        services.effects=effect_chain;services.effects_context=&chains;services.camera_effect=camera_effect;
+        flow.grain.receiver=0; /* BlurGamma may be live before Grain animation. */
+    }
     flow.services.settings.settings=0;
     assert(!cup_opening_scene_frame_bind(&owner,&flow,&services));
     flow.services.settings.settings=boot_settings;
@@ -150,5 +170,11 @@ int main(void) {
     reset();
     revision=0;
     assert(!cup_opening_scene_frame_draw(&owner,generation,epoch,3,0) && !owner.last_frame);
+    ++revision;
+    for (mode=14;mode<=15;++mode) {
+        reset();
+        assert(cup_opening_scene_frame_draw(&owner,generation,epoch,3,0)==(mode==14));
+    }
+    assert(chains==2 && commits==3 && finals==16 && submitted==3 && plain_calls==4);
     return 0;
 }

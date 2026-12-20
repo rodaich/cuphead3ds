@@ -27,6 +27,13 @@ typedef struct {
     int (*source_extent)(void *,const CupOpeningSceneTargets *,uint32_t *,uint32_t *);
     uint8_t use_boot_settings; /* exact same original getter as the startup coroutine */
     CupOpeningRenderResources resources; /* optional independent original CheckResources owner */
+    /* Optional full chain; dispatches witnessed callbacks and stages one
+       terminal image, never falls back to the single-effect route. */
+    int (*effects)(void *,const CupOpeningSceneTargets *);
+    void *effects_context;
+    /* A live camera may have BlurGamma before Grain's animation starts.
+       Return success with NULL only before the original camera exists. */
+    int (*camera_effect)(void *,unsigned char **);
 } CupOpeningSceneFrameServices;
 
 typedef struct CupOpeningSceneFrame {
@@ -41,6 +48,7 @@ typedef struct CupOpeningSceneFrame {
 
 int cup_opening_scene_frame_bind(CupOpeningSceneFrame *,CupBootStartFlow *,
                                  const CupOpeningSceneFrameServices *);
+int cup_opening_scene_frame_receiver(const CupOpeningSceneFrame *,unsigned char **);
 /* Called only after the original flow advanced for the same live scene-0
    frame. Camera render/presentation and Unity services are real providers.
    Membership changes within an epoch invalidate the entire composition. */

@@ -587,7 +587,7 @@ int main(int argc,char **argv)
     cpu.active=cpu_active;
     cpu.capture=cpu_capture;
     cpu.publish=cpu_publish;
-    svc.opening=(CupOpeningSceneFrameServices){&fx_count,compose,frame_active,finish,&unity,&cpu,0,0,0,{&fx_count,unused_resource_check}};
+    svc.opening=(CupOpeningSceneFrameServices){&fx_count,compose,frame_active,finish,&unity,&cpu,0,0,0,{&fx_count,unused_resource_check},0,0,0};
     svc.excluded_by_dontsave=excluded;
     svc.root_slots=root_order;
     svc.component_count=3u;
