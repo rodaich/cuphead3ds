@@ -458,6 +458,7 @@ def main(argv=None):
     parser.add_argument("--private-camera-clone-source",type=Path)
     parser.add_argument("--private-grain-source",type=Path)
     parser.add_argument("--private-blur-source",type=Path)
+    parser.add_argument("--private-blur-render-binding",type=Path)
     parser.add_argument("--private-blur-dxbc-index",type=Path)
     parser.add_argument("--private-blur-vertex-source",type=Path)
     parser.add_argument("--private-blur-fragment-source",type=Path)
@@ -469,6 +470,8 @@ def main(argv=None):
     parser.add_argument("--private-cpu-vertex-source",type=Path)
     args=parser.parse_args(argv)
     blur_outputs=(args.private_blur_dxbc_index,args.private_blur_vertex_source,args.private_blur_fragment_source)
+    if args.private_blur_render_binding and not args.private_blur_source:
+        parser.error("--private-blur-render-binding requires --private-blur-source")
     if any(blur_outputs) and not (all(blur_outputs) and args.private_blur_source):
         parser.error("BlurGamma kernel export requires all three private outputs and the authored BlurGamma source")
     if args.private_camera_clone_source and not args.private_camera_forest_source:
@@ -499,6 +502,9 @@ def main(argv=None):
                 if args.private_blur_source:
                     from .cuphead_start_fx_resources_arm import prove as prove_blur_layout
                     prove_blur_layout(metadata,original_methods,image)
+                    if args.private_blur_render_binding:
+                        from . import cuphead_opening_blur_render as blur_render
+                        blur_binding=blur_render.emit(*blur_render.prove(metadata,original_methods,image))
             finally:
                 metadata.close()
         if args.arm11_cc:
@@ -557,6 +563,8 @@ def main(argv=None):
                     else:
                         record=blur_source(resources,data,camera_source)
                     exclusive_write(args.private_blur_source,emit_blur(record))
+                    if args.private_blur_render_binding:
+                        exclusive_write(args.private_blur_render_binding,blur_binding)
                 print("Original opening BlurGamma source: fields=true shader_key=true rendering=false")
             if args.private_grain_source:
                 from .cuphead_opening_grain_source import emit as emit_grain,layout as grain_layout
