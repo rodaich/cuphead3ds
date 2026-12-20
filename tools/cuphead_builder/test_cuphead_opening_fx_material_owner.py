@@ -33,6 +33,43 @@ def verify_arm11(compiler,private_sources=None,*,camera=None):
 static _Alignas(8) unsigned char arena[32768];
 static CupOpeningFxMaterialOwner owner;
 static unsigned available=1, queries, formats;
+#ifdef SOURCE_CAMERA
+#include "cuphead_opening_camera_lifecycle.h"
+#include <stddef.h>
+#include "cuphead_scene_membership.h"
+static CupOpeningCameraLifecycle lifecycle;
+static CupOpeningCameraInstance instance;
+static CupOpeningCameraInstanceServices service;
+static const CupBootRendererSetupLayout setup={24,8,12};
+static unsigned observed;
+void *memset(void *p,int c,size_t n)
+{
+    volatile unsigned char *b=p;
+    for (size_t i=0;i<n;++i) b[i]=(unsigned char)c;
+    return p;
+}
+static int query_order(const CupSceneComponentRow *c,uint32_t n,uint32_t *indices,void *ctx)
+{ (void)c;(void)n;(void)indices;(void)ctx;return 0; }
+static int activation_order(void *ctx,const CupOpeningCameraComponents *c,unsigned char *const *o,
+    uint32_t n,unsigned char *const *slots,uint32_t count,CupOpeningCameraActivation *out)
+{
+    const uint32_t g=cup_rt_generation(),e=cup_u_scene_membership_world_epoch(g);
+    uint32_t enabled=2;
+    if (ctx!=&owner || !c || !o || !n || !slots || !count ||
+        !cup_u_read_authored_behaviour_enabled(c->effect,&enabled) || enabled!=SOURCE_FX_ENABLED ||
+        cup_opening_camera_lifecycle_start(&lifecycle,0,&setup,g,e,1,c->effect))
+        return 0;
+    ++observed;
+    /* Unit fixture supplies the order, which is not attributed to live Unity. */
+    *out=(CupOpeningCameraActivation){g,e,cup_u_scene_membership_world_revision(g),
+         {CUP_OPENING_CAMERA_BLUR_ON_ENABLE,CUP_OPENING_CAMERA_FX_ON_ENABLE,CUP_OPENING_CAMERA_AWAKE},3};
+    if (!enabled) {
+        out->events[1]=CUP_OPENING_CAMERA_AWAKE;
+        out->count=2;
+    }
+    return 1;
+}
+#endif
 #ifdef SOURCE_ORIGINAL
 #include "cuphead_opening_quad_vertices.h"
 #define grain cup_original_opening_grain_source
@@ -98,13 +135,40 @@ int main(void)
         !cup_opening_fx_material_owner_shader(&owner,g,proof.shader,&second) || shader!=second) return 4;
 #ifdef SOURCE_CAMERA
     const CupOpeningCameraForestPlan *plan=&cup_original_opening_camera_forest;
-    unsigned char *owners[plan->owner_count],*components[plan->component_count],*go=0;
-    CupOpeningCameraComponents c={0};
-    if (!cup_original_opening_camera_prepare(g,owners,plan->owner_count,components,plan->component_count,
-        &c,cup_opening_fx_material_owner_shader,&owner) ||
-        fx_resources_ref(c.effect+4)!=shader || !cup_u_read_component_gameobject(c.effect,&go) ||
-        !cup_u_publish_gameobject_active_self(go,1)) return 5;
-    unsigned char *fx=c.effect;
+    unsigned char *owners[plan->owner_count],*components[plan->component_count],*fx_go=0,*cloned=0;
+    uint8_t excluded[plan->component_count];
+    for (uint32_t i=0;i<plan->component_count;++i) excluded[i]=0;
+    unsigned char *go=cup_rt_new(CUP_NATIVE_GAMEOBJECT,4u),*tr=cup_rt_new(CUP_NATIVE_TRANSFORM,4u);
+    unsigned char *renderer=cup_rt_new(CUP_BOOT_RENDERER,24u),*prefab=cup_rt_new(CUP_BOOT_RENDERER_CAMERA,8u);
+    if (!go || !tr || !renderer || !prefab || !cup_u_register(go,go) || !cup_u_register(tr,go) ||
+        !cup_u_register(renderer,go) || !cup_u_publish_transform_parent(tr,0,CUP_NATIVE_TRANSFORM) ||
+        !cup_u_publish_gameobject_active_self(go,1u)) return 12;
+    const CupSceneMembershipComponent rows[]={{tr,tr,0},{renderer,tr,0}};
+    const CupSceneWorldRoot root={tr,rows,2};
+    if (!cup_u_scene_membership_publish_world(g,&root,1,query_order,0) ||
+        !cup_original_opening_camera_bind_lifecycle(&lifecycle,&instance,&service,prefab,
+            excluded,plan->component_count,owners,plan->owner_count,components,plan->component_count,
+            &owner,activation_order,&owner) ||
+        !cup_opening_camera_instantiate(&instance,prefab,&cloned) || observed!=1 ||
+        cloned!=components[plan->renderer_camera]) return 5;
+    const uint32_t epoch=cup_u_scene_membership_world_epoch(g);
+    unsigned char *fx=components[plan->effect];
+    unsigned char *blur=0;
+    for (uint32_t i=0;i<plan->component_count;++i)
+        if (cup_rt_typeof(components[i])==CUP_OPENING_BLUR_GAMMA) blur=components[i];
+    if (!blur || blur[2]!=1u) return 15;
+    uint32_t gui=2;
+    if (!cup_u_read_monobehaviour_use_gui_layout(cloned,&gui) || gui ||
+        fx[2]!=SOURCE_FX_ENABLED || fx_resources_ref(fx+4)!=shader ||
+        !cup_u_read_component_gameobject(fx,&fx_go)) return 13;
+    const CupBootRendererAwakeState awake={g,renderer,cloned};
+    if (cup_opening_camera_lifecycle_start(&lifecycle,&awake,&setup,g,epoch,1,fx) ||
+        !cup_rt_store_ref(renderer+8,prefab,CUP_BOOT_RENDERER_CAMERA) ||
+        !cup_rt_store_ref(renderer+12,cloned,CUP_BOOT_RENDERER_CAMERA) ||
+        cup_opening_camera_lifecycle_start(&lifecycle,&awake,&setup,g,epoch+1u,1,fx) ||
+        cup_opening_camera_lifecycle_start(&lifecycle,&awake,&setup,g,epoch,1,renderer) ||
+        (!SOURCE_FX_ENABLED && cup_opening_camera_lifecycle_start(&lifecycle,&awake,&setup,g,epoch,1,fx)))
+        return 14;
     const CupAuthoredBehaviour authored={fx,CUP_START_FX_COMPONENT,SOURCE_FX_ENABLED};
 #else
     unsigned char *go=cup_rt_new(CUP_NATIVE_GAMEOBJECT,4),*tr=cup_rt_new(CUP_NATIVE_TRANSFORM,4);
@@ -128,7 +192,13 @@ int main(void)
     if (!cup_opening_fx_material_owner_render(&owner,&render) || render.context!=&owner ||
         cup_opening_fx_material_owner_render(&owner,&render) ||
         render.check(render.context,go,&rejected) || rejected!=99 ||
-        !cup_opening_fx_material_owner_start(&owner,fx) || queries!=2) return 7;
+#ifdef SOURCE_CAMERA
+        !cup_opening_camera_lifecycle_start(&lifecycle,&awake,&setup,g,epoch,1,fx) ||
+        cup_opening_camera_lifecycle_start(&lifecycle,&awake,&setup,g,epoch,2,fx) ||
+#else
+        !cup_opening_fx_material_owner_start(&owner,fx) ||
+#endif
+        queries!=2) return 7;
     unsigned char *first=fx_resources_ref(fx+8);
     uint32_t flags=99,ready=99,live=99;
     if (!first || !cup_opening_fx_material_owner_flags(&owner,first,&flags) || flags!=52 ||
@@ -152,5 +222,6 @@ int main(void)
         (("cuphead_opening_fx_material_owner_private.c",)+tuple(private_sources) if private_sources else ())+
         (("cuphead_opening_camera_forest.c","cuphead_prefab_materialize.c","cuphead_prefab_reference_boot.c",
           "cuphead_managed_string.c","cuphead_unity_scene_view_state.c","cuphead_opening_camera_instance.c",
-          "cuphead_opening_grain_source.c","cuphead_boot_renderer_setup.c","cuphead_scene_membership.c")
+          "cuphead_opening_grain_source.c","cuphead_boot_renderer_setup.c","cuphead_scene_membership.c",
+          "cuphead_opening_camera_lifecycle.c")
          if camera else ()))

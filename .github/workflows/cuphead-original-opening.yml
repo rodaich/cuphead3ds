@@ -62,6 +62,7 @@ on:
       - tools/cuphead_builder/cuphead_stage_page_archive.py
       - tools/cuphead_builder/native/cuphead_opening_camera_forest*
       - tools/cuphead_builder/native/cuphead_opening_camera_instance*
+      - tools/cuphead_builder/native/cuphead_opening_camera_lifecycle*
       - tools/cuphead_builder/native/cuphead_opening_camera_material.h
       - tools/cuphead_builder/native/cuphead_opening_fx_material_owner*
       - tools/cuphead_builder/native/cuphead_opening_camera_projection*
@@ -396,7 +397,7 @@ jobs:
             -c "$root/setup.c" -o "$root/setup.o" >/dev/null 2>&1
           phase=camera_forest_compile
           if [[ -f "$root/camera-forest.c" ]]; then
-            for source in "$root/camera-forest.c" "$root/camera-clone.c" "$root/grain.c" tools/cuphead_builder/native/cuphead_opening_camera_forest.c tools/cuphead_builder/native/cuphead_opening_grain_source.c; do
+            for source in "$root/camera-forest.c" "$root/camera-clone.c" "$root/grain.c" tools/cuphead_builder/native/cuphead_opening_camera_forest.c tools/cuphead_builder/native/cuphead_opening_camera_lifecycle.c tools/cuphead_builder/native/cuphead_opening_grain_source.c; do
               arm-none-eabi-gcc -march=armv6k -marm -mfloat-abi=hard -mfpu=vfp \
                 -std=c11 -Wall -Wextra -Werror -I tools/cuphead_builder/native \
                 -c "$source" -o "$root/$(basename "$source").o" >/dev/null 2>&1
@@ -475,7 +476,8 @@ jobs:
           metadata = export.Metadata(asm)
           try:
               records = export.aot.read_methods(root/"CUPHEAD-MANAGED-METHODS.jsonl",export.GAME)
-              camera = fx.source_camera(installation,fx.prove(metadata,records,sha),metadata,sha,bind_grain=True)
+              camera = fx.source_camera(installation,fx.prove(metadata,records,sha),metadata,sha,bind_grain=True,
+                                        lifecycle_methods=records)
           finally:
               metadata.close()
           verify_arm11("arm-none-eabi-gcc", [root/name for name in ("grain.c","opening-shader-identity.c",
@@ -489,7 +491,7 @@ jobs:
             extra+=(--object "$root/$(basename "$source").o")
           done
           extra+=(--require cup_original_opening_fx_material_owner_bind)
-          echo "Original opening material owner: arm11=true original_camera=true authored_behaviours=true shader_passes=3 material_lifecycle=true capabilities=fixture azahar=false"
+          echo "Original opening material owner: arm11=true original_camera=true authored_behaviours=true ordered_activation=fixture grain_start=true blur_start=false shader_passes=3 material_lifecycle=true capabilities=fixture azahar=false"
           phase=bind_generated_objects
           python -m tools.cuphead_builder.cuphead_arm11_runtime_link \
             --output "$root/portable-core.o"

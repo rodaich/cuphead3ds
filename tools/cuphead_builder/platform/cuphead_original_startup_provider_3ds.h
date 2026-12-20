@@ -40,7 +40,11 @@ int cup_startup_provider_mount_3ds_close(CupStartupProviderMount3ds *,CupOrigina
  * services via the SDK owner and bind a fresh arena; use the same original
  * Shader/Material owner for camera prepare, managed Start, startup renderer
  * lifecycle and opening.resources. Stage opening.resources after mounting
- * the camera pass, which initializes that table. Fill the real services
+ * the camera pass, which initializes that table. The camera lifecycle
+ * bridge requires observed original Awake/OnEnable order and a separate
+ * pre-update dispatch for grain Start. BlurGamma's original Start and
+ * render pass remain separate services; the grain bridge cannot replace them.
+ * Fill the real services
  * table. Release the asset and render-target borrowers before the SDK owner.
  * Do not publish a scene or run Awake: the entry adapter owns exactly one
  * cup_original_device_boot_open call. Retain the resources until release.

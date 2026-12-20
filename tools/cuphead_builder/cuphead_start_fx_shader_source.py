@@ -484,7 +484,11 @@ def main(argv=None):
             image=file_sha(asm)
             metadata=Metadata(asm)
             try:
-                required,prefab,(setup,cache,cuphead_layout)=prove(metadata,read_methods(args.methods,GAME),image)
+                original_methods=read_methods(args.methods,GAME)
+                required,prefab,(setup,cache,cuphead_layout)=prove(metadata,original_methods,image)
+                if args.private_camera_clone_source and args.private_grain_source:
+                    from .cuphead_opening_camera_lifecycle import prove as prove_lifecycle
+                    prove_lifecycle(metadata,original_methods,image)
             finally:
                 metadata.close()
         if args.arm11_cc:

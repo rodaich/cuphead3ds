@@ -65,9 +65,12 @@ def prove(md,audit,sha):
     return bound_resource(md,audit)
 
 
-def source_camera(installation,key,md,sha,*,bind_grain=False):
+def source_camera(installation,key,md,sha,*,bind_grain=False,lifecycle_methods=None):
     import UnityPy
     from .cuphead_dialoguer_resource import Resources
+    if lifecycle_methods is not None:
+        from .cuphead_opening_camera_lifecycle import prove as prove_lifecycle
+        prove_lifecycle(md,lifecycle_methods,sha)
     data=data_directory(installation)
     resources=Resources(data,UnityPy.load)
     effect,forest=inventory(resources,data,key)

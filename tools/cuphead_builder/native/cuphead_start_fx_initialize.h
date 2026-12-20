@@ -18,6 +18,8 @@ typedef struct {
 /* Inherited original callback for the engine's ordered activation event.
  * Does not toggle Behaviour.enabled, choose the event, or schedule Start. */
 int cup_start_fx_on_enable_original(unsigned char *);
+#define CUP_OPENING_BLUR_GAMMA UINT32_C(0x020003df)
+int cup_opening_blur_on_enable_original(unsigned char *);
 int cup_start_fx_set_enabled_original(const CupStartFxInitialize *,unsigned char *,uint32_t);
 int cup_start_fx_initialize_original(void *,unsigned char *,unsigned char *);
 #endif

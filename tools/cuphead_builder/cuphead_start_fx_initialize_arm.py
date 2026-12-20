@@ -60,7 +60,15 @@ def prove(md,game,digest):
          fx.Extends.row is base and
          not any(str(m.row.Name)=="OnEnable" for m in fx.MethodList) and
          sum(n.NestedClass.row is anim and n.EnclosingClass.row is fx for n in rows(t,"NestedClass"))==1)
-    storage=raw.build((GAME,"",FX),(playerinput_layout_from_metadata(md,digest),))
+    canon=(playerinput_layout_from_metadata(md,digest),)
+    blur=at(t,"TypeDef",0x3df)
+    blur_abi=raw.build((GAME,"","BlurGamma"),canon)
+    blur_flag=blur_abi["fields"]["0x040056af"]
+    need(type_name(blur)=="BlurGamma" and table_name(blur.Extends)=="TypeDef" and blur.Extends.row is base and
+         not any(str(m.row.Name)=="OnEnable" for m in blur.MethodList) and
+         blur_abi["object_sizes"]["0x020003df"]==20 and
+         (blur_flag["offset"],blur_flag["signature_hex"])==(2,"0602"))
+    storage=raw.build((GAME,"",FX),canon)
     need(storage["object_sizes"]["0x020003e2"]==96 and storage["object_sizes"]["0x02000ce1"]==4)
     for token,(off,sig,owner) in FIELDS.items():
         field=storage["fields"][token]
@@ -129,11 +137,11 @@ static void fx_original_on_enable_body(unsigned char *effect)
     effect[2]=1u; /* inherited PostEffectsBase.OnEnable */
 }
 
-int cup_start_fx_on_enable_original(unsigned char *effect)
+static int fx_on_enable_registered(unsigned char *effect,uint32_t tag,uint32_t size)
 {
     uint32_t enabled=0,active=0;
-    if (!cup_rt_matches_payload(effect,CUP_START_FX_COMPONENT,96u) ||
-        !cup_u_is_registered_component(effect,CUP_START_FX_COMPONENT) ||
+    if (!cup_rt_matches_payload(effect,tag,size) ||
+        !cup_u_is_registered_component(effect,tag) ||
         !cup_u_read_current_behaviour_enabled(effect,&enabled) || !enabled)
         return 0;
     unsigned char *transform=cup_u_get_unique_exact_component(effect,CUP_NATIVE_TRANSFORM);
@@ -142,6 +150,12 @@ int cup_start_fx_on_enable_original(unsigned char *effect)
     fx_original_on_enable_body(effect);
     return 1;
 }
+
+int cup_start_fx_on_enable_original(unsigned char *effect)
+{ return fx_on_enable_registered(effect,CUP_START_FX_COMPONENT,96u); }
+
+int cup_opening_blur_on_enable_original(unsigned char *blur)
+{ return fx_on_enable_registered(blur,CUP_OPENING_BLUR_GAMMA,20u); }
 
 static int fx_original_lifecycle(void *opaque,unsigned char *effect,uint32_t enabled)
 {
