@@ -313,15 +313,27 @@ int cup_opening_draw_3ds_settle(void *context,uint32_t g,uint32_t frame)
 
 int cup_opening_draw_3ds_drain(CupOpeningDraw3ds *s)
 {
-    if (!s || s->owner!=s || s->busy || s->render.owner || !s->offscreen ||
-        s->offscreen->owner!=s->offscreen || !s->boot) return 0;
+    if (!s || s->owner!=s || s->busy || s->render.owner || s->render.unit0_bound ||
+        !s->offscreen || s->offscreen->owner!=s->offscreen || s->offscreen->busy || !s->boot ||
+        !s->pages || s->pages->busy || s->pages->open) return 0;
     const uint32_t g=s->offscreen->generation,frame=s->offscreen->last_frame;
-    if (!frame) return !s->offscreen->pending_frame;
-    if (!g || g!=s->boot->generation || g!=cup_rt_generation() || s->boot->session.frame!=frame)
+    const uint32_t pending=s->offscreen->pending_frame;
+    const CupPicaPageCache *pages=s->pages;
+    const uint32_t generation=cup_rt_generation();
+    if (!generation || (pages->owner && (pages->owner!=pages || pages->generation!=generation)) ||
+        (!pages->owner && (pages->issued || pages->sealed || pages->done)) ||
+        pages->issued>frame || pages->done>pages->sealed || pages->sealed>pages->issued)
         return 0;
-    if (s->offscreen->pending_frame && !cup_opening_offscreen_3ds_drain(s->offscreen))
-        return 0;
-    if (s->pages && !s->pages->busy && !s->pages->open &&
-        s->pages->issued==s->pages->sealed && s->pages->sealed==s->pages->done) return 1;
+    const int settled=pages->issued==pages->sealed && pages->sealed==pages->done;
+    if (!frame) return !g && !pending && settled;
+    if (!g || g!=generation || g!=s->boot->generation || s->boot->owner!=s->boot) return 0;
+
+    /* The opening may already have handed off to the title. Skip any
+       frame-specific work only when there is no live GPU/page borrower. */
+    if (!pending && settled) return 1;
+
+    if (s->boot->session.frame!=frame || (pending && pending!=frame)) return 0;
+    if (pending && !cup_opening_offscreen_3ds_drain(s->offscreen)) return 0;
+    if (settled) return 1;
     return cup_opening_draw_3ds_settle(s,g,frame);
 }
