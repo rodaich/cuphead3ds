@@ -20,6 +20,7 @@ from . import cuphead_scene_name_load_arm as scene_name
 from . import cuphead_scene_enum_load_arm as scene_enum
 from . import cuphead_scene_loop_begin_arm as scene_loop
 from . import cuphead_scene_loader_instance_arm as scene_instance
+from . import cuphead_scene_loader_prefab_arm as scene_prefab
 from .cuphead_collision_layout import Metadata
 from .cuphead_original_boot_scene import file_sha
 from .cuphead_stage_index import data_directory
@@ -255,9 +256,26 @@ def compile_scene_loader_instance(installation,methods,output,cc):
     aot.compile_object(source,output,[*shlex.split(cc),"-I"+str(NATIVE)])
 
 
+def compile_scene_loader_prefab(installation,methods,output,cc):
+    if output.exists() or output.is_symlink():
+        raise FileExistsError(output)
+    asm=data_directory(installation)/"Managed"/GAME
+    image=file_sha(asm)
+    metadata=Metadata(asm)
+    try:
+        plan=scene_prefab.plan(installation,metadata,aot.read_methods(methods,GAME),image)
+        source=scene_prefab.emit(plan)
+    finally:
+        metadata.close()
+    scene_prefab.verify_arm11(source,cc)
+    if file_sha(asm)!=image:
+        raise ValueError("private_scene_loader_prefab_source_changed")
+    aot.compile_object(source,output,[*shlex.split(cc),"-I"+str(NATIVE)])
+
+
 def main(argv=None):
     p=argparse.ArgumentParser(description=__doc__)
-    p.add_argument("kind",choices=("transform","renderer","scene-load-level","level-scene-lookup","scene-loader-static","scene-name-load","scene-enum-load","scene-loop-begin","scene-loader-instance"))
+    p.add_argument("kind",choices=("transform","renderer","scene-load-level","level-scene-lookup","scene-loader-static","scene-name-load","scene-enum-load","scene-loop-begin","scene-loader-instance","scene-loader-prefab"))
     p.add_argument("--installation",type=Path,required=True)
     p.add_argument("--methods",type=Path,required=True)
     p.add_argument("--type-index",type=Path)
@@ -283,8 +301,10 @@ def main(argv=None):
             compile_scene_enum_load(a.installation,a.methods,a.output,a.cc)
         elif a.kind=="scene-loop-begin":
             compile_scene_loop_begin(a.installation,a.methods,a.output,a.cc)
-        else:
+        elif a.kind=="scene-loader-instance":
             compile_scene_loader_instance(a.installation,a.methods,a.output,a.cc)
+        else:
+            compile_scene_loader_prefab(a.installation,a.methods,a.output,a.cc)
     except (Exception,SystemExit):
         # Object inputs and generated code are private; CI emits only the phase.
         print("Private existing object export: kind="+a.kind+" status=failed")
