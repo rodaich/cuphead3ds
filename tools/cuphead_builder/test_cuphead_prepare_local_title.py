@@ -139,7 +139,9 @@ class LocalTitleTests(unittest.TestCase):
                 self.opening_prep(pages=pages, missing_unit=False)
 
     def test_opening_refuses_reported_success_with_missing_shader_unit(self):
-        self.opening_prep(pages=True,missing_unit=True)
+        for unit in ("pica-source","shader-identity-source","blur-shader-identity-source","blur-draw-bindings"):
+            with self.subTest(unit=unit):
+                self.opening_prep(pages=True,missing_unit=unit)
 
     def test_opening_refuses_missing_mesh_symbol_for_verified_empty_scene(self):
         self.opening_prep(pages=False,missing_unit=False,missing_mesh=True)
@@ -181,7 +183,7 @@ class LocalTitleTests(unittest.TestCase):
             self.assertEqual(json.loads(Path(args[1]).read_text(encoding="ascii")),self.method)
             self.assertEqual(args[args.index("--picasso")+1],"picasso")
             for option in local.OPENING_PROGRAMS:
-                if not (missing_unit and option=="pica-source"):
+                if option!=missing_unit:
                     Path(args[args.index("--private-"+option)+1]).write_bytes(b"private fixture")
             return 0
 
@@ -205,7 +207,10 @@ class LocalTitleTests(unittest.TestCase):
         self.assertFalse(receipt["startup_linked"])
         self.assertFalse(receipt["azahar_boot_verified"])
         self.assertEqual((output/"sd"/local.BOOT_PAGE_SD).exists(),pages)
-        self.assertTrue((output/"private/opening/opening-vertex.c").is_file())
+        for name in ("opening-vertex.c","opening-shader-identity.c","blur-source.c",
+                     "blur-render.c","blur-dxbc.json","blur-vertex.c","blur-fragment.c",
+                     "blur-shader-identity.c","blur-draw.c"):
+            self.assertTrue((output/"private/opening"/name).is_file(),name)
         self.assertFalse((output/"private/opening/pages/boot-pages.bin").exists())
         self.assertEqual((output/"private/opening/pages/boot-page-meshes.c").is_file(),not pages)
         self.assertFalse(list((output/"sd").rglob("*.c")))

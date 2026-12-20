@@ -58,6 +58,11 @@ OPENING_PROGRAMS={
     "camera-forest-source":"camera-forest.c","camera-clone-source":"camera-clone.c",
     "grain-source":"grain.c","pica-source":"opening-vertex.c",
     "fragment-source":"opening-fragment.c","cpu-vertex-source":"opening-cpu-vertex.c",
+    "shader-identity-source":"opening-shader-identity.c",
+    "blur-source":"blur-source.c","blur-render-binding":"blur-render.c",
+    "blur-dxbc-index":"blur-dxbc.json","blur-vertex-source":"blur-vertex.c",
+    "blur-fragment-source":"blur-fragment.c","blur-shader-identity-source":"blur-shader-identity.c",
+    "blur-draw-bindings":"blur-draw.c",
 }
 
 
