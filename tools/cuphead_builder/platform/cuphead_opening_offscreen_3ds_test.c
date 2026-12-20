@@ -28,7 +28,7 @@ bool C3D_FrameBegin(u8 flags) { assert(!step && !flags); step=1; return true; }
 bool C3D_FrameDrawOn(C3D_RenderTarget *target) { assert(step==1 && target==&rt); step=2; return true; }
 void C3D_FrameEnd(u8 flags) { assert(step==3 && !flags); step=4; ++end_count; }
 Result GSPGPU_FlushDataCache(const void *p,u32 size)
-{ assert(step==4 && p==buffer && size==sizeof buffer); step=flush_fail?0:5; return flush_fail?-1:0; }
+{ assert(step==4 && p==buffer && size==sizeof buffer); step=flush_fail?4:5; return flush_fail?-1:0; }
 void C3D_SyncDisplayTransfer(u32 *a,u32 in,u32 *b,u32 out,u32 flags)
 { assert(step==5 && a==&vram && b==buffer && in==GX_BUFFER_DIM(240,400) && in==out && !flags); step=6; }
 Result GSPGPU_InvalidateDataCache(const void *p,u32 size)
@@ -82,7 +82,17 @@ int main(void)
     assert(!cup_opening_offscreen_3ds_render(&owner,2,3,4,&effect,draw,0,&raw) && raw==&other);
     assert(!cup_opening_offscreen_3ds_device_done(&owner,2,4));
     assert(!cup_opening_offscreen_3ds_device_done(&owner,2,3));
+    assert(owner.pending_frame==4 && !cup_opening_offscreen_3ds_close(&owner));
+    assert(!cup_opening_offscreen_3ds_render(&owner,2,3,5,&effect,draw,0,&raw) && end_count==4);
+    assert(!cup_opening_offscreen_3ds_drain(&owner) && owner.pending_frame==4);
     flush_fail=0;
+    assert(cup_opening_offscreen_3ds_drain(&owner) && !owner.pending_frame);
+    assert(cup_opening_offscreen_3ds_device_done(&owner,2,4) && raw==&other);
+    assert(!cup_opening_offscreen_3ds_drain(&owner));
+    /* A successful retirement has no CPU view; model the next frame begin
+       after the completed transfer, without invalidating or using its bytes. */
+    assert(step==6);
+    step=0;
     assert(!cup_opening_offscreen_3ds_render(&owner,2,3,5,&effect,draw,&other,&raw) && raw==&other);
     assert(step==0 && end_count==5 && cup_opening_offscreen_3ds_device_done(&owner,2,5));
     assert(cup_opening_offscreen_3ds_close(&owner) && free_count==1);

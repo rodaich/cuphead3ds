@@ -72,6 +72,8 @@ int cup_startup_provider_mount_3ds_close(CupStartupProviderMount3ds *,CupOrigina
  * table. Release the asset and render-target borrowers before the SDK owner.
  * Do not publish a scene or run Awake: the entry adapter owns exactly one
  * cup_original_device_boot_open call. Retain the resources until release.
+ * If opening readback refused, retry cup_opening_draw_3ds_drain before
+ * closing page/target borrowers. No rejected image may be presented.
  * Release runs after any prepare attempt, including partial failure. Return
  * 1 only when everything is released; return 0 while a borrower is pending.
  * Retry with the same cells, without advancing gameplay. No weak fallback. */

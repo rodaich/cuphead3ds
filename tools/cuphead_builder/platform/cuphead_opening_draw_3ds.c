@@ -310,3 +310,18 @@ int cup_opening_draw_3ds_settle(void *context,uint32_t g,uint32_t frame)
     s->busy=0;
     return ok;
 }
+
+int cup_opening_draw_3ds_drain(CupOpeningDraw3ds *s)
+{
+    if (!s || s->owner!=s || s->busy || s->render.owner || !s->offscreen ||
+        s->offscreen->owner!=s->offscreen || !s->boot) return 0;
+    const uint32_t g=s->offscreen->generation,frame=s->offscreen->last_frame;
+    if (!frame) return !s->offscreen->pending_frame;
+    if (!g || g!=s->boot->generation || g!=cup_rt_generation() || s->boot->session.frame!=frame)
+        return 0;
+    if (s->offscreen->pending_frame && !cup_opening_offscreen_3ds_drain(s->offscreen))
+        return 0;
+    if (s->pages && !s->pages->busy && !s->pages->open &&
+        s->pages->issued==s->pages->sealed && s->pages->sealed==s->pages->done) return 1;
+    return cup_opening_draw_3ds_settle(s,g,frame);
+}

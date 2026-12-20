@@ -127,5 +127,8 @@ int cup_opening_draw_3ds_render(void *,const CupOpeningCameraComponents *);
 /* Only after this frame's exclusive offscreen pass returns. Refuse work
  * without the same GPU fence and retire a sealed frame even if its image
  * was rejected. Clear-only frames may have no borrowed textures. */
+/* Shutdown retry for the last submitted frame if synchronous readback
+ * failed before the fence. Never presents a rejected image. */
+int cup_opening_draw_3ds_drain(CupOpeningDraw3ds *);
 int cup_opening_draw_3ds_settle(void *,uint32_t generation,uint32_t frame);
 #endif

@@ -95,6 +95,15 @@ bool cup_pica_pages_seal(CupPicaPageCache *c,uint32_t g)
     ++sealed;
     return true;
 }
+static int drain_ready;
+int cup_opening_offscreen_3ds_drain(CupOpeningOffscreen3ds *o)
+{
+    assert(o==&offscreen && !o->busy && o->pending_frame);
+    if (!drain_ready) return 0;
+    o->completed_frame=o->pending_frame;
+    o->pending_frame=0;
+    return 1;
+}
 bool cup_opening_offscreen_3ds_device_done(void *ctx,uint32_t g,uint64_t frame)
 {
     assert(ctx==&offscreen);
@@ -266,8 +275,11 @@ int main(void)
     assert(!cup_opening_draw_3ds_render(&draw,&components) && cleared==2 && sealed==2 && calls==4);
     offscreen.busy=0;
     assert(!cup_opening_draw_3ds_settle(&draw,generation,2) && cache.done==1);
-    offscreen.completed_frame=2;
-    assert(cup_opening_draw_3ds_settle(&draw,generation,2) && cache.done==2);
+    offscreen.pending_frame=2;
+    assert(!cup_opening_draw_3ds_drain(&draw) && cache.done==1 && offscreen.pending_frame==2);
+    drain_ready=1;
+    assert(cup_opening_draw_3ds_drain(&draw) && cache.done==2 && !offscreen.pending_frame);
+    assert(cup_opening_draw_3ds_drain(&draw));
     offscreen.busy=1;
     use_resolver=0;
     boot.session.frame=3;offscreen.last_frame=3;
