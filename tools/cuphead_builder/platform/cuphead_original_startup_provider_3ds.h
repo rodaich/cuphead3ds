@@ -44,6 +44,12 @@ int cup_startup_provider_mount_3ds_close(CupStartupProviderMount3ds *,CupOrigina
  * bridge requires observed original Awake/OnEnable order and a separate
  * pre-update dispatch for grain Start. BlurGamma's original Start and
  * render pass remain separate services; the grain bridge cannot replace them.
+ * Bind the frame-owned effect target adapter to the mounted camera registry,
+ * then install its ops through cup_original_opening_effects_3ds_bind.
+ * Supply the original observed effect order and scoped draw callbacks; keep
+ * an independent intermediate RenderTexture and RGBA buffer alive until
+ * after the camera consumers stop. Do not use the Blur internal temporary
+ * as the retained inter-effect target.
  * Fill the real services
  * table. Release the asset and render-target borrowers before the SDK owner.
  * Do not publish a scene or run Awake: the entry adapter owns exactly one

@@ -42,7 +42,7 @@ class OriginalStartupLinkTests(unittest.TestCase):
         self.assertEqual(native,link.PLATFORM_ONLY)
         self.assertFalse(set(units)&set(link.sources(link.NATIVE)))
         self.assertNotIn(link.PRIVATE_CAMERA_UNIT,units)
-        self.assertEqual(set(link.sdk_units(private=True))-set(units),{link.PRIVATE_CAMERA_UNIT,link.PRIVATE_EFFECTS_UNIT,link.PLATFORM/"cuphead_opening_targets_3ds.c"})
+        self.assertEqual(set(link.sdk_units(private=True))-set(units),{link.PRIVATE_CAMERA_UNIT,link.PRIVATE_EFFECTS_UNIT,link.PRIVATE_EFFECT_TARGETS_UNIT,link.PLATFORM/"cuphead_opening_targets_3ds.c"})
         self.assertIn(link.PLATFORM/"cuphead_title_pica_session.c",units)
         self.assertIn(link.PLATFORM/"cuphead_title_offscreen_3ds.c",units)
         self.assertIn(link.PLATFORM/"cuphead_original_startup_adapter_3ds.c",units)
@@ -63,7 +63,7 @@ class OriginalStartupLinkTests(unittest.TestCase):
         with patch.object(link,"invoke") as cc:
             production=link.compile_sdk_units(*args)
         self.assertEqual([call.args[0][-3] for call in cc.call_args_list],compiled)
-        omitted={link.PRIVATE_CAMERA_UNIT.stem,link.PRIVATE_EFFECTS_UNIT.stem,"cuphead_opening_targets_3ds",
+        omitted={link.PRIVATE_CAMERA_UNIT.stem,link.PRIVATE_EFFECTS_UNIT.stem,link.PRIVATE_EFFECT_TARGETS_UNIT.stem,"cuphead_opening_targets_3ds",
                  "cuphead_original_startup_adapter_3ds"}
         self.assertEqual(set(production)-set(control),{output/(x+".o") for x in omitted})
 

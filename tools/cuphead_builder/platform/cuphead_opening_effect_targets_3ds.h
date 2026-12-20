@@ -1,0 +1,38 @@
+#ifndef CUPHEAD_OPENING_EFFECT_TARGETS_3DS_H
+#define CUPHEAD_OPENING_EFFECT_TARGETS_3DS_H
+#include "cuphead_opening_effects_3ds.h"
+#include "cuphead_opening_targets_3ds.h"
+
+/* The original renderer supplies observed order and live draw state, not a
+ * guessed order. The descriptors belong to this synchronous draw and must
+ * not be retained. Only the supplied destination may receive output.
+ * None of these callbacks may stage scanout or swap the display. */
+typedef struct {
+    void *context;
+    int (*observe)(void *,const CupOpeningSceneTargets *,uint8_t *count,uint8_t order[2]);
+    int (*draw)(void *,const CupOpeningChainStep *,const CupOpeningRasterSurface *,
+                const CupOpeningRasterSurface *); /* original Grain only */
+    int (*blur)(void *,const CupOpeningChainStep *,const CupOpeningRasterSurface *,
+                const CupOpeningRasterSurface *,CupOpeningBlurRender **,CupOpeningBlurSubmit **);
+} CupOpeningEffectRenderer3ds;
+
+typedef struct CupOpeningEffectTargets3ds {
+    const struct CupOpeningEffectTargets3ds *owner;
+    CupOpeningCameraPass3ds *pass;
+    CupOpeningTargets3ds *registry;
+    CupOpeningEffectRenderer3ds renderer;
+    unsigned char *intermediate_texture;
+    CupOpeningRasterSurface intermediate,source,destination;
+    CupOpeningSceneTargets ticket;
+    CupOpeningChainPlan issued;
+    uint8_t consumed,leased,busy,failed;
+} CupOpeningEffectTargets3ds;
+
+/* Intermediate is dedicated persistent storage and a real RenderTexture
+ * wrapper owned by the provider. It cannot be the Blur internal temporary.
+ * The per-frame lease gates reads/writes; ownership stays with the provider
+ * and outlives the bound camera services. Out is consumed by effects_bind. */
+int cup_opening_effect_targets_3ds_bind(CupOpeningEffectTargets3ds *,CupOpeningCameraPass3ds *,
+    CupOpeningTargets3ds *,unsigned char *,const CupOpeningRasterSurface *,
+    const CupOpeningEffectRenderer3ds *,CupOpeningChainOps *);
+#endif

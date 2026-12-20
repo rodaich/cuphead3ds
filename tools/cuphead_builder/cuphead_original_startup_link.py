@@ -66,6 +66,7 @@ MATERIAL_ATTACH=frozenset({"cup_opening_fx_views_attach"})
 CAMERA_COMPOSE="cup_original_opening_camera_pass_3ds_bind"
 CAMERA_MOUNT="cup_original_opening_camera_pass_3ds_mount"
 EFFECTS_MOUNT="cup_original_opening_effects_3ds_bind"
+EFFECT_TARGETS="cup_opening_effect_targets_3ds_bind"
 ORIGINAL_DRAW_MOUNT="cup_original_opening_draw_3ds_mount"
 TARGET_REGISTRATION=frozenset({"cup_opening_targets_3ds_mount","cup_opening_targets_3ds_unmount"})
 TARGET_VALIDATION=frozenset({"cup_opening_targets_3ds_read","cup_opening_targets_3ds_reserve","cup_opening_targets_3ds_output",
@@ -76,6 +77,7 @@ CAMERA_ROUTES=frozenset({"cup_opening_draw_3ds_render","cup_opening_draw_3ds_set
                          "cup_opening_target_lease_matches","cup_opening_target_lease_release"})
 PRIVATE_CAMERA_UNIT=PLATFORM/"cuphead_opening_camera_pass_3ds_private.c"
 PRIVATE_EFFECTS_UNIT=PLATFORM/"cuphead_opening_effects_3ds.c"
+PRIVATE_EFFECT_TARGETS_UNIT=PLATFORM/"cuphead_opening_effect_targets_3ds.c"
 CAMERA_ENGINE=frozenset({"cup_boot_camera_reset_original",
                          "cup_boot_renderer_awake_original","cup_boot_renderer_base_awake",
                          "cup_boot_renderer_transform_cached"})
@@ -115,9 +117,9 @@ ROLES={
         (MANAGED-{"cup_aot_06000d9b","cup_aot_06000d9c","cup_boot_start_pipeline_bind_original"}) |
         {"cup_scene_destination_start","cup_scene_destination_step","cup_scene_destination_publish_forest",
          CLONE_BIND,"cup_root_pack_forest_contract","cup_original_title_bind_sprites",SD_FX_BIND,SD_FX_CLOSE} |
-        SETTINGS_SESSION | {CAMERA_AWAKE,CAMERA_ASSET,"cup_original_opening_renderer_setup_layout"} | SDK_MOUNT | SDK_SURFACES | {CAMERA_MOUNT,EFFECTS_MOUNT,ORIGINAL_DRAW_MOUNT,"cup_3ds_rewired_digital_bind","cup_opening_targets_3ds_unmount", CAMERA_INSTANCE}),
+        SETTINGS_SESSION | {CAMERA_AWAKE,CAMERA_ASSET,"cup_original_opening_renderer_setup_layout"} | SDK_MOUNT | SDK_SURFACES | {CAMERA_MOUNT,EFFECTS_MOUNT,EFFECT_TARGETS,ORIGINAL_DRAW_MOUNT,"cup_3ds_rewired_digital_bind","cup_opening_targets_3ds_unmount", CAMERA_INSTANCE}),
 }
-SCHEMA="cuphead-original-startup-link-v34"
+SCHEMA="cuphead-original-startup-link-v35"
 ARM_EXPORT=re.compile(r"^(?:[0-9a-fA-F]+\s+)?([A-Za-z])\s+([A-Za-z_.$][\w.$@]*)$")
 SHA=re.compile(r"[0-9a-f]{64}")
 
@@ -287,7 +289,7 @@ def stage_checked(path,expected,destination,limit,label):
                 raise
 
 
-LINK_REQUIRED={CAMERA_COMPOSE,CAMERA_MOUNT,EFFECTS_MOUNT,ORIGINAL_DRAW_MOUNT} | TARGET_REGISTRATION | TARGET_VALIDATION | CAMERA_ROUTES | MATERIAL_RULES | MATERIAL_ATTACH | MANAGED | SETTINGS_METHODS | SETTINGS_SESSION | CLONE_METHODS | RUNTIME | SUPPORT | PROVIDER | ENTRY_ADAPTER | SDK_MOUNT | SDK_SURFACES | TITLE_LOADER | DEVICE_BOOT | CAMERA_METHODS | CAMERA_ENGINE | RENDER_METHODS | SD_FX_RENDER | {SD_FX_SCENE,SD_FX_OPEN,SD_FX_CLOSE,"main","aptMainLoop","cup_3ds_hid_poll"}
+LINK_REQUIRED={CAMERA_COMPOSE,CAMERA_MOUNT,EFFECTS_MOUNT,EFFECT_TARGETS,ORIGINAL_DRAW_MOUNT} | TARGET_REGISTRATION | TARGET_VALIDATION | CAMERA_ROUTES | MATERIAL_RULES | MATERIAL_ATTACH | MANAGED | SETTINGS_METHODS | SETTINGS_SESSION | CLONE_METHODS | RUNTIME | SUPPORT | PROVIDER | ENTRY_ADAPTER | SDK_MOUNT | SDK_SURFACES | TITLE_LOADER | DEVICE_BOOT | CAMERA_METHODS | CAMERA_ENGINE | RENDER_METHODS | SD_FX_RENDER | {SD_FX_SCENE,SD_FX_OPEN,SD_FX_CLOSE,"main","aptMainLoop","cup_3ds_hid_poll"}
 
 
 def check_link(elf,link_map,nm,*,title_pages=False):
@@ -315,7 +317,7 @@ def sdk_units(*, private=False):
         "cuphead_opening_scanout_3ds.c", "cuphead_opening_offscreen_3ds.c", "cuphead_opening_surfaces_3ds.c", "cuphead_title_offscreen_3ds.c",
         "cuphead_opening_camera_pass_3ds.c", "cuphead_opening_draw_3ds.c", "cuphead_opening_pages_3ds.c"))
     if private:
-        platform += (PRIVATE_CAMERA_UNIT, PRIVATE_EFFECTS_UNIT, PLATFORM/"cuphead_opening_targets_3ds.c")
+        platform += (PRIVATE_CAMERA_UNIT, PRIVATE_EFFECTS_UNIT, PRIVATE_EFFECT_TARGETS_UNIT, PLATFORM/"cuphead_opening_targets_3ds.c")
     units = platform + tuple(NATIVE / name for name in sorted(PLATFORM_ONLY))
     need(len({p.stem for p in units}) == len(units), "startup_duplicate_sdk_unit")
     need(not (set(units) & set(sources(NATIVE))), "startup_duplicate_core_unit")
@@ -328,7 +330,7 @@ def compile_sdk_units(cc, arch, ctrulib, portlibs, tmp, env, *, diagnostic=False
     # Compile the complete production platform set on the actual SDK even
     # when the original game inputs are unavailable. The emulator control
     # must not link the generated-data-dependent units or real adapter.
-    excluded = {PRIVATE_CAMERA_UNIT, PRIVATE_EFFECTS_UNIT, PLATFORM/"cuphead_opening_targets_3ds.c",
+    excluded = {PRIVATE_CAMERA_UNIT, PRIVATE_EFFECTS_UNIT, PRIVATE_EFFECT_TARGETS_UNIT, PLATFORM/"cuphead_opening_targets_3ds.c",
                 PLATFORM/"cuphead_original_startup_adapter_3ds.c"} if diagnostic and test_entry else set()
     for unit in sdk_units(private=True):
         obj=tmp/(unit.stem+".o")
