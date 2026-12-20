@@ -38,3 +38,37 @@ class LocalOpeningLinkTests(unittest.TestCase):
                 with self.subTest(sources=sources), self.assertRaisesRegex(ValueError,"opening_source_inventory"):
                     opening.shader_object(cc,sources,d,out)
                 self.assertFalse(out.exists())
+
+
+class LocalOpeningCompositionTests(unittest.TestCase):
+    def test_verified_startup_replaces_the_separate_renderer_and_initializer(self):
+        from unittest.mock import patch
+        from . import cuphead_private_start_methods as startup
+
+        with tempfile.TemporaryDirectory() as temp:
+            p=Path(temp).resolve()
+            data=p/"Cuphead_Data"
+            (data/"Managed").mkdir(parents=True)
+            for name in opening.methods.TRANSFORM_INPUTS:
+                (data/"Managed"/name).write_bytes(b"private fixture")
+            methods=p/"methods.jsonl"
+            pending={opening.SAMPLERS,opening.LEVELS}
+            required=runtime.PRIVATE_INPUTS-pending
+
+            def bind(cc,nm,core,objects,*,required,output):
+                self.assertEqual(len(objects),4)
+                output.write_bytes(b"private fixture relocatable")
+                return required,pending,{"memcpy"}
+
+            with patch.object(runtime,"build"), patch.object(opening,"shader_object"), \
+                 patch.object(opening,"transform"), patch.object(startup,"build") as exporter, \
+                 patch.object(opening.methods,"compile_renderer") as old_renderer, \
+                 patch.object(opening.methods,"compile_opening_resources") as resources, \
+                 patch.object(elf,"bind",side_effect=bind) as binding:
+                r=opening.build(data,methods,(),p,"arm-gcc","arm-nm",include_startup_methods=True)
+            old_renderer.assert_not_called()
+            self.assertEqual(exporter.call_args.kwargs["methods"],methods)
+            self.assertFalse(resources.call_args.kwargs["include_initializer"])
+            self.assertEqual(binding.call_args.kwargs["required"],required)
+            self.assertEqual(r,{"resolved":len(required),"pending":sorted(pending),
+                                "system_imports":1,"original_startup_methods":True})

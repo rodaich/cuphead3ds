@@ -375,7 +375,7 @@ def compile_canvas_element_list(installation,methods,output,cc):
     aot.compile_object(source,output,[*shlex.split(cc),"-I"+str(NATIVE)])
 
 
-def compile_opening_resources(installation,methods,output,cc):
+def compile_opening_resources(installation,methods,output,cc,*,include_initializer=True):
     if output.exists() or output.is_symlink():
         raise FileExistsError(output)
     asm=data_directory(installation)/"Managed"/GAME
@@ -392,7 +392,8 @@ def compile_opening_resources(installation,methods,output,cc):
     fx_resources.verify_arm11(source,initializer,cc,camera=camera)
     if file_sha(asm)!=image:
         raise ValueError("private_opening_resources_source_changed")
-    aot.compile_object(source+initializer,output,[*shlex.split(cc),"-I"+str(NATIVE)])
+    aot.compile_object(source+(initializer if include_initializer else ""),output,
+                       [*shlex.split(cc),"-I"+str(NATIVE)],quiet=True)
 
 
 def main(argv=None):

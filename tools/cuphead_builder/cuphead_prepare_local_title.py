@@ -144,7 +144,8 @@ def stage_screen_fx(data,bundles,methods,observation,decoder,scratch,private,sd)
 
 def prepare(installation,output,*,bundle_root=None,methods=None,arm11_cc=None,
             prepare_opening=False,picasso=None,screen_fx_order=None,crunch_decoder=None,
-            link_opening_core=False,arm11_nm="arm-none-eabi-nm",levels_receipt=None):
+            link_opening_core=False,arm11_nm="arm-none-eabi-nm",levels_receipt=None,
+            link_startup_methods=False):
     """Write private native source and SD data, but no runnable package."""
     phase="local_input"
     created=False
@@ -153,7 +154,7 @@ def prepare(installation,output,*,bundle_root=None,methods=None,arm11_cc=None,
     try:
         need(not prepare_opening or (arm11_cc and picasso),phase)
         need(not link_opening_core or (prepare_opening and arm11_nm),phase)
-        need(levels_receipt is None or link_opening_core,phase)
+        need((levels_receipt is None and not link_startup_methods) or link_opening_core,phase)
         need((screen_fx_order is None and crunch_decoder is None) or
              (prepare_opening and screen_fx_order is not None and crunch_decoder is not None),phase)
         data=plain_dir(data_directory(Path(installation)))
@@ -258,7 +259,8 @@ def prepare(installation,output,*,bundle_root=None,methods=None,arm11_cc=None,
                     programs=tuple(generated/name for name in OPENING_PROGRAMS.values() if name.endswith(".c"))
                     opening_runtime=link.build(data,methods,programs,generated,arm11_cc,arm11_nm,
                         screen_fx_source=screen_fx_native,
-                        levels_receipt=Path(levels_receipt) if levels_receipt is not None else None)
+                        levels_receipt=Path(levels_receipt) if levels_receipt is not None else None,
+                        include_startup_methods=link_startup_methods)
                     verify_outputs(generated,(link.OUTPUT,),phase)
                 phase="local_output"
                 # Same filesystem, freshly generated original bytes. Keep a
@@ -300,6 +302,8 @@ def main(argv=None):
     parser.add_argument("--crunch-decoder",type=Path,help="local repository Unity Crunch CLI executable")
     parser.add_argument("--link-opening-core",action="store_true",
                         help="also build a private relocatable opening core, not a 3DS executable")
+    parser.add_argument("--link-startup-methods",action="store_true",
+                        help="include the verified original Awake/Start and prefab methods in --link-opening-core")
     parser.add_argument("--arm11-nm",default=os.environ.get("ARM11_NM","arm-none-eabi-nm"),
                         help="ARM symbol tool for --link-opening-core")
     parser.add_argument("--levels-receipt",type=Path,
@@ -312,6 +316,7 @@ def main(argv=None):
                     prepare_opening=args.prepare_opening,picasso=args.picasso,
                     screen_fx_order=args.screen_fx_order,crunch_decoder=args.crunch_decoder,
                     link_opening_core=args.link_opening_core,arm11_nm=args.arm11_nm,
+                    link_startup_methods=args.link_startup_methods,
                     levels_receipt=args.levels_receipt)
     except LocalTitleError as exc:
         print(f"Original Cuphead local title: phase={exc if str(exc) in PHASES else 'unverified'} prepared=false")

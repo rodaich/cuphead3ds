@@ -66,7 +66,7 @@ def shader_object(compiler, sources, scratch, output):
 
 
 def build(data, game_methods, shader_sources, private, compiler, nm, *,
-          screen_fx_source=None, levels_receipt=None):
+          screen_fx_source=None, levels_receipt=None, include_startup_methods=False):
     """Resolve real opening imports. Never construct a runnable game or fake an unavailable provider."""
     cc, nm = shlex.split(compiler), shlex.split(nm)
     if not cc or not nm:
@@ -94,8 +94,13 @@ def build(data, game_methods, shader_sources, private, compiler, nm, *,
         specialize = (data.parent, levels_receipt) if levels_receipt is not None else None
         runtime.build(cc, nm, core, specialize=specialize)
         shader_object(cc, sources, work, render_data)
-        methods.compile_renderer(data, game_methods, renderer, compiler)
-        methods.compile_opening_resources(data, game_methods, resources, compiler)
+        if include_startup_methods:
+            from . import cuphead_private_start_methods as startup
+            startup.build(data, renderer, compiler, shlex.join(nm), methods=game_methods)
+            methods.compile_opening_resources(data, game_methods, resources, compiler,include_initializer=False)
+        else:
+            methods.compile_renderer(data, game_methods, renderer, compiler)
+            methods.compile_opening_resources(data, game_methods, resources, compiler)
         transform(data, work, xform, compiler)
         bound = work / OUTPUT
         linked, pending, system = elf.bind(cc, nm, core, (render_data, renderer, resources, xform),
@@ -105,4 +110,5 @@ def build(data, game_methods, shader_sources, private, compiler, nm, *,
         # Preserve exclusive creation and private mode instead of overwriting any previous build.
         exclusive_write(output, bound.read_bytes())
     return {"resolved": len(linked) + (levels_receipt is not None),
-            "pending": sorted(pending), "system_imports": len(system)}
+            "pending": sorted(pending), "system_imports": len(system),
+            **({"original_startup_methods": True} if include_startup_methods else {})}

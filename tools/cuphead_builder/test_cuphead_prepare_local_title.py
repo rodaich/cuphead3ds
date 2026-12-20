@@ -160,7 +160,7 @@ class LocalTitleTests(unittest.TestCase):
         self.opening_prep(pages=False,missing_unit=False,link_core=True,missing_object=True)
 
     def test_opening_runtime_options_require_opening_link(self):
-        for kwargs in ({"link_opening_core":True},{"levels_receipt":Path("unused")}):
+        for kwargs in ({"link_opening_core":True},{"levels_receipt":Path("unused")},{"link_startup_methods":True}):
             with self.subTest(kwargs=kwargs),self.assertRaisesRegex(local.LocalTitleError,"local_input"):
                 local.prepare(self.game,self.output,bundle_root=self.bundles,methods=self.methods,**kwargs)
         self.assertFalse(self.output.exists())
@@ -201,13 +201,14 @@ class LocalTitleTests(unittest.TestCase):
                     Path(args[args.index("--private-"+option)+1]).write_bytes(b"private fixture")
             return 0
 
-        def link_runtime(data,methods,units,private,cc,nm,*,screen_fx_source,levels_receipt):
+        def link_runtime(data,methods,units,private,cc,nm,*,screen_fx_source,levels_receipt,include_startup_methods):
             self.assertEqual(data,self.data)
             self.assertEqual(Path(methods).name,"original-game-methods.jsonl")
             self.assertEqual({u.name for u in units},{n for n in local.OPENING_PROGRAMS.values() if n.endswith(".c")})
             self.assertEqual((cc,nm),("arm-none-eabi-gcc","test-nm"))
             self.assertIsNone(screen_fx_source)
             self.assertIsNone(levels_receipt)
+            self.assertFalse(include_startup_methods)
             if not missing_object:
                 (private/link.OUTPUT).write_bytes(b"private test object")
             return {"resolved":24,"pending":[link.LEVELS,link.SAMPLERS],"system_imports":7}

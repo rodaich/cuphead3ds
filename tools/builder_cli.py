@@ -28,7 +28,7 @@ for everything that needs the pack scripts. Its output is lines of tab-separated
         Cuphead UnityPy asset preparation and optional native renderer preview build.
     builder_cli.py cuphead runtime-object [--output FILE]
     builder_cli.py cuphead boot-scene <game> --private-output FILE
-    builder_cli.py cuphead prepare-opening <game> --output DIR [--prepare-opening] [--link-opening-core]
+    builder_cli.py cuphead prepare-opening <game> --output DIR [--prepare-opening] [--link-opening-core] [--link-startup-methods]
     builder_cli.py cuphead startup-link --private-inputs DIR --original-assembly FILE --private-output DIR
     builder_cli.py cuphead stage-structure <game> --private-structure-c FILE
     builder_cli.py cuphead stage-pages <game> <private-plan> --private-output-dir DIR

@@ -62,6 +62,9 @@ python tools/builder_cli.py cuphead prepare-opening "/path/to/Cuphead" \
 
 The SD directory contains prepared game resources. The separate private
 directory contains `opening-bound-core.o` and other local build inputs.
+Add `--link-startup-methods` to include the verified original scene-0 Awake,
+Start, settings and prefab initialization code in that same object, without
+duplicating the renderer or its initializer.
 The object is a relocatable link check, not a replacement for the final SDK inputs
 or a runnable 3DS build. The report lists unresolved
 imports; the preparation only includes original Levels or Screen-FX ordering
