@@ -70,6 +70,8 @@ on:
       - tools/cuphead_builder/native/cuphead_opening_camera_lifecycle*
       - tools/cuphead_builder/native/cuphead_opening_camera_material.h
       - tools/cuphead_builder/native/cuphead_opening_fx_material_owner*
+      - tools/cuphead_builder/cuphead_opening_fx_shader_identity.py
+      - tools/cuphead_builder/test_cuphead_opening_fx_material_owner.py
       - tools/cuphead_builder/native/cuphead_opening_camera_projection*
       - tools/cuphead_builder/native/cuphead_sprite_projection*
       - tools/cuphead_builder/test_cuphead_sprite_projection.py
@@ -395,7 +397,7 @@ jobs:
           python -m tools.cuphead_builder.cuphead_start_fx_shader_source "$game" \
             "$root/CUPHEAD-MANAGED-METHODS.jsonl" --private-receipt "$root/opening.json" \
             --private-dxbc-index "$root/dxbc.json" --private-setup-source "$root/setup.c" --private-camera-forest-source "$root/camera-forest.c" --private-camera-clone-source "$root/camera-clone.c" --private-grain-source "$root/grain.c" \
-            --private-blur-source "$root/blur-source.c" --private-blur-render-binding "$root/blur-render-binding.c" --private-blur-dxbc-index "$root/blur-dxbc.json" --private-blur-vertex-source "$root/blur-vertex.c" --private-blur-fragment-source "$root/blur-fragment.c" \
+            --private-blur-source "$root/blur-source.c" --private-blur-shader-identity-source "$root/blur-shader-identity.c" --private-blur-render-binding "$root/blur-render-binding.c" --private-blur-dxbc-index "$root/blur-dxbc.json" --private-blur-vertex-source "$root/blur-vertex.c" --private-blur-fragment-source "$root/blur-fragment.c" \
             --private-pica-source "$root/opening-vertex.c" --private-fragment-source "$root/opening-fragment.c" --private-cpu-vertex-source "$root/opening-cpu-vertex.c" --private-shader-identity-source "$root/opening-shader-identity.c" --arm11-cc arm-none-eabi-gcc --picasso "$RUNNER_TEMP/cuphead-picasso/picasso" 2>/dev/null
           phase=blur_render_arm11
           CUP_BLUR_ORIGINAL_BINDING="$root/blur-render-binding.c" ARM11_CC=arm-none-eabi-gcc \
@@ -486,14 +488,16 @@ jobs:
           metadata = export.Metadata(asm)
           try:
               records = export.aot.read_methods(root/"CUPHEAD-MANAGED-METHODS.jsonl",export.GAME)
-              camera = fx.source_camera(installation,fx.prove(metadata,records,sha),metadata,sha,bind_grain=True,
+              resource = fx.prove(metadata,records,sha)
+              camera = fx.source_camera(installation,resource,metadata,sha,bind_grain=True,bind_blur=True,
                                         lifecycle_methods=records)
-              blur_camera = fx.source_camera(installation,fx.prove(metadata,records,sha),metadata,sha,with_blur=True)
+              blur_camera = fx.source_camera(installation,resource,metadata,sha,with_blur=True)
           finally:
               metadata.close()
           verify_arm11("arm-none-eabi-gcc", [root/name for name in ("grain.c","opening-shader-identity.c",
-                                                                  "opening-cpu-vertex.c","opening-fragment.c")],
-                       camera=camera)
+                                                                  "opening-cpu-vertex.c","opening-fragment.c",
+                                                                  "blur-vertex.c","blur-fragment.c","blur-shader-identity.c")],
+                       camera=camera,blur=True)
           fx.verify_arm11(fx.emit(),fx.init._source(),"arm-none-eabi-gcc",camera=blur_camera,blur=True)
           print("Original BlurGamma authored resources: arm11=true shader_binding=fixture rendering=false")
           PY_ARM_OWNER
@@ -504,7 +508,7 @@ jobs:
             extra+=(--object "$root/$(basename "$source").o")
           done
           extra+=(--require cup_original_opening_fx_material_owner_bind)
-          echo "Original opening material owner: arm11=true original_camera=true authored_behaviours=true ordered_activation=fixture grain_start=true blur_start=false shader_passes=3 material_lifecycle=true capabilities=fixture azahar=false"
+          echo "Original opening material owner: arm11=true original_camera=true authored_behaviours=true ordered_activation=fixture grain_start=true blur_start=true grain_shader_passes=3 blur_shader_passes=4 material_lifecycle=true capabilities=fixture azahar=false"
           phase=bind_generated_objects
           python -m tools.cuphead_builder.cuphead_arm11_runtime_link \
             --output "$root/portable-core.o"

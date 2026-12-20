@@ -5,6 +5,8 @@
 #include "cuphead_opening_grain_source.h"
 #include "cuphead_start_fx_resources.h"
 #include "cuphead_opening_render_draw.h"
+#include "cuphead_opening_blur_source.h"
+#include "cuphead_opening_blur_kernels.h"
 
 typedef struct {
     uint8_t shader[32],vertices[3][32],fragments[3][32];
@@ -23,10 +25,26 @@ typedef struct {
     int (*start_animation)(void *,unsigned char *,unsigned char *);
 } CupOpeningFxMaterialBackend;
 
+typedef struct {
+    uint8_t shader[32],vertices[CUP_OPENING_BLUR_PASS_COUNT][32],fragments[CUP_OPENING_BLUR_PASS_COUNT][32];
+} CupOpeningBlurShaderIdentity;
+extern const CupOpeningBlurShaderIdentity cup_original_opening_blur_shader_identity;
+
+typedef struct {
+    void *context;
+    int (*supports_render_texture_format)(void *,uint32_t,uint32_t *);
+    int (*graphics_shader_level)(void *,int32_t *);
+    int (*supports_compute_shaders)(void *,uint32_t *);
+    int (*supports_image_effects)(void *,uint32_t *);
+    int (*availability)(void *,uint32_t,const CupOpeningBlurShaderIdentity *,uint32_t *);
+} CupOpeningBlurMaterialBackend;
+
 typedef struct CupOpeningFxMaterialOwner {
     const struct CupOpeningFxMaterialOwner *owner;
     CupOpeningFxMaterialBackend backend;
     const CupOpeningFxShaderIdentity *identity;
+    const CupOpeningBlurShaderIdentity *blur_identity;
+    int (*blur_availability)(void *,uint32_t,const CupOpeningBlurShaderIdentity *,uint32_t *);
     unsigned char *shader;
     uint32_t generation;
     uint8_t busy;
@@ -50,4 +68,13 @@ int cup_opening_fx_material_owner_flags(const CupOpeningFxMaterialOwner *,const 
 int cup_opening_fx_material_owner_start(CupOpeningFxMaterialOwner *,unsigned char *);
 int cup_opening_fx_material_owner_check(void *,unsigned char *,uint32_t *);
 int cup_opening_fx_material_owner_render(CupOpeningFxMaterialOwner *,CupOpeningRenderResources *);
+/* A separate owner and exact four-pass program are required for BlurGamma. */
+int cup_opening_blur_material_owner_bind(CupOpeningFxMaterialOwner *,uint32_t,
+    const CupOpeningBlurShaderIdentity *,const CupOpeningBlurSource *,
+    const CupOpeningFragmentPass [4],const CupOpeningFragmentPass [4],const CupOpeningBlurMaterialBackend *);
+int cup_original_opening_blur_material_owner_bind(CupOpeningFxMaterialOwner *,uint32_t,
+    const CupOpeningBlurMaterialBackend *);
+int cup_opening_blur_material_owner_has_shader(const CupOpeningFxMaterialOwner *,const unsigned char *);
+int cup_opening_blur_material_owner_start(CupOpeningFxMaterialOwner *,unsigned char *);
+int cup_opening_blur_material_owner_check(void *,unsigned char *,uint32_t *);
 #endif

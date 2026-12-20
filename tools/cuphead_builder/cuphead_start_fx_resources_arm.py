@@ -73,7 +73,7 @@ def prove(md,audit,sha):
     return bound_resource(md,audit)
 
 
-def source_camera(installation,key,md,sha,*,bind_grain=False,lifecycle_methods=None,with_blur=False):
+def source_camera(installation,key,md,sha,*,bind_grain=False,lifecycle_methods=None,with_blur=False,bind_blur=False):
     import UnityPy
     from .cuphead_dialoguer_resource import Resources
     if lifecycle_methods is not None:
@@ -108,9 +108,9 @@ def source_camera(installation,key,md,sha,*,bind_grain=False,lifecycle_methods=N
     header=script_header(resources.reader(effect["component"])[1])
     enabled=header.get("m_Enabled")
     init.need(type(enabled) in (int,bool) and enabled in (0,1))
-    text=(emit_forest(receipt)+emit_clone(receipt,clone,bind_grain=bind_grain)).decode("ascii")
+    text=(emit_forest(receipt)+emit_clone(receipt,clone,bind_grain=bind_grain,bind_blur=bind_blur)).decode("ascii")
     text+=f"\n#define SOURCE_FX_ENABLED {int(enabled)}u\n"
-    if with_blur:
+    if with_blur or bind_blur:
         from .cuphead_opening_blur_source import source, emit as emit_blur
         text+=emit_blur(source(resources,data,forest)).decode("ascii")
     return text

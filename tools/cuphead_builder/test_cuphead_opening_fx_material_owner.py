@@ -16,17 +16,28 @@ class OpeningFxMaterialTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError,"opening_fx_identity_variant"):
             identity.emit("33"*32,passes)
 
+    def test_blur_requires_separately_ordered_four_passes(self):
+        pass_row=dict(progVertex=[dict(shader_sha256="11"*32)],
+                      progFragment=[dict(shader_sha256="22"*32)])
+        self.assertIn(b"cup_original_opening_blur_shader_identity",
+                      identity.emit("33"*32,[pass_row]*4,blur=True))
+        with self.assertRaisesRegex(ValueError,"opening_fx_identity_variant"):
+            identity.emit("33"*32,[pass_row]*3,blur=True)
+        with self.assertRaisesRegex(ValueError,"opening_fx_identity_variant"):
+            identity.emit("33"*32,[pass_row]*4)
+
     @unittest.skipUnless(os.getenv("ARM11_CC"),"needs ARM11 compiler")
     def test_compiled_material_binding_and_original_check_resources(self):
         verify_arm11(os.environ["ARM11_CC"])
 
 
-def verify_arm11(compiler,private_sources=None,*,camera=None):
+def verify_arm11(compiler,private_sources=None,*,camera=None,blur=False):
     prefix="#define SOURCE_ORIGINAL 1\n" if private_sources else ""
     # Generated vertex and fragment C intentionally share local helper names.
     # Load them as separate translation units in the private fixture instead.
     clone=("#define SOURCE_CAMERA 1\n"+camera) if camera else ""
-    run_private_arm11(resources.emit()+init._source()+prefix+clone+r"""
+    blur_define="#define SOURCE_BLUR 1\n" if blur else ""
+    run_private_arm11(resources.emit()+init._source()+prefix+blur_define+clone+r"""
 #include "cuphead_opening_fx_material_owner.h"
 #include "cuphead_unity_create.h"
 
@@ -42,6 +53,25 @@ static CupOpeningCameraInstance instance;
 static CupOpeningCameraInstanceServices service;
 static const CupBootRendererSetupLayout setup={24,8,12};
 static unsigned observed;
+#ifdef SOURCE_BLUR
+static CupOpeningFxMaterialOwner blur_owner;
+static unsigned blur_queries, blur_formats;
+static int blur_format(void *ctx,uint32_t f,uint32_t *v)
+{ if (ctx!=&blur_owner || f!=2u) return 0; ++blur_formats; *v=1; return 1; }
+static int blur_graphics(void *ctx,int32_t *v)
+{ if (ctx!=&blur_owner) return 0; *v=49; return 1; }
+static int blur_image(void *ctx,uint32_t *v)
+{ if (ctx!=&blur_owner) return 0; *v=1; return 1; }
+static int blur_available(void *ctx,uint32_t g,const CupOpeningBlurShaderIdentity *id,uint32_t *out)
+{
+    if (ctx!=&blur_owner || id!=&cup_original_opening_blur_shader_identity || g!=cup_rt_generation() ||
+        cup_opening_camera_lifecycle_blur_start(&lifecycle,0,&setup,g,lifecycle.epoch,1,lifecycle.blur)) return 0;
+    ++blur_queries; *out=1; return 1;
+}
+/* This fixture exercises Start and material ownership, not shader evaluation. */
+float log2f(float v) { (void)v; __builtin_trap(); }
+float exp2f(float v) { (void)v; __builtin_trap(); }
+#endif
 void *memset(void *p,int c,size_t n)
 {
     volatile unsigned char *b=p;
@@ -145,10 +175,28 @@ int main(void)
         !cup_u_publish_gameobject_active_self(go,1u)) return 12;
     const CupSceneMembershipComponent rows[]={{tr,tr,0},{renderer,tr,0}};
     const CupSceneWorldRoot root={tr,rows,2};
+#ifdef SOURCE_BLUR
+    const CupOpeningBlurMaterialBackend blur_backend={&blur_owner,blur_format,blur_graphics,no_compute,
+                                                       blur_image,blur_available};
+    CupOpeningFragmentPass wrong_blur[]={cup_original_opening_blur_cpu_vertices[1],
+        cup_original_opening_blur_cpu_vertices[0],cup_original_opening_blur_cpu_vertices[2],
+        cup_original_opening_blur_cpu_vertices[3]};
+    if (cup_opening_blur_material_owner_bind(&blur_owner,g,&cup_original_opening_blur_shader_identity,
+          &cup_original_opening_blur_source,wrong_blur,cup_original_opening_blur_fragments,&blur_backend) ||
+        !cup_original_opening_blur_material_owner_bind(&blur_owner,g,&blur_backend) ||
+        cup_opening_fx_material_owner_shader(&blur_owner,g,proof.shader,&second) || second!=shader)
+        return 16;
+#endif
     if (!cup_u_scene_membership_publish_world(g,&root,1,query_order,0) ||
+#ifdef SOURCE_BLUR
+        !cup_original_opening_camera_bind_effect_lifecycle(&lifecycle,&instance,&service,prefab,
+            excluded,plan->component_count,owners,plan->owner_count,components,plan->component_count,
+            &owner,&blur_owner,activation_order,&owner) ||
+#else
         !cup_original_opening_camera_bind_lifecycle(&lifecycle,&instance,&service,prefab,
             excluded,plan->component_count,owners,plan->owner_count,components,plan->component_count,
             &owner,activation_order,&owner) ||
+#endif
         !cup_opening_camera_instantiate(&instance,prefab,&cloned) || observed!=1 ||
         cloned!=components[plan->renderer_camera]) return 5;
     const uint32_t epoch=cup_u_scene_membership_world_epoch(g);
@@ -162,6 +210,13 @@ int main(void)
         fx[2]!=SOURCE_FX_ENABLED || fx_resources_ref(fx+4)!=shader ||
         !cup_u_read_component_gameobject(fx,&fx_go)) return 13;
     const CupBootRendererAwakeState awake={g,renderer,cloned};
+#ifdef SOURCE_BLUR
+    unsigned char *blur_shader=0;
+    if (!cup_opening_fx_material_owner_shader(&blur_owner,g,cup_original_opening_blur_source.shader_key,&blur_shader) ||
+        !blur_shader || blur_shader==shader || fx_resources_ref(blur+12u)!=blur_shader ||
+        cup_opening_camera_lifecycle_blur_start(&lifecycle,&awake,&setup,g,epoch,1,blur) ||
+        blur_queries || lifecycle.blur_start_frame) return 17;
+#endif
     if (cup_opening_camera_lifecycle_start(&lifecycle,&awake,&setup,g,epoch,1,fx) ||
         !cup_rt_store_ref(renderer+8,prefab,CUP_BOOT_RENDERER_CAMERA) ||
         !cup_rt_store_ref(renderer+12,cloned,CUP_BOOT_RENDERER_CAMERA) ||
@@ -169,6 +224,22 @@ int main(void)
         cup_opening_camera_lifecycle_start(&lifecycle,&awake,&setup,g,epoch,1,renderer) ||
         (!SOURCE_FX_ENABLED && cup_opening_camera_lifecycle_start(&lifecycle,&awake,&setup,g,epoch,1,fx)))
         return 14;
+#ifdef SOURCE_BLUR
+    if (cup_opening_camera_lifecycle_blur_start(&lifecycle,&awake,&setup,g,epoch+1,2,blur) ||
+        cup_opening_camera_lifecycle_blur_start(&lifecycle,&awake,&setup,g,epoch,2,fx) ||
+        !cup_opening_blur_set_enabled_original(&blur_owner.lifecycle,blur,0) ||
+        cup_opening_camera_lifecycle_blur_start(&lifecycle,&awake,&setup,g,epoch,2,blur) ||
+        lifecycle.blur_start_frame || !cup_opening_blur_set_enabled_original(&blur_owner.lifecycle,blur,1) ||
+        !cup_opening_camera_lifecycle_blur_start(&lifecycle,&awake,&setup,g,epoch,2,blur) ||
+        cup_opening_camera_lifecycle_blur_start(&lifecycle,&awake,&setup,g,epoch,3,blur) ||
+        lifecycle.blur_start_frame!=2 || lifecycle.start_frame || blur_queries!=2 || blur_formats!=1) return 18;
+    unsigned char *blur_mat=fx_resources_ref(blur+16u);
+    uint32_t blur_flags=0, blur_ready=0;
+    if (!blur_mat || !cup_opening_fx_material_owner_flags(&blur_owner,blur_mat,&blur_flags) || blur_flags!=52 ||
+        cup_opening_fx_material_owner_flags(&owner,blur_mat,&blur_flags) ||
+        !cup_opening_blur_material_owner_check(&blur_owner,blur,&blur_ready) || !blur_ready ||
+        blur_queries!=3 || fx_resources_ref(blur+16u)!=blur_mat || blur_formats!=2) return 19;
+#endif
     const CupAuthoredBehaviour authored={fx,CUP_START_FX_COMPONENT,SOURCE_FX_ENABLED};
 #else
     unsigned char *go=cup_rt_new(CUP_NATIVE_GAMEOBJECT,4),*tr=cup_rt_new(CUP_NATIVE_TRANSFORM,4);
@@ -224,4 +295,5 @@ int main(void)
           "cuphead_managed_string.c","cuphead_unity_scene_view_state.c","cuphead_opening_camera_instance.c",
           "cuphead_opening_grain_source.c","cuphead_boot_renderer_setup.c","cuphead_scene_membership.c",
           "cuphead_opening_camera_lifecycle.c")
-         if camera else ()))
+         if camera else ())+
+        (("cuphead_opening_blur_material_owner_private.c","cuphead_opening_blur_source.c") if blur else ()))

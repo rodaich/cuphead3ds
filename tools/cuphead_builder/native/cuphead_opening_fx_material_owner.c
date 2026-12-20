@@ -8,7 +8,8 @@ enum { MATERIAL_BYTES=8,FLAGS=4,EFFECT_BYTES=96,EFFECT_SHADER=4 };
 
 static int valid(const CupOpeningFxMaterialOwner *s)
 {
-    return s && s->owner==s && s->generation && !s->busy && s->generation==cup_rt_generation();
+    return s && s->owner==s && !!s->identity!=!!s->blur_identity &&
+        s->generation && !s->busy && s->generation==cup_rt_generation();
 }
 static int key_matches(const uint8_t *a,const uint8_t *b)
 {
@@ -20,12 +21,16 @@ static int key_matches(const uint8_t *a,const uint8_t *b)
     }
     return any!=0;
 }
+static const uint8_t *shader_key(const CupOpeningFxMaterialOwner *s)
+{
+    return s->blur_identity ? s->blur_identity->shader : s->identity->shader;
+}
 static int shader_known(const CupOpeningFxMaterialOwner *s,const unsigned char *shader)
 {
     return shader && s->shader==shader &&
         cup_rt_matches_payload(shader,CUP_U_OPENING_SHADER_ASSET,32) &&
         cup_u_is_known_object(shader,CUP_U_OPENING_SHADER_ASSET) &&
-        key_matches(shader,s->identity->shader);
+        key_matches(shader,shader_key(s));
 }
 static uint32_t word(const unsigned char *p)
 {
@@ -58,7 +63,7 @@ static int publish_object(unsigned char *const *fresh,uint32_t count,void *ctx)
 int cup_opening_fx_material_owner_shader(void *ctx,uint32_t g,const uint8_t *key,unsigned char **out)
 {
     CupOpeningFxMaterialOwner *s=ctx;
-    if (!valid(s) || s->generation!=g || !out || !key_matches(key,s->identity->shader)) return 0;
+    if (!valid(s) || s->generation!=g || !out || !key_matches(key,shader_key(s))) return 0;
     if (!s->shader) {
         const CupArenaFreshSpec spec={CUP_U_OPENING_SHADER_ASSET,32u};
         Publish p={key,0,0,CUP_U_OPENING_SHADER_ASSET};
@@ -90,7 +95,9 @@ static int shader_supported(void *ctx,const unsigned char *shader,uint32_t *out)
     uint32_t availability=2;
     if (!valid(s) || !out || !shader_known(s,shader) || cup_u_equal((unsigned char *)shader,0)) return 0;
     s->busy=1;
-    const int ok=s->backend.availability(s->backend.context,s->generation,s->identity,&availability);
+    const int ok=s->blur_identity ?
+        s->blur_availability(s->backend.context,s->generation,s->blur_identity,&availability) :
+        s->backend.availability(s->backend.context,s->generation,s->identity,&availability);
     s->busy=0;
     if (!valid(s) || ok!=1 || availability>1u) return 0;
     *out=availability;
@@ -199,6 +206,8 @@ int cup_opening_fx_material_owner_bind(CupOpeningFxMaterialOwner *s,uint32_t g,
     s->shader=0;
     s->busy=0;
     s->identity=proof;
+    s->blur_identity=0;
+    s->blur_availability=0;
     s->backend=*backend;
     s->lifecycle=(CupStartFxInitialize){s,supports_image_effects,material_truth,destroy_material,start_animation};
     s->resources=(CupStartFxResources){s,&s->lifecycle,format,graphics,supports_compute_shaders,
@@ -206,9 +215,61 @@ int cup_opening_fx_material_owner_bind(CupOpeningFxMaterialOwner *s,uint32_t g,
     return 1;
 }
 
+int cup_opening_blur_material_owner_bind(CupOpeningFxMaterialOwner *s,uint32_t g,
+    const CupOpeningBlurShaderIdentity *proof,const CupOpeningBlurSource *source,
+    const CupOpeningFragmentPass vertices[4],const CupOpeningFragmentPass fragments[4],
+    const CupOpeningBlurMaterialBackend *backend)
+{
+    if (!s || s->owner || !g || g!=cup_rt_generation() || !proof || !source ||
+        !vertices || !fragments || !key_matches(proof->shader,source->shader_key) ||
+        !backend || !backend->supports_render_texture_format || !backend->graphics_shader_level ||
+        !backend->supports_compute_shaders || !backend->supports_image_effects || !backend->availability)
+        return 0;
+    for (unsigned i=0;i<CUP_OPENING_BLUR_PASS_COUNT;++i)
+        if (!vertices[i].eval || !fragments[i].eval ||
+            !key_matches(vertices[i].source_sha256,proof->vertices[i]) ||
+            !key_matches(fragments[i].source_sha256,proof->fragments[i])) return 0;
+    s->owner=s;
+    s->generation=g;
+    s->identity=0;
+    s->shader=0;
+    s->busy=0;
+    s->blur_identity=proof;
+    s->blur_availability=backend->availability;
+    s->backend=(CupOpeningFxMaterialBackend){backend->context,backend->supports_render_texture_format,
+        backend->graphics_shader_level,backend->supports_compute_shaders,backend->supports_image_effects,0,0};
+    /* Inherited Start for BlurGamma only runs its virtual CheckResources. */
+    s->lifecycle=(CupStartFxInitialize){s,supports_image_effects,material_truth,destroy_material,0};
+    s->resources=(CupStartFxResources){s,&s->lifecycle,format,graphics,supports_compute_shaders,
+         shader_truth,shader_supported,material_shader,shader_equal,material_create,material_hide_flags};
+    return 1;
+}
+
+int cup_opening_blur_material_owner_has_shader(const CupOpeningFxMaterialOwner *s,const unsigned char *blur)
+{
+    return valid(s) && s->blur_identity && cup_rt_matches_payload(blur,CUP_OPENING_BLUR_GAMMA,20u) &&
+        cup_u_is_registered_component(blur,CUP_OPENING_BLUR_GAMMA) && shader_known(s,s->shader) &&
+        word(blur+12u)==(uintptr_t)s->shader;
+}
+
+int cup_opening_blur_material_owner_start(CupOpeningFxMaterialOwner *s,unsigned char *blur)
+{
+    return cup_opening_blur_material_owner_has_shader(s,blur) && cup_opening_blur_start_original(&s->resources,blur)==1 && cup_opening_blur_material_owner_has_shader(s,blur);
+}
+
+int cup_opening_blur_material_owner_check(void *context,unsigned char *blur,uint32_t *out)
+{
+    CupOpeningFxMaterialOwner *s=context;
+    uint32_t ready=2;
+    if (!out || !cup_opening_blur_material_owner_has_shader(s,blur) || cup_opening_blur_check_resources_original(&s->resources,blur,&ready)!=1 ||
+        ready>1u || !cup_opening_blur_material_owner_has_shader(s,blur)) return 0;
+    *out=ready;
+    return 1;
+}
+
 static int effect_ready(const CupOpeningFxMaterialOwner *s,const unsigned char *effect)
 {
-    if (!valid(s) || !cup_rt_matches_payload(effect,CUP_START_FX_COMPONENT,EFFECT_BYTES) ||
+    if (!valid(s) || !s->identity || !cup_rt_matches_payload(effect,CUP_START_FX_COMPONENT,EFFECT_BYTES) ||
         !cup_u_is_registered_component(effect,CUP_START_FX_COMPONENT)) return 0;
     const uint32_t raw=word(effect+EFFECT_SHADER);
     return !raw || (raw==(uintptr_t)s->shader && shader_known(s,s->shader));
@@ -233,7 +294,7 @@ int cup_opening_fx_material_owner_check(void *context,unsigned char *effect,uint
 
 int cup_opening_fx_material_owner_render(CupOpeningFxMaterialOwner *s,CupOpeningRenderResources *out)
 {
-    if (!valid(s) || !out || out->context || out->check) return 0;
+    if (!valid(s) || !s->identity || !out || out->context || out->check) return 0;
     *out=(CupOpeningRenderResources){s,cup_opening_fx_material_owner_check};
     return 1;
 }

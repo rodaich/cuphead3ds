@@ -131,7 +131,7 @@ def clone_plan(resources, owners, managed):
     return spatial, sizes["GameObject"], components, behaviours
 
 
-def emit_clone(camera, body, *, bind_grain=False):
+def emit_clone(camera, body, *, bind_grain=False, bind_blur=False):
     """An unpublished clone with exact allocated type/pose and Camera state."""
     spatial, owner_size, components, behaviours = body
     ids, _, _, _ = camera
@@ -143,6 +143,10 @@ def emit_clone(camera, body, *, bind_grain=False):
             type(row[2]) is not int or row[2] not in (0,1) for row in behaviours)
             or set(row[0] for row in behaviours)!=set(managed_slots)):
         raise ValueError("camera_clone_behaviour_plan")
+
+    blur_slots=[i for i,tag,_ in behaviours if tag==0x020003df]
+    if bind_blur and (not bind_grain or len(blur_slots)!=1):
+        raise ValueError("camera_clone_blur_slot")
 
     def tree(value):
         if isinstance(value, (list, tuple)):
@@ -210,6 +214,12 @@ int cup_original_opening_camera_bind_instance(CupOpeningCameraInstance *instance
         owners,owner_count,components,component_count,shader,0,activate,context);
 }
 ''' if bind_grain else ""
+    if bind_blur:
+        bind=bind.replace('#include "cuphead_opening_camera_instance.h"',
+                          '#include "cuphead_opening_camera_instance.h"\n#include "cuphead_opening_blur_source.h"')
+        bind=bind.replace("    out->renderer_camera=ready.renderer_camera;",
+            f"    if (!cup_opening_blur_hydrate(g,components[{blur_slots[0]}u],&cup_original_opening_blur_source,resolve,context)) return 0;\n"
+            "    out->renderer_camera=ready.renderer_camera;")
     return (f'''#include "cuphead_opening_camera_forest.h"
 #include "cuphead_prefab_materialize.h"
 #include "cuphead_managed_string.h"

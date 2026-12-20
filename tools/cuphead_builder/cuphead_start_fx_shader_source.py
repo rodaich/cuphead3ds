@@ -462,6 +462,7 @@ def main(argv=None):
     parser.add_argument("--private-blur-dxbc-index",type=Path)
     parser.add_argument("--private-blur-vertex-source",type=Path)
     parser.add_argument("--private-blur-fragment-source",type=Path)
+    parser.add_argument("--private-blur-shader-identity-source",type=Path)
     parser.add_argument("--private-shader-identity-source",type=Path)
     parser.add_argument("--private-dxbc-index",type=Path)
     parser.add_argument("--picasso")
@@ -474,6 +475,9 @@ def main(argv=None):
         parser.error("--private-blur-render-binding requires --private-blur-source")
     if any(blur_outputs) and not (all(blur_outputs) and args.private_blur_source):
         parser.error("BlurGamma kernel export requires all three private outputs and the authored BlurGamma source")
+    if args.private_blur_shader_identity_source and not (all(blur_outputs) and args.private_camera_clone_source
+                                                          and args.private_grain_source):
+        parser.error("BlurGamma shader identity requires the kernels, authored grain and camera clone")
     if args.private_camera_clone_source and not args.private_camera_forest_source:
         parser.error("--private-camera-clone-source requires --private-camera-forest-source")
     if args.private_shader_identity_source and not (args.private_grain_source and args.private_dxbc_index
@@ -559,6 +563,10 @@ def main(argv=None):
                         exclusive_write(args.private_blur_dxbc_index,json.dumps(bound,allow_nan=False).encode("ascii")+b"\n")
                         exclusive_write(args.private_blur_vertex_source,native_v)
                         exclusive_write(args.private_blur_fragment_source,native_p)
+                        if args.private_blur_shader_identity_source:
+                            from .cuphead_opening_fx_shader_identity import emit as emit_blur_identity
+                            exclusive_write(args.private_blur_shader_identity_source,
+                                            emit_blur_identity(record[2].hex(),passes_blur,blur=True))
                         print("Original opening BlurGamma programs: passes=4 taps=7 per_pass=true rendering=false")
                     else:
                         record=blur_source(resources,data,camera_source)
@@ -605,7 +613,8 @@ def main(argv=None):
                                  "camera_clone_source_stability")
                         finally:
                             linked.close()
-                        exclusive_write(args.private_camera_clone_source,emit_clone(camera_forest,clone,bind_grain=bool(args.private_grain_source)))
+                        exclusive_write(args.private_camera_clone_source,emit_clone(camera_forest,clone,bind_grain=bool(args.private_grain_source),
+                                       bind_blur=bool(args.private_blur_shader_identity_source)))
                     print(f"Original opening camera clone: owners={len(clone[0])} components={len(clone[2])} awake=false")
             if args.private_setup_source:
                 exclusive_write(args.private_setup_source,emit_setup_layout(setup,cache)+
