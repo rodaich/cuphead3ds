@@ -149,7 +149,9 @@ class OriginalStartupLinkTests(unittest.TestCase):
 
     def test_builder_stages_archive_at_original_sd_path_and_receipts_hash(self):
         with tempfile.TemporaryDirectory() as tmp:
-            root=Path(tmp)
+            # Hosted Windows TEMP can use the 8.3 profile spelling. Use the
+            # canonical staged root, as prepare-opening does, not the alias.
+            root=Path(tmp).resolve()
             assembly,_,manifest=self.inputs(root)
             archive=root/link.BOOT_PAGE_ARCHIVE
             archive.write_bytes(b"synthetic private page payload")

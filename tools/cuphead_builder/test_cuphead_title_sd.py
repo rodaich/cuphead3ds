@@ -70,7 +70,7 @@ class TitleSdTests(unittest.TestCase):
         self.assertEqual(result["assembly_sha256"],assembly)
         self.assertFalse((self.target/inventory.name).exists())
         self.assertEqual(result["files"],{
-            str(path.relative_to(self.target)):[path.stat().st_size,sha256(path.read_bytes()).hexdigest()]
+            path.relative_to(self.target).as_posix():[path.stat().st_size,sha256(path.read_bytes()).hexdigest()]
             for path in self.target.rglob("*") if path.is_file()})
 
     def test_rejects_damaged_music_or_bundle_and_removes_only_its_output(self):
