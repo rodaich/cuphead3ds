@@ -15,6 +15,7 @@ typedef struct {
     int (*prepare)(uint32_t,unsigned char **,uint32_t,unsigned char **,uint32_t,
                    CupOpeningCameraComponents *,CupOpeningShaderResolve,void *);
     CupOpeningShaderResolve shader;
+    void *shader_context; /* NULL uses the legacy activation context. */
     /* Dispatch exact original Awake/OnEnable for eligible components using
      * the completed clone and current original engine lifecycle state. */
     int (*activate)(void *,uint32_t,const CupOpeningCameraComponents *,
@@ -41,6 +42,12 @@ int cup_original_opening_camera_bind_instance(CupOpeningCameraInstance *,CupOpen
     int (*activate)(void *,uint32_t,const CupOpeningCameraComponents *,
                     unsigned char *const *,uint32_t,unsigned char *const *,uint32_t),
     void *context);
+
+typedef int (*CupOpeningCameraActivate)(void *,uint32_t,const CupOpeningCameraComponents *,
+                    unsigned char *const *,uint32_t,unsigned char *const *,uint32_t);
+int cup_original_opening_camera_bind_instance_split(CupOpeningCameraInstance *,CupOpeningCameraInstanceServices *,
+    unsigned char *,const uint8_t *,uint32_t,unsigned char **,uint32_t,unsigned char **,uint32_t,
+    CupOpeningShaderResolve,void *,CupOpeningCameraActivate,void *);
 
 /* Private serialized camera prefab resolver. It must return an asset-only
  * wrapper authenticated by the precise source file and signed path-ID bits.

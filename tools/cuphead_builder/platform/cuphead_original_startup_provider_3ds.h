@@ -37,7 +37,10 @@ int cup_startup_provider_mount_3ds_close(CupStartupProviderMount3ds *,CupOrigina
     CupOriginalDeviceBootServices *);
 
 /* Mandatory private SDK provider. Mount the original data, acquire SDK
- * services via the SDK owner and bind a fresh arena; fill the real services
+ * services via the SDK owner and bind a fresh arena; use the same original
+ * Shader/Material owner for camera prepare, managed Start, startup renderer
+ * lifecycle and opening.resources. Stage opening.resources after mounting
+ * the camera pass, which initializes that table. Fill the real services
  * table. Release the asset and render-target borrowers before the SDK owner.
  * Do not publish a scene or run Awake: the entry adapter owns exactly one
  * cup_original_device_boot_open call. Retain the resources until release.

@@ -4,7 +4,7 @@
 #include "cuphead_unity_objects.h"
 #include "cuphead_unity_renderer_material.h"
 
-enum { MATERIAL_BYTES=8,FLAGS=4 };
+enum { MATERIAL_BYTES=8,FLAGS=4,EFFECT_BYTES=96,EFFECT_SHADER=4 };
 
 static int valid(const CupOpeningFxMaterialOwner *s)
 {
@@ -186,7 +186,7 @@ int cup_opening_fx_material_owner_bind(CupOpeningFxMaterialOwner *s,uint32_t g,
     const CupOpeningFxMaterialBackend *backend)
 {
     if (!s || s->owner || !g || g!=cup_rt_generation() || !proof || !grain ||
-        !vertices || !fragments || !key_matches(proof->shader,grain->shader_key) ||
+        grain->shader_slot!=EFFECT_SHADER || !vertices || !fragments || !key_matches(proof->shader,grain->shader_key) ||
         !backend || !backend->supports_render_texture_format || !backend->graphics_shader_level ||
         !backend->supports_compute_shaders || !backend->supports_image_effects ||
         !backend->availability || !backend->start_animation) return 0;
@@ -203,5 +203,37 @@ int cup_opening_fx_material_owner_bind(CupOpeningFxMaterialOwner *s,uint32_t g,
     s->lifecycle=(CupStartFxInitialize){s,supports_image_effects,material_truth,destroy_material,start_animation};
     s->resources=(CupStartFxResources){s,&s->lifecycle,format,graphics,supports_compute_shaders,
          shader_truth,shader_supported,material_shader,shader_equal,material_create,material_hide_flags};
+    return 1;
+}
+
+static int effect_ready(const CupOpeningFxMaterialOwner *s,const unsigned char *effect)
+{
+    if (!valid(s) || !cup_rt_matches_payload(effect,CUP_START_FX_COMPONENT,EFFECT_BYTES) ||
+        !cup_u_is_registered_component(effect,CUP_START_FX_COMPONENT)) return 0;
+    const uint32_t raw=word(effect+EFFECT_SHADER);
+    return !raw || (raw==(uintptr_t)s->shader && shader_known(s,s->shader));
+}
+
+int cup_opening_fx_material_owner_start(CupOpeningFxMaterialOwner *s,unsigned char *effect)
+{
+    return effect_ready(s,effect) && cup_start_fx_start_original(&s->resources,effect)==1 &&
+        effect_ready(s,effect);
+}
+
+int cup_opening_fx_material_owner_check(void *context,unsigned char *effect,uint32_t *out)
+{
+    CupOpeningFxMaterialOwner *s=context;
+    uint32_t ready=2;
+    if (!out || !effect_ready(s,effect) ||
+        cup_start_fx_check_resources_original(&s->resources,effect,&ready)!=1 ||
+        ready>1u || !effect_ready(s,effect)) return 0;
+    *out=ready;
+    return 1;
+}
+
+int cup_opening_fx_material_owner_render(CupOpeningFxMaterialOwner *s,CupOpeningRenderResources *out)
+{
+    if (!valid(s) || !out || out->context || out->check) return 0;
+    *out=(CupOpeningRenderResources){s,cup_opening_fx_material_owner_check};
     return 1;
 }

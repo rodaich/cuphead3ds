@@ -112,7 +112,7 @@ static void reset(void) {
         .grain={.owner=&flow.grain,.receiver=&effect,.generation=generation}};
     flow.services.settings=(CupStartTitleSource){&settings_cookie,boot_settings};
     cpu=(CupOpeningSubmitCpu){.active=cpu_active,.capture=cpu_capture,.publish=cpu_publish};
-    static const CupOpeningSceneFrameServices services={&owner,compose,active,finish,&unity,&cpu,stage_plain,source_extent,1};
+    static const CupOpeningSceneFrameServices services={&owner,compose,active,finish,&unity,&cpu,stage_plain,source_extent,1,{0}};
     flow.services.settings.settings=0;
     assert(!cup_opening_scene_frame_bind(&owner,&flow,&services));
     flow.services.settings.settings=boot_settings;

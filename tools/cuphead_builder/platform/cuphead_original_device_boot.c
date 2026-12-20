@@ -86,6 +86,11 @@ int cup_original_device_boot_open(CupOriginalDeviceBoot *d,const CupOriginalDevi
         forest->build_index || info->component_count!=v->component_count || info->root_count!=v->root_count ||
         info->root_count!=forest->root_count || info->owner_count!=forest->owner_count ||
         info->component_count!=forest->component_count || cup_u_scene_membership_world_epoch(g)) return 0;
+#ifdef __3DS__
+    /* The checked original device path must keep CheckResources independent
+       of drawing and cannot fall back to a fixture render capability. */
+    if (!v->opening.resources.check || !v->opening.resources.context) return 0;
+#endif
     d->attempted=1;
     CupBootStartPipelineServices pipe=v->pipeline;
     CupTitleSceneBackend backend;

@@ -3,7 +3,11 @@
 #include "cuphead_opening_material.h"
 #include "cuphead_start_fx_render.h"
 
-typedef struct { uint8_t busy; } CupOpeningRenderDraw;
+typedef struct {
+    void *context;
+    int (*check)(void *,unsigned char *,uint32_t *);
+} CupOpeningRenderResources;
+typedef struct { uint8_t busy; CupOpeningRenderResources resources; } CupOpeningRenderDraw;
 typedef int (*CupOpeningRenderActive)(void *, uint32_t generation, uint32_t epoch);
 typedef int (*CupOpeningRenderPlain)(void *,uint32_t generation,uint32_t epoch,
     unsigned char *src,unsigned char *dst);

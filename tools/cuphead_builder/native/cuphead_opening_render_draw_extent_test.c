@@ -2,9 +2,26 @@
 #include <assert.h>
 #include "cuphead_boot_settings.h"
 
-static unsigned char fx,src,dst,submit_owner,unity_owner,settings_data,foreign;
+static unsigned char fx,src,dst,submit_owner,unity_owner,settings_data,foreign,resource_owner;
 static unsigned mode,queries,fallbacks,submissions,settings_calls,filters;
 static uint32_t generation=1;
+static unsigned checks, legacy_checks;
+
+static int resource_patch(void *ctx,unsigned char *fx_arg,uint32_t *out)
+{
+    assert(ctx==&resource_owner && fx_arg==&fx);
+    ++checks;
+    *out=mode==10 ? 2u : 0u;
+    if (mode==9) ++generation;
+    return mode!=8;
+}
+static int legacy_check(void *ctx,unsigned char *fx_arg,uint32_t *out)
+{
+    assert(ctx==&unity_owner && fx_arg==&fx);
+    ++legacy_checks;
+    *out=0;
+    return 1;
+}
 uint32_t cup_rt_generation(void) { return generation; }
 
 static int active(void *c,uint32_t gen,uint32_t epoch)
@@ -71,6 +88,15 @@ int cup_start_fx_render_original(const CupStartFxRender *s,unsigned char *effect
     unsigned char *destination)
 {
     assert(effect==&fx && source==&src && destination==&dst);
+    if (mode>=8) {
+        uint32_t ready=99;
+        if (!s->check_resources(s->context,effect,&ready)) {
+            assert(ready==99);
+            return 0;
+        }
+        assert((mode==11 || mode==12) && ready==0);
+        return s->blit_plain(s->context,source,destination);
+    }
     uint32_t width=0,height=0;
     if (mode!=4) assert(!s->texture_width(s->context,destination,&width) && !width);
     if (!s->texture_width(s->context,source,&width)) {
@@ -100,7 +126,7 @@ int cup_start_fx_render_original(const CupStartFxRender *s,unsigned char *effect
 
 int main(void)
 {
-    const CupStartFxRender b={.context=&unity_owner,.texture_width=fallback,.texture_height=fallback,.settings_filter=filter};
+    const CupStartFxRender b={.context=&unity_owner,.texture_width=fallback,.texture_height=fallback,.settings_filter=filter,.check_resources=legacy_check};
     CupOpeningRenderDraw draw={0};
     for (mode=0;mode<=4;++mode) {
         queries=0;
@@ -119,5 +145,17 @@ int main(void)
             submit,extent,settings,2,&fx,&src,&dst)==(mode==5));
     }
     assert(submissions==3 && settings_calls==4 && filters==1 && fallbacks==2);
+    draw.resources.context=&resource_owner;
+    mode=8;
+    assert(!cup_opening_render_draw_with_submissions(&draw,&b,&submit_owner,active,submit_never,
+        submit,2,&fx,&src,&dst) && !checks && !legacy_checks);
+    draw.resources.check=resource_patch;
+    for (;mode<=11;++mode)
+        assert(cup_opening_render_draw_with_submissions(&draw,&b,&submit_owner,active,submit_never,
+            submit,2,&fx,&src,&dst)==(mode==11));
+    assert(checks==4 && !legacy_checks && submissions==4);
+    draw.resources=(CupOpeningRenderResources){0};
+    assert(cup_opening_render_draw_with_submissions(&draw,&b,&submit_owner,active,submit_never,
+        submit,2,&fx,&src,&dst) && legacy_checks==1 && submissions==5);
     return 0;
 }

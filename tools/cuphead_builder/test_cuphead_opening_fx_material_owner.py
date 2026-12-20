@@ -21,15 +21,16 @@ class OpeningFxMaterialTests(unittest.TestCase):
         verify_arm11(os.environ["ARM11_CC"])
 
 
-def verify_arm11(compiler,private_sources=None):
+def verify_arm11(compiler,private_sources=None,*,camera=None):
     prefix="#define SOURCE_ORIGINAL 1\n" if private_sources else ""
     # Generated vertex and fragment C intentionally share local helper names.
     # Load them as separate translation units in the private fixture instead.
-    run_private_arm11(resources.emit()+init._source()+prefix+r"""
+    clone=("#define SOURCE_CAMERA 1\n"+camera) if camera else ""
+    run_private_arm11(resources.emit()+init._source()+prefix+clone+r"""
 #include "cuphead_opening_fx_material_owner.h"
 #include "cuphead_unity_create.h"
 
-static _Alignas(8) unsigned char arena[8192];
+static _Alignas(8) unsigned char arena[32768];
 static CupOpeningFxMaterialOwner owner;
 static unsigned available=1, queries, formats;
 #ifdef SOURCE_ORIGINAL
@@ -77,6 +78,7 @@ int main(void)
     if (!cup_rt_bind_arena(arena,sizeof arena)) return 1;
     uint32_t g=cup_rt_generation();
 #ifndef SOURCE_ORIGINAL
+    grain.shader_slot=4;
     grain.shader_key[0]=64;
 #endif
     CupOpeningFragmentPass wrong[]={vert[0],vert[1],vert[2]};
@@ -94,6 +96,17 @@ int main(void)
     if (cup_opening_fx_material_owner_shader(&owner,g,proof.vertices[0],&shader) || shader ||
         !cup_opening_fx_material_owner_shader(&owner,g,grain.shader_key,&shader) ||
         !cup_opening_fx_material_owner_shader(&owner,g,proof.shader,&second) || shader!=second) return 4;
+#ifdef SOURCE_CAMERA
+    const CupOpeningCameraForestPlan *plan=&cup_original_opening_camera_forest;
+    unsigned char *owners[plan->owner_count],*components[plan->component_count],*go=0;
+    CupOpeningCameraComponents c={0};
+    if (!cup_original_opening_camera_prepare(g,owners,plan->owner_count,components,plan->component_count,
+        &c,cup_opening_fx_material_owner_shader,&owner) ||
+        fx_resources_ref(c.effect+4)!=shader || !cup_u_read_component_gameobject(c.effect,&go) ||
+        !cup_u_publish_gameobject_active_self(go,1)) return 5;
+    unsigned char *fx=c.effect;
+    const CupAuthoredBehaviour authored={fx,CUP_START_FX_COMPONENT,SOURCE_FX_ENABLED};
+#else
     unsigned char *go=cup_rt_new(CUP_NATIVE_GAMEOBJECT,4),*tr=cup_rt_new(CUP_NATIVE_TRANSFORM,4);
     unsigned char *fx=cup_rt_new(CUP_START_FX_COMPONENT,96);
     if (!go || !tr || !fx || !cup_u_register(go,go) || !cup_u_register(tr,go) ||
@@ -101,21 +114,28 @@ int main(void)
         !cup_u_publish_gameobject_active_self(go,1) ||
         !cup_rt_store_ref(fx+4,shader,CUP_U_OPENING_SHADER_ASSET)) return 5;
     const CupAuthoredBehaviour authored={fx,CUP_START_FX_COMPONENT,1u};
-    if (!cup_u_restore_authored_behaviour_batch(g,&authored,1)) return 6;
-    if (!cup_start_fx_start_original(&owner.resources,fx) || queries!=2) return 7;
+#endif
+    if (!cup_u_restore_authored_behaviour_batch(g,&authored,1) ||
+        (!authored.enabled && !cup_start_fx_set_enabled_original(&owner.lifecycle,fx,1))) return 6;
+    CupOpeningRenderResources render={0};
+    uint32_t rejected=99;
+    if (!cup_opening_fx_material_owner_render(&owner,&render) || render.context!=&owner ||
+        cup_opening_fx_material_owner_render(&owner,&render) ||
+        render.check(render.context,go,&rejected) || rejected!=99 ||
+        !cup_opening_fx_material_owner_start(&owner,fx) || queries!=2) return 7;
     unsigned char *first=fx_resources_ref(fx+8);
     uint32_t flags=99,ready=99,live=99;
     if (!first || !cup_opening_fx_material_owner_flags(&owner,first,&flags) || flags!=52 ||
-        !cup_start_fx_check_resources_original(&owner.resources,fx,&ready) ||
+        !render.check(render.context,fx,&ready) ||
         !ready || queries!=3 || fx_resources_ref(fx+8)!=first) return 8;
     available=0;
-    if (!cup_start_fx_check_resources_original(&owner.resources,fx,&ready) ||
+    if (!render.check(render.context,fx,&ready) ||
         ready!=0 || queries!=5 || fx_resources_ref(fx+8) ||
         !owner.lifecycle.material_truth(&owner,first,&live) || live ||
         cup_opening_fx_material_owner_flags(&owner,first,&flags)) return 9;
     available=1;
     if (!cup_start_fx_set_enabled_original(&owner.lifecycle,fx,1) ||
-        !cup_start_fx_check_resources_original(&owner.resources,fx,&ready) || !ready ||
+        !render.check(render.context,fx,&ready) || !ready ||
         queries!=7 || !fx_resources_ref(fx+8) || fx_resources_ref(fx+8)==first || formats!=4) return 10;
     if (!cup_rt_bind_arena(arena,sizeof arena) ||
         cup_opening_fx_material_owner_shader(&owner,g,proof.shader,&second) ||
@@ -123,4 +143,8 @@ int main(void)
     return 0;
 }
 """,compiler,extra_sources=("cuphead_opening_fx_material_owner.c",)+
-        (("cuphead_opening_fx_material_owner_private.c",)+tuple(private_sources) if private_sources else ()))
+        (("cuphead_opening_fx_material_owner_private.c",)+tuple(private_sources) if private_sources else ())+
+        (("cuphead_opening_camera_forest.c","cuphead_prefab_materialize.c","cuphead_prefab_reference_boot.c",
+          "cuphead_managed_string.c","cuphead_unity_scene_view_state.c","cuphead_opening_camera_instance.c",
+          "cuphead_opening_grain_source.c","cuphead_boot_renderer_setup.c","cuphead_scene_membership.c")
+         if camera else ()))

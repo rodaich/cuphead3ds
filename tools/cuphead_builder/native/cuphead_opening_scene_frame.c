@@ -80,10 +80,12 @@ int cup_opening_scene_frame_bind(CupOpeningSceneFrame *s,CupBootStartFlow *flow,
     if (!s || s->owner || s->generation || s->busy || s->failed || !g ||
         !flow || flow->owner!=flow || flow->generation!=g || flow->failed ||
         !v || !v->compose || !v->active || !v->finish || !v->unity || !v->cpu ||
+        (!!v->resources.check!=!!v->resources.context) ||
         v->use_boot_settings>1u || (v->use_boot_settings && (!flow->services.settings.settings || !v->unity->settings_filter)) ||
         v->cpu->busy || !v->cpu->active || !v->cpu->capture || !v->cpu->publish) return 0;
     s->flow=flow;
     s->services=v;
+    s->draw.resources=v->resources;
     s->generation=g;
     s->owner=s;
     return 1;

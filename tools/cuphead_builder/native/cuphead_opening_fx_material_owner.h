@@ -4,6 +4,7 @@
 #include "cuphead_opening_fragment.h"
 #include "cuphead_opening_grain_source.h"
 #include "cuphead_start_fx_resources.h"
+#include "cuphead_opening_render_draw.h"
 
 typedef struct {
     uint8_t shader[32],vertices[3][32],fragments[3][32];
@@ -44,4 +45,9 @@ int cup_original_opening_fx_material_owner_bind(CupOpeningFxMaterialOwner *,uint
     const CupOpeningFxMaterialBackend *);
 int cup_opening_fx_material_owner_shader(void *,uint32_t,const uint8_t *,unsigned char **);
 int cup_opening_fx_material_owner_flags(const CupOpeningFxMaterialOwner *,const unsigned char *,uint32_t *);
+/* Call Start only from the real component Start scheduler. Render uses the
+ * same owner, but does not schedule Start or substitute a plain pass. */
+int cup_opening_fx_material_owner_start(CupOpeningFxMaterialOwner *,unsigned char *);
+int cup_opening_fx_material_owner_check(void *,unsigned char *,uint32_t *);
+int cup_opening_fx_material_owner_render(CupOpeningFxMaterialOwner *,CupOpeningRenderResources *);
 #endif

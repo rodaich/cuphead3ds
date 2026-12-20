@@ -4,6 +4,7 @@
 
 typedef struct {
     const CupStartFxRender *backend;
+    CupOpeningRenderResources resources;
     CupOpeningRenderActive active;
     CupOpeningRenderBlit submit;
     CupOpeningRenderPlain submit_plain;
@@ -26,7 +27,14 @@ static int active(Render *r) {
 
 static int check(void *ctx,unsigned char *effect,uint32_t *ready) {
     Render *r = ctx;
-    return effect==r->effect && FORWARD(check_resources,effect,ready);
+    if (effect!=r->effect) return 0;
+    if (!r->resources.check) return FORWARD(check_resources,effect,ready);
+    uint32_t value=0;
+    if (!ready || r->ended || !active(r) ||
+        r->resources.check(r->resources.context,effect,&value)!=1 || value>1u || !active(r))
+        return 0;
+    *ready=value;
+    return 1;
 }
 static int plain(void *ctx,unsigned char *src,unsigned char *dst) {
     Render *r = ctx;
@@ -109,10 +117,11 @@ int cup_opening_render_draw_with_scene_services(CupOpeningRenderDraw *draw,const
     void *submission,CupOpeningRenderActive bound,CupOpeningRenderBlit submit,CupOpeningRenderPlain submit_plain,
     CupOpeningRenderExtent extent,CupOpeningRenderSettings get_settings,uint32_t epoch,
     unsigned char *effect,unsigned char *src,unsigned char *dst) {
-    if (!draw || draw->busy || !backend || !bound || !submit || !epoch || !effect)
+    if (!draw || draw->busy || !backend || !bound || !submit || !epoch || !effect ||
+        (!!draw->resources.check!=!!draw->resources.context))
         return 0;
     draw->busy=1;
-    Render s={.backend=backend,.active=bound,.submit=submit,.generation=cup_rt_generation(),
+    Render s={.backend=backend,.resources=draw->resources,.active=bound,.submit=submit,.generation=cup_rt_generation(),
               .submission=submission,.submit_plain=submit_plain,.extent=extent,.get_settings=get_settings,.epoch=epoch,.effect=effect,.src=src,.dst=dst};
     const CupStartFxRender owned={.context=&s,.check_resources=check,.blit_plain=plain,
         .texture_live=texture_live,.texture_width=texture_width,.texture_height=texture_height,

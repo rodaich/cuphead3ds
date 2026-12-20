@@ -65,7 +65,7 @@ def prove(md,audit,sha):
     return bound_resource(md,audit)
 
 
-def source_camera(installation,key,md,sha):
+def source_camera(installation,key,md,sha,*,bind_grain=False):
     import UnityPy
     from .cuphead_dialoguer_resource import Resources
     data=data_directory(installation)
@@ -96,7 +96,7 @@ def source_camera(installation,key,md,sha):
     header=script_header(resources.reader(effect["component"])[1])
     enabled=header.get("m_Enabled")
     init.need(type(enabled) in (int,bool) and enabled in (0,1))
-    return (emit_forest(receipt)+emit_clone(receipt,clone)).decode("ascii")+f"\n#define SOURCE_FX_ENABLED {int(enabled)}u\n"
+    return (emit_forest(receipt)+emit_clone(receipt,clone,bind_grain=bind_grain)).decode("ascii")+f"\n#define SOURCE_FX_ENABLED {int(enabled)}u\n"
 
 
 def emit():

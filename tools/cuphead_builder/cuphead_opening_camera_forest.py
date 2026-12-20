@@ -159,12 +159,11 @@ int cup_original_opening_camera_prepare(uint32_t g,unsigned char **owners,uint32
     return 1;
 }
 
-int cup_original_opening_camera_bind_instance(CupOpeningCameraInstance *instance,
+int cup_original_opening_camera_bind_instance_split(CupOpeningCameraInstance *instance,
     CupOpeningCameraInstanceServices *storage,unsigned char *prefab,
     const uint8_t *excluded,uint32_t exclusion_count,unsigned char **owners,uint32_t owner_count,
     unsigned char **components,uint32_t component_count,CupOpeningShaderResolve shader,
-    int (*activate)(void *,uint32_t,const CupOpeningCameraComponents *,unsigned char *const *,
-                    uint32_t,unsigned char *const *,uint32_t),void *context)
+    void *shader_context,CupOpeningCameraActivate activate,void *context)
 {
     if (!instance || instance->owner || !storage || storage->plan || storage->prepare)
         return 0;
@@ -172,12 +171,22 @@ int cup_original_opening_camera_bind_instance(CupOpeningCameraInstance *instance
         .context=context,.prefab_asset=prefab,.plan=&cup_original_opening_camera_forest,
         .excluded=excluded,.exclusion_count=exclusion_count,.owners=owners,.components=components,
         .owner_count=owner_count,.component_count=component_count,
-        .prepare=cup_original_opening_camera_prepare,.shader=shader,.activate=activate
+        .prepare=cup_original_opening_camera_prepare,.shader=shader,.shader_context=shader_context,.activate=activate
     };
     if (!cup_opening_camera_instance_bind(instance,&staged)) return 0;
     *storage=staged;
     instance->services=storage;
     return 1;
+}
+
+int cup_original_opening_camera_bind_instance(CupOpeningCameraInstance *instance,
+    CupOpeningCameraInstanceServices *storage,unsigned char *prefab,
+    const uint8_t *excluded,uint32_t exclusion_count,unsigned char **owners,uint32_t owner_count,
+    unsigned char **components,uint32_t component_count,CupOpeningShaderResolve shader,
+    CupOpeningCameraActivate activate,void *context)
+{
+    return cup_original_opening_camera_bind_instance_split(instance,storage,prefab,excluded,exclusion_count,
+        owners,owner_count,components,component_count,shader,0,activate,context);
 }
 ''' if bind_grain else ""
     return (f'''#include "cuphead_opening_camera_forest.h"

@@ -242,6 +242,10 @@ static int title_draw(void *opaque,uint32_t g,uint32_t epoch,uint32_t frame)
         !cup_original_device_boot_title_sprite(&device,g,epoch,frame,boot_renderer) &&
         draw(opaque,g,epoch,frame,1);
 }
+/* This fixture has a stand-in draw entry; it must not dispatch original FX. */
+static int unused_resource_check(void *opaque,unsigned char *effect,uint32_t *out)
+{ (void)opaque;(void)effect;(void)out;__builtin_trap(); }
+
 static int compose(void *opaque,uint32_t g,uint32_t epoch,uint32_t frame,unsigned char *fx,CupOpeningSceneTargets *t)
 {
     if (opaque!=&fx_count || fx!=effect || (frame!=2u && frame!=3u)) return 0;
@@ -583,7 +587,7 @@ int main(int argc,char **argv)
     cpu.active=cpu_active;
     cpu.capture=cpu_capture;
     cpu.publish=cpu_publish;
-    svc.opening=(CupOpeningSceneFrameServices){&fx_count,compose,frame_active,finish,&unity,&cpu,0,0,0};
+    svc.opening=(CupOpeningSceneFrameServices){&fx_count,compose,frame_active,finish,&unity,&cpu,0,0,0,{&fx_count,unused_resource_check}};
     svc.excluded_by_dontsave=excluded;
     svc.root_slots=root_order;
     svc.component_count=3u;
@@ -592,6 +596,11 @@ int main(int argc,char **argv)
     CupOriginalDeviceBootServices bad_audio=svc;
     bad_audio.title_audio.retire=0;
     if (cup_original_device_boot_open(&device,&bad_audio) || device.attempted) return 38;
+#ifdef __3DS__
+    CupOriginalDeviceBootServices missing_resources=svc;
+    missing_resources.opening.resources=(CupOpeningRenderResources){0};
+    if (cup_original_device_boot_open(&device,&missing_resources) || device.attempted) return 39;
+#endif
     if (!cup_original_device_boot_open(&device,&svc) || cup_original_device_boot_open(&device,&svc) ||
         !cup_original_device_boot_load(&device) ||
         cup_original_device_boot_opening_sprite(&device,g,1u,1u,boot_renderer)) return 3;

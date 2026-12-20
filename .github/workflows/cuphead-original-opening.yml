@@ -59,6 +59,8 @@ on:
       - tools/cuphead_builder/cuphead_stage_page_archive.py
       - tools/cuphead_builder/native/cuphead_opening_camera_forest*
       - tools/cuphead_builder/native/cuphead_opening_camera_instance*
+      - tools/cuphead_builder/native/cuphead_opening_camera_material.h
+      - tools/cuphead_builder/native/cuphead_opening_fx_material_owner*
       - tools/cuphead_builder/native/cuphead_opening_camera_projection*
       - tools/cuphead_builder/native/cuphead_sprite_projection*
       - tools/cuphead_builder/test_cuphead_sprite_projection.py
@@ -164,6 +166,7 @@ jobs:
           "$RUNNER_TEMP/cuphead-opening-render-extent-test"
           echo "Opening live source dimensions: host_ubsan=true fixture=true azahar=false"
           echo "Opening shared startup SettingsData: host_ubsan=true fixture=true azahar=false"
+          echo "Opening independent CheckResources route: host_ubsan=true fixture=true azahar=false"
           arm-none-eabi-gcc -march=armv6k -marm -mfloat-abi=hard -mfpu=vfp \
             -O2 -std=c11 -Wall -Wextra -Werror \
             -c "$native/cuphead_opening_scene_frame.c" -o "$RUNNER_TEMP/cuphead-opening-scene-frame.o"
@@ -457,13 +460,24 @@ jobs:
           fi
           phase=opening_shader_material_owner
           ARM11_CC=arm-none-eabi-gcc python -m unittest tools.cuphead_builder.test_cuphead_opening_fx_material_owner
-          python - "$root" <<'PY_ARM_OWNER'
+          python - "$root" "$game" <<'PY_ARM_OWNER'
           import sys
           from pathlib import Path
           from tools.cuphead_builder.test_cuphead_opening_fx_material_owner import verify_arm11
-          root = Path(sys.argv[1]).resolve()
+          from tools.cuphead_builder import cuphead_private_existing_exports as export
+          from tools.cuphead_builder import cuphead_start_fx_resources_arm as fx
+          root, installation = (Path(argument).resolve() for argument in sys.argv[1:])
+          asm = export.data_directory(installation)/"Managed"/export.GAME
+          sha = export.file_sha(asm)
+          metadata = export.Metadata(asm)
+          try:
+              records = export.aot.read_methods(root/"CUPHEAD-MANAGED-METHODS.jsonl",export.GAME)
+              camera = fx.source_camera(installation,fx.prove(metadata,records,sha),metadata,sha,bind_grain=True)
+          finally:
+              metadata.close()
           verify_arm11("arm-none-eabi-gcc", [root/name for name in ("grain.c","opening-shader-identity.c",
-                                                                  "opening-cpu-vertex.c","opening-fragment.c")])
+                                                                  "opening-cpu-vertex.c","opening-fragment.c")],
+                       camera=camera)
           PY_ARM_OWNER
           for source in "$root/opening-shader-identity.c" tools/cuphead_builder/native/cuphead_opening_fx_material_owner{,_private}.c; do
             arm-none-eabi-gcc -march=armv6k -marm -mfloat-abi=hard -mfpu=vfp -O2 \
@@ -472,7 +486,7 @@ jobs:
             extra+=(--object "$root/$(basename "$source").o")
           done
           extra+=(--require cup_original_opening_fx_material_owner_bind)
-          echo "Original opening material owner: arm11=true shader_passes=3 material_lifecycle=true capabilities=fixture azahar=false"
+          echo "Original opening material owner: arm11=true original_camera=true shader_passes=3 material_lifecycle=true capabilities=fixture azahar=false"
           phase=bind_generated_objects
           python -m tools.cuphead_builder.cuphead_arm11_runtime_link \
             --output "$root/portable-core.o"

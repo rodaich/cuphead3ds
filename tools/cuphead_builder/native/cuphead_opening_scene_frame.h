@@ -26,6 +26,7 @@ typedef struct {
     /* Same-frame logical dimensions of the actual source, after GX unpack. */
     int (*source_extent)(void *,const CupOpeningSceneTargets *,uint32_t *,uint32_t *);
     uint8_t use_boot_settings; /* exact same original getter as the startup coroutine */
+    CupOpeningRenderResources resources; /* optional independent original CheckResources owner */
 } CupOpeningSceneFrameServices;
 
 typedef struct CupOpeningSceneFrame {

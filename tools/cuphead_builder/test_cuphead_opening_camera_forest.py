@@ -132,7 +132,7 @@ static int dispatch(void *ctx,uint32_t g,const CupOpeningCameraComponents *x,
 {
     unsigned char *ignored=0;
     const CupTransformPoseWords identity={{0,0,0},{0,0,0,0x3f800000u},{0x3f800000u,0x3f800000u,0x3f800000u}};
-    return ctx==&shader && n==2 && cn==5 && c[3]==x->effect && o[0]==aowners[0] &&
+    return ctx==&instance && n==2 && cn==5 && c[3]==x->effect && o[0]==aowners[0] &&
         !cup_opening_camera_instantiate(&instance,prefab,&ignored) && !ignored &&
         cup_u_scene_membership_world_revision(g)==3 && ++activated==1 &&
         cup_u_publish_complete_world_pose(c[0],&identity);
@@ -202,8 +202,9 @@ int run_instance(void)
     if (revision!=2u ||
         cup_original_opening_camera_bind_instance(&instance,&svc,prefab,excluded,4,aowners,2,
             acomponents,5,resolve_shader,dispatch,&shader) || svc.plan || instance.owner ||
-        !cup_original_opening_camera_bind_instance(&instance,&svc,prefab,excluded,5,aowners,2,
-            acomponents,5,resolve_shader,dispatch,&shader) || instance.services!=&svc ||
+        !cup_original_opening_camera_bind_instance_split(&instance,&svc,prefab,excluded,5,aowners,2,
+            acomponents,5,resolve_shader,&shader,dispatch,&instance) || instance.services!=&svc ||
+        svc.context!=&instance || svc.shader_context!=&shader ||
         svc.plan!=&cup_original_opening_camera_forest || svc.prepare!=cup_original_opening_camera_prepare ||
         cup_original_opening_camera_bind_instance(&instance,&svc,prefab,excluded,5,aowners,2,
             acomponents,5,resolve_shader,dispatch,&shader) ||

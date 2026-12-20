@@ -78,7 +78,7 @@ int cup_opening_camera_instantiate(void *opaque,unsigned char *asset,unsigned ch
     s->attempted=s->busy=1;
     CupOpeningCameraComponents x;
     x.renderer_camera=x.camera=x.effect=0;
-    const int ok=v->prepare(g,v->owners,v->owner_count,v->components,v->component_count,&x,v->shader,v->context)==1 &&
+    const int ok=v->prepare(g,v->owners,v->owner_count,v->components,v->component_count,&x,v->shader,v->shader_context ? v->shader_context : v->context)==1 &&
         current(s) && exact(v,&x) && admit(v,g,checkpoint) &&
         v->activate(v->context,g,&x,v->owners,v->owner_count,v->components,v->component_count)==1 &&
         current(s) && exact(v,&x);
