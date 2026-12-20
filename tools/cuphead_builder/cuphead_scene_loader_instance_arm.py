@@ -85,7 +85,7 @@ static unsigned char *scene_loader_instance;
 static uint32_t scene_loader_generation;
 static const uint16_t loader_resource_key[]={@key@};
 
-unsigned char *cup_aot_0600441a(void) {
+static uint32_t refresh_scene_loader_instance(void) {
     if (!cup_scene_loader_ensure_initialized()) __builtin_trap();
     const uint32_t generation=cup_rt_generation();
     if (!generation) __builtin_trap();
@@ -93,6 +93,18 @@ unsigned char *cup_aot_0600441a(void) {
         scene_loader_generation=generation;
         scene_loader_instance=0;
     }
+    return generation;
+}
+
+/* Shared by the verified original Awake stsfld and lazy instance lookup. */
+void cup_scene_loader_store_awake_instance(unsigned char *receiver) {
+    refresh_scene_loader_instance();
+    if (!cup_u_is_registered_component(receiver,UINT32_C(0x02000afc))) __builtin_trap();
+    scene_loader_instance=receiver;
+}
+
+unsigned char *cup_aot_0600441a(void) {
+    const uint32_t generation=refresh_scene_loader_instance();
     if (!cup_u_equal(scene_loader_instance,0)) return scene_loader_instance;
     unsigned char *key=cup_rt_intern_string(loader_resource_key,sizeof loader_resource_key/sizeof loader_resource_key[0]);
     if (!key) __builtin_trap();
