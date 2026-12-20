@@ -55,14 +55,15 @@ void cup_aot_0600443c(unsigned char *self) {
 """
 
 
-def verify_arm11(structure, key, compiler, *, statics=None, alpha=None):
+def verify_arm11(structure, key, compiler, *, statics=None, alpha=None, dirty=None):
     from .cuphead_player_template_native import run_private_arm11
     from .cuphead_scene_loader_instance_arm import emit as instance
     initialization = statics if statics is not None else r"""
 int cup_scene_loader_ensure_initialized(void) { return cup_rt_generation()!=0; }
 """
     alpha_source=("#define VERIFY_LINKED_ALPHA 1\n"+alpha) if alpha is not None else ""
-    run_private_arm11(structure+instance(key)+emit()+initialization+alpha_source+r"""
+    dirty_source=("#define VERIFY_LINKED_DIRTY 1\n"+dirty) if dirty is not None else ""
+    run_private_arm11(structure+instance(key)+emit()+initialization+alpha_source+dirty_source+r"""
 static _Alignas(8) unsigned char arena[32768];
 static unsigned char *owner_handles[LOADER_OWNER_COUNT],*component_handles[LOADER_COMP_COUNT];
 static unsigned calls;
@@ -78,11 +79,21 @@ static void verify_awake_boundary(unsigned char *self,uint32_t bits) {
 }
 #ifdef VERIFY_LINKED_ALPHA
 static unsigned char *verified_icon;
+#ifdef VERIFY_LINKED_DIRTY
+static unsigned expected_calls=1;
+void cup_ui_invoke_dirty_vertices_action(unsigned char *action) { (void)action; __builtin_trap(); }
+void cup_ui_register_graphic_rebuild(unsigned char *image) {
+    if (image!=verified_icon || image[DIRTY_IMAGE_FLAG]!=1) __builtin_trap();
+    verify_awake_boundary(component_handles[LOADER_ROOT_SCRIPT],
+                          alpha_read_word(image+ALPHA_COLOR_OFFSET+12));
+}
+#else
 void cup_ui_graphic_set_vertices_dirty(unsigned char *image) {
     if (image!=verified_icon) __builtin_trap();
     verify_awake_boundary(component_handles[LOADER_ROOT_SCRIPT],
                           alpha_read_word(image+ALPHA_COLOR_OFFSET+12));
 }
+#endif
 #else
 void cup_aot_06004441(unsigned char *self,float alpha) {
     union { float f; uint32_t bits; } raw={.f=alpha};
@@ -110,11 +121,29 @@ int main(void) {
 #ifdef VERIFY_LINKED_ALPHA
     verified_icon=(unsigned char *)(uintptr_t)alpha_read_word(script+ALPHA_ICON_OFFSET);
     if (!cup_rt_matches_payload(verified_icon,ALPHA_IMAGE_TAG,ALPHA_IMAGE_SIZE)) return 6;
+#ifdef VERIFY_LINKED_DIRTY
+    unsigned char *icon_owner=0;
+    uint32_t current=9,active=9;
+    if (!cup_original_scene_loader_restore_behaviours(generation,owner_handles,LOADER_OWNER_COUNT,
+              component_handles,LOADER_COMP_COUNT) ||
+        !cup_u_read_current_behaviour_enabled(verified_icon,&current) ||
+        !cup_u_read_component_gameobject(verified_icon,&icon_owner) ||
+        !cup_u_read_transform_owner_active_in_hierarchy(cup_u_get_transform(icon_owner,CUP_NATIVE_TRANSFORM),
+             CUP_NATIVE_TRANSFORM,&active)) return 7;
+    if (verified_icon[DIRTY_IMAGE_FLAG]) return 8;
+    expected_calls=current && active;
+#endif
     /* Force a distinct alpha to exercise the genuine setter and its dirty edge. */
     alpha_write_word(verified_icon+ALPHA_COLOR_OFFSET+12,UINT32_C(0x3f800000));
 #endif
     cup_aot_0600443c(script);
-    if (calls!=1 || cup_aot_0600441a()!=script ||
+#ifdef VERIFY_LINKED_DIRTY
+    if (calls!=expected_calls || verified_icon[DIRTY_IMAGE_FLAG]!=expected_calls ||
+        alpha_read_word(verified_icon+ALPHA_COLOR_OFFSET+12)!=0u) return 9;
+#else
+    if (calls!=1) return 9;
+#endif
+    if (cup_aot_0600441a()!=script ||
         !cup_u_scene_membership_is_persistent(generation,owner_handles[0])) return 5;
     return 0;
 }

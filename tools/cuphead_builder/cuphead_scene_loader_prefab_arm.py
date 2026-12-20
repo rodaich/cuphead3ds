@@ -2,6 +2,7 @@
 
 from . import cuphead_boot_prefab_abi as abi
 from .cuphead_boot_prefab_spatial import bind_spatial, canvas_authored, canvas_view_authored
+from .cuphead_boot_prefab_behaviours import bind as bind_behaviours, source_enabled
 from .cuphead_boot_prefab_ui_state import bind as bind_ui, capture as capture_ui
 from .cuphead_collision_layout import blob, type_name
 from .cuphead_dialoguer_resource import Resources
@@ -122,13 +123,19 @@ def plan(installation,md,audit,sha):
     ui=bind_ui(prefab,report)
     need(ui.captured_component_count==3)
     need(len(ui.writes)>0 and all(file_sha(data/name)==digest for name,digest in indexed.items()))
-    return spatial["rows"],report["owner_size"],parts,canvas,views,loader[0],slots,fixups,ui.slots,ui.writes
+    prefab["authored_behaviour_enabled"]=source_enabled(owners,resources,data)
+    _,enabled=bind_behaviours(prefab,report)
+    return (spatial["rows"],report["owner_size"],parts,canvas,views,loader[0],
+            slots,fixups,ui.slots,ui.writes,enabled)
 
 
 def emit(plan):
-    spatial,owner_size,components,canvas,views,root_slot,slots,fixups,scalar_slots,scalar_writes=plan
+    spatial,owner_size,components,canvas,views,root_slot,slots,fixups,scalar_slots,scalar_writes,enabled=plan
     need(1<=len(spatial)<=128 and len(spatial)<=len(components)<=1024
          and 0<=root_slot<len(components) and components[root_slot][:2]==(0,OWNER))
+    need(len(enabled)<=256 and all(0<=slot<len(components) and components[slot][1]==tag
+         and 0x02000000<tag<0x02f00000 and type(value) is int and value in (0,1)
+         for slot,tag,value in enabled) and len({row[0] for row in enabled})==len(enabled))
     def words(v):
         if isinstance(v,(list,tuple)):
             return "{"+",".join(map(words,v))+"}"
@@ -156,13 +163,18 @@ def emit(plan):
 #include "cuphead_prefab_materialize.h"
 #include "cuphead_managed_string.h"
 #include "cuphead_object_arena.h"
+#include "cuphead_unity_objects.h"
 #define LOADER_OWNER_COUNT {len(owners)}u
 #define LOADER_COMP_COUNT {len(components)}u
 #define LOADER_ROOT_SCRIPT {root_slot}u
 #define LOADER_LINK_COUNT {len(fixups)}u
 #define LOADER_SCALAR_COUNT {len(scalar_writes)}u
+#define LOADER_BEHAVIOUR_COUNT {len(enabled)}u
 static const CupPrefabOwnerSpec loader_owners[]={words(owners)};
 static const CupPrefabComponentSpec loader_components[]={words(components)};
+#if LOADER_BEHAVIOUR_COUNT
+static const uint32_t loader_enabled[][3]={words(enabled or [(0,)*3])};
+#endif
 static const CupPrefabReferenceSlot loader_ref_slots[]={words(slots or [(0,)*4])};
 static const CupPrefabReferenceFixup loader_ref_writes[]={words(fixups or [(0,)*3])};
 static const CupPrefabScalarSlot loader_scalar_slots[]={words(scalar_slots or [(0,)*4])};
@@ -193,6 +205,35 @@ int cup_original_scene_loader_materialize_structure(uint32_t generation,
       loader_ref_slots,{len(slots)}u,loader_ref_writes,LOADER_LINK_COUNT,
       loader_scalar_slots,{len(scalar_slots)}u,loader_scalar_writes,LOADER_SCALAR_COUNT,
       names,loader_canvas,{len(views)}u,loader_bound_rects,&loader_catalog,owners,components);
+}}
+
+/* Separate from construction: the loader must restore authored flags before
+ * any lifecycle and only on the actual original clone's registered vectors. */
+int cup_original_scene_loader_restore_behaviours(uint32_t generation,
+    unsigned char *const *owners,uint32_t owner_count,
+    unsigned char *const *components,uint32_t component_count)
+{{
+#if LOADER_BEHAVIOUR_COUNT
+    if (owner_count!=LOADER_OWNER_COUNT || component_count!=LOADER_COMP_COUNT ||
+        !cup_u_match_registered_forest(generation,owners,owner_count,components,component_count))
+        return 0;
+    for (uint32_t i=0;i<component_count;++i) {{
+        unsigned char *owner=0;
+        const CupPrefabComponentSpec *part=&loader_components[i];
+        if (!cup_rt_matches_payload(components[i],part->exact_native_tag,part->payload_bytes) ||
+            !cup_u_read_component_gameobject(components[i],&owner) || owner!=owners[part->owner_index])
+            return 0;
+    }}
+    CupAuthoredBehaviour rows[LOADER_BEHAVIOUR_COUNT];
+    for (uint32_t i=0;i<LOADER_BEHAVIOUR_COUNT;++i) {{
+        const uint32_t *r=loader_enabled[i];
+        rows[i]=(CupAuthoredBehaviour){{components[r[0]],r[1],r[2]}};
+    }}
+    return cup_u_restore_authored_behaviour_batch(generation,rows,LOADER_BEHAVIOUR_COUNT);
+#else
+    (void)generation; (void)owners; (void)owner_count; (void)components; (void)component_count;
+    return 0;
+#endif
 }}
 '''
 
@@ -258,6 +299,21 @@ int main(void) {
     if (cup_u_get_unique_exact_component(owners[0],UINT32_C(0x02000afc))!=components[LOADER_ROOT_SCRIPT])
         return 6;
     if (!verify_fields()) return 9;
+#if LOADER_BEHAVIOUR_COUNT
+    if (cup_original_scene_loader_restore_behaviours(g,owners,LOADER_OWNER_COUNT,
+            components,LOADER_COMP_COUNT-1) ||
+        !cup_original_scene_loader_restore_behaviours(g,owners,LOADER_OWNER_COUNT,
+            components,LOADER_COMP_COUNT) ||
+        cup_original_scene_loader_restore_behaviours(g,owners,LOADER_OWNER_COUNT,
+            components,LOADER_COMP_COUNT)) return 11;
+    for (uint32_t i=0;i<LOADER_BEHAVIOUR_COUNT;++i) {
+        uint32_t authored=9,current=9;
+        unsigned char *obj=components[loader_enabled[i][0]];
+        if (!cup_u_read_authored_behaviour_enabled(obj,&authored) ||
+            !cup_u_read_current_behaviour_enabled(obj,&current) ||
+            authored!=loader_enabled[i][2] || current!=authored) return 12;
+    }
+#endif
     unsigned char *first=components[LOADER_ROOT_SCRIPT];
     if (!cup_original_scene_loader_materialize_structure(g,owners,LOADER_OWNER_COUNT,
         components,LOADER_COMP_COUNT) || components[LOADER_ROOT_SCRIPT]==first || !verify_fields()) return 10;

@@ -23,6 +23,7 @@ from . import cuphead_scene_loader_instance_arm as scene_instance
 from . import cuphead_scene_loader_prefab_arm as scene_prefab
 from . import cuphead_scene_loader_awake_arm as scene_awake
 from . import cuphead_scene_loader_alpha_arm as scene_alpha
+from . import cuphead_scene_loader_dirty_arm as scene_dirty
 from .cuphead_collision_layout import Metadata
 from .cuphead_original_boot_scene import file_sha
 from .cuphead_stage_index import data_directory
@@ -315,9 +316,31 @@ def compile_scene_loader_alpha(installation,methods,output,cc):
     aot.compile_object(source,output,[*shlex.split(cc),"-I"+str(NATIVE)])
 
 
+def compile_scene_loader_dirty(installation,methods,output,cc):
+    if output.exists() or output.is_symlink():
+        raise FileExistsError(output)
+    asm=data_directory(installation)/"Managed"/GAME
+    image=file_sha(asm)
+    metadata=Metadata(asm)
+    try:
+        records=aot.read_methods(methods,GAME)
+        key=scene_awake.prove(metadata,records,image)
+        statics=scene_static.emit(scene_static.prove(metadata,records,image))
+        source=scene_dirty.emit(scene_dirty.prove(metadata,records,image))
+        alpha=scene_alpha.emit(scene_alpha.prove(metadata,records,image))
+        structure=scene_prefab.emit(scene_prefab.plan(installation,metadata,records,image))
+    finally:
+        metadata.close()
+    scene_dirty.verify_arm11(source,cc)
+    scene_awake.verify_arm11(structure,key,cc,statics=statics,alpha=alpha,dirty=source)
+    if file_sha(asm)!=image:
+        raise ValueError("private_scene_loader_dirty_source_changed")
+    aot.compile_object(source,output,[*shlex.split(cc),"-I"+str(NATIVE)])
+
+
 def main(argv=None):
     p=argparse.ArgumentParser(description=__doc__)
-    p.add_argument("kind",choices=("transform","renderer","scene-load-level","level-scene-lookup","scene-loader-static","scene-name-load","scene-enum-load","scene-loop-begin","scene-loader-instance","scene-loader-prefab","scene-loader-awake","scene-loader-alpha"))
+    p.add_argument("kind",choices=("transform","renderer","scene-load-level","level-scene-lookup","scene-loader-static","scene-name-load","scene-enum-load","scene-loop-begin","scene-loader-instance","scene-loader-prefab","scene-loader-awake","scene-loader-alpha","scene-loader-dirty"))
     p.add_argument("--installation",type=Path,required=True)
     p.add_argument("--methods",type=Path,required=True)
     p.add_argument("--type-index",type=Path)
@@ -349,8 +372,10 @@ def main(argv=None):
             compile_scene_loader_prefab(a.installation,a.methods,a.output,a.cc)
         elif a.kind=="scene-loader-awake":
             compile_scene_loader_awake(a.installation,a.methods,a.output,a.cc)
-        else:
+        elif a.kind=="scene-loader-alpha":
             compile_scene_loader_alpha(a.installation,a.methods,a.output,a.cc)
+        else:
+            compile_scene_loader_dirty(a.installation,a.methods,a.output,a.cc)
     except (Exception,SystemExit):
         # Object inputs and generated code are private; CI emits only the phase.
         print("Private existing object export: kind="+a.kind+" status=failed")
