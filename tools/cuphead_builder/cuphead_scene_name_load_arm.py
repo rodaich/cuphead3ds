@@ -115,6 +115,13 @@ extern void cup_aot_06004425(uint32_t,uint32_t,uint32_t,uint32_t,unsigned char *
 static const struct { uint32_t value,len; const uint16_t *name; } scene_table[]={
 @rows@
 };
+unsigned char *cup_scene_enum_to_string(uint32_t value) {
+    for (unsigned i=0;i<sizeof scene_table/sizeof scene_table[0];++i)
+        if (scene_table[i].value==value)
+            return cup_rt_intern_string(scene_table[i].name,scene_table[i].len);
+    /* Unnamed signed values require the original culture-aware number service. */
+    return 0;
+}
 static int cup_try_parse_scenes(unsigned char *name,uint32_t *out) {
     uint32_t len;
     if (name) {

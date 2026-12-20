@@ -3,7 +3,7 @@ from hashlib import sha256
 
 from .cuphead_collision_layout import blob, rows, table_name, type_name
 from .cuphead_level_scene_lookup_arm import GAME_SHA, prove_empty_string
-from .cuphead_original_scene_handoff import GAME, body, checked_method, row, token
+from .cuphead_original_scene_handoff import GAME, METHODS, body, checked_method, row, token
 from .cuphead_playerdata_layout import signed_mscorlib
 from .cuphead_player_template_native import run_private_arm11
 from .cuphead_transform_list_proof import CilMethodBody, _DnfileMethodBodyReader
@@ -12,6 +12,11 @@ LOADER,PROPS=0x02000afc,0x02000b01
 INIT=0x06004417
 PROPS_FIELDS=tuple(range(0x040049f9,0x040049fe))
 STATICS=(0x040049d2,0x040049d4,0x040049d5)
+TRANSITION_STATICS=(
+    (0x040049d7,"currentlyLoading","0602"),
+    (0x040049ce,"EndTransitionDelay","060c"),
+    (0x040049d3,"previousSceneName","060e"),
+)
 ACCESSORS=(
     (0x0600441b,0x0600441c,"CurrentLevel","118bb8","uint32_t","level",""),
     (0x0600441d,0x0600441e,"SceneName","0e","unsigned char *","scene_name","string"),
@@ -65,6 +70,18 @@ def prove(md,audit,game_sha):
              and sha256(b"".join(i.get_bytes() for i in raw)).hexdigest()==METHOD_DIGESTS[mid])
         return entry,raw
 
+    for field,name,sig in TRANSITION_STATICS:
+        v=row(t,"Field",field)
+        need(any(f.row is v for f in cls.FieldList) and v.Flags.fdStatic
+             and not (v.Flags.fdInitOnly or v.Flags.fdHasFieldRVA or v.Flags.fdLiteral)
+             and str(v.Name)==name and blob(v.Signature).hex()==sig)
+    owner,typ,name,sig,loc,digest=METHODS[0x06008652]
+    loop=checked_method(t,owner,0x06008652,typ,name,sig,False)
+    code=body(pe,audit[0x06008652],loop,GAME,name,sig,loc)
+    need(sha256(b"".join(i.get_bytes() for i in code)).hexdigest()==digest)
+    writes=tuple((i.offset,code[n-1].opcode.name) for n,i in enumerate(code)
+                 if i.opcode.name=="stsfld" and token(i)==TRANSITION_STATICS[0][0])
+    need(writes==((0x23fd0e,"ldc.i4.1"),(0x23fe8d,"ldc.i4.0")))
     for field,(get,set_,name,sig,*_) in zip(STATICS,ACCESSORS):
         v=row(t,"Field",field)
         need(any(f.row is v for f in cls.FieldList) and v.Flags.fdStatic and v.Flags.fdPrivate
@@ -123,8 +140,8 @@ void cup_aot_{set_:08x}({ctype} value) {{
 #include "cuphead_managed_string.h"
 #include "cuphead_object_arena.h"
 #define PROPERTIES_TAG UINT32_C(0x02000b01)
-static uint32_t generation, ready, level;
-static unsigned char *scene_name, *properties;
+static uint32_t generation, ready, level, loading, end_delay;
+static unsigned char *scene_name, *properties, *previous_scene_name;
 
 static void write_word(unsigned char *p, uint32_t v) {
     for (unsigned i=0;i<4;++i) p[i]=(unsigned char)(v>>(8u*i));
@@ -139,6 +156,9 @@ int cup_scene_loader_ensure_initialized(void) {
     level=0;
     scene_name=0;
     properties=0;
+    previous_scene_name=0;
+    loading=0;
+    end_delay=0;
     /* Original .cctor order: String.Empty, CurrentLevel, new Properties.
        On allocation failure the type remains failed for this arena. */
     scene_name=cup_rt_intern_string(0,0);
@@ -152,6 +172,34 @@ int cup_scene_loader_ensure_initialized(void) {
     return 1;
 }
 
+uint32_t cup_scene_loader_loading(void) {
+    if (!cup_scene_loader_ensure_initialized()) __builtin_trap();
+    return loading;
+}
+void cup_scene_loader_store_loading(uint32_t site,uint32_t value) {
+    if (!cup_scene_loader_ensure_initialized()
+        || !((site==UINT32_C(0x23fd0e) && value==1u) ||
+             (site==UINT32_C(0x23fe8d) && value==0u))) __builtin_trap();
+    loading=value;
+}
+void cup_scene_loader_store_end_delay(uint32_t bits) {
+    if (!cup_scene_loader_ensure_initialized()) __builtin_trap();
+    end_delay=bits;
+}
+uint32_t cup_scene_loader_end_delay(void) {
+    if (!cup_scene_loader_ensure_initialized()) __builtin_trap();
+    return end_delay;
+}
+void cup_scene_loader_store_previous_scene(unsigned char *value) {
+    uint32_t n;
+    if (!cup_scene_loader_ensure_initialized()
+        || (value && !cup_rt_string_length(value,&n))) __builtin_trap();
+    previous_scene_name=value;
+}
+unsigned char *cup_scene_loader_previous_scene(void) {
+    if (!cup_scene_loader_ensure_initialized()) __builtin_trap();
+    return previous_scene_name;
+}
 void cup_aot_06004417(void) {
     if (!cup_scene_loader_ensure_initialized()) __builtin_trap();
 }
