@@ -12,6 +12,64 @@ ITEMS=("Game/Cuphead.exe","Game/Cuphead_Data/Managed/Assembly-CSharp.dll",
 
 
 class BootWindowsInputsTest(unittest.TestCase):
+    def test_local_observer_stages_only_selected_files_and_refuses_modified_inputs(self):
+        import hashlib
+        from pathlib import Path
+        from tempfile import TemporaryDirectory
+        from unittest.mock import patch
+        from tools.cuphead_builder import cuphead_boot_audio_windows_inputs as intake
+        with TemporaryDirectory() as tmp:
+            root=Path(tmp).resolve()
+            source=root/"owned"
+            source.mkdir()
+            dll=b"fixture only"
+            items={
+                "Cuphead.exe":b"MZ fake player; never run",
+                "Cuphead_Data/Managed/Assembly-CSharp.dll":dll,
+                "Cuphead_Data/Managed/mscorlib.dll":b"core",
+                "Cuphead_Data/Managed/UnityEngine.CoreModule.dll":b"unity",
+                "Cuphead_Data/Managed/UnityEngine.AudioModule.dll":b"audio",
+                "Cuphead_Data/StreamingAssets/AssetBundles/tex_screen_fx":b"UnityFS\0fx",
+            }
+            for name,body in items.items():
+                p=source/name
+                p.parent.mkdir(parents=True,exist_ok=True)
+                p.write_bytes(body)
+            (source/"local-save.json").write_bytes(b"must not copy")
+            dest=root/"private"
+            with self.assertRaisesRegex(ValueError,"local_wrong_managed_edition"):
+                intake.stage_local(dest,source)
+            self.assertFalse(dest.exists())
+            with patch.object(intake,"LOCAL_GAME_SHA256",hashlib.sha256(dll).hexdigest()):
+                with self.assertRaisesRegex(ValueError,"local_scope_refused"):
+                    intake.stage_local(source/"wrong",source)
+                marker=source/"steam_emu.ini"
+                marker.touch()
+                with self.assertRaisesRegex(ValueError,"local_modified_player_marker"):
+                    intake.stage_local(dest,source)
+                self.assertFalse(dest.exists())
+                marker.unlink()
+                bad=source/"Cuphead_Data/StreamingAssets/AssetBundles/tex_screen_fx"
+                bad.write_bytes(b"not a bundle")
+                with self.assertRaisesRegex(ValueError,"local_fx_header"):
+                    intake.stage_local(dest,source)
+                self.assertFalse(dest.exists())
+                bad.write_bytes(items[bad.relative_to(source).as_posix()])
+                via=source/"Cuphead_Data/Managed/extra.dll"
+                try:
+                    via.symlink_to(source/"Cuphead.exe")
+                except OSError:
+                    pass
+                else:
+                    with self.assertRaisesRegex(ValueError,"local_link_refused"):
+                        intake.stage_local(dest,source)
+                    via.unlink()
+                intake.stage_local(dest,source)
+                self.assertEqual({p.relative_to(dest/"player").as_posix():p.read_bytes()
+                    for p in (dest/"player").rglob("*") if p.is_file()},items)
+                with self.assertRaisesRegex(ValueError,"local_output_exists"):
+                    intake.stage_local(dest,source)
+
     def test_selects_only_original_game_subtree(self):
         selected=parse_listing(listed((*ITEMS,"Game/unneeded.txt","Another/extra.dll")))
         self.assertEqual(len(selected),5)

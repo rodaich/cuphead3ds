@@ -357,8 +357,102 @@ def stage_fx(root,url,seven):
         temporary.unlink(missing_ok=True)
 
 
+# Same Assembly-CSharp edition admitted by the original observer, not an
+# authenticity verdict on the native player or any store entitlement.
+LOCAL_GAME_SHA256="d0eafb33fedb0eedcd5eda6d2423cc7b9fcb2e60c40e92814a0ff785e2d9cbed"
+LOCAL_REQUIRED=frozenset({
+    "cuphead.exe","cuphead_data/managed/assembly-csharp.dll","cuphead_data/managed/mscorlib.dll",
+    "cuphead_data/managed/unityengine.coremodule.dll","cuphead_data/managed/unityengine.audiomodule.dll",
+    "cuphead_data/streamingassets/assetbundles/tex_screen_fx",
+})
+LOCAL_MOD_MARKERS=frozenset({"steam_emu.ini","steam_settings","cream_api.ini","goldberg_emu",
+                             "bepinex","melonloader","winhttp.dll","version.dll"})
+
+
+def local_stat(path):
+    info=path.lstat()
+    need(not path.is_symlink() and not (getattr(info,"st_file_attributes",0)&0x400),
+         "local_link_refused")
+    return info
+
+
+def stage_local(root,source):
+    """Copy a caller-selected, clean licensed installation for a private trial.
+    No URLs, registry, firewall, launcher or game processes are touched here.
+    """
+    source=source.absolute()
+    root=root.absolute()
+    need(all(x not in (".","..") for x in (*source.parts,*root.parts)),"local_scope_refused")
+    for part in (*reversed(source.parents),source,*reversed(root.parent.parents),root.parent):
+        need(stat.S_ISDIR(local_stat(part).st_mode),"local_directory_required")
+    source=source.resolve(strict=True)
+    dest=root.parent.resolve(strict=True)/root.name
+    need(not dest.is_relative_to(source) and not source.is_relative_to(dest),"local_scope_refused")
+    need(not dest.exists() and not dest.is_symlink(),"local_output_exists")
+    rows={}
+    nodes=set()
+    total=0
+    agenda=[(source,())]
+    while agenda:
+        directory,rel=agenda.pop()
+        for path in directory.iterdir():
+            parts=(*rel,path.name)
+            lower="/".join(parts).casefold()
+            name=path.name.casefold()
+            need(name not in LOCAL_MOD_MARKERS,"local_modified_player_marker")
+            if not rel and name not in TOP and name!="cuphead_data":
+                continue
+            need(0<len(parts)<=32 and len(path.name)<=180 and not any(c in path.name for c in ':\x00\n\r*?"<>|') and
+                 not path.name.endswith((" ",".")) and not path.name.startswith(("-","@")) and
+                 path.name.split(".",1)[0].upper() not in DEVICES,"local_scope_refused")
+            need(lower not in nodes and len(nodes)<4096,"local_duplicate_or_limit")
+            nodes.add(lower)
+            info=local_stat(path)
+            if stat.S_ISDIR(info.st_mode):
+                need(parts[0].casefold()=="cuphead_data","local_scope_refused")
+                agenda.append((path,parts))
+                continue
+            need(stat.S_ISREG(info.st_mode) and info.st_nlink==1,"local_nonregular_refused")
+            total+=info.st_size
+            need(total<=EXPANDED_MAX+BUNDLE_EXPANDED_MAX,"local_byte_limit")
+            rows[lower]=(path,parts,info)
+    need(LOCAL_REQUIRED<=rows.keys() and all(rows[k][2].st_size for k in LOCAL_REQUIRED),
+         "local_required_original_files")
+    dest.mkdir(mode=0o700)
+    try:
+        for key,(path,parts,observed) in rows.items():
+            target=(dest/"player").joinpath(*parts)
+            target.parent.mkdir(mode=0o700,parents=True,exist_ok=True)
+            signature=lambda x:(x.st_dev,x.st_ino,x.st_size,x.st_mtime_ns)
+            checksum=hashlib.sha256() if key=="cuphead_data/managed/assembly-csharp.dll" else None
+            left=observed.st_size
+            need(signature(local_stat(path))==signature(observed),"local_source_changed")
+            with path.open("rb") as inp,target.open("xb") as out:
+                need(signature(os.fstat(inp.fileno()))==signature(observed),"local_source_changed")
+                if key=="cuphead_data/streamingassets/assetbundles/tex_screen_fx":
+                    need(inp.read(8)==b"UnityFS\0","local_fx_header")
+                    inp.seek(0)
+                while left:
+                    chunk=inp.read(min(CHUNK,left))
+                    need(bool(chunk),"local_source_changed")
+                    out.write(chunk)
+                    if checksum is not None:
+                        checksum.update(chunk)
+                    left-=len(chunk)
+                need(not inp.read(1) and signature(os.fstat(inp.fileno()))==signature(observed),
+                     "local_source_changed")
+            if checksum is not None:
+                need(checksum.hexdigest()==LOCAL_GAME_SHA256,"local_wrong_managed_edition")
+    except BaseException:
+        shutil.rmtree(dest)
+        raise
+
 def main():
     try:
+        if len(sys.argv)==4 and sys.argv[2]=="--local-install":
+            stage_local(Path(sys.argv[1]),Path(sys.argv[3]))
+            print("Original boot audio player: private local staging complete; launched=false")
+            return 0
         need(len(sys.argv)==2)
         url=os.environ.pop("CUPHEAD_INSTALLATION_URL","").strip()
         seven=shutil.which("7z")

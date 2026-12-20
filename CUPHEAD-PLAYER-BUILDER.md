@@ -152,3 +152,18 @@ teste ARM11 antes de emitir o objeto relocável. Ele inclui o `Awake`, o
 `Start`, o acesso às preferências e a preparação do prefab, mas não inclui
 os serviços vivos do renderizador, a montagem de cenas ou o executável.
 Não use a prova como se fosse o port ou a captura no Azahar.
+
+### Preparar a observação local no Windows
+
+Se o download privado da CI estiver indisponível, uma instalação limpa obtida
+pela loja oficial pode ser copiada para uma pasta de trabalho nova:
+
+```powershell
+python -m tools.cuphead_builder.cuphead_boot_audio_windows_inputs "C:/cuphead-observacao-privada" --local-install "C:/Jogos/Cuphead"
+```
+
+O comando apenas copia os arquivos necessários. Não abre o jogo, não precisa
+dos links da CI e não publica os arquivos. A identificação da DLL confirma a
+edição esperada, não autentica o executável nativo: use uma instalação confiável
+verificada pela sua loja. A observação em Windows vem depois, em ambiente
+isolado; essa cópia não gera um port nem valida o Azahar.
