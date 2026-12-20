@@ -55,27 +55,40 @@ void cup_aot_0600443c(unsigned char *self) {
 """
 
 
-def verify_arm11(structure, key, compiler, *, statics=None):
+def verify_arm11(structure, key, compiler, *, statics=None, alpha=None):
     from .cuphead_player_template_native import run_private_arm11
     from .cuphead_scene_loader_instance_arm import emit as instance
     initialization = statics if statics is not None else r"""
 int cup_scene_loader_ensure_initialized(void) { return cup_rt_generation()!=0; }
 """
-    run_private_arm11(structure+instance(key)+emit()+initialization+r"""
+    alpha_source=("#define VERIFY_LINKED_ALPHA 1\n"+alpha) if alpha is not None else ""
+    run_private_arm11(structure+instance(key)+emit()+initialization+alpha_source+r"""
 static _Alignas(8) unsigned char arena[32768];
 static unsigned char *owner_handles[LOADER_OWNER_COUNT],*component_handles[LOADER_COMP_COUNT];
 static unsigned calls;
 unsigned char *cup_scene_loader_resource_load(unsigned char *key) { (void)key; __builtin_trap(); }
 unsigned char *cup_scene_loader_resource_instantiate(unsigned char *obj) { (void)obj; __builtin_trap(); }
-void cup_aot_06004441(unsigned char *self,float alpha) {
-    union { float f; uint32_t bits; } raw={.f=alpha};
+static void verify_awake_boundary(unsigned char *self,uint32_t bits) {
     uint32_t gui=9;
-    if (self!=component_handles[LOADER_ROOT_SCRIPT] || raw.bits!=0 ||
+    if (self!=component_handles[LOADER_ROOT_SCRIPT] || bits!=0 ||
         cup_aot_0600441a()!=self ||
         !cup_u_read_monobehaviour_use_gui_layout(self,&gui) || gui!=0 ||
         cup_u_scene_membership_is_persistent(cup_rt_generation(),owner_handles[0])) __builtin_trap();
     ++calls;
 }
+#ifdef VERIFY_LINKED_ALPHA
+static unsigned char *verified_icon;
+void cup_ui_graphic_set_vertices_dirty(unsigned char *image) {
+    if (image!=verified_icon) __builtin_trap();
+    verify_awake_boundary(component_handles[LOADER_ROOT_SCRIPT],
+                          alpha_read_word(image+ALPHA_COLOR_OFFSET+12));
+}
+#else
+void cup_aot_06004441(unsigned char *self,float alpha) {
+    union { float f; uint32_t bits; } raw={.f=alpha};
+    verify_awake_boundary(self,raw.bits);
+}
+#endif
 
 int main(void) {
     if (!cup_rt_bind_arena(arena,sizeof arena)) return 1;
@@ -94,6 +107,12 @@ int main(void) {
         !cup_u_scene_membership_admit(generation,root,table,LOADER_COMP_COUNT) ||
         !cup_u_publish_monobehaviour_provenance(script) ||
         !cup_u_set_monobehaviour_use_gui_layout(script,1u)) return 4;
+#ifdef VERIFY_LINKED_ALPHA
+    verified_icon=(unsigned char *)(uintptr_t)alpha_read_word(script+ALPHA_ICON_OFFSET);
+    if (!cup_rt_matches_payload(verified_icon,ALPHA_IMAGE_TAG,ALPHA_IMAGE_SIZE)) return 6;
+    /* Force a distinct alpha to exercise the genuine setter and its dirty edge. */
+    alpha_write_word(verified_icon+ALPHA_COLOR_OFFSET+12,UINT32_C(0x3f800000));
+#endif
     cup_aot_0600443c(script);
     if (calls!=1 || cup_aot_0600441a()!=script ||
         !cup_u_scene_membership_is_persistent(generation,owner_handles[0])) return 5;
