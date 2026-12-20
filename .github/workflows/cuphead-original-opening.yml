@@ -383,7 +383,7 @@ jobs:
           python -m tools.cuphead_builder.cuphead_start_fx_shader_source "$game" \
             "$root/CUPHEAD-MANAGED-METHODS.jsonl" --private-receipt "$root/opening.json" \
             --private-dxbc-index "$root/dxbc.json" --private-setup-source "$root/setup.c" --private-camera-forest-source "$root/camera-forest.c" --private-camera-clone-source "$root/camera-clone.c" --private-grain-source "$root/grain.c" \
-            --private-pica-source "$root/opening-vertex.c" --private-fragment-source "$root/opening-fragment.c" --private-cpu-vertex-source "$root/opening-cpu-vertex.c" --arm11-cc arm-none-eabi-gcc --picasso "$RUNNER_TEMP/cuphead-picasso/picasso" 2>/dev/null
+            --private-pica-source "$root/opening-vertex.c" --private-fragment-source "$root/opening-fragment.c" --private-cpu-vertex-source "$root/opening-cpu-vertex.c" --private-shader-identity-source "$root/opening-shader-identity.c" --arm11-cc arm-none-eabi-gcc --picasso "$RUNNER_TEMP/cuphead-picasso/picasso" 2>/dev/null
           phase=camera_layout_compile
           arm-none-eabi-gcc -march=armv6k -marm -mfloat-abi=hard -mfpu=vfp \
             -std=c11 -Wall -Wextra -Werror -I tools/cuphead_builder/native \
@@ -455,6 +455,24 @@ jobs:
           else
             failed=1
           fi
+          phase=opening_shader_material_owner
+          ARM11_CC=arm-none-eabi-gcc python -m unittest tools.cuphead_builder.test_cuphead_opening_fx_material_owner
+          python - "$root" <<'PY_ARM_OWNER'
+          import sys
+          from pathlib import Path
+          from tools.cuphead_builder.test_cuphead_opening_fx_material_owner import verify_arm11
+          root = Path(sys.argv[1]).resolve()
+          verify_arm11("arm-none-eabi-gcc", [root/name for name in ("grain.c","opening-shader-identity.c",
+                                                                  "opening-cpu-vertex.c","opening-fragment.c")])
+          PY_ARM_OWNER
+          for source in "$root/opening-shader-identity.c" tools/cuphead_builder/native/cuphead_opening_fx_material_owner{,_private}.c; do
+            arm-none-eabi-gcc -march=armv6k -marm -mfloat-abi=hard -mfpu=vfp -O2 \
+              -std=c11 -Wall -Wextra -Werror -I tools/cuphead_builder/native \
+              -c "$source" -o "$root/$(basename "$source").o" >/dev/null 2>&1
+            extra+=(--object "$root/$(basename "$source").o")
+          done
+          extra+=(--require cup_original_opening_fx_material_owner_bind)
+          echo "Original opening material owner: arm11=true shader_passes=3 material_lifecycle=true capabilities=fixture azahar=false"
           phase=bind_generated_objects
           python -m tools.cuphead_builder.cuphead_arm11_runtime_link \
             --output "$root/portable-core.o"

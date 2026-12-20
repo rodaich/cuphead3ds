@@ -45,7 +45,7 @@ def emit_kernel_pack(plans, roots, symbol, *, shader_digests=None):
     need(len(plans)==len(roots)==3 and all(p is not None for p in plans) and
          symbol in ("cup_original_opening_fragments","cup_original_opening_cpu_vertices"))
     if shader_digests is not None:
-        need(symbol=="cup_original_opening_fragments" and len(shader_digests)==3 and
+        need(len(shader_digests)==3 and
              all(isinstance(h,str) and re.fullmatch(r"[0-9a-f]{64}",h) and int(h,16)
                  for h in shader_digests))
     source = [r'''

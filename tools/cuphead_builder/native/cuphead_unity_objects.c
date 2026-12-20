@@ -1153,6 +1153,13 @@ int cup_u_is_registered_component(const unsigned char *object, uint32_t type)
     return live_component(object, type) != count;
 }
 
+int cup_u_is_known_object(const unsigned char *object,uint32_t type)
+{
+    sync();
+    unsigned i=find(object);
+    return i<count && entries[i].type==type && cup_rt_typeof(object)==type;
+}
+
 int cup_u_is_known_component(const unsigned char *object, uint32_t type)
 {
     sync();

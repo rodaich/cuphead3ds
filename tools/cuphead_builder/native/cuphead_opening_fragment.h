@@ -17,7 +17,7 @@ typedef struct {
     uint16_t varying_count,constant_count;
     CupOpeningFragmentEval eval;
     /* Exact source DXBC, carried from the independently lowered program.
-       Synthetic/vertex kernels intentionally have no digest. */
+       Both original stages carry a digest; synthetic kernels may omit it. */
     const uint8_t *source_sha256;
 } CupOpeningFragmentPass;
 

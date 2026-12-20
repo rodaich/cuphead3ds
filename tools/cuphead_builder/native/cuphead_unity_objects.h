@@ -186,5 +186,8 @@ int cup_u_is_registered_gameobject(const unsigned char *object, uint32_t type);
 int cup_u_is_registered_component(const unsigned char *object, uint32_t type);
 /* Exact registered component or tombstone from the current arena generation.
  * Requires its original canonical GameObject owner; neither entry need be live. */
+/* Exact registered object (including a retained tombstone), with no
+ * component or owning GameObject requirement. */
+int cup_u_is_known_object(const unsigned char *object,uint32_t type);
 int cup_u_is_known_component(const unsigned char *object, uint32_t type);
 #endif

@@ -27,8 +27,9 @@ def vertex_roots(vs,ps,stage,links):
     return roots
 
 
-def emit_cpu_vertices(plans,fragments,stages,links):
+def emit_cpu_vertices(plans,fragments,stages,links,*,bind_identity=False):
     if any(len(a)!=3 for a in (plans,fragments,stages,links)) or not all(plans) or not all(fragments):
         raise ValueError("opening_vertex_cpu_prerequisite")
     roots=[vertex_roots(v,p,s,l) for v,p,s,l in zip(plans,fragments,stages,links,strict=True)]
-    return emit_kernel_pack(plans,roots,"cup_original_opening_cpu_vertices")
+    return emit_kernel_pack(plans,roots,"cup_original_opening_cpu_vertices",
+                            shader_digests=[stage["shader_sha256"] for stage in stages] if bind_identity else None)

@@ -457,6 +457,7 @@ def main(argv=None):
     parser.add_argument("--private-camera-forest-source",type=Path)
     parser.add_argument("--private-camera-clone-source",type=Path)
     parser.add_argument("--private-grain-source",type=Path)
+    parser.add_argument("--private-shader-identity-source",type=Path)
     parser.add_argument("--private-dxbc-index",type=Path)
     parser.add_argument("--picasso")
     parser.add_argument("--private-pica-source",type=Path)
@@ -465,6 +466,9 @@ def main(argv=None):
     args=parser.parse_args(argv)
     if args.private_camera_clone_source and not args.private_camera_forest_source:
         parser.error("--private-camera-clone-source requires --private-camera-forest-source")
+    if args.private_shader_identity_source and not (args.private_grain_source and args.private_dxbc_index
+                                                      and args.private_fragment_source and args.private_cpu_vertex_source):
+        parser.error("--private-shader-identity-source requires the same grain and CPU pass exports")
     if args.private_cpu_vertex_source and not args.private_dxbc_index:
         parser.error("--private-cpu-vertex-source requires --private-dxbc-index")
     if args.private_fragment_source and not args.private_dxbc_index:
@@ -714,7 +718,8 @@ def main(argv=None):
                     cpu_vertices=emit_cpu_vertices(
                         [rows[0]["plan"] for rows in vertex_plans],
                         [rows[0]["plan"] for rows in pixel_plans],
-                        [stage["progVertex"][0] for stage in passes],io_links or [])
+                        [stage["progVertex"][0] for stage in passes],io_links or [],
+                        bind_identity=bool(args.private_shader_identity_source))
                 except (ValueError,KeyError,TypeError,IndexError) as error:
                     safe={"opening_vertex_cpu_"+why for why in
                           ("prerequisite","position","varying","interpolation","identity")}
@@ -722,6 +727,10 @@ def main(argv=None):
                     print(f"Original opening CPU vertices: phase={reason} gpu_draw=false")
                 else:
                     exclusive_write(args.private_cpu_vertex_source,cpu_vertices)
+                    if args.private_shader_identity_source:
+                        from .cuphead_opening_fx_shader_identity import emit as emit_identity
+                        need(args.private_fragment_source.is_file(),"opening_shader_identity_fragment")
+                        exclusive_write(args.private_shader_identity_source,emit_identity(receipt["sha256"],passes))
                     print("Original opening CPU vertices: generated=true gpu_draw=false")
                     if args.arm11_cc:
                         from .cuphead_opening_native_execution import verify

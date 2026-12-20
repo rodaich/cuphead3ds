@@ -1,0 +1,47 @@
+#ifndef CUPHEAD_OPENING_FX_MATERIAL_OWNER_H
+#define CUPHEAD_OPENING_FX_MATERIAL_OWNER_H
+
+#include "cuphead_opening_fragment.h"
+#include "cuphead_opening_grain_source.h"
+#include "cuphead_start_fx_resources.h"
+
+typedef struct {
+    uint8_t shader[32],vertices[3][32],fragments[3][32];
+} CupOpeningFxShaderIdentity;
+extern const CupOpeningFxShaderIdentity cup_original_opening_shader_identity;
+
+typedef struct {
+    void *context;
+    /* Capability and animation come from the running, verified backend.
+     * availability distinguishes a valid unsupported query from failure. */
+    int (*supports_render_texture_format)(void *,uint32_t,uint32_t *);
+    int (*graphics_shader_level)(void *,int32_t *);
+    int (*supports_compute_shaders)(void *,uint32_t *);
+    int (*supports_image_effects)(void *,uint32_t *);
+    int (*availability)(void *,uint32_t,const CupOpeningFxShaderIdentity *,uint32_t *);
+    int (*start_animation)(void *,unsigned char *,unsigned char *);
+} CupOpeningFxMaterialBackend;
+
+typedef struct CupOpeningFxMaterialOwner {
+    const struct CupOpeningFxMaterialOwner *owner;
+    CupOpeningFxMaterialBackend backend;
+    const CupOpeningFxShaderIdentity *identity;
+    unsigned char *shader;
+    uint32_t generation;
+    uint8_t busy;
+    CupStartFxInitialize lifecycle;
+    CupStartFxResources resources;
+} CupOpeningFxMaterialOwner;
+
+/* One owner for the original Screen-FX shader and its Cartoon CPU pass pack.
+ * Generated manifest/compiled tables/owner must outlive one arena generation.
+ * No frame/target or GPU capabilities are inferred by this binding. */
+int cup_opening_fx_material_owner_bind(CupOpeningFxMaterialOwner *,uint32_t,
+    const CupOpeningFxShaderIdentity *,const CupOpeningGrainSource *,
+    const CupOpeningFragmentPass vertices[3],const CupOpeningFragmentPass fragments[3],
+    const CupOpeningFxMaterialBackend *);
+int cup_original_opening_fx_material_owner_bind(CupOpeningFxMaterialOwner *,uint32_t,
+    const CupOpeningFxMaterialBackend *);
+int cup_opening_fx_material_owner_shader(void *,uint32_t,const uint8_t *,unsigned char **);
+int cup_opening_fx_material_owner_flags(const CupOpeningFxMaterialOwner *,const unsigned char *,uint32_t *);
+#endif
