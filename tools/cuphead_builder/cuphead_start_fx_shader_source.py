@@ -511,7 +511,9 @@ def main(argv=None):
                     prove_blur_layout(metadata,original_methods,image)
                     if args.private_blur_render_binding:
                         from . import cuphead_opening_blur_render as blur_render
-                        blur_binding=blur_render.emit(*blur_render.prove(metadata,original_methods,image))
+                        blur_state=blur_render.prove(metadata,original_methods,image)
+                        blur_key=blur_state[0]
+                        blur_binding=blur_render.emit(*blur_state)
             finally:
                 metadata.close()
         if args.arm11_cc:
