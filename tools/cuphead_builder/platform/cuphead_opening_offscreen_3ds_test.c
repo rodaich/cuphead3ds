@@ -54,6 +54,30 @@ static int draw(void *ctx,const CupOpeningCameraComponents *cam)
     return ctx!=&effect;
 }
 
+
+static CupOriginalDeviceBoot boot;
+static uint32_t revision=7;
+static int admitted;
+int cup_original_device_boot_before_effect_camera(const CupOriginalDeviceBoot *d,
+    uint32_t g,uint32_t epoch,uint32_t frame,CupDeviceBeforeEffectCamera *out)
+{
+    if (!admitted || d!=&boot || g!=2 || epoch!=3 || frame<6 || frame>9) return 0;
+    *out=(CupDeviceBeforeEffectCamera){&other,&effect,&other,revision};
+    return 1;
+}
+
+static int draw_authored(void *context,const CupDeviceBeforeEffectCamera *cam)
+{
+    const uint8_t *untouched=&other;
+    assert(step==2 && cam->camera==&other && cam->owner==&effect && cam->transform==&other);
+    assert(!cup_opening_offscreen_3ds_render_before_effect(&owner,&boot,2,3,8,
+               draw_authored,0,&untouched) && untouched==&other);
+    assert(!cup_opening_offscreen_3ds_close(&owner));
+    step=3;
+    if (context==&other) ++revision;
+    return context==&effect?2:1;
+}
+
 int main(void)
 {
     const uint8_t *raw=&other;
@@ -95,6 +119,26 @@ int main(void)
     step=0;
     assert(!cup_opening_offscreen_3ds_render(&owner,2,3,5,&effect,draw,&other,&raw) && raw==&other);
     assert(step==0 && end_count==5 && cup_opening_offscreen_3ds_device_done(&owner,2,5));
+    assert(!cup_opening_offscreen_3ds_render_before_effect(&owner,&boot,2,3,6,
+               draw_authored,0,&raw) && raw==&other && end_count==5);
+    admitted=1;
+    assert(cup_opening_offscreen_3ds_render_before_effect(&owner,&boot,2,3,6,
+               draw_authored,0,&raw) && raw==(const uint8_t *)buffer);
+    assert(cup_opening_offscreen_3ds_device_done(&owner,2,6));
+    raw=&other;
+    assert(!cup_opening_offscreen_3ds_render_before_effect(&owner,&boot,2,3,7,
+               draw_authored,&other,&raw) && raw==&other && end_count==7);
+    assert(cup_opening_offscreen_3ds_device_done(&owner,2,7));
+    assert(!cup_opening_offscreen_3ds_render_before_effect(&owner,&boot,2,3,8,
+               draw_authored,&effect,&raw) && raw==&other && end_count==8);
+    flush_fail=1;
+    assert(!cup_opening_offscreen_3ds_render_before_effect(&owner,&boot,2,3,9,
+               draw_authored,0,&raw) && raw==&other && owner.pending_frame==9);
+    assert(!cup_opening_offscreen_3ds_close(&owner));
+    flush_fail=0;
+    assert(cup_opening_offscreen_3ds_drain(&owner) && raw==&other);
+    assert(cup_opening_offscreen_3ds_device_done(&owner,2,9));
+    step=0;
     assert(cup_opening_offscreen_3ds_close(&owner) && free_count==1);
     assert(!cup_opening_offscreen_3ds_close(&owner));
     assert(!cup_opening_offscreen_3ds_device_done(&owner,2,5));

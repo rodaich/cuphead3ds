@@ -111,3 +111,33 @@ end:
     s->busy=0;
     return ok;
 }
+
+int cup_opening_offscreen_3ds_render_before_effect(CupOpeningOffscreen3ds *s,
+    const CupOriginalDeviceBoot *boot,uint32_t generation,uint32_t epoch,uint32_t frame,
+    CupOpeningBeforeEffectDraw draw,void *context,const uint8_t **raw)
+{
+    CupDeviceBeforeEffectCamera camera,verified;
+    if (!s || s->owner!=s || s->busy || s->pending_frame || !draw || !raw ||
+        (s->generation==generation && frame<=s->last_frame) ||
+        !cup_original_device_boot_before_effect_camera(boot,generation,epoch,frame,&camera)) return 0;
+    s->busy=1;
+    int ok=0;
+    if (!C3D_FrameBegin(0)) goto end;
+    s->generation=generation;
+    s->last_frame=frame;
+    s->completed_frame=0;
+    const int bound=C3D_FrameDrawOn(s->target);
+    if (bound) s->pending_frame=frame;
+    const int drew=bound && draw(context,&camera)==1;
+    C3D_FrameEnd(0);
+    if (!retire_transfer(s)) goto end;
+    if (R_FAILED(GSPGPU_InvalidateDataCache(s->linear,CUP_OPENING_RT_BYTES)) || !drew ||
+        !cup_original_device_boot_before_effect_camera(boot,generation,epoch,frame,&verified) ||
+        verified.camera!=camera.camera || verified.owner!=camera.owner ||
+        verified.transform!=camera.transform || verified.revision!=camera.revision) goto end;
+    *raw=(const uint8_t *)s->linear;
+    ok=1;
+end:
+    s->busy=0;
+    return ok;
+}

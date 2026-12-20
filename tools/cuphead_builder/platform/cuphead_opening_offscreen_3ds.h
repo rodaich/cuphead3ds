@@ -6,6 +6,7 @@
 #include <3ds/gpu/gx.h>
 #include <c3d/renderqueue.h>
 #include "cuphead_opening_camera_instance.h"
+#include "cuphead_original_device_boot.h"
 
 enum { CUP_OPENING_RT_WIDTH=240, CUP_OPENING_RT_HEIGHT=400,
        CUP_OPENING_RT_BYTES=CUP_OPENING_RT_WIDTH*CUP_OPENING_RT_HEIGHT*4 };
@@ -51,4 +52,13 @@ typedef int (*CupOpeningOffscreenDraw)(void *,const CupOpeningCameraComponents *
 int cup_opening_offscreen_3ds_render(CupOpeningOffscreen3ds *,uint32_t generation,
     uint32_t epoch,uint32_t frame,const unsigned char *effect,
     CupOpeningOffscreenDraw,void *,const uint8_t **raw);
+/* Before effect activation the camera is the authored scene camera, not the
+ * renderer clone. Call only inside the admitted draw_before_effect hook.
+ * The provider must use observed original viewport/clear/depth/draw state;
+ * no synthesized clear or fallback draw is provided. Neither path swaps.
+ * This uses the same transfer/retirement queue as the effect-camera path. */
+typedef int (*CupOpeningBeforeEffectDraw)(void *,const CupDeviceBeforeEffectCamera *);
+int cup_opening_offscreen_3ds_render_before_effect(CupOpeningOffscreen3ds *,
+    const CupOriginalDeviceBoot *,uint32_t generation,uint32_t epoch,uint32_t frame,
+    CupOpeningBeforeEffectDraw,void *,const uint8_t **raw);
 #endif

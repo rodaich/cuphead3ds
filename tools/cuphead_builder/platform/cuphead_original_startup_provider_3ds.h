@@ -42,7 +42,10 @@ int cup_startup_provider_mount_3ds_close(CupStartupProviderMount3ds *,CupOrigina
  * lifecycle and opening.resources. Stage opening.resources after mounting
  * the camera pass, which initializes that table. The camera lifecycle
  * bridge requires observed original Awake/OnEnable order and a separate
- * pre-update dispatch for grain Start. BlurGamma's original Start and
+ * pre-update dispatch for grain Start. For draw_before_effect use
+ * cup_opening_offscreen_3ds_render_before_effect with the authored
+ * camera and observed renderer state. Its readback is not a swap or
+ * proof of the render state. BlurGamma's original Start and
  * render pass remain separate services; the grain bridge cannot replace them.
  * Bind the frame-owned effect target adapter to the mounted camera registry,
  * then install its ops through cup_original_opening_effects_3ds_bind.
