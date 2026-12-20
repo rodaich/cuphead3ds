@@ -7469,7 +7469,7 @@ def core_euler_source(methods, index):
                      "    out[0] = result.w[0]; out[1] = result.w[1]; out[2] = result.w[2];\n}\n")
 
 
-def compile_object(source, output, compiler):
+def compile_object(source, output, compiler, *, quiet=False):
     output = Path(output)
     require(bool(compiler), "compiler command is empty")
     with tempfile.TemporaryDirectory(dir=output.parent) as tmp:
@@ -7480,7 +7480,7 @@ def compile_object(source, output, compiler):
                         "-mfpu=vfp", "-ffreestanding", "-fno-stack-protector",
                         "-fno-unwind-tables", "-fno-asynchronous-unwind-tables", "-O2", "-fno-fast-math", "-ffp-contract=off", "-fno-math-errno",
                         "-std=c11", "-Wall", "-Wextra", "-Werror", "-c", str(c),
-                        "-o", str(obj)], check=True)
+                        "-o", str(obj)], check=True,capture_output=quiet)
         obj.replace(output)
 
 

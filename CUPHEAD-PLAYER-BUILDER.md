@@ -134,3 +134,16 @@ scene/prefab references and animation event data, then implement the native
 Cuphead menu, world map, level scripting, enemy/boss state machines, collision,
 projectiles, audio and save flow. The catalog is an input to that work; it does
 not claim those runtime systems already exist.
+
+Para compilar separadamente as rotinas originais de inicialização para ARM11,
+use a instalação já preparada e uma saída privada nova:
+
+```powershell
+py -m tools.cuphead_builder.cuphead_private_start_methods "C:\Jogos\Cuphead" --private-output "C:\Cuphead-Privado\original-start-methods.o"
+```
+
+O comando valida as DLLs, o prefab original e a sequência de abertura no
+teste ARM11 antes de emitir o objeto relocável. Ele inclui o `Awake`, o
+`Start`, o acesso às preferências e a preparação do prefab, mas não inclui
+os serviços vivos do renderizador, a montagem de cenas ou o executável.
+Não use a prova como se fosse o port ou a captura no Azahar.

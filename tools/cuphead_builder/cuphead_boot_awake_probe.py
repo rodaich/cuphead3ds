@@ -18,7 +18,8 @@ from .cuphead_raycast_compile_probe import safe_frontier
 from .cuphead_startup_prefab_source import OWNER,bound_resource,resource_receipt
 
 
-def probe(assembly,methods_path,boot_scene,prefab,*,first_awake_source=None,prefab_awake_source=None,prefab_ui_layouts=None,structure_compiler=None,first_start_source=None):
+def probe(assembly,methods_path,boot_scene,prefab,*,first_awake_source=None,prefab_awake_source=None,prefab_ui_layouts=None,structure_compiler=None,first_start_source=None,require_start_pipeline=False):
+    pipeline_verified=False
     game=read_methods(methods_path,"Assembly-CSharp.dll")
     md=Metadata(assembly)
     try:
@@ -771,6 +772,7 @@ def probe(assembly,methods_path,boot_scene,prefab,*,first_awake_source=None,pref
                                 except (ValueError,KeyError,TypeError,ImportError,OSError):
                                     print("Original first Start full pipeline: arm11=false scene=false")
                                 else:
+                                    pipeline_verified=True
                                     print("Original first Start full pipeline: arm11=true scene1_request=true services=fixture scene=false")
                         exclusive_write(first_start_source,original_start.encode("ascii"))
                 except (KeyError,ValueError,TypeError,AttributeError,OSError):
@@ -789,6 +791,8 @@ def probe(assembly,methods_path,boot_scene,prefab,*,first_awake_source=None,pref
             }
             label=str(exc) if isinstance(exc,ValueError) and str(exc) in safe else start_phase
             start_status=f"phase={label} original coroutine source bindings unverified; execution=false"
+        if require_start_pipeline and not pipeline_verified:
+            raise ValueError("startup_managed_slice_pipeline")
         return first_result,prefab_result,layout_status,start_status
     finally:
         md.close()
