@@ -30,11 +30,45 @@ class OriginalStartupLinkTests(unittest.TestCase):
                                         scene={"build_index":0,"serialized_level":"level0"})),encoding="utf-8")
         fx=root/link.SCREEN_FX_SD.name
         fx.write_bytes(b"synthetic BC3 catalog payload")
-        manifest=dict(schema=link.SCHEMA,assembly_sha256=link.digest(assembly),boot_scene_sha256=link.digest(boot),
+        title_sd={}
+        for name,data in (("bundles/atlas_demo",b"atlas"),("bundles/music_demo",b"track"),
+                          ("music/music-0000.pcm16",b"\0\0")):
+            target=root/"title"/name
+            target.parent.mkdir(parents=True,exist_ok=True)
+            target.write_bytes(data)
+            title_sd[name]=[len(data),link.digest(target)]
+        receipt=root/link.TITLE_SD_RECEIPT
+        receipt.write_text(json.dumps(dict(schema=link.TITLE_SD_SCHEMA,assembly_sha256=link.digest(assembly),
+                                           files=title_sd)),encoding="utf-8")
+        manifest=dict(title_sd_sha256=link.digest(receipt),schema=link.SCHEMA,assembly_sha256=link.digest(assembly),boot_scene_sha256=link.digest(boot),
                       opening_page_archive_sha256=None,title_page_archive_sha256=None,
                       opening_screen_fx_sha256=link.digest(fx),objects={role:link.digest(obj) for role,obj in files.items()})
         (root/"original-startup.json").write_text(json.dumps(manifest),encoding="utf-8")
         return assembly,files,manifest
+
+    def archive_paths(self,root,assembly):
+        files,archives=link.load_inputs(root,assembly)
+        return files,{key:archives[key] for key in ("opening","title","screen_fx")}
+
+    def test_title_inventory_refuses_unsafe_missing_or_wrong_edition_rows(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root=Path(tmp).resolve()
+            assembly,_,manifest=self.inputs(root)
+            receipt=root/link.TITLE_SD_RECEIPT
+            data=json.loads(receipt.read_text())
+            for source,dest in (("bundles/atlas_demo","bundles/../escape"),
+                                ("music/music-0000.pcm16","music/music-0001.pcm16"),
+                                ("bundles/music_demo","bundles/atlas_DEMO")):
+                changed={**data,"files":dict(data["files"])}
+                changed["files"][dest]=changed["files"].pop(source)
+                receipt.write_text(json.dumps(changed))
+                with self.assertRaisesRegex(link.StartupLinkError,"invalid_title_sd_inventory"):
+                    link.load_title_sd(root,link.digest(assembly),link.digest(receipt))
+            receipt.write_text(json.dumps(data))
+            with self.assertRaisesRegex(link.StartupLinkError,"invalid_title_sd_inventory"):
+                link.load_title_sd(root,"b"*64,link.digest(receipt))
+            with self.assertRaisesRegex(link.StartupLinkError,"invalid_title_sd_inventory"):
+                link.load_title_sd(root,link.digest(assembly),"c"*64)
 
     def test_sdk_and_portable_core_partition_is_disjoint(self):
         units=link.sdk_units()
@@ -99,7 +133,7 @@ class OriginalStartupLinkTests(unittest.TestCase):
             expected=link.digest(pages)
             manifest["opening_page_archive_sha256"]=expected
             (root/"original-startup.json").write_text(json.dumps(manifest),encoding="utf-8")
-            self.assertEqual(link.load_inputs(root,assembly),(files,{"opening":expected,"title":None,"screen_fx":manifest["opening_screen_fx_sha256"]}))
+            self.assertEqual(self.archive_paths(root,assembly),(files,{"opening":expected,"title":None,"screen_fx":manifest["opening_screen_fx_sha256"]}))
             staged=root/"staged"
             link.stage_boot_page_archive(pages,expected,staged)
             self.assertEqual(staged.read_bytes(),pages.read_bytes())
@@ -151,6 +185,11 @@ class OriginalStartupLinkTests(unittest.TestCase):
             self.assertEqual((result/"sd"/link.SCREEN_FX_SD).read_bytes(),(root/link.SCREEN_FX_SD.name).read_bytes())
             self.assertEqual(receipt["opening_screen_fx_sha256"],manifest["opening_screen_fx_sha256"])
             self.assertFalse(receipt["azahar_boot_verified"])
+            self.assertEqual(receipt["title_sd_files"],3)
+            self.assertEqual(receipt["title_sd_sha256"],manifest["title_sd_sha256"])
+            for path in ("bundles/atlas_demo","bundles/music_demo","music/music-0000.pcm16"):
+                self.assertEqual((result/"sd"/link.TITLE_PAGE_SD.parent/path).read_bytes(),
+                                 (root/"title"/path).read_bytes())
             result2=root/"changed"
             def change_after_load(command,kind,env):
                 output(command,kind,env)
@@ -159,6 +198,13 @@ class OriginalStartupLinkTests(unittest.TestCase):
             with patch.object(link,"validate_roles"), patch.object(link,"compile_sdk_units",return_value=[]), \
                  patch.object(link,"check_link"), patch.object(link,"invoke",side_effect=change_after_load):
                 with self.assertRaisesRegex(link.StartupLinkError,"startup_wrong_opening_screen_fx"):
+                    link.build(root,assembly,result2,root)
+            self.assertFalse(result2.exists())
+            (root/link.SCREEN_FX_SD.name).write_bytes(b"synthetic BC3 catalog payload")
+            (root/"title/music/music-0000.pcm16").write_bytes(b"\1\0")
+            with patch.object(link,"validate_roles"), patch.object(link,"compile_sdk_units",return_value=[]), \
+                 patch.object(link,"check_link"), patch.object(link,"invoke",side_effect=output):
+                with self.assertRaisesRegex(link.StartupLinkError,"startup_wrong_title_sd_asset"):
                     link.build(root,assembly,result2,root)
             self.assertFalse(result2.exists())
 
@@ -172,7 +218,7 @@ class OriginalStartupLinkTests(unittest.TestCase):
                 link.load_inputs(root,assembly)
             manifest["title_page_archive_sha256"]=link.digest(title)
             (root/"original-startup.json").write_text(json.dumps(manifest),encoding="utf-8")
-            self.assertEqual(link.load_inputs(root,assembly),(files,{"opening":None,"title":link.digest(title),"screen_fx":manifest["opening_screen_fx_sha256"]}))
+            self.assertEqual(self.archive_paths(root,assembly),(files,{"opening":None,"title":link.digest(title),"screen_fx":manifest["opening_screen_fx_sha256"]}))
             title.write_bytes(b"title changed")
             with self.assertRaisesRegex(link.StartupLinkError,"wrong_title_page_archive"):
                 link.load_inputs(root,assembly)
@@ -208,7 +254,7 @@ class OriginalStartupLinkTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             root=Path(tmp)
             assembly,files,manifest=self.inputs(root)
-            self.assertEqual(link.load_inputs(root,assembly),(files,{"opening":None,"title":None,"screen_fx":manifest["opening_screen_fx_sha256"]}))
+            self.assertEqual(self.archive_paths(root,assembly),(files,{"opening":None,"title":None,"screen_fx":manifest["opening_screen_fx_sha256"]}))
             other=root/"Other.dll"
             other.write_bytes(b"other assembly")
             with self.assertRaisesRegex(link.StartupLinkError,"startup_wrong_original_assembly"):

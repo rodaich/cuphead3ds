@@ -94,9 +94,16 @@ permanecem em `private/opening`; nenhum desses dados deve ser publicado.
 
 Na linkedição privada da abertura, o arquivo `opening-screen-fx.bc3`
 é obrigatório. Coloque-o na pasta de entradas de `original-startup.json`
-e informe seu SHA-256 em `opening_screen_fx_sha256`. A versão 34 do
-manifesto valida o arquivo antes e depois da linkedição e o inclui na
-pasta SD resultante. Isso não substitui a validação do jogo no Azahar.
+e informe seu SHA-256 em `opening_screen_fx_sha256`. A linkedição valida o
+arquivo antes e depois da compilação e o inclui na pasta SD resultante.
+
+O manifesto `cuphead-original-startup-link-v39` também exige o SHA-256
+do `private/title-sd.json` em `title_sd_sha256`. Coloque esse inventário e uma
+pasta `title/` com os subdiretórios preparados `bundles/` e `music/` ao lado de
+`original-startup.json`. O empacotador verifica a DLL, todos os tamanhos e
+hashes registrados e copia somente esses arquivos para `sd/3ds/cuphead3ds/title/`.
+`title-pages.bin` continua em uma entrada separada do manifesto. O inventário
+fica fora do SD. Isso não substitui a validação do jogo no Azahar.
 
 ## Menu, levels, enemies and bosses: next native-runtime data stage
 

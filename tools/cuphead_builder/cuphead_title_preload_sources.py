@@ -394,6 +394,8 @@ def main(argv=None):
     p.add_argument("--private-audio-clip-type",type=Path)
     p.add_argument("--private-sd-title",type=Path,
                    help="fresh private SD subtree: 3ds/cuphead3ds/title")
+    p.add_argument("--private-sd-inventory",type=Path,
+                   help="private inventory of checked title bundles and converted music")
     p.add_argument("--private-sd-pages",type=Path,
                    help="include exact title-pages.bin from private level1 page preparation")
     args=p.parse_args(argv)
@@ -405,6 +407,8 @@ def main(argv=None):
         p.error("--private-audio-clip-type requires --private-routes")
     if args.private_sd_title is not None and args.private_music_pcm is None:
         p.error("--private-sd-title requires --private-music-pcm")
+    if args.private_sd_inventory is not None and args.private_sd_title is None:
+        p.error("--private-sd-inventory requires --private-sd-title")
     if args.private_sd_pages is not None and args.private_sd_title is None:
         p.error("--private-sd-pages requires --private-sd-title")
     phase="managed_route"
@@ -477,7 +481,9 @@ def main(argv=None):
                         need(level.is_file() and not level.is_symlink())
                         scene_hash=file_sha(level)
                     files,tracks=stage_title_sd(root,doc,args.private_music_pcm,args.private_sd_title,
-                        pages=args.private_sd_pages,expected_scene_sha256=scene_hash)
+                        pages=args.private_sd_pages,expected_scene_sha256=scene_hash,
+                        inventory=args.private_sd_inventory,
+                        assembly_sha256=image if args.private_sd_inventory is not None else None)
                     print(f"Original title private SD: bundles={files} music_pcm={tracks} "
                           f"pages={str(scene_hash is not None).lower()} loaded=false")
     except SOURCE_ERRORS as exc:

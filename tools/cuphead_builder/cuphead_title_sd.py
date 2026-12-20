@@ -59,12 +59,23 @@ def page_receipt(pages,expected_scene_sha256):
     return raw
 
 
-def stage_title_sd(bundles, routes, music, output, *, pages=None, expected_scene_sha256=None):
+TITLE_SD_RECEIPT = "title-sd.json"
+TITLE_SD_SCHEMA = "cuphead-title-sd-inputs-v1"
+
+
+def stage_title_sd(bundles, routes, music, output, *, pages=None, expected_scene_sha256=None,
+                   inventory=None, assembly_sha256=None):
     """Create a fresh title directory, keeping route receipts and C units off SD."""
     bundles, music = plain_dir(bundles), plain_dir(music)
     output = Path(output).absolute()
     plain_dir(output.parent)
     require(not output.is_relative_to(bundles) and not output.is_relative_to(music))
+    require((inventory is None) == (assembly_sha256 is None))
+    if inventory is not None:
+        inventory = Path(inventory).absolute()
+        plain_dir(inventory.parent)
+        require(not inventory.is_relative_to(output) and
+                type(assembly_sha256) is str and re.fullmatch(r"[0-9a-f]{64}", assembly_sha256))
     page=None
     if pages is not None:
         pages=plain_dir(pages)
@@ -121,6 +132,17 @@ def stage_title_sd(bundles, routes, music, output, *, pages=None, expected_scene
         if page is not None:
             checked_copy(pages/"title-pages.bin",output/"title-pages.bin",
                          page["bytes"],page["sha256"],MAX_PAGE_BYTES,created)
+        if inventory is not None:
+            rows={
+                **{f"bundles/{r['bundle']}":[r["bytes"],r["sha256"]] for r in unique.values()},
+                **{f"music/{r['file']}":[r["bytes"],r["sha256"]] for r in entries},
+            }
+            payload=json.dumps({"schema":TITLE_SD_SCHEMA,"assembly_sha256":assembly_sha256,
+                                "files":rows},sort_keys=True)+"\n"
+            fd=os.open(inventory,os.O_WRONLY|os.O_CREAT|os.O_EXCL,0o600)
+            created.append(inventory)
+            with os.fdopen(fd,"w",encoding="ascii") as stream:
+                stream.write(payload)
     except BaseException:
         for file in reversed(created):
             file.unlink(missing_ok=True)

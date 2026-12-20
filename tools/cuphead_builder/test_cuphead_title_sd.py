@@ -51,6 +51,28 @@ class TitleSdTests(unittest.TestCase):
             self.stage()
         self.assertEqual((self.target / "music" / self.name).read_bytes(), self.samples)
 
+    def test_private_inventory_covers_only_checked_bundle_and_pcm_payloads(self):
+        inventory=self.target.parent/"title-sd.json"
+        assembly="a"*64
+        def stage_with_inventory():
+            return stage_title_sd(self.bundles,self.routes,self.music,self.target,
+                                  inventory=inventory,assembly_sha256=assembly)
+        inventory.write_text("keep me")
+        with self.assertRaises(FileExistsError):
+            stage_with_inventory()
+        self.assertEqual(inventory.read_text(),"keep me")
+        self.assertFalse(self.target.exists())
+        inventory.unlink()
+        stage_with_inventory()
+        from tools.cuphead_builder.cuphead_title_sd import TITLE_SD_SCHEMA
+        result=json.loads(inventory.read_text())
+        self.assertEqual(result["schema"],TITLE_SD_SCHEMA)
+        self.assertEqual(result["assembly_sha256"],assembly)
+        self.assertFalse((self.target/inventory.name).exists())
+        self.assertEqual(result["files"],{
+            str(path.relative_to(self.target)):[path.stat().st_size,sha256(path.read_bytes()).hexdigest()]
+            for path in self.target.rglob("*") if path.is_file()})
+
     def test_rejects_damaged_music_or_bundle_and_removes_only_its_output(self):
         bundle = self.bundles / self.clip["bundle"]
         source = bundle.read_bytes()

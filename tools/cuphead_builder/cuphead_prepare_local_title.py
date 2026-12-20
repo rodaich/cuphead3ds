@@ -14,7 +14,7 @@ from . import cuphead_title_preload_sources as preload
 from .cuphead_stage_index import data_directory
 from .cuphead_original_startup_link import BOOT_PAGE_SD
 from .cuphead_original_boot_scene import file_sha
-from .cuphead_title_sd import plain_dir
+from .cuphead_title_sd import TITLE_SD_RECEIPT, plain_dir
 
 PHASES={"local_input","managed_methods","title_structure","title_preload","local_output",
         "opening_scene","opening_shaders","opening_screen_fx","opening_runtime"}
@@ -206,9 +206,10 @@ def prepare(installation,output,*,bundle_root=None,methods=None,arm11_cc=None,
                 "--private-audio-clip-type",str(private/"title-audio-clip-type.json"),
                 "--private-music-pcm",str(music),
                 "--private-sd-title",str(title),"--private-sd-pages",str(pages),
+                "--private-sd-inventory",str(private/TITLE_SD_RECEIPT),
                 "--bundle-root",str(bundles)])==0,phase)
             need(all((title/name).is_dir() for name in ("music","bundles")) and
-                 (title/"title-pages.bin").is_file(),phase)
+                 (title/"title-pages.bin").is_file() and (private/TITLE_SD_RECEIPT).is_file(),phase)
             # The SD copy was checked. Keep only the private music link inputs
             # and receipt, not a second copy of the decoded track payloads.
             for payload in music.glob("music-*.pcm16"):

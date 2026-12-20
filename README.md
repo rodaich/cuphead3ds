@@ -198,7 +198,10 @@ The link requires this plan, a local private manifest and four matching ARM
 objects: the portable runtime, original managed methods compiled with production
 layouts, private data bindings, and the real startup/scene provider. It checks
 their cross-object references and final link map before using devkitARM/libctru
-to package a private `.3dsx`. The existing compile probe's temporary object
+to package a private `.3dsx`. The same private link also takes the generated
+`title-sd.json` and its matching original bundles and converted PCM. It verifies
+the files against the inventory before publishing them at their device SD paths.
+The existing compile probe's temporary object
 does not qualify. The complete original bootstrap/provider is still missing,
 so the target reports a blocker instead of repackaging the preview. Successful
 packaging will still require separate startup and gameplay tests in Azahar.

@@ -42,6 +42,7 @@ class LocalTitleTests(unittest.TestCase):
         for name in ("bundles","music"):
             (title/name).mkdir(parents=True)
         (title/"title-pages.bin").write_bytes(b"fixture pages")
+        Path(args[args.index("--private-sd-inventory")+1]).write_bytes(b"fixture inventory")
         music=Path(args[args.index("--private-music-pcm")+1])
         music.mkdir()
         (music/"music-0000.pcm16").write_bytes(b"fixture PCM")

@@ -14,6 +14,8 @@ import tempfile
 from .cuphead_arm11_runtime_link import FLAGS, NATIVE, OPENING_METHOD_INPUTS, PRIVATE_OPENING_INPUTS, PLATFORM_ONLY, sources
 from .cuphead_start_fx_sd import SD_RELATIVE as SCREEN_FX_RELATIVE
 
+from .cuphead_title_sd import TITLE_SD_RECEIPT, TITLE_SD_SCHEMA, MAX_BUNDLE_FILE, checked_copy, plain_dir
+
 PLATFORM=Path(__file__).with_name("platform")
 EXE="cuphead-original-startup"
 SCREEN_FX_SD=Path(SCREEN_FX_RELATIVE)
@@ -121,7 +123,7 @@ ROLES={
          CLONE_BIND,"cup_root_pack_forest_contract","cup_original_title_bind_sprites",SD_FX_BIND,SD_FX_CLOSE} |
         SETTINGS_SESSION | {CAMERA_AWAKE,CAMERA_ASSET,"cup_original_opening_renderer_setup_layout"} | SDK_MOUNT | SDK_SURFACES | BLUR_POOL | {CAMERA_MOUNT,EFFECTS_MOUNT,EFFECT_TARGETS,ORIGINAL_DRAW_MOUNT,"cup_3ds_rewired_digital_bind","cup_opening_targets_3ds_unmount", CAMERA_INSTANCE}),
 }
-SCHEMA="cuphead-original-startup-link-v38"
+SCHEMA="cuphead-original-startup-link-v39"
 ARM_EXPORT=re.compile(r"^(?:[0-9a-fA-F]+\s+)?([A-Za-z])\s+([A-Za-z_.$][\w.$@]*)$")
 SHA=re.compile(r"[0-9a-f]{64}")
 
@@ -192,12 +194,12 @@ def validate_roles(units,nm,*,title_pages=False):
         seen.update(found)
 
 
-def document(path,label,maximum):
+def document(path,label,maximum,*,expected=None):
     need(path.is_file() and not path.is_symlink(),label)
     try:
         with path.open("rb") as source:
             data=source.read(maximum+1)
-        need(len(data)<=maximum,label)
+        need(len(data)<=maximum and (expected is None or sha256(data).hexdigest()==expected),label)
         entry=json.loads(data)
     except (OSError,UnicodeError,ValueError) as exc:
         if isinstance(exc,StartupLinkError):
@@ -208,7 +210,7 @@ def document(path,label,maximum):
 
 def load_inputs(directory,assembly):
     entry=document(directory/"original-startup.json","startup_missing_or_invalid_private_manifest",8192)
-    need(isinstance(entry,dict) and set(entry)=={"schema","assembly_sha256","boot_scene_sha256","opening_page_archive_sha256","title_page_archive_sha256","opening_screen_fx_sha256","objects"} and
+    need(isinstance(entry,dict) and set(entry)=={"schema","assembly_sha256","boot_scene_sha256","opening_page_archive_sha256","title_page_archive_sha256","opening_screen_fx_sha256","title_sd_sha256","objects"} and
          entry["schema"]==SCHEMA and isinstance(entry["assembly_sha256"],str) and
          SHA.fullmatch(entry["assembly_sha256"]) and isinstance(entry["objects"],dict) and
          set(entry["objects"])==set(ROLES),"startup_invalid_private_manifest")
@@ -237,6 +239,9 @@ def load_inputs(directory,assembly):
                  f"startup_invalid_{scope}_page_archive_receipt")
             stage_page_archive(path,checksum,scope=scope)
         archives[scope]=checksum
+    title_sd=load_title_sd(directory,entry["assembly_sha256"],entry["title_sd_sha256"])
+    archives["title_sd"]=title_sd
+    archives["title_sd_sha256"]=entry["title_sd_sha256"]
     paths={}
     for role,expected in entry["objects"].items():
         candidate=directory/(role+".o")
@@ -247,6 +252,59 @@ def load_inputs(directory,assembly):
         paths[role]=candidate
     return paths,archives
 
+
+def load_title_sd(directory,assembly_sha,expected):
+    label="startup_invalid_title_sd_inventory"
+    receipt=directory/TITLE_SD_RECEIPT
+    need(isinstance(expected,str) and SHA.fullmatch(expected),label)
+    data=document(receipt,label,2<<20,expected=expected)
+    need(isinstance(data,dict) and set(data)=={"schema","assembly_sha256","files"} and
+         data["schema"]==TITLE_SD_SCHEMA and data["assembly_sha256"]==assembly_sha and
+         isinstance(data["files"],dict) and 3<=len(data["files"])<=4160,label)
+    files={}
+    seen=set()
+    tracks=[]
+    banks=set()
+    bundle_bytes=pcm_bytes=0
+    for key,value in data["files"].items():
+        parts=key.split("/")
+        need(len(parts)==2 and key.lower() not in seen and type(value) is list and len(value)==2,label)
+        seen.add(key.lower())
+        folder,name=parts
+        if folder=="bundles":
+            match=re.fullmatch(r"(atlas|music)_[A-Za-z0-9_]{1,314}",name)
+            need(match,label)
+            banks.add(match[1])
+            limit=MAX_BUNDLE_FILE
+        else:
+            match=re.fullmatch(r"music-([0-9]{4})\.pcm16",name)
+            need(folder=="music" and match,label)
+            tracks.append(int(match[1]))
+            limit=64<<20
+        size,sha=value
+        need(type(size) is int and 0<size<=limit and isinstance(sha,str) and SHA.fullmatch(sha),label)
+        if folder=="bundles":
+            bundle_bytes+=size
+        else:
+            pcm_bytes+=size
+        files[Path(folder)/name]=(size,sha,limit)
+    need(banks=={"atlas","music"} and 0<len(tracks)<=64 and
+         sorted(tracks)==list(range(len(tracks))) and bundle_bytes<=2<<30 and pcm_bytes<=256<<20,label)
+    return files
+
+
+def stage_title_assets(directory,files,output):
+    try:
+        root=plain_dir(directory/"title")
+        for name in ("bundles","music"):
+            plain_dir(root/name)
+            (output/name).mkdir(mode=0o700,parents=True)
+        created=[]
+        for path,(size,sha,limit) in files.items():
+            checked_copy(root/path,output/path,size,sha,limit,created)
+    except (ValueError,OSError):
+        raise StartupLinkError("startup_wrong_title_sd_asset") from None
+    return {TITLE_PAGE_SD.parent/path:output/path for path in files}
 
 def stage_boot_page_archive(path,expected,destination=None):
     return stage_page_archive(path,expected,destination,scope="opening")
@@ -385,12 +443,15 @@ def build(directory,assembly,output,devkitpro):
                 archive_stage=tmp/source.name
                 stage_page_archive(source,archives[scope],archive_stage,scope=scope)
                 staged_pages[sd_path]=archive_stage
+        staged_pages.update(stage_title_assets(directory,archives["title_sd"],tmp/"title-sd"))
         receipt=tmp/(EXE+".json")
         receipt.write_text(json.dumps({"schema":SCHEMA,"assembly_sha256":digest(assembly),
                                        "elf_sha256":digest(elf),"3dsx_sha256":digest(image),
                                        "opening_page_archive_sha256":archives["opening"],
                                        "opening_screen_fx_sha256":archives["screen_fx"],
                                        "title_page_archive_sha256":archives["title"],
+                                       "title_sd_sha256":archives["title_sd_sha256"],
+                                       "title_sd_files":len(archives["title_sd"]),
                                        "link_verified":True,"azahar_boot_verified":False},indent=2)+"\n",
                            encoding="ascii")
         # No files are exposed until after link and package checks. Only an
