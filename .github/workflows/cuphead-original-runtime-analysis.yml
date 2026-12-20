@@ -179,6 +179,8 @@ on:
       - tools/cuphead_builder/cuphead_original_scene_handoff.py
       - tools/cuphead_builder/cuphead_scene_load_level_arm.py
       - tools/cuphead_builder/cuphead_scene_loader_static_arm.py
+      - tools/cuphead_builder/cuphead_scene_name_load_arm.py
+      - tools/cuphead_builder/test_cuphead_scene_name_load_arm.py
       - tools/cuphead_builder/test_cuphead_scene_loader_static_arm.py
       - tools/cuphead_builder/cuphead_level_scene_lookup_arm.py
       - tools/cuphead_builder/test_cuphead_level_scene_lookup_arm.py
@@ -1189,15 +1191,21 @@ jobs:
             --installation "$GAME" \
             --methods build/cuphead-full-runtime-audit/CUPHEAD-MANAGED-METHODS.jsonl \
             --output "$RUNNER_TEMP/private-scene-loader-static.o" 2>/dev/null
-          arm-none-eabi-ld -r "$RUNNER_TEMP/private-scene-load-level.o" \
+          ARM11_CC=arm-none-eabi-gcc python -m unittest tools.cuphead_builder.test_cuphead_scene_name_load_arm
+          python -m tools.cuphead_builder.cuphead_private_existing_exports scene-name-load \
+            --installation "$GAME" \
+            --methods build/cuphead-full-runtime-audit/CUPHEAD-MANAGED-METHODS.jsonl \
+            --output "$RUNNER_TEMP/private-scene-name-load.o" 2>/dev/null
+          arm-none-eabi-ld -r "$RUNNER_TEMP/private-scene-load-level.o" "$RUNNER_TEMP/private-scene-name-load.o" \
             "$RUNNER_TEMP/private-level-scene-lookup.o" "$RUNNER_TEMP/private-scene-loader-static.o" \
             -o "$RUNNER_TEMP/private-level-scene-combined.o"
           arm-none-eabi-nm --defined-only "$RUNNER_TEMP/private-level-scene-combined.o" > "$RUNNER_TEMP/scene-exports.txt"
           grep -q ' T cup_aot_06000005$' "$RUNNER_TEMP/scene-exports.txt"
           grep -q ' T cup_aot_0600441c$' "$RUNNER_TEMP/scene-exports.txt"
+          grep -q ' T cup_aot_06004424$' "$RUNNER_TEMP/scene-exports.txt"
           rm -f "$RUNNER_TEMP/private-scene-load-level.o" "$RUNNER_TEMP/private-level-scene-lookup.o" \
             "$RUNNER_TEMP/private-scene-loader-static.o" "$RUNNER_TEMP/private-level-scene-combined.o" \
-            "$RUNNER_TEMP/scene-exports.txt"
+            "$RUNNER_TEMP/scene-exports.txt" "$RUNNER_TEMP/private-scene-name-load.o"
 
       - name: Require fresh original fixture outcomes
         if: always()
