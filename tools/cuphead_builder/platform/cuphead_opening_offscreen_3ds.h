@@ -55,10 +55,16 @@ int cup_opening_offscreen_3ds_render(CupOpeningOffscreen3ds *,uint32_t generatio
 /* Before effect activation the camera is the authored scene camera, not the
  * renderer clone. Call only inside the admitted draw_before_effect hook.
  * The provider must use observed original viewport/clear/depth/draw state;
- * no synthesized clear or fallback draw is provided. Neither path swaps.
+ * no synthesized clear or fallback draw is provided. Render only, no swap.
  * This uses the same transfer/retirement queue as the effect-camera path. */
 typedef int (*CupOpeningBeforeEffectDraw)(void *,const CupDeviceBeforeEffectCamera *);
 int cup_opening_offscreen_3ds_render_before_effect(CupOpeningOffscreen3ds *,
     const CupOriginalDeviceBoot *,uint32_t generation,uint32_t epoch,uint32_t frame,
     CupOpeningBeforeEffectDraw,void *,const uint8_t **raw);
+/* As above, with the calibrated top-screen quarter-turn viewport and
+ * exclusive double-buffered mono BGR8 ownership. Call inside the same
+ * pre-effect hook. Only a completed, still-current pass may swap. */
+int cup_opening_offscreen_3ds_present_before_effect(CupOpeningOffscreen3ds *,
+    const CupOriginalDeviceBoot *,uint32_t generation,uint32_t epoch,uint32_t frame,
+    CupOpeningBeforeEffectDraw,void *);
 #endif

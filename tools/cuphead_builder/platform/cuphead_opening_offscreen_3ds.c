@@ -1,4 +1,5 @@
 #include "cuphead_opening_offscreen_3ds.h"
+#include "cuphead_opening_scanout.h"
 #include <3ds/allocator/linear.h>
 #include <3ds/result.h>
 #include <3ds/services/gspgpu.h>
@@ -112,6 +113,12 @@ end:
     return ok;
 }
 
+static int same_authored_camera(const CupDeviceBeforeEffectCamera *a,const CupDeviceBeforeEffectCamera *b)
+{
+    return a->camera==b->camera && a->owner==b->owner &&
+        a->transform==b->transform && a->revision==b->revision;
+}
+
 int cup_opening_offscreen_3ds_render_before_effect(CupOpeningOffscreen3ds *s,
     const CupOriginalDeviceBoot *boot,uint32_t generation,uint32_t epoch,uint32_t frame,
     CupOpeningBeforeEffectDraw draw,void *context,const uint8_t **raw)
@@ -133,11 +140,62 @@ int cup_opening_offscreen_3ds_render_before_effect(CupOpeningOffscreen3ds *s,
     if (!retire_transfer(s)) goto end;
     if (R_FAILED(GSPGPU_InvalidateDataCache(s->linear,CUP_OPENING_RT_BYTES)) || !drew ||
         !cup_original_device_boot_before_effect_camera(boot,generation,epoch,frame,&verified) ||
-        verified.camera!=camera.camera || verified.owner!=camera.owner ||
-        verified.transform!=camera.transform || verified.revision!=camera.revision) goto end;
+        !same_authored_camera(&verified,&camera)) goto end;
     *raw=(const uint8_t *)s->linear;
     ok=1;
 end:
+    s->busy=0;
+    return ok;
+}
+
+static uint8_t *top_mono_bgr(void)
+{
+    if (gfxGetScreenFormat(GFX_TOP)!=GSP_BGR8_OES || gfxIsWide() || gfxIs3D()) return NULL;
+    u16 w=0,h=0;
+    uint8_t *fb=gfxGetFramebuffer(GFX_TOP,GFX_LEFT,&w,&h);
+    return w==CUP_OPENING_SCANOUT_H && h==CUP_OPENING_SCANOUT_W?fb:NULL;
+}
+
+static int current_readback(const CupOpeningOffscreen3ds *s,const CupOriginalDeviceBoot *boot,
+    uint32_t g,uint32_t epoch,uint32_t frame,const CupDeviceBeforeEffectCamera *camera)
+{
+    CupDeviceBeforeEffectCamera verified;
+    return s->owner==s && s->busy==1 && s->generation==g && s->last_frame==frame &&
+        s->completed_frame==frame && !s->pending_frame &&
+        cup_original_device_boot_before_effect_camera(boot,g,epoch,frame,&verified) &&
+        same_authored_camera(camera,&verified);
+}
+
+int cup_opening_offscreen_3ds_present_before_effect(CupOpeningOffscreen3ds *s,
+    const CupOriginalDeviceBoot *boot,uint32_t g,uint32_t epoch,uint32_t frame,
+    CupOpeningBeforeEffectDraw draw,void *context)
+{
+    const uint8_t *raw=NULL;
+    CupDeviceBeforeEffectCamera camera;
+    if (!s || s->owner!=s || s->busy || s->pending_frame ||
+        !cup_original_device_boot_before_effect_camera(boot,g,epoch,frame,&camera) ||
+        !top_mono_bgr() ||
+        !cup_opening_offscreen_3ds_render_before_effect(s,boot,g,epoch,frame,draw,context,&raw)) return 0;
+    s->busy=1;
+    int ok=0;
+    uint8_t *fb=top_mono_bgr();
+    const uintptr_t a=(uintptr_t)raw,b=(uintptr_t)fb;
+    if (raw==(const uint8_t *)s->linear && fb &&
+        CUP_OPENING_RT_BYTES<=UINTPTR_MAX-a && CUP_OPENING_SCANOUT_BYTES<=UINTPTR_MAX-b &&
+        (a+CUP_OPENING_RT_BYTES<=b || b+CUP_OPENING_SCANOUT_BYTES<=a) &&
+        current_readback(s,boot,g,epoch,frame,&camera)) {
+        /* GX and libctru use the same physical rotated order. Drop only A. */
+        for (size_t i=0;i<CUP_OPENING_SCANOUT_W*CUP_OPENING_SCANOUT_H;++i) {
+            fb[3*i]=raw[4*i+1];
+            fb[3*i+1]=raw[4*i+2];
+            fb[3*i+2]=raw[4*i+3];
+        }
+        if (R_SUCCEEDED(GSPGPU_FlushDataCache(fb,CUP_OPENING_SCANOUT_BYTES)) &&
+            top_mono_bgr()==fb && current_readback(s,boot,g,epoch,frame,&camera)) {
+            gfxScreenSwapBuffers(GFX_TOP,false);
+            ok=1;
+        }
+    }
     s->busy=0;
     return ok;
 }

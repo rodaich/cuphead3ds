@@ -97,12 +97,12 @@ Na linkedição privada da abertura, o arquivo `opening-screen-fx.bc3`
 e informe seu SHA-256 em `opening_screen_fx_sha256`. A linkedição valida o
 arquivo antes e depois da compilação e o inclui na pasta SD resultante.
 
-O pacote final exige que o provider use a rotina de encerramento da abertura
-para concluir transferências pendentes antes de liberar a GPU. Quando o arquivo
+O pacote final exige que o provider use a apresentação do SDK para a câmera
+inicial da abertura e conclua transferências pendentes antes de liberar a GPU. Quando o arquivo
 de páginas do título estiver presente, o provider também precisa usar a montagem,
 apresentação e desmontagem da tela de título do SDK.
 
-O manifesto `cuphead-original-startup-link-v40` também exige o SHA-256
+O manifesto `cuphead-original-startup-link-v41` também exige o SHA-256
 do `private/title-sd.json` em `title_sd_sha256`. Coloque esse inventário e uma
 pasta `title/` com os subdiretórios preparados `bundles/` e `music/` ao lado de
 `original-startup.json`. O empacotador verifica a DLL, todos os tamanhos e
