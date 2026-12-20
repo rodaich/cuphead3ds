@@ -85,14 +85,7 @@ def solve(code):
     return Lookup(tuple((v,evaluate(v)) for v in sorted(keys)),default)
 
 
-def prove(md,record,game_sha):
-    need(game_sha==GAME_SHA)
-    pe=md.game
-    tables=pe.net.mdtables
-    owner,typ,name,sig,loc,digest=METHODS[ENTRY]
-    method=checked_method(tables,owner,ENTRY,typ,name,sig,True)
-    ins=body(pe,record,method,GAME,name,sig,loc)
-    need(sha256(b"".join(i.get_bytes() for i in ins)).hexdigest()==digest)
+def prove_empty_string(md,tables):
     field=row(tables,"MemberRef",EMPTY_FIELD)
     ref=field.Class
     need(table_name(ref)=="TypeRef" and type_name(ref.row)=="System.String"
@@ -111,6 +104,18 @@ def prove(md,record,game_sha):
     matches=[f.row for f in strings[0].FieldList if str(f.row.Name)=="Empty"]
     need(len(matches)==1 and matches[0].Flags.fdStatic and matches[0].Flags.fdInitOnly
          and blob(matches[0].Signature)==b"\x06\x0e")
+
+
+
+def prove(md,record,game_sha):
+    need(game_sha==GAME_SHA)
+    pe=md.game
+    tables=pe.net.mdtables
+    owner,typ,name,sig,loc,digest=METHODS[ENTRY]
+    method=checked_method(tables,owner,ENTRY,typ,name,sig,True)
+    ins=body(pe,record,method,GAME,name,sig,loc)
+    need(sha256(b"".join(i.get_bytes() for i in ins)).hexdigest()==digest)
+    prove_empty_string(md,tables)
 
     code={}
     skip=False

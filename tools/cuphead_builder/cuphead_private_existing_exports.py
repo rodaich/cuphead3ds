@@ -15,6 +15,7 @@ from . import cuphead_arm11_aot as aot
 from . import cuphead_start_fx_render_arm as render
 from . import cuphead_scene_load_level_arm as load_level
 from . import cuphead_level_scene_lookup_arm as scene_lookup
+from . import cuphead_scene_loader_static_arm as scene_static
 from .cuphead_collision_layout import Metadata
 from .cuphead_original_boot_scene import file_sha
 from .cuphead_stage_index import data_directory
@@ -155,9 +156,26 @@ def compile_level_scene_lookup(installation,methods,output,cc):
     aot.compile_object(source,output,[*shlex.split(cc),"-I"+str(NATIVE)])
 
 
+def compile_scene_loader_static(installation,methods,output,cc):
+    if output.exists() or output.is_symlink():
+        raise FileExistsError(output)
+    asm=data_directory(installation)/"Managed"/GAME
+    image=file_sha(asm)
+    metadata=Metadata(asm)
+    try:
+        proof=scene_static.prove(metadata,aot.read_methods(methods,GAME),image)
+        source=scene_static.emit(proof)
+    finally:
+        metadata.close()
+    scene_static.verify_arm11(source,cc)
+    if file_sha(asm)!=image:
+        raise ValueError("private_scene_loader_static_source_changed")
+    aot.compile_object(source,output,[*shlex.split(cc),"-I"+str(NATIVE)])
+
+
 def main(argv=None):
     p=argparse.ArgumentParser(description=__doc__)
-    p.add_argument("kind",choices=("transform","renderer","scene-load-level","level-scene-lookup"))
+    p.add_argument("kind",choices=("transform","renderer","scene-load-level","level-scene-lookup","scene-loader-static"))
     p.add_argument("--installation",type=Path,required=True)
     p.add_argument("--methods",type=Path,required=True)
     p.add_argument("--type-index",type=Path)
@@ -173,8 +191,10 @@ def main(argv=None):
             compile_renderer(a.installation,a.methods,a.output,a.cc)
         elif a.kind=="scene-load-level":
             compile_scene_load_level(a.installation,a.methods,a.output,a.cc)
-        else:
+        elif a.kind=="level-scene-lookup":
             compile_level_scene_lookup(a.installation,a.methods,a.output,a.cc)
+        else:
+            compile_scene_loader_static(a.installation,a.methods,a.output,a.cc)
     except (Exception,SystemExit):
         # Object inputs and generated code are private; CI emits only the phase.
         print("Private existing object export: kind="+a.kind+" status=failed")
