@@ -92,7 +92,7 @@ def verify_arm11(source,compiler,*,pipeline):
 #include "cuphead_managed_string.h"
 static _Alignas(8) unsigned char loader_enum_arena[16384];
 static unsigned char *loader_owner;
-static unsigned char callback;
+static unsigned char *callback;
 static unsigned calls,error;
 static uint32_t pending_properties[3];
 
@@ -100,8 +100,8 @@ void cup_aot_060010f0(uint32_t allow) {
     error |= allow!=0 || calls!=0;
     ++calls;
 }
-void cup_aot_06004422(unsigned char *value) {
-    error |= value!=&callback || calls!=1;
+static void check_transition(void) {
+    error |= cup_aot_06004421()!=callback || calls!=1;
     error |= cup_scene_loader_end_delay()!=UINT32_C(0x3f19999a);
     unsigned char *p=cup_aot_0600441f();
     if (!p) { error=1; return; }
@@ -113,6 +113,7 @@ void cup_aot_06004422(unsigned char *value) {
     ++calls;
 }
 unsigned char *cup_aot_0600441a(void) {
+    check_transition();
     error |= calls!=2;
     ++calls;
     return loader_owner;
@@ -133,16 +134,17 @@ static int equal_words(unsigned char *s,const uint16_t *words,uint32_t n) {
 int main(void) {
     if (!cup_rt_bind_arena(loader_enum_arena,sizeof loader_enum_arena)) return 1;
     loader_owner=cup_rt_new(UINT32_C(0x02000afc),4u);
+    callback=cup_rt_new(UINT32_C(0x0200052f),4u);
     unsigned char *old=cup_aot_0600441d();
-    if (!loader_owner || !old || cup_scene_loader_previous_scene()) return 2;
+    if (!callback || !loader_owner || !old || cup_scene_loader_previous_scene()) return 2;
     cup_scene_loader_store_loading(UINT32_C(0x23fd0e),1);
-    cup_aot_06004426(6,4,9,&callback);
+    cup_aot_06004426(6,4,9,callback);
     if (calls || cup_aot_0600441d()!=old || cup_scene_loader_end_delay()!=0) return 3;
     cup_scene_loader_store_loading(UINT32_C(0x23fe8d),0);
     pending_properties[0]=9u;
     pending_properties[1]=4u;
     pending_properties[2]=0u;
-    cup_aot_06004426(6,4,9,&callback);
+    cup_aot_06004426(6,4,9,callback);
     unsigned char *name=cup_aot_0600441d();
     if (calls!=4 || error || cup_scene_loader_previous_scene()!=old
         || name!=cup_aot_06000005(6) || cup_scene_loader_loading()) return 4;
@@ -150,7 +152,7 @@ int main(void) {
     pending_properties[0]=13;
     pending_properties[1]=11;
     pending_properties[2]=12;
-    cup_aot_06004425(scene_table[0].value,11,12,13,&callback);
+    cup_aot_06004425(scene_table[0].value,11,12,13,callback);
     if (calls!=4 || error || cup_scene_loader_previous_scene()!=name
         || !equal_words(cup_aot_0600441d(),scene_table[0].name,scene_table[0].len)) return 5;
     return 0;

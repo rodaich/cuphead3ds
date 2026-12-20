@@ -11,7 +11,7 @@ from .cuphead_transform_list_proof import CilMethodBody, _DnfileMethodBodyReader
 LOADER,PROPS=0x02000afc,0x02000b01
 INIT=0x06004417
 PROPS_FIELDS=tuple(range(0x040049f9,0x040049fe))
-STATICS=(0x040049d2,0x040049d4,0x040049d5)
+STATICS=(0x040049d2,0x040049d4,0x040049d5,0x040049d6)
 TRANSITION_STATICS=(
     (0x040049d7,"currentlyLoading","0602"),
     (0x040049ce,"EndTransitionDelay","060c"),
@@ -21,6 +21,7 @@ ACCESSORS=(
     (0x0600441b,0x0600441c,"CurrentLevel","118bb8","uint32_t","level",""),
     (0x0600441d,0x0600441e,"SceneName","0e","unsigned char *","scene_name","string"),
     (0x0600441f,0x06004420,"properties","12ac04","unsigned char *","properties","properties"),
+    (0x06004421,0x06004422,"CurrentContext","12abf4","unsigned char *","context","context"),
 )
 METHOD_DIGESTS={
     INIT:"211bf56a46e5b62173919195ad0b80c3bda00ca22f6b111cbf9eb6743842a74a",
@@ -30,6 +31,8 @@ METHOD_DIGESTS={
     0x0600441e:"5b7814d48a5568ce10fbdeb04021fd07e3fa689c6c2776ce3319702c6338db6e",
     0x0600441f:"afe7a6f948bda45e533d3f695e3e5c8faef6965561580c064cbe30d85fa63b90",
     0x06004420:"5267c72e6547720d1e935ac21f59574457180b1e8318a03a442635c7c0039c9e",
+    0x06004421:"43eb610578bf5bf144c59a9459cee284ed68a4cf40eb3c840a9b806cab26ab6e",
+    0x06004422:"1f20ef2ddc2072f32925c67247999c7fabe4693ebd3f476814db803c05d532d0",
     0x06004459:"4701f909763f02d554057592e3041893ec5cc0463c06d2775334fdf718ac81b9",
     0x0600445a:"01923bf76270e667f340ee12bdbed30dd04cff8c018368e8978a930594201fcd",
 }
@@ -60,6 +63,11 @@ def prove(md,audit,game_sha):
     need(table_name(props.Extends)=="TypeRef")
     signed_mscorlib(md,props.Extends.row,"System.Object")
     prove_empty_string(md,t)
+    context=row(t,"TypeDef",0x02000afd)
+    gauntlet=row(t,"TypeDef",0x0200052f)
+    need(type_name(context)=="Context" and type_name(gauntlet)=="GauntletContext"
+         and [x for x in rows(t,"TypeDef") if x.Extends and x.Extends.row is context]==[gauntlet]
+         and not any(x.Extends and x.Extends.row is gauntlet for x in rows(t,"TypeDef")))
     for rid in (0x2ee,0xaff,0xb00):
         signature_enum(md,t,rid)
 
@@ -126,7 +134,9 @@ def emit(verified):
     access=[]
     for get,set_,_,_,ctype,field,kind in ACCESSORS:
         optional={"":"", "string":"    uint32_t n;\n    if (value && !cup_rt_string_length(value,&n)) __builtin_trap();\n",
-                  "properties":"    if (value && !cup_rt_matches_payload(value,PROPERTIES_TAG,20)) __builtin_trap();\n"}[kind]
+                  "properties":"    if (value && !cup_rt_matches_payload(value,PROPERTIES_TAG,20)) __builtin_trap();\n",
+                  "context":"    if (value && cup_rt_typeof(value)!=UINT32_C(0x02000afd)"
+                            " && cup_rt_typeof(value)!=UINT32_C(0x0200052f)) __builtin_trap();\n"}[kind]
         access.append(f"""{ctype} cup_aot_{get:08x}(void) {{
     if (!cup_scene_loader_ensure_initialized()) __builtin_trap();
     return {field};
@@ -141,7 +151,7 @@ void cup_aot_{set_:08x}({ctype} value) {{
 #include "cuphead_object_arena.h"
 #define PROPERTIES_TAG UINT32_C(0x02000b01)
 static uint32_t generation, ready, level, loading, end_delay;
-static unsigned char *scene_name, *properties, *previous_scene_name;
+static unsigned char *scene_name, *properties, *previous_scene_name, *context;
 
 static void write_word(unsigned char *p, uint32_t v) {
     for (unsigned i=0;i<4;++i) p[i]=(unsigned char)(v>>(8u*i));
@@ -157,6 +167,7 @@ int cup_scene_loader_ensure_initialized(void) {
     scene_name=0;
     properties=0;
     previous_scene_name=0;
+    context=0;
     loading=0;
     end_delay=0;
     /* Original .cctor order: String.Empty, CurrentLevel, new Properties.
@@ -224,14 +235,18 @@ int main(void) {
     const uint32_t expected[]={6,1,1,UINT32_C(0x3ecccccd),UINT32_C(0x3ecccccd)};
     if (!cup_rt_matches_payload(p,PROPERTIES_TAG,20)) return 4;
     for (unsigned i=0;i<5;++i) if (read_word(p+i*4)!=expected[i]) return 5;
-    if (cup_aot_0600441d()!=cup_rt_intern_string(0,0)) return 6;
+    if (cup_aot_0600441d()!=cup_rt_intern_string(0,0) || cup_aot_06004421()) return 6;
+    unsigned char *child=cup_rt_new(UINT32_C(0x0200052f),4);
+    if (!child) return 9;
+    cup_aot_06004422(child);
+    if (cup_aot_06004421()!=child) return 10;
     cup_aot_0600441c(UINT32_C(0x8ab597cd));
     cup_aot_0600441e(0);
     cup_aot_06004420(0);
     cup_aot_06004417(); /* Cannot reset the class after its first access. */
     if (cup_aot_0600441b()!=UINT32_C(0x8ab597cd) || cup_aot_0600441d() || cup_aot_0600441f()) return 7;
     if (!cup_rt_bind_arena(arena,sizeof arena) || cup_aot_0600441b()!=6u ||
-        !cup_rt_matches_payload(cup_aot_0600441f(),PROPERTIES_TAG,20)) return 8;
+        !cup_rt_matches_payload(cup_aot_0600441f(),PROPERTIES_TAG,20) || cup_aot_06004421()) return 8;
     return 0;
 }
 """,compiler,extra_sources=("cuphead_managed_string.c",))
