@@ -91,6 +91,7 @@ def source_camera(installation,key,md,sha,*,bind_grain=False):
     canonical=(playerinput_layout_from_metadata(md,sha),)
     def managed(namespace,name):
         p=raw.build((init.GAME,namespace,name),canonical)["authoritative_component"]
+        init.need(p["inherits_verified_engine_monobehaviour"] and p["assembly_sha256"]==sha)
         return p["typedef_token"],p["instance_payload_bytes"]
     clone=clone_plan(resources,forest["owners"],managed)
     header=script_header(resources.reader(effect["component"])[1])
@@ -265,7 +266,10 @@ int main(void)
     unsigned char *fx_owner=0;
     uint32_t enabled=9;
     if (!shader || !cup_rt_store_ref(fx+4u,shader,CUP_U_OPENING_SHADER_ASSET) ||
+#ifndef VERIFY_ORIGINAL_CAMERA
         !cup_u_restore_authored_behaviour_batch(cup_rt_generation(),&authored,1u) ||
+#endif
+        !cup_u_read_authored_behaviour_enabled(fx,&enabled) || enabled!=authored.enabled ||
         !cup_u_read_component_gameobject(fx,&fx_owner) ||
         !cup_u_publish_gameobject_active_self(fx_owner,1u) ||
         !cup_start_fx_set_enabled_original(&lifecycle,fx,1u)) return 3;

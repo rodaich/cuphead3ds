@@ -15,6 +15,9 @@ typedef struct {
     int (*start_animation)(void *,unsigned char *,unsigned char *);
 } CupStartFxInitialize;
 
+/* Inherited original callback for the engine's ordered activation event.
+ * Does not toggle Behaviour.enabled, choose the event, or schedule Start. */
+int cup_start_fx_on_enable_original(unsigned char *);
 int cup_start_fx_set_enabled_original(const CupStartFxInitialize *,unsigned char *,uint32_t);
 int cup_start_fx_initialize_original(void *,unsigned char *,unsigned char *);
 #endif

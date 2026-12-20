@@ -132,7 +132,10 @@ static int dispatch(void *ctx,uint32_t g,const CupOpeningCameraComponents *x,
 {
     unsigned char *ignored=0;
     const CupTransformPoseWords identity={{0,0,0},{0,0,0,0x3f800000u},{0x3f800000u,0x3f800000u,0x3f800000u}};
-    return ctx==&instance && n==2 && cn==5 && c[3]==x->effect && o[0]==aowners[0] &&
+    uint32_t wrapper_flag=2,fx_flag=2;
+    return cup_u_read_current_behaviour_enabled(x->renderer_camera,&wrapper_flag) && wrapper_flag==1 &&
+        cup_u_read_current_behaviour_enabled(x->effect,&fx_flag) && fx_flag==0 &&
+        ctx==&instance && n==2 && cn==5 && c[3]==x->effect && o[0]==aowners[0] &&
         !cup_opening_camera_instantiate(&instance,prefab,&ignored) && !ignored &&
         cup_u_scene_membership_world_revision(g)==3 && ++activated==1 &&
         cup_u_publish_complete_world_pose(c[0],&identity);
@@ -312,9 +315,13 @@ class OpeningCameraForestTests(unittest.TestCase):
             "signature_hex":sig,"offset":off} for name,sig,off in entries}}
         slots=grain_layout(storage)
         authored={"intensity":0x80000000,"early":-1,"channels":((0,0),)*3,"animated":1}
-        generated=(emit(record())+emit_clone(record(),(source,4,components),bind_grain=True)+
+        generated=(emit(record())+emit_clone(record(),(source,4,components,((1,0x02000afb,1),(3,0x020003e2,0))),bind_grain=True)+
                    emit_grain(slots,authored,bytes([7])+bytes(31))+
                    emit_setup_layout((24,8,12),(8,0,4))+emit_camera_asset_slot((1,3,1,2),("fixture.assets",-2),(8,4))).decode("ascii")
+        for rows in ((),((1,0x02000afb,1),),((1,0x02000afb,1),(1,0x02000afb,0)),
+                     ((1,0x02000afb,1),(3,0x020003e2,2)),((1,0x02000afb,1),(4,0x02fffff1,0))):
+            with self.assertRaisesRegex(ValueError,"camera_clone_behaviour_plan"):
+                emit_clone(record(),(source,4,components,rows),bind_grain=True)
         with self.assertRaises(ShaderSourceError):
             emit_camera_asset_slot((1,3,1,2),("../fixture.assets",-2),(8,4))
         storage["fields"]["r"]["offset"]=28

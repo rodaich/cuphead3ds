@@ -41,6 +41,9 @@ on:
       - tools/cuphead_builder/cuphead_private_existing_exports.py
       - tools/cuphead_builder/cuphead_arm11_runtime_link.py
       - tools/cuphead_builder/cuphead_start_fx_render_arm.py
+      - tools/cuphead_builder/cuphead_start_fx_initialize_arm.py
+      - tools/cuphead_builder/cuphead_start_fx_resources_arm.py
+      - tools/cuphead_builder/native/cuphead_start_fx_initialize.h
       - tools/cuphead_builder/native/cuphead_opening_vertex_*
       - tools/cuphead_builder/native/cuphead_opening_uniform_*
       - tools/cuphead_builder/native/cuphead_opening_material*
@@ -486,7 +489,7 @@ jobs:
             extra+=(--object "$root/$(basename "$source").o")
           done
           extra+=(--require cup_original_opening_fx_material_owner_bind)
-          echo "Original opening material owner: arm11=true original_camera=true shader_passes=3 material_lifecycle=true capabilities=fixture azahar=false"
+          echo "Original opening material owner: arm11=true original_camera=true authored_behaviours=true shader_passes=3 material_lifecycle=true capabilities=fixture azahar=false"
           phase=bind_generated_objects
           python -m tools.cuphead_builder.cuphead_arm11_runtime_link \
             --output "$root/portable-core.o"

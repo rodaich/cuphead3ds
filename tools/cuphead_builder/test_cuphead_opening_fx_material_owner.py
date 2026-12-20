@@ -115,7 +115,13 @@ int main(void)
         !cup_rt_store_ref(fx+4,shader,CUP_U_OPENING_SHADER_ASSET)) return 5;
     const CupAuthoredBehaviour authored={fx,CUP_START_FX_COMPONENT,1u};
 #endif
-    if (!cup_u_restore_authored_behaviour_batch(g,&authored,1) ||
+    uint32_t enabled=2;
+    if (
+#ifndef SOURCE_CAMERA
+        !cup_u_restore_authored_behaviour_batch(g,&authored,1) ||
+#endif
+        !cup_u_read_authored_behaviour_enabled(fx,&enabled) || enabled!=authored.enabled ||
+        (authored.enabled && !cup_start_fx_on_enable_original(fx)) ||
         (!authored.enabled && !cup_start_fx_set_enabled_original(&owner.lifecycle,fx,1))) return 6;
     CupOpeningRenderResources render={0};
     uint32_t rejected=99;

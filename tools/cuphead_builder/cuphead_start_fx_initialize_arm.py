@@ -117,17 +117,37 @@ def _source():
 #include "cuphead_start_fx_initialize.h"
 #include "cuphead_object_arena.h"
 #include "cuphead_unity_objects.h"
+#include "cuphead_unity_create.h"
 
 static uint32_t fx_init_word(const unsigned char *p)
 {
     return (uint32_t)p[0]|(uint32_t)p[1]<<8|(uint32_t)p[2]<<16|(uint32_t)p[3]<<24;
 }
 
+static void fx_original_on_enable_body(unsigned char *effect)
+{
+    effect[2]=1u; /* inherited PostEffectsBase.OnEnable */
+}
+
+int cup_start_fx_on_enable_original(unsigned char *effect)
+{
+    uint32_t enabled=0,active=0;
+    if (!cup_rt_matches_payload(effect,CUP_START_FX_COMPONENT,96u) ||
+        !cup_u_is_registered_component(effect,CUP_START_FX_COMPONENT) ||
+        !cup_u_read_current_behaviour_enabled(effect,&enabled) || !enabled)
+        return 0;
+    unsigned char *transform=cup_u_get_unique_exact_component(effect,CUP_NATIVE_TRANSFORM);
+    if (!cup_u_read_transform_owner_active_in_hierarchy(transform,CUP_NATIVE_TRANSFORM,&active) ||
+        !active) return 0;
+    fx_original_on_enable_body(effect);
+    return 1;
+}
+
 static int fx_original_lifecycle(void *opaque,unsigned char *effect,uint32_t enabled)
 {
     const CupStartFxInitialize *s=opaque;
     if (enabled) {
-        effect[2]=1u; /* inherited PostEffectsBase.OnEnable */
+        fx_original_on_enable_body(effect);
         return 1;
     }
     unsigned char *material=(unsigned char *)(uintptr_t)fx_init_word(effect+8u);
@@ -241,6 +261,12 @@ int main(void)
     fx[2]=0;
     if (!cup_start_fx_initialize_original(&svc,fx,textures) || traces!=2u || starts!=2u || fx[2]) return 6;
     if (cup_start_fx_initialize_original(&svc,fx,material) || starts!=2u) return 7;
+    if (!cup_u_publish_gameobject_active_self(owner,0u) ||
+        cup_start_fx_on_enable_original(fx) || fx[2] ||
+        !cup_u_publish_gameobject_active_self(owner,1u) ||
+        cup_start_fx_on_enable_original(owner) ||
+        !cup_start_fx_on_enable_original(fx) || !fx[2] || starts!=2u || traces!=2u ||
+        !cup_u_read_authored_behaviour_enabled(fx,&value) || value) return 8;
     return 0;
 }
 """,compiler)

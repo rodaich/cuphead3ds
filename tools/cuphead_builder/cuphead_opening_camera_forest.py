@@ -93,13 +93,14 @@ def clone_plan(resources, owners, managed):
     from .cuphead_prefab_binding import ENGINE_TAGS, size_ok
     from .cuphead_prefab_engine_abi import probe_native_prefab_engine_sizes
     from .cuphead_transform_list_proof import GAME
+    from .cuphead_stage_graph import script_header
 
     sizes = probe_native_prefab_engine_sizes()
     spatial = spatial_state(resources, owners)
     if any(row["rect"] for row in spatial):
         raise ValueError("camera_clone_rect_unsupported")
 
-    components = []
+    components, behaviours = [], []
     for i, owner in enumerate(owners):
         for component in owner["components"]:
             kind = component["kind"]
@@ -108,20 +109,40 @@ def clone_plan(resources, owners, managed):
                 if asm not in (GAME, "Assembly-CSharp"):
                     raise ValueError("camera_clone_foreign_script")
                 tag, size = managed(namespace, name)
+                scope = component["scope"]
+                reader = resources.reader(scope)[1]
+                if reader.type.name != "MonoBehaviour":
+                    raise ValueError("camera_clone_behaviour_type")
+                header = script_header(reader)
+                link = resources.read(resources.follow(scope,header["m_Script"],"MonoScript"))
+                if (tuple(link.get(k) for k in ("m_AssemblyName","m_Namespace","m_ClassName"))
+                    != (asm,namespace,name) or
+                    resources.follow(scope,header["m_GameObject"],"GameObject") != owner["scope"]):
+                    raise ValueError("camera_clone_behaviour_affinity")
+                enabled = header.get("m_Enabled")
+                if type(enabled) not in (int, bool) or enabled not in (0,1):
+                    raise ValueError("camera_clone_behaviour_enabled")
+                behaviours.append((len(components),tag,int(enabled)))
             else:
                 tag, size = ENGINE_TAGS.get(kind), sizes.get(kind)
             if type(tag) is not int or not size_ok(size):
                 raise ValueError("camera_clone_unknown_abi")
             components.append((i, tag, size))
-    return spatial, sizes["GameObject"], components
+    return spatial, sizes["GameObject"], components, behaviours
 
 
 def emit_clone(camera, body, *, bind_grain=False):
     """An unpublished clone with exact allocated type/pose and Camera state."""
-    spatial, owner_size, components = body
+    spatial, owner_size, components, behaviours = body
     ids, _, _, _ = camera
     if len(spatial) != ids[0] or len(components) != ids[1]:
         raise ValueError("camera_clone_plan_mismatch")
+    managed_slots = {i: row[1] for i,row in enumerate(components) if 0x02000001 <= row[1] < 0x02f00000}
+    if (not 0 < len(behaviours) <= 256 or len(behaviours) != len(managed_slots) or any(
+            len(row)!=3 or type(row[0]) is not int or managed_slots.get(row[0])!=row[1] or
+            type(row[2]) is not int or row[2] not in (0,1) for row in behaviours)
+            or set(row[0] for row in behaviours)!=set(managed_slots)):
+        raise ValueError("camera_clone_behaviour_plan")
 
     def tree(value):
         if isinstance(value, (list, tuple)):
@@ -193,10 +214,12 @@ int cup_original_opening_camera_bind_instance(CupOpeningCameraInstance *instance
 #include "cuphead_prefab_materialize.h"
 #include "cuphead_managed_string.h"
 #include "cuphead_object_arena.h"
+#include "cuphead_unity_objects.h"
 static const CupPrefabOwnerSpec camera_owners[]={tree(layout)};
 static const CupPrefabComponentSpec camera_components[]={tree(components)};
 static const uint16_t camera_names[]={tree(names or [0])};
 static const uint32_t camera_name_spans[][2]={tree(spans)};
+static const uint32_t camera_behaviours[][3]={tree(behaviours)};
 int cup_original_opening_camera_materialize(uint32_t g,unsigned char **owners,uint32_t n,
     unsigned char **components,uint32_t count,CupOpeningCameraComponents *out)
 {{
@@ -208,9 +231,18 @@ int cup_original_opening_camera_materialize(uint32_t g,unsigned char **owners,ui
         names_bound[i]=cup_rt_intern_string(camera_names+camera_name_spans[i][0],length);
         if (!names_bound[i]) return 0;
     }}
-    return cup_u_materialize_scene_forest_with_names(g,camera_owners,n,camera_components,count,1,
-                0,0,0,0,0,0,0,0,names_bound,owners,components) &&
-           cup_opening_camera_forest_hydrate(&cup_original_opening_camera_forest,g,
-                owners,n,components,count,out);
+    CupOpeningCameraComponents ready={{0}};
+    if (!cup_u_materialize_scene_forest_with_names(g,camera_owners,n,camera_components,count,1,
+                0,0,0,0,0,0,0,0,names_bound,owners,components) ||
+        !cup_opening_camera_forest_hydrate(&cup_original_opening_camera_forest,g,
+                owners,n,components,count,&ready)) return 0;
+    CupAuthoredBehaviour stable[{len(behaviours)}];
+    for (uint32_t i=0;i<{len(behaviours)}u;++i) {{
+        const uint32_t *b=camera_behaviours[i];
+        stable[i]=(CupAuthoredBehaviour){{components[b[0]],b[1],b[2]}};
+    }}
+    if (!cup_u_restore_authored_behaviour_batch(g,stable,{len(behaviours)}u)) return 0;
+    *out=ready;
+    return 1;
 }}
 '''+bind).encode("ascii")
