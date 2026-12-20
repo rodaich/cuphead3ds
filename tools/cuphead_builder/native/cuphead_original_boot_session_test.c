@@ -284,6 +284,19 @@ int cup_opening_submit_cpu(void *c,uint32_t g,uint32_t e,unsigned char *s,unsign
     return mode!=2u && c==&cpu && cpu.frame==session.frame && g==cup_rt_generation() &&
         e==1u && s==&src && t==&dst && m==&mat && !pass && !data;
 }
+#ifdef CUP_TITLE_PASS_TEST
+static int fixture_effect_receiver(void *context,unsigned char **out)
+{
+    if (context!=&fx_count) return 0;
+    *out=device_pipeline.flow.grain.receiver;
+    return 1;
+}
+static int fixture_effect_chain(void *context,const CupOpeningSceneTargets *t)
+{
+    return frame_active(context,t) &&
+        cup_opening_submit_cpu(&cpu,t->generation,t->epoch,t->source,t->destination,&mat,0,0);
+}
+#endif
 static int dlc(void *opaque,unsigned char **out)
 {
     if (opaque!=&authored_preloads || ++authored_preloads!=1u || session.frame!=4u ||
@@ -588,6 +601,11 @@ int main(int argc,char **argv)
     cpu.capture=cpu_capture;
     cpu.publish=cpu_publish;
     svc.opening=(CupOpeningSceneFrameServices){&fx_count,compose,frame_active,finish,&unity,&cpu,0,0,0,{&fx_count,unused_resource_check},0,0,0};
+#ifdef CUP_TITLE_PASS_TEST
+    svc.opening.effects=fixture_effect_chain;
+    svc.opening.effects_context=&fx_count;
+    svc.opening.camera_effect=fixture_effect_receiver;
+#endif
     svc.excluded_by_dontsave=excluded;
     svc.root_slots=root_order;
     svc.component_count=3u;
@@ -600,6 +618,9 @@ int main(int argc,char **argv)
     CupOriginalDeviceBootServices missing_resources=svc;
     missing_resources.opening.resources=(CupOpeningRenderResources){0};
     if (cup_original_device_boot_open(&device,&missing_resources) || device.attempted) return 39;
+    CupOriginalDeviceBootServices missing_chain=svc;
+    missing_chain.opening.effects=0;
+    if (cup_original_device_boot_open(&device,&missing_chain) || device.attempted) return 40;
 #endif
     if (!cup_original_device_boot_open(&device,&svc) || cup_original_device_boot_open(&device,&svc) ||
         !cup_original_device_boot_load(&device) ||
