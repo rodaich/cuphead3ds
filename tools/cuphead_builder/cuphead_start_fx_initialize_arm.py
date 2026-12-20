@@ -109,6 +109,10 @@ def prove(md,game,digest):
 
 def emit(game):
     verify_archive(game)
+    return _source()
+
+
+def _source():
     return r"""
 #include "cuphead_start_fx_initialize.h"
 #include "cuphead_object_arena.h"
@@ -138,6 +142,12 @@ static int fx_original_lifecycle(void *opaque,unsigned char *effect,uint32_t ena
                      g==cup_rt_generation());
 }
 
+int cup_start_fx_set_enabled_original(const CupStartFxInitialize *s,unsigned char *effect,uint32_t enabled)
+{
+    return s && cup_rt_matches_payload(effect,CUP_START_FX_COMPONENT,96u) &&
+        cup_u_set_behaviour_enabled_scoped(effect,CUP_START_FX_COMPONENT,enabled,fx_original_lifecycle,(void *)s);
+}
+
 int cup_start_fx_initialize_original(void *opaque,unsigned char *effect,unsigned char *textures)
 {
     CupStartFxInitialize *s=opaque;
@@ -146,13 +156,13 @@ int cup_start_fx_initialize_original(void *opaque,unsigned char *effect,unsigned
     if (!s || !s->supports_image_effects ||
         !cup_rt_matches_payload(effect,CUP_START_FX_COMPONENT,96u) ||
         !cup_rt_read_mapped_array_count(textures,CUP_START_FX_TEXTURES,4,0,&n) || !n ||
-        !cup_u_set_behaviour_enabled_scoped(effect,CUP_START_FX_COMPONENT,1u,fx_original_lifecycle,s) ||
+        !cup_start_fx_set_enabled_original(s,effect,1u) ||
         g!=cup_rt_generation()) return 0;
     for (uint32_t i=0;i<24u;++i) effect[72u+i]=effect[44u+i];
     if (!s->supports_image_effects(s->context,&support) || g!=cup_rt_generation() || support>1u)
         return 0;
     if (!support)
-        return cup_u_set_behaviour_enabled_scoped(effect,CUP_START_FX_COMPONENT,0u,fx_original_lifecycle,s);
+        return cup_start_fx_set_enabled_original(s,effect,0u);
     if (!s->start_animation || !cup_rt_store_ref(effect+68u,textures,CUP_START_FX_TEXTURES)) return 0;
     unsigned char *it=cup_rt_new(CUP_START_FX_ANIMATION_ITERATOR,24u);
     return it && cup_rt_store_ref(it+8u,effect,CUP_START_FX_COMPONENT) &&

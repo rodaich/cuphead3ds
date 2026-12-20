@@ -15,5 +15,6 @@ typedef struct {
     int (*start_animation)(void *,unsigned char *,unsigned char *);
 } CupStartFxInitialize;
 
+int cup_start_fx_set_enabled_original(const CupStartFxInitialize *,unsigned char *,uint32_t);
 int cup_start_fx_initialize_original(void *,unsigned char *,unsigned char *);
 #endif

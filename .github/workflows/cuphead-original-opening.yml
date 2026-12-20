@@ -445,6 +445,16 @@ jobs:
           else
             failed=1
           fi
+          phase=compile_opening_resources
+          ARM11_CC=arm-none-eabi-gcc python -m unittest tools.cuphead_builder.test_cuphead_start_fx_resources_arm
+          if python -m tools.cuphead_builder.cuphead_private_existing_exports opening-resources \
+            --installation "$game" --methods "$root/CUPHEAD-MANAGED-METHODS.jsonl" \
+            --output "$root/opening-resources.o" >/dev/null 2>&1; then
+            extra+=(--object "$root/opening-resources.o" --require cup_start_fx_check_resources_original)
+            echo "Original opening CheckResources: arm11=true original_camera=true material_provider=fixture azahar=false"
+          else
+            failed=1
+          fi
           phase=bind_generated_objects
           python -m tools.cuphead_builder.cuphead_arm11_runtime_link \
             --output "$root/portable-core.o"
