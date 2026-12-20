@@ -50,9 +50,11 @@ requires the complete resource, lifecycle, input, audio and graphics providers.
 ### Prepare the original opening locally
 
 From the repository root, with ARM GCC, ARM `nm`, and devkitPro Picasso on your
-PATH, the original Windows installation can be used offline:
+PATH, install the parser and schema-generator dependencies once. The preparation
+then uses the original Windows installation offline:
 
 ```sh
+python -m pip install UnityPy==1.25.4 TypeTreeGeneratorAPI==0.0.10 Pillow dnfile dncil pyelftools unicorn
 python tools/builder_cli.py cuphead prepare-opening "/path/to/Cuphead" \
   --output "/path/to/new-private-build" --prepare-opening --link-opening-core \
   --arm11-cc arm-none-eabi-gcc --arm11-nm arm-none-eabi-nm --picasso picasso
