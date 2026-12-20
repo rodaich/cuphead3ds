@@ -63,6 +63,10 @@ int cup_startup_provider_mount_3ds_close(CupStartupProviderMount3ds *,CupOrigina
  * and source sampling state. Bind the exact same Blur material owner as
  * the camera lifecycle. PlayerData.inGame and get_Data must come from the
  * same original PlayerData runtime used by title boot, not copied flags.
+ * For title draw, acquire the live title page session and supply the
+ * complete witnessed batch to cup_title_offscreen_3ds_present. Keep
+ * exclusive display ownership and use the calibrated quarter-turn viewport.
+ * A refused draw or drain must not be presented as a successful frame.
  * Fill the real services
  * table. Release the asset and render-target borrowers before the SDK owner.
  * Do not publish a scene or run Awake: the entry adapter owns exactly one

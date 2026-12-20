@@ -1,6 +1,10 @@
 #include "cuphead_title_offscreen_3ds.h"
 #include "cuphead_object_arena.h"
 #include <3ds/allocator/linear.h>
+#include <3ds/result.h>
+#include <3ds/services/gspgpu.h>
+#include "cuphead_opening_scanout.h"
+#include "cuphead_scene_membership.h"
 
 static bool owned(const CupTitleOffscreen3ds *s)
 { return s && s->owner==s && s->pages && s->target && s->linear && s->generation; }
@@ -87,5 +91,60 @@ bool cup_title_offscreen_3ds_render(CupTitleOffscreen3ds *s,CupOriginalDeviceBoo
         cup_original_device_boot_title_sprite(boot,g,epoch,frame,items[0].view->renderer);
     s->busy=false;
     if (ok) *raw=(const uint8_t *)s->linear;
+    return ok;
+}
+
+static bool current(const CupTitleOffscreen3ds *s,const CupOriginalDeviceBoot *boot,
+    uint32_t g,uint32_t epoch,uint32_t frame,uint32_t revision,
+    const unsigned char *renderer,const CupBoundSpriteLinks *links)
+{
+    return owned(s) && s->generation==g && g==cup_rt_generation() &&
+        s->last_frame==frame && s->completed==frame && !s->pending &&
+        s->pages->owner==s->pages && s->pages->title==&boot->session.title &&
+        s->pages->cache.done==frame && s->pages->frame_revision==revision &&
+        revision==cup_u_scene_membership_world_revision(g) &&
+        cup_original_device_boot_title_sprite(boot,g,epoch,frame,renderer)==links;
+}
+
+bool cup_title_offscreen_3ds_present(CupTitleOffscreen3ds *s,CupOriginalDeviceBoot *boot,
+    uint32_t g,uint32_t epoch,uint32_t frame,CupTitleOffscreenSetup setup,void *setup_context,
+    CupPicaSpriteFrame *gpu,const CupPicaSpriteDrawOps *pipeline,void *pipeline_context,uint32_t first_order,
+    const CupDeviceTitleSpriteDraw *items,uint32_t count,CupPicaSpriteVertex *vertices,uint32_t capacity,
+    CupTitlePicaDrawAuthority authority,void *authority_context)
+{
+    if (!owned(s) || s->busy || g!=s->generation || !boot || !items || !count || !items[0].view ||
+        gfxGetScreenFormat(GFX_TOP)!=GSP_BGR8_OES || gfxIsWide() || gfxIs3D()) return false;
+    const unsigned char *renderer=items[0].view->renderer;
+    const CupBoundSpriteLinks *links=cup_original_device_boot_title_sprite(boot,g,epoch,frame,renderer);
+    const uint32_t revision=cup_u_scene_membership_world_revision(g);
+    const uint8_t *raw=NULL;
+    if (!links || !revision || !cup_title_offscreen_3ds_render(s,boot,g,epoch,frame,setup,setup_context,
+            gpu,pipeline,pipeline_context,first_order,items,count,vertices,capacity,authority,
+            authority_context,&raw)) return false;
+    s->busy=true;
+    bool ok=false;
+    u16 w=0,h=0;
+    if (raw==(const uint8_t *)s->linear && current(s,boot,g,epoch,frame,revision,renderer,links) &&
+        gfxGetScreenFormat(GFX_TOP)==GSP_BGR8_OES && !gfxIsWide() && !gfxIs3D()) {
+        uint8_t *fb=gfxGetFramebuffer(GFX_TOP,GFX_LEFT,&w,&h);
+        const uintptr_t a=(uintptr_t)raw,b=(uintptr_t)fb;
+        if (fb && w==CUP_OPENING_SCANOUT_H && h==CUP_OPENING_SCANOUT_W &&
+            CUP_OPENING_RT_BYTES<=UINTPTR_MAX-a && CUP_OPENING_SCANOUT_BYTES<=UINTPTR_MAX-b &&
+            (a+CUP_OPENING_RT_BYTES<=b || b+CUP_OPENING_SCANOUT_BYTES<=a)) {
+            /* GX linear and libctru top-screen memory use the same 240x400
+             * rotated order. Drop only A: A,B,G,R -> B,G,R. */
+            for (size_t i=0;i<CUP_OPENING_SCANOUT_W*CUP_OPENING_SCANOUT_H;++i) {
+                fb[3*i]=raw[4*i+1];
+                fb[3*i+1]=raw[4*i+2];
+                fb[3*i+2]=raw[4*i+3];
+            }
+            if (R_SUCCEEDED(GSPGPU_FlushDataCache(fb,CUP_OPENING_SCANOUT_BYTES)) &&
+                current(s,boot,g,epoch,frame,revision,renderer,links)) {
+                gfxScreenSwapBuffers(GFX_TOP,false);
+                ok=true;
+            }
+        }
+    }
+    s->busy=false;
     return ok;
 }

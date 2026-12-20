@@ -36,4 +36,14 @@ bool cup_title_offscreen_3ds_render(CupTitleOffscreen3ds *,CupOriginalDeviceBoot
     CupPicaSpriteFrame *,const CupPicaSpriteDrawOps *,void *pipeline_context,uint32_t first_order,
     const CupDeviceTitleSpriteDraw *,uint32_t count,CupPicaSpriteVertex *,uint32_t capacity,
     CupTitlePicaDrawAuthority,void *authority_context,const uint8_t **raw);
+
+/* Provider draw_title entry for the witnessed top-screen quarter-turn
+ * viewport, with exclusive BGR8 double-buffer ownership. Draw the complete
+ * admitted batch, retire GPU borrowers, then present the exact same frame.
+ * No swap on refusal, including a scene change during transfer. */
+bool cup_title_offscreen_3ds_present(CupTitleOffscreen3ds *,CupOriginalDeviceBoot *,
+    uint32_t generation,uint32_t epoch,uint32_t frame,CupTitleOffscreenSetup,void *,
+    CupPicaSpriteFrame *,const CupPicaSpriteDrawOps *,void *pipeline_context,uint32_t first_order,
+    const CupDeviceTitleSpriteDraw *,uint32_t count,CupPicaSpriteVertex *,uint32_t capacity,
+    CupTitlePicaDrawAuthority,void *authority_context);
 #endif

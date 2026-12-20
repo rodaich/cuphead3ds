@@ -21,6 +21,7 @@ void C3D_FrameEnd(int);
 """
 FIXTURE=r"""
 #include "cuphead_title_offscreen_3ds.h"
+#include "cuphead_opening_scanout.h"
 #include <assert.h>
 #include <stdlib.h>
 
@@ -33,6 +34,29 @@ static int open_frame,transfer,acknowledged,draw_ok;
 static uint32_t sampled_frame=7;
 static const CupBoundSpriteLinks links;
 static const unsigned char renderer=1,unchanged=2;
+static unsigned char panel[CUP_OPENING_SCANOUT_BYTES],expected[sizeof panel];
+static unsigned char rgba[CUP_OPENING_SCANOUT_RGBA_BYTES];
+static uint32_t revision=12u;
+static int mutate_transfer,mutate_flush,flush_fails,wide,alias,flushes,swaps;
+uint32_t cup_u_scene_membership_world_revision(uint32_t g) { return g==9 ? revision : 0; }
+int gfxGetScreenFormat(int screen) { assert(screen==GFX_TOP); return 3; }
+bool gfxIsWide(void) { return wide!=0; }
+bool gfxIs3D(void) { return false; }
+unsigned char *gfxGetFramebuffer(int screen,int side,u16 *w,u16 *h)
+{
+    assert(screen==GFX_TOP && side==GFX_LEFT);
+    *w=240; *h=400;
+    return alias?(unsigned char *)queue.linear:panel;
+}
+int GSPGPU_FlushDataCache(const void *ptr,size_t n)
+{
+    assert(ptr==panel && n==sizeof panel && queue.busy && !open_frame && !queue.pending);
+    ++flushes;
+    if (mutate_flush) ++revision;
+    return flush_fails?-1:0;
+}
+void gfxScreenSwapBuffers(int screen,bool stereo)
+{ assert(screen==GFX_TOP && !stereo && queue.busy); ++swaps; }
 
 uint32_t cup_rt_generation(void) { return 9; }
 void *linearMemAlign(size_t n,size_t align) { return aligned_alloc(align,n); }
@@ -44,7 +68,15 @@ bool C3D_FrameBegin(int flags) { assert(!flags && !open_frame); open_frame=1; re
 bool C3D_FrameDrawOn(C3D_RenderTarget *t) { return t==&target && open_frame; }
 void C3D_FrameEnd(int flags) { assert(!flags && open_frame); open_frame=0; }
 int cup_opening_offscreen_3ds_readback(C3D_RenderTarget *t,u32 *raw)
-{ assert(t==&target && raw==queue.linear && !open_frame && !((uintptr_t)raw&127u)); return transfer; }
+{
+    assert(t==&target && raw==queue.linear && !open_frame && !((uintptr_t)raw&127u));
+    if (mutate_transfer) ++revision;
+    if (transfer) for (size_t i=0;i<CUP_OPENING_RT_BYTES/4u;++i) {
+        uint8_t *p=(uint8_t *)raw+4*i;
+        p[0]=0xce; p[1]=(uint8_t)i; p[2]=(uint8_t)(i>>8); p[3]=(uint8_t)(i>>16);
+    }
+    return transfer;
+}
 bool cup_title_pica_ack(CupTitlePicaSession *p,uint64_t frame)
 {
     assert(p==&pages && transfer && !open_frame && p->cache.sealed==frame &&
@@ -66,6 +98,7 @@ bool cup_original_device_boot_draw_title_sprites(CupOriginalDeviceBoot *b,uint32
            auth && !actx && open_frame);
     assert(!cup_title_offscreen_3ds_drain(&queue) && !cup_title_offscreen_3ds_close(&queue));
     pages.cache.issued=pages.cache.sealed=f;
+    pages.frame_revision=revision;
     return draw_ok!=0;
 }
 static bool authority(void *p,uint32_t g,uint32_t rev,uint64_t f,const CupStageSpritePageRoute *r,
@@ -96,6 +129,34 @@ int main(void)
     draw_ok=1;
     assert(DRAW() && raw==(const uint8_t *)queue.linear && acknowledged==3 && !queue.pending);
     assert(!DRAW() && !cup_title_offscreen_3ds_close(&queue));
+#define PRESENT() cup_title_offscreen_3ds_present(&queue,&boot,9,2,sampled_frame,setup,0,&gpu,&ops,0,0, \
+                          &list,1,vertices,3,authority,0)
+    sampled_frame++;
+    wide=1;
+    assert(!PRESENT() && !swaps && !flushes && queue.last_frame==sampled_frame-1);
+    wide=0;
+    alias=1;
+    assert(!PRESENT() && !swaps && !flushes && acknowledged==4);
+    alias=0;
+    sampled_frame++;
+    mutate_transfer=1;
+    assert(!PRESENT() && !swaps && !flushes && acknowledged==5);
+    mutate_transfer=0;
+    sampled_frame++;
+    mutate_flush=1;
+    assert(!PRESENT() && !swaps && flushes==1 && acknowledged==6);
+    mutate_flush=0;
+    sampled_frame++;
+    flush_fails=1;
+    assert(!PRESENT() && !swaps && flushes==2 && acknowledged==7);
+    flush_fails=0;
+    sampled_frame++;
+    assert(PRESENT() && swaps==1 && flushes==3 && acknowledged==8);
+    assert(!PRESENT() && swaps==1 && flushes==3); /* never present the same frame twice */
+    CupOpeningRasterSurface surface={.rgba=rgba,.bytes=sizeof rgba,.width=400,.height=240,.stride=1600};
+    assert(cup_opening_unpack_tilted_gx((const uint8_t *)queue.linear,sizeof rgba,&surface));
+    assert(cup_opening_pack_bgr_top(&surface,expected,sizeof expected));
+    for (size_t i=0;i<sizeof panel;++i) assert(panel[i]==expected[i]);
     pages.owner=0;
     assert(cup_title_offscreen_3ds_close(&queue) && !target.live);
     return 0;
@@ -111,7 +172,14 @@ class TitleOffscreenTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             d=Path(tmp)
             headers={"citro3d.h":HEADER,"c3d/renderqueue.h":QUEUE,
-                     "3ds/types.h":"#include <citro3d.h>","3ds/gfx.h":"","3ds/gpu/enums.h":"",
+                     "3ds/types.h":"#include <citro3d.h>\ntypedef unsigned short u16;",
+                     "3ds/gfx.h":"#include <3ds/types.h>\nenum {GFX_TOP=1,GFX_LEFT=2,GSP_BGR8_OES=3};"
+                     "\nint gfxGetScreenFormat(int); bool gfxIsWide(void); bool gfxIs3D(void);"
+                     "\nunsigned char *gfxGetFramebuffer(int,int,u16 *,u16 *);"
+                     "\nvoid gfxScreenSwapBuffers(int,bool);",
+                     "3ds/result.h":"#define R_SUCCEEDED(x) ((x)>=0)",
+                     "3ds/services/gspgpu.h":"#include <stddef.h>\nint GSPGPU_FlushDataCache(const void *,size_t);",
+                     "3ds/gpu/enums.h":"",
                      "3ds/gpu/gx.h":"","3ds/allocator/linear.h":
                      "#include <stddef.h>\nvoid *linearMemAlign(size_t,size_t);\nvoid linearFree(void *);\n"}
             for name,content in headers.items():
@@ -123,5 +191,5 @@ class TitleOffscreenTests(unittest.TestCase):
             subprocess.run([cc,"-std=c11","-Wall","-Wextra","-Werror","-D__3DS__","-fsanitize=undefined",
                             "-I",str(d),"-I",str(ROOT/"native"),"-I",str(ROOT/"platform"),
                             str(d/"fixture.c"),str(ROOT/"platform/cuphead_title_offscreen_3ds.c"),
-                            "-o",str(exe)],check=True)
+                            str(ROOT/"native/cuphead_opening_scanout.c"),"-o",str(exe)],check=True)
             subprocess.run([str(exe)],check=True)
