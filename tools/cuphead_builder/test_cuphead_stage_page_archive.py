@@ -170,13 +170,25 @@ class StagePageArchiveTests(unittest.TestCase):
             self.assertFalse(missing.exists())
             for name,inventory in (("no-renderers",()),("only-null",rows[1:])):
                 out=install/name
-                empty=stage.prepare_collected(install,world,out,inventory,None,bundle)
+                scoped=world if inventory else world|{"roots":[{"owners":[{"components":[{"type":"Camera"}]}]}]}
+                empty=stage.prepare_collected(install,scoped,out,inventory,None,bundle)
                 self.assertEqual(empty["renderer_rows"],len(inventory))
                 self.assertEqual(empty["packed_pages"],0)
                 self.assertFalse(empty["covers_gpu_draw"])
-                self.assertEqual({f.name for f in out.iterdir()},{"boot-textures.json","boot-page-catalog.c"})
+                names={"boot-textures.json","boot-page-catalog.c"}
+                if not inventory:
+                    names.add("boot-page-meshes.c")
+                self.assertEqual({f.name for f in out.iterdir()},names)
+                if not inventory:
+                    self.assertIn("cup_original_boot_page_meshes={0u,0}",
+                                  (out/"boot-page-meshes.c").read_text())
                 self.assertIn("cup_original_boot_page_catalog={0u,0u,0u,0,0,0}",
                               (out/"boot-page-catalog.c").read_text())
+            incomplete=install/"missing-renderers"
+            with self.assertRaisesRegex(SpriteLinkError,"missing_renderer_rows"):
+                stage.prepare_collected(install,world|{"roots":[{"owners":[{"components":[
+                    {"type":"SpriteRenderer"}]}]}]},incomplete,(),None,bundle)
+            self.assertFalse(incomplete.exists())
             paired=install/"empty-paired"
             stage.prepare_collected(install,world,paired,(),None,bundle,opening_mesh_observations=())
             self.assertIn("cup_original_boot_page_meshes={0u,0}",(paired/"boot-page-meshes.c").read_text())

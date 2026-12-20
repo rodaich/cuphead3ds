@@ -141,13 +141,16 @@ class LocalTitleTests(unittest.TestCase):
     def test_opening_refuses_reported_success_with_missing_shader_unit(self):
         self.opening_prep(pages=True,missing_unit=True)
 
+    def test_opening_refuses_missing_mesh_symbol_for_verified_empty_scene(self):
+        self.opening_prep(pages=False,missing_unit=False,missing_mesh=True)
+
     def test_opening_requires_explicit_toolchain_before_writing(self):
         with self.assertRaisesRegex(local.LocalTitleError,"local_input"):
             local.prepare(self.game,self.output,bundle_root=self.bundles,methods=self.methods,
                           prepare_opening=True,arm11_cc="arm-none-eabi-gcc")
         self.assertFalse(self.output.exists())
 
-    def opening_prep(self,*,pages,missing_unit):
+    def opening_prep(self,*,pages,missing_unit,missing_mesh=False):
         import json
         from tools.cuphead_builder import cuphead_original_boot_scene as boot
         from tools.cuphead_builder import cuphead_start_fx_shader_source as shaders
@@ -165,9 +168,12 @@ class LocalTitleTests(unittest.TestCase):
             (root/"boot-page-catalog.c").write_bytes(b"private fixture")
             (root/"boot-textures.json").write_text(json.dumps({
                 "build_index":0,"texture_dimensions":[["fixture",[1,1]]] if pages else [],
+                "texture_links":[["fixture",None,None]] if pages else [],
             }),encoding="ascii")
             if pages:
                 (root/"boot-pages.bin").write_bytes(b"fixture opening pages")
+            elif not missing_mesh:
+                (root/"boot-page-meshes.c").write_bytes(b"private empty mesh fixture")
             return 0
 
         def shader_source(args):
@@ -187,8 +193,9 @@ class LocalTitleTests(unittest.TestCase):
              patch.object(local.preload,"main",side_effect=self.title_preload), \
              patch.object(boot,"main",side_effect=boot_source), \
              patch.object(shaders,"main",side_effect=shader_source):
-            if missing_unit:
-                with self.assertRaisesRegex(local.LocalTitleError,"opening_shaders"):
+            if missing_unit or missing_mesh:
+                phase="opening_shaders" if missing_unit else "opening_scene"
+                with self.assertRaisesRegex(local.LocalTitleError,phase):
                     prepare()
                 self.assertFalse(output.exists())
                 return
@@ -200,6 +207,7 @@ class LocalTitleTests(unittest.TestCase):
         self.assertEqual((output/"sd"/local.BOOT_PAGE_SD).exists(),pages)
         self.assertTrue((output/"private/opening/opening-vertex.c").is_file())
         self.assertFalse((output/"private/opening/pages/boot-pages.bin").exists())
+        self.assertEqual((output/"private/opening/pages/boot-page-meshes.c").is_file(),not pages)
         self.assertFalse(list((output/"sd").rglob("*.c")))
 
     def test_screen_fx_observation_is_bound_to_assembly_bundle_and_exact_members(self):

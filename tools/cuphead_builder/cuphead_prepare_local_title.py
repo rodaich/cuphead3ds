@@ -213,7 +213,10 @@ def prepare(installation,output,*,bundle_root=None,methods=None,arm11_cc=None,
                 verify_outputs(generated,("boot-scene.json","boot-scene.c","boot-sprites.c"),phase)
                 verify_outputs(boot_pages,("boot-textures.json","boot-page-catalog.c"),phase)
                 layout=json.loads((boot_pages/"boot-textures.json").read_text(encoding="utf-8"))
-                need(layout.get("build_index")==0 and type(layout.get("texture_dimensions")) is list,phase)
+                need(layout.get("build_index")==0 and type(layout.get("texture_dimensions")) is list and
+                     type(layout.get("texture_links")) is list,phase)
+                if not layout["texture_links"]:
+                    verify_outputs(boot_pages,("boot-page-meshes.c",),phase)
                 opening_pages=bool(layout["texture_dimensions"])
                 if opening_pages:
                     verify_outputs(boot_pages,(BOOT_PAGE_SD.name,),phase)

@@ -249,6 +249,14 @@ def prepare_collected(installation,world,directory,rows,resolver,bundle,*,openin
             need(file_digest(f,"sha256").hexdigest()==world.get("serialized_sha256"),"stage_pages_scene_changed")
     emitter=None
     observations=opening_mesh_observations if index==0 else title_mesh_observations
+    # Scene 0's verified authored inventory can have no SpriteRenderers.
+    # Emit its required link symbol in that case. This is not a claim that
+    # the live camera is a clear-only pass, nor a fallback for unobserved rows.
+    if index==0 and not rows and observations is None and world.get("roots"):
+        need(not any(c["type"]=="SpriteRenderer" for root in world["roots"]
+                     for owner in root["owners"] for c in owner["components"]),
+             "boot_pages_missing_renderer_rows")
+        observations=()
     if observations is not None:
         from .cuphead_opening_page_mesh import emit_c, original_mesh_loader
         def emitter(geometry):
