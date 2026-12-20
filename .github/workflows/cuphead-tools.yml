@@ -29,7 +29,9 @@ jobs:
       - name: Install asset tooling
         run: python -m pip install UnityPy Pillow dnfile dncil
       - name: Check Cuphead builder entry point
-        run: python tools/builder_cli.py cuphead check
+        run: |
+          python tools/builder_cli.py cuphead check
+          python tools/builder_cli.py cuphead prepare-opening --help
       - name: Run Sprite exporter regression tests
         run: python -m unittest discover -s tools/cuphead_builder -t . -p "test_*.py" -v
       - name: Verify standalone renderer source
@@ -41,6 +43,7 @@ jobs:
       contents: read
     env:
       ARM11_CC: arm-none-eabi-gcc
+      ARM11_NM: arm-none-eabi-nm
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -57,7 +60,7 @@ jobs:
       - name: Link the whole portable ARM11 runtime
         run: |
           python tools/builder_cli.py cuphead runtime-object
-          python -m unittest -v tools.cuphead_builder.test_cuphead_arm11_runtime_link tools.cuphead_builder.test_cuphead_private_object_bind
+          python -m unittest -v tools.cuphead_builder.test_cuphead_arm11_runtime_link tools.cuphead_builder.test_cuphead_private_object_bind tools.cuphead_builder.test_cuphead_local_opening_link
       - name: Check native reference list semantics
         run: |
           gcc -std=c11 -O2 -Wall -Wextra -Werror -fsanitize=undefined \

@@ -152,10 +152,23 @@ class LocalTitleTests(unittest.TestCase):
                           prepare_opening=True,arm11_cc="arm-none-eabi-gcc")
         self.assertFalse(self.output.exists())
 
-    def opening_prep(self,*,pages,missing_unit,missing_mesh=False):
+    def test_opening_runtime_remains_an_explicit_private_relocatable(self):
+        self.opening_prep(pages=False,missing_unit=False,link_core=True)
+
+    def test_opening_runtime_cannot_claim_success_without_private_object(self):
+        self.opening_prep(pages=False,missing_unit=False,link_core=True,missing_object=True)
+
+    def test_opening_runtime_options_require_opening_link(self):
+        for kwargs in ({"link_opening_core":True},{"levels_receipt":Path("unused")}):
+            with self.subTest(kwargs=kwargs),self.assertRaisesRegex(local.LocalTitleError,"local_input"):
+                local.prepare(self.game,self.output,bundle_root=self.bundles,methods=self.methods,**kwargs)
+        self.assertFalse(self.output.exists())
+
+    def opening_prep(self,*,pages,missing_unit,missing_mesh=False,link_core=False,missing_object=False):
         import json
         from tools.cuphead_builder import cuphead_original_boot_scene as boot
         from tools.cuphead_builder import cuphead_start_fx_shader_source as shaders
+        from tools.cuphead_builder import cuphead_local_opening_link as link
 
         output=self.output/("with-pages" if pages else "no-pages")
         self.output.mkdir(exist_ok=True)
@@ -187,16 +200,29 @@ class LocalTitleTests(unittest.TestCase):
                     Path(args[args.index("--private-"+option)+1]).write_bytes(b"private fixture")
             return 0
 
+        def link_runtime(data,methods,units,private,cc,nm,*,screen_fx_source,levels_receipt):
+            self.assertEqual(data,self.data)
+            self.assertEqual(Path(methods).name,"original-game-methods.jsonl")
+            self.assertEqual({u.name for u in units},{n for n in local.OPENING_PROGRAMS.values() if n.endswith(".c")})
+            self.assertEqual((cc,nm),("arm-none-eabi-gcc","test-nm"))
+            self.assertIsNone(screen_fx_source)
+            self.assertIsNone(levels_receipt)
+            if not missing_object:
+                (private/link.OUTPUT).write_bytes(b"private test object")
+            return {"resolved":24,"pending":[link.LEVELS,link.SAMPLERS],"system_imports":7}
+
         def prepare():
             return local.prepare(self.game,output,bundle_root=self.bundles,methods=self.methods,
-                                 prepare_opening=True,arm11_cc="arm-none-eabi-gcc",picasso="picasso")
+                                 prepare_opening=True,arm11_cc="arm-none-eabi-gcc",picasso="picasso",
+                                 link_opening_core=link_core,arm11_nm="test-nm")
 
         with patch.object(local.structure,"main",side_effect=self.title_structure), \
              patch.object(local.preload,"main",side_effect=self.title_preload), \
              patch.object(boot,"main",side_effect=boot_source), \
-             patch.object(shaders,"main",side_effect=shader_source):
-            if missing_unit or missing_mesh:
-                phase="opening_shaders" if missing_unit else "opening_scene"
+             patch.object(shaders,"main",side_effect=shader_source), \
+             patch.object(link,"build",side_effect=link_runtime):
+            if missing_unit or missing_mesh or missing_object:
+                phase="opening_shaders" if missing_unit else ("opening_runtime" if missing_object else "opening_scene")
                 with self.assertRaisesRegex(local.LocalTitleError,phase):
                     prepare()
                 self.assertFalse(output.exists())
@@ -214,6 +240,9 @@ class LocalTitleTests(unittest.TestCase):
         self.assertFalse((output/"private/opening/pages/boot-pages.bin").exists())
         self.assertEqual((output/"private/opening/pages/boot-page-meshes.c").is_file(),not pages)
         self.assertFalse(list((output/"sd").rglob("*.c")))
+        self.assertFalse(list((output/"sd").rglob("*.o")))
+        self.assertEqual((output/"private/opening"/link.OUTPUT).exists(),link_core)
+        self.assertEqual("opening_core_relocatable" in receipt,link_core)
 
     def test_screen_fx_observation_is_bound_to_assembly_bundle_and_exact_members(self):
         import json

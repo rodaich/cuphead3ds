@@ -3,6 +3,7 @@ import argparse
 from contextlib import redirect_stdout, redirect_stderr
 import io
 import json
+import os
 from pathlib import Path
 import shutil
 from tempfile import TemporaryDirectory
@@ -16,7 +17,7 @@ from .cuphead_original_boot_scene import file_sha
 from .cuphead_title_sd import plain_dir
 
 PHASES={"local_input","managed_methods","title_structure","title_preload","local_output",
-        "opening_scene","opening_shaders","opening_screen_fx"}
+        "opening_scene","opening_shaders","opening_screen_fx","opening_runtime"}
 
 
 class LocalTitleError(ValueError):
@@ -117,6 +118,7 @@ def stage_screen_fx(data,bundles,methods,observation,decoder,scratch,private,sd)
     from .cuphead_start_fx_order import prepare as inventory
     from .cuphead_start_fx_payload import prepare_payload
     from .cuphead_start_fx_sd import MIP_INDEX_NAME, SD_RELATIVE, stage_opening_sd
+    from .cuphead_start_fx_sampler_source import emit_sampler_catalog
     from .cuphead_start_fx_source import GAME
 
     assembly=data/"Managed"/GAME
@@ -133,16 +135,25 @@ def stage_screen_fx(data,bundles,methods,observation,decoder,scratch,private,sd)
     data_path.rename(sd/SD_RELATIVE)
     native.rename(private/native.name)
     (staging/MIP_INDEX_NAME).rename(private/MIP_INDEX_NAME)
+    # The SDK aggregate owns the file mount callbacks. Compile only its same
+    # authenticated portable sampler table into the ARM11 proof object.
+    sampler=scratch/"screen-fx-samplers.c"
+    sampler.write_text(emit_sampler_catalog(catalog),encoding="ascii")
+    return sampler
 
 
 def prepare(installation,output,*,bundle_root=None,methods=None,arm11_cc=None,
-            prepare_opening=False,picasso=None,screen_fx_order=None,crunch_decoder=None):
+            prepare_opening=False,picasso=None,screen_fx_order=None,crunch_decoder=None,
+            link_opening_core=False,arm11_nm="arm-none-eabi-nm",levels_receipt=None):
     """Write private native source and SD data, but no runnable package."""
     phase="local_input"
     created=False
     opening_pages=False
+    opening_runtime=None
     try:
         need(not prepare_opening or (arm11_cc and picasso),phase)
+        need(not link_opening_core or (prepare_opening and arm11_nm),phase)
+        need(levels_receipt is None or link_opening_core,phase)
         need((screen_fx_order is None and crunch_decoder is None) or
              (prepare_opening and screen_fx_order is not None and crunch_decoder is not None),phase)
         data=plain_dir(data_directory(Path(installation)))
@@ -235,10 +246,19 @@ def prepare(installation,output,*,bundle_root=None,methods=None,arm11_cc=None,
                 need(shaders.main(options)==0,phase)
                 verify_outputs(generated,OPENING_PROGRAMS.values(),phase)
 
+                screen_fx_native=None
                 if screen_fx_order is not None:
                     phase="opening_screen_fx"
-                    stage_screen_fx(data,bundles,methods,Path(screen_fx_order),
-                                    crunch_decoder,scratch,generated,output/"sd")
+                    screen_fx_native=stage_screen_fx(data,bundles,methods,Path(screen_fx_order),
+                                                     crunch_decoder,scratch,generated,output/"sd")
+                if link_opening_core:
+                    from . import cuphead_local_opening_link as link
+                    phase="opening_runtime"
+                    programs=tuple(generated/name for name in OPENING_PROGRAMS.values() if name.endswith(".c"))
+                    opening_runtime=link.build(data,methods,programs,generated,arm11_cc,arm11_nm,
+                        screen_fx_source=screen_fx_native,
+                        levels_receipt=Path(levels_receipt) if levels_receipt is not None else None)
+                    verify_outputs(generated,(link.OUTPUT,),phase)
                 phase="local_output"
                 # Same filesystem, freshly generated original bytes. Keep a
                 # single copy of the page payload at the native runtime path.
@@ -252,6 +272,8 @@ def prepare(installation,output,*,bundle_root=None,methods=None,arm11_cc=None,
                  "opening_pages_staged":opening_pages,
                  "opening_screen_fx_staged":screen_fx_order is not None,
                  "startup_linked":False,"azahar_boot_verified":False}
+        if opening_runtime is not None:
+            receipt["opening_core_relocatable"]=opening_runtime
         with (output/"status.json").open("x",encoding="ascii") as out:
             json.dump(receipt,out,sort_keys=True)
             out.write("\n")
@@ -275,13 +297,21 @@ def main(argv=None):
     parser.add_argument("--picasso",help="devkitPro picasso binary for --prepare-opening")
     parser.add_argument("--screen-fx-order",type=Path,help="private original Windows Screen-FX order receipt")
     parser.add_argument("--crunch-decoder",type=Path,help="local repository Unity Crunch CLI executable")
+    parser.add_argument("--link-opening-core",action="store_true",
+                        help="also build a private relocatable opening core, not a 3DS executable")
+    parser.add_argument("--arm11-nm",default=os.environ.get("ARM11_NM","arm-none-eabi-nm"),
+                        help="ARM symbol tool for --link-opening-core")
+    parser.add_argument("--levels-receipt",type=Path,
+                        help="optional exact original Mono receipt for --link-opening-core")
     args=parser.parse_args(argv)
     try:
         with redirect_stdout(io.StringIO()),redirect_stderr(io.StringIO()):
             receipt=prepare(args.installation,args.output,bundle_root=args.bundle_root,
                     methods=args.managed_methods,arm11_cc=args.arm11_cc,
                     prepare_opening=args.prepare_opening,picasso=args.picasso,
-                    screen_fx_order=args.screen_fx_order,crunch_decoder=args.crunch_decoder)
+                    screen_fx_order=args.screen_fx_order,crunch_decoder=args.crunch_decoder,
+                    link_opening_core=args.link_opening_core,arm11_nm=args.arm11_nm,
+                    levels_receipt=args.levels_receipt)
     except LocalTitleError as exc:
         print(f"Original Cuphead local title: phase={exc if str(exc) in PHASES else 'unverified'} prepared=false")
         return 1

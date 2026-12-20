@@ -28,6 +28,7 @@ for everything that needs the pack scripts. Its output is lines of tab-separated
         Cuphead UnityPy asset preparation and optional native renderer preview build.
     builder_cli.py cuphead runtime-object [--output FILE]
     builder_cli.py cuphead boot-scene <game> --private-output FILE
+    builder_cli.py cuphead prepare-opening <game> --output DIR [--prepare-opening] [--link-opening-core]
     builder_cli.py cuphead startup-link --private-inputs DIR --original-assembly FILE --private-output DIR
     builder_cli.py cuphead stage-structure <game> --private-structure-c FILE
     builder_cli.py cuphead stage-pages <game> <private-plan> --private-output-dir DIR
@@ -284,6 +285,10 @@ def main():
         if len(sys.argv) > 2 and sys.argv[2] == "boot-scene":
             from cuphead_builder.cuphead_original_boot_scene import main as cuphead_boot_scene
             return cuphead_boot_scene(sys.argv[3:])
+        if len(sys.argv) > 2 and sys.argv[2] == "prepare-opening":
+            sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.realpath(__file__))))
+            from tools.cuphead_builder.cuphead_prepare_local_title import main as cuphead_prepare_opening
+            return cuphead_prepare_opening(sys.argv[3:])
         if len(sys.argv) > 2 and sys.argv[2] == "startup-link":
             from cuphead_builder.cuphead_original_startup_link import main as cuphead_startup_link
             return cuphead_startup_link(sys.argv[3:])

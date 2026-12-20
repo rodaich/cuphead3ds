@@ -47,6 +47,25 @@ Awake and Start, and preserves the DLC/asset loader context while routing the
 original SceneManager call to the one native title request. The link still
 requires the complete resource, lifecycle, input, audio and graphics providers.
 
+### Prepare the original opening locally
+
+From the repository root, with ARM GCC, ARM `nm`, and devkitPro Picasso on your
+PATH, the original Windows installation can be used offline:
+
+```sh
+python tools/builder_cli.py cuphead prepare-opening "/path/to/Cuphead" \
+  --output "/path/to/new-private-build" --prepare-opening --link-opening-core \
+  --arm11-cc arm-none-eabi-gcc --arm11-nm arm-none-eabi-nm --picasso picasso
+```
+
+The SD directory contains prepared game resources. The separate private
+directory contains `opening-bound-core.o` and other local build inputs.
+The object is a relocatable link check, not a replacement for the final SDK inputs
+or a runnable 3DS build. The report lists unresolved
+imports; the preparation only includes original Levels or Screen-FX ordering
+when the matching private observation is supplied. Do not distribute the
+generated game data or receipts.
+
 ### Asset research and inventory
 
 The local asset inventory was generated with UnityPy against the user's Cuphead installation.
