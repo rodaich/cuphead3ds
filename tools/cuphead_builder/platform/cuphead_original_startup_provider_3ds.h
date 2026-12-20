@@ -57,7 +57,9 @@ int cup_startup_provider_mount_3ds_close(CupStartupProviderMount3ds *,CupOrigina
  * inter-effect target. The original format callback must attest ARGB32 for
  * the actual step source (including the intermediate), not infer it from
  * the byte layout. Read the pooled per-pass views to supply exact IA/target
- * and source sampling state.
+ * and source sampling state. Bind the exact same Blur material owner as
+ * the camera lifecycle. PlayerData.inGame and get_Data must come from the
+ * same original PlayerData runtime used by title boot, not copied flags.
  * Fill the real services
  * table. Release the asset and render-target borrowers before the SDK owner.
  * Do not publish a scene or run Awake: the entry adapter owns exactly one

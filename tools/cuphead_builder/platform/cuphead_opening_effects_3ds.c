@@ -1,4 +1,5 @@
 #include "cuphead_opening_effects_3ds.h"
+#include "cuphead_opening_effect_targets_3ds.h"
 #include "cuphead_opening_targets_3ds.h"
 #include "cuphead_object_arena.h"
 
@@ -50,6 +51,7 @@ int cup_original_opening_effects_3ds_bind(CupOpeningEffects3ds *s,CupOpeningCame
         !l || l->instance!=p->offscreen->camera || !v || v->stage || v->stage_context ||
         !out || out->context!=p || out->active!=cup_opening_camera_pass_3ds_current ||
         out->cpu!=p->cpu || out->effects || out->effects_context || out->camera_effect) return 0;
+    if (!cup_opening_effect_targets_3ds_matches(v,p,l)) return 0;
     CupOpeningChainOps actual=*v;
     actual.stage=stage;
     actual.stage_context=s;

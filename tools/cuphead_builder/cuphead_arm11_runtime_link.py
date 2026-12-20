@@ -64,7 +64,7 @@ LIBC_INPUTS = {
 }
 # The portable sampler uses standard floating-point math. Resolve these only
 # at the final SDK link with libm; never allow arbitrary missing symbols.
-LIBM_INPUTS = {"floorf", "fabsf", "log2f", "exp2f"}
+LIBM_INPUTS = {"floorf", "fabsf", "log2f", "exp2f", "pow"}
 SYSTEM_INPUTS = LIBC_INPUTS | LIBM_INPUTS
 FLAGS = ("-marm", "-march=armv6k", "-mtune=mpcore", "-mfpu=vfp", "-mfloat-abi=hard")
 

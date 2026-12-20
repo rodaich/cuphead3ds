@@ -60,7 +60,7 @@ static int capture(void *context,const CupOpeningBlurTicket *t,CupOpeningBlurDra
     d->proof=CUP_OPENING_CPU_STATE;
     out->parameter[2]=0x3f800000u; /* fixture brightness exponent 1 */
 #ifndef ARM_PASS_ZERO
-    if (chain_mode) for (unsigned i=0;i<4u;++i) out->parameter[i]=managed_vector[i];
+    if (chain_mode) out->parameter[2]=0; /* managed SetVector must override untrusted capture */
     if (pool_mode) {
         CupOpeningRasterSurface src;
         if (!cup_opening_blur_pool_views(&pool,t,&src,&d->scratch)) return 0;

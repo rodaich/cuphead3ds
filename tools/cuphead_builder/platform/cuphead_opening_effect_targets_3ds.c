@@ -1,6 +1,7 @@
 #include "cuphead_opening_effect_targets_3ds.h"
 #include "cuphead_object_arena.h"
 #include "cuphead_boot_settings.h"
+#include "cuphead_managed_string.h"
 #include "cuphead_unity_objects.h"
 
 static int same_target(CupOpeningChainTarget a,CupOpeningChainTarget b)
@@ -246,6 +247,8 @@ static int draw_grain(CupOpeningEffectTargets3ds *s,const CupOpeningChainStep *x
 typedef struct {
     CupOpeningEffectTargets3ds *owner;
     const CupOpeningChainStep *step;
+    const CupOpeningRasterSurface *source;
+    CupOpeningBlurState state;
 } BlurScope;
 static int blur_current(void *v)
 {
@@ -254,13 +257,96 @@ static int blur_current(void *v)
     return s->busy && !s->pass->scanout->staged.frame &&
         active(s,b->step->scene,b->step->plan,b->step->plan->count==2);
 }
+static int blur_flow(BlurScope *b,const CupBootStartFlow *flow)
+{
+    return flow && flow->owner==flow && !flow->busy && !flow->failed &&
+        flow->generation==b->step->scene->generation && flow->frame==b->step->scene->frame &&
+        flow->parent_frame==b->step->scene->frame && blur_current(b);
+}
+static int blur_original_settings(void *v,unsigned char **out)
+{
+    BlurScope *b=v;
+    const CupBootStartFlow *flow=b->owner->pass->scanout->scene->flow;
+    if (!blur_flow(b,flow)) return 0;
+    const CupStartTitleSource *p=&flow->services.settings;
+    return p->settings && p->settings(p->context,out)==1 && blur_flow(b,flow);
+}
+static int blur_player_flag(void *v,uint32_t *out)
+{
+    BlurScope *b=v;
+    const CupOpeningEffectRenderer3ds *r=&b->owner->renderer;
+    return r->player_in_game(r->context,out);
+}
+static int blur_player_data(void *v,unsigned char **out)
+{
+    BlurScope *b=v;
+    const CupOpeningEffectRenderer3ds *r=&b->owner->renderer;
+    return r->player_data(r->context,out);
+}
+static int blur_check(void *v,unsigned char *effect,uint32_t *out)
+{
+    BlurScope *b=v;
+    return effect==b->step->component && blur_current(b) &&
+        cup_opening_blur_material_owner_check(b->owner->renderer.blur_material,effect,out);
+}
+static int blur_extent(BlurScope *b,unsigned char *source,uint32_t *out,int height)
+{
+    if (!out || source!=b->step->source.texture || !blur_current(b)) return 0;
+    *out=height?b->source->height:b->source->width;
+    return 1;
+}
+static int blur_width(void *v,unsigned char *source,uint32_t *out){return blur_extent(v,source,out,0);}
+static int blur_height(void *v,unsigned char *source,uint32_t *out){return blur_extent(v,source,out,1);}
+static int blur_settings(void *v,unsigned char **out)
+{
+    BlurScope *b=v;
+    return cup_opening_blur_state_settings(&b->state,out);
+}
+static int blur_filter(void *v,unsigned char *data,uint32_t *out)
+{
+    BlurScope *b=v;
+    return cup_opening_blur_state_filter(&b->state,data,out);
+}
+static int blur_brightness(void *v,unsigned char *data,uint32_t *out)
+{
+    BlurScope *b=v;
+    return cup_opening_blur_state_brightness(&b->state,data,out);
+}
+static int blur_pow(void *v,uint32_t base,uint32_t exp,uint32_t *out)
+{
+    BlurScope *b=v;
+    return cup_opening_blur_state_pow(&b->state,base,exp,out);
+}
+static int blur_vector(void *v,unsigned char *material,const unsigned char *key,const uint32_t vector[4])
+{
+    BlurScope *b=v;
+    const CupOpeningBlurRenderBinding *proof=&cup_original_opening_blur_render_binding;
+    /* Native CPU renderer reads the original SetVector words from the
+       managed call boundary, never from the capture callback. */
+    return vector && blur_current(b) && key && proof->property && proof->length &&
+        key==cup_rt_intern_string(proof->property,proof->length) &&
+        cup_opening_blur_material_owner_matches(b->owner->renderer.blur_material,b->step->component,material);
+}
 static int draw_blur(CupOpeningEffectTargets3ds *s,const CupOpeningChainStep *x,
                      const CupOpeningRasterSurface *src,const CupOpeningRasterSurface *dst)
 {
     CupOpeningBlurRender *r=0;
     CupOpeningBlurSubmit *b=0;
-    BlurScope scope={s,x};
-    if (s->renderer.blur(s->renderer.context,x,src,dst,&r,&b)!=1 || !blur_current(&scope)) return 0;
+    BlurScope scope={.owner=s,.step=x,.source=src};
+    if (s->renderer.blur(s->renderer.context,x,src,dst,&r,&b)!=1 || !blur_current(&scope) ||
+        !r || r->busy || !b || b->busy || !s->renderer.blur_material) return 0;
+    const CupOpeningBlurStateOps state={&scope,blur_original_settings,blur_player_flag,blur_player_data,blur_current};
+    if (!cup_opening_blur_state_bind(&scope.state,&state)) return 0;
+    const CupOpeningBlurRender prior=*r;
+    r->state_context=&scope;
+    r->resources=blur_check;
+    r->width=blur_width;
+    r->height=blur_height;
+    r->settings=blur_settings;
+    r->filter=blur_filter;
+    r->brightness=blur_brightness;
+    r->pow=blur_pow;
+    r->vector=blur_vector;
     const CupOpeningTargets3ds *reg=s->registry;
     const CupOpeningBlurProtected protected[]={
         {s->source.rgba,s->source.bytes},{s->destination.rgba,s->destination.bytes},
@@ -269,9 +355,11 @@ static int draw_blur(CupOpeningEffectTargets3ds *s,const CupOpeningChainStep *x,
         {reg->scanout->bgr,CUP_OPENING_SCANOUT_BYTES},{reg->fx_encoded,reg->fx_encoded_bytes},
         {reg->fx_rgba,reg->fx_rgba_bytes}
     };
-    return cup_opening_blur_pool_run(s->renderer.blur_temporary,r,b,x->scene->epoch,x->scene->frame,
+    const int ok=cup_opening_blur_pool_run(s->renderer.blur_temporary,r,b,x->scene->epoch,x->scene->frame,
         x->component,x->source.texture,x->destination.texture,src,dst,protected,
         sizeof protected/sizeof *protected,blur_current,&scope);
+    *r=prior;
+    return ok;
 }
 
 static int step(void *v,const CupOpeningChainStep *x,CupOpeningRasterSurface *out)
@@ -340,10 +428,21 @@ int cup_opening_effect_targets_3ds_bind(CupOpeningEffectTargets3ds *s,CupOpening
         p->cpu->admit_output!=cup_opening_targets_3ds_output ||
         !rows(surface) || !i || !renderer || !renderer->observe || !renderer->grain_plain || !renderer->blur || !renderer->blur_temporary ||
         renderer->blur_temporary->owner!=renderer->blur_temporary ||
-        renderer->blur_temporary->wrapper==i || !out)
+        renderer->blur_temporary->wrapper==i || !renderer->blur_material ||
+        !renderer->player_in_game || !renderer->player_data || !out)
         return 0;
     *s=(CupOpeningEffectTargets3ds){.owner=s,.pass=p,.registry=r,.renderer=*renderer,
         .intermediate_texture=i,.intermediate=*surface};
     *out=(CupOpeningChainOps){.context=s,.plan=plan,.active=is_active,.step=step,.view=view,.retire=retire};
     return 1;
+}
+
+int cup_opening_effect_targets_3ds_matches(const CupOpeningChainOps *v,const CupOpeningCameraPass3ds *pass,
+    const CupOpeningCameraLifecycle *lifecycle)
+{
+    if (!v || v->plan!=plan || v->active!=is_active || v->step!=step || v->view!=view || v->retire!=retire ||
+        !lifecycle || lifecycle->owner!=lifecycle) return 0;
+    const CupOpeningEffectTargets3ds *s=v->context;
+    return s && s->owner==s && s->pass==pass && !s->busy && !s->leased &&
+        lifecycle->blur_material && lifecycle->blur_material==s->renderer.blur_material;
 }

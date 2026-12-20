@@ -47,6 +47,44 @@ int cup_opening_targets_3ds_output(void *ctx,const CupOpeningCpuTicket *t,const 
     return ctx && t && d;
 }
 static CupOpeningBlurPool pool={.owner=&pool};
+static CupOpeningFxMaterialOwner blur_material;
+const CupOpeningBlurRenderBinding cup_original_opening_blur_render_binding={0};
+unsigned char *cup_rt_intern_string(const uint16_t *s,uint32_t n){return s && n?&material:0;}
+int cup_opening_blur_material_owner_matches(const CupOpeningFxMaterialOwner *o,const unsigned char *fx,
+    const unsigned char *m){return o==&blur_material && fx==&blur && m==&material;}
+int cup_opening_blur_material_owner_check(void *o,unsigned char *fx,uint32_t *out)
+{
+    *out=1;
+    return o==&blur_material && fx==&blur;
+}
+static int player_flag(void *v,uint32_t *out){*out=0;return v==&count;}
+static int player_data(void *v,unsigned char **out){(void)v;(void)out;return 0;}
+int cup_opening_blur_state_bind(CupOpeningBlurState *s,const CupOpeningBlurStateOps *ops)
+{
+    s->ops=*ops;
+    return 1;
+}
+int cup_opening_blur_state_settings(void *v,unsigned char **out)
+{
+    const CupOpeningBlurState *s=v;
+    return s->ops.settings(s->ops.context,out);
+}
+int cup_opening_blur_state_filter(void *v,unsigned char *d,uint32_t *out)
+{
+    const CupOpeningBlurState *s=v;
+    assert(d==&settings_data);
+    return s->ops.in_game(s->ops.context,out);
+}
+int cup_opening_blur_state_brightness(void *v,unsigned char *d,uint32_t *out)
+{
+    return cup_opening_blur_state_filter(v,d,out);
+}
+int cup_opening_blur_state_pow(void *v,uint32_t base,uint32_t exp,uint32_t *out)
+{
+    (void)v;
+    *out=base+exp;
+    return 1;
+}
 int cup_opening_blur_pool_run(CupOpeningBlurPool *p,CupOpeningBlurRender *r,CupOpeningBlurSubmit *b,
     uint32_t e,uint32_t f,unsigned char *effect,unsigned char *from,unsigned char *to,
     const CupOpeningRasterSurface *src,const CupOpeningRasterSurface *dst,
@@ -55,6 +93,13 @@ int cup_opening_blur_pool_run(CupOpeningBlurPool *p,CupOpeningBlurRender *r,CupO
     assert(p==&pool && r==&render && b==&submit && src && dst && n==9 && ranges);
     assert(f==scene.targets.frame && e==scene.targets.epoch && effect==&blur);
     assert(from==received_from && to==received_to && current(ctx));
+    unsigned char *data=0;
+    uint32_t ready=0,w=0,h=0,filter=9;
+    assert(r->state_context && r->resources(r->state_context,effect,&ready) && ready==1);
+    assert(r->width(r->state_context,from,&w) && w==400);
+    assert(r->height(r->state_context,from,&h) && h==240);
+    assert(r->settings(r->state_context,&data) && data==&settings_data);
+    assert(r->filter(r->state_context,data,&filter) && filter==0);
     ++blur_calls;
     if (mutate) lose_frame=1;
     return 1;
@@ -150,7 +195,7 @@ int main(void)
     CupOpeningCameraPass3ds p={.owner=&p,.cpu=&cpu,.scanout=&scanout,.offscreen=&offscreen,
         .attest_plain=attest,.source=raster(buf[0])};
     CupOpeningEffectTargets3ds s={0},alias={0};
-    const CupOpeningEffectRenderer3ds renderer={&count,observe,grain_plain,draw_blur,&pool};
+    const CupOpeningEffectRenderer3ds renderer={&count,observe,grain_plain,draw_blur,&pool,&blur_material,player_flag,player_data};
     CupOpeningChainOps v={0},bad={0};
     CupOpeningRasterSurface mid=raster(intermediate),bad_mid=raster(buf[6]+16);
     assert(cup_opening_effect_targets_3ds_bind(&s,&p,&registry,&tmp_rt,&mid,&renderer,&v));

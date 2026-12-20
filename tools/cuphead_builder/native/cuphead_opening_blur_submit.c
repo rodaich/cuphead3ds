@@ -50,9 +50,10 @@ static int draw(CupOpeningBlurSubmit *s,const CupOpeningBlurTicket *t)
         (d->proof!=CUP_OPENING_CPU_STATE && d->proof!=(CUP_OPENING_CPU_STATE|CUP_OPENING_CPU_MASKED_COLOR)) ||
         s->admit(targets,t,&d->scratch)!=1 || !active(s,t)) return 0;
     uint32_t vs[CUP_OPENING_RASTER_WORDS],ps[CUP_OPENING_RASTER_WORDS];
+    const uint32_t *parameter=s->managed_parameter?s->managed_parameter:captured.parameter;
     CupOpeningRasterGeometry geom;
-    if (!words(s,t,0u,v,b->vertex,b->vertex_count,captured.parameter,vs) ||
-        !words(s,t,1u,p,b->fragment,b->fragment_count,captured.parameter,ps) ||
+    if (!words(s,t,0u,v,b->vertex,b->vertex_count,parameter,vs) ||
+        !words(s,t,1u,p,b->fragment,b->fragment_count,parameter,ps) ||
         !cup_opening_eval_blit_program(v,p,&d->ia,vs,v->constant_count,&geom) || !active(s,t)) return 0;
     CupOpeningSampler sampler={0};
     if (s->source(s->context,t,&b->source,t->pass?t->temporary:t->camera_source,&sampler)!=1 ||

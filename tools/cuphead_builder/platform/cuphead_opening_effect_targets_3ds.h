@@ -3,6 +3,7 @@
 #include "cuphead_opening_effects_3ds.h"
 #include "cuphead_opening_targets_3ds.h"
 #include "cuphead_opening_blur_pool.h"
+#include "cuphead_opening_blur_state.h"
 
 /* The original renderer supplies observed order and live draw state, not a
  * guessed order. The descriptors belong to this synchronous draw and must
@@ -17,6 +18,11 @@ typedef struct {
     int (*blur)(void *,const CupOpeningChainStep *,const CupOpeningRasterSurface *,
                 const CupOpeningRasterSurface *,CupOpeningBlurRender **,CupOpeningBlurSubmit **);
     CupOpeningBlurPool *blur_temporary;
+    CupOpeningFxMaterialOwner *blur_material;
+    /* Actual PlayerData CLR static and get_Data; do not initialize save
+       data for the original out-of-game return. */
+    int (*player_in_game)(void *,uint32_t *);
+    int (*player_data)(void *,unsigned char **);
 } CupOpeningEffectRenderer3ds;
 
 struct CupOpeningGrainScope3ds;
@@ -41,6 +47,8 @@ typedef struct CupOpeningEffectTargets3ds {
 int cup_opening_effect_targets_3ds_bind(CupOpeningEffectTargets3ds *,CupOpeningCameraPass3ds *,
     CupOpeningTargets3ds *,unsigned char *,const CupOpeningRasterSurface *,
     const CupOpeningEffectRenderer3ds *,CupOpeningChainOps *);
+int cup_opening_effect_targets_3ds_matches(const CupOpeningChainOps *,const CupOpeningCameraPass3ds *,
+    const CupOpeningCameraLifecycle *);
 /* Renderer capture or prior-color owner can read the exact scoped Grain
  * pair while the mounted CPU submission owns its ticket. */
 int cup_opening_effect_targets_3ds_grain_views(CupOpeningEffectTargets3ds *,const CupOpeningCpuTicket *,

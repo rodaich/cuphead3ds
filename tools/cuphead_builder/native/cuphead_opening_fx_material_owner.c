@@ -252,6 +252,14 @@ int cup_opening_blur_material_owner_has_shader(const CupOpeningFxMaterialOwner *
         word(blur+12u)==(uintptr_t)s->shader;
 }
 
+int cup_opening_blur_material_owner_matches(const CupOpeningFxMaterialOwner *s,
+    const unsigned char *effect,const unsigned char *material)
+{
+    return cup_opening_blur_material_owner_has_shader(s,effect) && material &&
+        word(effect+16u)==(uintptr_t)material && material_known(s,material) &&
+        !cup_u_equal((unsigned char *)material,0);
+}
+
 int cup_opening_blur_material_owner_start(CupOpeningFxMaterialOwner *s,unsigned char *blur)
 {
     return cup_opening_blur_material_owner_has_shader(s,blur) && cup_opening_blur_start_original(&s->resources,blur)==1 && cup_opening_blur_material_owner_has_shader(s,blur);

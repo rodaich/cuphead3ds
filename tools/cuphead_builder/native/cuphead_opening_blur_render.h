@@ -6,7 +6,7 @@
 /* Private generated descriptor: exact original property and SettingsData layout. */
 typedef struct {
     const uint16_t *property;
-    uint32_t length, overscan_offset;
+    uint32_t length, overscan_offset, brightness_offset, player_filter_offset;
 } CupOpeningBlurRenderBinding;
 extern const CupOpeningBlurRenderBinding cup_original_opening_blur_render_binding;
 
@@ -37,6 +37,8 @@ typedef struct {
     unsigned busy;
     /* Optional independent GetTemporary/ReleaseTemporary owner. */
     void *target_context;
+    /* Optional independently owned CheckResources and SettingsData path. */
+    void *state_context;
 } CupOpeningBlurRender;
 
 int cup_opening_blur_render_original(CupOpeningBlurRender *,uint32_t,

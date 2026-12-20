@@ -75,6 +75,8 @@ int cup_opening_blur_material_owner_bind(CupOpeningFxMaterialOwner *,uint32_t,
 int cup_original_opening_blur_material_owner_bind(CupOpeningFxMaterialOwner *,uint32_t,
     const CupOpeningBlurMaterialBackend *);
 int cup_opening_blur_material_owner_has_shader(const CupOpeningFxMaterialOwner *,const unsigned char *);
+int cup_opening_blur_material_owner_matches(const CupOpeningFxMaterialOwner *,
+    const unsigned char *effect,const unsigned char *material);
 int cup_opening_blur_material_owner_start(CupOpeningFxMaterialOwner *,unsigned char *);
 int cup_opening_blur_material_owner_check(void *,unsigned char *,uint32_t *);
 #endif

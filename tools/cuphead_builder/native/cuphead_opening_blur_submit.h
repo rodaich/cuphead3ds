@@ -45,6 +45,9 @@ typedef struct {
     void *target_context;
     int (*admit_source)(void *,const CupOpeningBlurTicket *,const CupOpeningSampler *);
     uint8_t complete_first_pass;
+    /* The original managed sequence owns _Parameter. Valid only within
+       its synchronous SetVector -> two Blits region. */
+    const uint32_t *managed_parameter;
 } CupOpeningBlurSubmit;
 
 int cup_opening_blur_submit(CupOpeningBlurSubmit *,const CupOpeningBlurTicket *);
