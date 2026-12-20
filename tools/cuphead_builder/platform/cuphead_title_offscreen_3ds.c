@@ -2,6 +2,7 @@
 #include "cuphead_object_arena.h"
 #include <3ds/allocator/linear.h>
 #include <3ds/result.h>
+#include <stdlib.h>
 #include <3ds/services/gspgpu.h>
 #include "cuphead_opening_scanout.h"
 #include "cuphead_scene_membership.h"
@@ -91,6 +92,67 @@ bool cup_title_offscreen_3ds_render(CupTitleOffscreen3ds *s,CupOriginalDeviceBoo
         cup_original_device_boot_title_sprite(boot,g,epoch,frame,items[0].view->renderer);
     s->busy=false;
     if (ok) *raw=(const uint8_t *)s->linear;
+    return ok;
+}
+
+static bool texture_edge(uint32_t n)
+{
+    return n>=8u && n<=1024u && !(n&(n-1u));
+}
+
+bool cup_title_display_3ds_mount(CupTitleDisplay3ds *d,const CupTitleSceneRequest *title,
+    const CupTitlePageCatalog *catalog,const char *path,size_t scratch_limit,size_t resident_limit,
+    const CupPicaTextureOps *ops,void *texture_context)
+{
+    if (!d || d->transitioning || d->queue.owner || d->pages.owner || d->scratch || d->scratch_bytes ||
+        !title || title->generation<=d->pages.cache.newest_generation ||
+        title->generation!=cup_rt_generation() ||
+        !cup_title_scene_request_is_active(title) || !catalog || catalog->build_index!=1u ||
+        !catalog->pages || !catalog->page_count || catalog->page_count>4096u ||
+        !catalog->geometry || !catalog->routes || !catalog->route_count || catalog->route_count>256u ||
+        !ops || !ops->permit || !ops->create || !ops->upload || !ops->destroy) return false;
+    size_t largest=0;
+    for (uint32_t i=0;i<catalog->page_count;++i) {
+        const CupPicaArchiveRow *page=catalog->pages+i;
+        if (!texture_edge(page->width) || !texture_edge(page->height) ||
+            page->bytes!=(uint32_t)page->width*page->height*4u ||
+            page->bytes>scratch_limit || page->bytes>resident_limit) return false;
+        if (page->bytes>largest) largest=page->bytes;
+    }
+    d->transitioning=true;
+    void *scratch=malloc(largest);
+    const bool ok=scratch && cup_title_offscreen_3ds_open(&d->queue,&d->pages) &&
+        cup_title_pica_open_catalog(&d->pages,title,catalog,path,scratch,largest,resident_limit,
+                                   cup_title_offscreen_3ds_device_done,&d->queue,ops,texture_context);
+    if (ok) {
+        d->scratch=scratch;
+        d->scratch_bytes=largest;
+    } else {
+        if (d->queue.owner==&d->queue) (void)cup_title_offscreen_3ds_close(&d->queue);
+        free(scratch);
+    }
+    d->transitioning=false;
+    return ok;
+}
+
+bool cup_title_display_3ds_unmount(CupTitleDisplay3ds *d)
+{
+    if (!d || d->transitioning) return false;
+    if (!d->scratch) return !d->queue.owner && !d->pages.owner && !d->scratch_bytes;
+    if (!owned(&d->queue) || d->queue.pages!=&d->pages || d->queue.busy ||
+        d->queue.generation!=cup_rt_generation()) return false;
+    d->transitioning=true;
+    /* If close reports a file error after releasing the page owner, keep the
+     * queue and scratch for a clean second call. Do not reuse the old image. */
+    const bool ok=(!d->queue.pending || cup_title_offscreen_3ds_drain(&d->queue)) &&
+        (!d->pages.owner || cup_title_pica_close(&d->pages)) &&
+        cup_title_offscreen_3ds_close(&d->queue);
+    if (ok) {
+        free(d->scratch);
+        d->scratch=NULL;
+        d->scratch_bytes=0;
+    }
+    d->transitioning=false;
     return ok;
 }
 

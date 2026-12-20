@@ -26,6 +26,7 @@ FIXTURE=r"""
 #include <stdlib.h>
 
 static CupTitleOffscreen3ds queue;
+static CupTitleDisplay3ds display;
 static CupTitlePicaSession pages;
 static CupOriginalDeviceBoot boot;
 static C3D_RenderTarget target;
@@ -36,7 +37,8 @@ static const CupBoundSpriteLinks links;
 static const unsigned char renderer=1,unchanged=2;
 static unsigned char panel[CUP_OPENING_SCANOUT_BYTES],expected[sizeof panel];
 static unsigned char rgba[CUP_OPENING_SCANOUT_RGBA_BYTES];
-static uint32_t revision=12u;
+static uint32_t revision=12u,generation=9u;
+static int mount_calls, mount_ok, close_calls, close_ok, title_active;
 static int mutate_transfer,mutate_flush,flush_fails,wide,alias,flushes,swaps;
 uint32_t cup_u_scene_membership_world_revision(uint32_t g) { return g==9 ? revision : 0; }
 int gfxGetScreenFormat(int screen) { assert(screen==GFX_TOP); return 3; }
@@ -58,7 +60,38 @@ int GSPGPU_FlushDataCache(const void *ptr,size_t n)
 void gfxScreenSwapBuffers(int screen,bool stereo)
 { assert(screen==GFX_TOP && !stereo && queue.busy); ++swaps; }
 
-uint32_t cup_rt_generation(void) { return 9; }
+uint32_t cup_rt_generation(void) { return generation; }
+int cup_title_scene_request_is_active(const CupTitleSceneRequest *t)
+{ return t==&boot.session.title && title_active; }
+static bool permit(void *a,void *b,CupPicaTextureUse c)
+{ (void)a;(void)b;(void)c;return false; }
+static void *create(void *a,uint16_t b,uint16_t c) { (void)a;(void)b;(void)c;return 0; }
+static bool upload(void *a,void *b,const void *c,size_t n)
+{ (void)a;(void)b;(void)c;(void)n;return false; }
+static void destroy(void *a,void *b) { (void)a;(void)b; }
+bool cup_title_pica_open_catalog(CupTitlePicaSession *p,const CupTitleSceneRequest *t,
+    const CupTitlePageCatalog *c,const char *path,void *scratch,size_t n,size_t budget,
+    bool (*done)(void *,uint32_t,uint64_t),void *ctx,const CupPicaTextureOps *ops,void *tex)
+{
+    assert(p==&display.pages && c && t==&boot.session.title && !path && scratch &&
+           n==2048 && budget==4096 && done==cup_title_offscreen_3ds_device_done &&
+           ctx==&display.queue && ops && !tex && target.live);
+    assert(!cup_title_display_3ds_unmount(&display));
+    ++mount_calls;
+    if (!mount_ok) return false;
+    p->owner=p; p->title=t; p->generation=t->generation;
+    p->archive.device_done=done; p->archive.device_context=ctx;
+    return true;
+}
+bool cup_title_pica_close(CupTitlePicaSession *p)
+{
+    assert(p==&display.pages && p->owner==p && target.live && display.scratch);
+    assert(!cup_title_display_3ds_unmount(&display));
+    ++close_calls;
+    if (!close_ok) return false;
+    p->owner=0;
+    return true;
+}
 void *linearMemAlign(size_t n,size_t align) { return aligned_alloc(align,n); }
 void linearFree(void *p) { free(p); }
 C3D_RenderTarget *C3D_RenderTargetCreate(int w,int h,int c,int d)
@@ -69,7 +102,7 @@ bool C3D_FrameDrawOn(C3D_RenderTarget *t) { return t==&target && open_frame; }
 void C3D_FrameEnd(int flags) { assert(!flags && open_frame); open_frame=0; }
 int cup_opening_offscreen_3ds_readback(C3D_RenderTarget *t,u32 *raw)
 {
-    assert(t==&target && raw==queue.linear && !open_frame && !((uintptr_t)raw&127u));
+    assert(t==&target && (raw==queue.linear || raw==display.queue.linear) && !open_frame && !((uintptr_t)raw&127u));
     if (mutate_transfer) ++revision;
     if (transfer) for (size_t i=0;i<CUP_OPENING_RT_BYTES/4u;++i) {
         uint8_t *p=(uint8_t *)raw+4*i;
@@ -159,6 +192,38 @@ int main(void)
     for (size_t i=0;i<sizeof panel;++i) assert(panel[i]==expected[i]);
     pages.owner=0;
     assert(cup_title_offscreen_3ds_close(&queue) && !target.live);
+    const CupPicaTextureOps texture={permit,create,upload,destroy};
+    CupPicaArchiveRow rows[]={{.width=8,.height=8,.bytes=256},{.width=32,.height=16,.bytes=2048}};
+    const CupPicaPageGeometryRow geom[2]={0};
+    const CupStageSpritePageRoute routes[1]={0};
+    const CupTitlePageCatalog catalog={1,2,1,rows,geom,routes};
+    boot.session.title.generation=9;
+#define MOUNT(limit,budget) cup_title_display_3ds_mount(&display,&boot.session.title,&catalog,0,limit,budget,&texture,0)
+    assert(!MOUNT(2048,4096) && !mount_calls && !target.live); /* title not active */
+    title_active=1;
+    assert(!MOUNT(2047,4096) && !MOUNT(2048,2047) && !mount_calls && !target.live);
+    rows[1].width=31;
+    assert(!MOUNT(2048,4096) && !mount_calls && !target.live);
+    rows[1].width=32;
+    assert(!MOUNT(2048,4096) && mount_calls==1 && !target.live && !display.scratch);
+    mount_ok=1;
+    assert(MOUNT(2048,4096) && target.live && display.scratch && display.scratch_bytes==2048);
+    assert(!MOUNT(2048,4096) && mount_calls==2);
+    void *held=display.scratch;
+    generation=10;
+    assert(!cup_title_display_3ds_unmount(&display) && !close_calls && display.scratch==held);
+    generation=9;
+    /* A drain failure cannot close storage. No old frame is presented. */
+    title_active=0;
+    display.queue.pending=11;
+    transfer=0;
+    assert(!cup_title_display_3ds_unmount(&display) && !close_calls && display.queue.pending==11);
+    transfer=1;
+    assert(!cup_title_display_3ds_unmount(&display) && close_calls==1 && !display.queue.pending &&
+           display.scratch==held && target.live);
+    close_ok=1;
+    assert(cup_title_display_3ds_unmount(&display) && close_calls==2 && !display.scratch && !target.live);
+    assert(cup_title_display_3ds_unmount(&display) && swaps==1);
     return 0;
 }
 """

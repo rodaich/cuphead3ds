@@ -37,6 +37,25 @@ bool cup_title_offscreen_3ds_render(CupTitleOffscreen3ds *,CupOriginalDeviceBoot
     const CupDeviceTitleSpriteDraw *,uint32_t count,CupPicaSpriteVertex *,uint32_t capacity,
     CupTitlePicaDrawAuthority,void *authority_context,const uint8_t **raw);
 
+typedef struct {
+    CupTitleOffscreen3ds queue;
+    CupTitlePicaSession pages;
+    void *scratch;
+    size_t scratch_bytes;
+    bool transitioning;
+} CupTitleDisplay3ds;
+
+/* A zero-initialized, stable provider-owned display. Mount only after the
+ * real title request is active. Open the original archive on SD, allocating
+ * one measured page of scratch rather than buffering the archive. The
+ * resident texture budget is independent of scratch. */
+bool cup_title_display_3ds_mount(CupTitleDisplay3ds *,const CupTitleSceneRequest *,
+    const CupTitlePageCatalog *,const char *,size_t scratch_limit,size_t resident_limit,
+    const CupPicaTextureOps *,void *texture_context);
+/* Stop issuing draws, then unmount before releasing the SDK. Failed drains
+ * retain the archive, targets and workspace for retry; no image is presented. */
+bool cup_title_display_3ds_unmount(CupTitleDisplay3ds *);
+
 /* Provider draw_title entry for the witnessed top-screen quarter-turn
  * viewport, with exclusive BGR8 double-buffer ownership. Draw the complete
  * admitted batch, retire GPU borrowers, then present the exact same frame.
