@@ -59,6 +59,10 @@ static int draw(CupOpeningBlurSubmit *s,const CupOpeningBlurTicket *t)
     if (s->source(s->context,t,&b->source,t->pass?t->temporary:t->camera_source,&sampler)!=1 ||
         !active(s,t) ||
         (s->admit_source && (s->admit_source(targets,t,&sampler)!=1 || !active(s,t)))) return 0;
+    if (!t->pass && s->camera_filter &&
+        (*s->camera_filter!=1u || sampler.min_filter!=CUP_OPENING_LINEAR ||
+         sampler.mag_filter!=CUP_OPENING_LINEAR || sampler.wrap_u!=s->camera_wrap_u ||
+         sampler.wrap_v!=s->camera_wrap_v)) return 0;
     CupOpeningPreparedSamples samples={.count=CUP_OPENING_BLUR_TAPS,.epoch=t->epoch};
     for (uint32_t i=0;i<samples.count;++i)
         samples.sites[i]=(CupOpeningSampleSite){sampler,b->source.texture,b->source.sampler};

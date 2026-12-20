@@ -186,6 +186,9 @@ static int chain(void)
     if (RUN(&alias,1) || pool.lease || pool.frame) return 15;
     if (RUN(0,0) || pool.lease || pool.serial) return 16;
     original_format=0;
+    const uint8_t bilinear_filter=1,unapplied_filter=0;
+    service.camera_filter=&bilinear_filter;
+    service.camera_wrap_u=service.camera_wrap_v=CUP_OPENING_CLAMP;
     expected_frame=++frame;
     if (!RUN(0,0) || !pool.completed || pool.lease || pool.serial!=1 ||
         service.admit!=admit || render.acquire!=acquire || RUN(0,0)) return 17;
@@ -198,7 +201,15 @@ static int chain(void)
     if (RUN(0,0) || pool.lease || pool.completed || pool.serial!=3) return 20;
     mode=0;
     expected_frame=++frame;
-    if (!RUN(0,0) || pool.lease || pool.serial!=4 || !cup_opening_blur_pool_close(&pool)) return 21;
+    service.camera_filter=&unapplied_filter;
+    if (RUN(0,0) || pool.lease || pool.serial!=4) return 21;
+    expected_frame=++frame;
+    service.camera_filter=&bilinear_filter;
+    service.camera_wrap_v=CUP_OPENING_MIRROR;
+    if (RUN(0,0) || pool.lease || pool.serial!=5) return 22;
+    expected_frame=++frame;
+    service.camera_wrap_v=CUP_OPENING_CLAMP;
+    if (!RUN(0,0) || pool.lease || pool.serial!=6 || !cup_opening_blur_pool_close(&pool)) return 23;
 #undef RUN
     return 0;
 }

@@ -1038,8 +1038,8 @@ public static class CupheadUnityBootAudioObservation
     private const int OpeningEffectSampleLimit=32;
     private static int OpeningEffectEntries;
 
-    // Only private identity links, no textures, resource names or player
-    // information. Entry evidence is not proof that a pass returned or drew.
+    // Only private identity links and RT properties, no pixels, names or
+    // player information. Entry evidence is not proof that a pass returned or drew.
     public static void ObserveOpeningEffectEntry(Component effect,RenderTexture source,RenderTexture destination,int kind)
     {
         try {
@@ -1055,10 +1055,17 @@ public static class CupheadUnityBootAudioObservation
             if (frame<0 || (kind!=1 && kind!=2)) return;
             int ordinal=OpeningEffectEntries++;
             Capture("opening-effect-entry-"+ordinal.ToString("D2",CultureInfo.InvariantCulture)+".private.txt",writer=>{
-                writer.Write("cuphead-opening-effect-entry-v1");
+                writer.Write("cuphead-opening-effect-entry-v2");
                 Word(writer,ordinal);Word(writer,frame);Word(writer,scene.GetHashCode());
                 Word(writer,camera.GetInstanceID());Word(writer,effect.GetInstanceID());Word(writer,kind);
                 Word(writer,source.GetInstanceID());Word(writer,destination==null?0:destination.GetInstanceID());
+                writer.WriteLine();
+                writer.Write("rt");
+                Word(writer,source.width);Word(writer,source.height);Word(writer,(int)source.format);
+                Word(writer,(int)source.filterMode);Word(writer,(int)source.wrapModeU);Word(writer,(int)source.wrapModeV);
+                Word(writer,source.sRGB?1:0);Word(writer,source.antiAliasing);Word(writer,source.useMipMap?1:0);
+                Word(writer,source.dimension==UnityEngine.Rendering.TextureDimension.Tex2D?1:0);
+                Word(writer,source.IsCreated()?1:0);
                 writer.WriteLine();
                 Check(FrameCameraUnchanged(frame,scene,camera),"opening_effect_entry_changed");
                 writer.WriteLine("end");

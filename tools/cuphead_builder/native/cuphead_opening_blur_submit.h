@@ -48,6 +48,10 @@ typedef struct {
     /* The original managed sequence owns _Parameter. Valid only within
        its synchronous SetVector -> two Blits region. */
     const uint32_t *managed_parameter;
+    /* SDK-owned same-wrapper sampling properties for the camera-source
+       pass. GetTemporary has a distinct descriptor, never inherited. */
+    const uint8_t *camera_filter;
+    uint8_t camera_wrap_u,camera_wrap_v;
 } CupOpeningBlurSubmit;
 
 int cup_opening_blur_submit(CupOpeningBlurSubmit *,const CupOpeningBlurTicket *);

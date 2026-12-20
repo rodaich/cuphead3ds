@@ -2,7 +2,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from .cuphead_opening_effect_observation import GAME_SHA, classify
+from .cuphead_opening_effect_observation import GAME_SHA, classify, classify_source
 
 
 class OriginalWindowsEffectOrderTests(unittest.TestCase):
@@ -14,11 +14,11 @@ class OriginalWindowsEffectOrderTests(unittest.TestCase):
             f"prepatch_managed_sha256={GAME_SHA}\nloaded_engine_sha256={'a'*64}\nmanager_complete=true\n"
         )
 
-    def entry(self, i, frame, kind, src, dst, *, camera=-9, effect=None):
+    def entry(self, i, frame, kind, src, dst, *, camera=-9, effect=None, fmt=0, srgb=0):
         p = self.root / f"opening-effect-entry-{i:02d}.private.txt"
         p.with_suffix(p.suffix+".entered").touch()
-        p.write_text(f"cuphead-opening-effect-entry-v1 {i} {frame} 1 {camera} "
-                     f"{effect or 11+kind} {kind} {src} {dst}\nend\n")
+        p.write_text(f"cuphead-opening-effect-entry-v2 {i} {frame} 1 {camera} "
+                     f"{effect or 11+kind} {kind} {src} {dst}\nrt 1920 1080 {fmt} 1 1 1 {srgb} 1 0 1 1\nend\n")
         return p
 
     def pairs(self, order):
@@ -33,6 +33,13 @@ class OriginalWindowsEffectOrderTests(unittest.TestCase):
     def test_blur_then_grain(self):
         self.pairs((2, 1))
         self.assertEqual(classify(self.root), ("blur_then_grain", 3))
+
+    def test_blur_view_is_independent_of_order_verdict(self):
+        self.pairs((1,2))
+        self.assertEqual(classify_source(self.root), "only_scoped_argb32")
+        self.entry(5,92,2,-3,0,fmt=9,srgb=1)
+        self.assertEqual(classify_source(self.root), "other_view_observed")
+        self.assertEqual(classify(self.root), ("grain_then_blur",3))
 
     def test_changing_order_overrides_long_run(self):
         self.pairs((2, 1))

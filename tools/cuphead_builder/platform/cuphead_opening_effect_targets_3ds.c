@@ -83,6 +83,32 @@ static int is_active(void *v,const CupOpeningSceneTargets *t,const CupOpeningCha
     CupOpeningEffectTargets3ds *s=v;
     return s && !s->busy && active(s,t,p,live);
 }
+static uint8_t wrap(uint8_t value)
+{
+    static const uint8_t native[]={CUP_OPENING_WRAP,CUP_OPENING_CLAMP,
+        CUP_OPENING_MIRROR,CUP_OPENING_MIRROR_ONCE};
+    return value<sizeof native?native[value]:0;
+}
+
+static int describe_target(CupOpeningEffectTargets3ds *s,const CupOpeningSceneTargets *t,
+    CupOpeningChainTarget target,const CupOpeningRasterSurface *surface,uint32_t revision,CupOpeningRtState3ds *out)
+{
+    CupOpeningRtState3ds p={0};
+    return s->renderer.describe_target(s->renderer.context,t,&target,&p)==1 &&
+        p.proof==CUP_OPENING_RT_PROOF && /* one mip, one sample, exact checked backing */
+        same_target(target,p.target) && p.generation==t->generation && p.epoch==t->epoch &&
+        p.frame==t->frame && p.revision==revision && p.format==0u && /* original ARGB32 */
+        p.width==surface->width && p.height==surface->height && p.filter<=1u &&
+        wrap(p.wrap_u) && wrap(p.wrap_v) && ((*out=p),1);
+}
+
+static CupOpeningRtState3ds *source_state(CupOpeningEffectTargets3ds *s,const CupOpeningChainStep *x)
+{
+    CupOpeningRtState3ds *r=x->index?&s->intermediate_state:&s->source_state;
+    return (!x->index || s->leased) && same_target(r->target,x->source) &&
+        r->generation==x->scene->generation && r->epoch==x->scene->epoch &&
+        r->frame==x->scene->frame && r->revision==x->plan->revision ? r : 0;
+}
 static int plan(void *v,const CupOpeningSceneTargets *t,CupOpeningChainPlan *out)
 {
     CupOpeningEffectTargets3ds *s=v;
@@ -95,14 +121,21 @@ static int plan(void *v,const CupOpeningSceneTargets *t,CupOpeningChainPlan *out
     uint8_t count=0,order[2]={0};
     s->busy=1;
     const int observed=s->renderer.observe(s->renderer.context,t,&count,order);
+    CupOpeningRtState3ds a={0},b={0};
+    const int authorized=observed==1 && count<=2 &&
+        (!count || describe_target(s,t,(CupOpeningChainTarget){before.source,src.rgba},&src,rev,&a)) &&
+        (count!=2 || (scratch(s,t,&d) && describe_target(s,t,
+            (CupOpeningChainTarget){s->intermediate_texture,s->intermediate.rgba},&s->intermediate,rev,&b)));
     s->busy=0;
-    if (observed!=1 || count>2 || s->pass->cpu->busy || s->pass->cpu->current || s->pass->scanout->staged.frame || !frame(s,t,&after) || !rev || rev!=s->registry->scene_revision ||
+    if (!authorized || observed!=1 || count>2 || s->pass->cpu->busy || s->pass->cpu->current || s->pass->scanout->staged.frame || !frame(s,t,&after) || !rev || rev!=s->registry->scene_revision ||
         t->frame!=before.frame || t->generation!=before.generation || t->epoch!=before.epoch ||
         t->effect!=before.effect || t->source!=before.source || t->destination!=before.destination ||
         !same_view(&src,&s->pass->source) || !same_view(&d,&after) ||
         (count==2 && !scratch(s,t,&d))) return 0;
     s->ticket=before;
     s->source=src;
+    s->source_state=a;
+    s->intermediate_state=b;
     s->destination=d;
     s->issued=(CupOpeningChainPlan){.generation=t->generation,.epoch=t->epoch,.frame=t->frame,.revision=rev,
         .count=count,.order={order[0],order[1]},.source={t->source,src.rgba},
@@ -156,6 +189,11 @@ static int grain_sample(void *v,const CupOpeningCpuTicket *t,const CupOpeningSam
     if (!out || !grain_ticket(g,t) ||
         !cup_opening_camera_pass_3ds_describe_rows(g->owner->pass,t,route,texture,&g->mip,&result) ||
         !grain_ticket(g,t)) return 0;
+    const CupOpeningRtState3ds *p=source_state(g->owner,g->step);
+    if (!p) return 0;
+    const uint8_t expected=p->filter?CUP_OPENING_LINEAR:CUP_OPENING_POINT;
+    if (result.wrap_u!=wrap(p->wrap_u) || result.wrap_v!=wrap(p->wrap_v) ||
+        result.min_filter!=expected || result.mag_filter!=expected) return 0;
     *out=result;
     return 1;
 }
@@ -297,6 +335,22 @@ static int blur_extent(BlurScope *b,unsigned char *source,uint32_t *out,int heig
 }
 static int blur_width(void *v,unsigned char *source,uint32_t *out){return blur_extent(v,source,out,0);}
 static int blur_height(void *v,unsigned char *source,uint32_t *out){return blur_extent(v,source,out,1);}
+static int blur_format(void *v,unsigned char *source,uint32_t *out)
+{
+    BlurScope *b=v;
+    CupOpeningRtState3ds *state=source_state(b->owner,b->step);
+    if (!out || !state || source!=state->target.texture || !blur_current(b)) return 0;
+    *out=state->format;
+    return 1;
+}
+static int blur_set_filter(void *v,unsigned char *source,uint32_t filter)
+{
+    BlurScope *b=v;
+    CupOpeningRtState3ds *state=source_state(b->owner,b->step);
+    if (filter!=1u || !state || source!=state->target.texture || !blur_current(b)) return 0;
+    state->filter=(uint8_t)filter;
+    return 1;
+}
 static int blur_settings(void *v,unsigned char **out)
 {
     BlurScope *b=v;
@@ -335,6 +389,9 @@ static int draw_blur(CupOpeningEffectTargets3ds *s,const CupOpeningChainStep *x,
     BlurScope scope={.owner=s,.step=x,.source=src};
     if (s->renderer.blur(s->renderer.context,x,src,dst,&r,&b)!=1 || !blur_current(&scope) ||
         !r || r->busy || !b || b->busy || !s->renderer.blur_material) return 0;
+    CupOpeningRtState3ds *rt=source_state(s,x);
+    if (!rt) return 0;
+    const CupOpeningBlurSubmit prior_submit=*b;
     const CupOpeningBlurStateOps state={&scope,blur_original_settings,blur_player_flag,blur_player_data,blur_current};
     if (!cup_opening_blur_state_bind(&scope.state,&state)) return 0;
     const CupOpeningBlurRender prior=*r;
@@ -342,6 +399,11 @@ static int draw_blur(CupOpeningEffectTargets3ds *s,const CupOpeningChainStep *x,
     r->resources=blur_check;
     r->width=blur_width;
     r->height=blur_height;
+    r->format=blur_format;
+    r->set_filter=blur_set_filter;
+    b->camera_filter=&rt->filter;
+    b->camera_wrap_u=wrap(rt->wrap_u);
+    b->camera_wrap_v=wrap(rt->wrap_v);
     r->settings=blur_settings;
     r->filter=blur_filter;
     r->brightness=blur_brightness;
@@ -359,6 +421,7 @@ static int draw_blur(CupOpeningEffectTargets3ds *s,const CupOpeningChainStep *x,
         x->component,x->source.texture,x->destination.texture,src,dst,protected,
         sizeof protected/sizeof *protected,blur_current,&scope);
     *r=prior;
+    *b=prior_submit;
     return ok;
 }
 
@@ -429,7 +492,7 @@ int cup_opening_effect_targets_3ds_bind(CupOpeningEffectTargets3ds *s,CupOpening
         !rows(surface) || !i || !renderer || !renderer->observe || !renderer->grain_plain || !renderer->blur || !renderer->blur_temporary ||
         renderer->blur_temporary->owner!=renderer->blur_temporary ||
         renderer->blur_temporary->wrapper==i || !renderer->blur_material ||
-        !renderer->player_in_game || !renderer->player_data || !out)
+        !renderer->player_in_game || !renderer->player_data || !renderer->describe_target || !out)
         return 0;
     *s=(CupOpeningEffectTargets3ds){.owner=s,.pass=p,.registry=r,.renderer=*renderer,
         .intermediate_texture=i,.intermediate=*surface};

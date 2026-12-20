@@ -12,6 +12,7 @@ static CupOpeningTargets3ds registry={.owner=&registry,.scanout=&scanout,.offscr
     .fx_rgba=buf[7],.fx_rgba_bytes=N,.scene_revision=9};
 static CupOpeningSubmitCpu cpu={.output_context=&registry,.admit_output=cup_opening_targets_3ds_output};
 static unsigned count=2,lose_frame,mutate,grain_calls,blur_calls,grain_has_material=1,bad_grain;
+static uint32_t claimed_format,observed_revision_delta,wrong_sampling;
 static CupOpeningEffectTargets3ds *grain_owner;
 static unsigned char settings_data,material;
 static CupStartFxRender unity;
@@ -94,12 +95,17 @@ int cup_opening_blur_pool_run(CupOpeningBlurPool *p,CupOpeningBlurRender *r,CupO
     assert(f==scene.targets.frame && e==scene.targets.epoch && effect==&blur);
     assert(from==received_from && to==received_to && current(ctx));
     unsigned char *data=0;
-    uint32_t ready=0,w=0,h=0,filter=9;
+    uint32_t ready=0,w=0,h=0,filter=9,format=17;
     assert(r->state_context && r->resources(r->state_context,effect,&ready) && ready==1);
     assert(r->width(r->state_context,from,&w) && w==400);
     assert(r->height(r->state_context,from,&h) && h==240);
     assert(r->settings(r->state_context,&data) && data==&settings_data);
     assert(r->filter(r->state_context,data,&filter) && filter==0);
+    assert(r->format(r->state_context,from,&format) && format==0);
+    assert(!r->format(r->state_context,to,&format));
+    assert(!r->set_filter(r->state_context,from,2) && !r->set_filter(r->state_context,to,1));
+    assert(b->camera_filter && *b->camera_filter==0);
+    assert(r->set_filter(r->state_context,from,1) && *b->camera_filter==1);
     ++blur_calls;
     if (mutate) lose_frame=1;
     return 1;
@@ -110,6 +116,15 @@ static int observe(void *ctx,const CupOpeningSceneTargets *t,uint8_t *n,uint8_t 
     *n=count;
     if (count) order[0]=CUP_OPENING_EFFECT_GRAIN;
     if (count==2) order[1]=CUP_OPENING_EFFECT_BLUR;
+    return 1;
+}
+static int describe_target(void *ctx,const CupOpeningSceneTargets *t,const CupOpeningChainTarget *target,
+    CupOpeningRtState3ds *out)
+{
+    assert(ctx==&count && t==&scene.targets && target && target->texture && target->backing);
+    *out=(CupOpeningRtState3ds){*target,t->generation,t->epoch,t->frame,
+        registry.scene_revision+observed_revision_delta,400,240,claimed_format,CUP_OPENING_RT_PROOF,
+        0,1,1};
     return 1;
 }
 static int attest(void *ctx,const CupOpeningSceneTargets *t,uint32_t *proof)
@@ -134,7 +149,8 @@ int cup_opening_camera_pass_3ds_describe_rows(CupOpeningCameraPass3ds *p,const C
     const CupOpeningSampleRoute *route,const unsigned char *texture,const CupOpeningMip *m,CupOpeningSampler *out)
 {
     assert(p && t && route && texture==t->source && m->pixels);
-    *out=(CupOpeningSampler){.mips=m,.count=1};
+    *out=(CupOpeningSampler){.mips=m,.count=1,.wrap_u=CUP_OPENING_CLAMP,.wrap_v=CUP_OPENING_CLAMP,
+        .min_filter=wrong_sampling?CUP_OPENING_LINEAR:CUP_OPENING_POINT,.mag_filter=CUP_OPENING_POINT};
     return 1;
 }
 int cup_opening_submit_cpu(void *ctx,uint32_t g,uint32_t e,unsigned char *src,unsigned char *dst,
@@ -149,7 +165,14 @@ int cup_opening_submit_cpu(void *ctx,uint32_t g,uint32_t e,unsigned char *src,un
     cpu.current=&t;
     assert(cup_opening_effect_targets_3ds_grain_views(grain_owner,&t,&from,&to));
     assert(!cup_opening_effect_targets_3ds_grain_views(grain_owner,&forged,&from,&to));
-    assert(cpu.source_view(cpu.source_context,&t,&route,src,&sample) && sample.mips->pixels==from.rgba);
+    const int sampled=cpu.source_view(cpu.source_context,&t,&route,src,&sample);
+    if (wrong_sampling) {
+        assert(!sampled);
+        cpu.busy=0;
+        cpu.current=0;
+        return 0;
+    }
+    assert(sampled && sample.mips->pixels==from.rgba);
     assert(!cpu.admit_output(cpu.output_context,&t,&wrong));
     assert(cpu.admit_output(cpu.output_context,&t,&to));
     to.rgba[0]=from.rgba[0]+1;
@@ -195,7 +218,7 @@ int main(void)
     CupOpeningCameraPass3ds p={.owner=&p,.cpu=&cpu,.scanout=&scanout,.offscreen=&offscreen,
         .attest_plain=attest,.source=raster(buf[0])};
     CupOpeningEffectTargets3ds s={0},alias={0};
-    const CupOpeningEffectRenderer3ds renderer={&count,observe,grain_plain,draw_blur,&pool,&blur_material,player_flag,player_data};
+    const CupOpeningEffectRenderer3ds renderer={&count,observe,grain_plain,draw_blur,&pool,&blur_material,player_flag,player_data,describe_target};
     CupOpeningChainOps v={0},bad={0};
     CupOpeningRasterSurface mid=raster(intermediate),bad_mid=raster(buf[6]+16);
     assert(cup_opening_effect_targets_3ds_bind(&s,&p,&registry,&tmp_rt,&mid,&renderer,&v));
@@ -209,6 +232,12 @@ int main(void)
     CupOpeningChainPlan a={0},fake;
     CupOpeningRasterSurface out={0};
     assert(!bad.plan(bad.context,t,&a) && !a.intermediate_lease);
+    claimed_format=2;
+    assert(!v.plan(v.context,t,&a));
+    claimed_format=0;
+    observed_revision_delta=1;
+    assert(!v.plan(v.context,t,&a));
+    observed_revision_delta=0;
     assert(v.plan(v.context,t,&a) && a.intermediate_lease==5 && v.active(v.context,t,&a,1));
     assert(!v.plan(v.context,t,&fake) && !v.view(v.context,t,&a.intermediate,&mid));
     fake=a; fake.revision++;
@@ -218,7 +247,8 @@ int main(void)
     buf[0][0]=44;
     assert(!v.step(v.context,&b,&out));
     assert(v.step(v.context,&g,&out) && v.view(v.context,t,&a.intermediate,&out) && out.rgba[0]==45);
-    assert(v.step(v.context,&b,&out) && v.view(v.context,t,&a.destination,&out) && out.rgba[0]==46);
+    assert(v.step(v.context,&b,&out) && !submit.camera_filter && s.intermediate_state.filter==1 &&
+        s.source_state.filter==0 && v.view(v.context,t,&a.destination,&out) && out.rgba[0]==46);
     assert(cpu.output_context==&registry && !cpu.publish && !cpu.source_view && !s.grain);
     assert(!v.retire(v.context,t,6) && v.retire(v.context,t,5) && !v.retire(v.context,t,5));
     scanout.staged=*t;
@@ -253,5 +283,9 @@ int main(void)
     bad_grain=1;
     assert(v.plan(v.context,t,&a) && !v.step(v.context,&g,&out));
     assert(cpu.output_context==&registry && !cpu.publish && !cpu.source_view && !s.grain);
+    lose_frame=bad_grain=0;
+    flow.parent_frame=flow.frame=cpu.frame=scene.targets.frame=11;
+    wrong_sampling=1;
+    assert(v.plan(v.context,t,&a) && !v.step(v.context,&g,&out));
     return 0;
 }

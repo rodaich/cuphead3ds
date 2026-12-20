@@ -5,6 +5,15 @@
 #include "cuphead_opening_blur_pool.h"
 #include "cuphead_opening_blur_state.h"
 
+enum { CUP_OPENING_RT_LINEAR_RGBA8=1u,CUP_OPENING_RT_ORDINARY_2D=2u,
+       CUP_OPENING_RT_SAMPLER_COHERENT=4u,CUP_OPENING_RT_PROOF=7u };
+typedef struct {
+    CupOpeningChainTarget target;
+    uint32_t generation,epoch,frame,revision;
+    uint32_t width,height,format,proof;
+    uint8_t filter,wrap_u,wrap_v; /* Unity FilterMode 0=Point,1=Bilinear; Unity TextureWrapMode numeric values */
+} CupOpeningRtState3ds;
+
 /* The original renderer supplies observed order and live draw state, not a
  * guessed order. The descriptors belong to this synchronous draw and must
  * not be retained. Only the supplied destination may receive output.
@@ -23,6 +32,10 @@ typedef struct {
        data for the original out-of-game return. */
     int (*player_in_game)(void *,uint32_t *);
     int (*player_data)(void *,unsigned char **);
+    /* Exact live properties of the source and inter-effect wrappers; proof
+       is scoped to the current original camera binding and row storage. */
+    int (*describe_target)(void *,const CupOpeningSceneTargets *,const CupOpeningChainTarget *,
+                           CupOpeningRtState3ds *);
 } CupOpeningEffectRenderer3ds;
 
 struct CupOpeningGrainScope3ds;
@@ -36,6 +49,7 @@ typedef struct CupOpeningEffectTargets3ds {
     CupOpeningRasterSurface intermediate,source,destination;
     CupOpeningSceneTargets ticket;
     CupOpeningChainPlan issued;
+    CupOpeningRtState3ds source_state,intermediate_state;
     struct CupOpeningGrainScope3ds *grain;
     uint8_t consumed,leased,busy,failed;
 } CupOpeningEffectTargets3ds;

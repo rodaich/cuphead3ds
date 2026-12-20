@@ -74,6 +74,25 @@ def prove(md,methods,digest):
              any(f.row is field for f in at(tables,"TypeDef",owner).FieldList))
     core_pe=md.load(md.directory/"UnityEngine.CoreModule.dll")
     core=core_pe.net.mdtables
+    # Engine enum values are a CLR contract, not the byte values of the
+    # native sampler ABI. Never infer the RenderTexture format from RGBA rows.
+    for enum,values in (
+        ("UnityEngine.RenderTextureFormat",{"ARGB32":0}),
+        ("UnityEngine.FilterMode",{"Point":0,"Bilinear":1,"Trilinear":2}),
+        ("UnityEngine.TextureWrapMode",{"Repeat":0,"Clamp":1,"Mirror":2,"MirrorOnce":3}),
+        ("UnityEngine.Rendering.TextureDimension",{"Tex2D":2}),
+    ):
+        owners=[t for t in rows(core,"TypeDef") if type_name(t)==enum]
+        need(len(owners)==1)
+        owner=owners[0]
+        need(table_name(owner.Extends)=="TypeRef" and type_name(owner.Extends.row)=="System.Enum")
+        fields={str(x.row.Name):x.row for x in owner.FieldList}
+        need("value__" in fields and blob(fields["value__"].Signature)==b"\x06\x08")
+        for key,value in values.items():
+            f=fields.get(key)
+            const=[c for c in rows(core,"Constant") if table_name(c.Parent)=="Field" and c.Parent.row is f]
+            need(f is not None and f.Flags.fdLiteral and len(const)==1 and const[0].Type==8 and
+                 blob(const[0].Value)==value.to_bytes(4,"little"))
     pow_method=exact_method(core,0x75,0x9c4,"Pow","00020c0c0c")
     code=CilMethodBody(_DnfileMethodBodyReader(core_pe,pow_method))
     need(not code.exception_handlers and sha256(b"".join(i.get_bytes() for i in code.instructions)).hexdigest()==

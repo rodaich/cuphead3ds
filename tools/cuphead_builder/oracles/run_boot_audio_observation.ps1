@@ -194,7 +194,7 @@ try {
                 if ($null -eq $clockGrace) { $clockGrace = [DateTime]::UtcNow.AddSeconds(3) }
                 $clockDone = (Test-CompleteReceipt $openingTime 1024 'cuphead-opening-coroutine-time-v1') -or
                     (Test-Path -LiteralPath "$openingTime.refused" -PathType Leaf)
-                $effectSampled = Test-CompleteReceipt $effectOrder 192 'cuphead-opening-effect-entry-v1 '
+                $effectSampled = Test-CompleteReceipt $effectOrder 256 'cuphead-opening-effect-entry-v2 '
                 if (($clockDone -and $effectSampled) -or [DateTime]::UtcNow -ge $clockGrace) { break }
             }
             if ([DateTime]::UtcNow -ge $eventGrace) { break }

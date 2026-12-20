@@ -72,8 +72,8 @@ static int original(CupOpeningBlurRender *s,uint32_t frame,uint32_t epoch,
     vector[1]=bits(mul(number(size^0x80000000u),scale));
     if (!SETTINGS() || !STATE(brightness,data,&brightness) ||
         !STATE(pow,0x3fb33333u,brightness^0x80000000u,&vector[2]) ||
-        !STATE(vector,mat,key,vector) || !CALL(set_filter,src,1u) ||
-        !STATE(width,src,&w) || !STATE(height,src,&h) || !dim(w) || !dim(h) || !CALL(format,src,&fmt) ||
+        !STATE(vector,mat,key,vector) || !STATE(set_filter,src,1u) ||
+        !STATE(width,src,&w) || !STATE(height,src,&h) || !dim(w) || !dim(h) || !STATE(format,src,&fmt) ||
         !(s->acquire(targets,w,h,0u,fmt,&temp,&lease)==1 && CURRENT()) || !lease || !temp || temp==src || temp==dst) goto done;
     if (!cup_rt_matches_payload(effect,CUP_OPENING_BLUR_GAMMA,20u) || !(mat=material(effect))) goto done;
     if (draw && mat!=vector_owner) goto done;

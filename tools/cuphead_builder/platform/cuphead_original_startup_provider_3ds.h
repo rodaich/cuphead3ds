@@ -54,9 +54,12 @@ int cup_startup_provider_mount_3ds_close(CupStartupProviderMount3ds *,CupOrigina
  * after the camera consumers stop. Bind a separate CPU buffer to the Blur
  * temporary pool via cup_opening_blur_pool_bind, then close the pool before
  * freeing its buffer. Do not use the Blur internal temporary as the retained
- * inter-effect target. The original format callback must attest ARGB32 for
+ * inter-effect target. The original target descriptor must attest ARGB32 for
  * the actual step source (including the intermediate), not infer it from
- * the byte layout. Read the pooled per-pass views to supply exact IA/target
+ * the byte layout. Publish the same-frame original RT format, wraps, and
+ * filter via describe_target for each real sampled wrapper. The native
+ * owner changes only that wrapper's live scoped filter at the original
+ * set_filterMode site and validates the shader's actual resolved sampler. Read the pooled per-pass views to supply exact IA/target
  * and source sampling state. Bind the exact same Blur material owner as
  * the camera lifecycle. PlayerData.inGame and get_Data must come from the
  * same original PlayerData runtime used by title boot, not copied flags.
