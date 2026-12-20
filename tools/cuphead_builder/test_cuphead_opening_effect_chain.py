@@ -14,15 +14,13 @@ class EffectChainTest(unittest.TestCase):
         fixture=native/"tests"/"opening_effect_chain_fixture.c"
         files=("cuphead_opening_effect_chain.c","cuphead_scene_membership.c")
         with TemporaryDirectory(prefix="cuphead-effect-chain-") as work:
-            exe=Path(work)/"test"
-            result=subprocess.run(["cc","-std=c11","-O2","-Wall","-Wextra","-Werror",
-                            "-fsanitize=undefined","-fno-sanitize-recover=undefined",
+            exe=Path(work)/("test.exe" if os.name=="nt" else "test")
+            sanitizer=[] if os.name=="nt" else ["-fsanitize=undefined","-fno-sanitize-recover=undefined"]
+            subprocess.run(["cc","-std=c11","-O2","-Wall","-Wextra","-Werror",*sanitizer,
                             "-I",native,fixture,*(native/n for n in files),
                             native/"cuphead_object_arena.c",native/"cuphead_unity_objects.c","-o",exe],
-                           check=True,capture_output=True)
-            self.assertEqual(result.returncode,0)
-            test=subprocess.run([exe],capture_output=True)
-            self.assertEqual(test.returncode,0,"effect-chain fixture stage")
+                           check=True)
+            subprocess.run([exe],check=True)
         if os.getenv("ARM11_CC"):
             run_private_arm11("#define CUP_CHAIN_ARM 1\n"+fixture.read_text(),
                 shlex.split(os.environ["ARM11_CC"]),extra_sources=files)

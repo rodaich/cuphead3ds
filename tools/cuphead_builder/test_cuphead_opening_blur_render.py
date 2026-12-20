@@ -17,11 +17,12 @@ def run_state(binding):
     with TemporaryDirectory(prefix="cuphead-blur-state-") as tmp:
         tmp=Path(tmp)
         (tmp/"state-binding.c").write_bytes(binding)
-        subprocess.run(["cc","-std=c11","-Wall","-Wextra","-Werror","-fsanitize=undefined",
-                        "-fno-sanitize-recover=undefined","-I",native,tmp/"state-binding.c",
+        exe=tmp/("test.exe" if os.name=="nt" else "test")
+        sanitizer=[] if os.name=="nt" else ["-fsanitize=undefined","-fno-sanitize-recover=undefined"]
+        subprocess.run(["cc","-std=c11","-Wall","-Wextra","-Werror",*sanitizer,"-I",native,tmp/"state-binding.c",
                         native/"tests/opening_blur_state_fixture.c",native/"cuphead_opening_blur_state.c",
-                        native/"cuphead_object_arena.c","-lm","-o",tmp/"test"],check=True)
-        subprocess.run([tmp/"test"],check=True)
+                        native/"cuphead_object_arena.c","-lm","-o",exe],check=True)
+        subprocess.run([exe],check=True)
 
 class BlurRenderTest(unittest.TestCase):
     def test_settings_state(self):
