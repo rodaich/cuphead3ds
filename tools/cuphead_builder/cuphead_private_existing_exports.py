@@ -21,14 +21,43 @@ GAME="Assembly-CSharp.dll"
 NATIVE=Path(__file__).resolve().with_name("native")
 
 
+TRANSFORM_INPUTS={
+    GAME:(0x06000a11,0x06000a13,0x06000a15,0x06000a17,0x06000a1a),
+    "UnityEngine.CoreModule.dll":(0x060008c4,0x060008f2,0x060008f3,0x06000908),
+    "mscorlib.dll":(0x060006b3,0x060006b4,0x060006b5),
+}
+
+
+def read_transform_records(methods):
+    """Collect the audited slice in one pass; preserve per-assembly ambiguity checks."""
+    wanted={(assembly,token) for assembly,tokens in TRANSFORM_INPUTS.items() for token in tokens}
+    selected={}
+    seen={assembly:set() for assembly in TRANSFORM_INPUTS}
+    with methods.open(encoding="utf-8") as stream:
+        for line in stream:
+            if not line.strip():
+                continue
+            record=json.loads(line)
+            assembly=record.get("assembly")
+            if assembly not in seen:
+                continue
+            token=aot.method_id(record["metadata_token"])
+            if token in seen[assembly]:
+                raise ValueError("private_transform_ambiguous_method")
+            seen[assembly].add(token)
+            key=(assembly,token)
+            if key in wanted:
+                selected[key]=record
+    if selected.keys()!=wanted:
+        raise ValueError("private_transform_missing_method")
+    return [selected[assembly,token] for assembly,tokens in TRANSFORM_INPUTS.items() for token in tokens]
+
+
 def compile_transform(methods,index,output,cc):
     """Use the original-source transform audit's existing layout contract."""
     if output.exists() or output.is_symlink():
         raise FileExistsError(output)
-    # Match the existing original-source regression's scoped audit inputs.
-    game=aot.read_methods(methods,GAME)
-    engine=aot.read_methods(methods,"UnityEngine.CoreModule.dll")
-    clr=aot.read_methods(methods,"mscorlib.dll")
+    records=read_transform_records(methods)
     types=json.loads(index.read_text(encoding="utf-8"))
     selected={
         "classes":[c for c in types["classes"] if
@@ -46,9 +75,6 @@ def compile_transform(methods,index,output,cc):
             value_types={"0x01000008":12},unity_registry=True,
             nullable_float=False,transform_helpers=True)),encoding="utf-8")
         scoped=tmp/"methods.jsonl"
-        records=[game[t] for t in (0x06000a11,0x06000a13,0x06000a15,0x06000a17,0x06000a1a)]
-        records += [engine[t] for t in (0x060008c4,0x060008f2,0x060008f3,0x06000908)]
-        records += [clr[t] for t in (0x060006b3,0x060006b4,0x060006b5)]
         scoped.write_text("".join(json.dumps(r)+"\n" for r in records),encoding="utf-8")
         scoped_index=tmp/"types.json"
         scoped_index.write_text(json.dumps(selected),encoding="utf-8")
