@@ -108,10 +108,12 @@ class LocalTitleTests(unittest.TestCase):
         self.assertFalse(self.output.exists())
 
     def test_scans_locally_if_missing_audit_and_rolls_back_partial_output(self):
-        def scan(managed,output):
+        def scan(managed,output,*,assembly_filename):
             self.assertEqual(managed,self.data/"Managed")
+            self.assertEqual(assembly_filename,self.assembly.name)
             (output/"methods.jsonl").write_text("fixture",encoding="ascii")
-            return dict(dnfile_available=True,dncil_available=True,methods_with_il=1,il_dump="methods.jsonl")
+            return dict(dnfile_available=True,dncil_available=True,methods_with_il=1,il_dump="methods.jsonl",
+                        assemblies=[{"sha256":local.file_sha(self.assembly)}])
         with patch.object(local.structure,"main",side_effect=self.title_structure), \
              patch.object(local.preload,"main",return_value=1) as preload, \
              patch.object(local.scan,"scan_managed_assemblies",side_effect=scan):

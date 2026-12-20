@@ -5,7 +5,7 @@ import unittest
 from types import SimpleNamespace
 from unittest.mock import patch
 
-from cuphead_deep_scan import _resolve_il_operand, discover_unity_containers, scan_unity_containers
+from cuphead_deep_scan import _resolve_il_operand, discover_unity_containers, scan_unity_containers, scan_managed_assemblies
 
 
 class DeepUnityDiscoveryTests(unittest.TestCase):
@@ -109,6 +109,27 @@ class DeepUnityDiscoveryTests(unittest.TestCase):
             self.assertEqual(component["script_external_path"], "archive:/CAB-scripts/CAB-scripts")
             self.assertEqual(component["script_path_id"], 5)
 
+
+
+class SelectiveManagedScanTests(unittest.TestCase):
+    def test_exact_direct_child_without_scanning_dependencies(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root=pathlib.Path(tmp)
+            managed=root/"Managed"
+            (managed/"nested").mkdir(parents=True)
+            for name in ("Assembly-CSharp.dll","other.dll","nested/Assembly-CSharp.dll"):
+                (managed/name).write_bytes(name.encode("ascii"))
+            with patch("cuphead_deep_scan.dnfile",None):
+                result=scan_managed_assemblies(managed,root,assembly_filename="Assembly-CSharp.dll")
+                self.assertEqual([row["file"] for row in result["assemblies"]],["Assembly-CSharp.dll"])
+                full=scan_managed_assemblies(managed,root)
+                self.assertEqual(len(full["assemblies"]),3)
+                for name in ("nested/Assembly-CSharp.dll","../Assembly-CSharp.dll","C:Assembly-CSharp.dll"):
+                    with self.subTest(name=name), self.assertRaises(ValueError):
+                        scan_managed_assemblies(managed,root,assembly_filename=name)
+                missing=scan_managed_assemblies(managed,root,assembly_filename="missing.dll")
+                self.assertFalse(missing["assemblies"])
+                self.assertTrue(missing["errors"])
 
 
 class MethodSpecMetadataTests(unittest.TestCase):

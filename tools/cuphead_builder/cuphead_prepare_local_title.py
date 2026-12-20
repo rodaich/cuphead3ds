@@ -162,9 +162,12 @@ def prepare(installation,output,*,bundle_root=None,methods=None,arm11_cc=None,
             scratch=Path(scratch)
             if methods is None:
                 phase="managed_methods"
-                result=scan.scan_managed_assemblies(managed,scratch)
+                # Title/scene-0 proofs read game CIL only. Their separate
+                # metadata resolvers still use original referenced DLLs in place.
+                result=scan.scan_managed_assemblies(managed,scratch,assembly_filename=assembly.name)
                 need(result["dnfile_available"] and result["dncil_available"] and
-                     result["methods_with_il"]>0,phase)
+                     result["methods_with_il"]>0 and len(result["assemblies"])==1 and
+                     result["assemblies"][0]["sha256"]==image,phase)
                 methods=scratch/result["il_dump"]
             else:
                 phase="managed_methods"

@@ -442,8 +442,8 @@ def _resolve_il_operand(pe, operand, method_owners=None, field_owners=None, fiel
     return str(operand)
 
 
-def scan_managed_assemblies(folder: pathlib.Path, output_dir: pathlib.Path):
-    """Extract assembly/type/field/method metadata and decoded CIL bodies as JSONL."""
+def scan_managed_assemblies(folder: pathlib.Path, output_dir: pathlib.Path, *, assembly_filename=None):
+    """Extract metadata and CIL JSONL, optionally from one exact direct child."""
     result = {
         "dnfile_available": dnfile is not None,
         "dncil_available": CilMethodBody is not None,
@@ -456,8 +456,20 @@ def scan_managed_assemblies(folder: pathlib.Path, output_dir: pathlib.Path):
     if not folder.is_dir():
         result["errors"].append({"folder": str(folder), "error": "Managed directory not found"})
         return result
+    if assembly_filename is None:
+        assembly_paths=sorted(folder.rglob("*.dll"))
+    else:
+        if (not isinstance(assembly_filename,str) or "/" in assembly_filename or
+            "\\" in assembly_filename or pathlib.PurePath(assembly_filename).suffix!=".dll" or
+            pathlib.PureWindowsPath(assembly_filename).drive):
+            raise ValueError("expected an exact managed assembly filename")
+        candidate=folder/assembly_filename
+        if not candidate.is_file() or candidate.is_symlink():
+            result["errors"].append({"error":"Selected managed assembly is unavailable"})
+            return result
+        assembly_paths=(candidate,)
     with il_path.open("w", encoding="utf-8") as il_file:
-        for assembly_path in sorted(folder.rglob("*.dll")):
+        for assembly_path in assembly_paths:
             item = {
                 "file": str(assembly_path.relative_to(folder)),
                 "size": assembly_path.stat().st_size,
