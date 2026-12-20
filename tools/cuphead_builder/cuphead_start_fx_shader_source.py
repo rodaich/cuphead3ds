@@ -457,6 +457,7 @@ def main(argv=None):
     parser.add_argument("--private-camera-forest-source",type=Path)
     parser.add_argument("--private-camera-clone-source",type=Path)
     parser.add_argument("--private-grain-source",type=Path)
+    parser.add_argument("--private-blur-source",type=Path)
     parser.add_argument("--private-shader-identity-source",type=Path)
     parser.add_argument("--private-dxbc-index",type=Path)
     parser.add_argument("--picasso")
@@ -489,6 +490,9 @@ def main(argv=None):
                 if args.private_camera_clone_source and args.private_grain_source:
                     from .cuphead_opening_camera_lifecycle import prove as prove_lifecycle
                     prove_lifecycle(metadata,original_methods,image)
+                if args.private_blur_source:
+                    from .cuphead_start_fx_resources_arm import prove as prove_blur_layout
+                    prove_blur_layout(metadata,original_methods,image)
             finally:
                 metadata.close()
         if args.arm11_cc:
@@ -526,6 +530,11 @@ def main(argv=None):
                          camera_prefab_root=camera_source["root"],camera_prefab_owners=len(camera_source["owners"]),
                          setup_layout=setup,cache_layout=cache,cuphead_renderer_layout=cuphead_layout)
             exclusive_write(args.private_receipt,json.dumps(receipt,allow_nan=False).encode("utf-8")+b"\n")
+            if args.private_blur_source:
+                from .cuphead_opening_blur_source import source as blur_source, emit as emit_blur
+                with phase("blur_source"):
+                    exclusive_write(args.private_blur_source,emit_blur(blur_source(resources,data,camera_source)))
+                print("Original opening BlurGamma source: fields=true shader_key=true rendering=false")
             if args.private_grain_source:
                 from .cuphead_opening_grain_source import emit as emit_grain,layout as grain_layout
                 from .cuphead_playerinput_layout import playerinput_layout_from_metadata

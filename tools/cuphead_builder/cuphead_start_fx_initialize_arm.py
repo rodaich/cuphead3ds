@@ -14,6 +14,7 @@ BASE="UnityStandardAssets.ImageEffects.PostEffectsBase"
 BODIES={
     0x06000d54:(0x3e2,"Initialize","2001011d1280a5","b6334b5f0a95d35e3db8254059e72575f15afdbde79a9db8393492e7a849e2c3"),
     0x06000d55:(0x3e2,"animate_cr","20001251","4fdc4bc64173c50a31fd0743584b2eb3c61fb91fa703fedc397f275a960959d0"),
+    0x06000d4c:(0x3df,"OnDisable","200001","caf4e5f0041ee9506e49d7da75923de1b813253f4dedeb3182a8d8dcbb00f386"),
     0x06000d58:(0x3e2,"OnDisable","200001","1901f8e19487f60e705fd310ed9cb3f621332f4de81735285a92a4130c2c1469"),
     0x0600523a:(0xce1,"OnEnable","200001","76f23945f430b1354edca34f03112b59883e1db31b4f62280484bdf925b5c8b4"),
     0x06005b41:(0xe8a,".ctor","200001","35063fe8f70a26e6e6e5b76c461da04bb3d8e0c1d6196a646fdc62780e7259dd"),
@@ -68,6 +69,10 @@ def prove(md,game,digest):
          not any(str(m.row.Name)=="OnEnable" for m in blur.MethodList) and
          blur_abi["object_sizes"]["0x020003df"]==20 and
          (blur_flag["offset"],blur_flag["signature_hex"])==(2,"0602"))
+    blur_material=blur_abi["fields"]["0x040016c1"]
+    need((blur_material["offset"],blur_material["signature_hex"])==(16,"06124d"))
+    exact_body(md.game,game,0x3df,0xd4c,"OnDisable","200001",
+               edges={1:0x040016c1,2:0x0a000163,5:0x040016c1,6:0x0a000634})
     storage=raw.build((GAME,"",FX),canon)
     need(storage["object_sizes"]["0x020003e2"]==96 and storage["object_sizes"]["0x02000ce1"]==4)
     for token,(off,sig,owner) in FIELDS.items():
@@ -157,14 +162,14 @@ int cup_start_fx_on_enable_original(unsigned char *effect)
 int cup_opening_blur_on_enable_original(unsigned char *blur)
 { return fx_on_enable_registered(blur,CUP_OPENING_BLUR_GAMMA,20u); }
 
-static int fx_original_lifecycle(void *opaque,unsigned char *effect,uint32_t enabled)
+static int fx_original_lifecycle_field(void *opaque,unsigned char *effect,uint32_t enabled,uint32_t offset)
 {
     const CupStartFxInitialize *s=opaque;
     if (enabled) {
         fx_original_on_enable_body(effect);
         return 1;
     }
-    unsigned char *material=(unsigned char *)(uintptr_t)fx_init_word(effect+8u);
+    unsigned char *material=(unsigned char *)(uintptr_t)fx_init_word(effect+offset);
     if (!material) return 1;
     uint32_t live=2u;
     const uint32_t g=cup_rt_generation();
@@ -174,6 +179,17 @@ static int fx_original_lifecycle(void *opaque,unsigned char *effect,uint32_t ena
     return !live || (s->destroy_material_immediately &&
                      s->destroy_material_immediately(s->context,material)==1 &&
                      g==cup_rt_generation());
+}
+
+static int fx_original_lifecycle(void *opaque,unsigned char *effect,uint32_t enabled)
+{ return fx_original_lifecycle_field(opaque,effect,enabled,8u); }
+static int blur_original_lifecycle(void *opaque,unsigned char *blur,uint32_t enabled)
+{ return fx_original_lifecycle_field(opaque,blur,enabled,16u); }
+
+int cup_opening_blur_set_enabled_original(const CupStartFxInitialize *s,unsigned char *blur,uint32_t enabled)
+{
+    return s && cup_rt_matches_payload(blur,CUP_OPENING_BLUR_GAMMA,20u) &&
+        cup_u_set_behaviour_enabled_scoped(blur,CUP_OPENING_BLUR_GAMMA,enabled,blur_original_lifecycle,(void *)s);
 }
 
 int cup_start_fx_set_enabled_original(const CupStartFxInitialize *s,unsigned char *effect,uint32_t enabled)

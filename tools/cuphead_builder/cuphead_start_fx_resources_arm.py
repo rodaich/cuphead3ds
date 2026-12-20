@@ -11,6 +11,8 @@ from .cuphead_startup_prefab_source import bound_resource
 from .cuphead_transform_list_proof import at, exact_body
 
 BODIES=(
+    (0x3df,0xd4b,"BlurGamma","CheckResources","200002","17e5d07f7c4aefecb6bac4675a96a096c33abc798e90f23c30e5956ffdb1f0ce",
+     {2:0x0600523e,7:0x040016c0,9:0x040016c1,10:0x06005238,11:0x040016c1,16:0x06005241}),
     (0x3e2,0xd56,init.FX,"CheckResources","200002","0148b4c74dc95f3157cc176d9c4e44b8bf0214aece0e3fe587ee8768ff66d477",
      {2:0x0600523e,7:0x040016cc,9:0x040016cd,10:0x06005238,11:0x040016cd,16:0x06005241}),
     (0xce1,0x5238,init.BASE,"CheckShaderAndCreateMaterial","2002124d12809d124d",
@@ -58,14 +60,20 @@ def prove(md,audit,sha):
 
     from .cuphead_playerinput_layout import playerinput_layout_from_metadata
     from .cuphead_stage_managed_storage import RawStorage
-    fields=RawStorage(md,sha).build((init.GAME,"",init.FX),(playerinput_layout_from_metadata(md,sha),))["fields"]
+    raw=RawStorage(md,sha)
+    canon=(playerinput_layout_from_metadata(md,sha),)
+    blur=raw.build((init.GAME,"","BlurGamma"),canon)["fields"]
+    init.need(tuple((blur[f"0x{rid:08x}"]["offset"],blur[f"0x{rid:08x}"]["signature_hex"])
+                    for rid in (0x040016be,0x040016bf,0x040016c0,0x040016c1))==
+              ((4,"060c"),(8,"0608"),(12,"0612809d"),(16,"06124d")))
+    fields=raw.build((init.GAME,"",init.FX),canon)["fields"]
     init.need(tuple((fields[f"0x{rid:08x}"]["offset"],fields[f"0x{rid:08x}"]["signature_hex"])
                     for rid in (0x040056ad,0x040056ae,0x040056af,0x040016cc,0x040016cd))==
               ((0,"0602"),(1,"0602"),(2,"0602"),(4,"0612809d"),(8,"06124d")))
     return bound_resource(md,audit)
 
 
-def source_camera(installation,key,md,sha,*,bind_grain=False,lifecycle_methods=None):
+def source_camera(installation,key,md,sha,*,bind_grain=False,lifecycle_methods=None,with_blur=False):
     import UnityPy
     from .cuphead_dialoguer_resource import Resources
     if lifecycle_methods is not None:
@@ -100,7 +108,12 @@ def source_camera(installation,key,md,sha,*,bind_grain=False,lifecycle_methods=N
     header=script_header(resources.reader(effect["component"])[1])
     enabled=header.get("m_Enabled")
     init.need(type(enabled) in (int,bool) and enabled in (0,1))
-    return (emit_forest(receipt)+emit_clone(receipt,clone,bind_grain=bind_grain)).decode("ascii")+f"\n#define SOURCE_FX_ENABLED {int(enabled)}u\n"
+    text=(emit_forest(receipt)+emit_clone(receipt,clone,bind_grain=bind_grain)).decode("ascii")
+    text+=f"\n#define SOURCE_FX_ENABLED {int(enabled)}u\n"
+    if with_blur:
+        from .cuphead_opening_blur_source import source, emit as emit_blur
+        text+=emit_blur(source(resources,data,forest)).decode("ascii")
+    return text
 
 
 def emit():
@@ -120,13 +133,15 @@ static unsigned char *fx_resources_ref(const unsigned char *p)
 #define FX_OK(operation,...) (s->operation(s->context,__VA_ARGS__)==1 && g==cup_rt_generation())
 #define FX_BOOL(operation,out,...) (FX_OK(operation,__VA_ARGS__,out) && *(out)<=1u)
 
-static int fx_resources_unsupported(const CupStartFxResources *s,unsigned char *effect,uint32_t g)
+typedef int (*FxEnable)(const CupStartFxInitialize *,unsigned char *,uint32_t);
+
+static int fx_resources_unsupported(const CupStartFxResources *s,unsigned char *effect,uint32_t g,FxEnable enable)
 {
-    if (!cup_start_fx_set_enabled_original(s->lifecycle,effect,0u) || g!=cup_rt_generation()) return 0;
+    if (!enable(s->lifecycle,effect,0u) || g!=cup_rt_generation()) return 0;
     effect[2]=0u;
     return 1;
 }
-static int fx_resources_support(const CupStartFxResources *s,unsigned char *effect,uint32_t g)
+static int fx_resources_support(const CupStartFxResources *s,unsigned char *effect,uint32_t g,FxEnable enable)
 {
     uint32_t hdr=2u,compute=0u,image=2u;
     int32_t level=0;
@@ -139,17 +154,17 @@ static int fx_resources_support(const CupStartFxResources *s,unsigned char *effe
     if (s->lifecycle->supports_image_effects(s->lifecycle->context,&image)!=1 ||
         g!=cup_rt_generation() || image>1u) return 0;
     /* Original CheckResources discards the bool returned by CheckSupport(false). */
-    return image || fx_resources_unsupported(s,effect,g);
+    return image || fx_resources_unsupported(s,effect,g,enable);
 }
 
 static int fx_resources_material(const CupStartFxResources *s,unsigned char *effect,uint32_t g,
-                                 unsigned char *shader,unsigned char *existing,unsigned char **out)
+                                 unsigned char *shader,unsigned char *existing,unsigned char **out,FxEnable enable)
 {
     uint32_t truth=2u,supported=2u,material_live=0u,equal=0u;
     *out=0;
     if (!FX_BOOL(shader_truth,&truth,shader)) return 0;
     if (!truth)
-        return cup_start_fx_set_enabled_original(s->lifecycle,effect,0u) && g==cup_rt_generation();
+        return enable(s->lifecycle,effect,0u) && g==cup_rt_generation();
     if (cup_rt_typeof(shader)!=CUP_U_OPENING_SHADER_ASSET ||
         !FX_BOOL(shader_supported,&supported,shader)) return 0;
     if (supported) {
@@ -166,7 +181,7 @@ static int fx_resources_material(const CupStartFxResources *s,unsigned char *eff
         }
     }
     if (!FX_BOOL(shader_supported,&supported,shader)) return 0; /* Original second query. */
-    if (!supported) return fx_resources_unsupported(s,effect,g);
+    if (!supported) return fx_resources_unsupported(s,effect,g,enable);
     unsigned char *material=0;
     if (!FX_OK(material_create,shader,&material) ||
         cup_rt_typeof(material)!=CUP_U_MATERIAL_INSTANCE ||
@@ -177,26 +192,42 @@ static int fx_resources_material(const CupStartFxResources *s,unsigned char *eff
     return 1;
 }
 
-int cup_start_fx_check_resources_original(void *opaque,unsigned char *effect,uint32_t *ready)
+static int fx_check_resources_bound(const CupStartFxResources *s,unsigned char *effect,uint32_t *ready,
+    uint32_t tag,uint32_t size,uint32_t shader_slot,uint32_t material_slot,FxEnable enable)
 {
-    const CupStartFxResources *s=opaque;
     uint32_t g=cup_rt_generation();
     if (!g || !s || !s->lifecycle || !ready || !s->lifecycle->supports_image_effects ||
         !s->lifecycle->material_truth || !s->supports_render_texture_format ||
         !s->graphics_shader_level || !s->supports_compute_shaders || !s->shader_truth ||
         !s->shader_supported || !s->material_shader || !s->shader_equal ||
         !s->material_create || !s->material_hide_flags ||
-        !cup_rt_matches_payload(effect,CUP_START_FX_COMPONENT,96u) ||
-        !cup_u_is_registered_component(effect,CUP_START_FX_COMPONENT)) return 0;
+        !cup_rt_matches_payload(effect,tag,size) ||
+        !cup_u_is_registered_component(effect,tag)) return 0;
     uint32_t enabled;
-    if (!cup_u_read_current_behaviour_enabled(effect,&enabled) || !fx_resources_support(s,effect,g)) return 0;
+    if (!cup_u_read_current_behaviour_enabled(effect,&enabled) || !fx_resources_support(s,effect,g,enable)) return 0;
     unsigned char *material=0;
-    if (!fx_resources_material(s,effect,g,fx_resources_ref(effect+4),fx_resources_ref(effect+8),&material) ||
-        !cup_rt_store_ref(effect+8,material,CUP_U_MATERIAL_INSTANCE)) return 0;
+    if (!fx_resources_material(s,effect,g,fx_resources_ref(effect+shader_slot),fx_resources_ref(effect+material_slot),&material,enable) ||
+        !cup_rt_store_ref(effect+material_slot,material,CUP_U_MATERIAL_INSTANCE)) return 0;
     /* Original ReportAutoDisable is exactly ret. Read isSupported after storing. */
     if (effect[2]>1u) return 0;
     *ready=effect[2];
     return 1;
+}
+
+int cup_start_fx_check_resources_original(void *opaque,unsigned char *effect,uint32_t *ready)
+{
+    return fx_check_resources_bound(opaque,effect,ready,CUP_START_FX_COMPONENT,96u,4u,8u,
+                                    cup_start_fx_set_enabled_original);
+}
+int cup_opening_blur_check_resources_original(void *opaque,unsigned char *blur,uint32_t *ready)
+{
+    return fx_check_resources_bound(opaque,blur,ready,CUP_OPENING_BLUR_GAMMA,20u,12u,16u,
+                                    cup_opening_blur_set_enabled_original);
+}
+int cup_opening_blur_start_original(const CupStartFxResources *s,unsigned char *blur)
+{
+    uint32_t discarded;
+    return cup_opening_blur_check_resources_original((void *)s,blur,&discarded);
 }
 
 int cup_start_fx_start_original(const CupStartFxResources *s,unsigned char *effect)
@@ -209,11 +240,33 @@ int cup_start_fx_start_original(const CupStartFxResources *s,unsigned char *effe
 '''
 
 
-def verify_arm11(source,initializer,compiler,*,camera=None):
+def verify_arm11(source,initializer,compiler,*,camera=None,blur=False):
     from .cuphead_player_template_native import run_private_arm11
     clone=("#define VERIFY_ORIGINAL_CAMERA 1\n"+camera) if camera else ""
-    run_private_arm11(source+initializer+clone+r"""
+    mode="#define VERIFY_BLUR 1\n" if blur else ""
+    run_private_arm11(source+initializer+clone+mode+r"""
 #include "cuphead_unity_create.h"
+#ifdef VERIFY_BLUR
+#include "cuphead_opening_blur_source.h"
+#define TAG CUP_OPENING_BLUR_GAMMA
+#define BYTES 20u
+#define SHADER_SLOT 12u
+#define MATERIAL_SLOT 16u
+#define START cup_opening_blur_start_original
+#define CHECK cup_opening_blur_check_resources_original
+#define SET_ENABLED cup_opening_blur_set_enabled_original
+#ifndef VERIFY_ORIGINAL_CAMERA
+const CupOpeningBlurSource cup_original_opening_blur_source={0x40000000u,2u,{33}};
+#endif
+#else
+#define TAG CUP_START_FX_COMPONENT
+#define BYTES 96u
+#define SHADER_SLOT 4u
+#define MATERIAL_SLOT 8u
+#define START cup_start_fx_start_original
+#define CHECK cup_start_fx_check_resources_original
+#define SET_ENABLED cup_start_fx_set_enabled_original
+#endif
 static _Alignas(8) unsigned char arena[32768];
 static unsigned char *shader,*material,*fx;
 static uint32_t queries,creates,flags,destroys,compute_calls,image=1,shader_live=1,shader_supported=1;
@@ -243,6 +296,16 @@ static int hide(void *ctx,unsigned char *obj,uint32_t value)
 { (void)ctx; if (obj!=material || value!=52u) return 0; ++flags;return 1; }
 static int destroy(void *ctx,unsigned char *obj)
 { (void)ctx; if (obj!=material || fx[2]!=1u) return 0; ++destroys;return 1; }
+#ifdef VERIFY_BLUR
+static int blur_shader(void *ctx,uint32_t g,const uint8_t *key,unsigned char **out)
+{
+    if (ctx!=shader || g!=cup_rt_generation() || !out) return 0;
+    for (unsigned i=0;i<32;++i)
+        if (key[i]!=cup_original_opening_blur_source.shader_key[i]) return 0;
+    *out=shader;
+    return 1;
+}
+#endif
 int main(void)
 {
     if (!cup_rt_bind_arena(arena,sizeof arena)) return 1;
@@ -252,15 +315,25 @@ int main(void)
     CupOpeningCameraComponents cam;
     if (!cup_original_opening_camera_materialize(cup_rt_generation(),owners,p->owner_count,
           components,p->component_count,&cam)) return 2;
+#ifdef VERIFY_BLUR
+    for (uint32_t i=0;i<p->component_count;++i)
+        if (cup_rt_typeof(components[i])==TAG) {
+            if (fx) return 2;
+            fx=components[i];
+        }
+    if (!fx) return 2;
+    const CupAuthoredBehaviour authored={fx,TAG,1u};
+#else
     fx=cam.effect;
-    const CupAuthoredBehaviour authored={fx,CUP_START_FX_COMPONENT,SOURCE_FX_ENABLED};
+    const CupAuthoredBehaviour authored={fx,TAG,SOURCE_FX_ENABLED};
+#endif
 #else
     unsigned char *go=cup_rt_new(CUP_NATIVE_GAMEOBJECT,4),*tr=cup_rt_new(CUP_NATIVE_TRANSFORM,4);
-    fx=cup_rt_new(CUP_START_FX_COMPONENT,96);
+    fx=cup_rt_new(TAG,BYTES);
     if (!go || !tr || !fx || !cup_u_register(go,go) || !cup_u_register(tr,go) ||
         !cup_u_register(fx,go) || !cup_u_publish_transform_parent(tr,0,CUP_NATIVE_TRANSFORM) ||
         !cup_u_publish_gameobject_active_self(go,1)) return 2;
-    const CupAuthoredBehaviour authored={fx,CUP_START_FX_COMPONENT,1u};
+    const CupAuthoredBehaviour authored={fx,TAG,1u};
 #endif
     const CupStartFxInitialize lifecycle={0,image_effects,material_truth,destroy,0};
     const CupStartFxResources svc={0,&lifecycle,format,graphics,compute,truth,supports,material_shader,
@@ -268,33 +341,50 @@ int main(void)
     shader=cup_rt_new(CUP_U_OPENING_SHADER_ASSET,32u);
     unsigned char *fx_owner=0;
     uint32_t enabled=9;
-    if (!shader || !cup_rt_store_ref(fx+4u,shader,CUP_U_OPENING_SHADER_ASSET) ||
+#ifdef VERIFY_BLUR
+    uint32_t rejected=77u;
+    if (!shader || cup_start_fx_check_resources_original((void *)&svc,fx,&rejected) ||
+        rejected!=77u || cup_opening_blur_hydrate(cup_rt_generation(),fx,
+            &cup_original_opening_blur_source,blur_shader,shader)) return 10;
+    for (unsigned i=0;i<32;++i) shader[i]=cup_original_opening_blur_source.shader_key[i];
+    if (!cup_opening_blur_hydrate(cup_rt_generation(),fx,&cup_original_opening_blur_source,blur_shader,shader) ||
+        cup_opening_blur_hydrate(cup_rt_generation(),fx,&cup_original_opening_blur_source,blur_shader,shader) ||
+        fx_resources_ref(fx+SHADER_SLOT)!=shader) return 11;
+    for (unsigned i=0;i<4;++i)
+        if (fx[4+i]!=(unsigned char)(cup_original_opening_blur_source.blur_size>>(8u*i)) ||
+            fx[8+i]!=(unsigned char)(cup_original_opening_blur_source.iterations>>(8u*i))) return 12;
+#endif
+    if (!shader ||
+#ifndef VERIFY_BLUR
+        !cup_rt_store_ref(fx+SHADER_SLOT,shader,CUP_U_OPENING_SHADER_ASSET) ||
+#endif
 #ifndef VERIFY_ORIGINAL_CAMERA
         !cup_u_restore_authored_behaviour_batch(cup_rt_generation(),&authored,1u) ||
 #endif
         !cup_u_read_authored_behaviour_enabled(fx,&enabled) || enabled!=authored.enabled ||
         !cup_u_read_component_gameobject(fx,&fx_owner) ||
         !cup_u_publish_gameobject_active_self(fx_owner,1u) ||
-        !cup_start_fx_set_enabled_original(&lifecycle,fx,1u)) return 3;
-    if (!cup_start_fx_start_original(&svc,fx) || queries!=2 || creates!=1 || flags!=1 ||
-        fx_resources_ref(fx+8)!=material || fx[0]!=1 || fx[1]!=1 || fx[2]!=1) return 4;
+        !SET_ENABLED(&lifecycle,fx,1u)) return 3;
+    if (!START(&svc,fx) || queries!=2 || creates!=1 || flags!=1 ||
+        fx_resources_ref(fx+MATERIAL_SLOT)!=material || fx[0]!=1 || fx[1]!=1 || fx[2]!=1) return 4;
     uint32_t ready=9;
     level=49;
-    if (!cup_start_fx_check_resources_original((void *)&svc,fx,&ready) || ready!=1 ||
+    if (!CHECK((void *)&svc,fx,&ready) || ready!=1 ||
         queries!=3 || creates!=1 || compute_calls!=1 || fx[1]!=0) return 5;
     shader_supported=0;
-    if (!cup_start_fx_check_resources_original((void *)&svc,fx,&ready) || ready!=0 || queries!=5 ||
-        destroys!=1 || fx_resources_ref(fx+8)!=0 ||
+    if (!CHECK((void *)&svc,fx,&ready) || ready!=0 || queries!=5 ||
+        destroys!=1 || fx_resources_ref(fx+MATERIAL_SLOT)!=0 ||
         !cup_u_read_current_behaviour_enabled(fx,&enabled) || enabled) return 6;
-    if (!cup_start_fx_set_enabled_original(&lifecycle,fx,1u)) return 7;
+    if (!SET_ENABLED(&lifecycle,fx,1u)) return 7;
     shader_live=0;
-    if (!cup_start_fx_check_resources_original((void *)&svc,fx,&ready) || ready!=1 || queries!=5 ||
-        destroys!=1 || fx_resources_ref(fx+8)!=0 ||
+    if (!CHECK((void *)&svc,fx,&ready) || ready!=1 || queries!=5 ||
+        destroys!=1 || fx_resources_ref(fx+MATERIAL_SLOT)!=0 ||
         !cup_u_read_current_behaviour_enabled(fx,&enabled) || enabled) return 8;
     image=0;
-    if (!cup_start_fx_check_resources_original((void *)&svc,fx,&ready) || ready!=0 || queries!=5) return 9;
+    if (!CHECK((void *)&svc,fx,&ready) || ready!=0 || queries!=5) return 9;
     return 0;
 }
-""",compiler,extra_sources=("cuphead_opening_camera_forest.c","cuphead_prefab_materialize.c",
+""",compiler,extra_sources=(("cuphead_opening_camera_forest.c","cuphead_prefab_materialize.c",
                              "cuphead_prefab_reference_boot.c","cuphead_managed_string.c",
-                             "cuphead_unity_scene_view_state.c") if camera else ())
+                             "cuphead_unity_scene_view_state.c") if camera else ())+
+                             (("cuphead_opening_blur_source.c",) if blur else ()))

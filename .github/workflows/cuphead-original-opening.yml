@@ -43,6 +43,8 @@ on:
       - tools/cuphead_builder/cuphead_start_fx_render_arm.py
       - tools/cuphead_builder/cuphead_start_fx_initialize_arm.py
       - tools/cuphead_builder/cuphead_start_fx_resources_arm.py
+      - tools/cuphead_builder/test_cuphead_start_fx_resources_arm.py
+      - tools/cuphead_builder/native/cuphead_opening_blur_source*
       - tools/cuphead_builder/native/cuphead_start_fx_initialize.h
       - tools/cuphead_builder/native/cuphead_opening_vertex_*
       - tools/cuphead_builder/native/cuphead_opening_uniform_*
@@ -390,7 +392,7 @@ jobs:
           python -m tools.cuphead_builder.cuphead_start_fx_shader_source "$game" \
             "$root/CUPHEAD-MANAGED-METHODS.jsonl" --private-receipt "$root/opening.json" \
             --private-dxbc-index "$root/dxbc.json" --private-setup-source "$root/setup.c" --private-camera-forest-source "$root/camera-forest.c" --private-camera-clone-source "$root/camera-clone.c" --private-grain-source "$root/grain.c" \
-            --private-pica-source "$root/opening-vertex.c" --private-fragment-source "$root/opening-fragment.c" --private-cpu-vertex-source "$root/opening-cpu-vertex.c" --private-shader-identity-source "$root/opening-shader-identity.c" --arm11-cc arm-none-eabi-gcc --picasso "$RUNNER_TEMP/cuphead-picasso/picasso" 2>/dev/null
+            --private-blur-source "$root/blur-source.c" --private-pica-source "$root/opening-vertex.c" --private-fragment-source "$root/opening-fragment.c" --private-cpu-vertex-source "$root/opening-cpu-vertex.c" --private-shader-identity-source "$root/opening-shader-identity.c" --arm11-cc arm-none-eabi-gcc --picasso "$RUNNER_TEMP/cuphead-picasso/picasso" 2>/dev/null
           phase=camera_layout_compile
           arm-none-eabi-gcc -march=armv6k -marm -mfloat-abi=hard -mfpu=vfp \
             -std=c11 -Wall -Wextra -Werror -I tools/cuphead_builder/native \
@@ -457,7 +459,7 @@ jobs:
           if python -m tools.cuphead_builder.cuphead_private_existing_exports opening-resources \
             --installation "$game" --methods "$root/CUPHEAD-MANAGED-METHODS.jsonl" \
             --output "$root/opening-resources.o" >/dev/null 2>&1; then
-            extra+=(--object "$root/opening-resources.o" --require cup_start_fx_check_resources_original)
+            extra+=(--object "$root/opening-resources.o" --require cup_start_fx_check_resources_original --require cup_opening_blur_start_original)
             echo "Original opening CheckResources: arm11=true original_camera=true material_provider=fixture azahar=false"
           else
             failed=1
@@ -478,11 +480,14 @@ jobs:
               records = export.aot.read_methods(root/"CUPHEAD-MANAGED-METHODS.jsonl",export.GAME)
               camera = fx.source_camera(installation,fx.prove(metadata,records,sha),metadata,sha,bind_grain=True,
                                         lifecycle_methods=records)
+              blur_camera = fx.source_camera(installation,fx.prove(metadata,records,sha),metadata,sha,with_blur=True)
           finally:
               metadata.close()
           verify_arm11("arm-none-eabi-gcc", [root/name for name in ("grain.c","opening-shader-identity.c",
                                                                   "opening-cpu-vertex.c","opening-fragment.c")],
                        camera=camera)
+          fx.verify_arm11(fx.emit(),fx.init._source(),"arm-none-eabi-gcc",camera=blur_camera,blur=True)
+          print("Original BlurGamma authored resources: arm11=true shader_binding=fixture rendering=false")
           PY_ARM_OWNER
           for source in "$root/opening-shader-identity.c" tools/cuphead_builder/native/cuphead_opening_fx_material_owner{,_private}.c; do
             arm-none-eabi-gcc -march=armv6k -marm -mfloat-abi=hard -mfpu=vfp -O2 \

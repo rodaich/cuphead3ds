@@ -22,4 +22,7 @@ typedef struct {
  * returned 0 means the provider failed and may not authorize a plain Blit. */
 int cup_start_fx_check_resources_original(void *,unsigned char *,uint32_t *);
 int cup_start_fx_start_original(const CupStartFxResources *,unsigned char *);
+/* Uses the distinct original BlurGamma override and shader/material fields. */
+int cup_opening_blur_check_resources_original(void *,unsigned char *,uint32_t *);
+int cup_opening_blur_start_original(const CupStartFxResources *,unsigned char *);
 #endif
