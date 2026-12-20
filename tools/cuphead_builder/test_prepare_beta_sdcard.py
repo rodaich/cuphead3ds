@@ -6,8 +6,8 @@ import wave
 from pathlib import Path
 from unittest.mock import patch
 
-import prepare_beta_sdcard as builder
-from prepare_beta_sdcard import load_entries, label, image_path
+from tools.cuphead_builder import prepare_beta_sdcard as builder
+from tools.cuphead_builder.prepare_beta_sdcard import load_entries, label, image_path
 
 
 class PrepareBetaSdcardTests(unittest.TestCase):

@@ -5,7 +5,7 @@ import unittest
 from types import SimpleNamespace
 from unittest.mock import patch
 
-from cuphead_deep_scan import _resolve_il_operand, discover_unity_containers, scan_unity_containers, scan_managed_assemblies
+from tools.cuphead_builder.cuphead_deep_scan import _resolve_il_operand, discover_unity_containers, scan_unity_containers, scan_managed_assemblies
 
 
 class DeepUnityDiscoveryTests(unittest.TestCase):
@@ -67,7 +67,7 @@ class DeepUnityDiscoveryTests(unittest.TestCase):
             output = pathlib.Path(tmp) / "audit"
             output.mkdir()
             fake_environment = SimpleNamespace(objects=[FakeObject()])
-            with patch("cuphead_deep_scan.UnityPy.load", return_value=fake_environment):
+            with patch("tools.cuphead_builder.cuphead_deep_scan.UnityPy.load", return_value=fake_environment):
                 result = scan_unity_containers(data, bundles, output)
             dump = output / "CUPHEAD-UNITY-TYPETREES.jsonl"
             self.assertEqual(result["typetree_dump"], dump.name)
@@ -101,7 +101,7 @@ class DeepUnityDiscoveryTests(unittest.TestCase):
             (bundles / "atlas_player").write_bytes(b"bundle")
             out = pathlib.Path(tmp) / "audit"
             out.mkdir()
-            with patch("cuphead_deep_scan.UnityPy.load",
+            with patch("tools.cuphead_builder.cuphead_deep_scan.UnityPy.load",
                        return_value=SimpleNamespace(objects=[ScriptComponent()])):
                 result = scan_unity_containers(data, bundles, out)
             component = result["scene_graph"]["script_components"][0]
@@ -119,7 +119,7 @@ class SelectiveManagedScanTests(unittest.TestCase):
             (managed/"nested").mkdir(parents=True)
             for name in ("Assembly-CSharp.dll","other.dll","nested/Assembly-CSharp.dll"):
                 (managed/name).write_bytes(name.encode("ascii"))
-            with patch("cuphead_deep_scan.dnfile",None):
+            with patch("tools.cuphead_builder.cuphead_deep_scan.dnfile",None):
                 result=scan_managed_assemblies(managed,root,assembly_filename="Assembly-CSharp.dll")
                 self.assertEqual([row["file"] for row in result["assemblies"]],["Assembly-CSharp.dll"])
                 full=scan_managed_assemblies(managed,root)

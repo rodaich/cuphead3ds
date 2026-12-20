@@ -31,7 +31,7 @@ jobs:
       - name: Check Cuphead builder entry point
         run: python tools/builder_cli.py cuphead check
       - name: Run Sprite exporter regression tests
-        run: python -m unittest discover -s tools/cuphead_builder -p "test_*.py" -v
+        run: python -m unittest discover -s tools/cuphead_builder -t . -p "test_*.py" -v
       - name: Verify standalone renderer source
         run: python -c "from pathlib import Path; m=Path('cuphead_preview/source/main.c').read_text(); b=Path('cuphead_preview/source/beta_sprites.c').read_text(); assert 'C2D_SpriteSheetLoad' in m and 'C2D_DrawSprite' in m and 'C2D_SpriteSheetFree' in m; assert 'C2D_DrawImageAt' in b; assert 'C2D_ImageSize' not in m+b"
 
@@ -219,7 +219,7 @@ jobs:
       - name: Compile and test converter sources
         run: |
           python -m compileall -q tools/cuphead_builder
-          python -m unittest discover -s tools/cuphead_builder -p "test_*.py" -v
+          python -m unittest discover -s tools/cuphead_builder -t . -p "test_*.py" -v
       - name: Build portable Windows executable with FMOD binaries
         shell: pwsh
         run: |

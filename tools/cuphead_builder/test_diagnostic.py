@@ -5,7 +5,7 @@ from pathlib import Path
 from types import SimpleNamespace
 from unittest import mock
 
-from cuphead_diagnostic import inspect_bundle, summarize_object
+from tools.cuphead_builder.cuphead_diagnostic import inspect_bundle, summarize_object
 
 
 class FakeObject:
@@ -53,7 +53,7 @@ class DiagnosticTests(unittest.TestCase):
             bundle = Path(tmp) / "atlas_player"
             bundle.write_bytes(b"UnityFS" + b"\\0" * 20)
             stream = io.StringIO()
-            with mock.patch("cuphead_diagnostic.UnityPy.load", return_value=FakeEnv()):
+            with mock.patch("tools.cuphead_builder.cuphead_diagnostic.UnityPy.load", return_value=FakeEnv()):
                 result = inspect_bundle(bundle, Path(tmp), stream, deep=True)
             self.assertTrue(result["loaded"])
             self.assertEqual(result["object_count"], 2)

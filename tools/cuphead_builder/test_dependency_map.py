@@ -2,7 +2,7 @@ import json
 import pathlib
 import tempfile
 import unittest
-from cuphead_dependency_map import analyze
+from tools.cuphead_builder.cuphead_dependency_map import analyze
 
 class DependencyMapTests(unittest.TestCase):
     def test_builds_priority_and_call_graph(self):

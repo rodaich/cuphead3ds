@@ -8,9 +8,9 @@ import subprocess
 import tempfile
 import unittest
 
-import cuphead_arm11_aot as aot
-from test_reference_ops import record, REFS
-from test_scalar_ops import fixture
+from tools.cuphead_builder import cuphead_arm11_aot as aot
+from tools.cuphead_builder.test_reference_ops import record, REFS
+from tools.cuphead_builder.test_scalar_ops import fixture
 
 
 def fixture_source():

@@ -2,7 +2,7 @@ import json
 import pathlib
 import tempfile
 import unittest
-from cuphead_unity_bindings import analyze
+from tools.cuphead_builder.cuphead_unity_bindings import analyze
 
 class UnityBindingsTests(unittest.TestCase):
     def test_resolves_monoscript_and_keeps_unresolved_components(self):

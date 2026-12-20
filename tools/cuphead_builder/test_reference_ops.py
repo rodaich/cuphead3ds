@@ -7,7 +7,7 @@ import tempfile
 import unittest
 from unittest.mock import patch
 
-aot = importlib.import_module(os.environ.get("AOT_MODULE", "cuphead_arm11_aot"))
+aot = importlib.import_module(os.environ.get("AOT_MODULE", "tools.cuphead_builder.cuphead_arm11_aot"))
 TOKEN = 0x06000001
 CLASS = "0x02000001"
 REFS = {CLASS: "Fixture.Object"}

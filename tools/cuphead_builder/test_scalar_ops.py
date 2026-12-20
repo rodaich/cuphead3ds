@@ -6,7 +6,7 @@ import subprocess
 import tempfile
 import unittest
 
-aot = importlib.import_module(os.environ.get("AOT_MODULE", "cuphead_arm11_aot"))
+aot = importlib.import_module(os.environ.get("AOT_MODULE", "tools.cuphead_builder.cuphead_arm11_aot"))
 TOKEN = 0x06000001
 
 

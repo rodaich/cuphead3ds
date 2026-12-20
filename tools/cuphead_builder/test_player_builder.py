@@ -1,6 +1,6 @@
 import unittest
 
-from cuphead_player_builder import sprite_group, EXPECTED
+from tools.cuphead_builder.cuphead_player_builder import sprite_group, EXPECTED
 
 
 class PlayerBuilderTests(unittest.TestCase):

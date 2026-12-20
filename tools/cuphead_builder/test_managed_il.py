@@ -1,6 +1,6 @@
 import unittest
 
-from cuphead_full_audit import extract_method_il
+from tools.cuphead_builder.cuphead_full_audit import extract_method_il
 
 
 class FakePE:

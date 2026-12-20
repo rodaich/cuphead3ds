@@ -35,6 +35,10 @@ class Arm11RuntimeLinkTests(unittest.TestCase):
             "cup_original_opening_cpu_vertices", "cup_original_opening_fragments",
             "cup_original_opening_fragment_constants",
             "cup_original_opening_sample_programs", "cup_original_screen_fx_samplers",
+            "cup_original_opening_grain_source", "cup_original_opening_shader_identity",
+            "cup_original_opening_blur_source", "cup_original_opening_blur_shader_identity",
+            "cup_original_opening_blur_cpu_vertices", "cup_original_opening_blur_fragments",
+            "cup_original_opening_blur_render_binding", "cup_original_opening_blur_draw_bindings",
         })
         self.assertTrue(link.PRIVATE_OPENING_INPUTS <= link.PRIVATE_INPUTS)
         self.assertNotIn("cup_original_opening_unknown", link.PRIVATE_INPUTS)

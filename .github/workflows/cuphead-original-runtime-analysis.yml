@@ -1045,7 +1045,7 @@ jobs:
         run: |
           set -euo pipefail
           test -s "$CUPHEAD_VEGGIES_BOUNDS_JSON"
-          python -m unittest discover -s tools/cuphead_builder -p test_cuphead_bounds_positions.py -v
+          python -m unittest discover -s tools/cuphead_builder -t . -p test_cuphead_bounds_positions.py -v
           rm -f "$CUPHEAD_VEGGIES_BOUNDS_JSON"
 
 

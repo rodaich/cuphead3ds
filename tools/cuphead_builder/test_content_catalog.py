@@ -1,7 +1,7 @@
 import unittest
 from types import SimpleNamespace
 
-from cuphead_content_catalog import classify, pptr_id, safe_name
+from tools.cuphead_builder.cuphead_content_catalog import classify, pptr_id, safe_name
 
 
 class ContentCatalogTests(unittest.TestCase):

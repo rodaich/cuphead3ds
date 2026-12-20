@@ -7,9 +7,9 @@ import subprocess
 import tempfile
 import unittest
 
-import cuphead_arm11_aot as aot
-from test_arm_object import fixture_source
-from test_reference_ops import REFS
+from tools.cuphead_builder import cuphead_arm11_aot as aot
+from tools.cuphead_builder.test_arm_object import fixture_source
+from tools.cuphead_builder.test_reference_ops import REFS
 
 
 def harness_source(methods):
