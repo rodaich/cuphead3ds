@@ -237,6 +237,35 @@ class OriginalStartupLinkTests(unittest.TestCase):
             with self.assertRaisesRegex(link.StartupLinkError,"startup_provider_incomplete"):
                 link.validate_roles(roles,"nm",title_pages=True)
 
+    def test_gpu_lifetimes_must_come_from_the_linked_sdk(self):
+        roles={role:Path(role) for role in link.ROLES}
+        omitted=set()
+        extra=set()
+        def table(command,_):
+            role=command[-1].name
+            defs,refs=link.ROLES[role]
+            if role=="original-data":
+                defs=defs | link.TITLE_PAGE_EXPORTS
+            if role=="startup-provider":
+                defs=defs | extra
+                refs=(refs | link.TITLE_PROVIDER_REFS)-omitted
+            return ("\n".join(f"00000000 T {x}" for x in defs)+"\n"+
+                    "\n".join(f"         U {x}" for x in refs)).encode("ascii")
+        with patch.object(link,"invoke",side_effect=table):
+            link.validate_roles(roles,"nm",title_pages=True)
+            for symbol in link.TITLE_DISPLAY | {"cup_opening_draw_3ds_drain"}:
+                with self.subTest(symbol=symbol):
+                    omitted.add(symbol)
+                    with self.assertRaisesRegex(link.StartupLinkError,"startup_provider_incomplete"):
+                        link.validate_roles(roles,"nm",title_pages=True)
+                    omitted.clear()
+            for symbol in link.TITLE_DISPLAY | link.OPENING_RETIRE:
+                with self.subTest(shadow=symbol):
+                    extra.add(symbol)
+                    with self.assertRaisesRegex(link.StartupLinkError,"startup_sdk_mount_shadowed"):
+                        link.validate_roles(roles,"nm",title_pages=True)
+                    extra.clear()
+
     def test_title_pages_cannot_enter_a_link_with_discarded_title_renderer(self):
         with tempfile.TemporaryDirectory() as tmp:
             elf,link_map=Path(tmp)/"startup.elf",Path(tmp)/"startup.map"
