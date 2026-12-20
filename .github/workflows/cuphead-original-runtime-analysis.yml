@@ -178,6 +178,8 @@ on:
       - tools/cuphead_builder/cuphead_pica_atlas_pages.py
       - tools/cuphead_builder/cuphead_original_scene_handoff.py
       - tools/cuphead_builder/cuphead_scene_load_level_arm.py
+      - tools/cuphead_builder/cuphead_level_scene_lookup_arm.py
+      - tools/cuphead_builder/test_cuphead_level_scene_lookup_arm.py
       - tools/cuphead_builder/cuphead_private_existing_exports.py
       - tools/cuphead_builder/test_cuphead_scene_load_level_arm.py
       - tools/cuphead_builder/cuphead_title_audio_awake.py
@@ -1175,7 +1177,16 @@ jobs:
             --installation "$GAME" \
             --methods build/cuphead-full-runtime-audit/CUPHEAD-MANAGED-METHODS.jsonl \
             --output "$RUNNER_TEMP/private-scene-load-level.o" 2>/dev/null
-          rm -f "$RUNNER_TEMP/private-scene-load-level.o"
+          ARM11_CC=arm-none-eabi-gcc python -m unittest tools.cuphead_builder.test_cuphead_level_scene_lookup_arm
+          python -m tools.cuphead_builder.cuphead_private_existing_exports level-scene-lookup \
+            --installation "$GAME" \
+            --methods build/cuphead-full-runtime-audit/CUPHEAD-MANAGED-METHODS.jsonl \
+            --output "$RUNNER_TEMP/private-level-scene-lookup.o" 2>/dev/null
+          arm-none-eabi-ld -r "$RUNNER_TEMP/private-scene-load-level.o" \
+            "$RUNNER_TEMP/private-level-scene-lookup.o" -o "$RUNNER_TEMP/private-level-scene-pair.o"
+          arm-none-eabi-nm --defined-only "$RUNNER_TEMP/private-level-scene-pair.o" | grep -q ' T cup_aot_06000005$'
+          rm -f "$RUNNER_TEMP/private-scene-load-level.o" "$RUNNER_TEMP/private-level-scene-lookup.o" \
+            "$RUNNER_TEMP/private-level-scene-pair.o"
 
       - name: Require fresh original fixture outcomes
         if: always()
