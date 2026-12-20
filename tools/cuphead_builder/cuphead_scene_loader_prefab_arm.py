@@ -1,14 +1,17 @@
-"""Materialize the authentic SceneLoader prefab's structural subset, not Awake."""
+"""Materialize the original SceneLoader prefab with verified local fields."""
 
 from . import cuphead_boot_prefab_abi as abi
 from .cuphead_boot_prefab_spatial import bind_spatial, canvas_authored, canvas_view_authored
+from .cuphead_boot_prefab_ui_state import bind as bind_ui, capture as capture_ui
+from .cuphead_collision_layout import blob, type_name
 from .cuphead_dialoguer_resource import Resources
 from .cuphead_original_boot_scene import file_sha
 from .cuphead_player_template_native import run_private_arm11
-from .cuphead_playerinput_layout import playerinput_layout_from_metadata
+from .cuphead_playerinput_layout import coded_index, playerinput_layout_from_metadata
 from .cuphead_scene_loader_instance_arm import GAME, OWNER, prove as prove_instance
 from .cuphead_stage_index import data_directory
-from .cuphead_startup_prefab_source import graph, lookup_boot_resource
+from .cuphead_stage_managed_storage import RawStorage
+from .cuphead_startup_prefab_source import graph, lookup_boot_resource, one_ref, prefab_node, resolve
 
 U32=0xffffffff
 
@@ -16,6 +19,77 @@ U32=0xffffffff
 def need(ok):
     if not ok:
         raise ValueError("original_scene_loader_prefab_structure_unverified")
+
+
+# Engine wrappers have fixed native tags; UI Image tags are allocated by the
+# linked UI metadata proof, never taken from Assembly-CSharp's token namespace.
+FIELDS=(
+    ("canvas","Canvas","UnityEngine.Canvas","UnityEngine.UIModule",0x02ffffe9,None),
+    ("fader","MonoBehaviour","UnityEngine.UI.Image","UnityEngine.UI",None,("UnityEngine.UI","Image")),
+    ("icon","MonoBehaviour","UnityEngine.UI.Image","UnityEngine.UI",None,("UnityEngine.UI","Image")),
+    ("camera","MonoBehaviour","SceneLoaderCamera",None,None,("","SceneLoaderCamera")),
+)
+
+
+def reference_plan(resources,owners,report,raw,canonical,root_slot):
+    components=[c for o in owners for c in o["components"]]
+    source=tuple(components[root_slot]["scope"])
+    node=prefab_node(resources.resolver,source)
+    need(node["status"]=="script_generated")
+    indices={tuple(c["scope"]):i for i,c in enumerate(components)}
+    need(len(indices)==len(components))
+    parts=report["components"]
+    layout=raw.build((GAME,"","SceneLoader"),canonical)
+    _,tag,size=parts[root_slot]
+    proof=layout["authoritative_component"]
+    need(tag==OWNER==proof["typedef_token"] and size==proof["instance_payload_bytes"])
+    ui=report["linked_ui"]
+    ui_slots=dict(ui["component_slots"])
+    ui_tags={r["typedef_token"]:r["native_tag"] for r in ui["runtime_storage_tags"]}
+    slots,fixups,targets=[],[],set()
+    for name,kind,typename,module,fixed_tag,script in FIELDS:
+        fields=[(tok,f) for tok,f in layout["fields"].items() if f["symbol"]=="SceneLoader::"+name]
+        need(len(fields)==1)
+        tok,f=fields[0]
+        row=raw.md.game.net.mdtables.Field.rows[(int(tok,16)&0xffffff)-1]
+        sig=blob(row.Signature)
+        need(str(row.Name)==name and sig[:2]==b"\x06\x12" and not row.Flags.fdStatic
+             and not row.Flags.fdNotSerialized and f["signature_hex"]==sig.hex())
+        coded,end=coded_index(sig,2)
+        declared,foreign,type_tok=raw.row(coded)
+        member=layout["reference_slot_shapes"].get(tok,{})
+        need(end==len(sig) and type_name(declared)==typename and member.get("width")==4
+             and member.get("raw_type_token")==type_tok)
+        if module is None:
+            need(not foreign)
+        else:
+            need(foreign)
+            _,linked,scope=raw.md.resolve_ref(raw.md.game.net.mdtables,declared)
+            need(scope==module and type_name(linked)==typename)
+        pointer,_=resolve(source,one_ref(node,"/"+name),{kind})
+        idx=indices.get(pointer)
+        need(idx is not None and idx!=root_slot and idx not in targets)
+        targets.add(idx)
+        _,actual,width=parts[idx]
+        need(components[idx]["kind"]==kind)
+        if fixed_tag is not None:
+            need(actual==fixed_tag)
+        else:
+            origin,ns,cls=components[idx].get("script") or ("","","")
+            need((ns,cls)==script and origin in ((module,module+".dll") if module else (GAME,GAME[:-4])))
+            if module:
+                need(idx in ui_slots)
+                evidence=ui["layouts"][ui_slots[idx]]["authoritative_component"]
+                need((evidence["namespace"],evidence["class"])==script and
+                     evidence["instance_payload_bytes"]==width and ui_tags[evidence["typedef_token"]]==actual)
+            else:
+                need(int(type_tok,16)==actual)
+        offset=f["offset"]
+        need(type(offset) is int and 0<=offset<=size-4 and offset%4==0)
+        fixups.append((len(owners)+root_slot,len(slots),len(owners)+idx))
+        slots.append((tag,size,offset,actual))
+    need(len({s[2] for s in slots})==len(FIELDS))
+    return tuple(slots),tuple(fixups)
 
 
 def plan(installation,md,audit,sha):
@@ -29,6 +103,8 @@ def plan(installation,md,audit,sha):
     resources=Resources(data,UnityPy.load)
     source,pointer=lookup_boot_resource(resources.manager_trees(),key)
     root=resources.follow(source,pointer,"GameObject")
+    resources.resolver.private_scalars={}
+    resources.resolver.private_rgba={}
     owners=graph(resources,root,root_script="SceneLoader")
     spatial=bind_spatial(resources,data,owners)
     canvas=canvas_authored(resources,owners)
@@ -39,12 +115,18 @@ def plan(installation,md,audit,sha):
     parts=report["components"]
     need(len(spatial["rows"])==len(owners) and all(row is not None for row in parts))
     loader=[i for i,(o,t,s) in enumerate(parts) if o==0 and t==OWNER]
-    need(len(loader)==1 and all(file_sha(data/name)==digest for name,digest in indexed.items()))
-    return spatial["rows"],report["owner_size"],parts,canvas,views,loader[0]
+    need(len(loader)==1)
+    slots,fixups=reference_plan(resources,owners,report,RawStorage(md,sha),canonical,loader[0])
+    prefab["strict_ui_scalars"]=capture_ui(owners,resources.resolver.private_scalars,
+                                           resources.resolver.private_rgba)
+    ui=bind_ui(prefab,report)
+    need(ui.captured_component_count==3)
+    need(len(ui.writes)>0 and all(file_sha(data/name)==digest for name,digest in indexed.items()))
+    return spatial["rows"],report["owner_size"],parts,canvas,views,loader[0],slots,fixups,ui.slots,ui.writes
 
 
 def emit(plan):
-    spatial,owner_size,components,canvas,views,root_slot=plan
+    spatial,owner_size,components,canvas,views,root_slot,slots,fixups,scalar_slots,scalar_writes=plan
     need(1<=len(spatial)<=128 and len(spatial)<=len(components)<=1024
          and 0<=root_slot<len(components) and components[root_slot][:2]==(0,OWNER))
     def words(v):
@@ -77,8 +159,14 @@ def emit(plan):
 #define LOADER_OWNER_COUNT {len(owners)}u
 #define LOADER_COMP_COUNT {len(components)}u
 #define LOADER_ROOT_SCRIPT {root_slot}u
+#define LOADER_LINK_COUNT {len(fixups)}u
+#define LOADER_SCALAR_COUNT {len(scalar_writes)}u
 static const CupPrefabOwnerSpec loader_owners[]={words(owners)};
 static const CupPrefabComponentSpec loader_components[]={words(components)};
+static const CupPrefabReferenceSlot loader_ref_slots[]={words(slots or [(0,)*4])};
+static const CupPrefabReferenceFixup loader_ref_writes[]={words(fixups or [(0,)*3])};
+static const CupPrefabScalarSlot loader_scalar_slots[]={words(scalar_slots or [(0,)*4])};
+static const CupPrefabScalarWrite loader_scalar_writes[]={words(scalar_writes or [(0,)*3])};
 static const uint16_t loader_names[]={words(names or [0])};
 static const uint32_t loader_name_slices[][2]={words(indices)};
 {rect_decl}
@@ -101,7 +189,9 @@ int cup_original_scene_loader_materialize_structure(uint32_t generation,
         if (!names[i]) return 0;
     }}
     return cup_u_materialize_original_boot_structure(generation,loader_owners,LOADER_OWNER_COUNT,
-      loader_components,LOADER_COMP_COUNT,1u,0,0,0,0,0,0,0,0,
+      loader_components,LOADER_COMP_COUNT,1u,
+      loader_ref_slots,{len(slots)}u,loader_ref_writes,LOADER_LINK_COUNT,
+      loader_scalar_slots,{len(scalar_slots)}u,loader_scalar_writes,LOADER_SCALAR_COUNT,
       names,loader_canvas,{len(views)}u,loader_bound_rects,&loader_catalog,owners,components);
 }}
 '''
@@ -112,7 +202,32 @@ def verify_arm11(source,compiler):
 #include "cuphead_unity_create.h"
 static _Alignas(8) unsigned char prefab_arena[32768];
 static unsigned char *owners[LOADER_OWNER_COUNT],*components[LOADER_COMP_COUNT];
+static uint32_t read_le(const unsigned char *p,uint32_t n) {
+    uint32_t out=0;
+    for (uint32_t i=0;i<n;++i) out|=(uint32_t)p[i]<<(8u*i);
+    return out;
+}
+static int verify_fields(void) {
+#if LOADER_LINK_COUNT
+    for (uint32_t i=0;i<LOADER_LINK_COUNT;++i) {
+        const CupPrefabReferenceFixup *w=&loader_ref_writes[i];
+        const CupPrefabReferenceSlot *s=&loader_ref_slots[w->slot_index];
+        if (read_le(components[w->source_index-LOADER_OWNER_COUNT]+s->offset,4u)!=
+            (uintptr_t)components[w->target_index-LOADER_OWNER_COUNT]) return 0;
+    }
+#endif
+#if LOADER_SCALAR_COUNT
+    for (uint32_t i=0;i<LOADER_SCALAR_COUNT;++i) {
+        const CupPrefabScalarWrite *w=&loader_scalar_writes[i];
+        const CupPrefabScalarSlot *s=&loader_scalar_slots[w->slot_index];
+        if (read_le(components[w->source_index-LOADER_OWNER_COUNT]+s->offset,
+                    s->kind==CUP_PREFAB_BOOL ? 1u : 4u)!=w->bits) return 0;
+    }
+#endif
+    return 1;
+}
 int main(void) {
+    (void)read_le;
     if (!cup_rt_bind_arena(prefab_arena,sizeof prefab_arena)) return 1;
     const uint32_t g=cup_rt_generation();
     if (cup_original_scene_loader_materialize_structure(g,owners,LOADER_OWNER_COUNT,
@@ -142,6 +257,10 @@ int main(void) {
     }
     if (cup_u_get_unique_exact_component(owners[0],UINT32_C(0x02000afc))!=components[LOADER_ROOT_SCRIPT])
         return 6;
+    if (!verify_fields()) return 9;
+    unsigned char *first=components[LOADER_ROOT_SCRIPT];
+    if (!cup_original_scene_loader_materialize_structure(g,owners,LOADER_OWNER_COUNT,
+        components,LOADER_COMP_COUNT) || components[LOADER_ROOT_SCRIPT]==first || !verify_fields()) return 10;
     return 0;
 }
 """,compiler,extra_sources=("cuphead_prefab_materialize.c","cuphead_prefab_reference_boot.c",

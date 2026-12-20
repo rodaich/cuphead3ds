@@ -1221,7 +1221,7 @@ jobs:
             --installation "$GAME" \
             --methods build/cuphead-full-runtime-audit/CUPHEAD-MANAGED-METHODS.jsonl \
             --output "$RUNNER_TEMP/private-scene-loader-prefab.o" >/dev/null 2>&1
-          echo "Original scene loader prefab: arm11=true structural=true lifecycle=false"
+          echo "Original scene loader prefab: arm11=true structural=true authored_fields=true lifecycle=false"
           ARM11_CC=arm-none-eabi-gcc python -m unittest tools.cuphead_builder.test_cuphead_scene_loader_awake_arm
           python -m tools.cuphead_builder.cuphead_private_existing_exports scene-loader-awake \
             --installation "$GAME" \
