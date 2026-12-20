@@ -161,7 +161,8 @@ def program(raw, extent, kind, model, unity_type):
                 **dxbc(raw[cursor:cursor + length], kind, model))
 
 
-def variant_map(tree, decompress):
+def variant_map(tree, decompress, *, pass_count=3):
+    need(type(pass_count) is int and pass_count in (3,4), "opening_dxbc_passes")
     platforms, offset, packed, size = (tree[k] for k in
                                        ("platforms", "offsets", "compressedLengths", "decompressedLengths"))
     need(all(type(x) is list and 1 <= len(x) <= 32 for x in (platforms, offset, packed, size)) and
@@ -187,7 +188,7 @@ def variant_map(tree, decompress):
     extents = sorted(set(rows))
     need(all(a[1] <= b[0] for a, b in zip(extents, extents[1:])), "opening_dxbc_storage")
     subshaders = tree["m_ParsedForm"]["m_SubShaders"]
-    need(len(subshaders) == 1 and len(subshaders[0]["m_Passes"]) == 3,
+    need(len(subshaders) == 1 and len(subshaders[0]["m_Passes"]) == pass_count,
          "opening_dxbc_passes")
     passes = []
     cache = {}

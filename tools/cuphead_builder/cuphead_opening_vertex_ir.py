@@ -12,7 +12,7 @@ from .cuphead_opening_shader_registers import operand, slots
 
 OPS = {0: ("add", 2), 15: ("dp2", 2), 16: ("dp3", 2), 17: ("dp4", 2),
        49: ("lt", 2), 50: ("mad", 3), 54: ("mov", 1), 55: ("movc", 3), 56: ("mul", 2)}
-PIXEL_ARITH = {14: ("div", 2)}
+PIXEL_ARITH = {14: ("div", 2), 25: ("exp2", 1), 47: ("log2", 1), 52: ("min", 2)}
 IO = {95: (1, 0), 96: (1, 1), 97: (1, 1), 101: (2, 0), 102: (2, 1), 103: (2, 1)}
 
 VERTEX_OPCODES = frozenset(OPS) | frozenset(IO) | {62, 89, 104, 106}
@@ -249,6 +249,23 @@ def evaluate_words(plan, inputs, constants, sample=None, live=None):
                 value = a / rest[0]
             elif op == "mul":
                 value = a * rest[0]
+            elif op == "min":
+                value = min(a,rest[0])
+            elif op == "gamma":
+                g=rest[0]
+                check(g>0.0 and a>=0.0,"float_domain")
+                if a==0.0:
+                    value=0.0
+                else:
+                    x=f32(f32(math.log2(a))*g)
+                    check(-126.0<=x<=127.0,"float_domain")
+                    value=math.exp2(x)
+            elif op == "log2":
+                check(a>0.0, "float_domain")
+                value = math.log2(a)
+            elif op == "exp2":
+                check(-126.0<=a<=127.0, "float_domain")
+                value = math.exp2(a)
             elif op == "mad":
                 value = f32(a * rest[0]) + rest[1]
             else:
@@ -263,13 +280,13 @@ def evaluate_words(plan, inputs, constants, sample=None, live=None):
     return values
 
 
-def evaluate(plan, inputs, constants, sample=None):
-    values=evaluate_words(plan,inputs,constants,sample)
+def evaluate(plan, inputs, constants, sample=None, *, live=None):
+    values=evaluate_words(plan,inputs,constants,sample,live)
     return {slot: {lane: from_bits(values[index]) for lane, index in row["lanes"].items()}
             for slot, row in plan["outputs"].items()}
 
 
-def reference_fixture(plan, sample=None):
+def reference_fixture(plan, sample=None, *, live=None):
     """Exercise authenticated instructions with fixture inputs, not scene data."""
     inputs, constants = {}, {}
     for op, *key in plan["nodes"]:
@@ -280,4 +297,4 @@ def reference_fixture(plan, sample=None):
             slot, index, lane = key
             constants.setdefault(slot, {}).setdefault(index, {})[lane] = (
                 (slot + 1) * (index + 1) + lane) / 32.0
-    return evaluate(plan, inputs, constants, sample)
+    return evaluate(plan, inputs, constants, sample,live=live)

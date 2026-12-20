@@ -42,15 +42,17 @@ def emit_kernel_pack(plans, roots, symbol, *, shader_digests=None):
     def need(ok):
         if not ok:
             raise ValueError("opening_fragment_native_shape")
-    need(len(plans)==len(roots)==3 and all(p is not None for p in plans) and
-         symbol in ("cup_original_opening_fragments","cup_original_opening_cpu_vertices"))
+    size={"cup_original_opening_fragments":3,"cup_original_opening_cpu_vertices":3,
+          "cup_original_opening_blur_fragments":4,"cup_original_opening_blur_cpu_vertices":4}.get(symbol)
+    need(len(plans)==len(roots)==size and all(p is not None for p in plans))
     if shader_digests is not None:
-        need(len(shader_digests)==3 and
+        need(len(shader_digests)==size and
              all(isinstance(h,str) and re.fullmatch(r"[0-9a-f]{64}",h) and int(h,16)
                  for h in shader_digests))
     source = [r'''
 #include "cuphead_opening_fragment.h"
 #include <float.h>
+#include <math.h>
 _Static_assert(FLT_RADIX==2 && FLT_MANT_DIG==24 && sizeof(float)==4,"binary32 required");
 typedef union {uint32_t w; float f;} Word;
 static inline float fl(uint32_t n) { Word v={.w=n}; return v.f; }
@@ -136,6 +138,23 @@ static inline int assign(uint32_t *o,float f) {
                 continue
             if op=="sat":
                 expr=f"{args[0]} <= 0.f ? 0.f : ({args[0]} > 1.f ? 1.f : {args[0]})"
+            elif op=="min":
+                expr=f"{args[0]} <= {args[1]} ? {args[0]} : {args[1]}"
+            elif op=="gamma":
+                source.append(f"    if (!({args[1]}>0.f) || {args[0]}<0.f) return 0;")
+                source.append(f"    if ({args[0]}==0.f) {out}=0u;")
+                source.append(f"    else {{ uint32_t log_{i}, exp_{i};")
+                source.append(f"      if (!assign(&log_{i},log2f({args[0]})) || "
+                              f"!assign(&exp_{i},fl(log_{i})*{args[1]}) || "
+                              f"fl(exp_{i}) < -126.f || fl(exp_{i}) > 127.f || "
+                              f"!assign(&{out},exp2f(fl(exp_{i})))) return 0; }}")
+                continue
+            elif op in ("log2","exp2"):
+                if op=="log2":
+                    source.append(f"    if (!({args[0]}>0.f)) return 0;")
+                else:
+                    source.append(f"    if ({args[0]} < -126.f || {args[0]} > 127.f) return 0;")
+                expr=f"{op}f({args[0]})"
             elif op in ("add","mul","div"):
                 if op=="div":
                     source.append(f"    if ({args[1]}==0.f) return 0;")
@@ -157,5 +176,5 @@ static inline int assign(uint32_t *o,float f) {
         source.append("    if (!("+" && ".join(f"normal(n[{x}])" for x in indices)+")) return 0;")
         source.extend(f"    rgba[{k}]=n[{x}];" for k,x in enumerate(indices))
         source.extend(("    return 1;","}"))
-    source.append(f"const CupOpeningFragmentPass {symbol}[3]={{"+",".join(specs)+"};")
+    source.append(f"const CupOpeningFragmentPass {symbol}[{size}]={{"+",".join(specs)+"};")
     return ("\n".join(source)+"\n").encode("ascii")

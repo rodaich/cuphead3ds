@@ -458,6 +458,9 @@ def main(argv=None):
     parser.add_argument("--private-camera-clone-source",type=Path)
     parser.add_argument("--private-grain-source",type=Path)
     parser.add_argument("--private-blur-source",type=Path)
+    parser.add_argument("--private-blur-dxbc-index",type=Path)
+    parser.add_argument("--private-blur-vertex-source",type=Path)
+    parser.add_argument("--private-blur-fragment-source",type=Path)
     parser.add_argument("--private-shader-identity-source",type=Path)
     parser.add_argument("--private-dxbc-index",type=Path)
     parser.add_argument("--picasso")
@@ -465,6 +468,9 @@ def main(argv=None):
     parser.add_argument("--private-fragment-source",type=Path)
     parser.add_argument("--private-cpu-vertex-source",type=Path)
     args=parser.parse_args(argv)
+    blur_outputs=(args.private_blur_dxbc_index,args.private_blur_vertex_source,args.private_blur_fragment_source)
+    if any(blur_outputs) and not (all(blur_outputs) and args.private_blur_source):
+        parser.error("BlurGamma kernel export requires all three private outputs and the authored BlurGamma source")
     if args.private_camera_clone_source and not args.private_camera_forest_source:
         parser.error("--private-camera-clone-source requires --private-camera-forest-source")
     if args.private_shader_identity_source and not (args.private_grain_source and args.private_dxbc_index
@@ -533,7 +539,24 @@ def main(argv=None):
             if args.private_blur_source:
                 from .cuphead_opening_blur_source import source as blur_source, emit as emit_blur
                 with phase("blur_source"):
-                    exclusive_write(args.private_blur_source,emit_blur(blur_source(resources,data,camera_source)))
+                    if all(blur_outputs):
+                        from UnityPy.helpers.CompressionHelper import decompress_lz4
+                        from .cuphead_opening_blur_kernels import lower as lower_blur, emit as emit_blur_kernels
+                        from .cuphead_opening_native_execution import verify_blur
+                        record,blur_tree=blur_source(resources,data,camera_source,with_shader=True)
+                        passes_blur,routes_blur,vs_blur,ps_blur,stages_blur,links_blur=lower_blur(blur_tree,decompress_lz4)
+                        native_v,native_p=emit_blur_kernels(vs_blur,ps_blur,stages_blur,links_blur)
+                        if args.arm11_cc:
+                            verify_blur(vs_blur,ps_blur,stages_blur,links_blur,args.arm11_cc)
+                        bound=dict(schema="cuphead-opening-blur-dxbc-v1",shader=record[2].hex(),
+                                   passes=passes_blur,routes=routes_blur,links=links_blur)
+                        exclusive_write(args.private_blur_dxbc_index,json.dumps(bound,allow_nan=False).encode("ascii")+b"\n")
+                        exclusive_write(args.private_blur_vertex_source,native_v)
+                        exclusive_write(args.private_blur_fragment_source,native_p)
+                        print("Original opening BlurGamma programs: passes=4 taps=7 per_pass=true rendering=false")
+                    else:
+                        record=blur_source(resources,data,camera_source)
+                    exclusive_write(args.private_blur_source,emit_blur(record))
                 print("Original opening BlurGamma source: fields=true shader_key=true rendering=false")
             if args.private_grain_source:
                 from .cuphead_opening_grain_source import emit as emit_grain,layout as grain_layout

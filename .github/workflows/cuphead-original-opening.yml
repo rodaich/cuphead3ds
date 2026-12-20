@@ -44,7 +44,8 @@ on:
       - tools/cuphead_builder/cuphead_start_fx_initialize_arm.py
       - tools/cuphead_builder/cuphead_start_fx_resources_arm.py
       - tools/cuphead_builder/test_cuphead_start_fx_resources_arm.py
-      - tools/cuphead_builder/native/cuphead_opening_blur_source*
+      - tools/cuphead_builder/native/cuphead_opening_blur_*
+      - tools/cuphead_builder/test_cuphead_opening_blur_loop.py
       - tools/cuphead_builder/native/cuphead_start_fx_initialize.h
       - tools/cuphead_builder/native/cuphead_opening_vertex_*
       - tools/cuphead_builder/native/cuphead_opening_uniform_*
@@ -392,7 +393,8 @@ jobs:
           python -m tools.cuphead_builder.cuphead_start_fx_shader_source "$game" \
             "$root/CUPHEAD-MANAGED-METHODS.jsonl" --private-receipt "$root/opening.json" \
             --private-dxbc-index "$root/dxbc.json" --private-setup-source "$root/setup.c" --private-camera-forest-source "$root/camera-forest.c" --private-camera-clone-source "$root/camera-clone.c" --private-grain-source "$root/grain.c" \
-            --private-blur-source "$root/blur-source.c" --private-pica-source "$root/opening-vertex.c" --private-fragment-source "$root/opening-fragment.c" --private-cpu-vertex-source "$root/opening-cpu-vertex.c" --private-shader-identity-source "$root/opening-shader-identity.c" --arm11-cc arm-none-eabi-gcc --picasso "$RUNNER_TEMP/cuphead-picasso/picasso" 2>/dev/null
+            --private-blur-source "$root/blur-source.c" --private-blur-dxbc-index "$root/blur-dxbc.json" --private-blur-vertex-source "$root/blur-vertex.c" --private-blur-fragment-source "$root/blur-fragment.c" \
+            --private-pica-source "$root/opening-vertex.c" --private-fragment-source "$root/opening-fragment.c" --private-cpu-vertex-source "$root/opening-cpu-vertex.c" --private-shader-identity-source "$root/opening-shader-identity.c" --arm11-cc arm-none-eabi-gcc --picasso "$RUNNER_TEMP/cuphead-picasso/picasso" 2>/dev/null
           phase=camera_layout_compile
           arm-none-eabi-gcc -march=armv6k -marm -mfloat-abi=hard -mfpu=vfp \
             -std=c11 -Wall -Wextra -Werror -I tools/cuphead_builder/native \

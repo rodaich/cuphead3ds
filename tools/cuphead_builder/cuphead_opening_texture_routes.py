@@ -45,9 +45,10 @@ def stage_routes(entry, names, registers):
     return sites
 
 
-def opening_texture_routes(tree, compiled, registers):
+def opening_texture_routes(tree, compiled, registers, *, pass_count=3):
     authored = tree["m_ParsedForm"]["m_SubShaders"][0]["m_Passes"]
-    require(len(authored) == len(compiled) == len(registers) == 3)
+    require(type(pass_count) is int and pass_count in (3,4) and
+            len(authored) == len(compiled) == len(registers) == pass_count)
     result = []
     for original, shader, by_stage in zip(authored, compiled, registers, strict=True):
         require(shader.keys() == by_stage.keys())

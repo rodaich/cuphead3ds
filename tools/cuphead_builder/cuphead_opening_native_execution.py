@@ -22,7 +22,7 @@ def data_for(plan, live, inputs=None):
         f32_bits(constants[s][b][l]) for s,b,l in rows]
 
 
-def fixture_c(vs_plans,ps_plans,stages,links):
+def fixture_c(vs_plans,ps_plans,stages,links,*,blur=False,pass0_arm=False):
     c=[r'''
 #include "cuphead_opening_quad_vertices.h"
 typedef struct {uint32_t tex,sampler,u,v,rgba[4];} Sample;
@@ -47,7 +47,14 @@ static int words(const uint32_t *a,const uint32_t *b,unsigned n) {
     def array(name,data):
         c.append(f"static const uint32_t {name}[]={{"+
                  ",".join(f"0x{x:08x}u" for x in data or [0])+"};")
-    for n,(vs,ps,stage,link) in enumerate(zip(vs_plans,ps_plans,stages,links,strict=True)):
+    programs=list(zip(vs_plans,ps_plans,stages,links,strict=True))
+    if pass0_arm:
+        if not blur or len(programs)!=4:
+            raise ValueError("opening_blur_native_fixture")
+        programs=programs[:1]
+    for n,(vs,ps,stage,link) in enumerate(programs+(programs[:2] if blur else [])):
+        pass_index=n%len(programs)
+        black=n>=len(programs)
         v_roots=vertex_roots(vs,ps,stage,link)
         v_live=live_indices(vs,v_roots)
         vi,vc,vi_words,vc_words=data_for(vs,v_live)
@@ -61,7 +68,8 @@ static int words(const uint32_t *a,const uint32_t *b,unsigned n) {
         pi,pc,_,pc_words=data_for(ps,plive,pi)
         samples=[]
         def provider(tex,sampler,u,v):
-            result=(0.25+u*0.125,0.5+v*0.0625,(tex+sampler)/32.0,1.0)
+            result=((0.0,0.0,0.0,1.0) if black else
+                    (0.25+u*0.125,0.5+v*0.0625,0.75 if blur else (tex+sampler)/32.0,1.0))
             samples.append((tex,sampler,f32_bits(u),f32_bits(v),tuple(map(f32_bits,result))))
             return result
         po=evaluate_words(ps,pi,pc,provider,plive)
@@ -75,18 +83,35 @@ static int words(const uint32_t *a,const uint32_t *b,unsigned n) {
             c.append(f"    {{{t}u,{s}u,{u}u,{v}u,{{"+",".join(str(z)+"u" for z in color)+"}},")
         c.append("};")
         cases.append(f"""    {{
-        const CupOpeningFragmentPass *v=&cup_original_opening_cpu_vertices[{n}];
-        const CupOpeningFragmentPass *p=&cup_original_opening_fragments[{n}];
+        const CupOpeningFragmentPass *v=&cup_original_opening_cpu_vertices[{pass_index}];
+        const CupOpeningFragmentPass *p=&cup_original_opening_fragments[{pass_index}];
         uint32_t dst[{len(v_expected)}],rgba[4];
         Reads sample={{sample_{n},{len(samples)}u,0}};
         if(v->varying_count!={len(vi_words)} || v->constant_count!={len(vc_words)} ||
            p->varying_count!={len(v_expected)-4} || p->constant_count!={len(pc_words)}) return {1+n};
         if(!v->eval(vi_{n},vc_{n},0,0,dst) || !words(dst,vw_{n},{len(v_expected)}u)) return {10+n};
         if(!p->eval(dst+4,pc_{n},sampling,&sample,rgba) || sample.at!=sample.count ||
-           !words(rgba,po_{n},4)) return {20+n};
+           !{("approx" if blur and pass_index else "words")}(rgba,po_{n},4)) return {20+n};
     }}""")
     c.extend(["int main(void) {",*cases,"    return 0;","}"])
-    return "\n".join(c)+"\n"
+    source="\n".join(c)+"\n"
+    if blur:
+        source=source.replace('cuphead_opening_quad_vertices.h','cuphead_opening_blur_kernels.h')
+        source=source.replace('cup_original_opening_cpu_vertices','cup_original_opening_blur_cpu_vertices')
+        source=source.replace('cup_original_opening_fragments','cup_original_opening_blur_fragments')
+    if blur and not pass0_arm:
+        source=source.replace("int main(void)", """/* Only final log2/exp2 passes allow a tight FP32 rounding tolerance. */
+static int approx(const uint32_t *a,const uint32_t *b,unsigned n)
+{
+    for (unsigned k=0;k<n;++k) {
+        if ((a[k]>>31)!=(b[k]>>31)) return 0;
+        const uint32_t delta=a[k]>b[k]?a[k]-b[k]:b[k]-a[k];
+        if (delta>2) return 0;
+    }
+    return 1;
+}
+int main(void)""")
+    return source
 
 
 def verify(vs,ps,stages,links,compiler):
@@ -98,3 +123,35 @@ def verify(vs,ps,stages,links,compiler):
         run_private_arm11(fixture_c(vs,ps,stages,links),
                           [*shlex.split(compiler),"-fno-fast-math","-ffp-contract=off"],
                           extra_sources=(v,p))
+
+
+def verify_blur(vs,ps,stages,links,arm11=None):
+    import subprocess
+    from .cuphead_opening_blur_kernels import emit
+    with TemporaryDirectory(prefix="cuphead-opening-blur-") as tmp:
+        w=Path(tmp)
+        v,p,fixture=(w/n for n in ("blur_vertex.c","blur_fragment.c","blur_fixture.c"))
+        vertex,fragment=emit(vs,ps,stages,links)
+        v.write_bytes(vertex)
+        p.write_bytes(fragment)
+        fixture.write_text(fixture_c(vs,ps,stages,links,blur=True),encoding="ascii")
+        flags=["-std=c11","-O2","-Wall","-Wextra","-Werror","-ffp-contract=off","-fno-fast-math",
+               "-I",str(Path(__file__).with_name("native"))]
+        exe=w/"blur-check"
+        subprocess.run(["cc",*flags,"-fsanitize=undefined","-fno-sanitize-recover=undefined",
+                        v,p,fixture,"-lm","-o",exe],check=True,capture_output=True)
+        subprocess.run([exe],check=True,capture_output=True)
+        if arm11:
+            from .cuphead_player_template_native import run_private_arm11
+            # Bare CPU test has no libm. Prove pass 0's actual ARM kernels;
+            # trapping symbols let the linker bind passes 1..3 without
+            # simulating any log or exp operation in the ARM fixture.
+            plain_arm=fixture_c(vs,ps,stages,links,blur=True,pass0_arm=True)+r"""
+float log2f(float x) { (void)x; __builtin_trap(); }
+float exp2f(float x) { (void)x; __builtin_trap(); }
+"""
+            run_private_arm11(plain_arm,[*shlex.split(arm11),"-ffp-contract=off","-fno-fast-math"],
+                              extra_sources=(v,p))
+            for part in (v,p):
+                subprocess.run([*shlex.split(arm11),*flags,"-march=armv6k","-marm","-mfloat-abi=hard",
+                                "-mfpu=vfp","-c",part,"-o",part.with_suffix(".o")],check=True,capture_output=True)

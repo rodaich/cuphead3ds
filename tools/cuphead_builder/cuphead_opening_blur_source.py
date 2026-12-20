@@ -7,7 +7,7 @@ from .cuphead_start_fx_shader_source import source_digests, merge_sources, file_
 from .cuphead_dialoguer_resource import ManagedScriptSchemas
 
 
-def source(resources, data, forest):
+def source(resources, data, forest, *, with_shader=False):
     rows = [(c["scope"], o["scope"]) for o in forest["owners"] for c in o["components"]
             if c.get("script") in (("Assembly-CSharp.dll","","BlurGamma"),("Assembly-CSharp","","BlurGamma"))]
     if len(rows)!=1:
@@ -41,9 +41,11 @@ def source(resources, data, forest):
     if type(shader_reader.byte_size) is not int or not 0<shader_reader.byte_size<=32*1024*1024:
         raise ValueError("opening_blur_shader_extent")
     raw=shader_reader.get_raw_data()
+    shader_tree=resources.read(shader) if with_shader else None
     if type(raw) is not bytes or len(raw)!=shader_reader.byte_size or any(file_sha(data/name)!=digest for name,digest in before.items()):
         raise ValueError("opening_blur_source_unstable")
-    return f32_word(tree["blurSize"]),iterations & 0xffffffff,sha256(raw).digest()
+    binding=f32_word(tree["blurSize"]),iterations & 0xffffffff,sha256(raw).digest()
+    return (binding,shader_tree) if with_shader else binding
 
 
 def emit(record):
