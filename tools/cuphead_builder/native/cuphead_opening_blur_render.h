@@ -35,6 +35,8 @@ typedef struct {
     int (*drop)(void *,uint32_t,int);
     /* Zero-initialize once for this live owner; never reset during callbacks. */
     unsigned busy;
+    /* Optional independent GetTemporary/ReleaseTemporary owner. */
+    void *target_context;
 } CupOpeningBlurRender;
 
 int cup_opening_blur_render_original(CupOpeningBlurRender *,uint32_t,

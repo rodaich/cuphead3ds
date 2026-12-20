@@ -51,8 +51,13 @@ int cup_startup_provider_mount_3ds_close(CupStartupProviderMount3ds *,CupOrigina
  * sequence on the mounted CPU; capture can use the scoped Grain view reader
  * for the exact source/destination (including the intermediate). Keep
  * an independent intermediate RenderTexture and RGBA buffer alive until
- * after the camera consumers stop. Do not use the Blur internal temporary
- * as the retained inter-effect target.
+ * after the camera consumers stop. Bind a separate CPU buffer to the Blur
+ * temporary pool via cup_opening_blur_pool_bind, then close the pool before
+ * freeing its buffer. Do not use the Blur internal temporary as the retained
+ * inter-effect target. The original format callback must attest ARGB32 for
+ * the actual step source (including the intermediate), not infer it from
+ * the byte layout. Read the pooled per-pass views to supply exact IA/target
+ * and source sampling state.
  * Fill the real services
  * table. Release the asset and render-target borrowers before the SDK owner.
  * Do not publish a scene or run Awake: the entry adapter owns exactly one

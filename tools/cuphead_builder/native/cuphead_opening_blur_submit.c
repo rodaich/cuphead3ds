@@ -43,11 +43,12 @@ static int draw(CupOpeningBlurSubmit *s,const CupOpeningBlurTicket *t)
     if (!same_digest(b->vertex_sha256,v->source_sha256) ||
         !same_digest(b->fragment_sha256,p->source_sha256) ||
         b->source.role!=CUP_OPENING_SOURCE || !b->source.resource || !active(s,t)) return 0;
+    void *targets=s->target_context?s->target_context:s->context;
     CupOpeningBlurDraw captured={0};
     CupOpeningCpuDraw *d=&captured.draw;
     if (s->capture(s->context,t,&captured)!=1 || !active(s,t) ||
         (d->proof!=CUP_OPENING_CPU_STATE && d->proof!=(CUP_OPENING_CPU_STATE|CUP_OPENING_CPU_MASKED_COLOR)) ||
-        s->admit(s->context,t,&d->scratch)!=1 || !active(s,t)) return 0;
+        s->admit(targets,t,&d->scratch)!=1 || !active(s,t)) return 0;
     uint32_t vs[CUP_OPENING_RASTER_WORDS],ps[CUP_OPENING_RASTER_WORDS];
     CupOpeningRasterGeometry geom;
     if (!words(s,t,0u,v,b->vertex,b->vertex_count,captured.parameter,vs) ||
@@ -55,7 +56,8 @@ static int draw(CupOpeningBlurSubmit *s,const CupOpeningBlurTicket *t)
         !cup_opening_eval_blit_program(v,p,&d->ia,vs,v->constant_count,&geom) || !active(s,t)) return 0;
     CupOpeningSampler sampler={0};
     if (s->source(s->context,t,&b->source,t->pass?t->temporary:t->camera_source,&sampler)!=1 ||
-        !active(s,t)) return 0;
+        !active(s,t) ||
+        (s->admit_source && (s->admit_source(targets,t,&sampler)!=1 || !active(s,t)))) return 0;
     CupOpeningPreparedSamples samples={.count=CUP_OPENING_BLUR_TAPS,.epoch=t->epoch};
     for (uint32_t i=0;i<samples.count;++i)
         samples.sites[i]=(CupOpeningSampleSite){sampler,b->source.texture,b->source.sampler};
@@ -63,11 +65,11 @@ static int draw(CupOpeningBlurSubmit *s,const CupOpeningBlurTicket *t)
     const CupOpeningScreenQuad quad={{q->corners[0],q->corners[1],q->corners[2],q->corners[3]},ps,
                                      q->count,p->constant_count,geom.diagonal};
     const int masked=(d->proof&CUP_OPENING_CPU_MASKED_COLOR)!=0;
-    if ((masked && (!d->write_mask || d->write_mask>=15u)) ||
+    if ((masked && ((!t->pass && s->complete_first_pass) || !d->write_mask || d->write_mask>=15u)) ||
         !cup_opening_raster_quad_masked(p,&quad,&samples,t->epoch,&d->scratch,
              masked ? d->write_mask : 15u,masked ? &d->prior : 0) ||
-        !active(s,t) || s->admit(s->context,t,&d->scratch)!=1 || !active(s,t)) return 0;
-    return s->stage(s->context,t,&d->scratch)==1 && active(s,t);
+        !active(s,t) || s->admit(targets,t,&d->scratch)!=1 || !active(s,t)) return 0;
+    return s->stage(targets,t,&d->scratch)==1 && active(s,t);
 }
 
 int cup_opening_blur_submit(CupOpeningBlurSubmit *s,const CupOpeningBlurTicket *ticket)

@@ -46,14 +46,15 @@ int cup_opening_targets_3ds_output(void *ctx,const CupOpeningCpuTicket *t,const 
 {
     return ctx && t && d;
 }
-int cup_opening_blur_submit(CupOpeningBlurSubmit *b,const CupOpeningBlurTicket *t){return b && t;}
-int cup_opening_blur_render_submit_bound(CupOpeningBlurRender *r,uint32_t f,uint32_t e,
-    unsigned char *effect,unsigned char *from,unsigned char *to,CupOpeningBlurSubmit *b,
-    int (*perform)(CupOpeningBlurSubmit *,const CupOpeningBlurTicket *))
+static CupOpeningBlurPool pool={.owner=&pool};
+int cup_opening_blur_pool_run(CupOpeningBlurPool *p,CupOpeningBlurRender *r,CupOpeningBlurSubmit *b,
+    uint32_t e,uint32_t f,unsigned char *effect,unsigned char *from,unsigned char *to,
+    const CupOpeningRasterSurface *src,const CupOpeningRasterSurface *dst,
+    const CupOpeningBlurProtected *ranges,size_t n,int (*current)(void *),void *ctx)
 {
-    assert(r==&render && b==&submit && perform==cup_opening_blur_submit);
+    assert(p==&pool && r==&render && b==&submit && src && dst && n==9 && ranges);
     assert(f==scene.targets.frame && e==scene.targets.epoch && effect==&blur);
-    assert(from==received_from && to==received_to);
+    assert(from==received_from && to==received_to && current(ctx));
     ++blur_calls;
     if (mutate) lose_frame=1;
     return 1;
@@ -149,7 +150,7 @@ int main(void)
     CupOpeningCameraPass3ds p={.owner=&p,.cpu=&cpu,.scanout=&scanout,.offscreen=&offscreen,
         .attest_plain=attest,.source=raster(buf[0])};
     CupOpeningEffectTargets3ds s={0},alias={0};
-    const CupOpeningEffectRenderer3ds renderer={&count,observe,grain_plain,draw_blur};
+    const CupOpeningEffectRenderer3ds renderer={&count,observe,grain_plain,draw_blur,&pool};
     CupOpeningChainOps v={0},bad={0};
     CupOpeningRasterSurface mid=raster(intermediate),bad_mid=raster(buf[6]+16);
     assert(cup_opening_effect_targets_3ds_bind(&s,&p,&registry,&tmp_rt,&mid,&renderer,&v));

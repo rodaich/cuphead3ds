@@ -243,6 +243,37 @@ static int draw_grain(CupOpeningEffectTargets3ds *s,const CupOpeningChainStep *x
     return ok;
 }
 
+typedef struct {
+    CupOpeningEffectTargets3ds *owner;
+    const CupOpeningChainStep *step;
+} BlurScope;
+static int blur_current(void *v)
+{
+    const BlurScope *b=v;
+    CupOpeningEffectTargets3ds *s=b->owner;
+    return s->busy && !s->pass->scanout->staged.frame &&
+        active(s,b->step->scene,b->step->plan,b->step->plan->count==2);
+}
+static int draw_blur(CupOpeningEffectTargets3ds *s,const CupOpeningChainStep *x,
+                     const CupOpeningRasterSurface *src,const CupOpeningRasterSurface *dst)
+{
+    CupOpeningBlurRender *r=0;
+    CupOpeningBlurSubmit *b=0;
+    BlurScope scope={s,x};
+    if (s->renderer.blur(s->renderer.context,x,src,dst,&r,&b)!=1 || !blur_current(&scope)) return 0;
+    const CupOpeningTargets3ds *reg=s->registry;
+    const CupOpeningBlurProtected protected[]={
+        {s->source.rgba,s->source.bytes},{s->destination.rgba,s->destination.bytes},
+        {s->intermediate.rgba,s->intermediate.bytes},{reg->pair.source_view,CUP_OPENING_RT_BYTES},
+        {reg->depth,CUP_OPENING_RT_BYTES},{reg->linear,CUP_OPENING_RT_BYTES},
+        {reg->scanout->bgr,CUP_OPENING_SCANOUT_BYTES},{reg->fx_encoded,reg->fx_encoded_bytes},
+        {reg->fx_rgba,reg->fx_rgba_bytes}
+    };
+    return cup_opening_blur_pool_run(s->renderer.blur_temporary,r,b,x->scene->epoch,x->scene->frame,
+        x->component,x->source.texture,x->destination.texture,src,dst,protected,
+        sizeof protected/sizeof *protected,blur_current,&scope);
+}
+
 static int step(void *v,const CupOpeningChainStep *x,CupOpeningRasterSurface *out)
 {
     CupOpeningEffectTargets3ds *s=v;
@@ -258,11 +289,7 @@ static int step(void *v,const CupOpeningChainStep *x,CupOpeningRasterSurface *ou
     s->busy=1;
     int ok=0;
     if (x->effect==CUP_OPENING_EFFECT_BLUR) {
-        CupOpeningBlurRender *r=0;
-        CupOpeningBlurSubmit *b=0;
-        ok=s->renderer.blur(s->renderer.context,x,&src,&dst,&r,&b)==1 &&
-            active(s,x->scene,x->plan,count==2) && r && b && !b->busy &&
-            cup_opening_effect_chain_blur(x,r,b);
+        ok=draw_blur(s,x,&src,&dst);
     } else if (!x->effect) {
         uint32_t proof=0;
         ok=s->pass->attest_plain(s->pass->ops.source_context,x->scene,&proof)==1 &&
@@ -311,7 +338,9 @@ int cup_opening_effect_targets_3ds_bind(CupOpeningEffectTargets3ds *s,CupOpening
         r->offscreen!=p->offscreen || r->scanout!=p->scanout || !p->scanout || !p->scanout->scene ||
         p->scanout->scene->owner || !p->attest_plain || !p->cpu || p->cpu->busy || p->cpu->current || p->cpu->output_context!=r ||
         p->cpu->admit_output!=cup_opening_targets_3ds_output ||
-        !rows(surface) || !i || !renderer || !renderer->observe || !renderer->grain_plain || !renderer->blur || !out)
+        !rows(surface) || !i || !renderer || !renderer->observe || !renderer->grain_plain || !renderer->blur || !renderer->blur_temporary ||
+        renderer->blur_temporary->owner!=renderer->blur_temporary ||
+        renderer->blur_temporary->wrapper==i || !out)
         return 0;
     *s=(CupOpeningEffectTargets3ds){.owner=s,.pass=p,.registry=r,.renderer=*renderer,
         .intermediate_texture=i,.intermediate=*surface};

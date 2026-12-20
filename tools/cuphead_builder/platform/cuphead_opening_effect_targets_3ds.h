@@ -2,6 +2,7 @@
 #define CUPHEAD_OPENING_EFFECT_TARGETS_3DS_H
 #include "cuphead_opening_effects_3ds.h"
 #include "cuphead_opening_targets_3ds.h"
+#include "cuphead_opening_blur_pool.h"
 
 /* The original renderer supplies observed order and live draw state, not a
  * guessed order. The descriptors belong to this synchronous draw and must
@@ -15,6 +16,7 @@ typedef struct {
     int (*grain_plain)(void *,const CupOpeningChainStep *,uint32_t *proof);
     int (*blur)(void *,const CupOpeningChainStep *,const CupOpeningRasterSurface *,
                 const CupOpeningRasterSurface *,CupOpeningBlurRender **,CupOpeningBlurSubmit **);
+    CupOpeningBlurPool *blur_temporary;
 } CupOpeningEffectRenderer3ds;
 
 struct CupOpeningGrainScope3ds;

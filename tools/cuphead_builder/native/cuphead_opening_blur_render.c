@@ -37,6 +37,7 @@ static int original(CupOpeningBlurRender *s,uint32_t frame,uint32_t epoch,
     uint32_t ready=2u,w=0,h=0,fmt=0,filter=0,lease=0,brightness=0;
     uint32_t vector[4]={0};
     unsigned char *data=0,*temp=0,*mat=0;
+    void *targets=s->target_context?s->target_context:s->context;
     int ok=0;
 #define CURRENT() (g==cup_rt_generation() && s->current(s->context,frame)==1 && g==cup_rt_generation())
 #define CALL(f,...) (s->f(s->context,__VA_ARGS__)==1 && CURRENT())
@@ -69,7 +70,7 @@ static int original(CupOpeningBlurRender *s,uint32_t frame,uint32_t epoch,
         !CALL(pow,0x3fb33333u,brightness^0x80000000u,&vector[2]) ||
         !CALL(vector,mat,key,vector) || !CALL(set_filter,src,1u) ||
         !CALL(width,src,&w) || !CALL(height,src,&h) || !dim(w) || !dim(h) || !CALL(format,src,&fmt) ||
-        !CALL(acquire,w,h,0u,fmt,&temp,&lease) || !lease || !temp || temp==src || temp==dst) goto done;
+        !(s->acquire(targets,w,h,0u,fmt,&temp,&lease)==1 && CURRENT()) || !lease || !temp || temp==src || temp==dst) goto done;
     if (!cup_rt_matches_payload(effect,CUP_OPENING_BLUR_GAMMA,20u) || !(mat=material(effect))) goto done;
     CupOpeningBlurTicket ticket={g,epoch,frame,0,lease,src,temp,dst,mat};
     if (!(draw ? (draw(submit,&ticket)==1 && CURRENT()) : CALL(blit,src,temp,mat,0u)) ||
@@ -80,7 +81,7 @@ static int original(CupOpeningBlurRender *s,uint32_t frame,uint32_t epoch,
     ok=draw ? (draw(submit,&ticket)==1 && CURRENT()) : CALL(blit,temp,dst,mat,ticket.pass);
 done:
     if (lease) {
-        const int dropped=s->drop(s->context,lease,ok);
+        const int dropped=s->drop(targets,lease,ok);
         ok=ok && dropped==1 && CURRENT();
     }
     s->busy=0u;

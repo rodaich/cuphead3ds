@@ -6,12 +6,18 @@ static unsigned char src,tmp,dst,fixture_material;
 static unsigned char *mat=&fixture_material;
 #ifndef ARM_PASS_ZERO
 #include "cuphead_opening_effect_chain.h"
+#include "cuphead_opening_blur_pool.h"
+#include "cuphead_unity_objects.h"
+#include "cuphead_opening_target_lease.h"
 #include "cuphead_start_fx_initialize.h"
 #include "cuphead_boot_settings.h"
 #include "cuphead_managed_string.h"
 static uint32_t managed_vector[4];
 static unsigned char *effect,*data;
-static int chain_mode,drop_status;
+static int chain_mode,drop_status,pool_mode;
+static CupOpeningBlurPool pool;
+static unsigned char *pool_from,*pool_to;
+static uint32_t original_format;
 #endif
 static unsigned char camera_pixels[16],temporary_pixels[16],target_pixels[16],scratch[16];
 static const CupOpeningMip mips[2]={
@@ -28,6 +34,11 @@ static int equal(const char *a,const char *b)
 }
 static int active(void *context,const CupOpeningBlurTicket *t)
 {
+#ifndef ARM_PASS_ZERO
+    if (pool_mode) return context==&service && t->epoch==3 && t->frame==frame &&
+        t->temporary_lease==pool.lease && t->camera_source==pool_from && t->temporary==pool.wrapper &&
+        t->final_target==pool_to && t->material==mat;
+#endif
     return context==&service && t->epoch==3 && t->frame==frame && t->temporary_lease==37u &&
         t->camera_source==&src && t->temporary==&tmp && t->final_target==&dst && t->material==mat &&
         (!t->pass || ready);
@@ -50,6 +61,10 @@ static int capture(void *context,const CupOpeningBlurTicket *t,CupOpeningBlurDra
     out->parameter[2]=0x3f800000u; /* fixture brightness exponent 1 */
 #ifndef ARM_PASS_ZERO
     if (chain_mode) for (unsigned i=0;i<4u;++i) out->parameter[i]=managed_vector[i];
+    if (pool_mode) {
+        CupOpeningRasterSurface src;
+        if (!cup_opening_blur_pool_views(&pool,t,&src,&d->scratch)) return 0;
+    }
 #endif
     return mode!=2u;
 }
@@ -68,10 +83,13 @@ static int source(void *context,const CupOpeningBlurTicket *t,const CupOpeningSa
                   const unsigned char *handle,CupOpeningSampler *out)
 {
     if (!active(context,t) || route->role!=CUP_OPENING_SOURCE || !equal(route->resource,"_MainTex") ||
-        handle!=(t->pass?&tmp:&src)) return 0;
+        handle!=(t->pass?t->temporary:t->camera_source)) return 0;
     if (t->pass) ++read_temporary; else ++read_camera;
     *out=(CupOpeningSampler){mips+(t->pass!=0),1,CUP_OPENING_CLAMP,CUP_OPENING_CLAMP,
                              CUP_OPENING_LINEAR,CUP_OPENING_LINEAR,CUP_OPENING_POINT};
+#ifndef ARM_PASS_ZERO
+    if (pool_mode && mode==4 && t->pass) out->mips=mips;
+#endif
     if (mode==1u || (mode==3u && t->pass)) ++frame;
     return 1;
 }
@@ -86,7 +104,8 @@ static int stage(void *context,const CupOpeningBlurTicket *t,const CupOpeningRas
     ++staged;
     return 1;
 }
-static CupOpeningBlurSubmit service={&service,active,capture,builtin,source,admit,stage,0};
+static CupOpeningBlurSubmit service={.context=&service,.active=active,.capture=capture,.builtin=builtin,
+    .source=source,.admit=admit,.stage=stage};
 
 static unsigned char expected(unsigned i) { return i%4u==3u?255u:(unsigned char)(40u+7u*i); }
 
@@ -95,11 +114,11 @@ static int render_current(void *ctx,uint32_t f) { return ctx==&service && frame=
 static int resources(void *ctx,unsigned char *p,uint32_t *ready_result)
 { *ready_result=1; return ctx==&service && p==effect; }
 static int dimension(void *ctx,unsigned char *p,uint32_t *out)
-{ *out=2; return ctx==&service && p==&src; }
+{ *out=2; return ctx==&service && p==(pool_mode?pool_from:&src); }
 static int format(void *ctx,unsigned char *p,uint32_t *out)
-{ *out=11; return ctx==&service && p==&src; }
+{ *out=pool_mode?original_format:11; return ctx==&service && p==(pool_mode?pool_from:&src); }
 static int bilinear(void *ctx,unsigned char *p,uint32_t n)
-{ return ctx==&service && p==&src && n==1u; }
+{ return ctx==&service && p==(pool_mode?pool_from:&src) && n==1u; }
 static int settings(void *ctx,unsigned char **out) { *out=data; return ctx==&service; }
 static int number(void *ctx,unsigned char *p,uint32_t *out)
 { *out=0; return ctx==&service && p==data; }
@@ -126,6 +145,7 @@ static int drop(void *ctx,uint32_t lease,int ok)
     ready=0;
     return 1;
 }
+static int pool_current(void *p) { return *(const uint32_t *)p==frame; }
 static int chain(void)
 {
     CupOpeningBlurRender render={
@@ -150,6 +170,36 @@ static int chain(void)
     staged=0; drop_status=0; mode=3;
     if (cup_opening_effect_chain_blur(&step,&render,&service) ||
         staged!=1 || drop_status!=-1 || ready || render.busy || service.busy) return 13;
+    pool_mode=1;
+    pool_from=cup_rt_new(CUP_U_OPENING_RENDER_TEXTURE,4);
+    pool_to=cup_rt_new(CUP_U_OPENING_RENDER_TEXTURE,4);
+    CupOpeningRasterSurface a={camera_pixels,2,2,8,16},buf={temporary_pixels,2,2,8,16};
+    CupOpeningRasterSurface b={target_pixels,2,2,8,16};
+    if (!pool_from || !pool_to || !cup_u_register(pool_from,pool_from) ||
+        !cup_u_register(pool_to,pool_to) || !cup_opening_blur_pool_bind(&pool,&buf)) return 14;
+    const CupOpeningBlurProtected alias={temporary_pixels+4,1};
+    mode=0;
+    original_format=11;
+    uint32_t expected_frame=++frame;
+#define RUN(range,n) cup_opening_blur_pool_run(&pool,&render,&service,3,expected_frame,effect, \
+    pool_from,pool_to,&a,&b,range,n,pool_current,&expected_frame)
+    if (RUN(&alias,1) || pool.lease || pool.frame) return 15;
+    if (RUN(0,0) || pool.lease || pool.serial) return 16;
+    original_format=0;
+    expected_frame=++frame;
+    if (!RUN(0,0) || !pool.completed || pool.lease || pool.serial!=1 ||
+        service.admit!=admit || render.acquire!=acquire || RUN(0,0)) return 17;
+    for (unsigned i=0;i<16;++i) if (target_pixels[i]!=expected(i)) return 18;
+    mode=4;
+    expected_frame=++frame;
+    if (RUN(0,0) || pool.lease || pool.completed || pool.serial!=2) return 19;
+    mode=3;
+    expected_frame=++frame;
+    if (RUN(0,0) || pool.lease || pool.completed || pool.serial!=3) return 20;
+    mode=0;
+    expected_frame=++frame;
+    if (!RUN(0,0) || pool.lease || pool.serial!=4 || !cup_opening_blur_pool_close(&pool)) return 21;
+#undef RUN
     return 0;
 }
 #endif

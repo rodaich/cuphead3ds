@@ -77,7 +77,7 @@ static int draw(const char *events,unsigned fail,unsigned a,int success)
 }
 
 static CupOpeningBlurRender svc={&svc,current,resources,plain,width,height,format,set,settings,filter,
-                                 brightness,math,vector,acquire,blit,release,0};
+                                 brightness,math,vector,acquire,blit,release,0,0};
 
 int main(void)
 {

@@ -41,6 +41,10 @@ typedef struct {
      * (1..3). This callback does not present, release, or advance the frame. */
     int (*stage)(void *,const CupOpeningBlurTicket *,const CupOpeningRasterSurface *);
     uint8_t busy;
+    /* Optional exact pooled target ownership, independent of IA/Unity data. */
+    void *target_context;
+    int (*admit_source)(void *,const CupOpeningBlurTicket *,const CupOpeningSampler *);
+    uint8_t complete_first_pass;
 } CupOpeningBlurSubmit;
 
 int cup_opening_blur_submit(CupOpeningBlurSubmit *,const CupOpeningBlurTicket *);

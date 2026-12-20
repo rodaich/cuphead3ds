@@ -23,7 +23,8 @@ class BlurSubmitTest(unittest.TestCase):
             exe=Path(folder)/"test"
             subprocess.run(["cc",*flags,"-no-pie","-fsanitize=undefined","-fno-sanitize-recover=undefined",
                             "-I",native,fixture,*links,private/"blur-render.c",native/"cuphead_opening_blur_render.c",
-                            native/"cuphead_managed_string.c",native/"cuphead_object_arena.c","-lm","-o",exe],
+                            native/"cuphead_managed_string.c",native/"cuphead_object_arena.c",
+                            native/"cuphead_opening_blur_pool.c",native/"cuphead_unity_objects.c","-lm","-o",exe],
                            check=True,capture_output=True)
             result=subprocess.run([exe],capture_output=True,check=False)
             self.assertEqual(result.returncode,0,"controlled BlurGamma fixture stage")
