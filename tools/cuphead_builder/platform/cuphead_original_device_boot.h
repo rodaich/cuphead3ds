@@ -48,7 +48,8 @@ typedef struct {
     CupDeviceBootSelectInput select_input;
     /* Real scene-0 camera draw before the original effect has registered.
      * The owner must verify that the effect is not attached/enabled yet.
-     * No fallback to this callback once the original effect is registered. */
+     * Query cup_original_device_boot_before_effect_camera for the exact
+     * authored scene camera. No fallback once the effect is registered. */
     int (*draw_before_effect)(void *,uint32_t,uint32_t,uint32_t);
     int (*draw_title)(void *,uint32_t,uint32_t,uint32_t);
     CupOpeningSceneFrameServices opening;
@@ -89,7 +90,7 @@ typedef struct CupOriginalDeviceBoot {
     CupStartPreload assets;
     int (*preload_ready)(void *,uint32_t,const CupTitlePreloadCatalog *);
     unsigned char *owners[CUP_TITLE_FOREST_LIMIT],*components[CUP_TITLE_FOREST_LIMIT];
-    uint32_t generation,timing_frame,timing_epoch;
+    uint32_t generation,timing_frame,timing_epoch,before_effect_revision;
     CupDeviceBootFrameTiming timing;
     CupDeviceTitleAudio title_audio;
     uint8_t attempted,opening_drawing,opening_sprite_preparing,input_scope_busy,title_drawing,title_sprite_pass;
@@ -104,6 +105,15 @@ int cup_original_device_boot_load(CupOriginalDeviceBoot *);
  * coroutine clock callback. Does not convert to Unity Time.deltaTime. */
 int cup_original_device_boot_read_frame_timing(const CupOriginalDeviceBoot *,
     uint32_t generation,uint32_t frame,CupDeviceBootFrameTiming *);
+/* Borrow the unique Camera from the verified authored scene-0 forest,
+ * only inside draw_before_effect and at its admitted scene revision.
+ * This does not attest viewport, projection, clears or draw order. */
+typedef struct {
+    const unsigned char *camera,*owner,*transform;
+    uint32_t revision;
+} CupDeviceBeforeEffectCamera;
+int cup_original_device_boot_before_effect_camera(const CupOriginalDeviceBoot *,
+    uint32_t generation,uint32_t epoch,uint32_t frame,CupDeviceBeforeEffectCamera *);
 /* Only the exact current scene-0 draw may borrow its SpriteRenderer links.
  * A catalog link is not a claim about a dynamically changed sprite/page. */
 const CupBoundSpriteLinks *cup_original_device_boot_opening_sprite(const CupOriginalDeviceBoot *,

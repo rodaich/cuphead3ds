@@ -3,6 +3,7 @@
 #include "cuphead_object_arena.h"
 #include "cuphead_unity_create.h"
 #include "cuphead_unity_objects.h"
+#include "cuphead_unity_scene_view_state.h"
 
 static int live(const CupOriginalDeviceBoot *d)
 {
@@ -52,9 +53,14 @@ static int frame_draw(void *opaque,uint32_t g,uint32_t epoch,uint32_t frame,uint
         if (cup_opening_scene_frame_receiver(&d->opening_frame,&receiver)) {
             if (receiver || d->opening_frame.last_frame)
                 ok=cup_opening_scene_frame_draw(&d->opening_frame,g,epoch,frame,scene);
-            else
-                ok=d->draw_before_effect(d->frame_context,g,epoch,frame)==1 &&
+            else {
+                const uint32_t revision=cup_u_scene_membership_world_revision(g);
+                d->before_effect_revision=revision;
+                ok=revision && d->draw_before_effect(d->frame_context,g,epoch,frame)==1 &&
+                    live(d) && revision==cup_u_scene_membership_world_revision(g) &&
                     cup_opening_scene_frame_receiver(&d->opening_frame,&receiver) && !receiver;
+                d->before_effect_revision=0;
+            }
         }
         d->opening_drawing=0;
     } else if (scene==1u && d->session.phase==CUP_ORIGINAL_BOOT_TITLE) {
@@ -196,6 +202,39 @@ int cup_original_device_boot_load(CupOriginalDeviceBoot *d)
     if (!live(d) || d->input_scope_busy || d->session.busy) return 0;
     const CupOriginalTitleLoadStep step=cup_original_title_loader_step(&d->title);
     return step==CUP_TITLE_LOADER_WAIT || step==CUP_TITLE_LOADER_ACTIVE;
+}
+
+int cup_original_device_boot_before_effect_camera(const CupOriginalDeviceBoot *d,
+    uint32_t g,uint32_t epoch,uint32_t frame,CupDeviceBeforeEffectCamera *out)
+{
+    const CupSceneForestContract *plan=&cup_boot_scene_forest_contract;
+    if (!out || !live(d) || !g || g!=d->generation || !epoch || epoch!=d->session.boot_epoch ||
+        epoch!=cup_u_scene_membership_world_epoch(g) || !frame || frame!=d->session.frame ||
+        d->session.phase!=CUP_ORIGINAL_BOOT_OPENING || !d->session.busy || !d->opening_drawing ||
+        !d->before_effect_revision || d->before_effect_revision!=cup_u_scene_membership_world_revision(g) ||
+        plan->build_index || !plan->components || plan->component_count>CUP_TITLE_FOREST_LIMIT ||
+        plan->owner_count>CUP_TITLE_FOREST_LIMIT) return 0;
+    unsigned char *receiver=NULL;
+    if (!cup_opening_scene_frame_receiver(&d->opening_frame,&receiver) || receiver) return 0;
+    const unsigned char *camera=NULL;
+    unsigned char *owner=NULL;
+    for (uint32_t i=0;i<plan->component_count;++i) {
+        const CupPrefabComponentSpec *row=plan->components+i;
+        if (row->exact_native_tag!=CUP_NATIVE_CAMERA) continue;
+        if (camera || row->owner_index>=plan->owner_count || !d->components[i]) return 0;
+        camera=d->components[i];
+        owner=d->owners[row->owner_index];
+    }
+    unsigned char *actual=NULL;
+    if (!camera || !owner || !cup_u_read_component_gameobject(camera,&actual) || actual!=owner) return 0;
+    const unsigned char *transform=cup_u_get_transform(owner,CUP_NATIVE_TRANSFORM);
+    uint32_t active=0;
+    if (!transform || !cup_u_scene_contains_live(g,camera,CUP_NATIVE_CAMERA,transform) ||
+        !cup_u_read_transform_owner_active_in_hierarchy(transform,CUP_NATIVE_TRANSFORM,&active) || active!=1u ||
+        !live(d) || epoch!=cup_u_scene_membership_world_epoch(g) ||
+        d->before_effect_revision!=cup_u_scene_membership_world_revision(g)) return 0;
+    *out=(CupDeviceBeforeEffectCamera){camera,owner,transform,d->before_effect_revision};
+    return 1;
 }
 
 const CupBoundSpriteLinks *cup_original_device_boot_opening_sprite(const CupOriginalDeviceBoot *d,

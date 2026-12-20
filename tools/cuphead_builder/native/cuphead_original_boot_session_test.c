@@ -5,6 +5,7 @@
 #include "cuphead_object_arena.h"
 #include "cuphead_unity_objects.h"
 #include "cuphead_unity_create.h"
+#include "cuphead_unity_scene_view_state.h"
 #include "../platform/cuphead_original_device_boot.h"
 
 static _Alignas(8) unsigned char arena[8192];
@@ -12,7 +13,7 @@ static CupOriginalDeviceBoot device;
 #define session device.session
 #define device_pipeline device.pipeline
 #define title_loader device.title
-static unsigned char *boot,*boot_owner,*boot_transform,*title_owner,*title_transform,*title_renderer;
+static unsigned char *boot,*boot_owner,*boot_transform,*boot_camera,*title_owner,*title_transform,*title_renderer;
 static unsigned char *title_sprite,*title_material;
 static CupBoundSpriteLinks title_links;
 static uint32_t awake_count, inputs, draws, label, activated, delta_calls, hydration, retired, materialized, retire_attempts;
@@ -155,7 +156,14 @@ static int verify_opening_page(uint32_t g,uint32_t epoch,uint32_t frame)
 static int before_effect(void *opaque,uint32_t g,uint32_t epoch,uint32_t frame)
 {
     ++before_count;
+    CupDeviceBeforeEffectCamera borrowed={0};
     return frame==1u &&
+        !cup_original_device_boot_before_effect_camera(&device,g,epoch+1u,frame,&borrowed) &&
+        !cup_original_device_boot_before_effect_camera(&device,g,epoch,frame+1u,&borrowed) &&
+        !borrowed.camera &&
+        cup_original_device_boot_before_effect_camera(&device,g,epoch,frame,&borrowed) &&
+        borrowed.camera==boot_camera && borrowed.transform==boot_transform && borrowed.owner==boot_owner &&
+        borrowed.revision==cup_u_scene_membership_world_revision(g) &&
         cup_original_device_boot_opening_sprite(&device,g,epoch,frame,boot_renderer)==&boot_links &&
         !cup_original_device_boot_opening_sprite(&device,g,epoch+1u,frame,boot_renderer) &&
         !cup_original_device_boot_opening_sprite(&device,g,epoch,frame+1u,boot_renderer) &&
@@ -434,13 +442,13 @@ static int init_world(unsigned char **owner,unsigned char **transform)
 /* Test-only original-code/scene counterparts, linked only into this fixture. */
 static const CupPrefabOwnerSpec boot_owners[]={{.payload_bytes=4u,.parent_owner_index=UINT32_MAX,.active_self=1u}};
 static const CupPrefabComponentSpec boot_comps[]={{0,CUP_NATIVE_TRANSFORM,4u},{0,CUP_FIRST_START_RECEIVER,4u},
-    {0,CUP_NATIVE_SPRITE_RENDERER,28u}};
-const CupBootSceneStructureInfo cup_boot_scene_source_info={1u,1u,3u,1u};
-const CupSceneForestContract cup_boot_scene_forest_contract={0u,1u,1u,3u,boot_owners,boot_comps};
+    {0,CUP_NATIVE_SPRITE_RENDERER,28u},{0,CUP_NATIVE_CAMERA,CUP_CAMERA_PAYLOAD_BYTES}};
+const CupBootSceneStructureInfo cup_boot_scene_source_info={1u,1u,4u,1u};
+const CupSceneForestContract cup_boot_scene_forest_contract={0u,1u,1u,4u,boot_owners,boot_comps};
 static const CupRenderObjectKey boot_material_keys[]={{2,11,0}};
 static const CupTitleSpriteRow boot_rows[]={
     {0,2,{{1,3,0},{2,9,0},boot_material_keys,1},{1,0,0,0,0,0,{0x3f800000u,0x3f800000u,0x3f800000u,0x3f800000u}}}};
-const CupTitleSpriteCatalog cup_original_boot_sprites={1,3,1,boot_rows};
+const CupTitleSpriteCatalog cup_original_boot_sprites={1,4,1,boot_rows};
 int cup_original_boot_bind_sprites(CupTitleSpriteBindings *state,const CupVerifiedSceneForestInstance *scene,
     CupBoundSpriteLinks *links,uint32_t cap,CupResolveRenderAsset resolve,void *ctx)
 {
@@ -457,15 +465,18 @@ static const unsigned char *resolve_boot(void *ctx,uint32_t type,CupRenderObject
 int cup_boot_scene_materialize_structure(uint32_t g,unsigned char **owners,uint32_t n,
                                         unsigned char **components,uint32_t c)
 {
-    if (g!=cup_rt_generation() || n!=1u || c!=3u || !init_world(&boot_owner,&boot_transform)) return 0;
+    if (g!=cup_rt_generation() || n!=1u || c!=4u || !init_world(&boot_owner,&boot_transform)) return 0;
     boot=cup_rt_new(CUP_FIRST_START_RECEIVER,4u);
     boot_renderer=cup_rt_new(CUP_NATIVE_SPRITE_RENDERER,28u);
-    if (!boot || !boot_renderer || !cup_u_register(boot,boot_owner) ||
+    boot_camera=cup_rt_new(CUP_NATIVE_CAMERA,CUP_CAMERA_PAYLOAD_BYTES);
+    if (!boot || !boot_renderer || !boot_camera || !cup_u_register(boot_camera,boot_owner) ||
+        !cup_u_register(boot,boot_owner) ||
         !cup_u_register(boot_renderer,boot_owner)) return 0;
     owners[0]=boot_owner;
     components[0]=boot_transform;
     components[1]=boot;
     components[2]=boot_renderer;
+    components[3]=boot_camera;
     return 1;
 }
 int cup_boot_start_pipeline_bind_original(CupBootStartPipeline *p,uint32_t g,const CupBootStartPipelineServices *svc)
@@ -485,7 +496,7 @@ int cup_boot_start_pipeline_bind_original(CupBootStartPipeline *p,uint32_t g,con
 static int prepare_opening(void *opaque,const CupVerifiedSceneForestInstance *scene)
 {
     return opaque==&inputs && scene->owners[0]==boot_owner && scene->components[0]==boot_transform &&
-        scene->components[1]==boot && scene->components[2]==boot_renderer && !scene->loader_handle &&
+        scene->components[1]==boot && scene->components[2]==boot_renderer && scene->components[3]==boot_camera && !scene->loader_handle &&
         cup_boot_sprites_read(&device.opening_sprites,boot_renderer)==&boot_links &&
         !cup_title_sprites_read(&device.opening_sprites,1,boot_renderer) && !awake_count &&
         !cup_u_scene_membership_world_epoch(scene->generation);
@@ -547,7 +558,7 @@ static int retire_opening(void *opaque,uint32_t g,uint32_t epoch)
         cup_original_title_loader_step(&title_loader)!=CUP_TITLE_LOADER_REJECT) return 0;
     ++retire_attempts;
     if (mode==6u && retire_attempts==1u) return CUP_TITLE_RETIRE_PENDING;
-    return ++retired==1u && cup_u_finalize_destroy(boot_renderer) && cup_u_finalize_destroy(boot) &&
+    return ++retired==1u && cup_u_finalize_destroy(boot_renderer) && cup_u_finalize_destroy(boot) && cup_u_finalize_destroy(boot_camera) &&
         cup_u_finalize_destroy(boot_transform) && cup_u_finalize_destroy(boot_owner);
 }
 static int activate_title(void *opaque,const CupVerifiedSceneForestInstance *scene)
@@ -565,7 +576,7 @@ int main(int argc,char **argv)
     mode=(unsigned)(argc-1);
     if (!cup_rt_bind_arena(arena,sizeof arena)) return 1;
     const uint32_t g=cup_rt_generation();
-    static const uint8_t excluded[]={0,0,0};
+    static const uint8_t excluded[]={0,0,0,0};
     static const uint32_t root_order[]={0};
     const CupOriginalTitleLoaderServices title_services={&hydration,hydrate_title,retire_opening,
         activate_title,excluded,root_order,2u,1u,order,0,&title_links,1u,resolve_title,&hydration};
@@ -608,7 +619,7 @@ int main(int argc,char **argv)
 #endif
     svc.excluded_by_dontsave=excluded;
     svc.root_slots=root_order;
-    svc.component_count=3u;
+    svc.component_count=4u;
     svc.root_count=1u;
     svc.order=order;
     CupOriginalDeviceBootServices bad_audio=svc;
@@ -636,10 +647,13 @@ int main(int argc,char **argv)
     if (cup_original_device_boot_tick(&device,&sample) || session.frame || inputs) return 35;
     sample.elapsed_ticks=55u;
     CupDeviceBootFrameTiming unavailable={7,8};
+    CupDeviceBeforeEffectCamera not_borrowed={0};
     if (!cup_original_device_boot_tick(&device,&sample) || draws!=1u || label!=0u ||
         cup_original_device_boot_tick(&device,&sample) || title_loader.ticket ||
         cup_original_device_boot_read_frame_timing(&device,g,1u,&unavailable) ||
-        unavailable.system_tick!=7 || unavailable.elapsed_ticks!=8) return 5;
+        unavailable.system_tick!=7 || unavailable.elapsed_ticks!=8 ||
+        cup_original_device_boot_before_effect_camera(&device,g,1u,1u,&not_borrowed) ||
+        not_borrowed.camera) return 5;
     sample.down=0;
     if (mode==2u || mode==3u) {
         sample.frame=2u;
