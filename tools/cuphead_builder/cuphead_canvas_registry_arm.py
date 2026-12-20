@@ -219,20 +219,24 @@ void cup_ui_register_graphic_rebuild(unsigned char *element) {
         "@image@",hex(image_tag)).replace("@size@",str(image_size)).replace("@busy@",",".join(map(str,map(ord,busy))))
 
 
-def verify_arm11(source,compiler):
+def verify_arm11(source,compiler,*,list_source=None):
     from .cuphead_player_template_native import run_private_arm11
-    run_private_arm11(source+r"""
+    extra=("#define CANVAS_REAL_LIST 1\n"+list_source) if list_source is not None else ""
+    run_private_arm11(source+extra+r"""
 static _Alignas(8) unsigned char arena[16384];
 static unsigned char *list_obj[2],*dictionary[2],*items[2],*seen[2],*comp,*subscribed;
 static unsigned lists,dicts,count,lookups,adds,busy_calls,subscriptions;
+#ifndef CANVAS_REAL_LIST
 unsigned char *cup_ui_canvas_element_list_new(void) {
     if (lists>=2) __builtin_trap();
     return list_obj[lists++]=cup_rt_new(0x02b00001u,4);
 }
+#endif
 unsigned char *cup_ui_canvas_element_dictionary_new(void) {
     if (dicts>=2) __builtin_trap();
     return dictionary[dicts++]=cup_rt_new(0x02b00002u,4);
 }
+#ifndef CANVAS_REAL_LIST
 void cup_ui_canvas_element_list_add(unsigned char *list,unsigned char *item) {
     if (list!=list_obj[1] || count!=adds || count>=2) __builtin_trap();
     items[count++]=item;
@@ -241,6 +245,7 @@ uint32_t cup_ui_canvas_element_list_count(unsigned char *list) {
     if (list!=list_obj[1]) __builtin_trap();
     return count;
 }
+#endif
 int cup_ui_canvas_element_dictionary_contains(unsigned char *dict,unsigned char *item) {
     if (dict!=dictionary[1]) __builtin_trap();
     ++lookups;
@@ -248,6 +253,11 @@ int cup_ui_canvas_element_dictionary_contains(unsigned char *dict,unsigned char 
     return 0;
 }
 void cup_ui_canvas_element_dictionary_add(unsigned char *dict,unsigned char *item,uint32_t index) {
+#ifdef CANVAS_REAL_LIST
+    if (index>=2 || !cup_progress_ref_list_get(CUP_UI_CANVAS_ELEMENT_LIST,list_obj[1],index,&items[index]))
+        __builtin_trap();
+    count=cup_ui_canvas_element_list_count(list_obj[1]);
+#endif
     if (dict!=dictionary[1] || adds>=2 || index!=adds || count!=index+1 || items[index]!=item)
         __builtin_trap();
     seen[adds++]=item;
@@ -257,11 +267,22 @@ unsigned char *cup_ui_make_sort_layout_comparison(void) {
     return comp=cup_rt_new(0x02b00003u,4);
 }
 void cup_ui_subscribe_canvas_registry_perform_update(unsigned char *reg) {
-    if (lists!=2 || dicts!=2 || !comp || subscribed || !cup_rt_matches_payload(reg,REG_TAG,12))
+    if (dicts!=2 || !comp || subscribed || !cup_rt_matches_payload(reg,REG_TAG,12))
         __builtin_trap();
     unsigned char *a=registry_ref(reg+4),*b=registry_ref(reg+8);
-    if (a==b || !cup_rt_matches_payload(a,SET_TAG,8) || !cup_rt_matches_payload(b,SET_TAG,8) ||
-        registry_ref(a)!=list_obj[0] || registry_ref(a+4)!=dictionary[0] ||
+    if (a==b || !cup_rt_matches_payload(a,SET_TAG,8) || !cup_rt_matches_payload(b,SET_TAG,8)) __builtin_trap();
+#ifdef CANVAS_REAL_LIST
+    list_obj[0]=registry_ref(a); list_obj[1]=registry_ref(b);
+    CupProgressRefListState x,y;
+    if (list_obj[0]==list_obj[1] || cup_ui_canvas_element_list_count(list_obj[0]) ||
+        cup_ui_canvas_element_list_count(list_obj[1]) ||
+        !cup_progress_ref_list_state(CUP_UI_CANVAS_ELEMENT_LIST,list_obj[0],&x) ||
+        !cup_progress_ref_list_state(CUP_UI_CANVAS_ELEMENT_LIST,list_obj[1],&y) || x.items!=y.items)
+        __builtin_trap();
+#else
+    if (lists!=2) __builtin_trap();
+#endif
+    if (registry_ref(a)!=list_obj[0] || registry_ref(a+4)!=dictionary[0] ||
         registry_ref(b)!=list_obj[1] || registry_ref(b+4)!=dictionary[1] ||
         registry_instance) __builtin_trap();
     subscribed=reg; ++subscriptions;
@@ -291,4 +312,5 @@ int main(void) {
     if (!current || current!=subscribed || subscriptions!=2 || current[1]!=0) return 6;
     return 0;
 }
-""",compiler,extra_sources=("cuphead_managed_string.c",))
+""",compiler,extra_sources=("cuphead_managed_string.c",) +
+        (("cuphead_progress_ref_list.c",) if list_source is not None else ()))

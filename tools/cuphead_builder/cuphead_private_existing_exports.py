@@ -25,6 +25,7 @@ from . import cuphead_scene_loader_awake_arm as scene_awake
 from . import cuphead_scene_loader_alpha_arm as scene_alpha
 from . import cuphead_scene_loader_dirty_arm as scene_dirty
 from . import cuphead_canvas_registry_arm as canvas_registry
+from . import cuphead_canvas_element_list_arm as canvas_list
 from .cuphead_collision_layout import Metadata
 from .cuphead_original_boot_scene import file_sha
 from .cuphead_stage_index import data_directory
@@ -355,9 +356,27 @@ def compile_canvas_registry(installation,methods,output,cc):
     aot.compile_object(source,output,[*shlex.split(cc),"-I"+str(NATIVE)])
 
 
+def compile_canvas_element_list(installation,methods,output,cc):
+    if output.exists() or output.is_symlink():
+        raise FileExistsError(output)
+    asm=data_directory(installation)/"Managed"/GAME
+    image=file_sha(asm)
+    metadata=Metadata(asm)
+    try:
+        proof=canvas_list.prove(metadata,aot.read_methods(methods,GAME),image)
+        source=canvas_list.emit(proof)
+    finally:
+        metadata.close()
+    canvas_list.verify_arm11(source,cc)
+    canvas_registry.verify_arm11(canvas_registry.emit(proof),cc,list_source=source)
+    if file_sha(asm)!=image:
+        raise ValueError("private_canvas_element_list_source_changed")
+    aot.compile_object(source,output,[*shlex.split(cc),"-I"+str(NATIVE)])
+
+
 def main(argv=None):
     p=argparse.ArgumentParser(description=__doc__)
-    p.add_argument("kind",choices=("transform","renderer","scene-load-level","level-scene-lookup","scene-loader-static","scene-name-load","scene-enum-load","scene-loop-begin","scene-loader-instance","scene-loader-prefab","scene-loader-awake","scene-loader-alpha","scene-loader-dirty","canvas-registry"))
+    p.add_argument("kind",choices=("transform","renderer","scene-load-level","level-scene-lookup","scene-loader-static","scene-name-load","scene-enum-load","scene-loop-begin","scene-loader-instance","scene-loader-prefab","scene-loader-awake","scene-loader-alpha","scene-loader-dirty","canvas-registry","canvas-element-list"))
     p.add_argument("--installation",type=Path,required=True)
     p.add_argument("--methods",type=Path,required=True)
     p.add_argument("--type-index",type=Path)
@@ -393,8 +412,10 @@ def main(argv=None):
             compile_scene_loader_alpha(a.installation,a.methods,a.output,a.cc)
         elif a.kind=="scene-loader-dirty":
             compile_scene_loader_dirty(a.installation,a.methods,a.output,a.cc)
-        else:
+        elif a.kind=="canvas-registry":
             compile_canvas_registry(a.installation,a.methods,a.output,a.cc)
+        else:
+            compile_canvas_element_list(a.installation,a.methods,a.output,a.cc)
     except (Exception,SystemExit):
         # Object inputs and generated code are private; CI emits only the phase.
         print("Private existing object export: kind="+a.kind+" status=failed")
