@@ -13,6 +13,7 @@ import tempfile
 
 from . import cuphead_arm11_aot as aot
 from . import cuphead_start_fx_render_arm as render
+from . import cuphead_scene_load_level_arm as load_level
 from .cuphead_collision_layout import Metadata
 from .cuphead_original_boot_scene import file_sha
 from .cuphead_stage_index import data_directory
@@ -118,20 +119,41 @@ def compile_renderer(installation,methods,output,cc):
     aot.compile_object(source,output,[*shlex.split(cc),"-I"+str(NATIVE)])
 
 
+def compile_scene_load_level(installation,methods,output,cc):
+    if output.exists() or output.is_symlink():
+        raise FileExistsError(output)
+    asm=data_directory(installation)/"Managed"/GAME
+    image=file_sha(asm)
+    metadata=Metadata(asm)
+    try:
+        records=aot.read_methods(methods,GAME)
+        source=load_level.emit(load_level.prove(metadata,records[load_level.ENTRY]))
+    finally:
+        metadata.close()
+    load_level.verify_arm11(source,cc)
+    if file_sha(asm)!=image:
+        raise ValueError("private_scene_load_level_source_changed")
+    aot.compile_object(source,output,shlex.split(cc))
+
+
 def main(argv=None):
     p=argparse.ArgumentParser(description=__doc__)
-    p.add_argument("kind",choices=("transform","renderer"))
+    p.add_argument("kind",choices=("transform","renderer","scene-load-level"))
     p.add_argument("--installation",type=Path,required=True)
     p.add_argument("--methods",type=Path,required=True)
-    p.add_argument("--type-index",type=Path,required=True)
+    p.add_argument("--type-index",type=Path)
     p.add_argument("--output",type=Path,required=True)
     p.add_argument("--cc",default="arm-none-eabi-gcc")
     a=p.parse_args(argv)
+    if a.kind=="transform" and a.type_index is None:
+        p.error("transform requires --type-index")
     try:
         if a.kind=="transform":
             compile_transform(a.methods,a.type_index,a.output,a.cc)
-        else:
+        elif a.kind=="renderer":
             compile_renderer(a.installation,a.methods,a.output,a.cc)
+        else:
+            compile_scene_load_level(a.installation,a.methods,a.output,a.cc)
     except (Exception,SystemExit):
         # Object inputs and generated code are private; CI emits only the phase.
         print("Private existing object export: kind="+a.kind+" status=failed")

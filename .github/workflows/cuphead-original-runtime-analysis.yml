@@ -177,6 +177,9 @@ on:
       - tools/cuphead_builder/cuphead_prefab_atlas_pages.py
       - tools/cuphead_builder/cuphead_pica_atlas_pages.py
       - tools/cuphead_builder/cuphead_original_scene_handoff.py
+      - tools/cuphead_builder/cuphead_scene_load_level_arm.py
+      - tools/cuphead_builder/cuphead_private_existing_exports.py
+      - tools/cuphead_builder/test_cuphead_scene_load_level_arm.py
       - tools/cuphead_builder/cuphead_title_audio_awake.py
       - tools/cuphead_builder/cuphead_title_audio_resource.py
       - tools/cuphead_builder/native/cuphead_title_audio_clone.h
@@ -1160,6 +1163,19 @@ jobs:
           python -m tools.cuphead_builder.cuphead_original_scene_handoff "$GAME" \
             build/cuphead-full-runtime-audit/CUPHEAD-MANAGED-METHODS.jsonl \
             "$GAME/Cuphead_Data/Managed/Assembly-CSharp.dll" --cc arm-none-eabi-gcc
+
+      - name: Compile original SceneLoader.LoadLevel call ordering privately
+        continue-on-error: true
+        run: |
+          set -euo pipefail
+          umask 077
+          GAME="$(cat /tmp/cuphead-game-path.txt)"
+          ARM11_CC=arm-none-eabi-gcc python -m unittest tools.cuphead_builder.test_cuphead_scene_load_level_arm
+          python -m tools.cuphead_builder.cuphead_private_existing_exports scene-load-level \
+            --installation "$GAME" \
+            --methods build/cuphead-full-runtime-audit/CUPHEAD-MANAGED-METHODS.jsonl \
+            --output "$RUNNER_TEMP/private-scene-load-level.o" 2>/dev/null
+          rm -f "$RUNNER_TEMP/private-scene-load-level.o"
 
       - name: Require fresh original fixture outcomes
         if: always()
