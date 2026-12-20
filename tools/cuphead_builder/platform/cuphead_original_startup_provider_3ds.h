@@ -46,7 +46,10 @@ int cup_startup_provider_mount_3ds_close(CupStartupProviderMount3ds *,CupOrigina
  * render pass remain separate services; the grain bridge cannot replace them.
  * Bind the frame-owned effect target adapter to the mounted camera registry,
  * then install its ops through cup_original_opening_effects_3ds_bind.
- * Supply the original observed effect order and scoped draw callbacks; keep
+ * Supply the original observed effect order and scoped Blur/Grain plain
+ * attestation. The native Grain material route runs the original managed
+ * sequence on the mounted CPU; capture can use the scoped Grain view reader
+ * for the exact source/destination (including the intermediate). Keep
  * an independent intermediate RenderTexture and RGBA buffer alive until
  * after the camera consumers stop. Do not use the Blur internal temporary
  * as the retained inter-effect target.

@@ -1,5 +1,6 @@
 #include "cuphead_opening_effect_targets_3ds.h"
 #include "cuphead_object_arena.h"
+#include "cuphead_boot_settings.h"
 #include "cuphead_unity_objects.h"
 
 static int same_target(CupOpeningChainTarget a,CupOpeningChainTarget b)
@@ -33,8 +34,8 @@ static int frame(CupOpeningEffectTargets3ds *s,const CupOpeningSceneTargets *t,
 {
     return s && s->owner==s && t && t==&s->pass->scanout->scene->targets && s->pass->owner==s->pass &&
         s->registry->owner==s->registry && s->registry->offscreen==s->pass->offscreen &&
-        s->registry->scanout==s->pass->scanout && s->pass->cpu->output_context==s->registry &&
-        !s->pass->cpu->busy && !s->pass->cpu->current &&
+        s->registry->scanout==s->pass->scanout && (s->grain ? s->pass->cpu->output_context==s->grain :
+         s->pass->cpu->output_context==s->registry && !s->pass->cpu->busy && !s->pass->cpu->current) &&
         cup_opening_camera_pass_3ds_current(s->pass,t) &&
         cup_opening_targets_3ds_plain_destination(s->registry,t,d) &&
         rows(d) && rows(&s->pass->source) && apart(d,s->pass->source.rgba,s->pass->source.bytes);
@@ -86,7 +87,7 @@ static int plan(void *v,const CupOpeningSceneTargets *t,CupOpeningChainPlan *out
     CupOpeningEffectTargets3ds *s=v;
     CupOpeningRasterSurface d={0},after={0};
     if (!s || s->busy || s->leased || !out || !t || t->frame<=s->ticket.frame ||
-        !frame(s,t,&d) || s->pass->scanout->staged.frame) return 0;
+        !frame(s,t,&d) || s->pass->cpu->busy || s->pass->cpu->current || s->pass->scanout->staged.frame) return 0;
     const uint32_t rev=s->registry->scene_revision;
     const CupOpeningSceneTargets before=*t;
     const CupOpeningRasterSurface src=s->pass->source;
@@ -94,7 +95,7 @@ static int plan(void *v,const CupOpeningSceneTargets *t,CupOpeningChainPlan *out
     s->busy=1;
     const int observed=s->renderer.observe(s->renderer.context,t,&count,order);
     s->busy=0;
-    if (observed!=1 || count>2 || s->pass->scanout->staged.frame || !frame(s,t,&after) || !rev || rev!=s->registry->scene_revision ||
+    if (observed!=1 || count>2 || s->pass->cpu->busy || s->pass->cpu->current || s->pass->scanout->staged.frame || !frame(s,t,&after) || !rev || rev!=s->registry->scene_revision ||
         t->frame!=before.frame || t->generation!=before.generation || t->epoch!=before.epoch ||
         t->effect!=before.effect || t->source!=before.source || t->destination!=before.destination ||
         !same_view(&src,&s->pass->source) || !same_view(&d,&after) ||
@@ -114,6 +115,134 @@ static int plan(void *v,const CupOpeningSceneTargets *t,CupOpeningChainPlan *out
     *out=s->issued;
     return 1;
 }
+typedef struct CupOpeningGrainScope3ds {
+    CupOpeningEffectTargets3ds *owner;
+    const CupOpeningChainStep *step;
+    CupOpeningRasterSurface source,destination;
+    CupOpeningMip mip;
+    uint8_t written;
+} GrainScope;
+
+static int grain_live(void *v,uint32_t generation,uint32_t epoch)
+{
+    const GrainScope *g=v;
+    CupOpeningEffectTargets3ds *s=g->owner;
+    const CupOpeningChainStep *x=g->step;
+    return s->busy && s->grain==g && generation==x->scene->generation && epoch==x->scene->epoch &&
+        !s->pass->scanout->staged.frame && active(s,x->scene,x->plan,x->plan->count==2);
+}
+static int grain_ticket(GrainScope *g,const CupOpeningCpuTicket *t)
+{
+    const CupOpeningChainStep *x=g->step;
+    const CupOpeningSubmitCpu *cpu=g->owner->pass->cpu;
+    return t && cpu->busy && cpu->current==t && cpu->frame==t->frame && t->frame==x->scene->frame &&
+        t->pass<3 && t->material && t->source==x->source.texture && t->destination==x->destination.texture &&
+        grain_live(g,t->generation,t->epoch);
+}
+int cup_opening_effect_targets_3ds_grain_views(CupOpeningEffectTargets3ds *s,const CupOpeningCpuTicket *t,
+    CupOpeningRasterSurface *src,CupOpeningRasterSurface *dst)
+{
+    if (!s || s->owner!=s || !s->grain || !src || !dst || src==dst || !grain_ticket(s->grain,t)) return 0;
+    *src=s->grain->source;
+    *dst=s->grain->destination;
+    return 1;
+}
+static int grain_sample(void *v,const CupOpeningCpuTicket *t,const CupOpeningSampleRoute *route,
+                       const unsigned char *texture,CupOpeningSampler *out)
+{
+    GrainScope *g=v;
+    CupOpeningSampler result={0};
+    if (!out || !grain_ticket(g,t) ||
+        !cup_opening_camera_pass_3ds_describe_rows(g->owner->pass,t,route,texture,&g->mip,&result) ||
+        !grain_ticket(g,t)) return 0;
+    *out=result;
+    return 1;
+}
+static int grain_admit(void *v,const CupOpeningCpuTicket *t,const CupOpeningRasterSurface *r)
+{
+    GrainScope *g=v;
+    return r && !g->written && grain_ticket(g,t) && same_view(r,&g->destination);
+}
+static int grain_publish(void *v,const CupOpeningCpuTicket *t,const CupOpeningRasterSurface *r)
+{
+    GrainScope *g=v;
+    if (!grain_admit(g,t,r)) return 0;
+    g->written=1; /* Chain owns the output. Outer camera finish alone can present. */
+    return 1;
+}
+static int grain_submit(void *v,uint32_t generation,uint32_t epoch,unsigned char *src,
+    unsigned char *dst,unsigned char *material,uint32_t pass,const CupOpeningMaterial *data)
+{
+    GrainScope *g=v;
+    const CupOpeningChainStep *x=g->step;
+    return grain_live(g,generation,epoch) && src==x->source.texture && dst==x->destination.texture &&
+        cup_opening_submit_cpu(g->owner->pass->cpu,generation,epoch,src,dst,material,pass,data) &&
+        g->written && grain_live(g,generation,epoch);
+}
+static int grain_plain(void *v,uint32_t generation,uint32_t epoch,unsigned char *src,unsigned char *dst)
+{
+    GrainScope *g=v;
+    CupOpeningEffectRenderer3ds *r=&g->owner->renderer;
+    uint32_t proof=0;
+    if (g->written || src!=g->step->source.texture || dst!=g->step->destination.texture ||
+        !grain_live(g,generation,epoch) || r->grain_plain(r->context,g->step,&proof)!=1 ||
+        !grain_live(g,generation,epoch) || !cup_opening_copy_identity_rgba(&g->source,&g->destination,proof))
+        return 0;
+    g->written=1;
+    return 1;
+}
+static int grain_extent(void *v,uint32_t generation,uint32_t epoch,const unsigned char *tex,
+                        uint32_t *w,uint32_t *h)
+{
+    const GrainScope *g=v;
+    if (!w || !h || w==h || tex!=g->step->source.texture || !grain_live(v,generation,epoch)) return 0;
+    *w=g->source.width;
+    *h=g->source.height;
+    return 1;
+}
+static int grain_settings(void *v,uint32_t generation,uint32_t epoch,unsigned char **out)
+{
+    const GrainScope *g=v;
+    const CupOpeningSceneFrame *s=g->owner->pass->scanout->scene;
+    unsigned char *data=0;
+    if (!out || !grain_live(v,generation,epoch) || s->flow->owner!=s->flow || s->flow->busy ||
+        s->flow->failed || s->flow->generation!=generation || s->flow->frame!=g->step->scene->frame ||
+        s->flow->parent_frame!=g->step->scene->frame) return 0;
+    const CupStartTitleSource *p=&s->flow->services.settings;
+    if (!p->settings || p->settings(p->context,&data)!=1 || !grain_live(v,generation,epoch) ||
+        s->flow->owner!=s->flow || s->flow->busy || s->flow->failed || s->flow->generation!=generation ||
+        s->flow->frame!=g->step->scene->frame || s->flow->parent_frame!=g->step->scene->frame ||
+        !cup_rt_matches_payload(data,CUP_BOOT_SETTINGS_TYPE,56u)) return 0;
+    *out=data;
+    return 1;
+}
+static int draw_grain(CupOpeningEffectTargets3ds *s,const CupOpeningChainStep *x,
+                      const CupOpeningRasterSurface *src,const CupOpeningRasterSurface *dst)
+{
+    /* Retain the mounted CPU object identity (the original mip owner pins
+       it). Scope only the I/O hooks and always restore them after return. */
+    const CupOpeningSceneFrame *scene=s->pass->scanout->scene;
+    CupOpeningSubmitCpu *cpu=s->pass->cpu;
+    if (s->grain || !scene->flow || !scene->services || !scene->services->use_boot_settings ||
+        scene->services->cpu!=cpu || cpu->frame!=x->scene->frame || cpu->busy || cpu->current) return 0;
+    const CupOpeningSubmitCpu prior=*cpu;
+    CupOpeningRenderDraw draw={.resources=scene->draw.resources};
+    GrainScope scope={.owner=s,.step=x,.source=*src,.destination=*dst,
+        .mip={src->rgba,src->bytes,src->stride,src->width,src->height}};
+    cpu->source_context=cpu->publish_context=cpu->output_context=&scope;
+    cpu->source_view=grain_sample;
+    cpu->publish=grain_publish;
+    cpu->admit_output=grain_admit;
+    s->grain=&scope;
+    const int ok=cup_opening_render_draw_with_scene_services(&draw,scene->services->unity,&scope,
+        grain_live,grain_submit,grain_plain,grain_extent,grain_settings,x->scene->epoch,
+        x->component,x->source.texture,x->destination.texture) && scope.written &&
+        !cpu->busy && !cpu->current && grain_live(&scope,x->scene->generation,x->scene->epoch);
+    s->grain=0;
+    *cpu=prior;
+    return ok;
+}
+
 static int step(void *v,const CupOpeningChainStep *x,CupOpeningRasterSurface *out)
 {
     CupOpeningEffectTargets3ds *s=v;
@@ -140,10 +269,10 @@ static int step(void *v,const CupOpeningChainStep *x,CupOpeningRasterSurface *ou
             active(s,x->scene,x->plan,0) && !s->pass->scanout->staged.frame &&
             cup_opening_copy_identity_rgba(&src,&dst,proof);
     } else if (x->effect==CUP_OPENING_EFFECT_GRAIN) {
-        ok=s->renderer.draw(s->renderer.context,x,&src,&dst)==1;
+        ok=draw_grain(s,x,&src,&dst);
     }
     s->busy=0;
-    if (!ok || s->pass->scanout->staged.frame || !active(s,x->scene,x->plan,count==2)) {
+    if (!ok || s->pass->cpu->busy || s->pass->cpu->current || s->pass->scanout->staged.frame || !active(s,x->scene,x->plan,count==2)) {
         s->failed=1;
         return 0;
     }
@@ -182,7 +311,7 @@ int cup_opening_effect_targets_3ds_bind(CupOpeningEffectTargets3ds *s,CupOpening
         r->offscreen!=p->offscreen || r->scanout!=p->scanout || !p->scanout || !p->scanout->scene ||
         p->scanout->scene->owner || !p->attest_plain || !p->cpu || p->cpu->busy || p->cpu->current || p->cpu->output_context!=r ||
         p->cpu->admit_output!=cup_opening_targets_3ds_output ||
-        !rows(surface) || !i || !renderer || !renderer->observe || !renderer->draw || !renderer->blur || !out)
+        !rows(surface) || !i || !renderer || !renderer->observe || !renderer->grain_plain || !renderer->blur || !out)
         return 0;
     *s=(CupOpeningEffectTargets3ds){.owner=s,.pass=p,.registry=r,.renderer=*renderer,
         .intermediate_texture=i,.intermediate=*surface};

@@ -10,11 +10,14 @@
 typedef struct {
     void *context;
     int (*observe)(void *,const CupOpeningSceneTargets *,uint8_t *count,uint8_t order[2]);
-    int (*draw)(void *,const CupOpeningChainStep *,const CupOpeningRasterSurface *,
-                const CupOpeningRasterSurface *); /* original Grain only */
+    /* Attest the original Grain plain branch for this pair (which might
+       include intermediate); called only when original logic selects it. */
+    int (*grain_plain)(void *,const CupOpeningChainStep *,uint32_t *proof);
     int (*blur)(void *,const CupOpeningChainStep *,const CupOpeningRasterSurface *,
                 const CupOpeningRasterSurface *,CupOpeningBlurRender **,CupOpeningBlurSubmit **);
 } CupOpeningEffectRenderer3ds;
+
+struct CupOpeningGrainScope3ds;
 
 typedef struct CupOpeningEffectTargets3ds {
     const struct CupOpeningEffectTargets3ds *owner;
@@ -25,6 +28,7 @@ typedef struct CupOpeningEffectTargets3ds {
     CupOpeningRasterSurface intermediate,source,destination;
     CupOpeningSceneTargets ticket;
     CupOpeningChainPlan issued;
+    struct CupOpeningGrainScope3ds *grain;
     uint8_t consumed,leased,busy,failed;
 } CupOpeningEffectTargets3ds;
 
@@ -35,4 +39,8 @@ typedef struct CupOpeningEffectTargets3ds {
 int cup_opening_effect_targets_3ds_bind(CupOpeningEffectTargets3ds *,CupOpeningCameraPass3ds *,
     CupOpeningTargets3ds *,unsigned char *,const CupOpeningRasterSurface *,
     const CupOpeningEffectRenderer3ds *,CupOpeningChainOps *);
+/* Renderer capture or prior-color owner can read the exact scoped Grain
+ * pair while the mounted CPU submission owns its ticket. */
+int cup_opening_effect_targets_3ds_grain_views(CupOpeningEffectTargets3ds *,const CupOpeningCpuTicket *,
+    CupOpeningRasterSurface *source,CupOpeningRasterSurface *destination);
 #endif

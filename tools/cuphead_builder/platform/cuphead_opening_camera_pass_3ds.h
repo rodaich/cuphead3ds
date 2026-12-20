@@ -97,6 +97,10 @@ int cup_opening_camera_pass_3ds_current(void *,const CupOpeningSceneTargets *);
  * still verifies sampler flags, original view route and sampling orientation. */
 int cup_opening_camera_pass_3ds_source(CupOpeningCameraPass3ds *,const CupOpeningCpuTicket *,
     const unsigned char *texture,CupOpeningMip *);
+/* Shared source descriptor validation. Caller must check the exact active
+ * ticket and immutable row ownership before and after this callback. */
+int cup_opening_camera_pass_3ds_describe_rows(CupOpeningCameraPass3ds *,const CupOpeningCpuTicket *,
+    const CupOpeningSampleRoute *,const unsigned char *,const CupOpeningMip *,CupOpeningSampler *);
 /* For the CPU effect publisher; staging here doesn't swap the screen. */
 int cup_opening_camera_pass_3ds_publish(void *,const CupOpeningCpuTicket *,
     const CupOpeningRasterSurface *);

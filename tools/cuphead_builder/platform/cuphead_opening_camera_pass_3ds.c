@@ -136,12 +136,11 @@ static int source_wrap(uint8_t x)
 
 static int source_filter(uint8_t x) { return x==CUP_OPENING_POINT || x==CUP_OPENING_LINEAR; }
 
-static int source_view(void *ctx,const CupOpeningCpuTicket *t,const CupOpeningSampleRoute *route,
-    const unsigned char *texture,CupOpeningSampler *out)
+int cup_opening_camera_pass_3ds_describe_rows(CupOpeningCameraPass3ds *s,const CupOpeningCpuTicket *t,
+    const CupOpeningSampleRoute *route,const unsigned char *texture,const CupOpeningMip *mip,CupOpeningSampler *out)
 {
-    CupOpeningCameraPass3ds *s=ctx;
-    if (!t || t->pass>=3u || !route || !out || !s || !s->ops.describe_source ||
-        texture!=t->source || !ticket_active(s,t)) return 0;
+    if (!t || t->pass>=3u || !route || !out || !s || s->owner!=s || s->busy ||
+        !s->ops.describe_source || !mip || !mip->pixels || texture!=t->source) return 0;
     const CupOpeningSampleProgram *p=&cup_original_opening_sample_programs[t->pass];
     if (!p->sites || !p->count || p->count>CUP_OPENING_MAX_SITES) return 0;
     uint32_t i=0;
@@ -152,13 +151,25 @@ static int source_view(void *ctx,const CupOpeningCpuTicket *t,const CupOpeningSa
     void *source=s->ops.source_context ? s->ops.source_context : s->ops.context;
     const int described=s->ops.describe_source(source,t,route,texture,&b);
     s->busy=0;
-    if (described!=1 || !ticket_active(s,t) || b.route!=route || b.texture!=texture ||
+    if (described!=1 || b.route!=route || b.texture!=texture ||
         b.proof!=CUP_OPENING_CAMERA_VIEW_PROOF || b.first || b.count!=1u ||
-        b.width!=s->source_mip.width || b.height!=s->source_mip.height ||
+        b.width!=mip->width || b.height!=mip->height ||
         !source_wrap(b.wrap_u) || !source_wrap(b.wrap_v) ||
         !source_filter(b.min_filter) || b.min_filter!=b.mag_filter || !source_filter(b.mip_filter))
         return 0;
-    *out=(CupOpeningSampler){&s->source_mip,1,b.wrap_u,b.wrap_v,b.min_filter,b.mag_filter,b.mip_filter};
+    *out=(CupOpeningSampler){mip,1,b.wrap_u,b.wrap_v,b.min_filter,b.mag_filter,b.mip_filter};
+    return 1;
+}
+
+static int source_view(void *ctx,const CupOpeningCpuTicket *t,const CupOpeningSampleRoute *route,
+    const unsigned char *texture,CupOpeningSampler *out)
+{
+    CupOpeningCameraPass3ds *s=ctx;
+    CupOpeningSampler copy={0};
+    if (!out || !ticket_active(s,t) ||
+        !cup_opening_camera_pass_3ds_describe_rows(s,t,route,texture,&s->source_mip,&copy) ||
+        !ticket_active(s,t)) return 0;
+    *out=copy;
     return 1;
 }
 
