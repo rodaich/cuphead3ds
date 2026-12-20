@@ -77,7 +77,8 @@ try {
             'weave_startup_progress_prefix_refused','weave_startup_progress_readback_refused',
             'weave_cuphead_init_prefix_refused','weave_cuphead_init_readback_refused',
             'weave_online_boundary_prefix_refused','weave_online_boundary_readback_refused',
-            'weave_opening_blit_refused','weave_opening_blit_readback_refused','weave_opening_keys_refused'
+            'weave_opening_blit_refused','weave_opening_blit_readback_refused','weave_opening_keys_refused',
+            'weave_opening_order_refused','weave_opening_order_readback_refused'
         )
         if ($weave.Count -eq 1 -and $weavePhases -ccontains $weave[0]) { $phase = $weave[0] }
         throw 'weave refused'
@@ -125,7 +126,10 @@ try {
         $launch.ArgumentList.Add('-nographics')
     } else {
         $launch.Environment['CUPHEAD_GRAPHICAL_READBACK'] = '1'
-        if (!$OpeningTrace) { $launch.Environment['CUPHEAD_OPENING_CLOCK_PROBE'] = '1' }
+        if (!$OpeningTrace) {
+            $launch.Environment['CUPHEAD_OPENING_CLOCK_PROBE'] = '1'
+            $launch.Environment['CUPHEAD_OPENING_EFFECT_ORDER_PROBE'] = '1'
+        }
     }
     if ($OpeningTrace) {
         $phase = 'trace_launcher_unavailable'
@@ -155,6 +159,7 @@ try {
     $openingBlit = Join-Path $receipt 'opening-material-blit.private.txt'
     $openingRgba = Join-Path $receipt 'opening-rgba.private.txt'
     $openingTime = Join-Path $receipt 'opening-time.private.txt'
+    $effectOrder = Join-Path $receipt 'opening-effect-entry-05.private.txt'
     $eventGrace = $null
     $clockGrace = $null
     $deadline = [DateTime]::UtcNow.AddSeconds(125)
@@ -187,9 +192,10 @@ try {
             if ($regularDone) {
                 if ($Mode -eq 'headless' -or $OpeningTrace) { break }
                 if ($null -eq $clockGrace) { $clockGrace = [DateTime]::UtcNow.AddSeconds(3) }
-                if ((Test-CompleteReceipt $openingTime 1024 'cuphead-opening-coroutine-time-v1') -or
-                    (Test-Path -LiteralPath "$openingTime.refused" -PathType Leaf) -or
-                    [DateTime]::UtcNow -ge $clockGrace) { break }
+                $clockDone = (Test-CompleteReceipt $openingTime 1024 'cuphead-opening-coroutine-time-v1') -or
+                    (Test-Path -LiteralPath "$openingTime.refused" -PathType Leaf)
+                $effectSampled = Test-CompleteReceipt $effectOrder 192 'cuphead-opening-effect-entry-v1 '
+                if (($clockDone -and $effectSampled) -or [DateTime]::UtcNow -ge $clockGrace) { break }
             }
             if ([DateTime]::UtcNow -ge $eventGrace) { break }
         }

@@ -1035,6 +1035,44 @@ public static class CupheadUnityBootAudioObservation
 
     // Keep eight distinct scene-0 updates in memory before the first IO.
     // The sampled scaled word is the one actually returned to the coroutine.
+    private const int OpeningEffectSampleLimit=32;
+    private static int OpeningEffectEntries;
+
+    // Only private identity links, no textures, resource names or player
+    // information. Entry evidence is not proof that a pass returned or drew.
+    public static void ObserveOpeningEffectEntry(Component effect,RenderTexture source,RenderTexture destination,int kind)
+    {
+        try {
+            if (OpeningEffectEntries>=OpeningEffectSampleLimit ||
+                Environment.GetEnvironmentVariable("CUPHEAD_OPENING_EFFECT_ORDER_PROBE")!="1") return;
+            var scene=UnityEngine.SceneManagement.SceneManager.GetActiveScene();
+            var camera=Camera.current;
+            if (!scene.IsValid() || !scene.isLoaded || scene.buildIndex!=0 ||
+                SystemInfo.graphicsDeviceType!=UnityEngine.Rendering.GraphicsDeviceType.Direct3D11 ||
+                effect==null || camera==null || effect.gameObject!=camera.gameObject ||
+                camera.gameObject.scene!=scene || source==null) return;
+            int frame=Time.frameCount;
+            if (frame<0 || (kind!=1 && kind!=2)) return;
+            int ordinal=OpeningEffectEntries++;
+            Capture("opening-effect-entry-"+ordinal.ToString("D2",CultureInfo.InvariantCulture)+".private.txt",writer=>{
+                writer.Write("cuphead-opening-effect-entry-v1");
+                Word(writer,ordinal);Word(writer,frame);Word(writer,scene.GetHashCode());
+                Word(writer,camera.GetInstanceID());Word(writer,effect.GetInstanceID());Word(writer,kind);
+                Word(writer,source.GetInstanceID());Word(writer,destination==null?0:destination.GetInstanceID());
+                writer.WriteLine();
+                Check(FrameCameraUnchanged(frame,scene,camera),"opening_effect_entry_changed");
+                writer.WriteLine("end");
+            });
+        } catch(Exception) {
+            // Observing a callback must not prevent original OnRenderImage.
+        }
+    }
+    private static bool FrameCameraUnchanged(int frame,UnityEngine.SceneManagement.Scene scene,Camera camera)
+    {
+        return Time.frameCount==frame && Camera.current==camera &&
+               UnityEngine.SceneManagement.SceneManager.GetActiveScene()==scene;
+    }
+
     private const int OpeningTimeLimit=8;
     private static readonly int[,] OpeningTime=new int[OpeningTimeLimit,6];
     private static int OpeningTimeCount;

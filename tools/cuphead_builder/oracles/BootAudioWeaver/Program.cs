@@ -477,14 +477,15 @@ static class Program
         var type=game.Types.Single(t=>t.FullName=="ChromaticAberrationFilmGrain");
         var method=type.Methods.Single(m=>m.Name=="OnRenderImage" && !m.IsStatic && m.HasBody);
         var code=method.Body.Instructions;
-        Require(code.Count==171 && !method.Body.HasExceptionHandlers &&
+        Require(code.Count==171+(original?0:EffectPrefixLength) && !method.Body.HasExceptionHandlers &&
                 method.ReturnType.FullName=="System.Void" &&
                 method.Parameters.Select(p=>p.ParameterType.FullName)
                     .SequenceEqual(new[]{"UnityEngine.RenderTexture","UnityEngine.RenderTexture"}));
         bool Signature(MethodReference m) => !m.HasThis && m.ReturnType.FullName=="System.Void" &&
             m.Parameters.Select(p=>p.ParameterType.FullName).SequenceEqual(args);
-        var site=code[169];
-        Require(site.OpCode==OpCodes.Call && site.Operand is MethodReference && code[170].OpCode==OpCodes.Ret);
+        int shift=original?0:EffectPrefixLength;
+        var site=code[169+shift];
+        Require(site.OpCode==OpCodes.Call && site.Operand is MethodReference && code[170+shift].OpCode==OpCodes.Ret);
         var call=(MethodReference)site.Operand;
         Require(Signature(call));
         if (original) {
@@ -517,7 +518,7 @@ static class Program
         var type=game.Types.Single(t=>t.FullName=="ChromaticAberrationFilmGrain");
         var method=type.Methods.Single(m=>m.Name=="OnRenderImage" && !m.IsStatic && m.HasBody);
         var code=method.Body.Instructions;
-        Require(code.Count==171 && !method.Body.HasExceptionHandlers);
+        Require(code.Count==171+(original?0:EffectPrefixLength) && !method.Body.HasExceptionHandlers);
         var entry=code.Single(i=>i.OpCode==OpCodes.Call && i.Operand is MethodReference m &&
             (original ? Stock(m) : m.Name=="ObserveOpeningPlainBlit" && Signature(m) &&
              m.DeclaringType.FullName=="CupheadUnityBootAudioObservation" &&
@@ -530,6 +531,45 @@ static class Program
                     Signature(m) && m.Name=="Blit" && m.DeclaringType.FullName=="UnityEngine.Graphics" &&
                     m.DeclaringType.Scope.Name=="UnityEngine.CoreModule")==1);
         entry.Operand=game.ImportReference(hook);
+    }
+
+    // Observe the host's actual callback entry order; do not replace a
+    // callback, insert an image effect, or change its order or target pair.
+    const int EffectPrefixLength=5;
+    static void ObserveOpeningEffectOrder(ModuleDefinition game,TypeDefinition observer,string assembly,bool original)
+    {
+        var shapeArgs=new[]{"UnityEngine.RenderTexture","UnityEngine.RenderTexture"};
+        var probeArgs=new[]{"UnityEngine.Component",shapeArgs[0],shapeArgs[1],"System.Int32"};
+        bool HookSignature(MethodReference m) => !m.HasThis && m.ReturnType.FullName=="System.Void" &&
+            m.Parameters.Select(p=>p.ParameterType.FullName).SequenceEqual(probeArgs);
+        void Observe(string name,uint typeToken,uint methodToken,int size,OpCode kind) {
+            var type=game.Types.Single(t=>t.FullName==name);
+            var method=type.Methods.Single(m=>m.Name=="OnRenderImage" && !m.IsStatic && m.HasBody);
+            var code=method.Body.Instructions;
+            Require(method.ReturnType.FullName=="System.Void" && !method.Body.HasExceptionHandlers &&
+                method.Parameters.Select(p=>p.ParameterType.FullName).SequenceEqual(shapeArgs) &&
+                code.Count==size+(original?0:EffectPrefixLength) && code[code.Count-1].OpCode==OpCodes.Ret &&
+                code[original?0:EffectPrefixLength].OpCode==OpCodes.Ldarg_0);
+            if (original) {
+                Require(type.MetadataToken.ToUInt32()==typeToken && method.MetadataToken.ToUInt32()==methodToken);
+                var hook=observer.Methods.Single(m=>m.Name=="ObserveOpeningEffectEntry" &&
+                    m.IsPublic && m.IsStatic && m.HasBody && HookSignature(m));
+                var first=code[0];
+                var il=method.Body.GetILProcessor();
+                foreach (var op in new[]{OpCodes.Ldarg_0,OpCodes.Ldarg_1,OpCodes.Ldarg_2,kind})
+                    il.InsertBefore(first,il.Create(op));
+                il.InsertBefore(first,il.Create(OpCodes.Call,game.ImportReference(hook)));
+            } else {
+                Require(code[0].OpCode==OpCodes.Ldarg_0 && code[1].OpCode==OpCodes.Ldarg_1 &&
+                    code[2].OpCode==OpCodes.Ldarg_2 && code[3].OpCode==kind &&
+                    code[4].OpCode==OpCodes.Call && code[4].Operand is MethodReference call &&
+                    call.Name=="ObserveOpeningEffectEntry" && HookSignature(call) &&
+                    call.DeclaringType.FullName=="CupheadUnityBootAudioObservation" &&
+                    call.DeclaringType.Scope is AssemblyNameReference scope && scope.Name==assembly);
+            }
+        }
+        Observe("ChromaticAberrationFilmGrain",0x020003e2,0x06000d57,171,OpCodes.Ldc_I4_1);
+        Observe("BlurGamma",0x020003df,0x06000d4d,120,OpCodes.Ldc_I4_2);
     }
 
     // Exact original film-grain MoveNext consumes the stock Time.deltaTime.
@@ -789,6 +829,8 @@ static class Program
                     Require(Path.GetFileName(keyFile)=="opening-keys.private.txt");
                     WriteOpeningKeys(game,keyFile);
                 }
+                phase="weave_opening_order_refused";
+                ObserveOpeningEffectOrder(game,observer,assembly,true);
                 phase="weave_write_refused";
                 using var output=new FileStream(temporary,FileMode.CreateNew,FileAccess.ReadWrite,FileShare.None);
                 created=true;
@@ -823,6 +865,8 @@ static class Program
                 ObserveOpeningPlainBlit(check,null,assembly,false);
                 phase="weave_opening_time_readback_refused";
                 ObserveOpeningTime(check,null,assembly,openingClockOwner);
+                phase="weave_opening_order_readback_refused";
+                ObserveOpeningEffectOrder(check,null,assembly,false);
             }
             phase="weave_replace_refused";
             File.Move(temporary,games,true);
