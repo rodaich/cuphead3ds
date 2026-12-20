@@ -26,8 +26,9 @@ static unsigned char *material(unsigned char *p)
     return (unsigned char *)(uintptr_t)word(p+16u);
 }
 
-int cup_opening_blur_render_original(CupOpeningBlurRender *s,uint32_t frame,
-                                    unsigned char *effect,unsigned char *src,unsigned char *dst)
+static int original(CupOpeningBlurRender *s,uint32_t frame,uint32_t epoch,
+    unsigned char *effect,unsigned char *src,unsigned char *dst,
+    CupOpeningBlurSubmit *submit,CupOpeningBlurDrawSubmit draw)
 {
     if (!s || s->busy || !s->current || !s->resources || !src || src==dst) return 0;
     s->busy=1u;
@@ -47,7 +48,7 @@ int cup_opening_blur_render_original(CupOpeningBlurRender *s,uint32_t frame,
         goto done;
     }
     if (!s->width || !s->height || !s->format || !s->set_filter || !s->settings ||
-        !s->filter || !s->brightness || !s->pow || !s->vector || !s->acquire || !s->blit ||
+        !s->filter || !s->brightness || !s->pow || !s->vector || !s->acquire || (!draw && !s->blit) ||
         !s->drop || !b->property || !b->length || b->overscan_offset>52u) goto done;
     if (!CALL(width,src,&w) || !CALL(height,src,&h) || !dim(w) || !dim(h) || !SETTINGS()) goto done;
     const float ratio=number(0x3fe38e39u);
@@ -69,11 +70,14 @@ int cup_opening_blur_render_original(CupOpeningBlurRender *s,uint32_t frame,
         !CALL(vector,mat,key,vector) || !CALL(set_filter,src,1u) ||
         !CALL(width,src,&w) || !CALL(height,src,&h) || !dim(w) || !dim(h) || !CALL(format,src,&fmt) ||
         !CALL(acquire,w,h,0u,fmt,&temp,&lease) || !lease || !temp || temp==src || temp==dst) goto done;
-    if (!cup_rt_matches_payload(effect,CUP_OPENING_BLUR_GAMMA,20u) ||
-        !(mat=material(effect)) || !CALL(blit,src,temp,mat,0u) ||
+    if (!cup_rt_matches_payload(effect,CUP_OPENING_BLUR_GAMMA,20u) || !(mat=material(effect))) goto done;
+    CupOpeningBlurTicket ticket={g,epoch,frame,0,lease,src,temp,dst,mat};
+    if (!(draw ? (draw(submit,&ticket)==1 && CURRENT()) : CALL(blit,src,temp,mat,0u)) ||
         !SETTINGS() || !CALL(filter,data,&filter) ||
         !cup_rt_matches_payload(effect,CUP_OPENING_BLUR_GAMMA,20u) || !(mat=material(effect))) goto done;
-    ok=CALL(blit,temp,dst,mat,filter==1u?2u:filter==2u?3u:1u);
+    ticket.pass=filter==1u?2u:filter==2u?3u:1u;
+    ticket.material=mat; /* original re-reads the material after GetData */
+    ok=draw ? (draw(submit,&ticket)==1 && CURRENT()) : CALL(blit,temp,dst,mat,ticket.pass);
 done:
     if (lease) {
         const int dropped=s->drop(s->context,lease,ok);
@@ -84,4 +88,18 @@ done:
 #undef SETTINGS
 #undef CALL
 #undef CURRENT
+}
+
+int cup_opening_blur_render_original(CupOpeningBlurRender *s,uint32_t frame,
+                                    unsigned char *effect,unsigned char *src,unsigned char *dst)
+{
+    return original(s,frame,0,effect,src,dst,0,0);
+}
+
+int cup_opening_blur_render_submit_bound(CupOpeningBlurRender *s,uint32_t frame,uint32_t epoch,
+    unsigned char *effect,unsigned char *src,unsigned char *dst,
+    CupOpeningBlurSubmit *submit,CupOpeningBlurDrawSubmit draw)
+{
+    return epoch && frame && submit && draw && dst &&
+        original(s,frame,epoch,effect,src,dst,submit,draw);
 }

@@ -30,6 +30,9 @@ typedef struct {
 int cup_opening_eval_blit_ia(uint32_t pass,const CupOpeningBlitTopology *,
     const uint32_t *constants,uint32_t constant_count,CupOpeningRasterGeometry *);
 
+int cup_opening_eval_blit_program(const CupOpeningFragmentPass *vertex,const CupOpeningFragmentPass *pixel,
+    const CupOpeningBlitTopology *,const uint32_t *,uint32_t,CupOpeningRasterGeometry *);
+
 /* Uses original input assembly data provided by the Blit owner; no synthetic
  * quad positions, default matrices or near-edge orthographic guesses. */
 int cup_opening_eval_blit_vertices(uint32_t pass,const CupOpeningBlitVertexInputs *,

@@ -1,6 +1,7 @@
 #ifndef CUPHEAD_OPENING_BLUR_RENDER_H
 #define CUPHEAD_OPENING_BLUR_RENDER_H
 #include <stdint.h>
+#include "cuphead_opening_blur_submit.h"
 
 /* Private generated descriptor: exact original property and SettingsData layout. */
 typedef struct {
@@ -38,4 +39,15 @@ typedef struct {
 
 int cup_opening_blur_render_original(CupOpeningBlurRender *,uint32_t,
                                     unsigned char *,unsigned char *,unsigned char *);
+/* Bind the original command sequence directly to the checked CPU compositor.
+ * The renderer supplies the live scene epoch and authenticates it in active().
+ * Legacy blit() is not consulted for either material pass. */
+typedef int (*CupOpeningBlurDrawSubmit)(CupOpeningBlurSubmit *,const CupOpeningBlurTicket *);
+int cup_opening_blur_render_submit_bound(CupOpeningBlurRender *,uint32_t frame,uint32_t epoch,
+    unsigned char *,unsigned char *,unsigned char *,CupOpeningBlurSubmit *,CupOpeningBlurDrawSubmit);
+static inline int cup_opening_blur_render_submit_original(CupOpeningBlurRender *render,uint32_t frame,
+    uint32_t epoch,unsigned char *effect,unsigned char *source,unsigned char *destination,CupOpeningBlurSubmit *draw)
+{
+    return cup_opening_blur_render_submit_bound(render,frame,epoch,effect,source,destination,draw,cup_opening_blur_submit);
+}
 #endif

@@ -31,11 +31,10 @@ int cup_opening_eval_blit_vertices(uint32_t pass,const CupOpeningBlitVertexInput
 }
 
 
-int cup_opening_eval_blit_ia(uint32_t pass,const CupOpeningBlitTopology *in,
+int cup_opening_eval_blit_program(const CupOpeningFragmentPass *v,const CupOpeningFragmentPass *p,
+    const CupOpeningBlitTopology *in,
     const uint32_t *constants,uint32_t constant_count,CupOpeningRasterGeometry *out) {
-    if (pass>=3u || !in || !out || in->vertex_count<4u || in->vertex_count>6u) return 0;
-    const CupOpeningFragmentPass *v=&cup_original_opening_cpu_vertices[pass];
-    const CupOpeningFragmentPass *p=&cup_original_opening_fragments[pass];
+    if (!v || !p || !in || !out || in->vertex_count<4u || in->vertex_count>6u) return 0;
     if (!v->eval || !p->eval || p->varying_count>CUP_OPENING_RASTER_WORDS ||
         in->input_count!=v->varying_count || constant_count!=v->constant_count ||
         (constant_count && !constants)) return 0;
@@ -72,4 +71,11 @@ int cup_opening_eval_blit_ia(uint32_t pass,const CupOpeningBlitTopology *in,
     else return 0;
     *out=draft;
     return 1;
+}
+
+int cup_opening_eval_blit_ia(uint32_t pass,const CupOpeningBlitTopology *in,
+    const uint32_t *constants,uint32_t constant_count,CupOpeningRasterGeometry *out)
+{
+    return pass<3u && cup_opening_eval_blit_program(&cup_original_opening_cpu_vertices[pass],
+        &cup_original_opening_fragments[pass],in,constants,constant_count,out);
 }

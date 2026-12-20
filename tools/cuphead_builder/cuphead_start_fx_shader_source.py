@@ -463,6 +463,7 @@ def main(argv=None):
     parser.add_argument("--private-blur-vertex-source",type=Path)
     parser.add_argument("--private-blur-fragment-source",type=Path)
     parser.add_argument("--private-blur-shader-identity-source",type=Path)
+    parser.add_argument("--private-blur-draw-bindings",type=Path)
     parser.add_argument("--private-shader-identity-source",type=Path)
     parser.add_argument("--private-dxbc-index",type=Path)
     parser.add_argument("--picasso")
@@ -475,6 +476,8 @@ def main(argv=None):
         parser.error("--private-blur-render-binding requires --private-blur-source")
     if any(blur_outputs) and not (all(blur_outputs) and args.private_blur_source):
         parser.error("BlurGamma kernel export requires all three private outputs and the authored BlurGamma source")
+    if args.private_blur_draw_bindings and not (all(blur_outputs) and args.private_blur_render_binding):
+        parser.error("BlurGamma draw bindings require kernels and the original managed render binding")
     if args.private_blur_shader_identity_source and not (all(blur_outputs) and args.private_camera_clone_source
                                                           and args.private_grain_source):
         parser.error("BlurGamma shader identity requires the kernels, authored grain and camera clone")
@@ -508,7 +511,8 @@ def main(argv=None):
                     prove_blur_layout(metadata,original_methods,image)
                     if args.private_blur_render_binding:
                         from . import cuphead_opening_blur_render as blur_render
-                        blur_binding=blur_render.emit(*blur_render.prove(metadata,original_methods,image))
+                        blur_key,overscan=blur_render.prove(metadata,original_methods,image)
+                        blur_binding=blur_render.emit(blur_key,overscan)
             finally:
                 metadata.close()
         if args.arm11_cc:
@@ -567,6 +571,11 @@ def main(argv=None):
                             from .cuphead_opening_fx_shader_identity import emit as emit_blur_identity
                             exclusive_write(args.private_blur_shader_identity_source,
                                             emit_blur_identity(record[2].hex(),passes_blur,blur=True))
+                        if args.private_blur_draw_bindings:
+                            from . import cuphead_opening_blur_draw_bindings as blur_draw
+                            draw=blur_draw.build(blur_tree,passes_blur,vs_blur,ps_blur,links_blur,blur_key)
+                            exclusive_write(args.private_blur_draw_bindings,blur_draw.emit(draw))
+                            print("Original opening BlurGamma draw bindings: passes=4 taps=7 each rendering=false")
                         print("Original opening BlurGamma programs: passes=4 taps=7 per_pass=true rendering=false")
                     else:
                         record=blur_source(resources,data,camera_source)
