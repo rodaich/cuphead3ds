@@ -51,7 +51,7 @@ CLONE_STRUCTURE="cup_u_boot_prefab_materialize_structure"
 CLONE_RESOURCE="cup_u_bind_boot_prefab_source_resource"
 CLONE_BIND="cup_boot_prefab_bind_source_resource"
 CLONE_METHODS=frozenset({CLONE_BIND,"cup_boot_prefab_materialize_source_structure","cup_boot_prefab_awake_source_clone"})
-BOOT_SCENE=frozenset({"cup_boot_scene_source_info","cup_boot_scene_forest_contract",
+BOOT_SCENE=frozenset({"cup_boot_scene_source_info","cup_boot_scene_forest_contract","cup_boot_camera_render_source",
                      "cup_boot_scene_materialize_structure","cup_original_boot_sprites","cup_original_boot_bind_sprites"})
 TITLE_SCENE=frozenset({"cup_title_scene_source_info","cup_title_scene_forest_contract",
                       "cup_title_scene_materialize_structure",
@@ -138,7 +138,7 @@ ROLES={
          CLONE_BIND,"cup_root_pack_forest_contract","cup_original_title_bind_sprites"} |
         SETTINGS_SESSION | {CAMERA_AWAKE,CAMERA_ASSET,"cup_original_opening_renderer_setup_layout"} | SDK_MOUNT | SDK_SURFACES | OPENING_PRESENT | OPENING_PIPELINE | BLUR_POOL | {ORIGINAL_DRAW_MOUNT,"cup_3ds_rewired_digital_bind", CAMERA_INSTANCE}),
 }
-SCHEMA="cuphead-original-startup-link-v49"
+SCHEMA="cuphead-original-startup-link-v50"
 ARM_EXPORT=re.compile(r"^(?:[0-9a-fA-F]+\s+)?([A-Za-z])\s+([A-Za-z_.$][\w.$@]*)$")
 SHA=re.compile(r"[0-9a-f]{64}")
 
@@ -364,7 +364,7 @@ def stage_checked(path,expected,destination,limit,label):
                 raise
 
 
-LINK_REQUIRED={CAMERA_COMPOSE,CAMERA_MOUNT,STARTUP_CAMERA_MOUNT,STARTUP_CAMERA_UNMOUNT,EFFECTS_MOUNT,EFFECT_TARGETS,ORIGINAL_DRAW_MOUNT} | TARGET_REGISTRATION | TARGET_VALIDATION | CAMERA_ROUTES | OPENING_PRESENT | RT_BANK | OPENING_PIPELINE | OPENING_RETIRE | MATERIAL_RULES | MATERIAL_ATTACH | {"cup_opening_fx_material_owner_render"} | MANAGED | SETTINGS_METHODS | SETTINGS_SESSION | CLONE_METHODS | RUNTIME | SUPPORT | PROVIDER | ENTRY_ADAPTER | SDK_MOUNT | SDK_SURFACES | BLUR_POOL | BLUR_STATE | TITLE_LOADER | DEVICE_BOOT | CAMERA_METHODS | CAMERA_ENGINE | RENDER_METHODS | SD_FX_RENDER | {SD_FX_SCENE,SD_FX_OPEN,SD_FX_CLOSE,"main","aptMainLoop","cup_3ds_hid_poll"}
+LINK_REQUIRED={"cup_boot_camera_render_source",CAMERA_COMPOSE,CAMERA_MOUNT,STARTUP_CAMERA_MOUNT,STARTUP_CAMERA_UNMOUNT,EFFECTS_MOUNT,EFFECT_TARGETS,ORIGINAL_DRAW_MOUNT} | TARGET_REGISTRATION | TARGET_VALIDATION | CAMERA_ROUTES | OPENING_PRESENT | RT_BANK | OPENING_PIPELINE | OPENING_RETIRE | MATERIAL_RULES | MATERIAL_ATTACH | {"cup_opening_fx_material_owner_render"} | MANAGED | SETTINGS_METHODS | SETTINGS_SESSION | CLONE_METHODS | RUNTIME | SUPPORT | PROVIDER | ENTRY_ADAPTER | SDK_MOUNT | SDK_SURFACES | BLUR_POOL | BLUR_STATE | TITLE_LOADER | DEVICE_BOOT | CAMERA_METHODS | CAMERA_ENGINE | RENDER_METHODS | SD_FX_RENDER | {SD_FX_SCENE,SD_FX_OPEN,SD_FX_CLOSE,"main","aptMainLoop","cup_3ds_hid_poll"}
 
 
 def check_link(elf,link_map,nm,*,title_pages=False):

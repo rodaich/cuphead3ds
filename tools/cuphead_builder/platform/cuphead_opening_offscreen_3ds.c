@@ -116,7 +116,7 @@ end:
 static int same_authored_camera(const CupDeviceBeforeEffectCamera *a,const CupDeviceBeforeEffectCamera *b)
 {
     return a->camera==b->camera && a->owner==b->owner &&
-        a->transform==b->transform && a->revision==b->revision;
+        a->transform==b->transform && a->revision==b->revision && a->authored==b->authored;
 }
 
 int cup_opening_offscreen_3ds_render_before_effect(CupOpeningOffscreen3ds *s,

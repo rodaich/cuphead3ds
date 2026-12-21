@@ -34,8 +34,8 @@ def tiny_objects():
     ]
 
 
-def fixture_loader(rows, *, external="archive:/CAB-demo/sharedassets1.assets"):
-    serialized = SimpleNamespace(name="level1",
+def fixture_loader(rows, *, external="archive:/CAB-demo/sharedassets1.assets",level_name="level1"):
+    serialized = SimpleNamespace(name=level_name,
                                  externals=[SimpleNamespace(path=external, guid=bytes(range(16)), type=0)])
     level = []
     for pid, kind, tree in rows:
@@ -129,6 +129,25 @@ class StageGraphTests(unittest.TestCase):
         self.assertEqual(edge["status"], "unresolved_external")
         self.assertNotIn("target_type", edge)  # path 2 exists only in the local namespace!
         self.assertEqual(result["external_files"][0]["guid"], bytes(range(16)).hex())
+
+    def test_scene_zero_camera_render_words_stay_private(self):
+        (self.data / "level0").write_bytes(b"fixture")
+        values={"m_GameObject":ptr(1),"m_ClearFlags":2,"m_TargetDisplay":0,"m_TargetTexture":ptr(0),
+                "m_BackGroundColor":{"r":0.25,"g":0.5,"b":0.75,"a":1.0},
+                "m_NormalizedViewPortRect":{"x":0.0,"y":0.0,"width":1.0,"height":1.0}}
+        items=tiny_objects()
+        items[0][2]["m_Component"].append({"component":ptr(4)})
+        items.append((4,"Camera",values))
+        loader=fixture_loader(items,level_name="level0")
+        private={}
+        public=stage_graph(self.root,"0",loader=loader,private_boot_camera_render=private)
+        self.assertEqual(private,{("level0",4):(2,0,0,0,0,0x3e800000,0x3f000000,0x3f400000,
+                                                0x3f800000,0,0,0x3f800000,0x3f800000)})
+        cam=next(row for row in public["objects"] if row["type"]=="Camera")
+        self.assertNotIn("m_BackGroundColor",cam["fields"])
+        self.assertNotIn("m_NormalizedViewPortRect",cam["fields"])
+        with self.assertRaises(StageIndexError):
+            stage_graph(self.root,"1",loader=loader,private_boot_camera_render={})
 
     def test_cycle_missing_and_malformed_refs_are_not_closed(self):
         items = tiny_objects()

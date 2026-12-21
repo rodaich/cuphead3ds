@@ -37,6 +37,7 @@ class SceneForestBatch:
     behaviour_rows: tuple = field(default=(),repr=False)
     camera_rows: tuple = field(default=(),repr=False)
     listener_rows: tuple = field(default=(),repr=False)
+    boot_camera_render: tuple = field(default=(),repr=False)
     canvas_rows: tuple = field(default=(),repr=False)
     rect_rows: tuple = field(default=(),repr=False)
     canvas_groups: tuple = field(default=(),repr=False)
@@ -411,8 +412,21 @@ def bind_title_view_state(graph,batch):
     return _bind_opening_view_state(graph,batch,1)
 
 
-def bind_boot_view_state(graph,batch):
-    return _bind_opening_view_state(graph,batch,0)
+def bind_boot_view_state(graph,batch,private_camera):
+    batch=_bind_opening_view_state(graph,batch,0)
+    need(len(batch.camera_rows)<=1,"boot_camera_source_ambiguous")
+    if not batch.camera_rows:
+        return batch
+    slot=batch.camera_rows[0][0]
+    path=batch.member_paths[len(batch.owners)+slot]
+    cameras=[n for n in graph["objects"] if n["path_id"]==path and n["type"]=="Camera"]
+    need(len(cameras)==1,"boot_camera_source_ambiguous")
+    key=("level0",path)
+    need(type(private_camera) is dict and private_camera.keys()=={key},"boot_camera_source_missing")
+    raw=private_camera[key]
+    need(type(raw) is tuple and len(raw)==13 and all(type(v) is int and 0<=v<=UINT32_MAX for v in raw),
+         "boot_camera_source_mismatch")
+    return replace(batch,boot_camera_render=(slot,(*raw[:5],raw[5:9],raw[9:])))
 
 
 def bind_original_root_pack(installation, **abi):
@@ -515,6 +529,16 @@ def render_private_forest_source(batch, *, boot_receiver=None, title=False):
                          word(batch.camera_rows)+";")
         if batch.listener_rows:
             lines.append("static const uint32_t scene_listeners[][2] = "+word(batch.listener_rows)+";")
+    if batch.boot_camera_render:
+        slot,render=batch.boot_camera_render
+        need(boot and len(batch.camera_rows)==1 and batch.camera_rows[0][0]==slot and
+             type(render) is tuple and len(render)==7 and 1<=render[0]<=4 and
+             all(type(v) is tuple and len(v)==4 for v in render[-2:]),
+             "boot_camera_source_mismatch")
+        lines.append("const CupBootCameraRenderSource cup_boot_camera_render_source = "+word((slot,render))+";")
+    elif boot:
+        need(not batch.camera_rows,"boot_camera_source_missing")
+        lines.append("const CupBootCameraRenderSource cup_boot_camera_render_source = {.component_index=UINT32_MAX};")
     ui=batch.canvas_rows or batch.rect_rows or batch.canvas_groups or batch.canvas_renderers
     if ui:
         need(title,"stage_forest_wrong_source_variant")

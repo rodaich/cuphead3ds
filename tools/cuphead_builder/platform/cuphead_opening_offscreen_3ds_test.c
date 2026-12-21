@@ -91,7 +91,8 @@ int cup_original_device_boot_before_effect_camera(const CupOriginalDeviceBoot *d
     uint32_t g,uint32_t epoch,uint32_t frame,CupDeviceBeforeEffectCamera *out)
 {
     if (!admitted || d!=&boot || g!=2 || epoch!=3 || frame<6 || frame>16) return 0;
-    *out=(CupDeviceBeforeEffectCamera){&other,&effect,&other,revision};
+    static const CupOpeningCameraRenderAuthored authored={.clear_flags=2};
+    *out=(CupDeviceBeforeEffectCamera){&other,&effect,&other,revision,&authored};
     return 1;
 }
 

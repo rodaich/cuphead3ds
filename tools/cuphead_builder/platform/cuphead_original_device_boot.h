@@ -107,10 +107,12 @@ int cup_original_device_boot_read_frame_timing(const CupOriginalDeviceBoot *,
     uint32_t generation,uint32_t frame,CupDeviceBootFrameTiming *);
 /* Borrow the unique Camera from the verified authored scene-0 forest,
  * only inside draw_before_effect and at its admitted scene revision.
- * This does not attest viewport, projection, clears or draw order. */
+ * The borrowed render policy is serialized source state only. It does
+ * not attest live viewport, projection, cleared pixels or draw order. */
 typedef struct {
     const unsigned char *camera,*owner,*transform;
     uint32_t revision;
+    const CupOpeningCameraRenderAuthored *authored;
 } CupDeviceBeforeEffectCamera;
 int cup_original_device_boot_before_effect_camera(const CupOriginalDeviceBoot *,
     uint32_t generation,uint32_t epoch,uint32_t frame,CupDeviceBeforeEffectCamera *);

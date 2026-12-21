@@ -138,13 +138,15 @@ def managed_startup_hooks(tables,resolve_scope):
 def read_source(installation, *, native=False, sprite_world=None):
     data=data_directory(installation)
     generated={}
+    private_camera={} if native else None
     asm=data/"Managed"/GAME
     serialized=data/"level0"
     need(not asm.parent.is_symlink() and asm.is_file() and not asm.is_symlink(),
          "boot_scene_missing_original_assembly")
     need(serialized.is_file() and not serialized.is_symlink(),"boot_scene_missing_serialized_level")
     image,scene_digest=file_sha(asm),file_sha(serialized)
-    graph=stage_graph(data,"0",generate_script_fields=True,private_scene_scripts=generated)
+    graph=stage_graph(data,"0",generate_script_fields=True,private_scene_scripts=generated,
+                      private_boot_camera_render=private_camera)
     scene_scripts=script_rows(graph,generated)
     md=Metadata(asm)
     try:
@@ -168,7 +170,7 @@ def read_source(installation, *, native=False, sprite_world=None):
             from .cuphead_playerinput_layout import playerinput_layout_from_metadata
             canonical=playerinput_layout_from_metadata(md,image)
             storage=RawStorage(md,image).build((GAME,"","CupheadStartScene"),(canonical,))
-            batch,receiver=bind_native_boot_scene(graph,generated,receipt,storage)
+            batch,receiver=bind_native_boot_scene(graph,generated,receipt,storage,private_camera=private_camera)
     finally:
         md.close()
     need(image==file_sha(asm) and scene_digest==file_sha(serialized),"boot_scene_source_changed")
@@ -182,7 +184,7 @@ def plan(installation):
     return read_source(installation)[0]
 
 
-def bind_native_boot_scene(graph,scripts,receipt,layout,*,engine_sizes=None):
+def bind_native_boot_scene(graph,scripts,receipt,layout,*,engine_sizes=None,private_camera=None):
     from .cuphead_first_awake_proof import OWNER,source_receiver
     from .cuphead_prefab_engine_abi import probe_native_prefab_engine_sizes
     from .cuphead_stage_forest_binding import bind_boot_view_state,bind_forest,bind_source_scalars,source_direct_reference_contracts
@@ -221,7 +223,7 @@ def bind_native_boot_scene(graph,scripts,receipt,layout,*,engine_sizes=None):
     batch=bind_source_scalars(graph,batch,(layout,),image)
     receiver=batch.member_paths[len(batch.owners):].index(path)
     need(batch.components[receiver][1]==OWNER,"boot_scene_unverified_native_receiver")
-    return bind_boot_view_state(graph,batch),receiver
+    return bind_boot_view_state(graph,batch,private_camera),receiver
 
 
 def emit_native(installation,path,arm11_cc=None,*,receipt_path=None,sprite_path=None,bundle_root=None,page_dir=None,

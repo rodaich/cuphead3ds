@@ -221,7 +221,8 @@ int cup_original_device_boot_before_effect_camera(const CupOriginalDeviceBoot *d
     for (uint32_t i=0;i<plan->component_count;++i) {
         const CupPrefabComponentSpec *row=plan->components+i;
         if (row->exact_native_tag!=CUP_NATIVE_CAMERA) continue;
-        if (camera || row->owner_index>=plan->owner_count || !d->components[i]) return 0;
+        if (camera || row->owner_index>=plan->owner_count || !d->components[i] ||
+            i!=cup_boot_camera_render_source.component_index) return 0;
         camera=d->components[i];
         owner=d->owners[row->owner_index];
     }
@@ -235,7 +236,8 @@ int cup_original_device_boot_before_effect_camera(const CupOriginalDeviceBoot *d
         !cup_u_read_transform_owner_active_in_hierarchy(transform,CUP_NATIVE_TRANSFORM,&active) || active!=1u ||
         !live(d) || epoch!=cup_u_scene_membership_world_epoch(g) ||
         d->before_effect_revision!=cup_u_scene_membership_world_revision(g)) return 0;
-    *out=(CupDeviceBeforeEffectCamera){camera,owner,transform,d->before_effect_revision};
+    *out=(CupDeviceBeforeEffectCamera){camera,owner,transform,d->before_effect_revision,
+        &cup_boot_camera_render_source.authored};
     return 1;
 }
 

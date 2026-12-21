@@ -135,16 +135,30 @@ class OriginalBootSceneTests(unittest.TestCase):
             verify_scene_forest_arm11(batch,os.environ["ARM11_CC"],boot_receiver=receiver)
         authored={"m_Enabled":1,"orthographic":True,"orthographic size":5.0,"field of view":60.0,
                   "near clip plane":0.25,"far clip plane":1024.0,"m_Depth":-0.0,
-                  "m_CullingMask":{"m_Bits":0xffffffff}}
+                  "m_CullingMask":{"m_Bits":0xffffffff},"m_ClearFlags":2,"m_TargetDisplay":0,
+                  "m_BackGroundColor":{"r":0.25,"g":0.5,"b":0.75,"a":1.0},
+                  "m_NormalizedViewPortRect":{"x":0.0,"y":0.0,"width":1.0,"height":1.0},
+                  "m_TargetTexture":{"m_FileID":0,"m_PathID":0}}
         for slot,key,pid,fields in ((4,"Camera",82,authored),(5,"AudioListener",83,{"m_Enabled":0})):
             owner["references"].append(edge(f"/m_Component/{slot}/component",pid,key,file_id=0))
             graph["objects"].append(dict(type=key,path_id=pid,status="decoded",fields=fields,
                 references=[edge("/m_GameObject",20,"GameObject",file_id=0)]))
-        view,first=boot.bind_native_boot_scene(graph,sources,receipt,layout,engine_sizes=sizes)
+        from tools.cuphead_builder.cuphead_opening_camera_forest import render_words
+        private={("level0",82):render_words(authored)}
+        with self.assertRaisesRegex(ValueError,"boot_camera_source_missing"):
+            boot.bind_native_boot_scene(graph,sources,receipt,layout,engine_sizes=sizes)
+        view,first=boot.bind_native_boot_scene(graph,sources,receipt,layout,engine_sizes=sizes,private_camera=private)
         self.assertEqual(view.camera_rows,((4,(1,1,0x40a00000,0x42700000,0x3e800000,
                                                 0x44800000,0x80000000,0xffffffff)),))
         self.assertEqual(view.listener_rows,((5,0),))
+        self.assertEqual(view.boot_camera_render,(4,(2,0,0,0,0,
+            (0x3e800000,0x3f000000,0x3f400000,0x3f800000),(0,0,0x3f800000,0x3f800000))))
+        authored["m_TargetTexture"]["m_FileID"]=1
+        with self.assertRaisesRegex(ValueError,"camera_render_target"):
+            render_words(authored)
+        authored["m_TargetTexture"]["m_FileID"]=0
         emitted=render_private_forest_source(view,boot_receiver=first)
+        self.assertIn(b"const CupBootCameraRenderSource cup_boot_camera_render_source",emitted)
         self.assertIn(b"cup_u_publish_camera_state",emitted)
         self.assertIn(b"cup_u_publish_audio_listener_enabled",emitted)
         if os.getenv("ARM11_CC"):

@@ -172,6 +172,7 @@ static int before_effect(void *opaque,uint32_t g,uint32_t epoch,uint32_t frame)
         cup_original_device_boot_before_effect_camera(&device,g,epoch,frame,&borrowed) &&
         borrowed.camera==boot_camera && borrowed.transform==boot_transform && borrowed.owner==boot_owner &&
         borrowed.revision==cup_u_scene_membership_world_revision(g) &&
+        borrowed.authored==&cup_boot_camera_render_source.authored && borrowed.authored->clear_flags==2u &&
         cup_original_device_boot_opening_sprite(&device,g,epoch,frame,boot_renderer)==&boot_links &&
         !cup_original_device_boot_opening_sprite(&device,g,epoch+1u,frame,boot_renderer) &&
         !cup_original_device_boot_opening_sprite(&device,g,epoch,frame+1u,boot_renderer) &&
@@ -452,6 +453,8 @@ static const CupPrefabOwnerSpec boot_owners[]={{.payload_bytes=4u,.parent_owner_
 static const CupPrefabComponentSpec boot_comps[]={{0,CUP_NATIVE_TRANSFORM,4u},{0,CUP_FIRST_START_RECEIVER,4u},
     {0,CUP_NATIVE_SPRITE_RENDERER,28u},{0,CUP_NATIVE_CAMERA,CUP_CAMERA_PAYLOAD_BYTES}};
 const CupBootSceneStructureInfo cup_boot_scene_source_info={1u,1u,4u,1u};
+const CupBootCameraRenderSource cup_boot_camera_render_source={.component_index=3u,
+    .authored={.clear_flags=2u,.background={0,0,0,0x3f800000u},.viewport={0,0,0x3f800000u,0x3f800000u}}};
 const CupSceneForestContract cup_boot_scene_forest_contract={0u,1u,1u,4u,boot_owners,boot_comps};
 static const CupRenderObjectKey boot_material_keys[]={{2,11,0}};
 static const CupTitleSpriteRow boot_rows[]={

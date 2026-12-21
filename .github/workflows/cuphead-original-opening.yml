@@ -17,6 +17,8 @@ on:
       - tools/cuphead_builder/cuphead_original_boot_scene.py
       - tools/cuphead_builder/test_cuphead_original_boot_scene.py
       - tools/cuphead_builder/cuphead_stage_forest_binding.py
+      - tools/cuphead_builder/cuphead_stage_graph.py
+      - tools/cuphead_builder/test_stage_graph.py
       - tools/cuphead_builder/test_cuphead_stage_forest_binding.py
       - tools/cuphead_builder/*cuphead_stage_view_state.py
       - tools/cuphead_builder/platform/cuphead_original_device_boot*
@@ -149,7 +151,7 @@ jobs:
       - name: Verify native nested Camera ownership and authored state
         run: ARM11_CC=arm-none-eabi-gcc python -m unittest tools.cuphead_builder.test_cuphead_opening_camera_forest tools.cuphead_builder.test_cuphead_sprite_projection tools.cuphead_builder.test_cuphead_stage_sprite_sources tools.cuphead_builder.test_cuphead_stage_page_archive tools.cuphead_builder.test_cuphead_pica_page_geometry tools.cuphead_builder.test_cuphead_sprite_uv_observation tools.cuphead_builder.test_cuphead_original_boot_session tools.cuphead_builder.test_cuphead_3ds_rewired_digital tools.cuphead_builder.test_cuphead_3ds_digital_profile
       - name: Verify authored boot Camera and AudioListener hydration
-        run: ARM11_CC=arm-none-eabi-gcc python -m unittest tools.cuphead_builder.test_cuphead_original_boot_scene tools.cuphead_builder.test_cuphead_stage_forest_binding tools.cuphead_builder.test_cuphead_stage_view_state
+        run: ARM11_CC=arm-none-eabi-gcc python -m unittest tools.cuphead_builder.test_cuphead_original_boot_scene tools.cuphead_builder.test_cuphead_stage_forest_binding tools.cuphead_builder.test_cuphead_stage_view_state tools.cuphead_builder.test_stage_graph
       - name: Verify boot prefab lifecycle dispatch without game files
         run: ARM11_CC=arm-none-eabi-gcc python -m unittest tools.cuphead_builder.test_cuphead_startup_prefab_source.StartupPrefabSourceTests.test_generated_awake_dispatch_requires_exactly_one_completed_original_call tools.cuphead_builder.test_cuphead_boot_prefab_lifecycle
       - name: Verify native opening texture sampling

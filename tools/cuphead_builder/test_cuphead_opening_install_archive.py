@@ -62,7 +62,7 @@ class OpeningInstallArchiveTests(unittest.TestCase):
                 z.writestr("Demo/Cuphead.exe",b"synthetic")
             out=path/"output"
             archive.stage(f,out,seven=shutil.which("7z") or shutil.which("7zz"))
-            self.assertEqual({str(p.relative_to(out)):p.read_bytes() for p in out.rglob("*") if p.is_file()},
+            self.assertEqual({p.relative_to(out).as_posix():p.read_bytes() for p in out.rglob("*") if p.is_file()},
                              {p.removeprefix("Demo/"):b for p,b in contents.items()})
 
 

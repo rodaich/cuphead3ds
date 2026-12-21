@@ -395,7 +395,7 @@ def proved_release_root_order_absence(obj,kind,tree):
 def stage_graph(install: Path, selector: str, *, loader=None, resolve_externals=False, expand_externals=False,
                 generate_script_fields=False, physics_only=False, verify_player_template=False,
                 player_template_compiler=None, private_player_template=None, verify_solo_spawn=False,
-                private_scene_scripts=None) -> dict:
+                private_scene_scripts=None, private_boot_camera_render=None) -> dict:
     if (player_template_compiler or private_player_template or verify_solo_spawn) and not verify_player_template:
         raise StageIndexError("native player-template check needs the verified original prefab planner")
     if verify_player_template and not (physics_only and generate_script_fields):
@@ -411,6 +411,9 @@ def stage_graph(install: Path, selector: str, *, loader=None, resolve_externals=
     data = data_directory(install)
     selection = select_scene(create_index(data, loader=loader), selector, require_level=True)
     level_path = data / selection["serialized_level"]
+    if private_boot_camera_render is not None and (
+            type(private_boot_camera_render) is not dict or private_boot_camera_render or level_path.name!="level0"):
+        raise StageIndexError("expected an empty private camera sink for scene zero")
     try:
         objects = list(loader(str(level_path)).objects)
         if not objects:
@@ -487,6 +490,9 @@ def stage_graph(install: Path, selector: str, *, loader=None, resolve_externals=
                 # stock UI typetree, including its actual pointer fields.
                 wanted=set(tree)
             node["fields"] = {key: plain(tree[key]) for key in sorted(wanted & tree.keys())}
+            if kind=="Camera" and private_boot_camera_render is not None:
+                from .cuphead_opening_camera_forest import render_words
+                private_boot_camera_render[(level_path.name,obj.path_id)]=render_words(tree)
         except Exception as exc:
             node.update(status="typetree_error", error_type=type(exc).__name__)
         result.append(node)
