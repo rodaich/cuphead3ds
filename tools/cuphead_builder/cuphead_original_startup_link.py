@@ -75,7 +75,7 @@ STARTUP_CAMERA_UNMOUNT="cup_original_opening_startup_unmount_3ds"
 EFFECTS_MOUNT="cup_original_opening_effects_3ds_bind"
 EFFECT_TARGETS="cup_opening_effect_targets_3ds_bind_live"
 RT_BANK=frozenset({"cup_opening_rt_3ds_open","cup_opening_rt_3ds_close",
-                   "cup_opening_rt_bank_3ds_bind","cup_opening_rt_bank_3ds_unbind",
+                   "cup_opening_rt_bank_3ds_bind_mounted","cup_opening_rt_bank_3ds_resolve","cup_opening_rt_bank_3ds_unbind",
                    "cup_opening_rt_bank_3ds_describe","cup_opening_rt_bank_3ds_set_filter"})
 BLUR_POOL={"cup_opening_blur_pool_bind","cup_opening_blur_pool_close"}
 BLUR_STATE={"cup_opening_blur_state_bind","cup_opening_blur_state_brightness","cup_opening_blur_state_filter"}
@@ -132,7 +132,7 @@ ROLES={
          CLONE_BIND,"cup_root_pack_forest_contract","cup_original_title_bind_sprites"} |
         SETTINGS_SESSION | {CAMERA_AWAKE,CAMERA_ASSET,"cup_original_opening_renderer_setup_layout"} | SDK_MOUNT | SDK_SURFACES | OPENING_PRESENT | RT_BANK | BLUR_POOL | {STARTUP_CAMERA_MOUNT,STARTUP_CAMERA_UNMOUNT,EFFECTS_MOUNT,EFFECT_TARGETS,ORIGINAL_DRAW_MOUNT,"cup_3ds_rewired_digital_bind", CAMERA_INSTANCE}),
 }
-SCHEMA="cuphead-original-startup-link-v46"
+SCHEMA="cuphead-original-startup-link-v47"
 ARM_EXPORT=re.compile(r"^(?:[0-9a-fA-F]+\s+)?([A-Za-z])\s+([A-Za-z_.$][\w.$@]*)$")
 SHA=re.compile(r"[0-9a-f]{64}")
 

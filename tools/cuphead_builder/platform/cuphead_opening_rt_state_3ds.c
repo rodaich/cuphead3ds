@@ -43,30 +43,60 @@ int cup_opening_rt_3ds_close(CupOpeningRt3ds *r)
     *r=(CupOpeningRt3ds){0};
     return 1;
 }
-int cup_opening_rt_bank_3ds_bind(CupOpeningRtBank3ds *b,CupOpeningTargets3ds *r,
-    CupOpeningRt3ds *s,CupOpeningRt3ds *i)
+static int mounted_rows(const CupOpeningTargets3ds *r)
+{
+    const CupOpeningSurfaces3ds *m=r->surfaces;
+    return m && m->owner==m && m->registry==r && m->generation==r->generation &&
+        !m->busy && m->rows==r->source_rows && m->rows_bytes==CUP_OPENING_SCANOUT_RGBA_BYTES &&
+        layout(&m->destination);
+}
+int cup_opening_rt_bank_3ds_bind_mounted(CupOpeningRtBank3ds *b,CupOpeningTargets3ds *r,
+    CupOpeningRt3ds *s,CupOpeningRt3ds *i,CupOpeningRt3ds *t)
 {
     const uint32_t g=cup_rt_generation();
     if (!b || b->owner || !r || r->owner!=r || r->generation!=g || !r->lease ||
-        r->lease->busy || r->lease->held.frame || r->resolving ||
-        !wrapper_live(s,g) || !wrapper_live(i,g) || s->bank || i->bank || s->wrapper==i->wrapper ||
-        s->rows.rgba!=r->source_rows || !disjoint(&s->rows,&i->rows))
+        r->lease->busy || r->lease->held.frame || r->resolving || !mounted_rows(r) ||
+        !wrapper_live(s,g) || !wrapper_live(i,g) || !wrapper_live(t,g) || s->bank || i->bank || t->bank ||
+        s->wrapper==i->wrapper || t->wrapper==s->wrapper || t->wrapper==i->wrapper ||
+        s->rows.rgba!=r->source_rows || t->rows.rgba!=r->surfaces->destination.rgba ||
+        !disjoint(&s->rows,&i->rows) || !disjoint(&t->rows,&s->rows) || !disjoint(&t->rows,&i->rows))
         return 0;
-    *b=(CupOpeningRtBank3ds){b,r,s,i,g};
-    s->bank=i->bank=b;
+    *b=(CupOpeningRtBank3ds){b,r,s,i,t,g};
+    s->bank=i->bank=t->bank=b;
     return 1;
 }
 int cup_opening_rt_bank_3ds_unbind(CupOpeningRtBank3ds *b)
 {
-    if (!b || b->owner!=b || b->source->bank!=b || b->intermediate->bank!=b)
+    if (!b || b->owner!=b || b->source->bank!=b || b->intermediate->bank!=b || b->terminal->bank!=b)
         return 0;
     const CupOpeningTargets3ds *r=b->registry;
     if (r->owner==r && (r->resolving || !r->lease || r->lease->busy || r->lease->held.frame ||
         r->boot->opening_drawing || r->boot->opening_frame.busy))
         return 0;
-    b->source->bank=b->intermediate->bank=0;
+    b->source->bank=b->intermediate->bank=b->terminal->bank=0;
     *b=(CupOpeningRtBank3ds){0};
     return 1;
+}
+int cup_opening_rt_bank_3ds_resolve(void *ctx,const CupOpeningCameraComponents *camera,
+    uint32_t g,uint32_t e,uint32_t frame,unsigned char **source,unsigned char **destination,
+    const CupOpeningRasterSurface **surface)
+{
+    CupOpeningRtBank3ds *b=ctx;
+    if (!b || b->owner!=b || g!=b->generation || !camera || !camera->camera || !camera->effect ||
+        !camera->renderer_camera || !source || !destination || source==destination || !surface) return 0;
+    const CupOpeningTargets3ds *r=b->registry;
+    if (r->owner!=r || r->generation!=g || !r->resolving || !mounted_rows(r) ||
+        !r->boot->opening_drawing || !r->boot->session.busy ||
+        r->boot->session.phase!=CUP_ORIGINAL_BOOT_OPENING ||
+        !e || e!=r->boot->session.boot_epoch || !frame || frame!=r->boot->session.frame ||
+        !wrapper_live(b->source,g) || !wrapper_live(b->intermediate,g) || !wrapper_live(b->terminal,g) ||
+        b->source->bank!=b || b->intermediate->bank!=b || b->terminal->bank!=b ||
+        b->source->rows.rgba!=r->source_rows || b->terminal->rows.rgba!=r->surfaces->destination.rgba)
+        return 0;
+    *source=b->source->wrapper;
+    *destination=b->terminal->wrapper;
+    *surface=0; /* Registry selects and validates the mounted terminal rows. */
+    return CUP_OPENING_TARGET_SURFACE_OWNED;
 }
 static CupOpeningRt3ds *live_target(CupOpeningRtBank3ds *b,const CupOpeningSceneTargets *t,
     const CupOpeningChainTarget *key)
@@ -75,11 +105,12 @@ static CupOpeningRt3ds *live_target(CupOpeningRtBank3ds *b,const CupOpeningScene
     CupOpeningTargets3ds *r=b->registry;
     const uint32_t revision=cup_u_scene_membership_world_revision(b->generation);
     CupOpeningRasterSurface dst={0};
-    if (r->owner!=r || r->generation!=b->generation || !revision || r->scene_revision!=revision ||
+    if (r->owner!=r || r->generation!=b->generation || !mounted_rows(r) || !revision || r->scene_revision!=revision ||
         b->source->wrapper!=t->source || b->source->rows.rgba!=r->source_rows ||
-        b->intermediate->wrapper==t->destination ||
+        b->terminal->wrapper!=t->destination || !wrapper_live(b->terminal,b->generation) ||
+        b->terminal->bank!=b ||
         !cup_opening_targets_3ds_plain_destination(r,t,&dst) ||
-        !disjoint(&dst,&b->source->rows) || !disjoint(&dst,&b->intermediate->rows) ||
+        dst.rgba!=b->terminal->rows.rgba || !disjoint(&dst,&b->source->rows) || !disjoint(&dst,&b->intermediate->rows) ||
         revision!=cup_u_scene_membership_world_revision(b->generation))
         return 0;
     CupOpeningRt3ds *entry=key->texture==t->source?b->source:b->intermediate;

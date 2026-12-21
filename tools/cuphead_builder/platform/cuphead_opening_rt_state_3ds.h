@@ -15,7 +15,7 @@ typedef struct CupOpeningRt3ds {
 typedef struct CupOpeningRtBank3ds {
     const struct CupOpeningRtBank3ds *owner;
     CupOpeningTargets3ds *registry;
-    CupOpeningRt3ds *source,*intermediate;
+    CupOpeningRt3ds *source,*intermediate,*terminal;
     uint32_t generation;
 } CupOpeningRtBank3ds;
 
@@ -28,9 +28,13 @@ int cup_opening_rt_3ds_close(CupOpeningRt3ds *);
 
 /* The first wrapper backs the mounted camera's source rows. The second
  * has independent inter-effect storage, not the terminal color or Blur
- * temporary. Bind before any draw. Stop borrowers before unbinding. */
-int cup_opening_rt_bank_3ds_bind(CupOpeningRtBank3ds *,CupOpeningTargets3ds *,
-    CupOpeningRt3ds *source,CupOpeningRt3ds *intermediate);
+ * temporary. The terminal wrapper backs the actual mounted destination.
+ * The provider must own the live camera binding. Bind before any draw. Stop borrowers before unbinding. */
+int cup_opening_rt_bank_3ds_bind_mounted(CupOpeningRtBank3ds *,CupOpeningTargets3ds *,
+    CupOpeningRt3ds *source,CupOpeningRt3ds *intermediate,CupOpeningRt3ds *terminal);
+/* Resolve only inside the registry's admitted original camera frame. */
+int cup_opening_rt_bank_3ds_resolve(void *,const CupOpeningCameraComponents *,uint32_t,uint32_t,uint32_t,
+    unsigned char **,unsigned char **,const CupOpeningRasterSurface **);
 int cup_opening_rt_bank_3ds_unbind(CupOpeningRtBank3ds *);
 /* Renderer callbacks (or forward from an enclosing provider context).
  * Only the exact live scene-frame lease may access these properties. */
