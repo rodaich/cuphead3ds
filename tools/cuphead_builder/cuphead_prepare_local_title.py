@@ -286,6 +286,7 @@ def prepare(installation,output,*,bundle_root=None,methods=None,arm11_cc=None,
                     from . import cuphead_title_audio_completion as audio_complete
                     from . import cuphead_title_audio_cache as audio_cache
                     from . import cuphead_title_audio_operations as audio_operations
+                    from . import cuphead_title_audio_iterator as audio_iterator
                     from . import cuphead_stage_timing as stage_timing
                     phase="opening_runtime"
                     programs=tuple(generated/name for name in OPENING_PROGRAMS.values() if name.endswith(".c"))
@@ -310,7 +311,10 @@ def prepare(installation,output,*,bundle_root=None,methods=None,arm11_cc=None,
                     operations_unit=generated/"title-clip-operations.c"
                     with operations_unit.open("x",encoding="ascii") as out:
                         out.write(audio_operations.source(assembly))
-                    scene_units=(generated/"boot-scene.c",generated/"boot-sprites.c",title_update_unit,clock_unit,clip_unit,completion_unit,cache_unit,operations_unit,
+                    iterator_unit=generated/"title-clip-iterator.c"
+                    with iterator_unit.open("x",encoding="ascii") as out:
+                        out.write(audio_iterator.source(assembly))
+                    scene_units=(generated/"boot-scene.c",generated/"boot-sprites.c",title_update_unit,clock_unit,clip_unit,completion_unit,cache_unit,operations_unit,iterator_unit,
                                  boot_pages/"boot-page-catalog.c",private/"title-source.c",
                                  private/"title-sprites.c",private/"title-preload-names.c",
                                  private/"title-bundle-catalog.c",pages/"title-page-catalog.c",

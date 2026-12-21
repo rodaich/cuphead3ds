@@ -238,6 +238,7 @@ class LocalTitleTests(unittest.TestCase):
         from tools.cuphead_builder import cuphead_title_audio_completion as audio_complete
         from tools.cuphead_builder import cuphead_title_audio_cache as audio_cache
         from tools.cuphead_builder import cuphead_title_audio_operations as audio_operations
+        from tools.cuphead_builder import cuphead_title_audio_iterator as audio_iterator
 
         output=self.output/("with-pages" if pages else "no-pages")
         self.output.mkdir(exist_ok=True)
@@ -282,7 +283,7 @@ class LocalTitleTests(unittest.TestCase):
                 self.assertIsNone(levels_receipt)
             self.assertFalse(include_startup_methods)
             self.assertEqual({p.name for p in scene_sources},{
-                "boot-scene.c","boot-sprites.c","boot-page-catalog.c","title-source.c","title-update.c","boot-time.c","title-clip-type.c","title-clip-completion.c","title-clip-cache.c","title-clip-operations.c",
+                "boot-scene.c","boot-sprites.c","boot-page-catalog.c","title-source.c","title-update.c","boot-time.c","title-clip-type.c","title-clip-completion.c","title-clip-cache.c","title-clip-operations.c","title-clip-iterator.c",
                 "title-sprites.c","title-preload-names.c","title-bundle-catalog.c","title-page-catalog.c",
                 "music-catalog.c","music-0000.c",
                 *({"boot-page-meshes.c"} if not pages else set()),
@@ -312,6 +313,7 @@ class LocalTitleTests(unittest.TestCase):
              patch.object(stage_timing,"opening_time_source",return_value="/* private clock fixture */"), \
              patch.object(audio_complete,"source",return_value="/* private completion fixture */"), \
              patch.object(audio_cache,"source",return_value="/* private cache fixture */"), \
+             patch.object(audio_iterator,"source",return_value="/* private iterator fixture */"), \
              patch.object(audio_operations,"source",return_value="/* private operation fixture */"), \
              patch.object(link,"build",side_effect=link_runtime):
             if missing_unit or missing_mesh or missing_object:

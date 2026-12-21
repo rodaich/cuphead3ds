@@ -118,8 +118,8 @@ class TitleBundlePCMTests(unittest.TestCase):
             extra=[]
             assembly=os.getenv("CUPHEAD_ORIGINAL_GAME_ASSEMBLY")
             if assembly:
-                from . import cuphead_title_audio_cache, cuphead_title_audio_completion, cuphead_title_audio_operations
-                for unit in (cuphead_title_audio_cache,cuphead_title_audio_completion,cuphead_title_audio_operations):
+                from . import cuphead_title_audio_cache, cuphead_title_audio_completion, cuphead_title_audio_operations, cuphead_title_audio_iterator
+                for unit in (cuphead_title_audio_cache,cuphead_title_audio_completion,cuphead_title_audio_operations,cuphead_title_audio_iterator):
                     path=tmp/(unit.__name__.split(".")[-1]+".c")
                     source=unit.source(assembly)
                     path.write_bytes(source if isinstance(source,bytes) else source.encode("ascii"))
@@ -209,6 +209,7 @@ static int attest(void *context,const unsigned char *clip,uint32_t g,uint32_t ty
 
 #ifdef CUP_TEST_FINISH
 #include "cuphead_title_audio_finish.h"
+#include "cuphead_title_audio_iterator.h"
 #include "cuphead_managed_string.h"
 
 static const uint16_t scene[]={'t'},name0[]={'c','l','i','p','_','1'},name1[]={'c','l','i','p','_','2'};
@@ -232,6 +233,85 @@ static int dispatch(void *context,unsigned char *handler,unsigned char *clip) {
         cup_title_audio_finish(p->bank,p->cache,p->pending,p->key,p->option,p->coroutine,clip,dispatch,p))
         return 0;
     return 1;
+}
+typedef struct {
+    FinishProbe *finish;
+    CupTitleAudioIterator *iterator;
+    uint32_t counter,stage,waits,hit,fail;
+} LoaderProbe;
+static int counter_read(void *ctx,uint32_t *out) {
+    LoaderProbe *p=ctx; *out=p->counter; return 1;
+}
+static int counter_write(void *ctx,uint32_t count) {
+    LoaderProbe *p=ctx;
+    if ((p->stage==0 && count==5) || (p->stage==9 && count==4)) {
+        p->counter=count; ++p->stage; return 1;
+    }
+    return 0;
+}
+static int find_bundle(void *ctx,const unsigned char *key,uint32_t *found,uint32_t *bundle) {
+    LoaderProbe *p=ctx;
+    if (p->stage!=1 || key!=p->finish->key || p->counter!=5) return 0;
+    p->stage=p->hit?4:2; *found=p->hit; *bundle=p->hit?42:0; return 1;
+}
+static int start_bundle(void *ctx,const unsigned char *key,uint32_t *child) {
+    LoaderProbe *p=ctx;
+    if (p->stage!=2 || key!=p->finish->key) return 0;
+    p->stage=3; *child=41; return 1;
+}
+static int poll_loader(void *ctx,uint32_t kind,uint32_t h,uint32_t *ready) {
+    LoaderProbe *p=ctx;
+    if (cup_aot_title_audio_iterator_step(p->iterator,p->iterator->frame)!=CUP_TITLE_AUDIO_REJECT ||
+        !((p->stage==3 && kind==CUP_TITLE_AWAIT_BUNDLE && h==41) ||
+          (p->stage==5 && kind==CUP_TITLE_AWAIT_CLIP && h==43))) return 0;
+    *ready=p->waits++%2;
+    return 1;
+}
+static int read_bundle(void *ctx,const unsigned char *key,uint32_t child,uint32_t *bundle) {
+    LoaderProbe *p=ctx;
+    if (p->stage!=3 || p->waits!=2 || child!=41 || key!=p->finish->key) return 0;
+    p->stage=4; *bundle=42; return 1;
+}
+static int start_clip(void *ctx,const unsigned char *key,uint32_t bundle,uint32_t *request) {
+    LoaderProbe *p=ctx;
+    if (p->stage!=4 || bundle!=42 || key!=p->finish->key) return 0;
+    p->stage=5; *request=43; return 1;
+}
+static int read_clip(void *ctx,uint32_t req,unsigned char **clip) {
+    LoaderProbe *p=ctx;
+    if (p->stage!=5 || p->waits!=(p->hit?2u:4u) || req!=43) return 0;
+    p->stage=7; *clip=p->fail?0:p->finish->clip; return 1;
+}
+static int finish_clip(void *ctx,unsigned char *key,unsigned char *option,unsigned char *co,unsigned char *clip) {
+    LoaderProbe *p=ctx;
+    FinishProbe *f=p->finish;
+    if (p->stage!=7 || p->counter!=5 ||
+        !cup_title_audio_finish(f->bank,f->cache,f->pending,key,option,co,clip,dispatch,f)) return 0;
+    p->stage=8; return 1;
+}
+static int unload_policy(void *ctx,uint32_t *enabled) {
+    LoaderProbe *p=ctx;
+    if (p->stage!=8 || p->counter!=5) return 0;
+    p->stage=9; *enabled=1; return 1;
+}
+static int run_iterator(FinishProbe *finish,uint32_t hit,uint32_t fail) {
+    CupTitleAudioIterator it={0};
+    LoaderProbe probe={finish,&it,4,0,0,hit,fail};
+    const CupTitleAudioIteratorOps ops={&probe,counter_read,counter_write,find_bundle,start_bundle,
+        poll_loader,read_bundle,start_clip,read_clip,finish_clip,unload_policy};
+    if (!cup_aot_title_audio_iterator_bind(&it,&ops,finish->key,finish->option,finish->coroutine,0x02ffffd1u,1u))
+        return 0;
+    const uint32_t last=hit?3:5;
+    for (uint32_t frame=1;frame<last;++frame) {
+        if (cup_aot_title_audio_iterator_step(&it,frame)!=CUP_TITLE_AUDIO_WAIT) return 0;
+        const uint32_t waits=probe.waits;
+        if (cup_aot_title_audio_iterator_step(&it,frame)!=CUP_TITLE_AUDIO_WAIT || probe.waits!=waits)
+            return 0;
+    }
+    const int result=fail?CUP_TITLE_AUDIO_FAILED:CUP_TITLE_AUDIO_DONE;
+    return cup_aot_title_audio_iterator_step(&it,last)==result &&
+        cup_aot_title_audio_iterator_step(&it,last+1)==result &&
+        probe.stage==(fail?7u:10u) && probe.counter==(fail?5u:4u);
 }
 static int finish_test(CupTitleAudioClipBank *bank,unsigned char *clip) {
     CupTitlePreloadNames names={0};
@@ -265,7 +345,7 @@ static int finish_test(CupTitleAudioClipBank *bank,unsigned char *clip) {
         p.calls ||
         !cup_aot_title_audio_cache_try_get(&cache,loader,keys[1],&found,&cached) ||
         found || cached ||
-        !cup_title_audio_finish(bank,&cache,&pending,keys[1],option,c,clip,dispatch,&p) ||
+        !run_iterator(&p,1,1) || p.calls || !run_iterator(&p,0,0) ||
         p.calls!=1 || bank->completing ||
         !cup_aot_title_audio_operation_get(&pending,loader,keys[0],&op) ||
         cup_aot_title_audio_operation_get(&pending,loader,keys[1],&op) ||
