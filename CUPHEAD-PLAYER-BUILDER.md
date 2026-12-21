@@ -128,7 +128,9 @@ objeto privado `original-data.o`, junto do tipo de clipe gerado em
 `private/opening/title-clip-type.c`. O banco do título pode agora materializar
 a identidade dos clipes originais autenticados, mas isso não inicia a
 reprodução nem completa o carregador gerenciado. Inclua o trecho gerado
-`private/opening/title-clip-completion.c` em `original-methods.o`. Esse trecho
+`private/opening/title-clip-completion.c` e `private/opening/title-clip-cache.c`
+em `original-methods.o`. O cache atende somente aos nomes originais do
+pré-carregamento da abertura; não substitui um Dictionary genérico da Unity. Esse trecho
 publica o clipe no cache, chama os callbacks e retira a operação após o
 carregamento assíncrono real. A política aceita escala 1 e duração abaixo
 do limite do jogo, com os valores efetivos confirmados no quadro; atrasos e
@@ -136,7 +138,7 @@ outros modos ainda precisam de validação, não usam valores inventados. Use o 
 `private/opening/title-update.c` no objeto privado `original-methods.o`.
 O despacho só roda no quadro ativo do título, dentro do ciclo de input.
 
-O manifesto `cuphead-original-startup-link-v56` também exige o SHA-256
+O manifesto `cuphead-original-startup-link-v57` também exige o SHA-256
 do `private/title-sd.json` em `title_sd_sha256`. Coloque esse inventário e uma
 pasta `title/` com os subdiretórios preparados `bundles/` e `music/` ao lado de
 `original-startup.json`. O empacotador verifica a DLL, todos os tamanhos e
