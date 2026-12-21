@@ -38,6 +38,48 @@ static int frame_input(void *opaque,const Cup3dsHidSample *sample)
     return live(d) && d->session.busy && d->frame_input(d->frame_context,sample)==1 && live(d);
 }
 
+static int title_frame_live(const CupOriginalDeviceBoot *d,uint32_t g,uint32_t epoch,uint32_t frame)
+{
+    return live(d) && g==d->generation && epoch && epoch==cup_u_scene_membership_world_epoch(g) &&
+        frame && frame==d->session.frame && d->input_scope_busy && d->session.busy &&
+        d->session.phase==CUP_ORIGINAL_BOOT_TITLE && cup_title_scene_request_is_active(&d->session.title);
+}
+
+int cup_original_device_boot_update_title(CupOriginalDeviceBoot *d,uint32_t g,uint32_t epoch,uint32_t frame)
+{
+    if (!title_frame_live(d,g,epoch,frame) || !d->title_update_scope || d->title_update_state) return 0;
+    d->title_update_state=1u; /* consumes this opportunity even on refusal */
+    const CupSceneForestContract *plan=&cup_title_scene_forest_contract;
+    const CupVerifiedSceneForestInstance *scene=&d->title.scene;
+    if (plan->build_index!=1u || !plan->components || scene->generation!=g ||
+        !scene->loader_handle || scene->loader_handle!=d->title.ticket ||
+        scene->component_count!=plan->component_count || scene->owner_count!=plan->owner_count ||
+        scene->components!=d->title.components || scene->owners!=d->title.owners ||
+        !scene->component_count || scene->component_count>CUP_TITLE_FOREST_LIMIT ||
+        !scene->owner_count || scene->owner_count>CUP_TITLE_FOREST_LIMIT) return 0;
+    unsigned char *receiver=0,*parent=0;
+    for (uint32_t i=0;i<plan->component_count;++i) {
+        const CupPrefabComponentSpec *row=plan->components+i;
+        if (row->exact_native_tag!=CUP_START_SCREEN_TAG) continue;
+        if (receiver || row->owner_index>=scene->owner_count ||
+            !scene->components[i] || !scene->owners[row->owner_index]) return 0;
+        receiver=scene->components[i];
+        parent=scene->owners[row->owner_index];
+    }
+    unsigned char *owner=0;
+    if (!receiver || !cup_u_read_component_gameobject(receiver,&owner) || owner!=parent) return 0;
+    unsigned char *transform=cup_u_get_unique_exact_component(receiver,CUP_NATIVE_TRANSFORM);
+    uint32_t active,enabled;
+    if (!transform || !cup_u_scene_contains_live(g,receiver,CUP_START_SCREEN_TAG,transform) ||
+        !cup_u_read_transform_owner_active_in_hierarchy(transform,CUP_NATIVE_TRANSFORM,&active) ||
+        !cup_u_read_current_behaviour_enabled(receiver,&enabled)) return 0;
+    const CupTitleUpdateCalls calls={&d->title_screen,cup_aot_title_update_read_state,cup_aot_title_update_screen};
+    if (active && enabled && cup_aot_title_update_original(&calls,receiver)!=1) return 0;
+    if (!title_frame_live(d,g,epoch,frame)) return 0;
+    d->title_update_state=2u;
+    return 1;
+}
+
 static int frame_draw(void *opaque,uint32_t g,uint32_t epoch,uint32_t frame,uint32_t scene)
 {
     CupOriginalDeviceBoot *d=opaque;
@@ -64,7 +106,13 @@ static int frame_draw(void *opaque,uint32_t g,uint32_t epoch,uint32_t frame,uint
         }
         d->opening_drawing=0;
     } else if (scene==1u && d->session.phase==CUP_ORIGINAL_BOOT_TITLE) {
-        if (!cup_title_scene_request_is_active(&d->session.title)) return 0;
+        if (!title_frame_live(d,g,epoch,frame) || d->title_update_scope || d->title_update_state) return 0;
+        d->title_update_scope=1u;
+        const int scheduled=d->schedule_title(d->frame_context,g,epoch,frame);
+        const uint8_t dispatched=d->title_update_state;
+        d->title_update_scope=0u;
+        d->title_update_state=0u;
+        if (scheduled!=1 || dispatched!=2u || !title_frame_live(d,g,epoch,frame)) return 0;
         const CupDeviceTitleAudio *audio=&d->title_audio;
         const uint32_t revision=cup_u_scene_membership_world_revision(g);
         if (audio->tick &&
@@ -87,7 +135,8 @@ int cup_original_device_boot_open(CupOriginalDeviceBoot *d,const CupOriginalDevi
     const CupBootSceneStructureInfo *info=&cup_boot_scene_source_info;
     const CupSceneForestContract *forest=&cup_boot_scene_forest_contract;
     if (!d || d->owner || d->attempted || d->generation || !g || !v || !v->prepare || !v->input || !v->select_input ||
-        !v->draw_before_effect || !v->draw_title || !v->preload_ready || !v->pipeline.preload.dlc_load || !v->pipeline.preload.load_asset ||
+        !v->draw_before_effect || !v->draw_title || !v->schedule_title ||
+        !v->title_screen.play || !v->title_screen.load_scene || !v->preload_ready || !v->pipeline.preload.dlc_load || !v->pipeline.preload.load_asset ||
         v->pipeline.preload.preload_names || v->pipeline.preload.load_scene_async || !v->excluded_by_dontsave || !v->root_slots || !v->order ||
         (!!v->title_audio.tick!=!!v->title_audio.retire) ||
         (!!v->title_audio.tick!=!!v->title_audio.context) ||
@@ -113,6 +162,9 @@ int cup_original_device_boot_open(CupOriginalDeviceBoot *d,const CupOriginalDevi
     d->select_input=v->select_input;
     d->draw_before_effect=v->draw_before_effect;
     d->draw_title=v->draw_title;
+    d->schedule_title=v->schedule_title;
+    d->title_screen=v->title_screen;
+    d->title_screen.set_enabled=cup_aot_title_set_enabled;
     d->title_audio=v->title_audio;
     const CupStartPreload authored={d,dlc,names,asset,0};
     if (!cup_title_preload_names_open(&d->preload_names,&cup_original_title_preload_catalog) ||

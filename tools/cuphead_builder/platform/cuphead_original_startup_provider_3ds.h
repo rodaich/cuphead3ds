@@ -73,6 +73,10 @@ int cup_startup_provider_mount_3ds_close(CupStartupProviderMount3ds *,CupOrigina
  * and source sampling state. Bind the exact same Blur material owner as
  * the camera lifecycle. PlayerData.inGame and get_Data must come from the
  * same original PlayerData runtime used by title boot, not copied flags.
+ * During each title frame the provider must schedule original lifecycle
+ * work and dispatch cup_original_device_boot_update_title at the witnessed
+ * StartScreen.Update position, before audio/render. Bind the real original
+ * Play/LoadScene methods; the native path supplies exact Behaviour.enabled.
  * Once title is active, mount its measured page session with
  * cup_title_display_3ds_mount and supply the
  * complete witnessed batch to cup_title_offscreen_3ds_present. Keep

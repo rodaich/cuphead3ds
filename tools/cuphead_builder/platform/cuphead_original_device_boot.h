@@ -9,6 +9,7 @@
 #include "cuphead_pica_sprite_draw.h"
 #include "cuphead_sprite_projection.h"
 #include "cuphead_title_pica_session.h"
+#include "cuphead_title_update.h"
 #include "cuphead_3ds_rewired_digital.h"
 
 enum { CUP_DEVICE_BOOT_INPUT_DIGITAL=1, CUP_DEVICE_BOOT_INPUT_NO_REWIRED=2 };
@@ -52,6 +53,11 @@ typedef struct {
      * authored scene camera. No fallback once the effect is registered. */
     int (*draw_before_effect)(void *,uint32_t,uint32_t,uint32_t);
     int (*draw_title)(void *,uint32_t,uint32_t,uint32_t);
+    /* Run the title lifecycle in its witnessed order, with HID still
+       installed. Must dispatch the scoped original StartScreen.Update
+       before returning; only then may audio service and rendering run. */
+    int (*schedule_title)(void *,uint32_t,uint32_t,uint32_t);
+    CupTitleScreenServices title_screen;
     CupOpeningSceneFrameServices opening;
     /* Private scene-0 catalog hydrates before prepare and first Awake.
        Owner holds these asset handles and storage through the opening. */
@@ -86,6 +92,11 @@ typedef struct CupOriginalDeviceBoot {
     CupDeviceBootSelectInput select_input;
     int (*draw_before_effect)(void *,uint32_t,uint32_t,uint32_t);
     int (*draw_title)(void *,uint32_t,uint32_t,uint32_t);
+    /* Run the title lifecycle in its witnessed order, with HID still
+       installed. Must dispatch the scoped original StartScreen.Update
+       before returning; only then may audio service and rendering run. */
+    int (*schedule_title)(void *,uint32_t,uint32_t,uint32_t);
+    CupTitleScreenServices title_screen;
     CupTitlePreloadNames preload_names;
     CupStartPreload assets;
     int (*preload_ready)(void *,uint32_t,const CupTitlePreloadCatalog *);
@@ -93,7 +104,7 @@ typedef struct CupOriginalDeviceBoot {
     uint32_t generation,timing_frame,timing_epoch,before_effect_revision;
     CupDeviceBootFrameTiming timing;
     CupDeviceTitleAudio title_audio;
-    uint8_t attempted,opening_drawing,opening_sprite_preparing,input_scope_busy,title_drawing,title_sprite_pass;
+    uint8_t attempted,opening_drawing,opening_sprite_preparing,input_scope_busy,title_drawing,title_sprite_pass,title_update_scope,title_update_state;
 } CupOriginalDeviceBoot;
 
 /* Requires a fresh live arena plus already bound original resource services.
@@ -101,6 +112,10 @@ typedef struct CupOriginalDeviceBoot {
 int cup_original_device_boot_open(CupOriginalDeviceBoot *,const CupOriginalDeviceBootServices *);
 int cup_original_device_boot_tick(CupOriginalDeviceBoot *,const Cup3dsHidSample *);
 int cup_original_device_boot_load(CupOriginalDeviceBoot *);
+/* Only from schedule_title, once per admitted frame. Uses the published
+ * authored StartScreen, not a caller-supplied receiver; inactive or
+ * disabled scripts are skipped according to Unity behaviour state. */
+int cup_original_device_boot_update_title(CupOriginalDeviceBoot *,uint32_t,uint32_t,uint32_t);
 /* Raw 3DS time for this admitted scene frame only, including from the original
  * coroutine clock callback. Does not convert to Unity Time.deltaTime. */
 int cup_original_device_boot_read_frame_timing(const CupOriginalDeviceBoot *,

@@ -374,6 +374,22 @@ class OriginalStartupLinkTests(unittest.TestCase):
                 link.validate_roles(roles,"nm")
 
 
+    def test_requires_the_title_frame_schedule_and_generated_dispatch(self):
+        roles={role:Path(role) for role in link.ROLES}
+        symbols={role:("\n".join(f"00000000 T {x}" for x in sorted(defs))+"\n"+
+                       "\n".join(f"         U {x}" for x in sorted(refs))+"\n").encode("ascii")
+                 for role,(defs,refs) in link.ROLES.items()}
+        with patch.object(link,"invoke",side_effect=lambda command,_:symbols[command[-1].name]):
+            link.validate_roles(roles,"nm")
+            for role,symbol,kind in (("startup-provider",link.TITLE_FRAME_DISPATCH,"         U "),
+                                     ("original-methods","cup_aot_title_update_original","00000000 T ")):
+                with self.subTest(role=role):
+                    saved=symbols[role]
+                    symbols[role]=saved.replace(f"{kind}{symbol}\n".encode("ascii"),b"")
+                    with self.assertRaisesRegex(link.StartupLinkError,"startup_"+role.replace("-","_")+"_incomplete"):
+                        link.validate_roles(roles,"nm")
+                    symbols[role]=saved
+
     def test_required_private_render_entry_cannot_be_disconnected_or_collected(self):
         roles={role:Path(role) for role in link.ROLES}
         def table(role):
