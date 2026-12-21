@@ -259,7 +259,7 @@ class OriginalStartupLinkTests(unittest.TestCase):
                     with self.assertRaisesRegex(link.StartupLinkError,"startup_provider_incomplete"):
                         link.validate_roles(roles,"nm",title_pages=True)
                     omitted.clear()
-            for symbol in link.TITLE_DISPLAY | link.OPENING_PRESENT | link.OPENING_RETIRE | link.RT_BANK | link.OPENING_PIPELINE | {link.STARTUP_CAMERA_UNMOUNT}:
+            for symbol in link.TITLE_DISPLAY | link.OPENING_PRESENT | link.OPENING_PRESENT_CORE | link.OPENING_RETIRE | link.RT_BANK | link.OPENING_PIPELINE | {link.STARTUP_CAMERA_UNMOUNT}:
                 with self.subTest(shadow=symbol):
                     extra.add(symbol)
                     with self.assertRaisesRegex(link.StartupLinkError,"startup_sdk_mount_shadowed"):
@@ -276,7 +276,7 @@ class OriginalStartupLinkTests(unittest.TestCase):
             with patch.object(link,"invoke",return_value=symbols):
                 link_map.write_text("\n".join(lines.values()),encoding="ascii")
                 link.check_link(elf,link_map,"nm",title_pages=True)
-                for nested in link.RT_BANK | {link.STARTUP_CAMERA_MOUNT,link.STARTUP_CAMERA_UNMOUNT,
+                for nested in link.RT_BANK | link.OPENING_PRESENT_CORE | {link.STARTUP_CAMERA_MOUNT,link.STARTUP_CAMERA_UNMOUNT,
                                               link.EFFECTS_MOUNT,link.EFFECT_TARGETS}:
                     with self.subTest(nested=nested):
                         link_map.write_text("\n".join(v for k,v in lines.items() if k!=nested),encoding="ascii")

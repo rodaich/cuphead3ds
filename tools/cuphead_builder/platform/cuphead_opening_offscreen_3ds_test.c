@@ -8,13 +8,13 @@ static CupOpeningCameraInstance camera;
 static CupBootRendererAwakeState awake;
 static CupBootRendererSetupLayout layout;
 static unsigned char effect,other;
-static _Alignas(128) u32 buffer[CUP_OPENING_RT_BYTES/4],vram;
+static _Alignas(128) u32 buffer[CUP_OPENING_RT_BYTES/4],vram,depth_vram;
 static C3D_RenderTarget rt;
 static int step,live=1,invalidate_fail,flush_fail,end_count,free_count;
 static uint8_t top[CUP_OPENING_SCANOUT_BYTES],replacement[CUP_OPENING_SCANOUT_BYTES];
 static uint8_t *back=top;
 static uint32_t revision=7;
-static unsigned swap_count;
+static unsigned swap_count, clear_count;
 static int wide,bad_size,flush_display_fail,replace_on_flush,revise_on_flush,alias_top;
 bool gfxIsWide(void) { return wide!=0; }
 bool gfxIs3D(void) { return false; }
@@ -38,10 +38,22 @@ C3D_RenderTarget *C3D_RenderTargetCreate(int w,int h,GPU_COLORBUF color,C3D_DEPT
 {
     assert(w==240 && h==400 && color==GPU_RB_RGBA8 && depth.__e==GPU_RB_DEPTH24_STENCIL8);
     rt.frameBuf.colorBuf=&vram;
+    rt.frameBuf.depthBuf=&depth_vram;
+    rt.frameBuf.depthFmt=GPU_RB_DEPTH24_STENCIL8;
     rt.frameBuf.width=(u16)w;
     rt.frameBuf.height=(u16)h;
     rt.frameBuf.colorFmt=color;
     return &rt;
+}
+void C3D_FrameBufClear(C3D_FrameBuf *fb,C3D_ClearBits bits,u32 color,u32 depth)
+{
+    assert(fb==&rt.frameBuf && step==2 && bits==C3D_CLEAR_ALL &&
+        color==0x000000ffu && depth==0x7effffffu);
+    ++clear_count; step=3;
+    for (size_t i=0;i<sizeof buffer/4;++i) {
+        uint8_t *pix=(uint8_t *)buffer+4*i;
+        pix[0]=255u; pix[1]=pix[2]=pix[3]=0;
+    }
 }
 void C3D_RenderTargetDelete(C3D_RenderTarget *target) { assert(target==&rt && step==0); }
 bool C3D_FrameBegin(u8 flags) { assert(!step && !flags); step=1; return true; }
@@ -90,8 +102,9 @@ static int admitted;
 int cup_original_device_boot_before_effect_camera(const CupOriginalDeviceBoot *d,
     uint32_t g,uint32_t epoch,uint32_t frame,CupDeviceBeforeEffectCamera *out)
 {
-    if (!admitted || d!=&boot || g!=2 || epoch!=3 || frame<6 || frame>16) return 0;
-    static const CupOpeningCameraRenderAuthored authored={.clear_flags=2};
+    if (!admitted || d!=&boot || g!=2 || epoch!=3 || frame<6 || frame>24) return 0;
+    static const CupOpeningCameraRenderAuthored authored={.clear_flags=2,
+        .background={0,0,0,0x3f800000u},.viewport={0,0,0x3f800000u,0x3f800000u}};
     *out=(CupDeviceBeforeEffectCamera){&other,&effect,&other,revision,&authored};
     return 1;
 }
@@ -106,6 +119,27 @@ static int draw_authored(void *context,const CupDeviceBeforeEffectCamera *cam)
     step=3;
     if (context==&other) ++revision;
     return context==&effect?2:1;
+}
+
+static unsigned observe_mode;
+static int observe_clear(void *context,const CupOpeningPreEffectScope3ds *scope,
+    CupOpeningObservedPreEffectClear3ds *out)
+{
+    assert(context==&other && owner.busy && !step && scope->camera.camera==&other);
+    assert(!cup_opening_offscreen_3ds_present_observed_clear(&owner,&boot,
+        scope->generation,scope->epoch,scope->frame,observe_clear,context));
+    *out=(CupOpeningObservedPreEffectClear3ds){.scope=*scope,.proof=CUP_OPENING_CLEAR_PROOF,
+        .viewport={0,0,0x3f800000u,0x3f800000u},.clear_flags=2,.rgba8={0,0,0,255},
+        .stencil=0x7e,.native_depth=CUP_OPENING_D24_NATIVE_MAX};
+    if (observe_mode==1) out->proof&=~CUP_OPENING_CLEAR_NO_GUI_OR_FLARES;
+    if (observe_mode==2) ++out->scope.frame;
+    if (observe_mode==3) out->rgba8[1]=1;
+    if (observe_mode==4) out->viewport[2]=0x3f000000u;
+    if (observe_mode==5) out->native_depth=0;
+    if (observe_mode==6) ++revision;
+    if (observe_mode==7) out->target_display=1;
+    if (observe_mode==8) out->proof&=~CUP_OPENING_CLEAR_NO_INJECTED_COMMANDS;
+    return observe_mode==9?0:1;
 }
 
 int main(void)
@@ -202,6 +236,16 @@ int main(void)
     alias_top=0;
     assert(!cup_opening_offscreen_3ds_present_before_effect(&owner,&boot,2,3,15,draw_authored,&other) && swap_count==1);
     assert(cup_opening_offscreen_3ds_present_before_effect(&owner,&boot,2,3,16,draw_authored,0) && swap_count==2);
+    const int frames=end_count;
+    for (observe_mode=1;observe_mode<=9;++observe_mode) {
+        assert(!cup_opening_offscreen_3ds_present_observed_clear(&owner,&boot,2,3,17,observe_clear,&other));
+        assert(swap_count==2 && end_count==frames && !clear_count && !owner.busy);
+    }
+    observe_mode=0;
+    assert(cup_opening_offscreen_3ds_present_observed_clear(&owner,&boot,2,3,17,observe_clear,&other));
+    assert(swap_count==3 && end_count==frames+1 && clear_count==1);
+    for (size_t k=0;k<sizeof top;++k) assert(back[k]==0);
+    assert(!cup_opening_offscreen_3ds_present_observed_clear(&owner,&boot,2,3,17,observe_clear,&other));
     assert(cup_opening_offscreen_3ds_close(&owner) && free_count==1);
     assert(!cup_opening_offscreen_3ds_close(&owner));
     assert(!cup_opening_offscreen_3ds_device_done(&owner,2,5));

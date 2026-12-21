@@ -67,4 +67,34 @@ int cup_opening_offscreen_3ds_render_before_effect(CupOpeningOffscreen3ds *,
 int cup_opening_offscreen_3ds_present_before_effect(CupOpeningOffscreen3ds *,
     const CupOriginalDeviceBoot *,uint32_t generation,uint32_t epoch,uint32_t frame,
     CupOpeningBeforeEffectDraw,void *);
+enum {
+    CUP_OPENING_CLEAR_FULL_TARGET=1u,
+    CUP_OPENING_CLEAR_NO_GEOMETRY=2u,
+    CUP_OPENING_CLEAR_NO_GUI_OR_FLARES=4u,
+    CUP_OPENING_CLEAR_NO_INJECTED_COMMANDS=8u,
+    CUP_OPENING_CLEAR_LINEAR_DEPTH_STENCIL=16u,
+    CUP_OPENING_CLEAR_PROOF=31u
+};
+typedef struct {
+    CupDeviceBeforeEffectCamera camera;
+    uint32_t generation,epoch,frame;
+} CupOpeningPreEffectScope3ds;
+typedef struct {
+    CupOpeningPreEffectScope3ds scope;
+    uint32_t proof;
+    uint32_t viewport[4]; /* live normalized binary32 bounds, not source defaults */
+    uint32_t clear_flags,target_display;
+    uint8_t rgba8[4],stencil;
+    uint32_t native_depth; /* independently established GPU endpoint */
+} CupOpeningObservedPreEffectClear3ds;
+/* Read-only authority for the complete live camera pass. The proof is not
+ * implied by a serialized forest or by unsupported work being omitted. */
+typedef int (*CupOpeningObservePreEffectClear3ds)(void *,const CupOpeningPreEffectScope3ds *,
+    CupOpeningObservedPreEffectClear3ds *);
+/* Submit a genuinely observed clear-only pass, no fallback. Reject it
+ * before touching the GPU if live commands, viewport or clear cannot be
+ * accounted for. Offscreen submission/fence/scanout retain existing gates. */
+int cup_opening_offscreen_3ds_present_observed_clear(CupOpeningOffscreen3ds *,
+    const CupOriginalDeviceBoot *,uint32_t generation,uint32_t epoch,uint32_t frame,
+    CupOpeningObservePreEffectClear3ds,void *);
 #endif
