@@ -1,0 +1,110 @@
+#include <assert.h>
+#include "cuphead_opening_pipeline_3ds.h"
+
+static CupOpeningPipeline3ds pipe;
+static CupOriginalDeviceBoot boot;
+static CupOriginalDeviceBootServices svc;
+static CupOpeningDraw3ds draw;
+static CupOpeningSurfaces3ds surf;
+static CupOpeningCameraLifecycle life;
+static unsigned char bytes[3],wrappers[3];
+static unsigned opened,retired,stages,fail_texture,fail_effect,hold,fail_retire;
+static int describe(void *c,const CupOpeningCpuTicket *t,const CupOpeningSampleRoute *r,
+    const unsigned char *tex,CupOpeningCameraSourceBinding *o)
+{ (void)c;(void)t;(void)r;(void)tex;(void)o; assert(0); return 0; }
+static int attest(void *c,const CupOpeningSceneTargets *t,uint32_t *o)
+{ (void)c;(void)t;(void)o; assert(0); return 0; }
+
+int cup_opening_rt_camera_3ds_bind(CupOpeningRtCamera3ds *r,CupOpeningRtBank3ds *b,void *g,
+    CupOpeningDescribeCameraSource d,CupOpeningAttestPlain a)
+{ assert(r==&pipe.camera && b==&pipe.bank && g==&draw && d==describe && a==attest); return 1; }
+int cup_opening_rt_camera_3ds_describe(void *c,const CupOpeningCpuTicket *t,
+    const CupOpeningSampleRoute *r,const unsigned char *x,CupOpeningCameraSourceBinding *o)
+{ return describe(c,t,r,x,o); }
+int cup_opening_rt_camera_3ds_attest(void *c,const CupOpeningSceneTargets *t,uint32_t *o)
+{ return attest(c,t,o); }
+int cup_opening_rt_camera_3ds_resolve(void *c,const CupOpeningCameraComponents *cam,uint32_t g,uint32_t e,
+    uint32_t f,unsigned char **s,unsigned char **d,const CupOpeningRasterSurface **o)
+{ (void)c;(void)cam;(void)g;(void)e;(void)f;(void)s;(void)d;(void)o; assert(0);return 0; }
+
+int cup_opening_rt_3ds_open(CupOpeningRt3ds *r,const CupOpeningRasterSurface *rows,
+    uint32_t format,uint32_t proof,uint8_t filter,uint8_t u,uint8_t v)
+{
+    assert(opened<3 && rows->rgba==&bytes[opened] && !format && proof==7 && filter==opened%2 &&
+        u==opened && v==3-opened);
+    if (fail_texture==opened+1) return 0;
+    r->owner=r;
+    r->rows=*rows;
+    r->wrapper=&wrappers[opened++];
+    return 1;
+}
+int cup_opening_rt_3ds_close(CupOpeningRt3ds *r)
+{
+    assert(!pipe.mount.owner && !pipe.bank.owner && r->owner==r && retired<opened &&
+        r->wrapper==&wrappers[opened-1-retired]);
+    if (fail_retire) { fail_retire=0; return 0; }
+    ++retired; r->owner=0; return 1;
+}
+int cup_original_opening_startup_mount_3ds(CupOpeningStartupMount3ds *m,
+    CupOriginalDeviceBoot *b,CupOriginalDeviceBootServices *v,CupOpeningDraw3ds *d,
+    CupOpeningSurfaces3ds *s,const CupOpeningStartupOps3ds *o)
+{
+    assert(m==&pipe.mount && b==&boot && v==&svc && d==&draw && s==&surf &&
+        o->context==&pipe.camera && o->describe==cup_opening_rt_camera_3ds_describe &&
+        o->attest_plain==cup_opening_rt_camera_3ds_attest && o->resolve==cup_opening_rt_camera_3ds_resolve &&
+        opened==3 && stages==0);
+    m->owner=m; ++stages; return 1;
+}
+int cup_original_opening_startup_unmount_3ds(CupOpeningStartupMount3ds *m)
+{ assert(m==&pipe.mount); if (hold) return 0; m->owner=0; return 1; }
+int cup_opening_rt_bank_3ds_bind_mounted(CupOpeningRtBank3ds *b,CupOpeningTargets3ds *r,
+    CupOpeningRt3ds *s,CupOpeningRt3ds *i,CupOpeningRt3ds *t)
+{
+    assert(b==&pipe.bank && r==&pipe.mount.registry && s==&pipe.source && i==&pipe.intermediate &&
+        t==&pipe.terminal && stages==1);
+    b->owner=b; ++stages; return 1;
+}
+int cup_opening_rt_bank_3ds_unbind(CupOpeningRtBank3ds *b)
+{ assert(b->owner==b && !pipe.mount.owner && !retired); b->owner=0; return 1; }
+int cup_opening_rt_camera_3ds_effect_renderer(const CupOpeningRtCamera3ds *r,CupOpeningEffectRenderer3ds *e)
+{ assert(r==&pipe.camera && e->context==&life && stages++==2); e->target_context=&pipe.bank; return 1; }
+int cup_opening_effect_targets_3ds_bind_live(CupOpeningEffectTargets3ds *t,CupOpeningCameraPass3ds *p,
+    CupOpeningTargets3ds *r,unsigned char *i,const CupOpeningRasterSurface *s,
+    const CupOpeningEffectRenderer3ds *e,CupOpeningChainOps *o)
+{
+    assert(t==&pipe.targets && p==&pipe.mount.pass && r==&pipe.mount.registry && i==&wrappers[1] &&
+        s==&pipe.intermediate.rows && e->context==&life && e->target_context==&pipe.bank && stages++==3);
+    o->context=t; return 1;
+}
+int cup_original_opening_effects_3ds_bind(CupOpeningEffects3ds *e,CupOpeningCameraPass3ds *p,
+    const CupOpeningCameraLifecycle *l,const CupOpeningChainOps *o,CupOpeningSceneFrameServices *svc_out)
+{
+    assert(e==&pipe.effects && p==&pipe.mount.pass && l==&life && o->context==&pipe.targets &&
+        svc_out==&svc.opening && stages++==4);
+    return !fail_effect;
+}
+int main(void)
+{
+    surf=(CupOpeningSurfaces3ds){.owner=&surf,.rows=bytes,.rows_bytes=384000,.destination={.rgba=&bytes[2]}};
+    const CupOpeningPipelineOps3ds ops={.mount={.context=&draw,.describe=describe,.attest_plain=attest},
+        .effects={.context=&life},.lifecycle=&life,.intermediate={.rgba=&bytes[1]},
+        .source_state={0,7,0,0,3},.intermediate_state={0,7,1,1,2},.terminal_state={0,7,0,2,1}};
+    for (unsigned mode=0;mode<3;++mode) {
+        pipe=(CupOpeningPipeline3ds){0}; opened=retired=stages=0;
+        fail_texture=mode==2?2:0; fail_effect=mode==1;
+        assert(cup_opening_pipeline_3ds_open(&pipe,&boot,&svc,&draw,&surf,&ops)==(mode==0));
+        assert(stages==(mode==2?0:5) && pipe.ready==(mode==0));
+        assert(!cup_opening_pipeline_3ds_open(&pipe,&boot,&svc,&draw,&surf,&ops));
+        CupOpeningPipeline3ds copy=pipe;
+        assert(!cup_opening_pipeline_3ds_close(&copy));
+        pipe.targets.leased=1;
+        assert(!cup_opening_pipeline_3ds_close(&pipe));
+        pipe.targets.leased=0; hold=1;
+        assert(!cup_opening_pipeline_3ds_close(&pipe) && !retired);
+        hold=0; fail_retire=1;
+        assert(!cup_opening_pipeline_3ds_close(&pipe) && !retired && !pipe.mount.owner && !pipe.bank.owner);
+        assert(cup_opening_pipeline_3ds_close(&pipe) && retired==opened && !pipe.ready && pipe.closed);
+        assert(cup_opening_pipeline_3ds_close(&pipe));
+    }
+    return 0;
+}

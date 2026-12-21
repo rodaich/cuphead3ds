@@ -76,7 +76,7 @@ class OriginalStartupLinkTests(unittest.TestCase):
         self.assertEqual(native,link.PLATFORM_ONLY)
         self.assertFalse(set(units)&set(link.sources(link.NATIVE)))
         self.assertNotIn(link.PRIVATE_CAMERA_UNIT,units)
-        self.assertEqual(set(link.sdk_units(private=True))-set(units),{link.PRIVATE_STARTUP_CAMERA_UNIT,link.PRIVATE_CAMERA_UNIT,link.PRIVATE_EFFECTS_UNIT,link.PRIVATE_EFFECT_TARGETS_UNIT,link.PLATFORM/"cuphead_opening_targets_3ds.c"})
+        self.assertEqual(set(link.sdk_units(private=True))-set(units),{link.PRIVATE_PIPELINE_UNIT,link.PRIVATE_STARTUP_CAMERA_UNIT,link.PRIVATE_CAMERA_UNIT,link.PRIVATE_EFFECTS_UNIT,link.PRIVATE_EFFECT_TARGETS_UNIT,link.PLATFORM/"cuphead_opening_targets_3ds.c"})
         self.assertIn(link.PLATFORM/"cuphead_title_pica_session.c",units)
         self.assertIn(link.PLATFORM/"cuphead_title_offscreen_3ds.c",units)
         self.assertIn(link.PLATFORM/"cuphead_original_startup_adapter_3ds.c",units)
@@ -97,7 +97,7 @@ class OriginalStartupLinkTests(unittest.TestCase):
         with patch.object(link,"invoke") as cc:
             production=link.compile_sdk_units(*args)
         self.assertEqual([call.args[0][-3] for call in cc.call_args_list],compiled)
-        omitted={link.PRIVATE_STARTUP_CAMERA_UNIT.stem,link.PRIVATE_CAMERA_UNIT.stem,link.PRIVATE_EFFECTS_UNIT.stem,link.PRIVATE_EFFECT_TARGETS_UNIT.stem,"cuphead_opening_targets_3ds","cuphead_opening_rt_state_3ds",
+        omitted={link.PRIVATE_PIPELINE_UNIT.stem,link.PRIVATE_STARTUP_CAMERA_UNIT.stem,link.PRIVATE_CAMERA_UNIT.stem,link.PRIVATE_EFFECTS_UNIT.stem,link.PRIVATE_EFFECT_TARGETS_UNIT.stem,"cuphead_opening_targets_3ds","cuphead_opening_rt_state_3ds",
                  "cuphead_original_startup_adapter_3ds"}
         self.assertEqual(set(production)-set(control),{output/(x+".o") for x in omitted})
 
@@ -253,13 +253,13 @@ class OriginalStartupLinkTests(unittest.TestCase):
                     "\n".join(f"         U {x}" for x in refs)).encode("ascii")
         with patch.object(link,"invoke",side_effect=table):
             link.validate_roles(roles,"nm",title_pages=True)
-            for symbol in link.TITLE_DISPLAY | link.OPENING_PRESENT | link.RT_PROVIDER | {link.STARTUP_CAMERA_UNMOUNT}:
+            for symbol in link.TITLE_DISPLAY | link.OPENING_PRESENT | link.OPENING_PIPELINE:
                 with self.subTest(symbol=symbol):
                     omitted.add(symbol)
                     with self.assertRaisesRegex(link.StartupLinkError,"startup_provider_incomplete"):
                         link.validate_roles(roles,"nm",title_pages=True)
                     omitted.clear()
-            for symbol in link.TITLE_DISPLAY | link.OPENING_PRESENT | link.OPENING_RETIRE | link.RT_BANK | {link.STARTUP_CAMERA_UNMOUNT}:
+            for symbol in link.TITLE_DISPLAY | link.OPENING_PRESENT | link.OPENING_RETIRE | link.RT_BANK | link.OPENING_PIPELINE | {link.STARTUP_CAMERA_UNMOUNT}:
                 with self.subTest(shadow=symbol):
                     extra.add(symbol)
                     with self.assertRaisesRegex(link.StartupLinkError,"startup_sdk_mount_shadowed"):
@@ -276,7 +276,8 @@ class OriginalStartupLinkTests(unittest.TestCase):
             with patch.object(link,"invoke",return_value=symbols):
                 link_map.write_text("\n".join(lines.values()),encoding="ascii")
                 link.check_link(elf,link_map,"nm",title_pages=True)
-                for nested in link.RT_BANK_CORE - link.RT_PROVIDER:
+                for nested in link.RT_BANK | {link.STARTUP_CAMERA_MOUNT,link.STARTUP_CAMERA_UNMOUNT,
+                                              link.EFFECTS_MOUNT,link.EFFECT_TARGETS}:
                     with self.subTest(nested=nested):
                         link_map.write_text("\n".join(v for k,v in lines.items() if k!=nested),encoding="ascii")
                         with self.assertRaisesRegex(link.StartupLinkError,"startup_original_symbol_missing_from_link_map"):
@@ -410,13 +411,13 @@ class OriginalStartupLinkTests(unittest.TestCase):
             ("runtime","cup_opening_fx_views_attach",True),
             ("original-data","cup_original_opening_material_mips",True),
             ("original-data","cup_opening_fx_views_attach",False),
-            ("startup-provider",link.STARTUP_CAMERA_MOUNT,False),
+            ("startup-provider","cup_opening_pipeline_3ds_open",False),
             ("original-data",link.CAMERA_INSTANCE,True),
             ("startup-provider",link.CAMERA_INSTANCE,False),
             ("original-data","cup_opening_camera_instantiate",False),
             ("startup-provider",link.CAMERA_AWAKE,False),
             ("startup-provider",link.CAMERA_ASSET,False),
-            ("startup-provider",link.STARTUP_CAMERA_UNMOUNT,False),
+            ("startup-provider","cup_opening_pipeline_3ds_close",False),
         ):
             with self.subTest(role=role,symbol=symbol):
                 def nm(command,_):

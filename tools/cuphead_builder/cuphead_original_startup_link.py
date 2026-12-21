@@ -80,8 +80,6 @@ RT_BANK_CORE=frozenset({"cup_opening_rt_3ds_open","cup_opening_rt_3ds_close",
 RT_CAMERA=frozenset({"cup_opening_rt_camera_3ds_bind","cup_opening_rt_camera_3ds_describe",
                      "cup_opening_rt_camera_3ds_attest","cup_opening_rt_camera_3ds_resolve",
                      "cup_opening_rt_camera_3ds_effect_renderer"})
-RT_PROVIDER=RT_CAMERA | {"cup_opening_rt_3ds_open","cup_opening_rt_3ds_close",
-                         "cup_opening_rt_bank_3ds_bind_mounted","cup_opening_rt_bank_3ds_unbind"}
 RT_BANK=RT_CAMERA | RT_BANK_CORE
 BLUR_POOL={"cup_opening_blur_pool_bind","cup_opening_blur_pool_close"}
 BLUR_STATE={"cup_opening_blur_state_bind","cup_opening_blur_state_brightness","cup_opening_blur_state_filter"}
@@ -93,6 +91,8 @@ TARGET_VALIDATION=frozenset({"cup_opening_targets_3ds_read","cup_opening_targets
 CAMERA_ROUTES=frozenset({"cup_opening_draw_3ds_render","cup_opening_draw_3ds_settle",
     "cup_opening_draw_3ds_bind_source","cup_opening_draw_3ds_has_source","cup_opening_target_lease_reserve",
                          "cup_opening_target_lease_matches","cup_opening_target_lease_release"})
+OPENING_PIPELINE=frozenset({"cup_opening_pipeline_3ds_open","cup_opening_pipeline_3ds_close"})
+PRIVATE_PIPELINE_UNIT=PLATFORM/"cuphead_opening_pipeline_3ds.c"
 PRIVATE_STARTUP_CAMERA_UNIT=PLATFORM/"cuphead_opening_startup_mount_3ds.c"
 PRIVATE_CAMERA_UNIT=PLATFORM/"cuphead_opening_camera_pass_3ds_private.c"
 PRIVATE_EFFECTS_UNIT=PLATFORM/"cuphead_opening_effects_3ds.c"
@@ -136,9 +136,9 @@ ROLES={
         (MANAGED-{"cup_aot_06000d9b","cup_aot_06000d9c","cup_boot_start_pipeline_bind_original"}) |
         {"cup_scene_destination_start","cup_scene_destination_step","cup_scene_destination_publish_forest",
          CLONE_BIND,"cup_root_pack_forest_contract","cup_original_title_bind_sprites"} |
-        SETTINGS_SESSION | {CAMERA_AWAKE,CAMERA_ASSET,"cup_original_opening_renderer_setup_layout"} | SDK_MOUNT | SDK_SURFACES | OPENING_PRESENT | RT_PROVIDER | BLUR_POOL | {STARTUP_CAMERA_MOUNT,STARTUP_CAMERA_UNMOUNT,EFFECTS_MOUNT,EFFECT_TARGETS,ORIGINAL_DRAW_MOUNT,"cup_3ds_rewired_digital_bind", CAMERA_INSTANCE}),
+        SETTINGS_SESSION | {CAMERA_AWAKE,CAMERA_ASSET,"cup_original_opening_renderer_setup_layout"} | SDK_MOUNT | SDK_SURFACES | OPENING_PRESENT | OPENING_PIPELINE | BLUR_POOL | {ORIGINAL_DRAW_MOUNT,"cup_3ds_rewired_digital_bind", CAMERA_INSTANCE}),
 }
-SCHEMA="cuphead-original-startup-link-v48"
+SCHEMA="cuphead-original-startup-link-v49"
 ARM_EXPORT=re.compile(r"^(?:[0-9a-fA-F]+\s+)?([A-Za-z])\s+([A-Za-z_.$][\w.$@]*)$")
 SHA=re.compile(r"[0-9a-f]{64}")
 
@@ -205,7 +205,7 @@ def validate_roles(units,nm,*,title_pages=False):
         need(defs<=found and refs<=needed and "main" not in found and not (seen & found),
              "startup_"+role.replace("-","_")+"_incomplete")
         need(not (found & ENTRY_ADAPTER),"startup_entry_adapter_shadowed")
-        need(not (found & (SDK_OWNER | SDK_MOUNT | SDK_SURFACES | TITLE_DRAW_EXPORTS | OPENING_PRESENT | RT_BANK | OPENING_RETIRE | {CAMERA_MOUNT,STARTUP_CAMERA_MOUNT,STARTUP_CAMERA_UNMOUNT})),"startup_sdk_mount_shadowed")
+        need(not (found & (SDK_OWNER | SDK_MOUNT | SDK_SURFACES | TITLE_DRAW_EXPORTS | OPENING_PRESENT | RT_BANK | OPENING_PIPELINE | OPENING_RETIRE | {CAMERA_MOUNT,STARTUP_CAMERA_MOUNT,STARTUP_CAMERA_UNMOUNT})),"startup_sdk_mount_shadowed")
         seen.update(found)
 
 
@@ -364,7 +364,7 @@ def stage_checked(path,expected,destination,limit,label):
                 raise
 
 
-LINK_REQUIRED={CAMERA_COMPOSE,CAMERA_MOUNT,STARTUP_CAMERA_MOUNT,STARTUP_CAMERA_UNMOUNT,EFFECTS_MOUNT,EFFECT_TARGETS,ORIGINAL_DRAW_MOUNT} | TARGET_REGISTRATION | TARGET_VALIDATION | CAMERA_ROUTES | OPENING_PRESENT | RT_BANK | OPENING_RETIRE | MATERIAL_RULES | MATERIAL_ATTACH | {"cup_opening_fx_material_owner_render"} | MANAGED | SETTINGS_METHODS | SETTINGS_SESSION | CLONE_METHODS | RUNTIME | SUPPORT | PROVIDER | ENTRY_ADAPTER | SDK_MOUNT | SDK_SURFACES | BLUR_POOL | BLUR_STATE | TITLE_LOADER | DEVICE_BOOT | CAMERA_METHODS | CAMERA_ENGINE | RENDER_METHODS | SD_FX_RENDER | {SD_FX_SCENE,SD_FX_OPEN,SD_FX_CLOSE,"main","aptMainLoop","cup_3ds_hid_poll"}
+LINK_REQUIRED={CAMERA_COMPOSE,CAMERA_MOUNT,STARTUP_CAMERA_MOUNT,STARTUP_CAMERA_UNMOUNT,EFFECTS_MOUNT,EFFECT_TARGETS,ORIGINAL_DRAW_MOUNT} | TARGET_REGISTRATION | TARGET_VALIDATION | CAMERA_ROUTES | OPENING_PRESENT | RT_BANK | OPENING_PIPELINE | OPENING_RETIRE | MATERIAL_RULES | MATERIAL_ATTACH | {"cup_opening_fx_material_owner_render"} | MANAGED | SETTINGS_METHODS | SETTINGS_SESSION | CLONE_METHODS | RUNTIME | SUPPORT | PROVIDER | ENTRY_ADAPTER | SDK_MOUNT | SDK_SURFACES | BLUR_POOL | BLUR_STATE | TITLE_LOADER | DEVICE_BOOT | CAMERA_METHODS | CAMERA_ENGINE | RENDER_METHODS | SD_FX_RENDER | {SD_FX_SCENE,SD_FX_OPEN,SD_FX_CLOSE,"main","aptMainLoop","cup_3ds_hid_poll"}
 
 
 def check_link(elf,link_map,nm,*,title_pages=False):
@@ -392,7 +392,7 @@ def sdk_units(*, private=False):
         "cuphead_opening_scanout_3ds.c", "cuphead_opening_offscreen_3ds.c", "cuphead_opening_surfaces_3ds.c", "cuphead_title_offscreen_3ds.c",
         "cuphead_opening_camera_pass_3ds.c", "cuphead_opening_rt_state_3ds.c", "cuphead_opening_draw_3ds.c", "cuphead_opening_pages_3ds.c"))
     if private:
-        platform += (PRIVATE_STARTUP_CAMERA_UNIT, PRIVATE_CAMERA_UNIT, PRIVATE_EFFECTS_UNIT, PRIVATE_EFFECT_TARGETS_UNIT, PLATFORM/"cuphead_opening_targets_3ds.c")
+        platform += (PRIVATE_PIPELINE_UNIT, PRIVATE_STARTUP_CAMERA_UNIT, PRIVATE_CAMERA_UNIT, PRIVATE_EFFECTS_UNIT, PRIVATE_EFFECT_TARGETS_UNIT, PLATFORM/"cuphead_opening_targets_3ds.c")
     units = platform + tuple(NATIVE / name for name in sorted(PLATFORM_ONLY))
     need(len({p.stem for p in units}) == len(units), "startup_duplicate_sdk_unit")
     need(not (set(units) & set(sources(NATIVE))), "startup_duplicate_core_unit")
@@ -405,7 +405,7 @@ def compile_sdk_units(cc, arch, ctrulib, portlibs, tmp, env, *, diagnostic=False
     # Compile the complete production platform set on the actual SDK even
     # when the original game inputs are unavailable. The emulator control
     # must not link the generated-data-dependent units or real adapter.
-    excluded = {PRIVATE_STARTUP_CAMERA_UNIT, PRIVATE_CAMERA_UNIT, PRIVATE_EFFECTS_UNIT, PRIVATE_EFFECT_TARGETS_UNIT, PLATFORM/"cuphead_opening_targets_3ds.c",
+    excluded = {PRIVATE_PIPELINE_UNIT, PRIVATE_STARTUP_CAMERA_UNIT, PRIVATE_CAMERA_UNIT, PRIVATE_EFFECTS_UNIT, PRIVATE_EFFECT_TARGETS_UNIT, PLATFORM/"cuphead_opening_targets_3ds.c",
                 PLATFORM/"cuphead_original_startup_adapter_3ds.c", PLATFORM/"cuphead_opening_rt_state_3ds.c"} if diagnostic and test_entry else set()
     for unit in sdk_units(private=True):
         obj=tmp/(unit.stem+".o")

@@ -63,6 +63,7 @@ on:
       - tools/cuphead_builder/platform/cuphead_opening_effects_3ds*
       - tools/cuphead_builder/platform/cuphead_opening_effect_targets_3ds*
       - tools/cuphead_builder/platform/cuphead_opening_rt_state_3ds*
+      - tools/cuphead_builder/platform/cuphead_opening_pipeline_3ds*
       - tools/cuphead_builder/test_cuphead_opening_effect_chain.py
       - tools/cuphead_builder/native/cuphead_opening_scanout*
       - tools/cuphead_builder/platform/cuphead_opening_scanout_3ds*
@@ -269,6 +270,10 @@ jobs:
             -I "$native" -isystem "$CUPHEAD_CTRU_SRC/libctru/include" -isystem "$CUPHEAD_CITRO_SRC/include" \
             "$platform"/cuphead_opening_rt_state_3ds{,_test}.c -o "$RUNNER_TEMP/cuphead-opening-rt-bank-test"
           "$RUNNER_TEMP/cuphead-opening-rt-bank-test"
+          cc -DCUPHEAD_PICA_SPRITE_HOST_TEST -std=gnu11 -Wall -Wextra -Werror -fsanitize=undefined -fno-sanitize-recover=undefined \
+            -I "$native" -isystem "$CUPHEAD_CTRU_SRC/libctru/include" -isystem "$CUPHEAD_CITRO_SRC/include" \
+            "$platform"/cuphead_opening_pipeline_3ds{,_test}.c -o "$RUNNER_TEMP/cuphead-opening-pipeline-test"
+          "$RUNNER_TEMP/cuphead-opening-pipeline-test"
           echo "Opening effect target ownership: host_ubsan=true fixture=true scanout_stage=false azahar=false"
           cc -DCUPHEAD_PICA_SPRITE_HOST_TEST -std=gnu11 -Wall -Wextra -Werror -fsanitize=undefined \
             -I "$native" -isystem "$CUPHEAD_CTRU_SRC/libctru/include" -isystem "$CUPHEAD_CITRO_SRC/include" \
