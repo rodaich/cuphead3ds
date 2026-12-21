@@ -46,7 +46,9 @@ int cup_startup_provider_mount_3ds_close(CupStartupProviderMount3ds *,CupOrigina
  * bridge requires observed original Awake/OnEnable order and a separate
  * pre-update dispatch for grain Start. Startup mount owns draw_before_effect
  * on the same surfaces as the effect pass. Supply observe_before_effect
- * only for a complete witnessed clear-only pass. Account for geometry, GUI,
+ * only for a complete witnessed clear-only pass, or render_before_effect
+ * for a complete live original camera submission. Neither path falls back
+ * to the other. Account for geometry, GUI,
  * flares and injected commands; absence from the authored forest is not
  * evidence of absence from the actual camera pass.
  * SDK completion does not attest the original renderer state. BlurGamma's

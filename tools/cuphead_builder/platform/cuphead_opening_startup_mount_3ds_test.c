@@ -11,7 +11,7 @@ static CupOpeningSubmitCpu cpu;
 static CupStartFxRender unity;
 static unsigned char *wrappers[1];
 static unsigned file_calls,camera_calls,closes,refuse_file,refuse_camera;
-static unsigned drains,detaches,refuse_drain,refuse_detach,refuse_close,before_calls,before_allow;
+static unsigned drains,detaches,refuse_drain,refuse_detach,refuse_close,before_calls,before_allow,render_calls,render_allow;
 
 uint32_t cup_rt_generation(void) { return 7; }
 static int describe(void *x,const CupOpeningCpuTicket *t,const CupOpeningSampleRoute *r,
@@ -39,6 +39,23 @@ int cup_opening_offscreen_3ds_present_observed_clear(CupOpeningOffscreen3ds *off
     CupOpeningObservedPreEffectClear3ds pass={0};
     ++before_calls;
     return fn(ctx,&scope,&pass);
+}
+
+static int render_before(void *ctx,const CupDeviceBeforeEffectCamera *camera)
+{
+    assert(ctx==&cpu && camera);
+    return (int)render_allow;
+}
+
+int cup_opening_offscreen_3ds_present_before_effect(CupOpeningOffscreen3ds *offscreen,
+    const CupOriginalDeviceBoot *b,uint32_t g,uint32_t e,uint32_t f,
+    CupOpeningBeforeEffectDraw fn,void *ctx)
+{
+    assert(offscreen==&surfaces.offscreen && b==&boot && g==7 && e==19 && f==23 &&
+           fn==render_before && ctx==&cpu);
+    const CupDeviceBeforeEffectCamera camera={0};
+    ++render_calls;
+    return fn(ctx,&camera);
 }
 
 int cup_original_screen_fx_sd_mount(CupStartFxFile3ds *f,uint32_t g,unsigned char **w,uint32_t n,
@@ -107,7 +124,9 @@ int cup_opening_targets_3ds_unmount(CupOpeningTargets3ds *r)
 
 int main(void)
 {
-    const CupOpeningStartupOps3ds ops={&views,describe,plain,resolve,&unity,&cpu,&views,wrappers,1,observe_before,&boot};
+    CupOpeningStartupOps3ds ops={.context=&views,.describe=describe,.attest_plain=plain,.resolve=resolve,
+        .unity=&unity,.cpu=&cpu,.views=&views,.wrappers=wrappers,.capacity=1,
+        .observe_before_effect=observe_before,.observation_context=&boot};
     draw.owner=&draw;
     draw.boot=&boot;
     draw.offscreen=&surfaces.offscreen;
@@ -167,5 +186,16 @@ int main(void)
            !svc.draw_before_effect && !svc.draw_before_effect_context);
     assert(!saved(&m,7,19,23) && before_calls==2);
     assert(cup_original_opening_startup_unmount_3ds(&m) && drains==6 && detaches==2 && closes==3);
+    m=(CupOpeningStartupMount3ds){0};
+    ops.render_before_effect=render_before;
+    assert(!cup_original_opening_startup_mount_3ds(&m,&boot,&svc,&draw,&surfaces,&ops) && file_calls==3);
+    ops.observe_before_effect=NULL;
+    ops.observation_context=&cpu;
+    assert(cup_original_opening_startup_mount_3ds(&m,&boot,&svc,&draw,&surfaces,&ops));
+    assert(!svc.draw_before_effect(&m,7,19,23) && render_calls==1 && before_calls==2);
+    render_allow=1;
+    assert(svc.draw_before_effect(&m,7,19,23) && render_calls==2 && before_calls==2);
+    assert(cup_original_opening_startup_unmount_3ds(&m) && !m.render_before_effect);
+    assert(!saved(&m,7,19,23) && render_calls==2);
     return 0;
 }

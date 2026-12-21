@@ -12,6 +12,7 @@ typedef struct CupOpeningStartupMount3ds {
     CupOpeningSurfaces3ds *surfaces;
     void *observation_context;
     CupOpeningObservePreEffectClear3ds observe_before_effect;
+    CupOpeningBeforeEffectDraw render_before_effect;
     uint32_t generation;
     uint8_t unmounting,closed;
     CupStartFxFile3ds file;
@@ -35,6 +36,11 @@ typedef struct {
      * and authored forest. Unobserved or non-clear-only passes refuse. */
     CupOpeningObservePreEffectClear3ds observe_before_effect;
     void *observation_context; /* independent of camera-route context */
+    /* Alternative: submit the live original camera pass, including any
+     * required geometry, into the bound C3D target. Mutually exclusive with
+     * observe_before_effect. Refuse incomplete passes; no clear fallback.
+     * Uses the same independent context above. */
+    CupOpeningBeforeEffectDraw render_before_effect;
 } CupOpeningStartupOps3ds;
 
 /* One-shot, initially zero mount owned by the original startup provider.
