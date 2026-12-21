@@ -39,8 +39,10 @@ int cup_startup_provider_mount_3ds_close(CupStartupProviderMount3ds *,CupOrigina
 /* Mandatory private SDK provider. Mount the original data, acquire SDK
  * services via the SDK owner and bind a fresh arena; use the same original
  * Shader/Material owner for camera prepare, managed Start, startup renderer
- * lifecycle and opening.resources. Stage opening.resources after mounting
- * the camera pass, which initializes that table. The camera lifecycle
+ * lifecycle and opening.resources. Use cup_original_opening_startup_mount_3ds
+ * to mount the original Screen-FX reader before wiring the effect camera.
+ * Stage opening.resources after that mount initializes the frame services.
+ * The camera lifecycle
  * bridge requires observed original Awake/OnEnable order and a separate
  * pre-update dispatch for grain Start. For draw_before_effect use
  * cup_opening_offscreen_3ds_present_before_effect with the authored

@@ -1,0 +1,42 @@
+#ifndef CUPHEAD_OPENING_STARTUP_MOUNT_3DS_H
+#define CUPHEAD_OPENING_STARTUP_MOUNT_3DS_H
+#include "cuphead_start_fx_file_3ds.h"
+#include "cuphead_opening_camera_pass_3ds.h"
+#include "cuphead_opening_targets_3ds.h"
+#include "cuphead_opening_draw_3ds.h"
+
+typedef struct {
+    CupStartFxFile3ds file;
+    CupStartFxTextureCache cache;
+    CupOpeningCameraPass3ds pass;
+    CupOpeningTargets3ds registry;
+    CupOpeningTargetLease lease;
+} CupOpeningStartupMount3ds;
+
+typedef struct {
+    void *context;
+    CupOpeningDescribeCameraSource describe;
+    CupOpeningAttestPlain attest_plain;
+    CupOpeningResolveTargets resolve;
+    const CupStartFxRender *unity;
+    CupOpeningSubmitCpu *cpu;
+    CupOpeningFxViews *views;
+    unsigned char **wrappers;
+    uint32_t capacity;
+} CupOpeningStartupOps3ds;
+
+/* One-shot, initially zero mount owned by the original startup provider.
+ * Opens the generated private Screen-FX sidecar, mounts its deferred borrow
+ * in the exact game's Start service, then mounts the real effect-camera
+ * target lease. No frame or Unity callback runs here. Install the material
+ * resource owner and original effects chain after success.
+ *
+ * Keep this mount, its actual services table and all borrowers stable until
+ * SDK shutdown. Stop consumers and drain GPU work before unmounting the
+ * registry and closing the file. On failed mount no frame services are
+ * published; if the file remains owned, the provider must retry closing it
+ * before releasing view/cache storage. Do not reuse the mount for a retry. */
+int cup_original_opening_startup_mount_3ds(CupOpeningStartupMount3ds *,
+    CupOriginalDeviceBoot *,CupOriginalDeviceBootServices *,CupOpeningDraw3ds *,
+    CupOpeningSurfaces3ds *,const CupOpeningStartupOps3ds *);
+#endif
