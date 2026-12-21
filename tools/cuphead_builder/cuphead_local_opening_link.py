@@ -18,6 +18,12 @@ SAMPLERS = "cup_original_screen_fx_samplers"
 LEVELS = "cup_levels_verified_source"
 SCENE_EXPORTS = frozenset({
     "cup_original_boot_time_authored", "cup_original_title_audio_clip_type", "cup_aot_title_audio_complete",
+    "cup_aot_title_audio_operations_initialize", "cup_aot_title_audio_operation_reserve",
+    "cup_aot_title_audio_operation_attach", "cup_aot_title_audio_operation_subscribe",
+    "cup_aot_title_audio_operation_get", "cup_aot_title_audio_operation_coroutine",
+    "cup_aot_title_audio_operation_handlers", "cup_aot_title_audio_operation_next",
+    "cup_aot_title_audio_operation_current", "cup_aot_title_audio_operation_dispose",
+    "cup_aot_title_audio_operation_remove",
     "cup_aot_title_audio_cache_initialize", "cup_aot_title_audio_cache_add", "cup_aot_title_audio_cache_try_get",
     "cup_aot_title_update_original", "cup_aot_title_update_read_state", "cup_aot_title_update_screen",
     "cup_aot_title_on_player_joined", "cup_aot_title_set_enabled",
