@@ -10,6 +10,12 @@
 
 enum { CUP_OPENING_RT_WIDTH=240, CUP_OPENING_RT_HEIGHT=400,
        CUP_OPENING_RT_BYTES=CUP_OPENING_RT_WIDTH*CUP_OPENING_RT_HEIGHT*4 };
+typedef struct {
+    C3D_RenderTarget *target;
+    u32 *linear;
+    const void *color,*depth;
+} CupOpeningOffscreenBuffers3ds;
+
 typedef struct CupOpeningOffscreen3ds {
     const struct CupOpeningOffscreen3ds *owner;
     const CupOpeningCameraInstance *camera;
@@ -17,6 +23,9 @@ typedef struct CupOpeningOffscreen3ds {
     const CupBootRendererSetupLayout *layout;
     C3D_RenderTarget *target;
     u32 *linear;
+    /* Exact attachments borrowed by the queued frame. Never discharge a
+       pending frame by waiting on a replacement target or linear buffer. */
+    CupOpeningOffscreenBuffers3ds borrowed;
     uint32_t generation,last_frame,pending_frame,completed_frame;
     uint8_t busy;
 } CupOpeningOffscreen3ds;

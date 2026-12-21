@@ -37,6 +37,25 @@ static int current(const CupOpeningOffscreen3ds *s,uint32_t generation,uint32_t 
         cam->effect==effect;
 }
 
+static CupOpeningOffscreenBuffers3ds buffers(const CupOpeningOffscreen3ds *s)
+{
+    const C3D_RenderTarget *target=s->target;
+    return (CupOpeningOffscreenBuffers3ds){s->target,s->linear,
+        target?target->frameBuf.colorBuf:NULL,target?target->frameBuf.depthBuf:NULL};
+}
+
+static int same_buffers(const CupOpeningOffscreen3ds *s,const CupOpeningOffscreenBuffers3ds *b)
+{
+    const C3D_RenderTarget *target=b->target;
+    return target && s->target==target && b->linear && s->linear==b->linear &&
+        !((uintptr_t)b->linear&127u) && !target->linked &&
+        b->color && b->depth && b->color!=b->depth &&
+        b->color!=b->linear && b->depth!=b->linear &&
+        target->frameBuf.colorBuf==b->color && target->frameBuf.depthBuf==b->depth &&
+        target->frameBuf.width==CUP_OPENING_RT_WIDTH && target->frameBuf.height==CUP_OPENING_RT_HEIGHT &&
+        target->frameBuf.colorFmt==GPU_RB_RGBA8 && target->frameBuf.depthFmt==GPU_RB_DEPTH24_STENCIL8;
+}
+
 static int transfer(C3D_RenderTarget *target,u32 *linear)
 {
     if (!target || target->linked || !target->frameBuf.colorBuf ||
@@ -60,9 +79,12 @@ int cup_opening_offscreen_3ds_readback(C3D_RenderTarget *target,u32 *linear)
 
 static int retire_transfer(CupOpeningOffscreen3ds *s)
 {
-    if (!s->pending_frame || !transfer(s->target,s->linear)) return 0;
+    const CupOpeningOffscreenBuffers3ds b=s->borrowed;
+    if (!s->pending_frame || !same_buffers(s,&b) ||
+        !transfer(b.target,b.linear) || !same_buffers(s,&b)) return 0;
     s->completed_frame=s->pending_frame;
     s->pending_frame=0;
+    s->borrowed=(CupOpeningOffscreenBuffers3ds){0};
     return 1;
 }
 
@@ -90,23 +112,29 @@ int cup_opening_offscreen_3ds_render(CupOpeningOffscreen3ds *s,uint32_t generati
     if (!s || s->owner!=s || s->busy || s->pending_frame || !draw || !raw || !frame ||
         (s->generation==generation && frame<=s->last_frame) ||
         !current(s,generation,epoch,effect,&cam)) return 0;
+    const CupOpeningOffscreenBuffers3ds b=buffers(s);
+    if (!same_buffers(s,&b)) return 0;
     s->busy=1;
     int ok=0;
     if (!C3D_FrameBegin(0)) goto end;
     s->generation=generation;
     s->last_frame=frame;
     s->completed_frame=0;
-    const int bound=C3D_FrameDrawOn(s->target);
-    if (bound) s->pending_frame=frame;
-    const int drew=bound && draw(context,&cam);
+    const int bound=C3D_FrameDrawOn(b.target);
+    if (bound) {
+        s->pending_frame=frame;
+        s->borrowed=b;
+    }
+    const int drew=bound && draw(context,&cam)==1;
     C3D_FrameEnd(0);
     /* Citro3D's outside-frame synchronous transfer waits for the prior
      * command queue before the transfer. FrameEnd alone is not a fence.
      * Drain even a rejected draw, which may have queued a partial pass. */
     if (!retire_transfer(s)) goto end;
-    if (R_FAILED(GSPGPU_InvalidateDataCache(s->linear,CUP_OPENING_RT_BYTES)) ||
-        !drew || !current(s,generation,epoch,effect,&verified)) goto end;
-    *raw=(const uint8_t *)s->linear;
+    if (R_FAILED(GSPGPU_InvalidateDataCache(b.linear,CUP_OPENING_RT_BYTES)) ||
+        !drew || !same_buffers(s,&b) || !current(s,generation,epoch,effect,&verified) ||
+        verified.camera!=cam.camera || verified.renderer_camera!=cam.renderer_camera) goto end;
+    *raw=(const uint8_t *)b.linear;
     ok=1;
 end:
     s->busy=0;
@@ -127,21 +155,26 @@ int cup_opening_offscreen_3ds_render_before_effect(CupOpeningOffscreen3ds *s,
     if (!s || s->owner!=s || s->busy || s->pending_frame || !draw || !raw ||
         (s->generation==generation && frame<=s->last_frame) ||
         !cup_original_device_boot_before_effect_camera(boot,generation,epoch,frame,&camera)) return 0;
+    const CupOpeningOffscreenBuffers3ds b=buffers(s);
+    if (!same_buffers(s,&b)) return 0;
     s->busy=1;
     int ok=0;
     if (!C3D_FrameBegin(0)) goto end;
     s->generation=generation;
     s->last_frame=frame;
     s->completed_frame=0;
-    const int bound=C3D_FrameDrawOn(s->target);
-    if (bound) s->pending_frame=frame;
+    const int bound=C3D_FrameDrawOn(b.target);
+    if (bound) {
+        s->pending_frame=frame;
+        s->borrowed=b;
+    }
     const int drew=bound && draw(context,&camera)==1;
     C3D_FrameEnd(0);
     if (!retire_transfer(s)) goto end;
-    if (R_FAILED(GSPGPU_InvalidateDataCache(s->linear,CUP_OPENING_RT_BYTES)) || !drew ||
+    if (R_FAILED(GSPGPU_InvalidateDataCache(b.linear,CUP_OPENING_RT_BYTES)) || !drew || !same_buffers(s,&b) ||
         !cup_original_device_boot_before_effect_camera(boot,generation,epoch,frame,&verified) ||
         !same_authored_camera(&verified,&camera)) goto end;
-    *raw=(const uint8_t *)s->linear;
+    *raw=(const uint8_t *)b.linear;
     ok=1;
 end:
     s->busy=0;
@@ -157,11 +190,12 @@ static uint8_t *top_mono_bgr(void)
 }
 
 static int current_readback(const CupOpeningOffscreen3ds *s,const CupOriginalDeviceBoot *boot,
-    uint32_t g,uint32_t epoch,uint32_t frame,const CupDeviceBeforeEffectCamera *camera)
+    uint32_t g,uint32_t epoch,uint32_t frame,const CupDeviceBeforeEffectCamera *camera,
+    const CupOpeningOffscreenBuffers3ds *b)
 {
     CupDeviceBeforeEffectCamera verified;
     return s->owner==s && s->busy==1 && s->generation==g && s->last_frame==frame &&
-        s->completed_frame==frame && !s->pending_frame &&
+        s->completed_frame==frame && !s->pending_frame && same_buffers(s,b) &&
         cup_original_device_boot_before_effect_camera(boot,g,epoch,frame,&verified) &&
         same_authored_camera(camera,&verified);
 }
@@ -175,7 +209,9 @@ int cup_opening_offscreen_3ds_present_before_effect(CupOpeningOffscreen3ds *s,
     CupDeviceBeforeEffectCamera camera;
     if (!s || s->owner!=s || s->busy || s->pending_frame ||
         !cup_original_device_boot_before_effect_camera(boot,g,epoch,frame,&camera) ||
-        !top_mono_bgr() ||
+        !top_mono_bgr()) return 0;
+    const CupOpeningOffscreenBuffers3ds snapshot=buffers(s);
+    if (!same_buffers(s,&snapshot) ||
         !cup_opening_offscreen_3ds_render_before_effect(s,boot,g,epoch,frame,draw,context,&raw)) return 0;
     s->busy=1;
     int ok=0;
@@ -184,7 +220,7 @@ int cup_opening_offscreen_3ds_present_before_effect(CupOpeningOffscreen3ds *s,
     if (raw==(const uint8_t *)s->linear && fb &&
         CUP_OPENING_RT_BYTES<=UINTPTR_MAX-a && CUP_OPENING_SCANOUT_BYTES<=UINTPTR_MAX-b &&
         (a+CUP_OPENING_RT_BYTES<=b || b+CUP_OPENING_SCANOUT_BYTES<=a) &&
-        current_readback(s,boot,g,epoch,frame,&camera)) {
+        current_readback(s,boot,g,epoch,frame,&camera,&snapshot)) {
         /* GX and libctru use the same physical rotated order. Drop only A. */
         for (size_t i=0;i<CUP_OPENING_SCANOUT_W*CUP_OPENING_SCANOUT_H;++i) {
             fb[3*i]=raw[4*i+1];
@@ -192,7 +228,7 @@ int cup_opening_offscreen_3ds_present_before_effect(CupOpeningOffscreen3ds *s,
             fb[3*i+2]=raw[4*i+3];
         }
         if (R_SUCCEEDED(GSPGPU_FlushDataCache(fb,CUP_OPENING_SCANOUT_BYTES)) &&
-            top_mono_bgr()==fb && current_readback(s,boot,g,epoch,frame,&camera)) {
+            top_mono_bgr()==fb && current_readback(s,boot,g,epoch,frame,&camera,&snapshot)) {
             gfxScreenSwapBuffers(GFX_TOP,false);
             ok=1;
         }
