@@ -5,6 +5,8 @@ import subprocess
 from tempfile import TemporaryDirectory
 import unittest
 
+from .cuphead_stage_timing import opening_time_source
+
 ROOT=Path(__file__).parent
 PLATFORM=ROOT/"platform"
 NATIVE=ROOT/"native"
@@ -16,11 +18,23 @@ FIXTURE=r'''
 static CupOriginalDeviceBoot boot;
 static CupDeviceBootClock3ds clock;
 static CupStartFxAnimation delta;
+static CupDeviceOpeningClock3ds mounted;
+static CupOriginalDeviceBootServices services;
 static uint32_t gen=8,calls,mode,expected=0x3a8313d4u;
 static int live;
 static uint64_t ticks=268111856u,elapsed=268123u;
 
 uint32_t cup_rt_generation(void) { return gen; }
+uint32_t cup_u_scene_membership_world_epoch(uint32_t g) { return g==gen?boot.timing_epoch:0; }
+
+static int effective(void *context,uint32_t g,uint32_t e,uint32_t f,uint32_t *scale,uint32_t *cap)
+{
+    assert(context==&services && g==gen && e==boot.timing_epoch && f==boot.timing_frame);
+    assert(!cup_device_opening_clock_3ds_unmount(&mounted));
+    *scale=mode?0:cup_original_boot_time_authored.scale;
+    *cap=cup_original_boot_time_authored.maximum_seconds;
+    return 1;
+}
 
 int cup_original_device_boot_read_frame_timing(const CupOriginalDeviceBoot *d,
     uint32_t generation,uint32_t frame,CupDeviceBootFrameTiming *out)
@@ -89,13 +103,42 @@ int main(void)
     mode=0;
     boot.timing_frame=3;
     assert(delta.delta_time(delta.context,&value) && !value);
+
+    services.pipeline.boot.clock=delta; /* reject replacing a live owner */
+    assert(!cup_device_opening_clock_3ds_mount(&mounted,&boot,&services,gen,effective,&services));
+    assert(!mounted.owner && services.pipeline.boot.clock.context==&clock);
+    services.pipeline.boot.clock=(CupStartFxAnimation){0};
+    assert(!cup_device_opening_clock_3ds_mount(&mounted,&boot,&services,gen+1,effective,&services));
+    assert(!mounted.owner && !services.pipeline.boot.clock.context);
+    assert(cup_device_opening_clock_3ds_mount(&mounted,&boot,&services,gen,effective,&services));
+    CupStartFxAnimation bridge=services.pipeline.boot.clock;
+    assert(bridge.context==&mounted.clock && bridge.delta_time);
+    elapsed=268123u;
+    boot.timing_frame=4;
+    mode=1;
+    value=67;
+    assert(!bridge.delta_time(bridge.context,&value) && value==67);
+    mode=0;
+    assert(bridge.delta_time(bridge.context,&value) && value==0x3a8313d4u);
+    CupDeviceOpeningClock3ds copy=mounted;
+    assert(!cup_device_opening_clock_3ds_unmount(&copy));
+    boot.input_scope_busy=1;
+    assert(!cup_device_opening_clock_3ds_unmount(&mounted));
+    boot.input_scope_busy=0;
+    services.pipeline.boot.clock=delta;
+    assert(!cup_device_opening_clock_3ds_unmount(&mounted));
+    services.pipeline.boot.clock=bridge;
+    assert(cup_device_opening_clock_3ds_unmount(&mounted));
+    assert(!services.pipeline.boot.clock.context && !services.pipeline.boot.clock.delta_time);
+    assert(cup_device_opening_clock_3ds_unmount(&mounted));
+    assert(!bridge.delta_time(bridge.context,&value));
     return 0;
 }
 '''
 
 
 class DeviceBootClock3dsTests(unittest.TestCase):
-    def test_exact_hardware_scale_and_live_scope(self):
+    def run_clock(self, authored_source):
         compiler=shutil.which("cc")
         if os.name=="nt" or not compiler:
             self.skipTest("requires a host C compiler")
@@ -105,8 +148,20 @@ class DeviceBootClock3dsTests(unittest.TestCase):
             (d/"3ds/os.h").write_text(SDK_HEADER,encoding="ascii")
             fixture=d/"fixture.c"
             fixture.write_text(FIXTURE,encoding="ascii")
+            auth=d/"time-manager.c"
+            auth.write_text(authored_source,encoding="ascii")
             exe=d/"fixture"
             subprocess.run([compiler,"-std=c11","-O2","-Wall","-Wextra","-Werror","-fsanitize=undefined",
                             "-I",str(d),"-I",str(PLATFORM),"-I",str(NATIVE),str(fixture),
-                            str(PLATFORM/"cuphead_device_boot_clock_3ds.c"),"-o",str(exe)],check=True)
+                            str(PLATFORM/"cuphead_device_boot_clock_3ds.c"),
+                            str(NATIVE/"cuphead_boot_time_policy.c"),str(auth),"-o",str(exe)],check=True)
             subprocess.run([str(exe)],check=True)
+
+    def test_exact_hardware_scale_and_live_scope(self):
+        self.run_clock('#include "cuphead_boot_time_policy.h"\n'
+                       'const CupBootTimeAuthored cup_original_boot_time_authored='
+                       '{0x3ca3d70a,0x3e800000,0x3f800000,0x3d000000};\n')
+
+    @unittest.skipUnless(os.environ.get("CUPHEAD_ORIGINAL_INSTALL_ROOT"),"requires private original installation")
+    def test_mounts_the_original_authored_time_manager(self):
+        self.run_clock(opening_time_source(Path(os.environ["CUPHEAD_ORIGINAL_INSTALL_ROOT"])))

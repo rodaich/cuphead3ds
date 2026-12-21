@@ -2,6 +2,7 @@
 #define CUPHEAD_DEVICE_BOOT_CLOCK_3DS_H
 
 #include "cuphead_original_device_boot.h"
+#include "cuphead_boot_time_policy.h"
 
 /* The provider's live Unity-compatible time service receives measured
  * unscaled seconds (binary32). It owns timeScale/maxDeltaTime and must
@@ -23,5 +24,20 @@ typedef struct CupDeviceBootClock3ds {
  * boot open. Install the returned clock in pipeline.boot.clock. */
 int cup_device_boot_clock_3ds_bind(CupDeviceBootClock3ds *,
     const CupOriginalDeviceBoot *,uint32_t,CupBootFrameTimePolicy,void *,CupStartFxAnimation *);
+
+typedef struct CupDeviceOpeningClock3ds {
+    const struct CupDeviceOpeningClock3ds *owner;
+    const CupOriginalDeviceBoot *boot;
+    CupOriginalDeviceBootServices *services;
+    CupBootTimePolicy policy;
+    CupDeviceBootClock3ds clock;
+} CupDeviceOpeningClock3ds;
+
+/* Install the original TimeManager policy and hardware clock as one
+ * owner. The provider supplies live effective settings; no default or
+ * prerecorded values. Mount before boot open; release after frame drain. */
+int cup_device_opening_clock_3ds_mount(CupDeviceOpeningClock3ds *,const CupOriginalDeviceBoot *,
+    CupOriginalDeviceBootServices *,uint32_t,CupBootTimeReadEffective,void *);
+int cup_device_opening_clock_3ds_unmount(CupDeviceOpeningClock3ds *);
 
 #endif

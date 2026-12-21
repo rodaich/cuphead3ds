@@ -88,8 +88,9 @@ int cup_startup_provider_mount_3ds_close(CupStartupProviderMount3ds *,CupOrigina
  * complete witnessed batch to cup_title_offscreen_3ds_present. Keep
  * exclusive display ownership and use the calibrated quarter-turn viewport.
  * A refused draw or drain must not be presented as a successful frame.
- * For the opening coroutine clock, bind cup_device_boot_clock_3ds_bind
- * to the live Unity time policy. It supplies actual hardware elapsed seconds,
+ * For the opening coroutine clock, mount cup_device_opening_clock_3ds_mount
+ * with the live effective Unity settings, and unmount after frame drain.
+ * It supplies actual hardware elapsed seconds,
  * not the 60 Hz frame-rate hint or a default time scale.
  * Mount title music with cup_title_audio_sd_queue_bind and
  * cup_title_music_preload_bind. Supply the original live MusicLoader, DLC

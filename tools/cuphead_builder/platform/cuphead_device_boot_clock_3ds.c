@@ -47,6 +47,7 @@ static int delta_time(void *opaque,uint32_t *out)
     return 1;
 }
 
+__attribute__((noinline))
 int cup_device_boot_clock_3ds_bind(CupDeviceBootClock3ds *clock,const CupOriginalDeviceBoot *boot,
     uint32_t generation,CupBootFrameTimePolicy policy,void *context,CupStartFxAnimation *out)
 {
@@ -56,5 +57,41 @@ int cup_device_boot_clock_3ds_bind(CupDeviceBootClock3ds *clock,const CupOrigina
     *clock=(CupDeviceBootClock3ds){.owner=clock,.boot=boot,.policy=policy,
         .context=context,.generation=generation};
     *out=(CupStartFxAnimation){clock,delta_time};
+    return 1;
+}
+
+int cup_device_opening_clock_3ds_mount(CupDeviceOpeningClock3ds *m,const CupOriginalDeviceBoot *boot,
+    CupOriginalDeviceBootServices *services,uint32_t g,CupBootTimeReadEffective effective,void *context)
+{
+    if (!m || m->owner || m->boot || m->services || m->policy.owner || m->clock.owner ||
+        !boot || boot->owner || boot->attempted || boot->generation ||
+        !services || services->pipeline.boot.clock.context || services->pipeline.boot.clock.delta_time ||
+        !cup_boot_time_policy_bind(&m->policy,g,effective,context))
+        return 0;
+    CupStartFxAnimation staged={0};
+    if (!cup_device_boot_clock_3ds_bind(&m->clock,boot,g,cup_boot_time_policy_sample,&m->policy,&staged)) {
+        m->policy=(CupBootTimePolicy){0};
+        return 0;
+    }
+    m->boot=boot;
+    m->services=services;
+    m->owner=m;
+    services->pipeline.boot.clock=staged;
+    return 1;
+}
+
+int cup_device_opening_clock_3ds_unmount(CupDeviceOpeningClock3ds *m)
+{
+    if (!m) return 0;
+    if (!m->owner) return !m->boot && !m->services && !m->clock.owner && !m->policy.owner;
+    if (m->owner!=m || !m->boot || !m->services ||
+        m->policy.owner!=&m->policy || m->clock.owner!=&m->clock ||
+        m->policy.busy || m->clock.busy || m->clock.generation!=cup_rt_generation() ||
+        m->boot->input_scope_busy || m->boot->session.busy ||
+        m->services->pipeline.boot.clock.context!=&m->clock ||
+        m->services->pipeline.boot.clock.delta_time!=delta_time)
+        return 0;
+    m->services->pipeline.boot.clock=(CupStartFxAnimation){0};
+    *m=(CupDeviceOpeningClock3ds){0};
     return 1;
 }
