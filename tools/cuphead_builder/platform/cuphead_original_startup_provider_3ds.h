@@ -92,14 +92,14 @@ int cup_startup_provider_mount_3ds_close(CupStartupProviderMount3ds *,CupOrigina
  * with the live effective Unity settings, and unmount after frame drain.
  * It supplies actual hardware elapsed seconds,
  * not the 60 Hz frame-rate hint or a default time scale.
- * Mount title music with cup_title_audio_sd_queue_bind and
- * cup_title_music_preload_bind. Supply the original live MusicLoader, DLC
- * policy and real Coroutine identities; the native bridge performs the
- * synchronous first MoveNext before publishing its handle. Dispatch
- * cup_title_music_preload_tick before polling that handle, and route only
- * the original MusicLoader requests/await edges to this domain. Other
- * coroutine owners keep their own await paths. Keep original counter
- * storage shared with the other loaders. A refused service is terminal.
+ * Mount title music using cup_device_title_music_3ds_mount. Its lazy
+ * attach hook receives the exact device-published authored names. After
+ * original MusicLoader Awake, bind the real cache, operation dictionary
+ * and SD queue with those same names. Supply the live DLC policy, shared
+ * load-counter storage and real Coroutine identities. The mount performs
+ * synchronous first MoveNext and pumps only its own handles before their
+ * parent await; leave other loaders and await edges with the real engine.
+ * Unmount after frame drain, before releasing queue/storage.
  * Fill the real services
  * table. Release the asset and render-target borrowers before the SDK owner.
  * Do not publish a scene or run Awake: the entry adapter owns exactly one

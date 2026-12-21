@@ -384,7 +384,8 @@ class OriginalStartupLinkTests(unittest.TestCase):
             for role,symbol,kind in (("startup-provider",link.TITLE_FRAME_DISPATCH,"         U "),
                                      ("startup-provider","cup_device_opening_clock_3ds_mount","         U "),
                                      ("startup-provider","cup_device_opening_clock_3ds_unmount","         U "),
-                                     ("startup-provider","cup_title_music_preload_tick","         U "),
+                                     ("startup-provider","cup_device_title_music_3ds_mount","         U "),
+                                     ("startup-provider","cup_device_title_music_3ds_unmount","         U "),
                                      ("original-methods","cup_aot_title_update_original","00000000 T ")):
                 with self.subTest(role=role):
                     saved=symbols[role]

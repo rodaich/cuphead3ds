@@ -126,6 +126,7 @@ class TitleBundlePCMTests(unittest.TestCase):
                     extra.append(str(path))
                 extra+=["-DCUP_TEST_FINISH",str(platform/"cuphead_title_audio_finish.c"),
                         str(platform/"cuphead_title_bundle_request.c"),str(platform/"cuphead_title_audio_sd_queue.c"),str(platform/"cuphead_title_music_preload.c"),
+                        str(platform/"cuphead_device_title_music_3ds.c"),
                         str(native/"cuphead_title_preload_names.c"),str(native/"cuphead_managed_string.c")]
             test=tmp/"test.c"
             test.write_text(r"""
@@ -212,6 +213,7 @@ static int attest(void *context,const unsigned char *clip,uint32_t g,uint32_t ty
 #include "cuphead_title_audio_iterator.h"
 #include "cuphead_title_audio_sd_queue.h"
 #include "cuphead_title_music_preload.h"
+#include "cuphead_device_title_music_3ds.h"
 #include "cuphead_managed_string.h"
 
 static const uint16_t scene[]={'t'},name0[]={'c','l','i','p','_','1'},name1[]={'c','l','i','p','_','2'};
@@ -350,9 +352,63 @@ static int create_coroutine(void *ctx,unsigned char *loader,unsigned char **out)
     *out=cup_rt_new(0x02ffffd1u,4);
     return *out!=0;
 }
+/* A device frame fixture; the mounted service below still executes the
+ * authentic recompiled music operations against real bounded SD file I/O. */
+int cup_original_device_boot_read_frame_timing(const CupOriginalDeviceBoot *d,uint32_t g,
+    uint32_t frame,CupDeviceBootFrameTiming *out) {
+    if (!out || d->owner!=d || !d->input_scope_busy || !d->session.busy ||
+        d->generation!=g || !frame || d->timing_frame!=frame || d->session.frame!=frame)
+        return 0;
+    *out=d->timing;
+    return 1;
+}
+static void set_boot_frame(CupOriginalDeviceBoot *d,uint32_t frame) {
+    d->owner=d;
+    d->generation=cup_rt_generation();
+    d->timing_frame=d->session.frame=d->pipeline.flow.frame=frame;
+    d->input_scope_busy=d->session.busy=d->pipeline.flow.busy=1;
+    d->session.phase=CUP_ORIGINAL_BOOT_OPENING;
+    d->pipeline.flow.owner=&d->pipeline.flow;
+    d->pipeline.flow.generation=d->generation;
+}
+typedef struct {
+    CupTitleAudioSdQueue *queue;
+    CupDeviceTitleMusic3ds *mount;
+    const CupTitlePreloadNames *names;
+    const unsigned char *other;
+    unsigned activations,other_await,other_asset,dlc,ready;
+} RouteProbe;
+static int activate_audio(void *ctx,const CupTitlePreloadNames *names,CupTitleAudioSdQueue **out) {
+    RouteProbe *p=ctx;
+    if (names!=p->names || p->activations++ ||
+        cup_device_title_music_3ds_unmount(p->mount)) return 0;
+    *out=p->queue;
+    return 1;
+}
+static int other_await(void *ctx,uint32_t frame,const unsigned char *handle,uint32_t *out) {
+    RouteProbe *p=ctx;
+    if (!frame || handle!=p->other) return 0;
+    ++p->other_await; *out=0; return 1;
+}
+static int other_asset(void *ctx,uint32_t type,const unsigned char *key,unsigned char *option,
+    unsigned char **out) {
+    RouteProbe *p=ctx;
+    if (type!=0x020003b2u || !key || !option) return 0;
+    ++p->other_asset; *out=(unsigned char *)p->other; return 1;
+}
+static int other_dlc(void *ctx,unsigned char **out) {
+    RouteProbe *p=ctx;
+    ++p->dlc; *out=(unsigned char *)p->other; return 1;
+}
+static int other_ready(void *ctx,uint32_t type,const CupTitlePreloadCatalog *catalog) {
+    RouteProbe *p=ctx;
+    if (type!=0x020003afu || catalog!=p->names->catalog) return 0;
+    ++p->ready; return 1;
+}
 static int finish_test(CupTitleAudioClipBank *bank,unsigned char *clip,const char *directory,
                        const CupTitleMusicWorkspaces *work) {
-    CupTitlePreloadNames names={0};
+    CupOriginalDeviceBoot device={0};
+    CupTitlePreloadNames *names=&device.preload_names;
     CupTitleAudioCache cache={0};
     CupTitleAudioOperations pending={0};
     const uint32_t loader_tag=0x020003afu,c_tag=0x02ffffd1u,h_tag=0x02ffffd2u;
@@ -360,10 +416,10 @@ static int finish_test(CupTitleAudioClipBank *bank,unsigned char *clip,const cha
         *handler=cup_rt_new(h_tag,4),*option=cup_rt_new(CUP_START_ASSET_OPTION,8),*array=0,*op=0,*cached=0;
     uint32_t found=2;
     if (!loader || !c || !wrong || !handler || !option ||
-        !cup_title_preload_names_open(&names,&names_catalog) ||
-        !cup_title_preload_names_lookup(&names,loader_tag,cup_rt_intern_string(scene,1),&array) ||
-        !cup_aot_title_audio_cache_initialize(&cache,loader,&names) ||
-        !cup_aot_title_audio_operations_initialize(&pending,loader,&names,c_tag,h_tag)) return 0;
+        !cup_title_preload_names_open(names,&names_catalog) ||
+        !cup_title_preload_names_lookup(names,loader_tag,cup_rt_intern_string(scene,1),&array) ||
+        !cup_aot_title_audio_cache_initialize(&cache,loader,names) ||
+        !cup_aot_title_audio_operations_initialize(&pending,loader,names,c_tag,h_tag)) return 0;
     unsigned char *keys[2];
     for (unsigned i=0;i<2;++i) {
         const unsigned char *p=cup_rt_array_reference_slot(array,CUP_START_PRELOAD_NAMES,i);
@@ -391,42 +447,72 @@ static int finish_test(CupTitleAudioClipBank *bank,unsigned char *clip,const cha
         cup_title_audio_finish(bank,&cache,&pending,keys[1],option,c,clip,dispatch,&p)) return 0;
     if (p.calls!=1 || bank->entries[0].handle) return 0;
     CupTitleAudioSdQueue queue={0};
-    CupTitleMusicPreload preload={0};
+    CupDeviceTitleMusic3ds mount={0};
+    CupOriginalDeviceBootServices services={0};
+    RouteProbe route={.queue=&queue,.mount=&mount,.names=names,.other=wrong};
     SdProbe sd={.finish={bank,&cache,&pending,keys[0],option,0,0,handler,0}};
     const CupTitleAudioSdEngine engine={&sd,sd_read,sd_write,sd_native,sd_unload,sd_dispatch};
     const CupTitleMusicPreloadEngine boot={&sd,music_loader,dlc_enabled,create_coroutine};
+    CupStartPreload *load=&services.pipeline.preload;
+    CupBootStartServices *flow=&services.pipeline.boot;
+    *load=(CupStartPreload){&route,other_dlc,0,other_asset,0};
+    services.preload_ready=other_ready;
+    flow->await_engine=other_await;
+    flow->await_context=&route;
     uint32_t ready=2;
     unsigned char *h=wrong,*same=0;
     if (!cup_aot_title_audio_operation_remove(&pending,loader,keys[0]) ||
         !cup_title_audio_sd_queue_bind(&queue,bank,&cache,&pending,directory,work,&engine) ||
-        !cup_title_music_preload_bind(&preload,&queue,&boot) ||
-        !cup_title_music_preload_tick(&preload,1) ||
-        !cup_title_music_preload_start(&preload,1,keys[0],option,&h) || h || sd.created ||
-        !cup_title_music_preload_start(&preload,1,keys[1],option,&h) || h || sd.created) {
+        !cup_device_title_music_3ds_mount(&mount,&device,&services,cup_rt_generation(),activate_audio,&route,&boot) ||
+        load->load_asset(load->context,loader_tag,keys[0],option,&h) || h!=wrong || route.activations) {
+        fputs("SD preload mount or pre-frame guard failed\n",stderr); return 0;
+    }
+    set_boot_frame(&device,1);
+    if (!load->dlc_load(load->context,&h) || h!=wrong ||
+        !services.preload_ready(load->context,loader_tag,&names_catalog) ||
+        !load->load_asset(load->context,0x020003b2u,keys[0],option,&h) || h!=wrong ||
+        route.dlc!=1 || route.ready!=1 || route.other_asset!=1 || route.activations ||
+        !load->load_asset(load->context,loader_tag,keys[0],option,&h) || h || sd.created ||
+        !load->load_asset(load->context,loader_tag,keys[1],option,&h) || h || sd.created) {
         fputs("SD preload empty/cached branch failed\n",stderr); return 0;
     }
     sd.enabled=1;
-    if (!cup_title_music_preload_start(&preload,1,keys[0],option,&h) || !h ||
-        !cup_title_music_preload_start(&preload,1,keys[0],option,&same) || h!=same || sd.created!=1 ||
+    if (!load->load_asset(load->context,loader_tag,keys[0],option,&h) || !h ||
+        !load->load_asset(load->context,loader_tag,keys[0],option,&same) || h!=same || sd.created!=1 ||
         !cup_aot_title_audio_operation_get(&pending,loader,keys[0],&op) ||
         !cup_aot_title_audio_operation_subscribe(&pending,op,handler) ||
-        cup_title_music_preload_await(&preload,1,wrong,&ready) ||
-        !cup_title_music_preload_await(&preload,1,h,&ready) || ready ||
+        !flow->await_engine(flow->await_context,1,wrong,&ready) || ready || route.other_await!=1 ||
+        !flow->await_engine(flow->await_context,1,h,&ready) || ready ||
         sd.counter!=2 || sd.policy!=1 || bank->entries[0].handle) {
         fputs("SD preload launch failed\n",stderr); return 0;
     }
     sd.finish.coroutine=h;
-    if (!cup_title_music_preload_tick(&preload,2) || !cup_title_music_preload_tick(&preload,2) ||
-        !cup_title_music_preload_await(&preload,2,h,&ready) || ready || sd.counter!=1 ||
+    set_boot_frame(&device,2);
+    if (flow->await_engine(flow->await_context,1,h,&ready) ||
+        !flow->await_engine(flow->await_context,2,h,&ready) ||
+        !flow->await_engine(flow->await_context,2,h,&ready) || ready || sd.counter!=1 ||
         sd.policy!=1 || bank->entries[0].handle) {
         fputs("SD preload bundle wait failed\n",stderr); return 0;
     }
-    if (!cup_title_music_preload_tick(&preload,3) ||
-        !cup_title_music_preload_await(&preload,3,h,&ready) || ready!=1u || sd.counter ||
+    set_boot_frame(&device,3);
+    if (!flow->await_engine(flow->await_context,3,h,&ready) || ready!=1u || sd.counter ||
         sd.policy!=2 || sd.finish.calls!=1 || sd.finish.clip!=bank->entries[0].handle ||
         cup_aot_title_audio_operation_get(&pending,loader,keys[0],&op)) {
         fputs("SD preload clip completion failed\n",stderr); return 0;
     }
+    mount.preload.failed=1;
+    ready=7;
+    if (flow->await_engine(flow->await_context,3,h,&ready) || ready!=7 ||
+        route.other_await!=1 || route.activations!=1 || cup_device_title_music_3ds_unmount(&mount))
+        return 0;
+    device.input_scope_busy=device.session.busy=device.pipeline.flow.busy=0;
+    CupFirstStartAwaitPoll retired=flow->await_engine;
+    CupStartPreload retired_load=*load;
+    if (!cup_device_title_music_3ds_unmount(&mount) ||
+        retired(&mount,3,h,&ready) || retired_load.dlc_load(retired_load.context,&h) ||
+        retired_load.load_asset(retired_load.context,loader_tag,keys[0],option,&h) || load->load_asset!=other_asset || load->dlc_load!=other_dlc ||
+        services.preload_ready!=other_ready || load->context!=&route ||
+        flow->await_engine!=other_await || flow->await_context!=&route) return 0;
     return 1;
 }
 #endif
