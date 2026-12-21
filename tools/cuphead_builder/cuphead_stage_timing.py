@@ -25,8 +25,9 @@ def fixed_bits(tree):
     return bits
 
 
-def stage_timing(install, loader=None):
-    data = data_directory(install)
+def time_manager(install, loader=None):
+    """Resolve the unique native TimeManager and retain its version and fields."""
+    data = data_directory(pathlib.Path(install))
     filenames = children_by_name(data)
     if loader is None:
         try:
@@ -45,15 +46,41 @@ def stage_timing(install, loader=None):
             for obj in loader(str(entries[0])).objects:
                 if getattr(obj.type, "name", None) == "TimeManager":
                     parser = getattr(obj, "parse_as_dict", None) or obj.read_typetree
-                    found.append((filename, fixed_bits(parser())))
+                    found.append((filename, getattr(getattr(obj,"assets_file",None),"unity_version",None),parser()))
         except StageIndexError:
             raise
         except Exception as exc:
             raise StageIndexError(f"{filename} TimeManager read failed: {type(exc).__name__}") from exc
     if len(found) != 1:
         raise StageIndexError(f"expected one original TimeManager; found {len(found)}")
-    origin, bits = found[0]
+    return found[0]
+
+
+def stage_timing(install, loader=None):
+    origin, _, tree = time_manager(install,loader)
+    bits=fixed_bits(tree)
     return {"schema": 1, "time_manager_container": origin, "fixed_seconds_binary32": f"0x{bits:08x}"}
+
+
+def opening_time_source(install,loader=None):
+    """Generate private SDK timing settings from the shipped Unity version."""
+    _, version, tree = time_manager(install,loader)
+    if not isinstance(version,str) or not version.startswith("2017.4.") or not isinstance(tree,dict):
+        raise StageIndexError("original opening TimeManager version unverified")
+    fixed=fixed_bits(tree)
+    bits=[]
+    for key in ("Maximum Allowed Timestep","m_TimeScale","Maximum Particle Timestep"):
+        value=tree.get(key)
+        if type(value) is not float:
+            raise StageIndexError("original opening TimeManager field unverified")
+        bits.append(fixed_bits({"Fixed Timestep":value}))
+    maximum,scale,particle=bits
+    if maximum<fixed or scale!=0x3f800000:
+        raise StageIndexError("original opening TimeManager mode unverified")
+    words=", ".join(f"UINT32_C(0x{v:08x})" for v in (fixed,maximum,scale,particle))
+    return ('/* Private original TimeManager settings. */\n'
+            '#include "cuphead_boot_time_policy.h"\n'
+            f'const CupBootTimeAuthored cup_original_boot_time_authored={{{words}}};\n')
 
 
 def main(argv=None):

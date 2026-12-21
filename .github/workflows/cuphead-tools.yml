@@ -165,6 +165,7 @@ jobs:
             tools.cuphead_builder.test_cuphead_title_scene_request \
             tools.cuphead_builder.test_cuphead_original_boot_session \
             tools.cuphead_builder.test_cuphead_device_boot_clock_3ds \
+            tools.cuphead_builder.test_cuphead_boot_time_policy \
             tools.cuphead_builder.test_cuphead_start_preload_arm \
             tools.cuphead_builder.test_cuphead_title_preload_sources \
             tools.cuphead_builder.test_cuphead_title_bundle_pcm \

@@ -17,6 +17,7 @@ OUTPUT = "opening-bound-core.o"
 SAMPLERS = "cup_original_screen_fx_samplers"
 LEVELS = "cup_levels_verified_source"
 SCENE_EXPORTS = frozenset({
+    "cup_original_boot_time_authored",
     "cup_aot_title_update_original", "cup_aot_title_update_read_state", "cup_aot_title_update_screen",
     "cup_aot_title_on_player_joined", "cup_aot_title_set_enabled",
     "cup_boot_scene_source_info", "cup_boot_scene_forest_contract", "cup_boot_camera_render_source",
@@ -88,6 +89,8 @@ def build(data, game_methods, shader_sources, private, compiler, nm, *,
         raise ValueError("opening_levels_installation_layout")
     allowed_pending = ({SAMPLERS} if screen_fx_source is None else set()) | (
         {LEVELS} if levels_receipt is None else set())
+    if not scene_sources:
+        allowed_pending.add("cup_original_boot_time_authored")
     # The specialized core already contains its Levels definition.
     required = runtime.PRIVATE_INPUTS - allowed_pending - {LEVELS}
     output = private / OUTPUT

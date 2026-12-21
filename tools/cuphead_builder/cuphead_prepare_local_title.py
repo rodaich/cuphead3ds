@@ -282,6 +282,7 @@ def prepare(installation,output,*,bundle_root=None,methods=None,arm11_cc=None,
                 if link_opening_core:
                     from . import cuphead_local_opening_link as link
                     from . import cuphead_title_update as title_update
+                    from . import cuphead_stage_timing as stage_timing
                     phase="opening_runtime"
                     programs=tuple(generated/name for name in OPENING_PROGRAMS.values() if name.endswith(".c"))
                     track_units=tuple(sorted(music.glob("music-[0-9][0-9][0-9][0-9].c")))
@@ -290,7 +291,10 @@ def prepare(installation,output,*,bundle_root=None,methods=None,arm11_cc=None,
                     title_update_unit=generated/"title-update.c"
                     with title_update_unit.open("x",encoding="ascii") as out:
                         out.write(title_update.source(assembly))
-                    scene_units=(generated/"boot-scene.c",generated/"boot-sprites.c",title_update_unit,
+                    clock_unit=generated/"boot-time.c"
+                    with clock_unit.open("x",encoding="ascii") as out:
+                        out.write(stage_timing.opening_time_source(data))
+                    scene_units=(generated/"boot-scene.c",generated/"boot-sprites.c",title_update_unit,clock_unit,
                                  boot_pages/"boot-page-catalog.c",private/"title-source.c",
                                  private/"title-sprites.c",private/"title-preload-names.c",
                                  private/"title-bundle-catalog.c",pages/"title-page-catalog.c",

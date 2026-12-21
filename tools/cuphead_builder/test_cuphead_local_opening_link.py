@@ -52,7 +52,7 @@ class LocalOpeningCompositionTests(unittest.TestCase):
             for name in opening.methods.TRANSFORM_INPUTS:
                 (data/"Managed"/name).write_bytes(b"private fixture")
             methods=p/"methods.jsonl"
-            pending={opening.SAMPLERS,opening.LEVELS}
+            pending={opening.SAMPLERS,opening.LEVELS,"cup_original_boot_time_authored"}
             required=runtime.PRIVATE_INPUTS-pending
 
             def bind(cc,nm,core,objects,*,required,output):

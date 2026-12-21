@@ -105,6 +105,8 @@ CAMERA_AWAKE="cup_original_opening_renderer_awake"
 CAMERA_ASSET="cup_original_opening_bind_camera_asset"
 CAMERA_LAYOUT=frozenset({CAMERA_AWAKE,CAMERA_ASSET,"cup_original_opening_renderer_setup_layout","cup_original_opening_renderer_cache_layout"})
 BOOT_FRAME_CLOCK="cup_device_boot_clock_3ds_bind"
+BOOT_TIME_POLICY={"cup_boot_time_policy_bind","cup_boot_time_policy_sample"}
+BOOT_TIME_AUTHORED="cup_original_boot_time_authored"
 TITLE_FRAME_DISPATCH="cup_original_device_boot_update_title"
 TITLE_FRAME_METHODS=frozenset({"cup_aot_title_update_original","cup_aot_title_update_read_state",
                                "cup_aot_title_update_screen","cup_aot_title_set_enabled"})
@@ -120,18 +122,18 @@ SDK_SURFACES=frozenset({"cup_opening_surfaces_3ds_open","cup_opening_surfaces_3d
 RUNTIME=frozenset({"cup_3ds_rewired_digital_bind","cup_3ds_rewired_digital_step","cup_rt_generation","cup_rt_unbind_arena","cup_scene_destination_start","cup_scene_destination_step",
                    "cup_scene_destination_publish_forest","cup_u_first_awake_read_frame_rate",BOOT_MATERIALIZER,BOOT_ADMISSION,
                    CLONE_ADMISSION,CLONE_STRUCTURE,CLONE_RESOURCE,
-                   "cup_title_sprites_bind","cup_boot_sprites_bind","cup_boot_start_pipeline_bind","cup_u_apply_known_transform_local_position"}) | BOOT_SESSION | CAMERA_NATIVE
+                   "cup_title_sprites_bind","cup_boot_sprites_bind","cup_boot_start_pipeline_bind","cup_u_apply_known_transform_local_position"}) | BOOT_SESSION | CAMERA_NATIVE | BOOT_TIME_POLICY
 SD_FX_BIND="cup_original_screen_fx_sd_mount"
 SD_FX_SCENE="cup_start_fx_file_3ds_mount_scene"
 SD_FX_OPEN="cup_start_fx_file_3ds_open"
 SD_FX_CLOSE="cup_start_fx_file_3ds_close"
 SD_FX_RENDER={"cup_start_fx_file_3ds_payload"}
-SUPPORT=frozenset({"cup_levels_verified_source","cup_root_pack_forest_contract",SD_FX_BIND}) | BOOT_PAGE_EXPORTS | BOOT_SCENE | TITLE_SCENE | CAMERA_LAYOUT | CAMERA_FOREST | RENDER_DATA
+SUPPORT=frozenset({"cup_levels_verified_source","cup_root_pack_forest_contract",SD_FX_BIND,BOOT_TIME_AUTHORED}) | BOOT_PAGE_EXPORTS | BOOT_SCENE | TITLE_SCENE | CAMERA_LAYOUT | CAMERA_FOREST | RENDER_DATA
 ENTRY_ADAPTER=frozenset({"cup_original_startup_open","cup_original_startup_tick","cup_original_startup_close",
                     "cup_original_loader_step"})
 PROVIDER=frozenset({"cup_original_startup_provider_prepare","cup_original_startup_provider_release"})
 ROLES={
-    "runtime":(RUNTIME | MATERIAL_ATTACH,{"cup_levels_verified_source"} | RENDER_METHODS | RENDER_DATA),
+    "runtime":(RUNTIME | MATERIAL_ATTACH,{"cup_levels_verified_source",BOOT_TIME_AUTHORED} | RENDER_METHODS | RENDER_DATA),
     "original-methods":(MANAGED | SETTINGS_METHODS | CLONE_METHODS | CAMERA_METHODS | RENDER_METHODS | TITLE_FRAME_METHODS,
                         {CLONE_ADMISSION,CLONE_STRUCTURE,CLONE_RESOURCE,"cup_boot_start_pipeline_bind"}),
     # The generator also emits a standalone structural test entry. The
@@ -141,9 +143,9 @@ ROLES={
         (MANAGED-{"cup_aot_06000d9b","cup_aot_06000d9c","cup_boot_start_pipeline_bind_original"}) |
         {"cup_scene_destination_start","cup_scene_destination_step","cup_scene_destination_publish_forest",
          CLONE_BIND,"cup_root_pack_forest_contract","cup_original_title_bind_sprites"} |
-        SETTINGS_SESSION | {CAMERA_AWAKE,CAMERA_ASSET,"cup_original_opening_renderer_setup_layout"} | SDK_MOUNT | SDK_SURFACES | OPENING_PRESENT | OPENING_PIPELINE | BLUR_POOL | {ORIGINAL_DRAW_MOUNT,"cup_3ds_rewired_digital_bind", CAMERA_INSTANCE, TITLE_FRAME_DISPATCH, BOOT_FRAME_CLOCK}),
+        SETTINGS_SESSION | {CAMERA_AWAKE,CAMERA_ASSET,"cup_original_opening_renderer_setup_layout"} | SDK_MOUNT | SDK_SURFACES | OPENING_PRESENT | OPENING_PIPELINE | BLUR_POOL | {ORIGINAL_DRAW_MOUNT,"cup_3ds_rewired_digital_bind", CAMERA_INSTANCE, TITLE_FRAME_DISPATCH, BOOT_FRAME_CLOCK} | BOOT_TIME_POLICY),
 }
-SCHEMA="cuphead-original-startup-link-v53"
+SCHEMA="cuphead-original-startup-link-v54"
 ARM_EXPORT=re.compile(r"^(?:[0-9a-fA-F]+\s+)?([A-Za-z])\s+([A-Za-z_.$][\w.$@]*)$")
 SHA=re.compile(r"[0-9a-f]{64}")
 

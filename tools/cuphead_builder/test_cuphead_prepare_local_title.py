@@ -230,6 +230,7 @@ class LocalTitleTests(unittest.TestCase):
         from tools.cuphead_builder import cuphead_start_fx_shader_source as shaders
         from tools.cuphead_builder import cuphead_local_opening_link as link
         from tools.cuphead_builder import cuphead_title_update as title_update
+        from tools.cuphead_builder import cuphead_stage_timing as stage_timing
 
         output=self.output/("with-pages" if pages else "no-pages")
         self.output.mkdir(exist_ok=True)
@@ -274,7 +275,7 @@ class LocalTitleTests(unittest.TestCase):
                 self.assertIsNone(levels_receipt)
             self.assertFalse(include_startup_methods)
             self.assertEqual({p.name for p in scene_sources},{
-                "boot-scene.c","boot-sprites.c","boot-page-catalog.c","title-source.c","title-update.c",
+                "boot-scene.c","boot-sprites.c","boot-page-catalog.c","title-source.c","title-update.c","boot-time.c",
                 "title-sprites.c","title-preload-names.c","title-bundle-catalog.c","title-page-catalog.c",
                 "music-catalog.c","music-0000.c",
                 *({"boot-page-meshes.c"} if not pages else set()),
@@ -301,6 +302,7 @@ class LocalTitleTests(unittest.TestCase):
              patch.object(boot,"main",side_effect=boot_source), \
              patch.object(shaders,"main",side_effect=shader_source), \
              patch.object(title_update,"source",return_value="/* fixture */"), \
+             patch.object(stage_timing,"opening_time_source",return_value="/* private clock fixture */"), \
              patch.object(link,"build",side_effect=link_runtime):
             if missing_unit or missing_mesh or missing_object:
                 phase="opening_shaders" if missing_unit else ("opening_runtime" if missing_object else "opening_scene")

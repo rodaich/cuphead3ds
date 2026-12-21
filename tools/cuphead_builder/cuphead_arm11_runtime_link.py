@@ -35,6 +35,7 @@ PRIVATE_METHOD_INPUTS = OPENING_METHOD_INPUTS | {
 # These declared tables are generated separately from the installation.
 # The relocatable CPU core may report them as unresolved, not invent values.
 PRIVATE_OPENING_INPUTS = {
+    "cup_original_boot_time_authored",
     "cup_original_opening_material_keys",
     "cup_original_opening_material_passes",
     "cup_original_opening_named",

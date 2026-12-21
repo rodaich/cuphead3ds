@@ -30,6 +30,7 @@ class Arm11RuntimeLinkTests(unittest.TestCase):
 
     def test_opening_tables_are_explicit_private_inputs(self):
         self.assertEqual(link.PRIVATE_OPENING_INPUTS, {
+            "cup_original_boot_time_authored",
             "cup_original_opening_material_keys", "cup_original_opening_material_passes",
             "cup_original_opening_named", "cup_original_opening_vertex_specs",
             "cup_original_opening_cpu_vertices", "cup_original_opening_fragments",
