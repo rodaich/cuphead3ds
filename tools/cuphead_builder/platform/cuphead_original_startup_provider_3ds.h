@@ -85,17 +85,14 @@ int cup_startup_provider_mount_3ds_close(CupStartupProviderMount3ds *,CupOrigina
  * For the opening coroutine clock, bind cup_device_boot_clock_3ds_bind
  * to the live Unity time policy. It supplies actual hardware elapsed seconds,
  * not the 60 Hz frame-rate hint or a default time scale.
- * Drive cup_aot_title_audio_iterator_step in the original coroutine
- * phase. Mount the title AudioClip queue with cup_title_audio_sd_queue_bind,
- * bind the actual pending coroutine via cup_title_audio_sd_iterator_bind,
- * then pump I/O in its own scheduling phase via cup_title_audio_sd_queue_pump.
- * All loader counters share the same original AssetBundleLoader state.
- * The queue rejects the DLC platform wait branch rather than guessing it.
- * Dispatch title-music completion with cup_title_audio_finish only after
- * the scheduled original coroutine has the exact loaded AudioClip. It
- * verifies the route and pending Coroutine before publishing the cache
- * entry and invoking the original ordered delegate list. A refusal is
- * terminal; it does not mean a successful empty load.
+ * Mount title music with cup_title_audio_sd_queue_bind and
+ * cup_title_music_preload_bind. Supply the original live MusicLoader, DLC
+ * policy and real Coroutine identities; the native bridge performs the
+ * synchronous first MoveNext before publishing its handle. Dispatch
+ * cup_title_music_preload_tick before polling that handle, and route only
+ * the original MusicLoader requests/await edges to this domain. Other
+ * coroutine owners keep their own await paths. Keep original counter
+ * storage shared with the other loaders. A refused service is terminal.
  * Fill the real services
  * table. Release the asset and render-target borrowers before the SDK owner.
  * Do not publish a scene or run Awake: the entry adapter owns exactly one

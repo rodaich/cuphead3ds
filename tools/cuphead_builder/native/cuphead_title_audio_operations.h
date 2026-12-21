@@ -30,6 +30,7 @@ int cup_aot_title_audio_operations_initialize(CupTitleAudioOperations *,unsigned
 int cup_aot_title_audio_operation_reserve(CupTitleAudioOperations *,unsigned char *key,unsigned char **);
 int cup_aot_title_audio_operation_attach(CupTitleAudioOperations *,unsigned char *operation,unsigned char *coroutine);
 int cup_aot_title_audio_operation_subscribe(CupTitleAudioOperations *,unsigned char *operation,unsigned char *handler);
+int cup_aot_title_audio_operation_unattached(CupTitleAudioOperations *,unsigned char *operation);
 int cup_aot_title_audio_operation_coroutine(CupTitleAudioOperations *,unsigned char *operation,unsigned char **);
 
 /* Bind through the original completion service. Only these list operations

@@ -125,7 +125,7 @@ class TitleBundlePCMTests(unittest.TestCase):
                     path.write_bytes(source if isinstance(source,bytes) else source.encode("ascii"))
                     extra.append(str(path))
                 extra+=["-DCUP_TEST_FINISH",str(platform/"cuphead_title_audio_finish.c"),
-                        str(platform/"cuphead_title_bundle_request.c"),str(platform/"cuphead_title_audio_sd_queue.c"),
+                        str(platform/"cuphead_title_bundle_request.c"),str(platform/"cuphead_title_audio_sd_queue.c"),str(platform/"cuphead_title_music_preload.c"),
                         str(native/"cuphead_title_preload_names.c"),str(native/"cuphead_managed_string.c")]
             test=tmp/"test.c"
             test.write_text(r"""
@@ -211,6 +211,7 @@ static int attest(void *context,const unsigned char *clip,uint32_t g,uint32_t ty
 #include "cuphead_title_audio_finish.h"
 #include "cuphead_title_audio_iterator.h"
 #include "cuphead_title_audio_sd_queue.h"
+#include "cuphead_title_music_preload.h"
 #include "cuphead_managed_string.h"
 
 static const uint16_t scene[]={'t'},name0[]={'c','l','i','p','_','1'},name1[]={'c','l','i','p','_','2'};
@@ -314,7 +315,7 @@ static int run_iterator(FinishProbe *finish,uint32_t hit,uint32_t fail) {
         cup_aot_title_audio_iterator_step(&it,last+1)==result &&
         probe.stage==(fail?7u:10u) && probe.counter==(fail?5u:4u);
 }
-typedef struct { FinishProbe finish; uint32_t counter; unsigned policy; } SdProbe;
+typedef struct { FinishProbe finish; uint32_t counter; unsigned policy,enabled,created; } SdProbe;
 static int sd_read(void *ctx,uint32_t *out) {
     *out=((SdProbe *)ctx)->counter; return 1;
 }
@@ -336,6 +337,18 @@ static int sd_dispatch(void *ctx,unsigned char *handler,unsigned char *clip) {
     SdProbe *p=ctx;
     if (p->finish.clip || p->counter!=1u) return 0;
     p->finish.clip=clip; return dispatch(&p->finish,handler,clip);
+}
+static int music_loader(void *ctx,unsigned char **out) {
+    *out=((SdProbe *)ctx)->finish.pending->loader; return 1;
+}
+static int dlc_enabled(void *ctx,uint32_t *out) {
+    *out=((SdProbe *)ctx)->enabled; return 1;
+}
+static int create_coroutine(void *ctx,unsigned char *loader,unsigned char **out) {
+    SdProbe *p=ctx;
+    if (loader!=p->finish.pending->loader || p->created++) return 0;
+    *out=cup_rt_new(0x02ffffd1u,4);
+    return *out!=0;
 }
 static int finish_test(CupTitleAudioClipBank *bank,unsigned char *clip,const char *directory,
                        const CupTitleMusicWorkspaces *work) {
@@ -378,29 +391,41 @@ static int finish_test(CupTitleAudioClipBank *bank,unsigned char *clip,const cha
         cup_title_audio_finish(bank,&cache,&pending,keys[1],option,c,clip,dispatch,&p)) return 0;
     if (p.calls!=1 || bank->entries[0].handle) return 0;
     CupTitleAudioSdQueue queue={0};
-    CupTitleAudioSdJob job={0};
-    CupTitleAudioIterator it={0};
-    SdProbe sd={{bank,&cache,&pending,keys[0],option,wrong,0,handler,0},0,0};
+    CupTitleMusicPreload preload={0};
+    SdProbe sd={.finish={bank,&cache,&pending,keys[0],option,0,0,handler,0}};
     const CupTitleAudioSdEngine engine={&sd,sd_read,sd_write,sd_native,sd_unload,sd_dispatch};
-    if (!cup_title_audio_sd_queue_bind(&queue,bank,&cache,&pending,directory,work,&engine) ||
-        cup_title_audio_sd_iterator_bind(&job,&queue,&it,keys[0],option,c) ||
-        !cup_title_audio_sd_iterator_bind(&job,&queue,&it,keys[0],option,wrong)) {
-        fputs("SD iterator bind failed\n",stderr); return 0;
+    const CupTitleMusicPreloadEngine boot={&sd,music_loader,dlc_enabled,create_coroutine};
+    uint32_t ready=2;
+    unsigned char *h=wrong,*same=0;
+    if (!cup_aot_title_audio_operation_remove(&pending,loader,keys[0]) ||
+        !cup_title_audio_sd_queue_bind(&queue,bank,&cache,&pending,directory,work,&engine) ||
+        !cup_title_music_preload_bind(&preload,&queue,&boot) ||
+        !cup_title_music_preload_tick(&preload,1) ||
+        !cup_title_music_preload_start(&preload,1,keys[0],option,&h) || h || sd.created ||
+        !cup_title_music_preload_start(&preload,1,keys[1],option,&h) || h || sd.created) {
+        fputs("SD preload empty/cached branch failed\n",stderr); return 0;
     }
-    if (cup_aot_title_audio_iterator_step(&it,1)!=CUP_TITLE_AUDIO_WAIT || sd.counter!=2 || sd.policy!=1 ||
-        bank->entries[0].handle || cup_aot_title_audio_iterator_step(&it,2)!=CUP_TITLE_AUDIO_WAIT ||
-        !cup_title_audio_sd_queue_pump(&queue,2) || sd.counter!=1 || sd.policy!=1) {
-        fputs("SD bundle wait failed\n",stderr); return 0;
+    sd.enabled=1;
+    if (!cup_title_music_preload_start(&preload,1,keys[0],option,&h) || !h ||
+        !cup_title_music_preload_start(&preload,1,keys[0],option,&same) || h!=same || sd.created!=1 ||
+        !cup_aot_title_audio_operation_get(&pending,loader,keys[0],&op) ||
+        !cup_aot_title_audio_operation_subscribe(&pending,op,handler) ||
+        cup_title_music_preload_await(&preload,1,wrong,&ready) ||
+        !cup_title_music_preload_await(&preload,1,h,&ready) || ready ||
+        sd.counter!=2 || sd.policy!=1 || bank->entries[0].handle) {
+        fputs("SD preload launch failed\n",stderr); return 0;
     }
-    if (cup_aot_title_audio_iterator_step(&it,3)!=CUP_TITLE_AUDIO_WAIT || bank->entries[0].handle ||
-        !cup_title_audio_sd_queue_pump(&queue,2) || bank->entries[0].handle ||
-        !cup_title_audio_sd_queue_pump(&queue,3) || !bank->entries[0].handle) {
-        fputs("SD clip wait failed\n",stderr); return 0;
+    sd.finish.coroutine=h;
+    if (!cup_title_music_preload_tick(&preload,2) || !cup_title_music_preload_tick(&preload,2) ||
+        !cup_title_music_preload_await(&preload,2,h,&ready) || ready || sd.counter!=1 ||
+        sd.policy!=1 || bank->entries[0].handle) {
+        fputs("SD preload bundle wait failed\n",stderr); return 0;
     }
-    if (cup_aot_title_audio_iterator_step(&it,4)!=CUP_TITLE_AUDIO_DONE || sd.counter ||
+    if (!cup_title_music_preload_tick(&preload,3) ||
+        !cup_title_music_preload_await(&preload,3,h,&ready) || ready!=1u || sd.counter ||
         sd.policy!=2 || sd.finish.calls!=1 || sd.finish.clip!=bank->entries[0].handle ||
         cup_aot_title_audio_operation_get(&pending,loader,keys[0],&op)) {
-        fputs("SD clip completion failed\n",stderr); return 0;
+        fputs("SD preload clip completion failed\n",stderr); return 0;
     }
     return 1;
 }

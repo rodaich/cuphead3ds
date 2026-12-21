@@ -32,6 +32,14 @@ def prove(md):
         need(not m.Flags.mdStatic and m.ImplFlags.miManaged and m.ImplFlags.miIL and
              not body.exception_handlers and sha256(b"".join(i.get_bytes() for i in body.instructions)).hexdigest()==digest)
         check_opcodes(body.instructions,edges=edges,branches=branches)
+    public=exact_method(t,0x3a4,0xb74,"LoadAsset","000212450e128e9c")
+    edge=CilMethodBody(_DnfileMethodBodyReader(p,public))
+    need(public.Flags.mdStatic and public.ImplFlags.miManaged and public.ImplFlags.miIL and
+         not edge.exception_handlers and
+         sha256(b"".join(i.get_bytes() for i in edge.instructions)).hexdigest()==
+         "9b9472f122bb93f47474c5efdcdee5c76d82ff5461456a5604aa1dcd1c9425da")
+    check_opcodes(edge.instructions,ops="ldsfld ldarg.0 ldarg.1 ldnull callvirt ret",
+                  edges={0:0x0a000555,4:0x0a00055b})
     raw=RawStorage(md,ASSET_LOADER_GAME_SHA)
     loader=at(t,"TypeDef",0x3af)
     need(not tuple(raw.row_fields(loader)))
@@ -153,6 +161,11 @@ int cup_aot_title_audio_operation_get(void *opaque,unsigned char *loader,unsigne
     if (!out || !s || loader!=s->loader || !route_index(s,key,&i) || !entry(s,s->entries[i].operation,0)) return 0;
     *out=s->entries[i].operation;
     return 1;
+}
+int cup_aot_title_audio_operation_unattached(CupTitleAudioOperations *s,unsigned char *operation)
+{
+    CupTitleAudioOperation *e=entry(s,operation,0);
+    return e && !e->coroutine;
 }
 int cup_aot_title_audio_operation_coroutine(CupTitleAudioOperations *s,unsigned char *operation,unsigned char **out)
 {

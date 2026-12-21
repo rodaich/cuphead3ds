@@ -51,6 +51,10 @@ int cup_title_audio_sd_queue_bind(CupTitleAudioSdQueue *,CupTitleAudioClipBank *
  * Storage for both structures must survive throughout original scheduling. */
 int cup_title_audio_sd_iterator_bind(CupTitleAudioSdJob *,CupTitleAudioSdQueue *,
     CupTitleAudioIterator *,unsigned char *key,unsigned char *option,unsigned char *coroutine);
+/* Synchronous first MoveNext inside StartCoroutine, before the caller
+ * can publish the Coroutine in the original pending operation. */
+int cup_title_audio_sd_iterator_begin(CupTitleAudioSdJob *,CupTitleAudioSdQueue *,
+    CupTitleAudioIterator *,unsigned char *key,unsigned char *option,unsigned char *coroutine,uint32_t frame);
 int cup_title_audio_sd_queue_pump(CupTitleAudioSdQueue *,uint32_t frame);
 
 #endif

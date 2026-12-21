@@ -108,7 +108,9 @@ BOOT_FRAME_CLOCK="cup_device_boot_clock_3ds_bind"
 TITLE_AUDIO_COMPLETION="cup_aot_title_audio_complete"
 TITLE_AUDIO_FINISH="cup_title_audio_finish"
 TITLE_AUDIO_ITERATOR={"cup_aot_title_audio_iterator_bind","cup_aot_title_audio_iterator_step"}
-TITLE_AUDIO_SD={"cup_title_audio_sd_queue_bind","cup_title_audio_sd_iterator_bind","cup_title_audio_sd_queue_pump"}
+TITLE_AUDIO_SD={"cup_title_audio_sd_queue_bind","cup_title_audio_sd_iterator_begin","cup_title_audio_sd_queue_pump"}
+TITLE_MUSIC_PRELOAD={"cup_title_music_preload_bind","cup_title_music_preload_start",
+                     "cup_title_music_preload_await","cup_title_music_preload_tick"}
 TITLE_AUDIO_CACHE={"cup_aot_title_audio_cache_initialize","cup_aot_title_audio_cache_add",
                    "cup_aot_title_audio_cache_try_get"}
 BOOT_TIME_POLICY={"cup_boot_time_policy_bind","cup_boot_time_policy_sample"}
@@ -122,7 +124,7 @@ TITLE_AUDIO_OPERATIONS={
     "cup_aot_title_audio_operation_coroutine","cup_aot_title_audio_operation_get",
     "cup_aot_title_audio_operation_handlers","cup_aot_title_audio_operation_next",
     "cup_aot_title_audio_operation_current","cup_aot_title_audio_operation_dispose",
-    "cup_aot_title_audio_operation_remove",
+    "cup_aot_title_audio_operation_remove","cup_aot_title_audio_operation_unattached",
 }
 DEVICE_BOOT=frozenset({"cup_original_device_boot_open","cup_original_device_boot_tick",
                        "cup_original_device_boot_load",TITLE_FRAME_DISPATCH})
@@ -157,11 +159,11 @@ ROLES={
         (MANAGED-{"cup_aot_06000d9b","cup_aot_06000d9c","cup_boot_start_pipeline_bind_original"}) |
         {"cup_scene_destination_start","cup_scene_destination_step","cup_scene_destination_publish_forest",
          CLONE_BIND,"cup_root_pack_forest_contract","cup_original_title_bind_sprites"} |
-        SETTINGS_SESSION | {CAMERA_AWAKE,CAMERA_ASSET,"cup_original_opening_renderer_setup_layout"} | SDK_MOUNT | SDK_SURFACES | OPENING_PRESENT | OPENING_PIPELINE | BLUR_POOL | {ORIGINAL_DRAW_MOUNT,"cup_3ds_rewired_digital_bind", CAMERA_INSTANCE, TITLE_FRAME_DISPATCH, BOOT_FRAME_CLOCK,"cup_aot_title_audio_iterator_step"} | TITLE_AUDIO_SD | BOOT_TIME_POLICY |
-        (TITLE_AUDIO_CACHE-{"cup_aot_title_audio_cache_add"}) |
-        {x for x in TITLE_AUDIO_OPERATIONS if x.endswith(("_initialize","_reserve","_attach","_subscribe"))}),
+        SETTINGS_SESSION | {CAMERA_AWAKE,CAMERA_ASSET,"cup_original_opening_renderer_setup_layout"} | SDK_MOUNT | SDK_SURFACES | OPENING_PRESENT | OPENING_PIPELINE | BLUR_POOL | {ORIGINAL_DRAW_MOUNT,"cup_3ds_rewired_digital_bind", CAMERA_INSTANCE, TITLE_FRAME_DISPATCH, BOOT_FRAME_CLOCK,"cup_title_audio_sd_queue_bind"} | TITLE_MUSIC_PRELOAD | BOOT_TIME_POLICY |
+        {"cup_aot_title_audio_cache_initialize"} |
+        {x for x in TITLE_AUDIO_OPERATIONS if x.endswith(("_initialize",))}),
 }
-SCHEMA="cuphead-original-startup-link-v61"
+SCHEMA="cuphead-original-startup-link-v62"
 ARM_EXPORT=re.compile(r"^(?:[0-9a-fA-F]+\s+)?([A-Za-z])\s+([A-Za-z_.$][\w.$@]*)$")
 SHA=re.compile(r"[0-9a-f]{64}")
 
@@ -387,7 +389,7 @@ def stage_checked(path,expected,destination,limit,label):
                 raise
 
 
-LINK_REQUIRED={"cup_boot_camera_render_source",CAMERA_COMPOSE,CAMERA_MOUNT,STARTUP_CAMERA_MOUNT,STARTUP_CAMERA_UNMOUNT,EFFECTS_MOUNT,EFFECT_TARGETS,ORIGINAL_DRAW_MOUNT} | TARGET_REGISTRATION | TARGET_VALIDATION | CAMERA_ROUTES | OPENING_PRESENT | OPENING_PRESENT_CORE | RT_BANK | OPENING_PIPELINE | OPENING_RETIRE | MATERIAL_RULES | MATERIAL_ATTACH | {"cup_opening_fx_material_owner_render"} | MANAGED | SETTINGS_METHODS | SETTINGS_SESSION | CLONE_METHODS | RUNTIME | SUPPORT | PROVIDER | ENTRY_ADAPTER | SDK_MOUNT | SDK_SURFACES | BLUR_POOL | BLUR_STATE | TITLE_LOADER | DEVICE_BOOT | {BOOT_FRAME_CLOCK} | TITLE_FRAME_METHODS | {TITLE_AUDIO_COMPLETION,TITLE_AUDIO_FINISH} | TITLE_AUDIO_CACHE | TITLE_AUDIO_OPERATIONS | TITLE_AUDIO_ITERATOR | TITLE_AUDIO_SD | CAMERA_METHODS | CAMERA_ENGINE | RENDER_METHODS | SD_FX_RENDER | {SD_FX_SCENE,SD_FX_OPEN,SD_FX_CLOSE,"main","aptMainLoop","cup_3ds_hid_poll"}
+LINK_REQUIRED={"cup_boot_camera_render_source",CAMERA_COMPOSE,CAMERA_MOUNT,STARTUP_CAMERA_MOUNT,STARTUP_CAMERA_UNMOUNT,EFFECTS_MOUNT,EFFECT_TARGETS,ORIGINAL_DRAW_MOUNT} | TARGET_REGISTRATION | TARGET_VALIDATION | CAMERA_ROUTES | OPENING_PRESENT | OPENING_PRESENT_CORE | RT_BANK | OPENING_PIPELINE | OPENING_RETIRE | MATERIAL_RULES | MATERIAL_ATTACH | {"cup_opening_fx_material_owner_render"} | MANAGED | SETTINGS_METHODS | SETTINGS_SESSION | CLONE_METHODS | RUNTIME | SUPPORT | PROVIDER | ENTRY_ADAPTER | SDK_MOUNT | SDK_SURFACES | BLUR_POOL | BLUR_STATE | TITLE_LOADER | DEVICE_BOOT | {BOOT_FRAME_CLOCK} | TITLE_FRAME_METHODS | {TITLE_AUDIO_COMPLETION,TITLE_AUDIO_FINISH} | TITLE_AUDIO_CACHE | TITLE_AUDIO_OPERATIONS | TITLE_AUDIO_ITERATOR | TITLE_AUDIO_SD | TITLE_MUSIC_PRELOAD | CAMERA_METHODS | CAMERA_ENGINE | RENDER_METHODS | SD_FX_RENDER | {SD_FX_SCENE,SD_FX_OPEN,SD_FX_CLOSE,"main","aptMainLoop","cup_3ds_hid_poll"}
 
 
 def check_link(elf,link_map,nm,*,title_pages=False):
@@ -412,7 +414,7 @@ def sdk_units(*, private=False):
         "cuphead_original_startup_adapter_3ds.c", "cuphead_startup_platform_owner_3ds.c", "cuphead_start_fx_file_3ds.c",
         "cuphead_original_device_boot.c", "cuphead_device_boot_clock_3ds.c", "cuphead_title_pica_session.c", "cuphead_title_bundle_file.c", "cuphead_title_bundle_request.c", "cuphead_title_music_pcm.c",
         "cuphead_title_music_play_3ds.c", "cuphead_title_audio_clip_bank.c",
-        "cuphead_title_audio_finish.c", "cuphead_title_audio_sd_queue.c",
+        "cuphead_title_audio_finish.c", "cuphead_title_audio_sd_queue.c", "cuphead_title_music_preload.c",
         "cuphead_opening_scanout_3ds.c", "cuphead_opening_offscreen_3ds.c", "cuphead_opening_surfaces_3ds.c", "cuphead_title_offscreen_3ds.c",
         "cuphead_opening_camera_pass_3ds.c", "cuphead_opening_rt_state_3ds.c", "cuphead_opening_draw_3ds.c", "cuphead_opening_pages_3ds.c"))
     if private:

@@ -383,7 +383,7 @@ class OriginalStartupLinkTests(unittest.TestCase):
             link.validate_roles(roles,"nm")
             for role,symbol,kind in (("startup-provider",link.TITLE_FRAME_DISPATCH,"         U "),
                                      ("startup-provider",link.BOOT_FRAME_CLOCK,"         U "),
-                                     ("startup-provider","cup_title_audio_sd_queue_pump","         U "),
+                                     ("startup-provider","cup_title_music_preload_tick","         U "),
                                      ("original-methods","cup_aot_title_update_original","00000000 T ")):
                 with self.subTest(role=role):
                     saved=symbols[role]

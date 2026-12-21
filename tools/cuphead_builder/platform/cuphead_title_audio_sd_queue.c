@@ -144,8 +144,8 @@ int cup_title_audio_sd_queue_bind(CupTitleAudioSdQueue *q,CupTitleAudioClipBank 
     return 1;
 }
 
-int cup_title_audio_sd_iterator_bind(CupTitleAudioSdJob *j,CupTitleAudioSdQueue *q,CupTitleAudioIterator *it,
-    unsigned char *key,unsigned char *option,unsigned char *coroutine)
+static int bind_iterator(CupTitleAudioSdJob *j,CupTitleAudioSdQueue *q,CupTitleAudioIterator *it,
+    unsigned char *key,unsigned char *option,unsigned char *coroutine,int starting)
 {
     CupTitleBundleRequest request;
     if (!j || j->owner || !live(q) || q->busy || !coroutine || !it ||
@@ -153,7 +153,8 @@ int cup_title_audio_sd_iterator_bind(CupTitleAudioSdJob *j,CupTitleAudioSdQueue 
         request.ordinal>=CUP_TITLE_AUDIO_CLIP_LIMIT) return 0;
     unsigned char *entry=0,*linked=0;
     if (!cup_aot_title_audio_operation_get(q->pending,q->pending->loader,key,&entry) ||
-        !cup_aot_title_audio_operation_coroutine(q->pending,entry,&linked) || linked!=coroutine) return 0;
+        (starting?!cup_aot_title_audio_operation_unattached(q->pending,entry):
+         (!cup_aot_title_audio_operation_coroutine(q->pending,entry,&linked) || linked!=coroutine))) return 0;
     *j=(CupTitleAudioSdJob){j,q,request,key,option,coroutine};
     const CupTitleAudioIteratorOps ops={j,read_count,write_count,find,start_bundle,poll,read_bundle,
         start_clip,read_clip,finish,unload_policy};
@@ -161,6 +162,19 @@ int cup_title_audio_sd_iterator_bind(CupTitleAudioSdJob *j,CupTitleAudioSdQueue 
                                          request.row->location)) return 1;
     *j=(CupTitleAudioSdJob){0};
     return 0;
+}
+
+int cup_title_audio_sd_iterator_bind(CupTitleAudioSdJob *j,CupTitleAudioSdQueue *q,CupTitleAudioIterator *it,
+    unsigned char *key,unsigned char *option,unsigned char *coroutine)
+{
+    return bind_iterator(j,q,it,key,option,coroutine,0);
+}
+
+int cup_title_audio_sd_iterator_begin(CupTitleAudioSdJob *j,CupTitleAudioSdQueue *q,CupTitleAudioIterator *it,
+    unsigned char *key,unsigned char *option,unsigned char *coroutine,uint32_t frame)
+{
+    if (!frame || !bind_iterator(j,q,it,key,option,coroutine,1)) return 0;
+    return cup_aot_title_audio_iterator_step(it,frame)==CUP_TITLE_AUDIO_WAIT;
 }
 
 static int process(CupTitleAudioSdQueue *q,uint32_t ordinal,CupTitleAudioSdRoute *r)
