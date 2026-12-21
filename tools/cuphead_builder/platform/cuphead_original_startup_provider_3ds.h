@@ -86,9 +86,11 @@ int cup_startup_provider_mount_3ds_close(CupStartupProviderMount3ds *,CupOrigina
  * to the live Unity time policy. It supplies actual hardware elapsed seconds,
  * not the 60 Hz frame-rate hint or a default time scale.
  * Drive cup_aot_title_audio_iterator_step in the original coroutine
- * phase. Bind child/asset handles to actual loader-queue work; poll each
- * exact yielded operation, not elapsed frames. All loader counters share
- * the same original AssetBundleLoader state.
+ * phase. Mount the title AudioClip queue with cup_title_audio_sd_queue_bind,
+ * bind the actual pending coroutine via cup_title_audio_sd_iterator_bind,
+ * then pump I/O in its own scheduling phase via cup_title_audio_sd_queue_pump.
+ * All loader counters share the same original AssetBundleLoader state.
+ * The queue rejects the DLC platform wait branch rather than guessing it.
  * Dispatch title-music completion with cup_title_audio_finish only after
  * the scheduled original coroutine has the exact loaded AudioClip. It
  * verifies the route and pending Coroutine before publishing the cache

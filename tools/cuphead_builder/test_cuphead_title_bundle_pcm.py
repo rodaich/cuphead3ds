@@ -125,7 +125,7 @@ class TitleBundlePCMTests(unittest.TestCase):
                     path.write_bytes(source if isinstance(source,bytes) else source.encode("ascii"))
                     extra.append(str(path))
                 extra+=["-DCUP_TEST_FINISH",str(platform/"cuphead_title_audio_finish.c"),
-                        str(platform/"cuphead_title_bundle_request.c"),
+                        str(platform/"cuphead_title_bundle_request.c"),str(platform/"cuphead_title_audio_sd_queue.c"),
                         str(native/"cuphead_title_preload_names.c"),str(native/"cuphead_managed_string.c")]
             test=tmp/"test.c"
             test.write_text(r"""
@@ -210,6 +210,7 @@ static int attest(void *context,const unsigned char *clip,uint32_t g,uint32_t ty
 #ifdef CUP_TEST_FINISH
 #include "cuphead_title_audio_finish.h"
 #include "cuphead_title_audio_iterator.h"
+#include "cuphead_title_audio_sd_queue.h"
 #include "cuphead_managed_string.h"
 
 static const uint16_t scene[]={'t'},name0[]={'c','l','i','p','_','1'},name1[]={'c','l','i','p','_','2'};
@@ -313,7 +314,31 @@ static int run_iterator(FinishProbe *finish,uint32_t hit,uint32_t fail) {
         cup_aot_title_audio_iterator_step(&it,last+1)==result &&
         probe.stage==(fail?7u:10u) && probe.counter==(fail?5u:4u);
 }
-static int finish_test(CupTitleAudioClipBank *bank,unsigned char *clip) {
+typedef struct { FinishProbe finish; uint32_t counter; unsigned policy; } SdProbe;
+static int sd_read(void *ctx,uint32_t *out) {
+    *out=((SdProbe *)ctx)->counter; return 1;
+}
+static int sd_write(void *ctx,uint32_t n) {
+    if (n>2u) return 0;
+    ((SdProbe *)ctx)->counter=n; return 1;
+}
+static int sd_native(void *ctx,uint32_t location,uint32_t *out) {
+    SdProbe *p=ctx;
+    if (location!=1u || p->counter!=2u || p->policy++) return 0;
+    *out=1; return 1;
+}
+static int sd_unload(void *ctx,uint32_t *out) {
+    SdProbe *p=ctx;
+    if (p->counter!=1u || p->finish.calls!=1u || p->policy++!=1u) return 0;
+    *out=1; return 1;
+}
+static int sd_dispatch(void *ctx,unsigned char *handler,unsigned char *clip) {
+    SdProbe *p=ctx;
+    if (p->finish.clip || p->counter!=1u) return 0;
+    p->finish.clip=clip; return dispatch(&p->finish,handler,clip);
+}
+static int finish_test(CupTitleAudioClipBank *bank,unsigned char *clip,const char *directory,
+                       const CupTitleMusicWorkspaces *work) {
     CupTitlePreloadNames names={0};
     CupTitleAudioCache cache={0};
     CupTitleAudioOperations pending={0};
@@ -335,6 +360,7 @@ static int finish_test(CupTitleAudioClipBank *bank,unsigned char *clip) {
     }
     if (!cup_aot_title_audio_operation_reserve(&pending,keys[0],&op) ||
         !cup_aot_title_audio_operation_attach(&pending,op,wrong) ||
+        !cup_aot_title_audio_operation_subscribe(&pending,op,handler) ||
         !cup_aot_title_audio_operation_reserve(&pending,keys[1],&op) ||
         !cup_aot_title_audio_operation_attach(&pending,op,c) ||
         !cup_aot_title_audio_operation_subscribe(&pending,op,0) ||
@@ -350,7 +376,33 @@ static int finish_test(CupTitleAudioClipBank *bank,unsigned char *clip) {
         !cup_aot_title_audio_operation_get(&pending,loader,keys[0],&op) ||
         cup_aot_title_audio_operation_get(&pending,loader,keys[1],&op) ||
         cup_title_audio_finish(bank,&cache,&pending,keys[1],option,c,clip,dispatch,&p)) return 0;
-    return p.calls==1;
+    if (p.calls!=1 || bank->entries[0].handle) return 0;
+    CupTitleAudioSdQueue queue={0};
+    CupTitleAudioSdJob job={0};
+    CupTitleAudioIterator it={0};
+    SdProbe sd={{bank,&cache,&pending,keys[0],option,wrong,0,handler,0},0,0};
+    const CupTitleAudioSdEngine engine={&sd,sd_read,sd_write,sd_native,sd_unload,sd_dispatch};
+    if (!cup_title_audio_sd_queue_bind(&queue,bank,&cache,&pending,directory,work,&engine) ||
+        cup_title_audio_sd_iterator_bind(&job,&queue,&it,keys[0],option,c) ||
+        !cup_title_audio_sd_iterator_bind(&job,&queue,&it,keys[0],option,wrong)) {
+        fputs("SD iterator bind failed\n",stderr); return 0;
+    }
+    if (cup_aot_title_audio_iterator_step(&it,1)!=CUP_TITLE_AUDIO_WAIT || sd.counter!=2 || sd.policy!=1 ||
+        bank->entries[0].handle || cup_aot_title_audio_iterator_step(&it,2)!=CUP_TITLE_AUDIO_WAIT ||
+        !cup_title_audio_sd_queue_pump(&queue,2) || sd.counter!=1 || sd.policy!=1) {
+        fputs("SD bundle wait failed\n",stderr); return 0;
+    }
+    if (cup_aot_title_audio_iterator_step(&it,3)!=CUP_TITLE_AUDIO_WAIT || bank->entries[0].handle ||
+        !cup_title_audio_sd_queue_pump(&queue,2) || bank->entries[0].handle ||
+        !cup_title_audio_sd_queue_pump(&queue,3) || !bank->entries[0].handle) {
+        fputs("SD clip wait failed\n",stderr); return 0;
+    }
+    if (cup_aot_title_audio_iterator_step(&it,4)!=CUP_TITLE_AUDIO_DONE || sd.counter ||
+        sd.policy!=2 || sd.finish.calls!=1 || sd.finish.clip!=bank->entries[0].handle ||
+        cup_aot_title_audio_operation_get(&pending,loader,keys[0],&op)) {
+        fputs("SD clip completion failed\n",stderr); return 0;
+    }
+    return 1;
 }
 #endif
 
@@ -443,7 +495,7 @@ int main(int argc,char **argv) {
     if (!cup_title_audio_clip_bank_bind_playback(&clip_bank,published,&native_binding) ||
         native_binding.source!=request.row || native_binding.clip!=published || opens || calls) return 41;
 #ifdef CUP_TEST_FINISH
-    if (!finish_test(&clip_bank,published) || opens || calls) return 42;
+    if (!finish_test(&clip_bank,published,argv[3],&w) || opens || calls) return 42;
 #endif
     unsigned char *native_decoy=cup_rt_new(CUP_TITLE_AUDIO_CLIP_HANDLE,12);
     if (!native_decoy || !cup_u_register(native_decoy,native_decoy)) return 34;
