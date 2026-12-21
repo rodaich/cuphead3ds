@@ -281,12 +281,16 @@ def prepare(installation,output,*,bundle_root=None,methods=None,arm11_cc=None,
                                                      crunch_decoder,scratch,generated,output/"sd")
                 if link_opening_core:
                     from . import cuphead_local_opening_link as link
+                    from . import cuphead_title_update as title_update
                     phase="opening_runtime"
                     programs=tuple(generated/name for name in OPENING_PROGRAMS.values() if name.endswith(".c"))
                     track_units=tuple(sorted(music.glob("music-[0-9][0-9][0-9][0-9].c")))
                     need(0<len(track_units)<=64 and tuple(x.name for x in track_units)==
                          tuple(f"music-{i:04}.c" for i in range(len(track_units))),phase)
-                    scene_units=(generated/"boot-scene.c",generated/"boot-sprites.c",
+                    title_update_unit=generated/"title-update.c"
+                    with title_update_unit.open("x",encoding="ascii") as out:
+                        out.write(title_update.source(assembly))
+                    scene_units=(generated/"boot-scene.c",generated/"boot-sprites.c",title_update_unit,
                                  boot_pages/"boot-page-catalog.c",private/"title-source.c",
                                  private/"title-sprites.c",private/"title-preload-names.c",
                                  private/"title-bundle-catalog.c",pages/"title-page-catalog.c",
