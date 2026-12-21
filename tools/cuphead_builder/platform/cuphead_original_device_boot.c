@@ -32,10 +32,29 @@ static int asset(void *opaque,uint32_t type,const unsigned char *key,unsigned ch
     return live(d) && d->assets.load_asset(d->assets.context,type,key,option,out)==1;
 }
 
+int cup_original_device_boot_opening_start_scope(const CupOriginalDeviceBoot *d,
+    uint32_t g,uint32_t epoch,uint32_t frame)
+{
+    return live(d) && g && g==d->generation && epoch && epoch==d->session.boot_epoch &&
+        epoch==cup_u_scene_membership_world_epoch(g) && frame && frame==d->session.frame &&
+        frame==d->timing_frame && epoch==d->timing_epoch && d->input_scope_busy && d->session.busy &&
+        d->session.phase==CUP_ORIGINAL_BOOT_OPENING && !d->opening_drawing &&
+        d->opening_start_revision && d->opening_start_revision==cup_u_scene_membership_world_revision(g);
+}
+
 static int frame_input(void *opaque,const Cup3dsHidSample *sample)
 {
     CupOriginalDeviceBoot *d=opaque;
-    return live(d) && d->session.busy && d->frame_input(d->frame_context,sample)==1 && live(d);
+    if (!live(d) || !d->session.busy || d->opening_start_revision ||
+        d->frame_input(d->frame_context,sample)!=1 || !live(d)) return 0;
+    if (d->session.phase!=CUP_ORIGINAL_BOOT_OPENING || !d->schedule_opening) return 1;
+    const uint32_t g=sample->generation,e=d->session.boot_epoch,f=sample->frame;
+    d->opening_start_revision=cup_u_scene_membership_world_revision(g);
+    const int ok=cup_original_device_boot_opening_start_scope(d,g,e,f) &&
+        d->schedule_opening(d->frame_context,g,e,f)==1 &&
+        cup_original_device_boot_opening_start_scope(d,g,e,f);
+    d->opening_start_revision=0;
+    return ok;
 }
 
 static int title_frame_live(const CupOriginalDeviceBoot *d,uint32_t g,uint32_t epoch,uint32_t frame)
@@ -148,7 +167,7 @@ int cup_original_device_boot_open(CupOriginalDeviceBoot *d,const CupOriginalDevi
 #ifdef __3DS__
     /* The checked original device path must keep CheckResources independent
        of drawing and cannot fall back to a fixture render capability. */
-    if (!v->opening.resources.check || !v->opening.resources.context ||
+    if (!v->schedule_opening || !v->opening.resources.check || !v->opening.resources.context ||
         !v->opening.effects || !v->opening.effects_context || !v->opening.camera_effect) return 0;
 #endif
     d->attempted=1;
@@ -159,6 +178,7 @@ int cup_original_device_boot_open(CupOriginalDeviceBoot *d,const CupOriginalDevi
     d->opening_services=v->opening;
     d->frame_context=v->context;
     d->frame_input=v->input;
+    d->schedule_opening=v->schedule_opening;
     d->select_input=v->select_input;
     d->draw_before_effect=v->draw_before_effect;
     d->draw_before_effect_context=v->draw_before_effect_context?v->draw_before_effect_context:v->context;

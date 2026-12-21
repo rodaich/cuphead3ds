@@ -44,7 +44,9 @@ int cup_startup_provider_mount_3ds_close(CupStartupProviderMount3ds *,CupOrigina
  * Leave opening.resources empty until the effect-chain bind publishes the
  * same Grain owner used by the split original clone. The camera lifecycle
  * bridge requires observed original Awake/OnEnable order and a separate
- * pre-update dispatch for grain Start. Startup mount owns draw_before_effect
+ * pre-update dispatch for grain Start. Bind schedule_opening and dispatch
+ * witnessed Start events through cup_opening_pipeline_3ds_start before
+ * the opening coroutine; never schedule a Start from rendering. Startup mount owns draw_before_effect
  * on the same surfaces as the effect pass. Supply observe_before_effect
  * only for a complete witnessed clear-only pass, or render_before_effect
  * for a complete live original camera submission. The direct route also

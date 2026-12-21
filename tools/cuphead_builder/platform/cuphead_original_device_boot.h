@@ -43,6 +43,10 @@ typedef struct {
     void *context;
     int (*prepare)(void *,const CupVerifiedSceneForestInstance *);
     int (*input)(void *,const Cup3dsHidSample *);
+    /* Schedule eligible original opening Start calls after HID publication
+     * and before the original boot coroutine/update phase. The provider
+     * supplies the witnessed ordering and may have no eligible events. */
+    int (*schedule_opening)(void *,uint32_t,uint32_t,uint32_t);
     /* Authenticates the live managed receiver and already-bound original
      * map (registered by cup_3ds_rewired_digital_bind) for this frame. No-Rewired is explicit, only before active title,
      * and must not publish a profile. The selector must not run scene code. */
@@ -90,6 +94,7 @@ typedef struct CupOriginalDeviceBoot {
     CupOpeningSceneFrameServices opening_services;
     void *frame_context;
     int (*frame_input)(void *,const Cup3dsHidSample *);
+    int (*schedule_opening)(void *,uint32_t,uint32_t,uint32_t);
     CupDeviceBootSelectInput select_input;
     int (*draw_before_effect)(void *,uint32_t,uint32_t,uint32_t);
     void *draw_before_effect_context; /* NULL retains the common frame context */
@@ -103,7 +108,7 @@ typedef struct CupOriginalDeviceBoot {
     CupStartPreload assets;
     int (*preload_ready)(void *,uint32_t,const CupTitlePreloadCatalog *);
     unsigned char *owners[CUP_TITLE_FOREST_LIMIT],*components[CUP_TITLE_FOREST_LIMIT];
-    uint32_t generation,timing_frame,timing_epoch,before_effect_revision;
+    uint32_t generation,timing_frame,timing_epoch,before_effect_revision,opening_start_revision;
     CupDeviceBootFrameTiming timing;
     CupDeviceTitleAudio title_audio;
     uint8_t attempted,opening_drawing,opening_sprite_preparing,input_scope_busy,title_drawing,title_sprite_pass,title_update_scope,title_update_state;
@@ -114,6 +119,10 @@ typedef struct CupOriginalDeviceBoot {
 int cup_original_device_boot_open(CupOriginalDeviceBoot *,const CupOriginalDeviceBootServices *);
 int cup_original_device_boot_tick(CupOriginalDeviceBoot *,const Cup3dsHidSample *);
 int cup_original_device_boot_load(CupOriginalDeviceBoot *);
+/* Scoped to the pre-update opening scheduler, with the exact live arena,
+ * world revision and frame. Never callable from draw or coroutine work. */
+int cup_original_device_boot_opening_start_scope(const CupOriginalDeviceBoot *,
+    uint32_t generation,uint32_t epoch,uint32_t frame);
 /* Only from schedule_title, once per admitted frame. Uses the published
  * authored StartScreen, not a caller-supplied receiver; inactive or
  * disabled scripts are skipped according to Unity behaviour state. */

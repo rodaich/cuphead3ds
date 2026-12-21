@@ -15,7 +15,7 @@ static CupOriginalDeviceBoot device;
 #define title_loader device.title
 static unsigned char *boot,*boot_owner,*boot_transform,*boot_camera,*title_owner,*title_transform,*title_renderer;
 static unsigned char *title_sprite,*title_material,*title_screen;
-static uint32_t schedules,title_updates;
+static uint32_t schedules,title_updates,opening_schedules;
 static CupBoundSpriteLinks title_links;
 static uint32_t awake_count, inputs, draws, label, activated, delta_calls, hydration, retired, materialized, retire_attempts;
 static unsigned char *wait;
@@ -78,11 +78,26 @@ static int input(void *opaque,const Cup3dsHidSample *sample)
     if (sample->frame==3u && mode==3u) device_pipeline.flow.grain.receiver=0;
     return 1;
 }
+static int schedule_opening(void *opaque,uint32_t g,uint32_t e,uint32_t f)
+{
+    uint32_t held=0;
+    CupDeviceBootFrameTiming time={0};
+    if (opaque!=&inputs || f!=inputs || e!=1u || ++opening_schedules!=f ||
+        !cup_original_device_boot_opening_start_scope(&device,g,e,f) ||
+        cup_original_device_boot_opening_start_scope(&device,g,e,f+1u) ||
+        cup_original_device_boot_opening_start_scope(&device,g,e+1u,f) ||
+        !cup_original_device_boot_read_frame_timing(&device,g,f,&time) ||
+        !cup_rt_rewired_get_button(authored_profile.receiver,19u,CUP_REWIRED_BUTTON_HELD,&held) || !held)
+        return 0;
+    return 1;
+}
+
 static int draw(void *opaque,uint32_t g,uint32_t epoch,uint32_t frame,uint32_t scene)
 {
     uint32_t held=0;
     if (!cup_rt_rewired_get_button(authored_profile.receiver,19u,CUP_REWIRED_BUTTON_HELD,&held) || !held ||
-        opaque!=&inputs || g!=cup_rt_generation() || epoch!=scene+1u || frame!=inputs || scene>1)
+        opaque!=&inputs || g!=cup_rt_generation() || epoch!=scene+1u || frame!=inputs || scene>1 ||
+        cup_original_device_boot_opening_start_scope(&device,g,epoch,frame) || (!scene && opening_schedules!=frame))
         return 0;
     ++draws;
     label=scene;
@@ -656,6 +671,7 @@ int main(int argc,char **argv)
     svc.opening_resolve_asset=resolve_boot;
     svc.opening_resolve_context=&boot_sprite;
     svc.input=input;
+    svc.schedule_opening=schedule_opening;
     svc.select_input=select_input;
     authored_profile=(CupRewiredButtonProfile){cup_rt_new(CUP_REWIRED_PLAYER_TAG,4u),authored_actions,1};
     if (!cup_3ds_rewired_digital_bind(g,&authored_profile,authored_mapping,1)) return 32;
@@ -684,6 +700,9 @@ int main(int argc,char **argv)
     bad_audio.title_audio.retire=0;
     if (cup_original_device_boot_open(&device,&bad_audio) || device.attempted) return 38;
 #ifdef __3DS__
+    CupOriginalDeviceBootServices missing_schedule=svc;
+    missing_schedule.schedule_opening=NULL;
+    if (cup_original_device_boot_open(&device,&missing_schedule) || device.attempted) return 41;
     CupOriginalDeviceBootServices missing_resources=svc;
     missing_resources.opening.resources=(CupOpeningRenderResources){0};
     if (cup_original_device_boot_open(&device,&missing_resources) || device.attempted) return 39;

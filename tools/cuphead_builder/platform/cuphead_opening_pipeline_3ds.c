@@ -66,3 +66,24 @@ int cup_opening_pipeline_3ds_close(CupOpeningPipeline3ds *p)
     p->busy=0;
     return ok;
 }
+
+int cup_opening_pipeline_3ds_start(CupOpeningPipeline3ds *p,CupOpeningCameraLifecycle *l,
+    uint32_t g,uint32_t epoch,uint32_t frame,uint32_t event)
+{
+    if (!p || p->owner!=p || p->busy || !p->ready || p->closed ||
+        !l || l!=p->effects.chain.lifecycle || l->owner!=l ||
+        p->mount.owner!=&p->mount || !p->mount.draw || p->mount.draw->owner!=p->mount.draw) return 0;
+    CupOriginalDeviceBoot *boot=p->mount.draw->boot;
+    const CupOpeningOffscreen3ds *s=p->mount.draw->offscreen;
+    if (!s || s!=p->mount.pass.offscreen || s->owner!=s || s->busy ||
+        s->camera!=l->instance || !cup_original_device_boot_opening_start_scope(boot,g,epoch,frame))
+        return 0;
+    p->busy=1;
+    int ok=0;
+    if (event==CUP_OPENING_START_GRAIN)
+        ok=cup_opening_camera_lifecycle_start(l,s->awake,s->layout,g,epoch,frame,l->effect)==1;
+    else if (event==CUP_OPENING_START_BLUR)
+        ok=cup_opening_camera_lifecycle_blur_start(l,s->awake,s->layout,g,epoch,frame,l->blur)==1;
+    p->busy=0;
+    return ok && cup_original_device_boot_opening_start_scope(boot,g,epoch,frame);
+}

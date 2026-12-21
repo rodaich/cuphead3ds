@@ -37,4 +37,10 @@ int cup_opening_pipeline_3ds_open(CupOpeningPipeline3ds *,CupOriginalDeviceBoot 
     CupOriginalDeviceBootServices *,CupOpeningDraw3ds *,CupOpeningSurfaces3ds *,
     const CupOpeningPipelineOps3ds *);
 int cup_opening_pipeline_3ds_close(CupOpeningPipeline3ds *);
+enum { CUP_OPENING_START_GRAIN=1, CUP_OPENING_START_BLUR=2 };
+/* Dispatch one original callback inside the device scheduler, on the exact
+ * mounted lifecycle and active camera. The scheduler owns event ordering
+ * and must invoke this only for an actually eligible scheduled component. */
+int cup_opening_pipeline_3ds_start(CupOpeningPipeline3ds *,CupOpeningCameraLifecycle *,
+    uint32_t generation,uint32_t epoch,uint32_t frame,uint32_t event);
 #endif

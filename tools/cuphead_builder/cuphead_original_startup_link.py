@@ -93,7 +93,7 @@ TARGET_VALIDATION=frozenset({"cup_opening_targets_3ds_read","cup_opening_targets
 CAMERA_ROUTES=frozenset({"cup_opening_draw_3ds_render","cup_opening_draw_3ds_settle",
     "cup_opening_draw_3ds_bind_source","cup_opening_draw_3ds_has_source","cup_opening_target_lease_reserve",
                          "cup_opening_target_lease_matches","cup_opening_target_lease_release"})
-OPENING_PIPELINE=frozenset({"cup_opening_pipeline_3ds_open","cup_opening_pipeline_3ds_close"})
+OPENING_PIPELINE=frozenset({"cup_opening_pipeline_3ds_open","cup_opening_pipeline_3ds_close","cup_opening_pipeline_3ds_start"})
 PRIVATE_PIPELINE_UNIT=PLATFORM/"cuphead_opening_pipeline_3ds.c"
 PRIVATE_STARTUP_CAMERA_UNIT=PLATFORM/"cuphead_opening_startup_mount_3ds.c"
 PRIVATE_CAMERA_UNIT=PLATFORM/"cuphead_opening_camera_pass_3ds_private.c"
@@ -128,7 +128,7 @@ TITLE_AUDIO_OPERATIONS={
     "cup_aot_title_audio_operation_remove","cup_aot_title_audio_operation_unattached",
 }
 DEVICE_BOOT=frozenset({"cup_original_device_boot_open","cup_original_device_boot_tick",
-                       "cup_original_device_boot_load",TITLE_FRAME_DISPATCH})
+                       "cup_original_device_boot_load","cup_original_device_boot_opening_start_scope",TITLE_FRAME_DISPATCH})
 TITLE_LOADER=frozenset({"cup_original_title_loader_bind","cup_original_title_loader_step"})
 BOOT_SESSION=frozenset({"cup_original_boot_session_open","cup_original_boot_session_step",
                         "cup_original_boot_session_request_title","cup_original_boot_session_publish_title",
@@ -164,7 +164,7 @@ ROLES={
         {"cup_aot_title_audio_cache_initialize"} |
         {x for x in TITLE_AUDIO_OPERATIONS if x.endswith(("_initialize",))}),
 }
-SCHEMA="cuphead-original-startup-link-v64"
+SCHEMA="cuphead-original-startup-link-v65"
 ARM_EXPORT=re.compile(r"^(?:[0-9a-fA-F]+\s+)?([A-Za-z])\s+([A-Za-z_.$][\w.$@]*)$")
 SHA=re.compile(r"[0-9a-f]{64}")
 

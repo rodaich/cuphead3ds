@@ -7,6 +7,10 @@ static CupOriginalDeviceBootServices svc;
 static CupOpeningDraw3ds draw;
 static CupOpeningSurfaces3ds surf;
 static CupOpeningCameraLifecycle life;
+static CupOpeningCameraInstance instance;
+static CupBootRendererAwakeState awake;
+static CupBootRendererSetupLayout layout;
+static unsigned scope_ok,grain_starts,blur_starts;
 static unsigned char bytes[3],wrappers[3];
 static unsigned opened,retired,stages,fail_texture,fail_effect,hold,fail_retire,live_renderer;
 static int describe(void *c,const CupOpeningCpuTicket *t,const CupOpeningSampleRoute *r,
@@ -14,6 +18,24 @@ static int describe(void *c,const CupOpeningCpuTicket *t,const CupOpeningSampleR
 { (void)c;(void)t;(void)r;(void)tex;(void)o; assert(0); return 0; }
 static int attest(void *c,const CupOpeningSceneTargets *t,uint32_t *o)
 { (void)c;(void)t;(void)o; assert(0); return 0; }
+
+int cup_original_device_boot_opening_start_scope(const CupOriginalDeviceBoot *b,
+    uint32_t g,uint32_t e,uint32_t f)
+{ return scope_ok && b==&boot && g==7 && e==3 && f==19; }
+
+int cup_opening_camera_lifecycle_start(CupOpeningCameraLifecycle *l,const CupBootRendererAwakeState *a,
+    const CupBootRendererSetupLayout *s,uint32_t g,uint32_t e,uint32_t f,unsigned char *r)
+{
+    assert(l==&life && a==&awake && s==&layout && g==7 && e==3 && f==19 && r==wrappers);
+    assert(!cup_opening_pipeline_3ds_start(&pipe,l,g,e,f,CUP_OPENING_START_GRAIN));
+    return ++grain_starts==1;
+}
+int cup_opening_camera_lifecycle_blur_start(CupOpeningCameraLifecycle *l,const CupBootRendererAwakeState *a,
+    const CupBootRendererSetupLayout *s,uint32_t g,uint32_t e,uint32_t f,unsigned char *r)
+{
+    assert(l==&life && a==&awake && s==&layout && g==7 && e==3 && f==19 && r==wrappers+1);
+    return ++blur_starts==1;
+}
 
 int cup_opening_rt_camera_3ds_bind(CupOpeningRtCamera3ds *r,CupOpeningRtBank3ds *b,void *g,
     CupOpeningDescribeCameraSource d,CupOpeningAttestPlain a)
@@ -66,7 +88,7 @@ int cup_original_opening_startup_mount_3ds(CupOpeningStartupMount3ds *m,
         o->settle_before_effect==(live_renderer?settle:NULL) &&
         o->observation_context==(live_renderer?(void *)&life:(void *)&boot) &&
         opened==3 && stages==0);
-    m->owner=m; ++stages; return 1;
+    m->owner=m; m->draw=d; m->pass.offscreen=&s->offscreen; ++stages; return 1;
 }
 int cup_original_opening_startup_unmount_3ds(CupOpeningStartupMount3ds *m)
 { assert(m==&pipe.mount); if (hold) return 0; m->owner=0; return 1; }
@@ -94,6 +116,7 @@ int cup_original_opening_effects_3ds_bind(CupOpeningEffects3ds *e,CupOpeningCame
 {
     assert(e==&pipe.effects && p==&pipe.mount.pass && l==&life && o->context==&pipe.targets &&
         svc_out==&svc.opening && stages++==4);
+    e->chain.lifecycle=l;
     return !fail_effect;
 }
 int main(void)
@@ -103,6 +126,10 @@ int main(void)
         .observe_before_effect=observe,.observation_context=&boot},
         .effects={.context=&life},.lifecycle=&life,.intermediate={.rgba=&bytes[1]},
         .source_state={0,7,0,0,3},.intermediate_state={0,7,1,1,2},.terminal_state={0,7,0,2,1}};
+    draw.owner=&draw; draw.boot=&boot; draw.offscreen=&surf.offscreen;
+    surf.offscreen.owner=&surf.offscreen; surf.offscreen.camera=&instance;
+    surf.offscreen.awake=&awake; surf.offscreen.layout=&layout;
+    life.owner=&life; life.instance=&instance; life.effect=wrappers; life.blur=wrappers+1;
     ops.mount.render_before_effect=render;
     assert(!cup_opening_pipeline_3ds_open(&pipe,&boot,&svc,&draw,&surf,&ops) && !pipe.owner && !opened);
     ops.mount.render_before_effect=NULL;
@@ -123,6 +150,16 @@ int main(void)
         fail_texture=mode==2?2:0; fail_effect=mode==1;
         assert(cup_opening_pipeline_3ds_open(&pipe,&boot,&svc,&draw,&surf,&ops)==ready);
         assert(stages==(mode==2?0:5) && pipe.ready==ready);
+        if (mode==0) {
+            assert(!cup_opening_pipeline_3ds_start(&pipe,&life,7,3,19,CUP_OPENING_START_GRAIN));
+            scope_ok=1;
+            assert(!cup_opening_pipeline_3ds_start(&pipe,&life,7,3,20,CUP_OPENING_START_BLUR));
+            assert(!cup_opening_pipeline_3ds_start(&pipe,&life,7,3,19,0));
+            assert(cup_opening_pipeline_3ds_start(&pipe,&life,7,3,19,CUP_OPENING_START_GRAIN));
+            assert(cup_opening_pipeline_3ds_start(&pipe,&life,7,3,19,CUP_OPENING_START_BLUR));
+            scope_ok=0;
+            assert(grain_starts==1 && blur_starts==1);
+        }
         assert(!cup_opening_pipeline_3ds_open(&pipe,&boot,&svc,&draw,&surf,&ops));
         CupOpeningPipeline3ds copy=pipe;
         assert(!cup_opening_pipeline_3ds_close(&copy));
