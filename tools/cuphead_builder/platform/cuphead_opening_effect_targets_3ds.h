@@ -41,6 +41,8 @@ typedef struct {
        wrapper only. Its independent describe_target must read the result,
        not an expected value from the managed call. */
     int (*set_target_filter)(void *,const CupOpeningSceneTargets *,const CupOpeningRtState3ds *,uint32_t);
+    /* Optional separate owner for the sampled RenderTexture callbacks. */
+    void *target_context;
 } CupOpeningEffectRenderer3ds;
 
 struct CupOpeningGrainScope3ds;

@@ -127,10 +127,11 @@ static int observe(void *ctx,const CupOpeningSceneTargets *t,uint8_t *n,uint8_t 
     if (count==2) order[1]=CUP_OPENING_EFFECT_BLUR;
     return 1;
 }
+static unsigned target_owner;
 static int describe_target(void *ctx,const CupOpeningSceneTargets *t,const CupOpeningChainTarget *target,
     CupOpeningRtState3ds *out)
 {
-    assert(ctx==&count && t==&scene.targets && target && target->texture && target->backing);
+    assert(ctx==&target_owner && t==&scene.targets && target && target->texture && target->backing);
     *out=(CupOpeningRtState3ds){*target,t->generation,t->epoch,t->frame,
         registry.scene_revision+observed_revision_delta,400,240,claimed_format,CUP_OPENING_RT_PROOF,
         0,1,1};
@@ -145,7 +146,7 @@ static int describe_target(void *ctx,const CupOpeningSceneTargets *t,const CupOp
 static int set_target_filter(void *ctx,const CupOpeningSceneTargets *t,
     const CupOpeningRtState3ds *prior,uint32_t value)
 {
-    assert(ctx==&count && t==&scene.targets && prior && value==1 &&
+    assert(ctx==&target_owner && t==&scene.targets && prior && value==1 &&
            prior->target.texture==received_from && prior->target.texture!=received_to &&
            prior->frame==t->frame && prior->epoch==t->epoch &&
            prior->generation==t->generation && prior->revision==registry.scene_revision);
@@ -245,7 +246,7 @@ int main(void)
     CupOpeningCameraPass3ds p={.owner=&p,.cpu=&cpu,.scanout=&scanout,.offscreen=&offscreen,
         .attest_plain=attest,.source=raster(buf[0])};
     CupOpeningEffectTargets3ds s={0},alias={0};
-    const CupOpeningEffectRenderer3ds renderer={&count,observe,grain_plain,draw_blur,&pool,&blur_material,player_flag,player_data,describe_target,set_target_filter};
+    const CupOpeningEffectRenderer3ds renderer={&count,observe,grain_plain,draw_blur,&pool,&blur_material,player_flag,player_data,describe_target,set_target_filter,&target_owner};
     CupOpeningChainOps v={0},bad={0};
     CupOpeningRasterSurface mid=raster(intermediate),bad_mid=raster(buf[6]+16);
     CupOpeningEffectRenderer3ds missing=renderer;

@@ -42,4 +42,25 @@ int cup_opening_rt_bank_3ds_describe(void *,const CupOpeningSceneTargets *,
     const CupOpeningChainTarget *,CupOpeningRtState3ds *);
 int cup_opening_rt_bank_3ds_set_filter(void *,const CupOpeningSceneTargets *,
     const CupOpeningRtState3ds *,uint32_t);
+/* Bank and original camera graphics authority use different contexts.
+ * Keep the route stable from startup mount through shutdown; the bank
+ * can be initialized after the mount gives it exclusive surface rows. */
+typedef struct CupOpeningRtCamera3ds {
+    const struct CupOpeningRtCamera3ds *owner;
+    CupOpeningRtBank3ds *bank;
+    void *graphics;
+    CupOpeningDescribeCameraSource describe;
+    CupOpeningAttestPlain attest;
+} CupOpeningRtCamera3ds;
+int cup_opening_rt_camera_3ds_bind(CupOpeningRtCamera3ds *,CupOpeningRtBank3ds *,void *,
+    CupOpeningDescribeCameraSource,CupOpeningAttestPlain);
+int cup_opening_rt_camera_3ds_describe(void *,const CupOpeningCpuTicket *,
+    const CupOpeningSampleRoute *,const unsigned char *,CupOpeningCameraSourceBinding *);
+int cup_opening_rt_camera_3ds_attest(void *,const CupOpeningSceneTargets *,uint32_t *);
+int cup_opening_rt_camera_3ds_resolve(void *,const CupOpeningCameraComponents *,uint32_t,uint32_t,uint32_t,
+    unsigned char **,unsigned char **,const CupOpeningRasterSurface **);
+/* Fill only the texture callbacks. Other original scene services keep
+ * their provider context. Configure before effect-targets bind, never live. */
+int cup_opening_rt_camera_3ds_effect_renderer(const CupOpeningRtCamera3ds *,
+    CupOpeningEffectRenderer3ds *);
 #endif

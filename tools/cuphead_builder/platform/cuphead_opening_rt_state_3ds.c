@@ -144,3 +144,54 @@ int cup_opening_rt_bank_3ds_set_filter(void *ctx,const CupOpeningSceneTargets *t
     entry->filter=(uint8_t)value;
     return 1;
 }
+
+int cup_opening_rt_camera_3ds_bind(CupOpeningRtCamera3ds *route,CupOpeningRtBank3ds *bank,
+    void *graphics,CupOpeningDescribeCameraSource describe,CupOpeningAttestPlain attest)
+{
+    if (!route || route->owner || !bank || bank->owner || !graphics ||
+        graphics==(void *)route || graphics==(void *)bank || !describe || !attest ||
+        describe==cup_opening_rt_camera_3ds_describe || attest==cup_opening_rt_camera_3ds_attest)
+        return 0;
+    *route=(CupOpeningRtCamera3ds){route,bank,graphics,describe,attest};
+    return 1;
+}
+
+static int camera_route_ready(const CupOpeningRtCamera3ds *r)
+{
+    return r && r->owner==r && r->bank && r->bank->owner==r->bank &&
+        r->bank->generation==cup_rt_generation() && r->bank->registry->owner==r->bank->registry;
+}
+
+int cup_opening_rt_camera_3ds_describe(void *ctx,const CupOpeningCpuTicket *ticket,
+    const CupOpeningSampleRoute *sample,const unsigned char *texture,CupOpeningCameraSourceBinding *out)
+{
+    const CupOpeningRtCamera3ds *r=ctx;
+    return camera_route_ready(r) && r->describe(r->graphics,ticket,sample,texture,out)==1;
+}
+
+int cup_opening_rt_camera_3ds_attest(void *ctx,const CupOpeningSceneTargets *ticket,uint32_t *out)
+{
+    const CupOpeningRtCamera3ds *r=ctx;
+    return camera_route_ready(r) && r->attest(r->graphics,ticket,out)==1;
+}
+
+int cup_opening_rt_camera_3ds_resolve(void *ctx,const CupOpeningCameraComponents *camera,
+    uint32_t g,uint32_t e,uint32_t frame,unsigned char **source,unsigned char **destination,
+    const CupOpeningRasterSurface **surface)
+{
+    const CupOpeningRtCamera3ds *r=ctx;
+    return camera_route_ready(r) ? cup_opening_rt_bank_3ds_resolve(r->bank,camera,g,e,frame,
+        source,destination,surface) : 0;
+}
+
+int cup_opening_rt_camera_3ds_effect_renderer(const CupOpeningRtCamera3ds *r,
+    CupOpeningEffectRenderer3ds *renderer)
+{
+    if (!camera_route_ready(r) || !renderer || renderer->target_context ||
+        renderer->describe_target || renderer->set_target_filter ||
+        r->bank->registry->boot->attempted) return 0;
+    renderer->target_context=r->bank;
+    renderer->describe_target=cup_opening_rt_bank_3ds_describe;
+    renderer->set_target_filter=cup_opening_rt_bank_3ds_set_filter;
+    return 1;
+}

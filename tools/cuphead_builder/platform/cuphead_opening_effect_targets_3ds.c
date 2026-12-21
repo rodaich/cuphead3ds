@@ -90,11 +90,16 @@ static uint8_t wrap(uint8_t value)
     return value<sizeof native?native[value]:0;
 }
 
+static void *target_context(const CupOpeningEffectRenderer3ds *r)
+{
+    return r->target_context ? r->target_context : r->context;
+}
+
 static int describe_target(CupOpeningEffectTargets3ds *s,const CupOpeningSceneTargets *t,
     CupOpeningChainTarget target,const CupOpeningRasterSurface *surface,uint32_t revision,CupOpeningRtState3ds *out)
 {
     CupOpeningRtState3ds p={0};
-    return s->renderer.describe_target(s->renderer.context,t,&target,&p)==1 &&
+    return s->renderer.describe_target(target_context(&s->renderer),t,&target,&p)==1 &&
         p.proof==CUP_OPENING_RT_PROOF && /* one mip, one sample, exact checked backing */
         same_target(target,p.target) && p.generation==t->generation && p.epoch==t->epoch &&
         p.frame==t->frame && p.revision==revision && p.format==0u && /* original ARGB32 */
@@ -360,7 +365,7 @@ static int blur_set_filter(void *v,unsigned char *source,uint32_t filter)
     const int ok=describe_target(s,ticket,prior.target,b->source,prior.revision,&before) &&
         before.filter==prior.filter && before.wrap_u==prior.wrap_u && before.wrap_v==prior.wrap_v &&
         blur_current(b) &&
-        s->renderer.set_target_filter(s->renderer.context,ticket,&before,filter)==1 &&
+        s->renderer.set_target_filter(target_context(&s->renderer),ticket,&before,filter)==1 &&
         blur_current(b) &&
         describe_target(s,ticket,prior.target,b->source,prior.revision,&after) &&
         after.filter==filter && after.wrap_u==prior.wrap_u && after.wrap_v==prior.wrap_v &&

@@ -253,7 +253,7 @@ class OriginalStartupLinkTests(unittest.TestCase):
                     "\n".join(f"         U {x}" for x in refs)).encode("ascii")
         with patch.object(link,"invoke",side_effect=table):
             link.validate_roles(roles,"nm",title_pages=True)
-            for symbol in link.TITLE_DISPLAY | link.OPENING_PRESENT | link.RT_BANK | {link.STARTUP_CAMERA_UNMOUNT}:
+            for symbol in link.TITLE_DISPLAY | link.OPENING_PRESENT | link.RT_PROVIDER | {link.STARTUP_CAMERA_UNMOUNT}:
                 with self.subTest(symbol=symbol):
                     omitted.add(symbol)
                     with self.assertRaisesRegex(link.StartupLinkError,"startup_provider_incomplete"):
@@ -276,6 +276,11 @@ class OriginalStartupLinkTests(unittest.TestCase):
             with patch.object(link,"invoke",return_value=symbols):
                 link_map.write_text("\n".join(lines.values()),encoding="ascii")
                 link.check_link(elf,link_map,"nm",title_pages=True)
+                for nested in link.RT_BANK_CORE - link.RT_PROVIDER:
+                    with self.subTest(nested=nested):
+                        link_map.write_text("\n".join(v for k,v in lines.items() if k!=nested),encoding="ascii")
+                        with self.assertRaisesRegex(link.StartupLinkError,"startup_original_symbol_missing_from_link_map"):
+                            link.check_link(elf,link_map,"nm",title_pages=True)
                 del lines["cup_original_title_page_meshes"]
                 link_map.write_text("\n".join(lines.values()),encoding="ascii")
                 with self.assertRaisesRegex(link.StartupLinkError,"startup_original_symbol_missing_from_link_map"):

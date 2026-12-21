@@ -38,10 +38,30 @@ int cup_opening_targets_3ds_plain_destination(void *ctx,const CupOpeningSceneTar
     return 1;
 }
 
+static unsigned graphics;
+static int describe(void *ctx,const CupOpeningCpuTicket *t,const CupOpeningSampleRoute *r,
+    const unsigned char *texture,CupOpeningCameraSourceBinding *out)
+{
+    assert(ctx==&graphics && t && r && texture && out);
+    ++graphics;
+    return 1;
+}
+static int attest(void *ctx,const CupOpeningSceneTargets *t,uint32_t *out)
+{
+    assert(ctx==&graphics && t==&ticket && out);
+    *out=42;
+    return 1;
+}
+
 int main(void)
 {
     CupOpeningRt3ds s={0},i={0},d={0};
     CupOpeningRtBank3ds bank={0};
+    CupOpeningRtCamera3ds route={0};
+    CupOpeningEffectRenderer3ds renderer={.context=&boot};
+    assert(!cup_opening_rt_camera_3ds_bind(&route,&bank,0,describe,attest));
+    assert(cup_opening_rt_camera_3ds_bind(&route,&bank,&graphics,describe,attest));
+    assert(!cup_opening_rt_camera_3ds_effect_renderer(&route,&renderer));
     CupOpeningRasterSurface src=rows(0),mid=rows(1),dst=rows(2);
     assert(!cup_opening_rt_3ds_open(&s,&src,0,0,0,1,2) && !allocs);
     assert(cup_opening_rt_3ds_open(&s,&src,0,CUP_OPENING_RT_PROOF,0,1,2));
@@ -53,6 +73,16 @@ int main(void)
         .boot=&boot,.scene_revision=revision,.source_rows=buf[0],.surfaces=&surfaces};
     assert(!cup_opening_rt_bank_3ds_bind_mounted(&bank,&registry,&s,&i,&i));
     assert(cup_opening_rt_bank_3ds_bind_mounted(&bank,&registry,&s,&i,&d));
+    CupOpeningRtCamera3ds copy=route;
+    uint32_t proof=0;
+    CupOpeningCpuTicket cpu={0};
+    CupOpeningSampleRoute sample={0};
+    CupOpeningCameraSourceBinding binding={0};
+    assert(!cup_opening_rt_camera_3ds_describe(&copy,&cpu,&sample,s.wrapper,&binding));
+    assert(cup_opening_rt_camera_3ds_describe(&route,&cpu,&sample,s.wrapper,&binding) && graphics==1);
+    assert(cup_opening_rt_camera_3ds_attest(&route,&ticket,&proof) && proof==42);
+    assert(cup_opening_rt_camera_3ds_effect_renderer(&route,&renderer) && renderer.context==&boot &&
+        renderer.target_context==&bank && !cup_opening_rt_camera_3ds_effect_renderer(&route,&renderer));
     boot.opening_drawing=1;
     boot.session.busy=1;
     boot.session.phase=CUP_ORIGINAL_BOOT_OPENING;
@@ -68,7 +98,7 @@ int main(void)
     surfaces.destination=mid;
     assert(!cup_opening_rt_bank_3ds_resolve(&bank,&camera,generation,2,11,&source,&destination,&surface));
     surfaces.destination=dst;
-    assert(cup_opening_rt_bank_3ds_resolve(&bank,&camera,generation,2,11,&source,&destination,&surface)
+    assert(cup_opening_rt_camera_3ds_resolve(&route,&camera,generation,2,11,&source,&destination,&surface)
         ==CUP_OPENING_TARGET_SURFACE_OWNED && source==s.wrapper && destination==d.wrapper && !surface);
     registry.resolving=0;
     boot.opening_drawing=0;
@@ -86,7 +116,7 @@ int main(void)
     assert(!cup_opening_rt_bank_3ds_set_filter(&bank,&copied,&prior,1));
     try=prior; try.wrap_u=0;
     assert(!cup_opening_rt_bank_3ds_set_filter(&bank,&ticket,&try,1));
-    assert(cup_opening_rt_bank_3ds_set_filter(&bank,&ticket,&prior,1));
+    assert(renderer.set_target_filter(renderer.target_context,&ticket,&prior,1));
     assert(!cup_opening_rt_bank_3ds_set_filter(&bank,&ticket,&prior,0));
     assert(cup_opening_rt_bank_3ds_describe(&bank,&ticket,&a,&after) && after.filter==0);
     assert(cup_opening_rt_bank_3ds_describe(&bank,&ticket,&b,&after) && after.filter==1 && after.wrap_v==3);
@@ -98,6 +128,7 @@ int main(void)
     assert(!cup_opening_rt_bank_3ds_describe(&bank,&ticket,&b,&after));
     lease.held.frame=0;
     assert(cup_opening_rt_bank_3ds_unbind(&bank));
+    assert(!cup_opening_rt_camera_3ds_attest(&route,&ticket,&proof));
     assert(cup_opening_rt_3ds_close(&i) && cup_opening_rt_3ds_close(&s) && cup_opening_rt_3ds_close(&d) && !alive);
     return 0;
 }
