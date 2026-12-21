@@ -5,7 +5,13 @@
 #include "cuphead_opening_targets_3ds.h"
 #include "cuphead_opening_draw_3ds.h"
 
-typedef struct {
+typedef struct CupOpeningStartupMount3ds {
+    const struct CupOpeningStartupMount3ds *owner;
+    CupOriginalDeviceBootServices *services;
+    CupOpeningDraw3ds *draw;
+    CupOpeningSurfaces3ds *surfaces;
+    uint32_t generation;
+    uint8_t unmounting,closed;
     CupStartFxFile3ds file;
     CupStartFxTextureCache cache;
     CupOpeningCameraPass3ds pass;
@@ -32,11 +38,15 @@ typedef struct {
  * resource owner and original effects chain after success.
  *
  * Keep this mount, its actual services table and all borrowers stable until
- * SDK shutdown. Stop consumers and drain GPU work before unmounting the
- * registry and closing the file. On failed mount no frame services are
- * published; if the file remains owned, the provider must retry closing it
- * before releasing view/cache storage. Do not reuse the mount for a retry. */
+ * SDK shutdown. On failed mount no frame services are published; call the
+ * same unmount to retire any partial borrowers before releasing storage.
+ * Do not reuse the mount for another startup. */
 int cup_original_opening_startup_mount_3ds(CupOpeningStartupMount3ds *,
     CupOriginalDeviceBoot *,CupOriginalDeviceBootServices *,CupOpeningDraw3ds *,
     CupOpeningSurfaces3ds *,const CupOpeningStartupOps3ds *);
+/* Only after the engine stopped scheduling opening work. Drain the exact
+ * queue before detaching the registry and file; retain remaining borrowers
+ * on refusal. Does not close the separately owned page bank or surfaces.
+ * Call before either is destroyed. Idempotent after success. */
+int cup_original_opening_startup_unmount_3ds(CupOpeningStartupMount3ds *);
 #endif

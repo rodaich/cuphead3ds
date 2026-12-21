@@ -71,6 +71,7 @@ MATERIAL_ATTACH=frozenset({"cup_opening_fx_views_attach"})
 CAMERA_COMPOSE="cup_original_opening_camera_pass_3ds_bind"
 CAMERA_MOUNT="cup_original_opening_camera_pass_3ds_mount"
 STARTUP_CAMERA_MOUNT="cup_original_opening_startup_mount_3ds"
+STARTUP_CAMERA_UNMOUNT="cup_original_opening_startup_unmount_3ds"
 EFFECTS_MOUNT="cup_original_opening_effects_3ds_bind"
 EFFECT_TARGETS="cup_opening_effect_targets_3ds_bind"
 BLUR_POOL={"cup_opening_blur_pool_bind","cup_opening_blur_pool_close"}
@@ -125,10 +126,10 @@ ROLES={
     "startup-provider":(PROVIDER,
         (MANAGED-{"cup_aot_06000d9b","cup_aot_06000d9c","cup_boot_start_pipeline_bind_original"}) |
         {"cup_scene_destination_start","cup_scene_destination_step","cup_scene_destination_publish_forest",
-         CLONE_BIND,"cup_root_pack_forest_contract","cup_original_title_bind_sprites",SD_FX_CLOSE} |
-        SETTINGS_SESSION | {CAMERA_AWAKE,CAMERA_ASSET,"cup_original_opening_renderer_setup_layout"} | SDK_MOUNT | SDK_SURFACES | OPENING_PRESENT | {"cup_opening_draw_3ds_drain"} | BLUR_POOL | {STARTUP_CAMERA_MOUNT,EFFECTS_MOUNT,EFFECT_TARGETS,ORIGINAL_DRAW_MOUNT,"cup_3ds_rewired_digital_bind","cup_opening_targets_3ds_unmount", CAMERA_INSTANCE}),
+         CLONE_BIND,"cup_root_pack_forest_contract","cup_original_title_bind_sprites"} |
+        SETTINGS_SESSION | {CAMERA_AWAKE,CAMERA_ASSET,"cup_original_opening_renderer_setup_layout"} | SDK_MOUNT | SDK_SURFACES | OPENING_PRESENT | BLUR_POOL | {STARTUP_CAMERA_MOUNT,STARTUP_CAMERA_UNMOUNT,EFFECTS_MOUNT,EFFECT_TARGETS,ORIGINAL_DRAW_MOUNT,"cup_3ds_rewired_digital_bind", CAMERA_INSTANCE}),
 }
-SCHEMA="cuphead-original-startup-link-v43"
+SCHEMA="cuphead-original-startup-link-v44"
 ARM_EXPORT=re.compile(r"^(?:[0-9a-fA-F]+\s+)?([A-Za-z])\s+([A-Za-z_.$][\w.$@]*)$")
 SHA=re.compile(r"[0-9a-f]{64}")
 
@@ -195,7 +196,7 @@ def validate_roles(units,nm,*,title_pages=False):
         need(defs<=found and refs<=needed and "main" not in found and not (seen & found),
              "startup_"+role.replace("-","_")+"_incomplete")
         need(not (found & ENTRY_ADAPTER),"startup_entry_adapter_shadowed")
-        need(not (found & (SDK_OWNER | SDK_MOUNT | SDK_SURFACES | TITLE_DRAW_EXPORTS | OPENING_PRESENT | OPENING_RETIRE | {CAMERA_MOUNT,STARTUP_CAMERA_MOUNT})),"startup_sdk_mount_shadowed")
+        need(not (found & (SDK_OWNER | SDK_MOUNT | SDK_SURFACES | TITLE_DRAW_EXPORTS | OPENING_PRESENT | OPENING_RETIRE | {CAMERA_MOUNT,STARTUP_CAMERA_MOUNT,STARTUP_CAMERA_UNMOUNT})),"startup_sdk_mount_shadowed")
         seen.update(found)
 
 
@@ -354,7 +355,7 @@ def stage_checked(path,expected,destination,limit,label):
                 raise
 
 
-LINK_REQUIRED={CAMERA_COMPOSE,CAMERA_MOUNT,STARTUP_CAMERA_MOUNT,EFFECTS_MOUNT,EFFECT_TARGETS,ORIGINAL_DRAW_MOUNT} | TARGET_REGISTRATION | TARGET_VALIDATION | CAMERA_ROUTES | OPENING_PRESENT | OPENING_RETIRE | MATERIAL_RULES | MATERIAL_ATTACH | {"cup_opening_fx_material_owner_render"} | MANAGED | SETTINGS_METHODS | SETTINGS_SESSION | CLONE_METHODS | RUNTIME | SUPPORT | PROVIDER | ENTRY_ADAPTER | SDK_MOUNT | SDK_SURFACES | BLUR_POOL | BLUR_STATE | TITLE_LOADER | DEVICE_BOOT | CAMERA_METHODS | CAMERA_ENGINE | RENDER_METHODS | SD_FX_RENDER | {SD_FX_SCENE,SD_FX_OPEN,SD_FX_CLOSE,"main","aptMainLoop","cup_3ds_hid_poll"}
+LINK_REQUIRED={CAMERA_COMPOSE,CAMERA_MOUNT,STARTUP_CAMERA_MOUNT,STARTUP_CAMERA_UNMOUNT,EFFECTS_MOUNT,EFFECT_TARGETS,ORIGINAL_DRAW_MOUNT} | TARGET_REGISTRATION | TARGET_VALIDATION | CAMERA_ROUTES | OPENING_PRESENT | OPENING_RETIRE | MATERIAL_RULES | MATERIAL_ATTACH | {"cup_opening_fx_material_owner_render"} | MANAGED | SETTINGS_METHODS | SETTINGS_SESSION | CLONE_METHODS | RUNTIME | SUPPORT | PROVIDER | ENTRY_ADAPTER | SDK_MOUNT | SDK_SURFACES | BLUR_POOL | BLUR_STATE | TITLE_LOADER | DEVICE_BOOT | CAMERA_METHODS | CAMERA_ENGINE | RENDER_METHODS | SD_FX_RENDER | {SD_FX_SCENE,SD_FX_OPEN,SD_FX_CLOSE,"main","aptMainLoop","cup_3ds_hid_poll"}
 
 
 def check_link(elf,link_map,nm,*,title_pages=False):

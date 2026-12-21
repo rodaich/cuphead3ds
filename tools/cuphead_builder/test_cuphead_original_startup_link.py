@@ -253,13 +253,13 @@ class OriginalStartupLinkTests(unittest.TestCase):
                     "\n".join(f"         U {x}" for x in refs)).encode("ascii")
         with patch.object(link,"invoke",side_effect=table):
             link.validate_roles(roles,"nm",title_pages=True)
-            for symbol in link.TITLE_DISPLAY | link.OPENING_PRESENT | {"cup_opening_draw_3ds_drain"}:
+            for symbol in link.TITLE_DISPLAY | link.OPENING_PRESENT | {link.STARTUP_CAMERA_UNMOUNT}:
                 with self.subTest(symbol=symbol):
                     omitted.add(symbol)
                     with self.assertRaisesRegex(link.StartupLinkError,"startup_provider_incomplete"):
                         link.validate_roles(roles,"nm",title_pages=True)
                     omitted.clear()
-            for symbol in link.TITLE_DISPLAY | link.OPENING_PRESENT | link.OPENING_RETIRE:
+            for symbol in link.TITLE_DISPLAY | link.OPENING_PRESENT | link.OPENING_RETIRE | {link.STARTUP_CAMERA_UNMOUNT}:
                 with self.subTest(shadow=symbol):
                     extra.add(symbol)
                     with self.assertRaisesRegex(link.StartupLinkError,"startup_sdk_mount_shadowed"):
@@ -411,7 +411,7 @@ class OriginalStartupLinkTests(unittest.TestCase):
             ("original-data","cup_opening_camera_instantiate",False),
             ("startup-provider",link.CAMERA_AWAKE,False),
             ("startup-provider",link.CAMERA_ASSET,False),
-            ("startup-provider","cup_opening_targets_3ds_unmount",False),
+            ("startup-provider",link.STARTUP_CAMERA_UNMOUNT,False),
         ):
             with self.subTest(role=role,symbol=symbol):
                 def nm(command,_):

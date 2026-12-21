@@ -99,13 +99,14 @@ arquivo antes e depois da compilação e o inclui na pasta SD resultante.
 
 O pacote final exige que o provider monte a câmera e o arquivo original de
 efeitos pela entrada conjunta do SDK, use a apresentação para a câmera
-inicial da abertura e conclua transferências pendentes antes de liberar a GPU.
+inicial da abertura e desmonte esses serviços pela entrada conjunta, antes de
+liberar a GPU.
 A montagem da cadeia de efeitos instala o `CheckResources` do mesmo material
 Grain usado na inicialização da câmera. Não preencha `opening.resources`
 separadamente. Quando o arquivo de páginas do título estiver presente, o
 provider também precisa usar a montagem, apresentação e desmontagem do SDK.
 
-O manifesto `cuphead-original-startup-link-v43` também exige o SHA-256
+O manifesto `cuphead-original-startup-link-v44` também exige o SHA-256
 do `private/title-sd.json` em `title_sd_sha256`. Coloque esse inventário e uma
 pasta `title/` com os subdiretórios preparados `bundles/` e `music/` ao lado de
 `original-startup.json`. O empacotador verifica a DLL, todos os tamanhos e
