@@ -133,6 +133,26 @@ class OriginalBootSceneTests(unittest.TestCase):
             render_private_forest_source(batch,boot_receiver=0)
         if os.getenv("ARM11_CC"):
             verify_scene_forest_arm11(batch,os.environ["ARM11_CC"],boot_receiver=receiver)
+        authored={"m_Enabled":1,"orthographic":True,"orthographic size":5.0,"field of view":60.0,
+                  "near clip plane":0.25,"far clip plane":1024.0,"m_Depth":-0.0,
+                  "m_CullingMask":{"m_Bits":0xffffffff}}
+        for slot,key,pid,fields in ((4,"Camera",82,authored),(5,"AudioListener",83,{"m_Enabled":0})):
+            owner["references"].append(edge(f"/m_Component/{slot}/component",pid,key,file_id=0))
+            graph["objects"].append(dict(type=key,path_id=pid,status="decoded",fields=fields,
+                references=[edge("/m_GameObject",20,"GameObject",file_id=0)]))
+        view,first=boot.bind_native_boot_scene(graph,sources,receipt,layout,engine_sizes=sizes)
+        self.assertEqual(view.camera_rows,((4,(1,1,0x40a00000,0x42700000,0x3e800000,
+                                                0x44800000,0x80000000,0xffffffff)),))
+        self.assertEqual(view.listener_rows,((5,0),))
+        emitted=render_private_forest_source(view,boot_receiver=first)
+        self.assertIn(b"cup_u_publish_camera_state",emitted)
+        self.assertIn(b"cup_u_publish_audio_listener_enabled",emitted)
+        if os.getenv("ARM11_CC"):
+            verify_scene_forest_arm11(view,os.environ["ARM11_CC"],boot_receiver=first)
+        authored["near clip plane"]=float("nan")
+        with self.assertRaisesRegex(ValueError,"scene_view_not_finite_float"):
+            boot.bind_native_boot_scene(graph,sources,receipt,layout,engine_sizes=sizes)
+        authored["near clip plane"]=0.25
         item["enabled"]=0
         with self.assertRaisesRegex(ValueError,"start_not_enabled"):
             boot.bind_native_boot_scene(graph,sources,receipt,layout,engine_sizes=sizes)

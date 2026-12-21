@@ -13,7 +13,7 @@ UNITS=("../platform/cuphead_original_device_boot","../platform/cuphead_original_
        "cuphead_scene_destination_world","cuphead_scene_handoff","cuphead_scene_membership","cuphead_boot_statics",
        "cuphead_managed_string","cuphead_title_preload_names","cuphead_unity_create","cuphead_first_awake","cuphead_boot_start_flow",
        "cuphead_first_start","cuphead_start_wait_clock","cuphead_start_title_coroutine","cuphead_start_fx_animation_task","cuphead_start_fx_cache","cuphead_opening_scene_frame",
-       "cuphead_title_sprite_bindings","cuphead_unity_sprite_links","cuphead_unity_sprite_state",
+       "cuphead_title_sprite_bindings","cuphead_unity_sprite_links","cuphead_unity_sprite_state","cuphead_unity_scene_view_state",
        "cuphead_stage_sprite_pages","cuphead_pica_sprite_draw","cuphead_pica_page_residency","cuphead_pica_tex_upload")
 FIXTURE=NATIVE/"cuphead_original_boot_session_test.c"
 

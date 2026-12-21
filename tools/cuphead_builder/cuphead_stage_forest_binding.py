@@ -386,11 +386,11 @@ def bind_title_canvas(graph,batch):
                    canvas_groups=tuple(groups),canvas_renderers=tuple(renderers))
 
 
-def bind_title_view_state(graph,batch):
-    """Bind all exact Camera/AudioListener source rows by generated slot."""
+def _bind_opening_view_state(graph,batch,build_index):
+    """Bind exact Camera/AudioListener source rows by generated slot."""
     from .cuphead_stage_view_state import view_words
-    need(batch.build_index==1 and graph.get("serialized_file")=="level1" and
-         graph["scene"]["build_index"]==1,"stage_forest_wrong_source_variant")
+    need(batch.build_index==build_index and graph.get("serialized_file")==f"level{build_index}" and
+         graph["scene"]["build_index"]==build_index,"stage_forest_wrong_source_variant")
     nodes={n["path_id"]:n for n in graph["objects"]}
     cameras,listeners=[],[]
     for i,((_,tag,size),path) in enumerate(zip(batch.components,batch.member_paths[len(batch.owners):],strict=True)):
@@ -406,6 +406,14 @@ def bind_title_view_state(graph,batch):
         else:
             listeners.append((i,words[0]))
     return replace(batch,camera_rows=tuple(cameras),listener_rows=tuple(listeners))
+
+def bind_title_view_state(graph,batch):
+    return _bind_opening_view_state(graph,batch,1)
+
+
+def bind_boot_view_state(graph,batch):
+    return _bind_opening_view_state(graph,batch,0)
+
 
 def bind_original_root_pack(installation, **abi):
     """Read original private source; never accept a caller-provided MonoScript map."""
@@ -491,7 +499,7 @@ def render_private_forest_source(batch, *, boot_receiver=None, title=False):
         lines.append("static const uint32_t title_behaviours[][3] = "+word(batch.behaviour_rows)+";")
     views=batch.camera_rows or batch.listener_rows
     if views:
-        need(title,"stage_forest_wrong_source_variant")
+        need(boot or title,"stage_forest_wrong_source_variant")
         if not batch.legacy_layers:
             lines.append('#include "cuphead_unity_scene_view_state.h"')
         expected=tuple(i for i,(_,tag,_) in enumerate(batch.components) if tag==ENGINE_TAGS["Camera"])
@@ -503,10 +511,10 @@ def render_private_forest_source(batch, *, boot_receiver=None, title=False):
                  for _,w in batch.camera_rows) and all(w in (0,1) for _,w in batch.listener_rows),
              "title_view_unverified_wrapper")
         if batch.camera_rows:
-            lines.append("static const struct {uint32_t slot; CupCameraAuthoredState state;} title_cameras[] = "+
+            lines.append("static const struct {uint32_t slot; CupCameraAuthoredState state;} scene_cameras[] = "+
                          word(batch.camera_rows)+";")
         if batch.listener_rows:
-            lines.append("static const uint32_t title_listeners[][2] = "+word(batch.listener_rows)+";")
+            lines.append("static const uint32_t scene_listeners[][2] = "+word(batch.listener_rows)+";")
     ui=batch.canvas_rows or batch.rect_rows or batch.canvas_groups or batch.canvas_renderers
     if ui:
         need(title,"stage_forest_wrong_source_variant")
@@ -605,12 +613,12 @@ def render_private_forest_source(batch, *, boot_receiver=None, title=False):
             "    if (!cup_u_restore_authored_behaviour_batch(generation,flags,sizeof(flags)/sizeof(flags[0]))) return 0;",
         ] if batch.behaviour_rows else []),
         *([
-            "    for (uint32_t i=0;i<sizeof(title_cameras)/sizeof(title_cameras[0]);++i)",
-            "        if (!cup_u_publish_camera_state(components[title_cameras[i].slot],&title_cameras[i].state)) return 0;",
+            "    for (uint32_t i=0;i<sizeof(scene_cameras)/sizeof(scene_cameras[0]);++i)",
+            "        if (!cup_u_publish_camera_state(components[scene_cameras[i].slot],&scene_cameras[i].state)) return 0;",
         ] if batch.camera_rows else []),
         *([
-            "    for (uint32_t i=0;i<sizeof(title_listeners)/sizeof(title_listeners[0]);++i)",
-            "        if (!cup_u_publish_audio_listener_enabled(components[title_listeners[i][0]],title_listeners[i][1])) return 0;",
+            "    for (uint32_t i=0;i<sizeof(scene_listeners)/sizeof(scene_listeners[0]);++i)",
+            "        if (!cup_u_publish_audio_listener_enabled(components[scene_listeners[i][0]],scene_listeners[i][1])) return 0;",
         ] if batch.listener_rows else []),
         "    return 1;",
         "}",
@@ -807,10 +815,10 @@ int main(void) {
 
     if batch.camera_rows:
         view_checks+=r"""
-    for (uint32_t i=0;i<sizeof(title_cameras)/sizeof(title_cameras[0]);++i) {
+    for (uint32_t i=0;i<sizeof(scene_cameras)/sizeof(scene_cameras[0]);++i) {
         CupCameraAuthoredState state;
-        const CupCameraAuthoredState *expected=&title_cameras[i].state;
-        if (!cup_u_read_camera_state(verification_components[title_cameras[i].slot],&state) ||
+        const CupCameraAuthoredState *expected=&scene_cameras[i].state;
+        if (!cup_u_read_camera_state(verification_components[scene_cameras[i].slot],&state) ||
             state.enabled!=expected->enabled || state.orthographic!=expected->orthographic ||
             state.orthographic_size!=expected->orthographic_size || state.fov!=expected->fov ||
             state.near_clip!=expected->near_clip || state.far_clip!=expected->far_clip ||
@@ -819,10 +827,10 @@ int main(void) {
 """
     if batch.listener_rows:
         view_checks+=r"""
-    for (uint32_t i=0;i<sizeof(title_listeners)/sizeof(title_listeners[0]);++i) {
+    for (uint32_t i=0;i<sizeof(scene_listeners)/sizeof(scene_listeners[0]);++i) {
         uint32_t enabled;
-        if (!cup_u_read_audio_listener_enabled(verification_components[title_listeners[i][0]],&enabled) ||
-            enabled!=title_listeners[i][1]) return 15;
+        if (!cup_u_read_audio_listener_enabled(verification_components[scene_listeners[i][0]],&enabled) ||
+            enabled!=scene_listeners[i][1]) return 15;
     }
 """
     if batch.canvas_rows:

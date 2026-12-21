@@ -185,7 +185,7 @@ def plan(installation):
 def bind_native_boot_scene(graph,scripts,receipt,layout,*,engine_sizes=None):
     from .cuphead_first_awake_proof import OWNER,source_receiver
     from .cuphead_prefab_engine_abi import probe_native_prefab_engine_sizes
-    from .cuphead_stage_forest_binding import bind_forest,bind_source_scalars,source_direct_reference_contracts
+    from .cuphead_stage_forest_binding import bind_boot_view_state,bind_forest,bind_source_scalars,source_direct_reference_contracts
     from .cuphead_stage_world_plan import build_plan
 
     image=receipt["original_assembly_sha256"]
@@ -221,7 +221,7 @@ def bind_native_boot_scene(graph,scripts,receipt,layout,*,engine_sizes=None):
     batch=bind_source_scalars(graph,batch,(layout,),image)
     receiver=batch.member_paths[len(batch.owners):].index(path)
     need(batch.components[receiver][1]==OWNER,"boot_scene_unverified_native_receiver")
-    return batch,receiver
+    return bind_boot_view_state(graph,batch),receiver
 
 
 def emit_native(installation,path,arm11_cc=None,*,receipt_path=None,sprite_path=None,bundle_root=None,page_dir=None,

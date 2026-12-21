@@ -229,7 +229,9 @@ int cup_original_device_boot_before_effect_camera(const CupOriginalDeviceBoot *d
     if (!camera || !owner || !cup_u_read_component_gameobject(camera,&actual) || actual!=owner) return 0;
     const unsigned char *transform=cup_u_get_transform(owner,CUP_NATIVE_TRANSFORM);
     uint32_t active=0;
+    CupCameraAuthoredState view;
     if (!transform || !cup_u_scene_contains_live(g,camera,CUP_NATIVE_CAMERA,transform) ||
+        !cup_u_read_camera_state(camera,&view) || view.enabled!=1u ||
         !cup_u_read_transform_owner_active_in_hierarchy(transform,CUP_NATIVE_TRANSFORM,&active) || active!=1u ||
         !live(d) || epoch!=cup_u_scene_membership_world_epoch(g) ||
         d->before_effect_revision!=cup_u_scene_membership_world_revision(g)) return 0;

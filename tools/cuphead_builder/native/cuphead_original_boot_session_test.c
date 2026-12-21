@@ -157,6 +157,14 @@ static int before_effect(void *opaque,uint32_t g,uint32_t epoch,uint32_t frame)
 {
     ++before_count;
     CupDeviceBeforeEffectCamera borrowed={0};
+    CupCameraAuthoredState view;
+    if (!cup_u_read_camera_state(boot_camera,&view) || !view.enabled) return 0;
+    view.enabled=0;
+    if (!cup_u_publish_camera_state(boot_camera,&view) ||
+        cup_original_device_boot_before_effect_camera(&device,g,epoch,frame,&borrowed) || borrowed.camera)
+        return 0;
+    view.enabled=1;
+    if (!cup_u_publish_camera_state(boot_camera,&view)) return 0;
     return frame==1u &&
         !cup_original_device_boot_before_effect_camera(&device,g,epoch+1u,frame,&borrowed) &&
         !cup_original_device_boot_before_effect_camera(&device,g,epoch,frame+1u,&borrowed) &&
@@ -469,9 +477,11 @@ int cup_boot_scene_materialize_structure(uint32_t g,unsigned char **owners,uint3
     boot=cup_rt_new(CUP_FIRST_START_RECEIVER,4u);
     boot_renderer=cup_rt_new(CUP_NATIVE_SPRITE_RENDERER,28u);
     boot_camera=cup_rt_new(CUP_NATIVE_CAMERA,CUP_CAMERA_PAYLOAD_BYTES);
+    const CupCameraAuthoredState fixture_view={1,1,0x40a00000u,0x42700000u,0x3e99999au,
+        0x447a0000u,0xbf800000u,UINT32_MAX};
     if (!boot || !boot_renderer || !boot_camera || !cup_u_register(boot_camera,boot_owner) ||
         !cup_u_register(boot,boot_owner) ||
-        !cup_u_register(boot_renderer,boot_owner)) return 0;
+        !cup_u_register(boot_renderer,boot_owner) || !cup_u_publish_camera_state(boot_camera,&fixture_view)) return 0;
     owners[0]=boot_owner;
     components[0]=boot_transform;
     components[1]=boot;
