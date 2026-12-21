@@ -310,7 +310,7 @@ int cup_original_device_boot_before_effect_camera(const CupOriginalDeviceBoot *d
         !live(d) || epoch!=cup_u_scene_membership_world_epoch(g) ||
         d->before_effect_revision!=cup_u_scene_membership_world_revision(g)) return 0;
     *out=(CupDeviceBeforeEffectCamera){camera,owner,transform,d->before_effect_revision,
-        &cup_boot_camera_render_source.authored};
+        &cup_boot_camera_render_source.authored,view};
     return 1;
 }
 

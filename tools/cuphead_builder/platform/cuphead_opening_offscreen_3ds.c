@@ -142,10 +142,15 @@ end:
     return ok;
 }
 
-static int same_authored_camera(const CupDeviceBeforeEffectCamera *a,const CupDeviceBeforeEffectCamera *b)
+static int same_camera_scope(const CupDeviceBeforeEffectCamera *a,const CupDeviceBeforeEffectCamera *b)
 {
+    const CupCameraAuthoredState *x=&a->live_view,*y=&b->live_view;
     return a->camera==b->camera && a->owner==b->owner &&
-        a->transform==b->transform && a->revision==b->revision && a->authored==b->authored;
+        a->transform==b->transform && a->revision==b->revision && a->authored==b->authored &&
+        x->enabled==y->enabled && x->orthographic==y->orthographic &&
+        x->orthographic_size==y->orthographic_size && x->fov==y->fov &&
+        x->near_clip==y->near_clip && x->far_clip==y->far_clip &&
+        x->depth==y->depth && x->culling_mask==y->culling_mask;
 }
 
 int cup_opening_offscreen_3ds_render_before_effect(CupOpeningOffscreen3ds *s,
@@ -174,7 +179,7 @@ int cup_opening_offscreen_3ds_render_before_effect(CupOpeningOffscreen3ds *s,
     if (!retire_transfer(s)) goto end;
     if (R_FAILED(GSPGPU_InvalidateDataCache(b.linear,CUP_OPENING_RT_BYTES)) || !drew || !same_buffers(s,&b) ||
         !cup_original_device_boot_before_effect_camera(boot,generation,epoch,frame,&verified) ||
-        !same_authored_camera(&verified,&camera)) goto end;
+        !same_camera_scope(&verified,&camera)) goto end;
     *raw=(const uint8_t *)b.linear;
     ok=1;
 end:
@@ -198,7 +203,7 @@ static int current_readback(const CupOpeningOffscreen3ds *s,const CupOriginalDev
     return s->owner==s && s->busy==1 && s->generation==g && s->last_frame==frame &&
         s->completed_frame==frame && !s->pending_frame && same_buffers(s,b) &&
         cup_original_device_boot_before_effect_camera(boot,g,epoch,frame,&verified) &&
-        same_authored_camera(camera,&verified);
+        same_camera_scope(camera,&verified);
 }
 
 static int present_before_effect(CupOpeningOffscreen3ds *s,
@@ -289,7 +294,7 @@ static int submit_observed_clear(void *opaque,const CupDeviceBeforeEffectCamera 
 {
     const ObservedClearSubmission *draw=opaque;
     const CupOpeningOffscreen3ds *s=draw->offscreen;
-    if (!same_authored_camera(camera,&draw->scope.camera) || s->owner!=s || !s->busy ||
+    if (!same_camera_scope(camera,&draw->scope.camera) || s->owner!=s || !s->busy ||
         s->generation!=draw->scope.generation || s->pending_frame!=draw->scope.frame ||
         s->last_frame!=draw->scope.frame || !clear_target_current(draw)) return 0;
     C3D_RenderTargetClear(draw->target,C3D_CLEAR_ALL,draw->color,draw->depth);
@@ -317,9 +322,9 @@ int cup_opening_offscreen_3ds_present_observed_clear(CupOpeningOffscreen3ds *s,
     s->busy=0;
     CupDeviceBeforeEffectCamera current;
     if (observed!=1 || pass.proof!=CUP_OPENING_CLEAR_PROOF || pass.scope.generation!=g ||
-        pass.scope.epoch!=e || pass.scope.frame!=f || !same_authored_camera(&draw.scope.camera,&pass.scope.camera) ||
+        pass.scope.epoch!=e || pass.scope.frame!=f || !same_camera_scope(&draw.scope.camera,&pass.scope.camera) ||
         !cup_original_device_boot_before_effect_camera(boot,g,e,f,&current) ||
-        !same_authored_camera(&draw.scope.camera,&current) || !clear_target_current(&draw) ||
+        !same_camera_scope(&draw.scope.camera,&current) || !clear_target_current(&draw) ||
         pass.clear_flags!=authored->clear_flags || pass.target_display!=authored->target_display)
         return 0;
     for (unsigned i=0;i<4;++i) {

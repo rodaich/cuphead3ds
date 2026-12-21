@@ -183,6 +183,7 @@ static int before_effect(void *opaque,uint32_t g,uint32_t epoch,uint32_t frame)
         cup_original_device_boot_before_effect_camera(&device,g,epoch,frame,&borrowed) || borrowed.camera)
         return 0;
     view.enabled=1;
+    view.culling_mask^=1u; /* distinguish current camera from authored source */
     if (!cup_u_publish_camera_state(boot_camera,&view)) return 0;
     return frame==1u &&
         !cup_original_device_boot_before_effect_camera(&device,g,epoch+1u,frame,&borrowed) &&
@@ -191,7 +192,8 @@ static int before_effect(void *opaque,uint32_t g,uint32_t epoch,uint32_t frame)
         cup_original_device_boot_before_effect_camera(&device,g,epoch,frame,&borrowed) &&
         borrowed.camera==boot_camera && borrowed.transform==boot_transform && borrowed.owner==boot_owner &&
         borrowed.revision==cup_u_scene_membership_world_revision(g) &&
-        borrowed.authored==&cup_boot_camera_render_source.authored && borrowed.authored->clear_flags==2u &&
+        borrowed.live_view.enabled==1u && borrowed.live_view.culling_mask==view.culling_mask &&
+        borrowed.live_view.fov==view.fov && borrowed.authored==&cup_boot_camera_render_source.authored && borrowed.authored->clear_flags==2u &&
         cup_original_device_boot_opening_sprite(&device,g,epoch,frame,boot_renderer)==&boot_links &&
         !cup_original_device_boot_opening_sprite(&device,g,epoch+1u,frame,boot_renderer) &&
         !cup_original_device_boot_opening_sprite(&device,g,epoch,frame+1u,boot_renderer) &&
@@ -797,6 +799,12 @@ int main(int argc,char **argv)
 
 #if defined(__arm__)
 /* Freestanding fixture shim; the production link uses its normal CRT. */
+void *memset(void *dst,int value,__SIZE_TYPE__ n)
+{
+    volatile unsigned char *d=dst;
+    for (__SIZE_TYPE__ i=0;i<n;++i) d[i]=(unsigned char)value;
+    return dst;
+}
 void *memcpy(void *dst,const void *src,__SIZE_TYPE__ n)
 {
     volatile unsigned char *d=dst;

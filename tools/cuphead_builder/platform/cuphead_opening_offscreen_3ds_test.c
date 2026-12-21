@@ -100,14 +100,16 @@ static int draw(void *ctx,const CupOpeningCameraComponents *cam)
 
 
 static CupOriginalDeviceBoot boot;
-static int admitted;
+static int admitted, change_live_view;
+static uint32_t camera_mask=UINT32_MAX;
 int cup_original_device_boot_before_effect_camera(const CupOriginalDeviceBoot *d,
     uint32_t g,uint32_t epoch,uint32_t frame,CupDeviceBeforeEffectCamera *out)
 {
-    if (!admitted || d!=&boot || g!=2 || epoch!=3 || frame<6 || frame>27) return 0;
+    if (!admitted || d!=&boot || g!=2 || epoch!=3 || frame<6 || frame>29) return 0;
     static const CupOpeningCameraRenderAuthored authored={.clear_flags=2,
         .background={0,0,0,0x3f800000u},.viewport={0,0,0x3f800000u,0x3f800000u}};
-    *out=(CupDeviceBeforeEffectCamera){&other,&effect,&other,revision,&authored};
+    *out=(CupDeviceBeforeEffectCamera){&other,&effect,&other,revision,&authored,
+        {.enabled=1,.culling_mask=camera_mask}};
     return 1;
 }
 
@@ -120,6 +122,7 @@ static int draw_authored(void *context,const CupDeviceBeforeEffectCamera *cam)
     assert(!cup_opening_offscreen_3ds_close(&owner));
     step=3;
     if (context==&other) ++revision;
+    if (change_live_view) camera_mask^=1u;
     if (changed_buffer==1) owner.target=&alien_rt;
     if (changed_buffer==2) owner.linear=(u32 *)(void *)replacement;
     if (changed_buffer==3) rt.frameBuf.colorBuf=&depth_vram;
@@ -144,6 +147,8 @@ static int observe_clear(void *context,const CupOpeningPreEffectScope3ds *scope,
     if (observe_mode==5) out->native_depth=0;
     if (observe_mode==6) ++revision;
     if (observe_mode==7) out->target_display=1;
+    if (observe_mode==10) camera_mask^=1u;
+    if (observe_mode==11) out->scope.camera.live_view.fov^=1u;
     if (observe_mode==8) out->proof&=~CUP_OPENING_CLEAR_NO_INJECTED_COMMANDS;
     return observe_mode==9?0:1;
 }
@@ -151,12 +156,13 @@ static int observe_clear(void *context,const CupOpeningPreEffectScope3ds *scope,
 static unsigned settlement;
 static int settle_authored(void *ctx,uint32_t generation,uint32_t frame)
 {
-    assert(!ctx && generation==2 && (frame==25 || frame==26 || frame==27));
+    assert(!ctx && generation==2 && (frame==25 || frame==26 || frame==27 || frame==28));
     assert(cup_opening_offscreen_3ds_device_done(&owner,generation,frame));
     assert(!cup_opening_offscreen_3ds_device_done(&owner,generation,frame-1));
     assert(!cup_opening_offscreen_3ds_drain(&owner) && !cup_opening_offscreen_3ds_close(&owner));
     ++settlement;
     if (frame==26) ++revision;
+    if (frame==28) camera_mask^=1u;
     return frame!=25;
 }
 
@@ -255,7 +261,7 @@ int main(void)
     assert(!cup_opening_offscreen_3ds_present_before_effect(&owner,&boot,2,3,15,draw_authored,&other) && swap_count==1);
     assert(cup_opening_offscreen_3ds_present_before_effect(&owner,&boot,2,3,16,draw_authored,0) && swap_count==2);
     const int frames=end_count;
-    for (observe_mode=1;observe_mode<=9;++observe_mode) {
+    for (observe_mode=1;observe_mode<=11;++observe_mode) {
         assert(!cup_opening_offscreen_3ds_present_observed_clear(&owner,&boot,2,3,17,observe_clear,&other));
         assert(swap_count==2 && end_count==frames && !clear_count && !owner.busy);
     }
@@ -297,6 +303,13 @@ int main(void)
     assert(settlement==2 && swap_count==3);
     assert(cup_opening_offscreen_3ds_present_before_effect_fenced(&owner,&boot,2,3,27,draw_authored,settle_authored,0));
     assert(settlement==3 && swap_count==4);
+    const uint32_t stable_revision=revision;
+    assert(!cup_opening_offscreen_3ds_present_before_effect_fenced(&owner,&boot,2,3,28,draw_authored,settle_authored,0));
+    assert(settlement==4 && swap_count==4 && revision==stable_revision);
+    change_live_view=1;
+    raw=&other;
+    assert(!cup_opening_offscreen_3ds_render_before_effect(&owner,&boot,2,3,29,draw_authored,0,&raw) &&
+        raw==&other && revision==stable_revision && cup_opening_offscreen_3ds_device_done(&owner,2,29));
     assert(cup_opening_offscreen_3ds_close(&owner) && free_count==1);
     assert(!cup_opening_offscreen_3ds_close(&owner));
     assert(!cup_opening_offscreen_3ds_device_done(&owner,2,5));

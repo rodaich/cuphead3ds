@@ -11,6 +11,7 @@
 #include "cuphead_title_pica_session.h"
 #include "cuphead_title_update.h"
 #include "cuphead_3ds_rewired_digital.h"
+#include "cuphead_unity_scene_view_state.h"
 
 enum { CUP_DEVICE_BOOT_INPUT_DIGITAL=1, CUP_DEVICE_BOOT_INPUT_NO_REWIRED=2 };
 typedef struct {
@@ -133,12 +134,14 @@ int cup_original_device_boot_read_frame_timing(const CupOriginalDeviceBoot *,
     uint32_t generation,uint32_t frame,CupDeviceBootFrameTiming *);
 /* Borrow the unique Camera from the verified authored scene-0 forest,
  * only inside draw_before_effect and at its admitted scene revision.
- * The borrowed render policy is serialized source state only. It does
- * not attest live viewport, projection, cleared pixels or draw order. */
+ * The authored render policy is serialized source state only. The live
+ * scalars are read from this Camera; neither is a live viewport, projection
+ * matrix, cleared-pixel or draw-order observation. */
 typedef struct {
     const unsigned char *camera,*owner,*transform;
     uint32_t revision;
     const CupOpeningCameraRenderAuthored *authored;
+    CupCameraAuthoredState live_view;
 } CupDeviceBeforeEffectCamera;
 int cup_original_device_boot_before_effect_camera(const CupOriginalDeviceBoot *,
     uint32_t generation,uint32_t epoch,uint32_t frame,CupDeviceBeforeEffectCamera *);
