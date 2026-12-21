@@ -257,10 +257,22 @@ def prepare(installation,output,*,bundle_root=None,methods=None,arm11_cc=None,
                     from . import cuphead_local_opening_link as link
                     phase="opening_runtime"
                     programs=tuple(generated/name for name in OPENING_PROGRAMS.values() if name.endswith(".c"))
+                    track_units=tuple(sorted(music.glob("music-[0-9][0-9][0-9][0-9].c")))
+                    need(0<len(track_units)<=64 and tuple(x.name for x in track_units)==
+                         tuple(f"music-{i:04}.c" for i in range(len(track_units))),phase)
+                    scene_units=(generated/"boot-scene.c",generated/"boot-sprites.c",
+                                 boot_pages/"boot-page-catalog.c",private/"title-source.c",
+                                 private/"title-sprites.c",private/"title-preload-names.c",
+                                 private/"title-bundle-catalog.c",pages/"title-page-catalog.c",
+                                 music/"music-catalog.c",*track_units)
+                    empty_opening=not layout["texture_links"]
+                    if empty_opening:
+                        scene_units=(*scene_units,boot_pages/"boot-page-meshes.c")
                     opening_runtime=link.build(data,methods,programs,generated,arm11_cc,arm11_nm,
                         screen_fx_source=screen_fx_native,
                         levels_receipt=Path(levels_receipt) if levels_receipt is not None else None,
-                        include_startup_methods=link_startup_methods)
+                        include_startup_methods=link_startup_methods,scene_sources=scene_units,
+                        opening_empty_meshes=empty_opening)
                     verify_outputs(generated,(link.OUTPUT,),phase)
                 phase="local_output"
                 # Same filesystem, freshly generated original bytes. Keep a

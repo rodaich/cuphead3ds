@@ -46,6 +46,7 @@ class LocalTitleTests(unittest.TestCase):
         music=Path(args[args.index("--private-music-pcm")+1])
         music.mkdir()
         (music/"music-0000.pcm16").write_bytes(b"fixture PCM")
+        (music/"music-catalog.c").write_bytes(b"fixture music catalog")
         (music/"music-0000.c").write_text("/* native inputs stay private */",encoding="ascii")
         (title/"music/music-0000.pcm16").write_bytes(b"fixture PCM")
         return 0
@@ -201,7 +202,7 @@ class LocalTitleTests(unittest.TestCase):
                     Path(args[args.index("--private-"+option)+1]).write_bytes(b"private fixture")
             return 0
 
-        def link_runtime(data,methods,units,private,cc,nm,*,screen_fx_source,levels_receipt,include_startup_methods):
+        def link_runtime(data,methods,units,private,cc,nm,*,screen_fx_source,levels_receipt,include_startup_methods,scene_sources,opening_empty_meshes):
             self.assertEqual(data,self.data)
             self.assertEqual(Path(methods).name,"original-game-methods.jsonl")
             self.assertEqual({u.name for u in units},{n for n in local.OPENING_PROGRAMS.values() if n.endswith(".c")})
@@ -209,6 +210,13 @@ class LocalTitleTests(unittest.TestCase):
             self.assertIsNone(screen_fx_source)
             self.assertIsNone(levels_receipt)
             self.assertFalse(include_startup_methods)
+            self.assertEqual({p.name for p in scene_sources},{
+                "boot-scene.c","boot-sprites.c","boot-page-catalog.c","title-source.c",
+                "title-sprites.c","title-preload-names.c","title-bundle-catalog.c","title-page-catalog.c",
+                "music-catalog.c","music-0000.c",
+                *({"boot-page-meshes.c"} if not pages else set()),
+            })
+            self.assertEqual(opening_empty_meshes,not pages)
             if not missing_object:
                 (private/link.OUTPUT).write_bytes(b"private test object")
             return {"resolved":24,"pending":[link.LEVELS,link.SAMPLERS],"system_imports":7}

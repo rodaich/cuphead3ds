@@ -16,6 +16,14 @@ from .cuphead_levels_private_data import exclusive_write
 OUTPUT = "opening-bound-core.o"
 SAMPLERS = "cup_original_screen_fx_samplers"
 LEVELS = "cup_levels_verified_source"
+SCENE_EXPORTS = frozenset({
+    "cup_boot_scene_source_info", "cup_boot_scene_forest_contract", "cup_boot_camera_render_source",
+    "cup_boot_scene_materialize_structure", "cup_boot_scene_publish", "cup_original_boot_sprites",
+    "cup_original_boot_bind_sprites", "cup_original_boot_page_catalog",
+    "cup_title_scene_source_info", "cup_title_scene_forest_contract", "cup_title_scene_materialize_structure",
+    "cup_original_title_sprites", "cup_original_title_bind_sprites", "cup_original_title_page_catalog",
+    "cup_original_title_preload_catalog", "cup_original_title_bundles", "cup_original_title_music_pcm",
+})
 
 
 def transform(installation_data, scratch, output, compiler):
@@ -56,7 +64,7 @@ def shader_object(compiler, sources, scratch, output):
         subprocess.run([*compiler, *runtime.FLAGS, "-std=c11", "-O2", "-ffreestanding",
                         "-ffunction-sections", "-fdata-sections", "-fno-fast-math", "-ffp-contract=off",
                         "-fno-unwind-tables", "-fno-asynchronous-unwind-tables",
-                        "-I", str(runtime.NATIVE), "-c", str(source), "-o", str(obj)],
+                        "-I", str(runtime.NATIVE), "-I", str(runtime.NATIVE.parent/"platform"), "-c", str(source), "-o", str(obj)],
                        check=True, capture_output=True)
         elf.arm_object(obj)
         objects.append(str(obj))
@@ -66,7 +74,8 @@ def shader_object(compiler, sources, scratch, output):
 
 
 def build(data, game_methods, shader_sources, private, compiler, nm, *,
-          screen_fx_source=None, levels_receipt=None, include_startup_methods=False):
+          screen_fx_source=None, levels_receipt=None, include_startup_methods=False,
+          scene_sources=(), opening_empty_meshes=False):
     """Resolve real opening imports. Never construct a runnable game or fake an unavailable provider."""
     cc, nm = shlex.split(compiler), shlex.split(nm)
     if not cc or not nm:
@@ -82,7 +91,12 @@ def build(data, game_methods, shader_sources, private, compiler, nm, *,
     output = private / OUTPUT
     if output.exists() or output.is_symlink():
         raise FileExistsError(output)
-    sources = tuple(shader_sources)
+    need_scene=set(SCENE_EXPORTS) if scene_sources else set()
+    if opening_empty_meshes:
+        if not need_scene:
+            raise ValueError("opening_scene_link_inventory")
+        need_scene.add("cup_original_boot_page_meshes")
+    sources = (*shader_sources, *scene_sources)
     if screen_fx_source is not None:
         sources = (*sources, screen_fx_source)
     paths = [data / "Managed" / name for name in methods.TRANSFORM_INPUTS]
@@ -94,6 +108,8 @@ def build(data, game_methods, shader_sources, private, compiler, nm, *,
         specialize = (data.parent, levels_receipt) if levels_receipt is not None else None
         runtime.build(cc, nm, core, specialize=specialize)
         shader_object(cc, sources, work, render_data)
+        if need_scene and not need_scene<=elf.definitions(nm,render_data)[0]:
+            raise ValueError("opening_scene_link_inventory")
         if include_startup_methods:
             from . import cuphead_private_start_methods as startup
             startup.build(data, renderer, compiler, shlex.join(nm), methods=game_methods)
@@ -107,8 +123,11 @@ def build(data, game_methods, shader_sources, private, compiler, nm, *,
                                            required=required, output=bound)
         if linked != required or pending != allowed_pending or tuple(file_sha(p) for p in paths) != original:
             raise ValueError("opening_runtime_link_contract")
+        if need_scene and not need_scene<=elf.definitions(nm,bound)[0]:
+            raise ValueError("opening_scene_link_inventory")
         # Preserve exclusive creation and private mode instead of overwriting any previous build.
         exclusive_write(output, bound.read_bytes())
     return {"resolved": len(linked) + (levels_receipt is not None),
             "pending": sorted(pending), "system_imports": len(system),
-            **({"original_startup_methods": True} if include_startup_methods else {})}
+            **({"original_startup_methods": True} if include_startup_methods else {}),
+            **({"compiled_scene_exports":len(need_scene)} if need_scene else {})}

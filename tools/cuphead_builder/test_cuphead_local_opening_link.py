@@ -72,3 +72,44 @@ class LocalOpeningCompositionTests(unittest.TestCase):
             self.assertEqual(binding.call_args.kwargs["required"],required)
             self.assertEqual(r,{"resolved":len(required),"pending":sorted(pending),
                                 "system_imports":1,"original_startup_methods":True})
+
+    def test_complete_scene_inventory_required_before_and_after_link(self):
+        from unittest.mock import patch
+
+        with tempfile.TemporaryDirectory() as temp:
+            p=Path(temp).resolve()
+            data=p/"Cuphead_Data"
+            (data/"Managed").mkdir(parents=True)
+            for name in opening.methods.TRANSFORM_INPUTS:
+                (data/"Managed"/name).write_bytes(b"private fixture")
+            sources=(p/"scene.c",)
+            pending={opening.SAMPLERS,opening.LEVELS}
+            required=runtime.PRIVATE_INPUTS-pending
+            definitions=opening.SCENE_EXPORTS|{"cup_original_boot_page_meshes"}
+
+            def bind(cc,nm,core,objects,*,required,output):
+                output.write_bytes(b"private fixture relocatable")
+                return required,pending,{"memcpy"}
+
+            with patch.object(runtime,"build"), patch.object(opening,"shader_object") as data_compile, \
+                 patch.object(opening,"transform"), patch.object(opening.methods,"compile_renderer"), \
+                 patch.object(opening.methods,"compile_opening_resources"), \
+                 patch.object(elf,"bind",side_effect=bind) as binding, \
+                 patch.object(elf,"definitions") as inspect:
+                for missing_before in (True,False):
+                    before=set(definitions)
+                    after=set(definitions)
+                    (before if missing_before else after).remove("cup_boot_camera_render_source")
+                    inspect.side_effect=[(before,set()),(after,set())]
+                    binding.reset_mock()
+                    with self.assertRaisesRegex(ValueError,"opening_scene_link_inventory"):
+                        opening.build(data,p/"methods.jsonl",(),p,"arm-gcc","arm-nm",
+                                      scene_sources=sources,opening_empty_meshes=True)
+                    self.assertEqual(binding.call_count,0 if missing_before else 1)
+                    self.assertFalse((p/opening.OUTPUT).exists())
+                inspect.side_effect=[(definitions,set()),(definitions,set())]
+                result=opening.build(data,p/"methods.jsonl",(),p,"arm-gcc","arm-nm",
+                                     scene_sources=sources,opening_empty_meshes=True)
+                self.assertEqual(data_compile.call_args.args[1],sources)
+                self.assertEqual(result["compiled_scene_exports"],len(definitions))
+                self.assertEqual(result["pending"],sorted(pending))
