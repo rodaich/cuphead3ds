@@ -97,7 +97,7 @@ class OriginalStartupLinkTests(unittest.TestCase):
         with patch.object(link,"invoke") as cc:
             production=link.compile_sdk_units(*args)
         self.assertEqual([call.args[0][-3] for call in cc.call_args_list],compiled)
-        omitted={link.PRIVATE_STARTUP_CAMERA_UNIT.stem,link.PRIVATE_CAMERA_UNIT.stem,link.PRIVATE_EFFECTS_UNIT.stem,link.PRIVATE_EFFECT_TARGETS_UNIT.stem,"cuphead_opening_targets_3ds",
+        omitted={link.PRIVATE_STARTUP_CAMERA_UNIT.stem,link.PRIVATE_CAMERA_UNIT.stem,link.PRIVATE_EFFECTS_UNIT.stem,link.PRIVATE_EFFECT_TARGETS_UNIT.stem,"cuphead_opening_targets_3ds","cuphead_opening_rt_state_3ds",
                  "cuphead_original_startup_adapter_3ds"}
         self.assertEqual(set(production)-set(control),{output/(x+".o") for x in omitted})
 
@@ -253,13 +253,13 @@ class OriginalStartupLinkTests(unittest.TestCase):
                     "\n".join(f"         U {x}" for x in refs)).encode("ascii")
         with patch.object(link,"invoke",side_effect=table):
             link.validate_roles(roles,"nm",title_pages=True)
-            for symbol in link.TITLE_DISPLAY | link.OPENING_PRESENT | {link.STARTUP_CAMERA_UNMOUNT}:
+            for symbol in link.TITLE_DISPLAY | link.OPENING_PRESENT | link.RT_BANK | {link.STARTUP_CAMERA_UNMOUNT}:
                 with self.subTest(symbol=symbol):
                     omitted.add(symbol)
                     with self.assertRaisesRegex(link.StartupLinkError,"startup_provider_incomplete"):
                         link.validate_roles(roles,"nm",title_pages=True)
                     omitted.clear()
-            for symbol in link.TITLE_DISPLAY | link.OPENING_PRESENT | link.OPENING_RETIRE | {link.STARTUP_CAMERA_UNMOUNT}:
+            for symbol in link.TITLE_DISPLAY | link.OPENING_PRESENT | link.OPENING_RETIRE | link.RT_BANK | {link.STARTUP_CAMERA_UNMOUNT}:
                 with self.subTest(shadow=symbol):
                     extra.add(symbol)
                     with self.assertRaisesRegex(link.StartupLinkError,"startup_sdk_mount_shadowed"):

@@ -64,7 +64,8 @@ int cup_startup_provider_mount_3ds_close(CupStartupProviderMount3ds *,CupOrigina
  * the actual step source (including the intermediate), not infer it from
  * the byte layout. Publish the same-frame original RT format, wraps, and
  * filter via describe_target for each real sampled wrapper. The provider
- * implements set_target_filter for that wrapper; the native adapter runs
+ * uses the SDK RenderTexture bank (cuphead_opening_rt_state_3ds.h) for both
+ * describe_target and set_target_filter. The native adapter runs
  * it at the original set_filterMode site, reads it back independently and
  * validates the shader's actual resolved sampler. Read the pooled per-pass views to supply exact IA/target
  * and source sampling state. Bind the exact same Blur material owner as
