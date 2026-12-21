@@ -120,11 +120,13 @@ alterar apenas uma cópia não é suficiente. Quando o arquivo de páginas do t�
 provider também precisa usar a montagem, apresentação e desmontagem do SDK.
 
 O provider também precisa agendar o `StartScreen.Update` original na ordem
-de callbacks da tela de título. Use o código gerado em
+de callbacks da tela de título. O relógio da abertura vem dos ticks reais
+do 3DS, convertidos por `cup_device_boot_clock_3ds_bind`, com o tempo
+escalado fornecido pela compatibilidade Unity. Use o código gerado em
 `private/opening/title-update.c` no objeto privado `original-methods.o`.
 O despacho só roda no quadro ativo do título, dentro do ciclo de input.
 
-O manifesto `cuphead-original-startup-link-v52` também exige o SHA-256
+O manifesto `cuphead-original-startup-link-v53` também exige o SHA-256
 do `private/title-sd.json` em `title_sd_sha256`. Coloque esse inventário e uma
 pasta `title/` com os subdiretórios preparados `bundles/` e `music/` ao lado de
 `original-startup.json`. O empacotador verifica a DLL, todos os tamanhos e

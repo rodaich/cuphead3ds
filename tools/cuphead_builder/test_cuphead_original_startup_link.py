@@ -382,6 +382,7 @@ class OriginalStartupLinkTests(unittest.TestCase):
         with patch.object(link,"invoke",side_effect=lambda command,_:symbols[command[-1].name]):
             link.validate_roles(roles,"nm")
             for role,symbol,kind in (("startup-provider",link.TITLE_FRAME_DISPATCH,"         U "),
+                                     ("startup-provider",link.BOOT_FRAME_CLOCK,"         U "),
                                      ("original-methods","cup_aot_title_update_original","00000000 T ")):
                 with self.subTest(role=role):
                     saved=symbols[role]
