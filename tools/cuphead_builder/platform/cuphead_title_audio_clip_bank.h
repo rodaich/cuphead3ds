@@ -17,7 +17,7 @@ typedef struct CupTitleAudioClipBank {
     const CupTitleBundleCatalog *bundles;
     const CupTitleMusicPcmCatalog *pcm;
     uint32_t generation;
-    uint8_t busy;
+    uint8_t busy,completing;
     CupTitleAudioClipEntry entries[CUP_TITLE_AUDIO_CLIP_LIMIT];
 } CupTitleAudioClipBank;
 
@@ -29,6 +29,9 @@ int cup_title_audio_clip_bank_bind(CupTitleAudioClipBank *,uint32_t generation);
  * fields and PCM catalog first; no playback or fake IEnumerator completion. */
 int cup_title_audio_clip_bank_load(CupTitleAudioClipBank *,const CupTitleBundleRequest *,
     const char *bundle_directory,const CupTitleMusicWorkspaces *,unsigned char **);
+/* Verify the exact completed route, not just an AudioClip of the right type. */
+int cup_title_audio_clip_bank_matches(const CupTitleAudioClipBank *,const CupTitleBundleRequest *,
+    const unsigned char *);
 /* Resolve only the exact still-live registered handle. */
 int cup_title_audio_clip_bank_read(const CupTitleAudioClipBank *,const unsigned char *,CupTitleAudioClipFields *);
 int cup_title_audio_clip_bank_bind_playback(CupTitleAudioClipBank *,const unsigned char *,

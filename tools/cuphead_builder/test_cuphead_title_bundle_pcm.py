@@ -115,6 +115,18 @@ class TitleBundlePCMTests(unittest.TestCase):
             platform=Path(__file__).with_name("platform")
             (tmp/"bundle-sources.c").write_bytes(emit_native((
                 {"loader":0x020003b2,"rows":[]},{"loader":0x020003af,"rows":rows})))
+            extra=[]
+            assembly=os.getenv("CUPHEAD_ORIGINAL_GAME_ASSEMBLY")
+            if assembly:
+                from . import cuphead_title_audio_cache, cuphead_title_audio_completion, cuphead_title_audio_operations
+                for unit in (cuphead_title_audio_cache,cuphead_title_audio_completion,cuphead_title_audio_operations):
+                    path=tmp/(unit.__name__.split(".")[-1]+".c")
+                    source=unit.source(assembly)
+                    path.write_bytes(source if isinstance(source,bytes) else source.encode("ascii"))
+                    extra.append(str(path))
+                extra+=["-DCUP_TEST_FINISH",str(platform/"cuphead_title_audio_finish.c"),
+                        str(platform/"cuphead_title_bundle_request.c"),
+                        str(native/"cuphead_title_preload_names.c"),str(native/"cuphead_managed_string.c")]
             test=tmp/"test.c"
             test.write_text(r"""
 #include "cuphead_title_music_play_3ds.h"
@@ -125,7 +137,7 @@ const CupTitleAudioClipType cup_original_title_audio_clip_type={0x01000048,0x020
 #include <string.h>
 extern const CupStagePcmDiskCatalog cup_title_music_0000_pcm_catalog,cup_title_music_0001_pcm_catalog;
 static unsigned calls,opens,close_busy,submit_busy,submit_attempts;
-static _Alignas(8) unsigned char arena[4096];
+static _Alignas(8) unsigned char arena[8192];
 static unsigned char scratch[16384];
 CupNdspPcm16Result cup_ndsp_pcm16_open(uint32_t ch,uint32_t rate,uint32_t n,uint32_t max,uint32_t *token) {
     if (ch!=3 || rate!=44100 || n!=2 || max!=4096) return CUP_NDSP_PCM16_INVALID;
@@ -194,6 +206,73 @@ static int attest(void *context,const unsigned char *clip,uint32_t g,uint32_t ty
     ++a->calls;
     return a->live && clip==a->clip && source==a->source && type==0x0200f123u && g==cup_rt_generation();
 }
+
+#ifdef CUP_TEST_FINISH
+#include "cuphead_title_audio_finish.h"
+#include "cuphead_managed_string.h"
+
+static const uint16_t scene[]={'t'},name0[]={'c','l','i','p','_','1'},name1[]={'c','l','i','p','_','2'};
+static const CupAuthoredPreloadString tracks[]={{name0,6},{name1,6}};
+static const CupTitlePreloadCatalog names_catalog={{scene,1},{{0x020003b2u,0,0,0},{0x020003afu,1,2,tracks}}};
+typedef struct {
+    CupTitleAudioClipBank *bank;
+    CupTitleAudioCache *cache;
+    CupTitleAudioOperations *pending;
+    unsigned char *key,*option,*coroutine,*clip,*handler;
+    unsigned calls;
+} FinishProbe;
+static int dispatch(void *context,unsigned char *handler,unsigned char *clip) {
+    FinishProbe *p=context;
+    unsigned char *cached=0,*operation=0;
+    uint32_t found=0;
+    if (p->calls++ || handler!=p->handler || clip!=p->clip ||
+        !cup_aot_title_audio_cache_try_get(p->cache,p->cache->loader,p->key,&found,&cached) ||
+        found!=1 || cached!=clip ||
+        !cup_aot_title_audio_operation_get(p->pending,p->cache->loader,p->key,&operation) ||
+        cup_title_audio_finish(p->bank,p->cache,p->pending,p->key,p->option,p->coroutine,clip,dispatch,p))
+        return 0;
+    return 1;
+}
+static int finish_test(CupTitleAudioClipBank *bank,unsigned char *clip) {
+    CupTitlePreloadNames names={0};
+    CupTitleAudioCache cache={0};
+    CupTitleAudioOperations pending={0};
+    const uint32_t loader_tag=0x020003afu,c_tag=0x02ffffd1u,h_tag=0x02ffffd2u;
+    unsigned char *loader=cup_rt_new(loader_tag,20),*c=cup_rt_new(c_tag,4),*wrong=cup_rt_new(c_tag,4),
+        *handler=cup_rt_new(h_tag,4),*option=cup_rt_new(CUP_START_ASSET_OPTION,8),*array=0,*op=0,*cached=0;
+    uint32_t found=2;
+    if (!loader || !c || !wrong || !handler || !option ||
+        !cup_title_preload_names_open(&names,&names_catalog) ||
+        !cup_title_preload_names_lookup(&names,loader_tag,cup_rt_intern_string(scene,1),&array) ||
+        !cup_aot_title_audio_cache_initialize(&cache,loader,&names) ||
+        !cup_aot_title_audio_operations_initialize(&pending,loader,&names,c_tag,h_tag)) return 0;
+    unsigned char *keys[2];
+    for (unsigned i=0;i<2;++i) {
+        const unsigned char *p=cup_rt_array_reference_slot(array,CUP_START_PRELOAD_NAMES,i);
+        if (!p) return 0;
+        keys[i]=(unsigned char *)(uintptr_t)((uint32_t)p[0]|(uint32_t)p[1]<<8|
+                                           (uint32_t)p[2]<<16|(uint32_t)p[3]<<24);
+    }
+    if (!cup_aot_title_audio_operation_reserve(&pending,keys[0],&op) ||
+        !cup_aot_title_audio_operation_attach(&pending,op,wrong) ||
+        !cup_aot_title_audio_operation_reserve(&pending,keys[1],&op) ||
+        !cup_aot_title_audio_operation_attach(&pending,op,c) ||
+        !cup_aot_title_audio_operation_subscribe(&pending,op,0) ||
+        !cup_aot_title_audio_operation_subscribe(&pending,op,handler)) return 0;
+    FinishProbe p={bank,&cache,&pending,keys[1],option,c,clip,handler,0};
+    if (cup_title_audio_finish(bank,&cache,&pending,keys[0],option,wrong,clip,dispatch,&p) ||
+        cup_title_audio_finish(bank,&cache,&pending,keys[1],option,wrong,clip,dispatch,&p) ||
+        p.calls ||
+        !cup_aot_title_audio_cache_try_get(&cache,loader,keys[1],&found,&cached) ||
+        found || cached ||
+        !cup_title_audio_finish(bank,&cache,&pending,keys[1],option,c,clip,dispatch,&p) ||
+        p.calls!=1 || bank->completing ||
+        !cup_aot_title_audio_operation_get(&pending,loader,keys[0],&op) ||
+        cup_aot_title_audio_operation_get(&pending,loader,keys[1],&op) ||
+        cup_title_audio_finish(bank,&cache,&pending,keys[1],option,c,clip,dispatch,&p)) return 0;
+    return p.calls==1;
+}
+#endif
 
 int main(int argc,char **argv) {
     CupStagePcmFile state={0};
@@ -283,6 +362,9 @@ int main(int argc,char **argv) {
         authored_fields.rate!=44100u || authored_fields.channels!=2u) return 40;
     if (!cup_title_audio_clip_bank_bind_playback(&clip_bank,published,&native_binding) ||
         native_binding.source!=request.row || native_binding.clip!=published || opens || calls) return 41;
+#ifdef CUP_TEST_FINISH
+    if (!finish_test(&clip_bank,published) || opens || calls) return 42;
+#endif
     unsigned char *native_decoy=cup_rt_new(CUP_TITLE_AUDIO_CLIP_HANDLE,12);
     if (!native_decoy || !cup_u_register(native_decoy,native_decoy)) return 34;
     native_decoy[8]=1;
@@ -404,6 +486,7 @@ int main(int argc,char **argv) {
                 str(tmp/"bundle-sources.c"),str(directory/"music-catalog.c"),str(platform/"cuphead_title_music_pcm.c"),
                 str(platform/"cuphead_title_bundle_file.c"),str(platform/"cuphead_title_music_play_3ds.c"),
                 str(platform/"cuphead_title_audio_clip_bank.c"),
+                *(["-no-pie",*extra] if extra else []),
                 *(str(directory/f"music-{i:04}.c") for i in range(2)),
                 *(str(native/name) for name in ("cuphead_stage_pcm_file_3ds.c","cuphead_sha256.c","cuphead_object_arena.c","cuphead_unity_objects.c")),
                 "-o",str(exe)],check=True)

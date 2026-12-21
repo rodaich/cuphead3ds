@@ -21,7 +21,7 @@ int cup_title_audio_clip_bank_bind(CupTitleAudioClipBank *b,uint32_t generation)
     const CupTitleAudioClipType *t=&cup_original_title_audio_clip_type;
     const CupTitleBundleBank *music=&cup_original_title_bundles.banks[1];
     const CupTitleMusicPcmCatalog *pcm=&cup_original_title_music_pcm;
-    if (!b || b->owner || b->generation || b->busy || !generation || generation!=cup_rt_generation() ||
+    if (!b || b->owner || b->generation || b->busy || b->completing || !generation || generation!=cup_rt_generation() ||
         t->serialized_class!=83u || t->game_element_ref<=0x01000000u || t->game_element_ref>0x01ffffffu ||
         t->clip_definition<=0x02000000u || t->clip_definition>0x02ffffffu ||
         t->object_definition<=0x02000000u || t->object_definition>0x02ffffffu ||
@@ -99,6 +99,14 @@ int cup_title_audio_clip_bank_read(const CupTitleAudioClipBank *b,const unsigned
     if (!out || !e) return 0;
     *out=e->fields;
     return 1;
+}
+
+int cup_title_audio_clip_bank_matches(const CupTitleAudioClipBank *b,const CupTitleBundleRequest *r,
+    const unsigned char *clip)
+{
+    const CupTitleAudioClipEntry *e=find(b,clip);
+    return e && r && r->generation==b->generation && r->loader==MUSIC_LOADER &&
+        r->ordinal<b->pcm->count && e==b->entries+r->ordinal && r->row==e->prepared.source;
 }
 
 static int attest(void *opaque,const unsigned char *clip,uint32_t generation,uint32_t type,

@@ -85,6 +85,11 @@ int cup_startup_provider_mount_3ds_close(CupStartupProviderMount3ds *,CupOrigina
  * For the opening coroutine clock, bind cup_device_boot_clock_3ds_bind
  * to the live Unity time policy. It supplies actual hardware elapsed seconds,
  * not the 60 Hz frame-rate hint or a default time scale.
+ * Dispatch title-music completion with cup_title_audio_finish only after
+ * the scheduled original coroutine has the exact loaded AudioClip. It
+ * verifies the route and pending Coroutine before publishing the cache
+ * entry and invoking the original ordered delegate list. A refusal is
+ * terminal; it does not mean a successful empty load.
  * Fill the real services
  * table. Release the asset and render-target borrowers before the SDK owner.
  * Do not publish a scene or run Awake: the entry adapter owns exactly one
