@@ -20,4 +20,19 @@ typedef struct {
  * splash callback is an empty managed body in the supported image. */
 int cup_aot_title_update_original(const CupTitleUpdateCalls *,unsigned char *receiver);
 
+/* Exact managed service calls from UpdateTitleScreen (0x06003a3c).
+ * The SceneLoader request must use the live original loader, not load a
+ * fabricated menu or report success before accepting the original request. */
+typedef struct {
+    void *context;
+    int (*play)(void *,unsigned char *managed_string);
+    int (*load_scene)(void *,int32_t,int32_t,int32_t,int32_t,unsigned char *);
+    int (*set_enabled)(void *,unsigned char *,uint32_t);
+} CupTitleScreenServices;
+
+/* Drop-in replacements for the two original dispatcher call sites. For
+ * cup_aot_title_update_screen, the context is CupTitleScreenServices*. */
+int cup_aot_title_update_read_state(void *,unsigned char *,int32_t *);
+int cup_aot_title_update_screen(void *,unsigned char *);
+
 #endif

@@ -17,7 +17,7 @@ OUTPUT = "opening-bound-core.o"
 SAMPLERS = "cup_original_screen_fx_samplers"
 LEVELS = "cup_levels_verified_source"
 SCENE_EXPORTS = frozenset({
-    "cup_aot_title_update_original",
+    "cup_aot_title_update_original", "cup_aot_title_update_read_state", "cup_aot_title_update_screen",
     "cup_boot_scene_source_info", "cup_boot_scene_forest_contract", "cup_boot_camera_render_source",
     "cup_boot_scene_materialize_structure", "cup_boot_scene_publish", "cup_original_boot_sprites",
     "cup_original_boot_bind_sprites", "cup_original_boot_page_catalog",
