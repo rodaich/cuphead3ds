@@ -239,6 +239,7 @@ try {
         if (!$proc.WaitForExit(8000)) { throw 'trace writer did not finish' }
         python -m tools.cuphead_builder.cuphead_opening_trace verify "$Root"
         if ($LASTEXITCODE -ne 0) { throw 'trace verification failed' }
+        python -m tools.cuphead_builder.cuphead_opening_swapchain_observation "$Root"
     }
     exit 0
 } catch {
