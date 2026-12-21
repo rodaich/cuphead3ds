@@ -124,13 +124,16 @@ de callbacks da tela de título. O relógio da abertura vem dos ticks reais
 do 3DS, convertidos por `cup_device_boot_clock_3ds_bind`, com o tempo
 escalado fornecido pela compatibilidade Unity. Inclua o
 `private/opening/boot-time.c` gerado a partir do TimeManager original no
-objeto privado `original-data.o`. A política aceita escala 1 e duração abaixo
+objeto privado `original-data.o`, junto do tipo de clipe gerado em
+`private/opening/title-clip-type.c`. O banco do título pode agora materializar
+a identidade dos clipes originais autenticados, mas isso não inicia a
+reprodução nem completa o carregador gerenciado. A política aceita escala 1 e duração abaixo
 do limite do jogo, com os valores efetivos confirmados no quadro; atrasos e
 outros modos ainda precisam de validação, não usam valores inventados. Use o código gerado em
 `private/opening/title-update.c` no objeto privado `original-methods.o`.
 O despacho só roda no quadro ativo do título, dentro do ciclo de input.
 
-O manifesto `cuphead-original-startup-link-v54` também exige o SHA-256
+O manifesto `cuphead-original-startup-link-v55` também exige o SHA-256
 do `private/title-sd.json` em `title_sd_sha256`. Coloque esse inventário e uma
 pasta `title/` com os subdiretórios preparados `bundles/` e `music/` ao lado de
 `original-startup.json`. O empacotador verifica a DLL, todos os tamanhos e

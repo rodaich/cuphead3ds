@@ -57,7 +57,7 @@ BOOT_SCENE=frozenset({"cup_boot_scene_source_info","cup_boot_scene_forest_contra
 TITLE_SCENE=frozenset({"cup_title_scene_source_info","cup_title_scene_forest_contract",
                       "cup_title_scene_materialize_structure",
                       "cup_original_title_sprites","cup_original_title_bind_sprites",
-                      "cup_original_title_preload_catalog"})
+                      "cup_original_title_preload_catalog","cup_original_title_audio_clip_type"})
 CAMERA_METHODS=frozenset({"cup_aot_06000a17"})
 CAMERA_INSTANCE="cup_original_opening_camera_bind_instance"
 CAMERA_FOREST=frozenset({CAMERA_INSTANCE,"cup_original_opening_camera_forest",
@@ -145,7 +145,7 @@ ROLES={
          CLONE_BIND,"cup_root_pack_forest_contract","cup_original_title_bind_sprites"} |
         SETTINGS_SESSION | {CAMERA_AWAKE,CAMERA_ASSET,"cup_original_opening_renderer_setup_layout"} | SDK_MOUNT | SDK_SURFACES | OPENING_PRESENT | OPENING_PIPELINE | BLUR_POOL | {ORIGINAL_DRAW_MOUNT,"cup_3ds_rewired_digital_bind", CAMERA_INSTANCE, TITLE_FRAME_DISPATCH, BOOT_FRAME_CLOCK} | BOOT_TIME_POLICY),
 }
-SCHEMA="cuphead-original-startup-link-v54"
+SCHEMA="cuphead-original-startup-link-v55"
 ARM_EXPORT=re.compile(r"^(?:[0-9a-fA-F]+\s+)?([A-Za-z])\s+([A-Za-z_.$][\w.$@]*)$")
 SHA=re.compile(r"[0-9a-f]{64}")
 
@@ -395,7 +395,7 @@ def sdk_units(*, private=False):
         "cuphead_original_startup_3ds.c", "cuphead_original_title_loader.c",
         "cuphead_original_startup_adapter_3ds.c", "cuphead_startup_platform_owner_3ds.c", "cuphead_start_fx_file_3ds.c",
         "cuphead_original_device_boot.c", "cuphead_device_boot_clock_3ds.c", "cuphead_title_pica_session.c", "cuphead_title_bundle_file.c", "cuphead_title_bundle_request.c", "cuphead_title_music_pcm.c",
-        "cuphead_title_music_play_3ds.c",
+        "cuphead_title_music_play_3ds.c", "cuphead_title_audio_clip_bank.c",
         "cuphead_opening_scanout_3ds.c", "cuphead_opening_offscreen_3ds.c", "cuphead_opening_surfaces_3ds.c", "cuphead_title_offscreen_3ds.c",
         "cuphead_opening_camera_pass_3ds.c", "cuphead_opening_rt_state_3ds.c", "cuphead_opening_draw_3ds.c", "cuphead_opening_pages_3ds.c"))
     if private:

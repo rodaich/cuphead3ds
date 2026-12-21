@@ -5,7 +5,7 @@ This receipt authorizes neither managed allocation nor an AudioSource operation.
 """
 from pathlib import Path
 
-from .cuphead_collision_layout import identity, rows, table_name, type_name
+from .cuphead_collision_layout import blob, identity, rows, table_name, type_name
 from .cuphead_original_boot_scene import file_sha
 from .cuphead_title_bundle_routes import BLOCKS, linked_clr_type, need
 from .cuphead_transform_list_proof import at
@@ -65,6 +65,14 @@ def prove(md, original_game_sha, images):
     element = at(t, "TypeRef", element_rid)
     audio, clip, clip_token = definition(md,t,element,AUDIO_TYPE,AUDIO_MODULE)
     need(not clip.Flags.tdAbstract and table_name(clip.Extends) == "TypeRef")
+    instance=tuple((str(f.row.Name),blob(f.row.Signature),bool(f.row.Flags.fdPrivate))
+                   for f in clip.FieldList if not f.row.Flags.fdStatic)
+    need(instance==(("m_PCMReaderCallback",b"\x06\x12\x2c",True),
+                    ("m_PCMSetPositionCallback",b"\x06\x12\x30",True)))
+    for rid,name in ((11,"PCMReaderCallback"),(12,"PCMSetPositionCallback")):
+        row=at(audio,"TypeDef",rid)
+        need(str(row.TypeName)==name and sum(n.NestedClass.row is row and n.EnclosingClass.row is clip
+                                          for n in rows(audio,"NestedClass"))==1)
     base_ref = clip.Extends.row
     _, _, base_token = definition(md,audio,base_ref,"UnityEngine.Object",CORE_MODULE)
     return {
@@ -76,3 +84,16 @@ def prove(md, original_game_sha, images):
         "core_module_sha256": images[CORE_MODULE], "object_definition": base_token,
         "serialized_class": 83,
     }
+
+
+def emit_native(receipt):
+    """Emit the private type agreement after the exact raw CLR proof."""
+    need(receipt.get("schema")=="cuphead-title-audio-clip-type-v1" and
+         receipt.get("serialized_class")==83 and receipt.get("method")==MUSIC_METHOD)
+    ref,clip,base=(receipt.get(k) for k in ("game_element_ref","clip_definition","object_definition"))
+    need(all(type(x) is int for x in (ref,clip,base)) and 0x01000000<ref<=0x01ffffff and
+         all(0x02000000<x<=0x02ffffff for x in (clip,base)))
+    return ('/* Private original title AudioClip type agreement. */\n'
+            '#include "cuphead_title_audio_clip_type.h"\n'
+            f'const CupTitleAudioClipType cup_original_title_audio_clip_type='
+            f'{{UINT32_C(0x{ref:08x}),UINT32_C(0x{clip:08x}),UINT32_C(0x{base:08x}),83u}};\n')

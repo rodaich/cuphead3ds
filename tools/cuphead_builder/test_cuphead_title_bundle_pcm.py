@@ -118,6 +118,9 @@ class TitleBundlePCMTests(unittest.TestCase):
             test=tmp/"test.c"
             test.write_text(r"""
 #include "cuphead_title_music_play_3ds.h"
+#include "cuphead_title_audio_clip_bank.h"
+#include "cuphead_unity_objects.h"
+const CupTitleAudioClipType cup_original_title_audio_clip_type={0x01000048,0x02000101,0x02000202,83};
 #include "cuphead_object_arena.h"
 #include <string.h>
 extern const CupStagePcmDiskCatalog cup_title_music_0000_pcm_catalog,cup_title_music_0001_pcm_catalog;
@@ -265,6 +268,30 @@ int main(int argc,char **argv) {
         cup_title_music_prepare_fields(&authored,&request,original,catalog,argv[3],&w,&authored_fields)
             !=CUP_NDSP_PCM16_OK || authored.owner!=&authored || authored.track!=prepared.track ||
         authored_fields.rate!=44100u || opens || calls) return 19;
+    CupTitleAudioClipBank clip_bank={0};
+    unsigned char *published=NULL,*prior=NULL;
+    CupTitleMusicClipBinding native_binding={0};
+    const uint32_t explicit_checkpoint=cup_rt_allocation_checkpoint();
+    if (!cup_title_audio_clip_bank_bind(&clip_bank,request.generation)) return 33;
+    if (cup_title_audio_clip_bank_load(&clip_bank,&wrong_request,argv[3],&w,&published) || published ||
+        cup_rt_allocation_checkpoint()!=explicit_checkpoint) return 36;
+    if (!cup_title_audio_clip_bank_load(&clip_bank,&request,argv[3],&w,&published) ||
+        !published || cup_rt_typeof(published)!=CUP_TITLE_AUDIO_CLIP_HANDLE) return 37;
+    if (!cup_u_is_known_object(published,CUP_TITLE_AUDIO_CLIP_HANDLE) || cup_u_equal(published,NULL)) return 38;
+    if (!cup_title_audio_clip_bank_load(&clip_bank,&request,argv[3],&w,&prior) || prior!=published) return 39;
+    if (!cup_title_audio_clip_bank_read(&clip_bank,published,&authored_fields) ||
+        authored_fields.rate!=44100u || authored_fields.channels!=2u) return 40;
+    if (!cup_title_audio_clip_bank_bind_playback(&clip_bank,published,&native_binding) ||
+        native_binding.source!=request.row || native_binding.clip!=published || opens || calls) return 41;
+    unsigned char *native_decoy=cup_rt_new(CUP_TITLE_AUDIO_CLIP_HANDLE,12);
+    if (!native_decoy || !cup_u_register(native_decoy,native_decoy)) return 34;
+    native_decoy[8]=1;
+    if (cup_title_audio_clip_bank_read(&clip_bank,native_decoy,&authored_fields) ||
+        !cup_u_finalize_destroy(published) || !cup_u_equal(published,NULL) ||
+        cup_title_audio_clip_bank_read(&clip_bank,published,&authored_fields) ||
+        cup_title_audio_clip_bank_load(&clip_bank,&request,argv[3],&w,&prior) ||
+        cup_title_music_open_bound_clip(&state,&native_binding,published,argv[4],3,scratch,
+                                         sizeof scratch)!=CUP_NDSP_PCM16_INVALID) return 35;
     CupTitleMusicPrepared copied=prepared;
     if (cup_title_music_open_prepared(&state,&copied,argv[4],3,scratch,sizeof scratch)!=CUP_NDSP_PCM16_INVALID ||
         opens || state.owner) return 14;
@@ -376,8 +403,9 @@ int main(int argc,char **argv) {
                 "-fno-sanitize-recover=undefined","-I",str(native),"-I",str(platform),str(test),
                 str(tmp/"bundle-sources.c"),str(directory/"music-catalog.c"),str(platform/"cuphead_title_music_pcm.c"),
                 str(platform/"cuphead_title_bundle_file.c"),str(platform/"cuphead_title_music_play_3ds.c"),
+                str(platform/"cuphead_title_audio_clip_bank.c"),
                 *(str(directory/f"music-{i:04}.c") for i in range(2)),
-                *(str(native/name) for name in ("cuphead_stage_pcm_file_3ds.c","cuphead_sha256.c","cuphead_object_arena.c")),
+                *(str(native/name) for name in ("cuphead_stage_pcm_file_3ds.c","cuphead_sha256.c","cuphead_object_arena.c","cuphead_unity_objects.c")),
                 "-o",str(exe)],check=True)
             verifier=tmp/"verify-bank"
             subprocess.run(["cc","-std=c11","-Wall","-Wextra","-Werror","-I",str(native),"-I",str(platform),

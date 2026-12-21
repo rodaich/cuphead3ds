@@ -47,6 +47,10 @@ class LocalTitleTests(unittest.TestCase):
         music.mkdir()
         (music/"music-0000.pcm16").write_bytes(b"fixture PCM")
         (music/"music-catalog.c").write_bytes(b"fixture music catalog")
+        Path(args[args.index("--private-audio-clip-type")+1]).write_text(json.dumps({
+            "schema":"cuphead-title-audio-clip-type-v1","method":0x06000b5d,"serialized_class":83,
+            "game_element_ref":0x01000002,"clip_definition":0x02000002,"object_definition":0x02000003,
+        }),encoding="ascii")
         (music/"music-0000.c").write_text("/* native inputs stay private */",encoding="ascii")
         (title/"music/music-0000.pcm16").write_bytes(b"fixture PCM")
         return 0
@@ -275,7 +279,7 @@ class LocalTitleTests(unittest.TestCase):
                 self.assertIsNone(levels_receipt)
             self.assertFalse(include_startup_methods)
             self.assertEqual({p.name for p in scene_sources},{
-                "boot-scene.c","boot-sprites.c","boot-page-catalog.c","title-source.c","title-update.c","boot-time.c",
+                "boot-scene.c","boot-sprites.c","boot-page-catalog.c","title-source.c","title-update.c","boot-time.c","title-clip-type.c",
                 "title-sprites.c","title-preload-names.c","title-bundle-catalog.c","title-page-catalog.c",
                 "music-catalog.c","music-0000.c",
                 *({"boot-page-meshes.c"} if not pages else set()),

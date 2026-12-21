@@ -43,11 +43,18 @@ class TitlePreloadSourceTests(unittest.TestCase):
         base=typ("UnityEngine.Object",ix("AssemblyRef",core_ref))
         real_clip=typ(clip.AUDIO_TYPE)
         real_clip.Extends=ix("TypeRef",base)
+        pcm_reader,pcm_seek=typ("PCMReaderCallback"),typ("PCMSetPositionCallback")
+        real_clip.FieldList=[SimpleNamespace(row=SimpleNamespace(Name=name,Signature=sig,
+            Flags=SimpleNamespace(fdStatic=False,fdPrivate=True)))
+            for name,sig in (("m_PCMReaderCallback",b"\x06\x12\x2c"),
+                             ("m_PCMSetPositionCallback",b"\x06\x12\x30"))]
         refs=[typ("Unused") for _ in range(0x48)]
         refs[0x17-1]=callback
         refs[0x48-1]=game_clip
         audio=tables(Assembly=[assembly(clip.AUDIO_MODULE)],AssemblyRef=[core_ref],TypeRef=[base],
-                     TypeDef=[typ("Unused"),real_clip])
+                     TypeDef=[typ("Unused"),real_clip]+[typ("Unused") for _ in range(8)]+[pcm_reader,pcm_seek],
+                     NestedClass=[SimpleNamespace(NestedClass=SimpleNamespace(row=row),
+                        EnclosingClass=SimpleNamespace(row=real_clip)) for row in (pcm_reader,pcm_seek)])
         core=tables(Assembly=[assembly(clip.CORE_MODULE)],
                     TypeDef=[typ("Unused"),typ("Other"),typ("UnityEngine.Object")])
         md=Metadata.__new__(Metadata)
