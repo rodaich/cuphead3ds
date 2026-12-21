@@ -10,10 +10,10 @@ from pathlib import Path
 from types import SimpleNamespace
 
 try:
-    from .cuphead_stage_graph import StageIndexError, stage_graph, RELEASE_ROOT_ORDER_ABSENT
+    from .cuphead_stage_graph import StageIndexError, stage_graph, script_header, RELEASE_ROOT_ORDER_ABSENT
     from .test_stage_index import make_serialized_settings
 except ImportError:
-    from cuphead_stage_graph import StageIndexError, stage_graph, RELEASE_ROOT_ORDER_ABSENT
+    from cuphead_stage_graph import StageIndexError, stage_graph, script_header, RELEASE_ROOT_ORDER_ABSENT
     from test_stage_index import make_serialized_settings
 
 
@@ -106,6 +106,36 @@ def make_level(path):
 
 
 class StageGraphTests(unittest.TestCase):
+    def test_mono_header_uses_serialized_abi_not_parser_version_repr(self):
+        try:
+            from UnityPy.helpers import Tpk
+        except ImportError:
+            self.skipTest("UnityPy is not installed")
+        decoded = {"m_GameObject": ptr(11), "m_Script": ptr(12, 1), "m_Enabled": 1,
+                   "unverified_payload": 77}
+        obj = SimpleNamespace(assets_file=SimpleNamespace(unity_version="2017.4.40f1"),
+                              read_typetree=lambda **kwargs: decoded)
+        # Older UnityPy uses a tuple. Newer UnityVersion exposes fields and
+        # its string rendering does not necessarily represent every field.
+        current = SimpleNamespace(major=2017, minor=4, build=40, type_number=1,
+                                  type=SimpleNamespace(name="f"))
+        for version in ((2017, 4, 40, 1), current):
+            with self.subTest(version=version), patch.object(Tpk, "get_typetree_node") as schema:
+                obj.version = version
+                self.assertEqual(script_header(obj), {k:v for k,v in decoded.items()
+                                                     if k != "unverified_payload"})
+                self.assertIs(schema.call_args.args[1], version)
+        for file_version, version in (("2018.4.40f1", current), ("2017.4.40p1", current),
+                                      ("2017.4.40p1", (2017, 4, 40, 1)),
+                                      ("2017.4.40f1", (2017, 4, 39, 1)),
+                                      ("2017.4.40f1", (2017, 4, 40, True))):
+            with self.subTest(file_version=file_version, version=version), patch.object(
+                    Tpk, "get_typetree_node") as schema:
+                obj.assets_file.unity_version, obj.version = file_version, version
+                with self.assertRaisesRegex(ValueError, "header ABI"):
+                    script_header(obj)
+                schema.assert_not_called()
+
     def setUp(self):
         temp = tempfile.TemporaryDirectory()
         self.addCleanup(temp.cleanup)

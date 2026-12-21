@@ -340,9 +340,28 @@ def script_header(obj):
     from UnityPy.enums import ClassIDType
     from UnityPy.helpers.Tpk import get_typetree_node
 
-    if not str(obj.version).startswith("2017."):
+    # UnityPy has used both a four-number tuple and UnityVersion for this
+    # field. The version serialized in the file must match the parser's
+    # schema key; a tuple repr (or a lossy UnityVersion repr) is not its ABI.
+    raw = getattr(obj.assets_file, "unity_version", None)
+    version = obj.version
+    parsed = (re.fullmatch(r"(2017)\.([0-9]{1,2})\.([0-9]{1,4})([abfp])([0-9]{1,4})", raw)
+              if isinstance(raw, str) else None)
+    if parsed:
+        numbers = tuple(int(parsed[i]) for i in (1, 2, 3, 5))
+        if isinstance(version, tuple):
+            matches = parsed[4] == "f" and version == numbers and all(type(n) is int for n in version)
+        else:
+            matches = (
+                (getattr(version, "major", None), getattr(version, "minor", None),
+                 getattr(version, "build", None), getattr(version, "type_number", None)) == numbers
+                and getattr(getattr(version, "type", None), "name", None) == parsed[4]
+            )
+    else:
+        matches = False
+    if not matches:
         raise ValueError("MonoBehaviour header ABI not audited")
-    builtin = get_typetree_node(ClassIDType.MonoBehaviour, obj.version)
+    builtin = get_typetree_node(ClassIDType.MonoBehaviour, version)
     head = obj.read_typetree(nodes=builtin, check_read=False)
     if not isinstance(head, dict):
         raise ValueError("invalid MonoBehaviour header")
