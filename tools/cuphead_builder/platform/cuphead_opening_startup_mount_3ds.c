@@ -34,7 +34,7 @@ int cup_original_opening_startup_mount_3ds(CupOpeningStartupMount3ds *m,
         surfaces->busy || surfaces->registry || draw->offscreen!=&surfaces->offscreen ||
         !ops || !ops->context || !ops->describe || !ops->attest_plain || !ops->resolve ||
         !ops->unity || !ops->cpu || !ops->views || !ops->wrappers || !ops->capacity ||
-        (!!ops->observe_before_effect==!!ops->render_before_effect))
+        !cup_opening_startup_before_effect_valid(ops))
         return 0;
     const CupOpeningSceneFrameServices *opening=&svc->opening;
     if (opening->context || opening->compose || opening->active || opening->finish ||

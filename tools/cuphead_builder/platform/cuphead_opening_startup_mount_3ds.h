@@ -43,6 +43,11 @@ typedef struct {
     CupOpeningBeforeEffectDraw render_before_effect;
 } CupOpeningStartupOps3ds;
 
+static inline int cup_opening_startup_before_effect_valid(const CupOpeningStartupOps3ds *ops)
+{
+    return ops && (!!ops->observe_before_effect!=!!ops->render_before_effect);
+}
+
 /* One-shot, initially zero mount owned by the original startup provider.
  * Opens the generated private Screen-FX sidecar, mounts its deferred borrow
  * in the exact game's Start service, then mounts the real effect-camera
