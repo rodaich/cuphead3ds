@@ -103,10 +103,12 @@ inicial da abertura e desmonte esses serviços pela entrada conjunta, antes de
 liberar a GPU.
 A montagem da cadeia de efeitos instala o `CheckResources` do mesmo material
 Grain usado na inicialização da câmera. Não preencha `opening.resources`
-separadamente. Quando o arquivo de páginas do título estiver presente, o
+separadamente. A cadeia também exige que o provider aplique a mudança de
+filtro à textura usada pelo jogo e confirme o valor no próprio objeto;
+alterar apenas uma cópia não é suficiente. Quando o arquivo de páginas do título estiver presente, o
 provider também precisa usar a montagem, apresentação e desmontagem do SDK.
 
-O manifesto `cuphead-original-startup-link-v44` também exige o SHA-256
+O manifesto `cuphead-original-startup-link-v45` também exige o SHA-256
 do `private/title-sd.json` em `title_sd_sha256`. Coloque esse inventário e uma
 pasta `title/` com os subdiretórios preparados `bundles/` e `music/` ao lado de
 `original-startup.json`. O empacotador verifica a DLL, todos os tamanhos e

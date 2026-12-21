@@ -36,6 +36,11 @@ typedef struct {
        is scoped to the current original camera binding and row storage. */
     int (*describe_target)(void *,const CupOpeningSceneTargets *,const CupOpeningChainTarget *,
                            CupOpeningRtState3ds *);
+    /* Original Texture.set_filterMode on the exact live managed wrapper.
+       Validate the current ticket, backing and prior state; mutate that
+       wrapper only. Its independent describe_target must read the result,
+       not an expected value from the managed call. */
+    int (*set_target_filter)(void *,const CupOpeningSceneTargets *,const CupOpeningRtState3ds *,uint32_t);
 } CupOpeningEffectRenderer3ds;
 
 struct CupOpeningGrainScope3ds;
@@ -58,7 +63,7 @@ typedef struct CupOpeningEffectTargets3ds {
  * wrapper owned by the provider. It cannot be the Blur internal temporary.
  * The per-frame lease gates reads/writes; ownership stays with the provider
  * and outlives the bound camera services. Out is consumed by effects_bind. */
-int cup_opening_effect_targets_3ds_bind(CupOpeningEffectTargets3ds *,CupOpeningCameraPass3ds *,
+int cup_opening_effect_targets_3ds_bind_live(CupOpeningEffectTargets3ds *,CupOpeningCameraPass3ds *,
     CupOpeningTargets3ds *,unsigned char *,const CupOpeningRasterSurface *,
     const CupOpeningEffectRenderer3ds *,CupOpeningChainOps *);
 int cup_opening_effect_targets_3ds_matches(const CupOpeningChainOps *,const CupOpeningCameraPass3ds *,

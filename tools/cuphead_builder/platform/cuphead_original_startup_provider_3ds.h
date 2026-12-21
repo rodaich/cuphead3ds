@@ -49,8 +49,9 @@ int cup_startup_provider_mount_3ds_close(CupStartupProviderMount3ds *,CupOrigina
  * camera, observed renderer state and calibrated quarter-turn viewport.
  * SDK completion does not attest the original renderer state. BlurGamma's
  * original Start and render pass remain separate from the grain bridge.
- * Bind the frame-owned effect target adapter to the mounted camera registry,
- * then install its ops through cup_original_opening_effects_3ds_bind.
+ * Bind the frame-owned effect target adapter to the mounted camera registry
+ * via cup_opening_effect_targets_3ds_bind_live; then install its ops
+ * through cup_original_opening_effects_3ds_bind.
  * Supply the original observed effect order and scoped Blur/Grain plain
  * attestation. The native Grain material route runs the original managed
  * sequence on the mounted CPU; capture can use the scoped Grain view reader
@@ -62,9 +63,10 @@ int cup_startup_provider_mount_3ds_close(CupStartupProviderMount3ds *,CupOrigina
  * inter-effect target. The original target descriptor must attest ARGB32 for
  * the actual step source (including the intermediate), not infer it from
  * the byte layout. Publish the same-frame original RT format, wraps, and
- * filter via describe_target for each real sampled wrapper. The native
- * owner changes only that wrapper's live scoped filter at the original
- * set_filterMode site and validates the shader's actual resolved sampler. Read the pooled per-pass views to supply exact IA/target
+ * filter via describe_target for each real sampled wrapper. The provider
+ * implements set_target_filter for that wrapper; the native adapter runs
+ * it at the original set_filterMode site, reads it back independently and
+ * validates the shader's actual resolved sampler. Read the pooled per-pass views to supply exact IA/target
  * and source sampling state. Bind the exact same Blur material owner as
  * the camera lifecycle. PlayerData.inGame and get_Data must come from the
  * same original PlayerData runtime used by title boot, not copied flags.

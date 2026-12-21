@@ -73,7 +73,7 @@ CAMERA_MOUNT="cup_original_opening_camera_pass_3ds_mount"
 STARTUP_CAMERA_MOUNT="cup_original_opening_startup_mount_3ds"
 STARTUP_CAMERA_UNMOUNT="cup_original_opening_startup_unmount_3ds"
 EFFECTS_MOUNT="cup_original_opening_effects_3ds_bind"
-EFFECT_TARGETS="cup_opening_effect_targets_3ds_bind"
+EFFECT_TARGETS="cup_opening_effect_targets_3ds_bind_live"
 BLUR_POOL={"cup_opening_blur_pool_bind","cup_opening_blur_pool_close"}
 BLUR_STATE={"cup_opening_blur_state_bind","cup_opening_blur_state_brightness","cup_opening_blur_state_filter"}
 ORIGINAL_DRAW_MOUNT="cup_original_opening_draw_3ds_mount"
@@ -129,7 +129,7 @@ ROLES={
          CLONE_BIND,"cup_root_pack_forest_contract","cup_original_title_bind_sprites"} |
         SETTINGS_SESSION | {CAMERA_AWAKE,CAMERA_ASSET,"cup_original_opening_renderer_setup_layout"} | SDK_MOUNT | SDK_SURFACES | OPENING_PRESENT | BLUR_POOL | {STARTUP_CAMERA_MOUNT,STARTUP_CAMERA_UNMOUNT,EFFECTS_MOUNT,EFFECT_TARGETS,ORIGINAL_DRAW_MOUNT,"cup_3ds_rewired_digital_bind", CAMERA_INSTANCE}),
 }
-SCHEMA="cuphead-original-startup-link-v44"
+SCHEMA="cuphead-original-startup-link-v45"
 ARM_EXPORT=re.compile(r"^(?:[0-9a-fA-F]+\s+)?([A-Za-z])\s+([A-Za-z_.$][\w.$@]*)$")
 SHA=re.compile(r"[0-9a-f]{64}")
 

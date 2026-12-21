@@ -287,6 +287,7 @@ typedef struct {
     const CupOpeningChainStep *step;
     const CupOpeningRasterSurface *source;
     CupOpeningBlurState state;
+    uint8_t setting_filter;
 } BlurScope;
 static int blur_current(void *v)
 {
@@ -346,9 +347,27 @@ static int blur_format(void *v,unsigned char *source,uint32_t *out)
 static int blur_set_filter(void *v,unsigned char *source,uint32_t filter)
 {
     BlurScope *b=v;
-    CupOpeningRtState3ds *state=source_state(b->owner,b->step);
-    if (filter!=1u || !state || source!=state->target.texture || !blur_current(b)) return 0;
-    state->filter=(uint8_t)filter;
+    CupOpeningEffectTargets3ds *s=b->owner;
+    const CupOpeningSceneTargets *ticket=b->step->scene;
+    CupOpeningRtState3ds *state=source_state(s,b->step);
+    if (filter!=1u || !state || source!=state->target.texture || b->setting_filter || !blur_current(b))
+        return 0;
+    const CupOpeningRtState3ds prior=*state;
+    CupOpeningRtState3ds before={0},after={0};
+    b->setting_filter=1;
+    /* Re-read the managed wrapper instead of updating the renderer's
+       snapshot as though the original texture setter already ran. */
+    const int ok=describe_target(s,ticket,prior.target,b->source,prior.revision,&before) &&
+        before.filter==prior.filter && before.wrap_u==prior.wrap_u && before.wrap_v==prior.wrap_v &&
+        blur_current(b) &&
+        s->renderer.set_target_filter(s->renderer.context,ticket,&before,filter)==1 &&
+        blur_current(b) &&
+        describe_target(s,ticket,prior.target,b->source,prior.revision,&after) &&
+        after.filter==filter && after.wrap_u==prior.wrap_u && after.wrap_v==prior.wrap_v &&
+        blur_current(b);
+    b->setting_filter=0;
+    if (!ok) return 0;
+    *state=after;
     return 1;
 }
 static int blur_settings(void *v,unsigned char **out)
@@ -481,7 +500,7 @@ static int retire(void *v,const CupOpeningSceneTargets *t,uint32_t lease)
     return 1;
 }
 
-int cup_opening_effect_targets_3ds_bind(CupOpeningEffectTargets3ds *s,CupOpeningCameraPass3ds *p,
+int cup_opening_effect_targets_3ds_bind_live(CupOpeningEffectTargets3ds *s,CupOpeningCameraPass3ds *p,
     CupOpeningTargets3ds *r,unsigned char *i,const CupOpeningRasterSurface *surface,
     const CupOpeningEffectRenderer3ds *renderer,CupOpeningChainOps *out)
 {
@@ -492,7 +511,8 @@ int cup_opening_effect_targets_3ds_bind(CupOpeningEffectTargets3ds *s,CupOpening
         !rows(surface) || !i || !renderer || !renderer->observe || !renderer->grain_plain || !renderer->blur || !renderer->blur_temporary ||
         renderer->blur_temporary->owner!=renderer->blur_temporary ||
         renderer->blur_temporary->wrapper==i || !renderer->blur_material ||
-        !renderer->player_in_game || !renderer->player_data || !renderer->describe_target || !out)
+        !renderer->player_in_game || !renderer->player_data || !renderer->describe_target ||
+        !renderer->set_target_filter || !out)
         return 0;
     *s=(CupOpeningEffectTargets3ds){.owner=s,.pass=p,.registry=r,.renderer=*renderer,
         .intermediate_texture=i,.intermediate=*surface};
