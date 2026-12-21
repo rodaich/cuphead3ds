@@ -2,7 +2,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from .cuphead_opening_effect_observation import GAME_SHA, classify, classify_source, sampling_window
+from .cuphead_opening_effect_observation import GAME_SHA, classify, classify_start, classify_source, sampling_window
 
 
 class OriginalWindowsEffectOrderTests(unittest.TestCase):
@@ -25,6 +25,42 @@ class OriginalWindowsEffectOrderTests(unittest.TestCase):
         for i in range(3):
             self.entry(i*2, 90+i, order[0], 21+i, -3)
             self.entry(i*2+1, 90+i, order[1], -3, 0)
+
+    def start(self, i, frame, kind, *, camera=-9, receiver=None, prior=0):
+        p = self.root / f"opening-effect-start-{i:02d}.private.txt"
+        p.with_suffix(p.suffix+".entered").touch()
+        p.write_text(f"cuphead-opening-effect-start-v1 {i} {frame} 1 {camera} "
+                     f"{receiver or 11+kind} {kind} {prior}\nend\n")
+        return p
+
+    def test_start_and_render_orders_are_distinct(self):
+        self.pairs((2, 1))
+        self.start(0, 90, 1)
+        self.start(1, 90, 2)
+        self.assertEqual(classify_start(self.root), "same_frame_grain_before_blur")
+        self.assertEqual(classify(self.root), ("blur_then_grain", 3))
+        self.start(0, 89, 1)
+        self.assertEqual(classify_start(self.root), "grain_earlier_frame")
+
+    def test_start_needs_same_receiver_and_precedes_its_render(self):
+        self.pairs((2, 1))
+        self.start(0, 90, 1)
+        self.start(1, 90, 2, prior=1)
+        self.assertEqual(classify_start(self.root), "inconsistent_start_time")
+        self.start(1, 90, 2, receiver=17)
+        self.assertEqual(classify_start(self.root), "wrong_receiver")
+        self.start(1, 90, 2, camera=17)
+        self.start(0, 90, 1, camera=17)
+        self.assertEqual(classify_start(self.root), "wrong_camera")
+
+    def test_incomplete_or_repeated_starts_do_not_publish_order(self):
+        self.assertEqual(classify_start(self.root), "not_observed")
+        self.start(0, 89, 1)
+        self.assertEqual(classify_start(self.root), "one_start_observed")
+        p = self.start(1, 89, 2)
+        self.assertEqual(classify_start(self.root), "render_link_missing")
+        p.with_suffix(p.suffix+".duplicate").touch()
+        self.assertEqual(classify_start(self.root), "refused")
 
     def test_grain_then_blur(self):
         self.pairs((1, 2))

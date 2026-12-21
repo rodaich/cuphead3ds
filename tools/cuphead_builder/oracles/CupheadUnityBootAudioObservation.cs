@@ -1233,6 +1233,42 @@ public static class CupheadUnityBootAudioObservation
             // Observing a callback must not prevent original OnRenderImage.
         }
     }
+    private static int OpeningEffectStarts;
+    public static void ObserveOpeningEffectStart(Component receiver)
+    {
+        try {
+            if (OpeningEffectStarts>=8 || receiver==null ||
+                Environment.GetEnvironmentVariable("CUPHEAD_OPENING_EFFECT_ORDER_PROBE")!="1" ||
+                SystemInfo.graphicsDeviceType!=UnityEngine.Rendering.GraphicsDeviceType.Direct3D11) return;
+            var behaviour=receiver as Behaviour;
+            if (behaviour==null || !behaviour.isActiveAndEnabled) return;
+            var type=receiver.GetType().FullName;
+            int kind=type=="ChromaticAberrationFilmGrain"?1:type=="BlurGamma"?2:0;
+            if (kind==0) return;
+            var scene=UnityEngine.SceneManagement.SceneManager.GetActiveScene();
+            if (!scene.IsValid() || !scene.isLoaded || scene.buildIndex!=0 ||
+                receiver.gameObject.scene!=scene) return;
+            // Start is outside the camera rendering callback. Link the same
+            // owner by its exact unique Camera, not Camera.current.
+            var cameras=receiver.GetComponents<Camera>();
+            if (cameras.Length!=1 || cameras[0]==null) return;
+            int frame=Time.frameCount, ordinal=OpeningEffectStarts++;
+            int renderEntries=OpeningEffectEntries;
+            Capture("opening-effect-start-"+ordinal.ToString("D2",CultureInfo.InvariantCulture)+".private.txt",writer=>{
+                writer.Write("cuphead-opening-effect-start-v1");
+                Word(writer,ordinal);Word(writer,frame);Word(writer,scene.GetHashCode());
+                Word(writer,cameras[0].GetInstanceID());Word(writer,receiver.GetInstanceID());
+                Word(writer,kind);Word(writer,renderEntries);
+                writer.WriteLine();
+                Check(Time.frameCount==frame && UnityEngine.SceneManagement.SceneManager.GetActiveScene()==scene,
+                      "opening_effect_start_changed");
+                writer.WriteLine("end");
+            });
+        } catch(Exception) {
+            // The inherited Start and original virtual dispatch still run.
+        }
+    }
+
     private static bool FrameCameraUnchanged(int frame,UnityEngine.SceneManagement.Scene scene,Camera camera)
     {
         return Time.frameCount==frame && Camera.current==camera &&

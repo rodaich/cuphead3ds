@@ -199,8 +199,67 @@ def sampling_window(root):
         return "refused", None
 
 
+START = re.compile(r"cuphead-opening-effect-start-v1((?: -?(?:0|[1-9][0-9]{0,9})){7})")
+
+
+def classify_start(root):
+    """Start order is independent of rendering order, even in one frame."""
+    try:
+        renders = _observed(root)
+        starts = []
+        gap = False
+        for i in range(8):
+            p = root / f"opening-effect-start-{i:02d}.private.txt"
+            entered = Path(str(p) + ".entered").is_file()
+            if any(Path(str(p) + suffix).exists() for suffix in (".refused", ".duplicate")):
+                return "refused"
+            if not p.is_file():
+                if entered:
+                    return "refused"
+                gap = True
+                continue
+            lines = _read(p, 192)
+            match = START.fullmatch(lines[0]) if len(lines) == 2 and lines[1] == "end" else None
+            if gap or not entered or not match:
+                return "refused"
+            ordinal, frame, scene, camera, receiver, kind, prior_draws = map(int, match[1].split())
+            if (ordinal != i or not 0 <= frame < (1 << 31) or not 0 <= prior_draws <= len(renders) or
+                    kind not in (1, 2) or not all(x and -(1 << 31) <= x < (1 << 31)
+                                                 for x in (scene, camera, receiver)) or
+                    (starts and (starts[-1][0] > frame or starts[-1][5] > prior_draws))):
+                return "refused"
+            starts.append((frame, scene, camera, receiver, kind, prior_draws))
+        if not starts:
+            return "not_observed"
+        if len(starts) == 1:
+            return "one_start_observed"
+        a, b = starts[:2]
+        if len(starts) != 2 or a[1:3] != b[1:3] or a[3] == b[3] or a[4] == b[4]:
+            return "ambiguous_start"
+        for frame, scene, camera, receiver, kind, prior_draws in starts:
+            if any(r[1:3] != (scene, camera) for r in renders):
+                return "wrong_camera"
+            matching = [i for i, r in enumerate(renders) if r[4] == kind]
+            if not matching:
+                return "render_link_missing"
+            if any(renders[i][3] != receiver for i in matching):
+                return "wrong_receiver"
+            if (matching[0] < prior_draws or
+                    any(r[0] > frame for r in renders[:prior_draws]) or
+                    any(r[0] < frame for r in renders[prior_draws:])):
+                return "inconsistent_start_time"
+        if a[0] != b[0]:
+            return "grain_earlier_frame" if a[4] == 1 else "blur_earlier_frame"
+        return "same_frame_grain_before_blur" if a[4] == 1 else "same_frame_blur_before_grain"
+    except FileNotFoundError:
+        return "not_observed"
+    except (OSError, ValueError):
+        return "refused"
+
+
 if __name__ == "__main__":
     root = Path(sys.argv[1])
+    print(f"Original Windows scene-0 effect Start: phase={classify_start(root)} entered_only=true azahar=false")
     phase, frames = classify(root)
     print(f"Original Windows scene-0 effect order: phase={phase} consecutive_frames={frames} callbacks_entered_only=true azahar=false")
     print(f"Original Windows scene-0 BlurGamma source: phase={classify_source(root)} at_entry=true azahar=false")

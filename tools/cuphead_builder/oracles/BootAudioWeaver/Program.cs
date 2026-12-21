@@ -572,6 +572,47 @@ static class Program
         Observe("BlurGamma",0x020003df,0x06000d4d,120,OpCodes.Ldc_I4_2);
     }
 
+    // Both opening effects inherit this exact Start entry. Observe the
+    // receiver before the original virtual CheckResources; never call or
+    // change that virtual dispatch in the observer.
+    static void ObserveOpeningEffectStart(ModuleDefinition game,TypeDefinition observer,string assembly,bool original)
+    {
+        const string owner="UnityStandardAssets.ImageEffects.PostEffectsBase";
+        const string hookName="ObserveOpeningEffectStart";
+        bool Signature(MethodReference m) => !m.HasThis && m.ReturnType.FullName=="System.Void" &&
+            m.Parameters.Count==1 && m.Parameters[0].ParameterType.FullName=="UnityEngine.Component";
+        var type=game.Types.Single(t=>t.FullName==owner);
+        foreach (var effect in new[]{"ChromaticAberrationFilmGrain","BlurGamma"}) {
+            var derived=game.Types.Single(t=>t.FullName==effect);
+            Require(derived.BaseType!=null && derived.BaseType.Resolve()==type &&
+                !derived.Methods.Any(m=>m.Name=="Start" && m.HasThis && m.Parameters.Count==0));
+        }
+        var method=type.Methods.Single(m=>m.Name=="Start" && m.HasThis && m.Parameters.Count==0);
+        var body=method.Body;
+        var code=body.Instructions;
+        int offset=original?0:2;
+        Require(method.ReturnType.FullName=="System.Void" && !body.HasExceptionHandlers &&
+            code.Count==offset+4 && code[offset].OpCode==OpCodes.Ldarg_0 &&
+            code[offset+1].OpCode==OpCodes.Callvirt && code[offset+1].Operand is MethodReference stock &&
+            stock.DeclaringType.FullName==owner && stock.Name=="CheckResources" && stock.HasThis &&
+            stock.Parameters.Count==0 && stock.ReturnType.FullName=="System.Boolean" &&
+            code[offset+2].OpCode==OpCodes.Pop && code[offset+3].OpCode==OpCodes.Ret);
+        if (original) {
+            Require(type.MetadataToken.ToUInt32()==0x02000ce1 && method.MetadataToken.ToUInt32()==0x0600523d &&
+                ((MethodReference)code[1].Operand).MetadataToken.ToUInt32()==0x0600523c);
+            var hook=observer.Methods.Single(m=>m.Name==hookName && m.IsPublic && m.HasBody && Signature(m));
+            var first=code[0];
+            var il=body.GetILProcessor();
+            il.InsertBefore(first,il.Create(OpCodes.Ldarg_0));
+            il.InsertBefore(first,il.Create(OpCodes.Call,game.ImportReference(hook)));
+        } else {
+            Require(code[0].OpCode==OpCodes.Ldarg_0 && code[1].OpCode==OpCodes.Call &&
+                code[1].Operand is MethodReference call && call.Name==hookName && Signature(call) &&
+                call.DeclaringType.FullName=="CupheadUnityBootAudioObservation" &&
+                call.DeclaringType.Scope is AssemblyNameReference scope && scope.Name==assembly);
+        }
+    }
+
     // Exact original film-grain MoveNext consumes the stock Time.deltaTime.
     // Observe a duplicate of the returned value, never substitute a clock.
     static string ObserveOpeningTime(ModuleDefinition game,TypeDefinition observer,string assembly,string scope)
@@ -831,6 +872,7 @@ static class Program
                 }
                 phase="weave_opening_order_refused";
                 ObserveOpeningEffectOrder(game,observer,assembly,true);
+                ObserveOpeningEffectStart(game,observer,assembly,true);
                 phase="weave_write_refused";
                 using var output=new FileStream(temporary,FileMode.CreateNew,FileAccess.ReadWrite,FileShare.None);
                 created=true;
@@ -867,6 +909,7 @@ static class Program
                 ObserveOpeningTime(check,null,assembly,openingClockOwner);
                 phase="weave_opening_order_readback_refused";
                 ObserveOpeningEffectOrder(check,null,assembly,false);
+                ObserveOpeningEffectStart(check,null,assembly,false);
             }
             phase="weave_replace_refused";
             File.Move(temporary,games,true);
