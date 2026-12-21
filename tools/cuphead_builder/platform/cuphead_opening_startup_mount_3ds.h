@@ -13,7 +13,8 @@ typedef struct CupOpeningStartupMount3ds {
     void *observation_context;
     CupOpeningObservePreEffectClear3ds observe_before_effect;
     CupOpeningBeforeEffectDraw render_before_effect;
-    uint32_t generation;
+    CupOpeningBeforeEffectSettle settle_before_effect;
+    uint32_t generation,direct_pending;
     uint8_t unmounting,closed;
     CupStartFxFile3ds file;
     CupStartFxTextureCache cache;
@@ -41,11 +42,13 @@ typedef struct {
      * observe_before_effect. Refuse incomplete passes; no clear fallback.
      * Uses the same independent context above. */
     CupOpeningBeforeEffectDraw render_before_effect;
+    CupOpeningBeforeEffectSettle settle_before_effect;
 } CupOpeningStartupOps3ds;
 
 static inline int cup_opening_startup_before_effect_valid(const CupOpeningStartupOps3ds *ops)
 {
-    return ops && (!!ops->observe_before_effect!=!!ops->render_before_effect);
+    return ops && (!!ops->observe_before_effect!=!!ops->render_before_effect) &&
+        (!!ops->render_before_effect==!!ops->settle_before_effect);
 }
 
 /* One-shot, initially zero mount owned by the original startup provider.

@@ -100,7 +100,8 @@ int cup_opening_offscreen_3ds_drain(CupOpeningOffscreen3ds *s)
 bool cup_opening_offscreen_3ds_device_done(void *context,uint32_t generation,uint64_t frame)
 {
     const CupOpeningOffscreen3ds *s=context;
-    return s && s->owner==s && !s->busy && !s->pending_frame && generation && generation==s->generation &&
+    return s && s->owner==s && (!s->busy || s->busy==2u) && !s->pending_frame &&
+        generation && generation==s->generation &&
         frame && frame==s->completed_frame;
 }
 
@@ -200,10 +201,9 @@ static int current_readback(const CupOpeningOffscreen3ds *s,const CupOriginalDev
         same_authored_camera(camera,&verified);
 }
 
-__attribute__((noinline))
-int cup_opening_offscreen_3ds_present_before_effect(CupOpeningOffscreen3ds *s,
+static int present_before_effect(CupOpeningOffscreen3ds *s,
     const CupOriginalDeviceBoot *boot,uint32_t g,uint32_t epoch,uint32_t frame,
-    CupOpeningBeforeEffectDraw draw,void *context)
+    CupOpeningBeforeEffectDraw draw,CupOpeningBeforeEffectSettle settle,void *context)
 {
     const uint8_t *raw=NULL;
     CupDeviceBeforeEffectCamera camera;
@@ -214,6 +214,21 @@ int cup_opening_offscreen_3ds_present_before_effect(CupOpeningOffscreen3ds *s,
     if (!same_buffers(s,&snapshot) ||
         !cup_opening_offscreen_3ds_render_before_effect(s,boot,g,epoch,frame,draw,context,&raw)) return 0;
     s->busy=1;
+    if (settle) {
+        if (!current_readback(s,boot,g,epoch,frame,&camera,&snapshot)) {
+            s->busy=0;
+            return 0;
+        }
+        /* Expose only the completed frame fence to the borrower. Rendering,
+           draining and closing are still excluded while it settles. */
+        s->busy=2u;
+        const int retired=settle(context,g,frame);
+        if (retired!=1 || s->busy!=2u) {
+            s->busy=0;
+            return 0;
+        }
+        s->busy=1;
+    }
     int ok=0;
     uint8_t *fb=top_mono_bgr();
     const uintptr_t a=(uintptr_t)raw,b=(uintptr_t)fb;
@@ -235,6 +250,21 @@ int cup_opening_offscreen_3ds_present_before_effect(CupOpeningOffscreen3ds *s,
     }
     s->busy=0;
     return ok;
+}
+
+__attribute__((noinline))
+int cup_opening_offscreen_3ds_present_before_effect(CupOpeningOffscreen3ds *s,
+    const CupOriginalDeviceBoot *boot,uint32_t g,uint32_t e,uint32_t f,
+    CupOpeningBeforeEffectDraw draw,void *ctx)
+{
+    return present_before_effect(s,boot,g,e,f,draw,NULL,ctx);
+}
+
+int cup_opening_offscreen_3ds_present_before_effect_fenced(CupOpeningOffscreen3ds *s,
+    const CupOriginalDeviceBoot *boot,uint32_t g,uint32_t e,uint32_t f,
+    CupOpeningBeforeEffectDraw draw,CupOpeningBeforeEffectSettle settle,void *ctx)
+{
+    return settle && present_before_effect(s,boot,g,e,f,draw,settle,ctx);
 }
 
 typedef struct {

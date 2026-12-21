@@ -47,7 +47,9 @@ int cup_startup_provider_mount_3ds_close(CupStartupProviderMount3ds *,CupOrigina
  * pre-update dispatch for grain Start. Startup mount owns draw_before_effect
  * on the same surfaces as the effect pass. Supply observe_before_effect
  * only for a complete witnessed clear-only pass, or render_before_effect
- * for a complete live original camera submission. Neither path falls back
+ * for a complete live original camera submission. The direct route also
+ * requires settle_before_effect to retire its borrowers before scanout.
+ * Neither path falls back
  * to the other. Account for geometry, GUI,
  * flares and injected commands; absence from the authored forest is not
  * evidence of absence from the actual camera pass.

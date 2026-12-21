@@ -32,7 +32,8 @@ TITLE_DRAW_EXPORTS=TITLE_DISPLAY | {"cup_title_pica_open_catalog","cup_original_
                                   "cup_title_offscreen_3ds_open","cup_title_offscreen_3ds_render"}
 TITLE_PROVIDER_REFS=TITLE_PAGE_EXPORTS | TITLE_DISPLAY
 OPENING_PRESENT=frozenset({"cup_opening_offscreen_3ds_present_observed_clear"})
-OPENING_PRESENT_CORE={"cup_opening_offscreen_3ds_present_before_effect"}
+OPENING_PRESENT_CORE={"cup_opening_offscreen_3ds_present_before_effect",
+                      "cup_opening_offscreen_3ds_present_before_effect_fenced"}
 OPENING_RETIRE=frozenset({"cup_opening_draw_3ds_drain","cup_opening_offscreen_3ds_drain"})
 BOOT_PAGE_EXPORTS=frozenset({"cup_original_boot_page_catalog","cup_original_boot_page_meshes"})
 
@@ -163,7 +164,7 @@ ROLES={
         {"cup_aot_title_audio_cache_initialize"} |
         {x for x in TITLE_AUDIO_OPERATIONS if x.endswith(("_initialize",))}),
 }
-SCHEMA="cuphead-original-startup-link-v63"
+SCHEMA="cuphead-original-startup-link-v64"
 ARM_EXPORT=re.compile(r"^(?:[0-9a-fA-F]+\s+)?([A-Za-z])\s+([A-Za-z_.$][\w.$@]*)$")
 SHA=re.compile(r"[0-9a-f]{64}")
 

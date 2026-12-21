@@ -76,6 +76,13 @@ int cup_opening_offscreen_3ds_render_before_effect(CupOpeningOffscreen3ds *,
 int cup_opening_offscreen_3ds_present_before_effect(CupOpeningOffscreen3ds *,
     const CupOriginalDeviceBoot *,uint32_t generation,uint32_t epoch,uint32_t frame,
     CupOpeningBeforeEffectDraw,void *);
+typedef int (*CupOpeningBeforeEffectSettle)(void *,uint32_t generation,uint32_t frame);
+/* The live renderer must acknowledge its borrowers after exact-frame
+ * readback, before any framebuffer is presented. On refusal leave scanout
+ * untouched; the owner retains and drains its pending draw at shutdown. */
+int cup_opening_offscreen_3ds_present_before_effect_fenced(CupOpeningOffscreen3ds *,
+    const CupOriginalDeviceBoot *,uint32_t generation,uint32_t epoch,uint32_t frame,
+    CupOpeningBeforeEffectDraw,CupOpeningBeforeEffectSettle,void *);
 enum {
     CUP_OPENING_CLEAR_FULL_TARGET=1u,
     CUP_OPENING_CLEAR_NO_GEOMETRY=2u,

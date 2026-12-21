@@ -1,6 +1,26 @@
 #include "cuphead_opening_startup_mount_3ds.h"
 #include "cuphead_object_arena.h"
 
+static int submit_direct(void *opaque,const CupDeviceBeforeEffectCamera *cam)
+{
+    CupOpeningStartupMount3ds *m=opaque;
+    CupOpeningOffscreen3ds *s=&m->surfaces->offscreen;
+    if (m->direct_pending || !s->pending_frame || s->generation!=m->generation)
+        return 0;
+    m->direct_pending=s->pending_frame;
+    return m->render_before_effect(m->observation_context,cam);
+}
+
+static int settle_direct(void *opaque,uint32_t generation,uint32_t frame)
+{
+    CupOpeningStartupMount3ds *m=opaque;
+    if (!frame || frame!=m->direct_pending || generation!=m->generation ||
+        !cup_opening_offscreen_3ds_device_done(&m->surfaces->offscreen,generation,frame) ||
+        m->settle_before_effect(m->observation_context,generation,frame)!=1) return 0;
+    m->direct_pending=0;
+    return 1;
+}
+
 static int draw_before_effect(void *opaque,uint32_t g,uint32_t epoch,uint32_t frame)
 {
     CupOpeningStartupMount3ds *m=opaque;
@@ -13,8 +33,9 @@ static int draw_before_effect(void *opaque,uint32_t g,uint32_t epoch,uint32_t fr
         m->draw->offscreen!=&m->surfaces->offscreen || m->pass.owner!=&m->pass ||
         (!!m->observe_before_effect==!!m->render_before_effect)) return 0;
     if (m->render_before_effect)
-        return cup_opening_offscreen_3ds_present_before_effect(&m->surfaces->offscreen,m->draw->boot,
-            g,epoch,frame,m->render_before_effect,m->observation_context);
+        return !m->direct_pending &&
+            cup_opening_offscreen_3ds_present_before_effect_fenced(&m->surfaces->offscreen,
+                m->draw->boot,g,epoch,frame,submit_direct,settle_direct,m);
     return cup_opening_offscreen_3ds_present_observed_clear(&m->surfaces->offscreen,m->draw->boot,
         g,epoch,frame,m->observe_before_effect,m->observation_context);
 }
@@ -25,7 +46,7 @@ int cup_original_opening_startup_mount_3ds(CupOpeningStartupMount3ds *m,
 {
     const uint32_t g=cup_rt_generation();
     if (!m || !g || m->owner || m->unmounting || m->closed || m->observe_before_effect ||
-        m->render_before_effect || m->file.owner || m->file.used || m->cache.generation ||
+        m->render_before_effect || m->settle_before_effect || m->direct_pending || m->file.owner || m->file.used || m->cache.generation ||
         m->pass.owner || m->registry.owner || m->lease.owner ||
         !boot || boot->owner || boot->attempted || !svc || svc->pipeline.boot.textures ||
         svc->draw_before_effect || svc->draw_before_effect_context ||
@@ -56,6 +77,7 @@ int cup_original_opening_startup_mount_3ds(CupOpeningStartupMount3ds *m,
         m->observation_context=ops->observation_context;
         m->observe_before_effect=ops->observe_before_effect;
         m->render_before_effect=ops->render_before_effect;
+        m->settle_before_effect=ops->settle_before_effect;
         svc->draw_before_effect_context=m;
         svc->draw_before_effect=draw_before_effect;
         return 1;
@@ -89,6 +111,7 @@ int cup_original_opening_startup_unmount_3ds(CupOpeningStartupMount3ds *m)
         return 0;
     m->unmounting=1;
     const int ok=cup_opening_draw_3ds_drain(draw) && m->generation==cup_rt_generation() &&
+        (!m->direct_pending || settle_direct(m,m->generation,m->direct_pending)) &&
         (!m->registry.owner || cup_opening_targets_3ds_unmount(&m->registry)) &&
         !surfaces->registry && !m->lease.owner &&
         (!m->file.owner || cup_start_fx_file_3ds_close(&m->file)) &&
@@ -100,6 +123,7 @@ int cup_original_opening_startup_unmount_3ds(CupOpeningStartupMount3ds *m)
             m->observation_context=NULL;
             m->observe_before_effect=NULL;
             m->render_before_effect=NULL;
+            m->settle_before_effect=NULL;
         }
         svc->opening=(CupOpeningSceneFrameServices){0};
         m->pass=(CupOpeningCameraPass3ds){0};

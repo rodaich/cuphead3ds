@@ -52,6 +52,8 @@ static int observe(void *ctx,const CupOpeningPreEffectScope3ds *scope,
 static int render(void *ctx,const CupDeviceBeforeEffectCamera *camera)
 { (void)ctx;(void)camera;assert(0);return 0; }
 
+static int settle(void *ctx,uint32_t g,uint32_t f)
+{ (void)ctx;(void)g;(void)f;assert(0);return 0; }
 int cup_original_opening_startup_mount_3ds(CupOpeningStartupMount3ds *m,
     CupOriginalDeviceBoot *b,CupOriginalDeviceBootServices *v,CupOpeningDraw3ds *d,
     CupOpeningSurfaces3ds *s,const CupOpeningStartupOps3ds *o)
@@ -61,6 +63,7 @@ int cup_original_opening_startup_mount_3ds(CupOpeningStartupMount3ds *m,
         o->attest_plain==cup_opening_rt_camera_3ds_attest && o->resolve==cup_opening_rt_camera_3ds_resolve &&
         o->observe_before_effect==(live_renderer?NULL:observe) &&
         o->render_before_effect==(live_renderer?render:NULL) &&
+        o->settle_before_effect==(live_renderer?settle:NULL) &&
         o->observation_context==(live_renderer?(void *)&life:(void *)&boot) &&
         opened==3 && stages==0);
     m->owner=m; ++stages; return 1;
@@ -111,6 +114,7 @@ int main(void)
         if (live_renderer) {
             ops.mount.observe_before_effect=NULL;
             ops.mount.render_before_effect=render;
+            ops.mount.settle_before_effect=settle;
             ops.mount.observation_context=&life;
         }
         const int ready=(mode==0 || live_renderer);

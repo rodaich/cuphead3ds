@@ -11,7 +11,7 @@ static CupOpeningSubmitCpu cpu;
 static CupStartFxRender unity;
 static unsigned char *wrappers[1];
 static unsigned file_calls,camera_calls,closes,refuse_file,refuse_camera;
-static unsigned drains,detaches,refuse_drain,refuse_detach,refuse_close,before_calls,before_allow,render_calls,render_allow;
+static unsigned drains,detaches,refuse_drain,refuse_detach,refuse_close,before_calls,before_allow,render_calls,render_allow,settled,settle_allow;
 
 uint32_t cup_rt_generation(void) { return 7; }
 static int describe(void *x,const CupOpeningCpuTicket *t,const CupOpeningSampleRoute *r,
@@ -47,15 +47,30 @@ static int render_before(void *ctx,const CupDeviceBeforeEffectCamera *camera)
     return (int)render_allow;
 }
 
-int cup_opening_offscreen_3ds_present_before_effect(CupOpeningOffscreen3ds *offscreen,
-    const CupOriginalDeviceBoot *b,uint32_t g,uint32_t e,uint32_t f,
-    CupOpeningBeforeEffectDraw fn,void *ctx)
+static int render_settle(void *ctx,uint32_t g,uint32_t f)
 {
-    assert(offscreen==&surfaces.offscreen && b==&boot && g==7 && e==19 && f==23 &&
-           fn==render_before && ctx==&cpu);
+    assert(ctx==&cpu && g==7 && f==23 && m.direct_pending==f);
+    ++settled;
+    return (int)settle_allow;
+}
+bool cup_opening_offscreen_3ds_device_done(void *opaque,uint32_t g,uint64_t f)
+{
+    CupOpeningOffscreen3ds *s=opaque;
+    return s==&surfaces.offscreen && s->generation==g && s->completed_frame==f && !s->pending_frame;
+}
+int cup_opening_offscreen_3ds_present_before_effect_fenced(CupOpeningOffscreen3ds *s,
+    const CupOriginalDeviceBoot *b,uint32_t g,uint32_t e,uint32_t f,
+    CupOpeningBeforeEffectDraw fn,CupOpeningBeforeEffectSettle retire,void *ctx)
+{
+    assert(s==&surfaces.offscreen && b==&boot && g==7 && e==19 && f==23 && fn && retire && ctx==&m);
     const CupDeviceBeforeEffectCamera camera={0};
+    s->generation=g;
+    s->pending_frame=f;
     ++render_calls;
-    return fn(ctx,&camera);
+    const int drawn=fn(ctx,&camera);
+    s->pending_frame=0;
+    s->completed_frame=f;
+    return drawn && retire(ctx,g,f);
 }
 
 int cup_original_screen_fx_sd_mount(CupStartFxFile3ds *f,uint32_t g,unsigned char **w,uint32_t n,
@@ -191,11 +206,17 @@ int main(void)
     assert(!cup_original_opening_startup_mount_3ds(&m,&boot,&svc,&draw,&surfaces,&ops) && file_calls==3);
     ops.observe_before_effect=NULL;
     ops.observation_context=&cpu;
+    assert(!cup_original_opening_startup_mount_3ds(&m,&boot,&svc,&draw,&surfaces,&ops) && file_calls==3);
+    ops.settle_before_effect=render_settle;
     assert(cup_original_opening_startup_mount_3ds(&m,&boot,&svc,&draw,&surfaces,&ops));
-    assert(!svc.draw_before_effect(&m,7,19,23) && render_calls==1 && before_calls==2);
     render_allow=1;
-    assert(svc.draw_before_effect(&m,7,19,23) && render_calls==2 && before_calls==2);
-    assert(cup_original_opening_startup_unmount_3ds(&m) && !m.render_before_effect);
-    assert(!saved(&m,7,19,23) && render_calls==2);
+    assert(!svc.draw_before_effect(&m,7,19,23) && render_calls==1 && before_calls==2 &&
+           settled==1 && m.direct_pending==23);
+    assert(!svc.draw_before_effect(&m,7,19,23) && render_calls==1 && settled==1);
+    assert(!cup_original_opening_startup_unmount_3ds(&m) && settled==2 && surfaces.registry && m.file.owner);
+    settle_allow=1;
+    assert(cup_original_opening_startup_unmount_3ds(&m) && !m.render_before_effect &&
+           settled==3 && !m.direct_pending);
+    assert(!saved(&m,7,19,23) && render_calls==1);
     return 0;
 }
