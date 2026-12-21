@@ -52,6 +52,7 @@ typedef struct {
      * Query cup_original_device_boot_before_effect_camera for the exact
      * authored scene camera. No fallback once the effect is registered. */
     int (*draw_before_effect)(void *,uint32_t,uint32_t,uint32_t);
+    void *draw_before_effect_context; /* NULL retains the common frame context */
     int (*draw_title)(void *,uint32_t,uint32_t,uint32_t);
     /* Run the title lifecycle in its witnessed order, with HID still
        installed. Must dispatch the scoped original StartScreen.Update
@@ -91,6 +92,7 @@ typedef struct CupOriginalDeviceBoot {
     int (*frame_input)(void *,const Cup3dsHidSample *);
     CupDeviceBootSelectInput select_input;
     int (*draw_before_effect)(void *,uint32_t,uint32_t,uint32_t);
+    void *draw_before_effect_context; /* NULL retains the common frame context */
     int (*draw_title)(void *,uint32_t,uint32_t,uint32_t);
     /* Run the title lifecycle in its witnessed order, with HID still
        installed. Must dispatch the scoped original StartScreen.Update

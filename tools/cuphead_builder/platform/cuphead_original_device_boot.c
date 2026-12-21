@@ -98,7 +98,7 @@ static int frame_draw(void *opaque,uint32_t g,uint32_t epoch,uint32_t frame,uint
             else {
                 const uint32_t revision=cup_u_scene_membership_world_revision(g);
                 d->before_effect_revision=revision;
-                ok=revision && d->draw_before_effect(d->frame_context,g,epoch,frame)==1 &&
+                ok=revision && d->draw_before_effect(d->draw_before_effect_context,g,epoch,frame)==1 &&
                     live(d) && revision==cup_u_scene_membership_world_revision(g) &&
                     cup_opening_scene_frame_receiver(&d->opening_frame,&receiver) && !receiver;
                 d->before_effect_revision=0;
@@ -161,6 +161,7 @@ int cup_original_device_boot_open(CupOriginalDeviceBoot *d,const CupOriginalDevi
     d->frame_input=v->input;
     d->select_input=v->select_input;
     d->draw_before_effect=v->draw_before_effect;
+    d->draw_before_effect_context=v->draw_before_effect_context?v->draw_before_effect_context:v->context;
     d->draw_title=v->draw_title;
     d->schedule_title=v->schedule_title;
     d->title_screen=v->title_screen;

@@ -11,7 +11,7 @@ int cup_opening_pipeline_3ds_open(CupOpeningPipeline3ds *p,CupOriginalDeviceBoot
     const CupOpeningPipelineOps3ds *ops)
 {
     if (!p || p->owner || !boot || boot->attempted || !services || !surfaces ||
-        surfaces->owner!=surfaces || !ops || !ops->lifecycle || ops->mount.resolve ||
+        surfaces->owner!=surfaces || !ops || !ops->lifecycle || ops->mount.resolve || !ops->mount.observe_before_effect ||
         ops->effects.describe_target || ops->effects.set_target_filter || ops->effects.target_context)
         return 0;
     p->owner=p;

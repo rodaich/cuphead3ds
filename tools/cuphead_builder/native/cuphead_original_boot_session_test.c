@@ -154,8 +154,11 @@ static int verify_opening_page(uint32_t g,uint32_t epoch,uint32_t frame)
         cup_pica_pages_ack(&page_cache,g,frame) && cup_pica_pages_close(&page_cache,g) && destroys==1;
 }
 
+static int before_cookie;
+static void *before_expected;
 static int before_effect(void *opaque,uint32_t g,uint32_t epoch,uint32_t frame)
 {
+    if (opaque!=before_expected) return 0;
     ++before_count;
     CupDeviceBeforeEffectCamera borrowed={0};
     CupCameraAuthoredState view;
@@ -178,7 +181,7 @@ static int before_effect(void *opaque,uint32_t g,uint32_t epoch,uint32_t frame)
         !cup_original_device_boot_opening_sprite(&device,g,epoch+1u,frame,boot_renderer) &&
         !cup_original_device_boot_opening_sprite(&device,g,epoch,frame+1u,boot_renderer) &&
         !cup_original_device_boot_opening_sprite(&device,g,epoch,frame,boot_transform) &&
-        verify_opening_page(g,epoch,frame) && draw(opaque,g,epoch,frame,0);
+        verify_opening_page(g,epoch,frame) && draw(device.frame_context,g,epoch,frame,0);
 }
 #ifdef CUP_TITLE_PASS_TEST
 /* Only the Citro3D pass edge is stubbed. Title activation, typed links and
@@ -657,6 +660,8 @@ int main(int argc,char **argv)
     authored_profile=(CupRewiredButtonProfile){cup_rt_new(CUP_REWIRED_PLAYER_TAG,4u),authored_actions,1};
     if (!cup_3ds_rewired_digital_bind(g,&authored_profile,authored_mapping,1)) return 32;
     svc.draw_before_effect=before_effect;
+    if (argc%2) svc.draw_before_effect_context=&before_cookie;
+    before_expected=svc.draw_before_effect_context?svc.draw_before_effect_context:svc.context;
     svc.draw_title=title_draw;
     svc.schedule_title=title_schedule;
     svc.title_screen=(CupTitleScreenServices){0,title_play,title_load,0};

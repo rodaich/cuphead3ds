@@ -10,6 +10,8 @@ typedef struct CupOpeningStartupMount3ds {
     CupOriginalDeviceBootServices *services;
     CupOpeningDraw3ds *draw;
     CupOpeningSurfaces3ds *surfaces;
+    void *observation_context;
+    CupOpeningObservePreEffectClear3ds observe_before_effect;
     uint32_t generation;
     uint8_t unmounting,closed;
     CupStartFxFile3ds file;
@@ -29,13 +31,19 @@ typedef struct {
     CupOpeningFxViews *views;
     unsigned char **wrappers;
     uint32_t capacity;
+    /* Complete same-frame observation, independent of the effect clone
+     * and authored forest. Unobserved or non-clear-only passes refuse. */
+    CupOpeningObservePreEffectClear3ds observe_before_effect;
+    void *observation_context; /* independent of camera-route context */
 } CupOpeningStartupOps3ds;
 
 /* One-shot, initially zero mount owned by the original startup provider.
  * Opens the generated private Screen-FX sidecar, mounts its deferred borrow
  * in the exact game's Start service, then mounts the real effect-camera
  * target lease. No frame or Unity callback runs here. Install the material
- * resource owner and original effects chain after success.
+ * resource owner and original effects chain after success. This transaction
+ * also installs the pre-effect presenter on the same offscreen owner; do
+ * not supply or replace svc->draw_before_effect separately.
  *
  * Keep this mount, its actual services table and all borrowers stable until
  * SDK shutdown. On failed mount no frame services are published; call the

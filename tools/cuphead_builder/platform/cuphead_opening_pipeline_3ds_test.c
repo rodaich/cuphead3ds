@@ -45,6 +45,10 @@ int cup_opening_rt_3ds_close(CupOpeningRt3ds *r)
     if (fail_retire) { fail_retire=0; return 0; }
     ++retired; r->owner=0; return 1;
 }
+static int observe(void *ctx,const CupOpeningPreEffectScope3ds *scope,
+    CupOpeningObservedPreEffectClear3ds *out)
+{ (void)ctx;(void)scope;(void)out;assert(0);return 0; }
+
 int cup_original_opening_startup_mount_3ds(CupOpeningStartupMount3ds *m,
     CupOriginalDeviceBoot *b,CupOriginalDeviceBootServices *v,CupOpeningDraw3ds *d,
     CupOpeningSurfaces3ds *s,const CupOpeningStartupOps3ds *o)
@@ -52,6 +56,7 @@ int cup_original_opening_startup_mount_3ds(CupOpeningStartupMount3ds *m,
     assert(m==&pipe.mount && b==&boot && v==&svc && d==&draw && s==&surf &&
         o->context==&pipe.camera && o->describe==cup_opening_rt_camera_3ds_describe &&
         o->attest_plain==cup_opening_rt_camera_3ds_attest && o->resolve==cup_opening_rt_camera_3ds_resolve &&
+        o->observe_before_effect==observe && o->observation_context==&boot &&
         opened==3 && stages==0);
     m->owner=m; ++stages; return 1;
 }
@@ -86,7 +91,8 @@ int cup_original_opening_effects_3ds_bind(CupOpeningEffects3ds *e,CupOpeningCame
 int main(void)
 {
     surf=(CupOpeningSurfaces3ds){.owner=&surf,.rows=bytes,.rows_bytes=384000,.destination={.rgba=&bytes[2]}};
-    const CupOpeningPipelineOps3ds ops={.mount={.context=&draw,.describe=describe,.attest_plain=attest},
+    const CupOpeningPipelineOps3ds ops={.mount={.context=&draw,.describe=describe,.attest_plain=attest,
+        .observe_before_effect=observe,.observation_context=&boot},
         .effects={.context=&life},.lifecycle=&life,.intermediate={.rgba=&bytes[1]},
         .source_state={0,7,0,0,3},.intermediate_state={0,7,1,1,2},.terminal_state={0,7,0,2,1}};
     for (unsigned mode=0;mode<3;++mode) {

@@ -1,6 +1,21 @@
 #include "cuphead_opening_startup_mount_3ds.h"
 #include "cuphead_object_arena.h"
 
+static int draw_before_effect(void *opaque,uint32_t g,uint32_t epoch,uint32_t frame)
+{
+    CupOpeningStartupMount3ds *m=opaque;
+    if (!m || m->owner!=m || m->closed || m->unmounting || m->generation!=g || g!=cup_rt_generation() ||
+        !m->services || m->services->draw_before_effect!=draw_before_effect ||
+        m->services->draw_before_effect_context!=m || !m->draw || m->draw->owner!=m->draw ||
+        m->draw->busy || !m->draw->boot || !m->surfaces || m->surfaces->owner!=m->surfaces ||
+        m->surfaces->generation!=g || m->surfaces->busy || m->surfaces->scanout.busy ||
+        m->surfaces->scanout.staged.frame || m->surfaces->registry!=&m->registry ||
+        m->draw->offscreen!=&m->surfaces->offscreen || m->pass.owner!=&m->pass ||
+        !m->observe_before_effect) return 0;
+    return cup_opening_offscreen_3ds_present_observed_clear(&m->surfaces->offscreen,m->draw->boot,
+        g,epoch,frame,m->observe_before_effect,m->observation_context);
+}
+
 int cup_original_opening_startup_mount_3ds(CupOpeningStartupMount3ds *m,
     CupOriginalDeviceBoot *boot,CupOriginalDeviceBootServices *svc,CupOpeningDraw3ds *draw,
     CupOpeningSurfaces3ds *surfaces,const CupOpeningStartupOps3ds *ops)
@@ -9,11 +24,13 @@ int cup_original_opening_startup_mount_3ds(CupOpeningStartupMount3ds *m,
     if (!m || !g || m->owner || m->unmounting || m->closed || m->file.owner || m->file.used || m->cache.generation ||
         m->pass.owner || m->registry.owner || m->lease.owner ||
         !boot || boot->owner || boot->attempted || !svc || svc->pipeline.boot.textures ||
+        svc->draw_before_effect || svc->draw_before_effect_context ||
         !draw || draw->owner!=draw || draw->boot!=boot || draw->busy ||
         !surfaces || surfaces->owner!=surfaces || surfaces->generation!=g ||
         surfaces->busy || surfaces->registry || draw->offscreen!=&surfaces->offscreen ||
         !ops || !ops->context || !ops->describe || !ops->attest_plain || !ops->resolve ||
-        !ops->unity || !ops->cpu || !ops->views || !ops->wrappers || !ops->capacity)
+        !ops->unity || !ops->cpu || !ops->views || !ops->wrappers || !ops->capacity ||
+        !ops->observe_before_effect)
         return 0;
     const CupOpeningSceneFrameServices *opening=&svc->opening;
     if (opening->context || opening->compose || opening->active || opening->finish ||
@@ -31,8 +48,13 @@ int cup_original_opening_startup_mount_3ds(CupOpeningStartupMount3ds *m,
         return 0;
     if (cup_original_opening_camera_pass_3ds_mount(&m->pass,draw,surfaces,&m->registry,&m->lease,
             ops->describe,ops->attest_plain,ops->resolve,ops->context,ops->unity,ops->cpu,
-            ops->views,&svc->opening))
+            ops->views,&svc->opening)) {
+        m->observation_context=ops->observation_context;
+        m->observe_before_effect=ops->observe_before_effect;
+        svc->draw_before_effect_context=m;
+        svc->draw_before_effect=draw_before_effect;
         return 1;
+    }
     (void)cup_start_fx_file_3ds_close(&m->file);
     return 0;
 }
@@ -56,7 +78,9 @@ int cup_original_opening_startup_unmount_3ds(CupOpeningStartupMount3ds *m)
         (surfaces->registry && surfaces->registry!=&m->registry) ||
         (m->registry.owner && m->registry.owner!=&m->registry) ||
         (m->file.owner && (m->file.owner!=&m->file || m->file.generation!=m->generation)) ||
-        (svc->pipeline.boot.textures && svc->pipeline.boot.textures!=&m->cache))
+        (svc->pipeline.boot.textures && svc->pipeline.boot.textures!=&m->cache) ||
+        (m->observe_before_effect &&
+         (svc->draw_before_effect!=draw_before_effect || svc->draw_before_effect_context!=m)))
         return 0;
     m->unmounting=1;
     const int ok=cup_opening_draw_3ds_drain(draw) && m->generation==cup_rt_generation() &&
@@ -65,6 +89,12 @@ int cup_original_opening_startup_unmount_3ds(CupOpeningStartupMount3ds *m)
         (!m->file.owner || cup_start_fx_file_3ds_close(&m->file)) &&
         !m->file.file && !m->cache.generation && !svc->pipeline.boot.textures;
     if (ok) {
+        if (m->observe_before_effect) {
+            svc->draw_before_effect=NULL;
+            svc->draw_before_effect_context=NULL;
+            m->observation_context=NULL;
+            m->observe_before_effect=NULL;
+        }
         svc->opening=(CupOpeningSceneFrameServices){0};
         m->pass=(CupOpeningCameraPass3ds){0};
         m->closed=1;

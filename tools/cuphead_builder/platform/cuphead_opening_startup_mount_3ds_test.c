@@ -11,7 +11,7 @@ static CupOpeningSubmitCpu cpu;
 static CupStartFxRender unity;
 static unsigned char *wrappers[1];
 static unsigned file_calls,camera_calls,closes,refuse_file,refuse_camera;
-static unsigned drains,detaches,refuse_drain,refuse_detach,refuse_close;
+static unsigned drains,detaches,refuse_drain,refuse_detach,refuse_close,before_calls,before_allow;
 
 uint32_t cup_rt_generation(void) { return 7; }
 static int describe(void *x,const CupOpeningCpuTicket *t,const CupOpeningSampleRoute *r,
@@ -22,6 +22,24 @@ static int plain(void *x,const CupOpeningSceneTargets *t,uint32_t *p)
 static int resolve(void *x,const CupOpeningCameraComponents *cam,uint32_t g,uint32_t e,uint32_t f,
                    unsigned char **s,unsigned char **d,const CupOpeningRasterSurface **v)
 { (void)x;(void)cam;(void)g;(void)e;(void)f;(void)s;(void)d;(void)v;assert(0);return 0; }
+
+static int observe_before(void *context,const CupOpeningPreEffectScope3ds *scope,
+                          CupOpeningObservedPreEffectClear3ds *out)
+{
+    assert(context==&boot && scope->generation==7 && scope->epoch==19 && scope->frame==23 && out);
+    return (int)before_allow;
+}
+
+int cup_opening_offscreen_3ds_present_observed_clear(CupOpeningOffscreen3ds *offscreen,
+    const CupOriginalDeviceBoot *b,uint32_t g,uint32_t e,uint32_t f,
+    CupOpeningObservePreEffectClear3ds fn,void *ctx)
+{
+    assert(offscreen==&surfaces.offscreen && b==&boot && fn==observe_before && ctx==&boot);
+    CupOpeningPreEffectScope3ds scope={.generation=g,.epoch=e,.frame=f};
+    CupOpeningObservedPreEffectClear3ds pass={0};
+    ++before_calls;
+    return fn(ctx,&scope,&pass);
+}
 
 int cup_original_screen_fx_sd_mount(CupStartFxFile3ds *f,uint32_t g,unsigned char **w,uint32_t n,
     CupStartFxTextureCache *cache,CupOpeningFxViews *view,CupBootStartServices *s)
@@ -45,7 +63,7 @@ int cup_original_opening_camera_pass_3ds_mount(CupOpeningCameraPass3ds *a,CupOpe
     CupOpeningSceneFrameServices *out)
 {
     assert(a==&m.pass && d==&draw && s==&surfaces && r==&m.registry && l==&m.lease &&
-        desc==describe && att==plain && res==resolve && ctx==&boot && u==&unity && c==&cpu &&
+        desc==describe && att==plain && res==resolve && ctx==&views && u==&unity && c==&cpu &&
         v==&views && out==&svc.opening);
     assert(svc.pipeline.boot.textures==&m.cache && views.payload_context==&m.file && !out->context);
     ++camera_calls;
@@ -89,7 +107,7 @@ int cup_opening_targets_3ds_unmount(CupOpeningTargets3ds *r)
 
 int main(void)
 {
-    const CupOpeningStartupOps3ds ops={&boot,describe,plain,resolve,&unity,&cpu,&views,wrappers,1};
+    const CupOpeningStartupOps3ds ops={&views,describe,plain,resolve,&unity,&cpu,&views,wrappers,1,observe_before,&boot};
     draw.owner=&draw;
     draw.boot=&boot;
     draw.offscreen=&surfaces.offscreen;
@@ -111,7 +129,7 @@ int main(void)
     refuse_camera=1;
     assert(!cup_original_opening_startup_mount_3ds(&m,&boot,&svc,&draw,&surfaces,&ops) &&
            file_calls==2 && camera_calls==1 && closes==1 && !svc.opening.context &&
-           !svc.pipeline.boot.textures && !views.payload_context && !m.file.owner);
+           !svc.pipeline.boot.textures && !views.payload_context && !m.file.owner && !svc.draw_before_effect);
     refuse_camera=0;
     assert(!cup_original_opening_startup_mount_3ds(&m,&boot,&svc,&draw,&surfaces,&ops) && file_calls==2);
     assert(cup_original_opening_startup_unmount_3ds(&m) && drains==2 && !detaches && closes==1);
@@ -120,6 +138,15 @@ int main(void)
            file_calls==3 && camera_calls==2 && closes==1 && svc.opening.context==&m.pass &&
            svc.pipeline.boot.textures==&m.cache && views.payload_context==&m.file);
     assert(!cup_original_opening_startup_mount_3ds(&m,&boot,&svc,&draw,&surfaces,&ops) && file_calls==3);
+    assert(svc.draw_before_effect && svc.draw_before_effect_context==&m);
+    assert(!svc.draw_before_effect(&m,8,19,23) && before_calls==0);
+    assert(!svc.draw_before_effect(&m,7,19,23) && before_calls==1);
+    before_allow=1;
+    assert(svc.draw_before_effect(&m,7,19,23) && before_calls==2);
+    surfaces.scanout.staged.frame=23;
+    assert(!svc.draw_before_effect(&m,7,19,23) && before_calls==2);
+    surfaces.scanout.staged.frame=0;
+    int (*saved)(void *,uint32_t,uint32_t,uint32_t)=svc.draw_before_effect;
     CupOpeningStartupMount3ds copy=m;
     assert(!cup_original_opening_startup_unmount_3ds(&copy) && drains==2);
     boot.session.busy=1;
@@ -136,7 +163,9 @@ int main(void)
            !surfaces.registry && m.file.owner && svc.opening.context==&m.pass);
     refuse_close=0;
     assert(cup_original_opening_startup_unmount_3ds(&m) && drains==6 && detaches==2 && closes==3 &&
-           m.closed && !m.pass.owner && !svc.opening.context && !svc.pipeline.boot.textures);
+           m.closed && !m.pass.owner && !svc.opening.context && !svc.pipeline.boot.textures &&
+           !svc.draw_before_effect && !svc.draw_before_effect_context);
+    assert(!saved(&m,7,19,23) && before_calls==2);
     assert(cup_original_opening_startup_unmount_3ds(&m) && drains==6 && detaches==2 && closes==3);
     return 0;
 }

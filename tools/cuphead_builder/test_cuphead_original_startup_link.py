@@ -253,7 +253,7 @@ class OriginalStartupLinkTests(unittest.TestCase):
                     "\n".join(f"         U {x}" for x in refs)).encode("ascii")
         with patch.object(link,"invoke",side_effect=table):
             link.validate_roles(roles,"nm",title_pages=True)
-            for symbol in link.TITLE_DISPLAY | link.OPENING_PRESENT | link.OPENING_PIPELINE:
+            for symbol in link.TITLE_DISPLAY | link.OPENING_PIPELINE:
                 with self.subTest(symbol=symbol):
                     omitted.add(symbol)
                     with self.assertRaisesRegex(link.StartupLinkError,"startup_provider_incomplete"):
