@@ -129,6 +129,7 @@ try {
         if (!$OpeningTrace) {
             $launch.Environment['CUPHEAD_OPENING_CLOCK_PROBE'] = '1'
             $launch.Environment['CUPHEAD_OPENING_EFFECT_ORDER_PROBE'] = '1'
+            $launch.Environment['CUPHEAD_OPENING_PRE_EFFECT_PROBE'] = '1'
         }
     }
     if ($OpeningTrace) {
@@ -218,6 +219,9 @@ try {
         (Test-Path -LiteralPath "$selection.refused")) { throw 'ambiguous selection observation' }
     python -m tools.cuphead_builder.cuphead_title_audio_observation "$receipt" 2>$null
     python -m tools.cuphead_builder.cuphead_boot_audio_launch_status "$Root" 2>$null
+    if ($Mode -ne 'headless' -and !$OpeningTrace) {
+        python -m tools.cuphead_builder.cuphead_opening_pre_effect_observation "$receipt" 2>$null
+    }
     if (Test-Path -LiteralPath "$manager.refused") { $managerValid = $false }
     $managerBit = if ($managerValid) { 'true' } else { 'false' }
     $phase = 'identity_receipt_not_published'

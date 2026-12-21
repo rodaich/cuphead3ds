@@ -582,6 +582,7 @@ public static class CupheadUnityBootAudioObservation
     public static void CaptureBootStart()
     {
         Capture("title-boot-start.private.txt",writer=>writer.WriteLine("cuphead-title-boot-start-v1\nend"));
+        ArmOpeningPreEffectCamera();
     }
 
     public static void CaptureTitleRequest(AsyncOperation operation)
@@ -943,6 +944,126 @@ public static class CupheadUnityBootAudioObservation
         writer.WriteLine();
     }
 
+    private sealed class OpeningPreEffectWindow
+    {
+        public UnityEngine.SceneManagement.Scene Scene;
+        public Camera Camera;
+        public int Frame=-1;
+        public string Before,After;
+    }
+    private static OpeningPreEffectWindow OpeningPreEffect;
+    private static bool OpeningPreEffectAttempted;
+
+    private static void StopOpeningPreEffectCamera()
+    {
+        Camera.onPreCull-=OpeningPreEffectPreCull;
+        Camera.onPostRender-=OpeningPreEffectPostRender;
+        OpeningPreEffect=null;
+    }
+
+    private static void ArmOpeningPreEffectCamera()
+    {
+        try {
+            if (OpeningPreEffectAttempted ||
+                Environment.GetEnvironmentVariable("CUPHEAD_OPENING_PRE_EFFECT_PROBE")!="1" ||
+                Environment.GetEnvironmentVariable("CUPHEAD_OPENING_EFFECT_ORDER_PROBE")!="1" ||
+                SystemInfo.graphicsDeviceType!=UnityEngine.Rendering.GraphicsDeviceType.Direct3D11 ||
+                OpeningEffectEntries!=0) return;
+            OpeningPreEffectAttempted=true;
+            var scene=UnityEngine.SceneManagement.SceneManager.GetActiveScene();
+            if (!scene.IsValid() || !scene.isLoaded || scene.buildIndex!=0) return;
+            Camera camera=null;
+            var roots=scene.GetRootGameObjects();
+            if (roots.Length>1024) return;
+            foreach (var root in roots) {
+                var cameras=root.GetComponentsInChildren<Camera>(true);
+                foreach (var candidate in cameras) {
+                    if (candidate==null || candidate.gameObject.scene!=scene || camera!=null) return;
+                    camera=candidate;
+                }
+            }
+            if (camera==null || !camera.isActiveAndEnabled || camera.targetTexture!=null) return;
+            OpeningPreEffect=new OpeningPreEffectWindow { Scene=scene, Camera=camera };
+            Camera.onPreCull+=OpeningPreEffectPreCull;
+            Camera.onPostRender+=OpeningPreEffectPostRender;
+        } catch (Exception) {
+            StopOpeningPreEffectCamera();
+        }
+    }
+
+    private static string OpeningPreEffectCameraWords(OpeningPreEffectWindow w,Camera camera)
+    {
+        Check(camera!=null && camera==w.Camera && camera.gameObject.scene==w.Scene &&
+              camera.isActiveAndEnabled && camera.targetTexture==null &&
+              UnityEngine.SceneManagement.SceneManager.GetActiveScene()==w.Scene,
+              "opening_pre_effect_camera_changed");
+        int renderers=0,canvases=0;
+        var r=Resources.FindObjectsOfTypeAll<Renderer>();
+        var b=Resources.FindObjectsOfTypeAll<Behaviour>();
+        Check(r.Length<=16384 && b.Length<=16384,"opening_pre_effect_census_bound");
+        foreach (var renderer in r)
+            if (renderer!=null && renderer.enabled && renderer.gameObject.activeInHierarchy &&
+                renderer.gameObject.scene.IsValid()) ++renderers;
+        foreach (var behaviour in b)
+            if (behaviour!=null && behaviour.isActiveAndEnabled && behaviour.gameObject.scene.IsValid() &&
+                behaviour.GetType().FullName=="UnityEngine.Canvas") ++canvases;
+        using (var writer=new StringWriter(CultureInfo.InvariantCulture)) {
+            var rect=camera.rect;
+            var pix=camera.pixelRect;
+            var clear=camera.backgroundColor;
+            writer.Write("camera");
+            Word(writer,(int)camera.clearFlags);Word(writer,camera.targetDisplay);
+            Word(writer,camera.cullingMask);Word(writer,camera.orthographic?1:0);
+            foreach (float f in new[]{rect.x,rect.y,rect.width,rect.height,pix.x,pix.y,pix.width,pix.height,
+                                     clear.r,clear.g,clear.b,clear.a})
+                Word(writer,OpeningCameraFloatWord(f));
+            writer.WriteLine();
+            writer.Write("active");Word(writer,renderers);Word(writer,canvases);writer.WriteLine();
+            OpeningCameraRenderHazards(writer,camera,w.Scene);
+            OpeningCameraMatrixWords(writer,"view",camera.worldToCameraMatrix);
+            OpeningCameraMatrixWords(writer,"projection",camera.projectionMatrix);
+            return writer.ToString();
+        }
+    }
+
+    private static void OpeningPreEffectPreCull(Camera camera)
+    {
+        var w=OpeningPreEffect;
+        if (w==null) return;
+        try {
+            int frame=Time.frameCount;
+            if (w.Frame>=0) {
+                StopOpeningPreEffectCamera();
+                // Hold publication until the entire original frame has elapsed.
+                // Another camera or an observed image effect in the same frame
+                // makes this an ambiguous pre-effect window.
+                if (frame<=w.Frame || w.Before==null || w.After==null || OpeningEffectEntries!=0) return;
+                Capture("opening-pre-effect-camera.private.txt",writer=>{
+                    writer.Write("cuphead-opening-pre-effect-camera-v1");
+                    Word(writer,w.Frame);Word(writer,frame);writer.WriteLine();
+                    writer.WriteLine("before");writer.Write(w.Before);
+                    writer.WriteLine("after");writer.Write(w.After);
+                    writer.WriteLine("end");
+                });
+                return;
+            }
+            Check(frame>=0 && OpeningEffectEntries==0,"opening_pre_effect_frame");
+            w.Frame=frame;
+            w.Before=OpeningPreEffectCameraWords(w,camera);
+        } catch (Exception) { StopOpeningPreEffectCamera(); }
+    }
+
+    private static void OpeningPreEffectPostRender(Camera camera)
+    {
+        var w=OpeningPreEffect;
+        if (w==null) return;
+        try {
+            Check(w.Frame==Time.frameCount && w.Before!=null && w.After==null &&
+                  OpeningEffectEntries==0,"opening_pre_effect_post_render");
+            w.After=OpeningPreEffectCameraWords(w,camera);
+        } catch (Exception) { StopOpeningPreEffectCamera(); }
+    }
+
     // A census at the original Blit call, not Unity's draw order. It does not
     // select a camera by name, infer visibility, or mutate any Unity object.
     private static void CaptureOpeningCameraCensus(Texture source,RenderTexture destination,int pass)
@@ -1089,6 +1210,8 @@ public static class CupheadUnityBootAudioObservation
                 camera.gameObject.scene!=scene || source==null) return;
             int frame=Time.frameCount;
             if (frame<0 || (kind!=1 && kind!=2)) return;
+            if (OpeningPreEffect!=null &&
+                (OpeningPreEffect.Frame<0 || OpeningPreEffect.Frame==frame)) StopOpeningPreEffectCamera();
             int ordinal=OpeningEffectEntries++;
             Capture("opening-effect-entry-"+ordinal.ToString("D2",CultureInfo.InvariantCulture)+".private.txt",writer=>{
                 writer.Write("cuphead-opening-effect-entry-v2");

@@ -129,3 +129,12 @@ a serialized-slot proof. The private join instead demands a unique match
 for every candidate using observed authored flags, binary32 volume/pitch/
 distance, priority and clip nullity. If these signatures collide or the
 engine's getters disagree, it refuses to select a native slot.
+
+The regular graphical trial also tries a read-only scene-0 camera window
+beginning at the original Start hook. It records the unique display Camera's
+state before culling and after rendering, and waits for the next frame before
+publishing. A competing camera in the sampled frame or a witnessed opening
+effect invalidates the trial. The aggregate result never proves a GPU clear
+or excludes injected commands; use it to locate a separate native trace
+window, not to authorize the 3DS pre-effect presenter. The raw observation
+remains private.
