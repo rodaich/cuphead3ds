@@ -3,7 +3,7 @@ from hashlib import sha256
 from pathlib import Path
 
 from .cuphead_collision_layout import Metadata, blob, table_name, type_name
-from .cuphead_playerinput_layout import playerinput_layout_from_metadata
+from .cuphead_playerinput_layout import playerinput_layout_from_metadata, prove_local_enum_i4
 from .cuphead_stage_managed_storage import ASSET_LOADER_GAME_SHA, RawStorage
 from .cuphead_transform_list_proof import (
     CilMethodBody, _DnfileMethodBodyReader, at, check_opcodes, exact_method,
@@ -15,6 +15,7 @@ BODIES=(
     (0x3a3a,"Update","200001","ef79b6254743abe542c81cb7b3487538bc4ae73b7a961738b04b3c175d476c3a"),
     (0x3a3b,"UpdateSplashMDHR","200001","684888c0ebb17f374298b65ee2807526c066094c701bcc7ebbe1c1095f494fc1"),
     (0x3a3c,"UpdateTitleScreen","200001","4a6c26aed45e9c552ddcf2ccc444b79f9c827a707651c428fc9591823624fb0d"),
+    (0x3a3d,"onPlayerJoined","20010111ab20","8e3f705c24fe193d3c786e33e5b443b79f5b7c04db62f113b36599f8bcb23878"),
 )
 
 
@@ -37,10 +38,41 @@ def prove(pe):
         if rid==0x3a3c:
             check_opcodes(code,edges={1:0x04004274,3:0x7003b966,4:0x06000bff,5:0x7003b6ec,
                           6:0x06000bff,12:0x06004425,15:0x0a00022b},branches={2:17})
+        if rid==0x3a3d:
+            check_opcodes(code,ops="ldarg.0 ldc.i4.1 stfld ret",edges={2:0x04004274})
 
 
 def layout(md):
     table=md.game.net.mdtables
+    if type_name(at(table,"TypeDef",0xac8))!="PlayerId":
+        raise ValueError("title_update_original_player_id")
+    prove_local_enum_i4(md,table.TypeDef.rows,0x2b20)
+
+    # Behaviour.enabled in this exact script has no Unity event method to
+    # invoke. Walk all managed ancestors, including the linked Unity engine
+    # hierarchy, rather than treating a missing provider as success.
+    tables=table
+    owner=at(table,"TypeDef",OWNER)
+    for _ in range(12):
+        if any(str(e.row.Name) in ("OnDisable","OnEnable") for e in owner.MethodList):
+            raise ValueError("title_update_unbound_enable_lifecycle")
+        if type_name(owner)=="System.Object":
+            break
+        parent=owner.Extends
+        kind=table_name(parent)
+        if kind=="TypeDef":
+            owner=parent.row
+        elif kind=="TypeRef":
+            scoped=parent.row.ResolutionScope
+            if table_name(scoped)=="AssemblyRef" and str(scoped.row.Name)=="mscorlib":
+                tables,owner=RawStorage(md,ASSET_LOADER_GAME_SHA).scoped(parent.row,"mscorlib","System.Object")
+            else:
+                tables,owner,_=md.resolve_ref(tables,parent.row)
+        else:
+            raise ValueError("title_update_unbound_enable_lifecycle")
+    else:
+        raise ValueError("title_update_unbound_enable_lifecycle")
+
     for owner,rid,name,sig in ((0x3b7,0xbff,"Play","0001010e"),
                               (0xafc,0x4425,"LoadScene","000501118be011abfc11abfc11ac0012abf4")):
         entry=exact_method(table,owner,rid,name,sig)
@@ -89,6 +121,7 @@ def source(assembly):
     return r'''#include "cuphead_title_update.h"
 #include "cuphead_object_arena.h"
 #include "cuphead_managed_string.h"
+#include "cuphead_unity_objects.h"
 
 int cup_aot_title_update_original(const CupTitleUpdateCalls *ops,unsigned char *receiver)
 {
@@ -109,6 +142,28 @@ int cup_aot_title_update_original(const CupTitleUpdateCalls *ops,unsigned char *
 static int valid_screen(const unsigned char *r)
 {
     return cup_rt_matches_payload(r,CUP_START_SCREEN_TAG,@SIZE@);
+}
+
+int cup_aot_title_on_player_joined(unsigned char *receiver,int32_t player_id)
+{
+    (void)player_id; /* original callback ignores this signed System.Int32 enum */
+    if (!valid_screen(receiver)) return 0;
+    receiver[@FLAG@]=1u;
+    return 1;
+}
+
+static int no_enable_message(void *unused,unsigned char *receiver,uint32_t enabled)
+{
+    (void)unused;
+    (void)enabled;
+    return valid_screen(receiver); /* exact original inheritance has no such callback */
+}
+
+int cup_aot_title_set_enabled(void *unused,unsigned char *receiver,uint32_t enabled)
+{
+    (void)unused;
+    return valid_screen(receiver) &&
+           cup_u_set_behaviour_enabled_scoped(receiver,CUP_START_SCREEN_TAG,enabled,no_enable_message,0);
 }
 
 int cup_aot_title_update_read_state(void *unused,unsigned char *receiver,int32_t *state)

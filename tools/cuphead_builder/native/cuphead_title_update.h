@@ -35,4 +35,12 @@ typedef struct {
 int cup_aot_title_update_read_state(void *,unsigned char *,int32_t *);
 int cup_aot_title_update_screen(void *,unsigned char *);
 
+/* Bind only at the original PlayerManager delegate target. The original
+ * callback ignores PlayerId and sets the exact StartScreen selection latch. */
+int cup_aot_title_on_player_joined(unsigned char *,int32_t);
+
+/* Exact Behaviour.set_enabled for StartScreen. No OnEnable/OnDisable
+ * method exists in this verified subtype's managed ancestor chain. */
+int cup_aot_title_set_enabled(void *,unsigned char *,uint32_t);
+
 #endif
