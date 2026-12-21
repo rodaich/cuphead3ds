@@ -4,6 +4,7 @@ import unittest
 from unittest.mock import patch
 
 from tools.cuphead_builder import cuphead_private_start_methods as start
+from tools.cuphead_builder.cuphead_prepare_local_title import SETTINGS_IO_MODULES
 
 
 class OriginalStartMethodsTests(unittest.TestCase):
@@ -32,6 +33,8 @@ class OriginalStartMethodsTests(unittest.TestCase):
             managed.mkdir(parents=True)
             for name in (start.GAME,start.CORLIB):
                 (managed/name).touch()
+            for name in SETTINGS_IO_MODULES:
+                (managed/name).write_bytes(b"fixture")
             (data/"globalgamemanagers").touch()
             output=root/"start.o"
 

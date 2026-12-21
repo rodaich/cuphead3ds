@@ -19,7 +19,7 @@ from . import cuphead_private_object_bind as elf
 from . import cuphead_startup_prefab_source as prefab
 from .cuphead_levels_private_data import exclusive_write
 from .cuphead_original_startup_link import CLONE_METHODS, SETTINGS_METHODS
-from .cuphead_prepare_local_title import local_output_path,snapshot_game_methods
+from .cuphead_prepare_local_title import local_output_path,snapshot_game_methods,startup_settings_modules_present
 from .cuphead_stage_index import data_directory
 from .cuphead_title_sd import plain_dir
 
@@ -65,6 +65,7 @@ def build(installation,output,compiler,nm,*,methods=None):
     require({GAME,CORLIB} <= {p.name for p in originals} and
             all(p.is_file() and not p.is_symlink() for p in originals),
             "startup_managed_slice_originals")
+    require(startup_settings_modules_present(managed),"startup_managed_slice_settings_modules")
     images=tuple(scene.file_sha(p) for p in originals)
     output=local_output_path(output)
     directory=output.parent

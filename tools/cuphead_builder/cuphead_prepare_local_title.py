@@ -19,7 +19,8 @@ from .cuphead_original_boot_scene import file_sha
 from .cuphead_title_sd import TITLE_SD_RECEIPT, plain_dir
 
 PHASES={"local_input","managed_methods","title_structure","title_preload","local_output",
-        "opening_scene","opening_shaders","opening_screen_fx","opening_levels","opening_runtime"}
+        "opening_scene","opening_shaders","opening_screen_fx","opening_levels","opening_runtime",
+        "startup_settings_modules"}
 
 
 class LocalTitleError(ValueError):
@@ -48,6 +49,18 @@ def local_output_path(value):
             # normpath alone would erase a symlink (or nonexistent segment).
             current=plain_dir(current/part)
     return plain_dir(current)/path.name
+
+
+SETTINGS_IO_MODULES=("System.Core.dll","UnityEngine.CoreModule.dll","UnityEngine.JSONSerializeModule.dll")
+
+
+def startup_settings_modules_present(managed):
+    """Settings Save/Apply must link the original JSON and callback modules."""
+    for name in SETTINGS_IO_MODULES:
+        p=managed/name
+        if p.is_symlink() or not p.is_file() or not p.stat().st_size:
+            return False
+    return True
 
 
 def verify_outputs(directory,names,phase):
@@ -185,6 +198,10 @@ def prepare(installation,output,*,bundle_root=None,methods=None,arm11_cc=None,
         assembly=managed/"Assembly-CSharp.dll"
         need(assembly.is_file() and not assembly.is_symlink() and assembly.stat().st_size>0,phase)
         image=file_sha(assembly)
+        if link_startup_methods:
+            phase="startup_settings_modules"
+            need(startup_settings_modules_present(managed),phase)
+            phase="local_input"
         bundles=plain_dir(bundle_root if bundle_root is not None else data/"StreamingAssets"/"AssetBundles")
         output=local_output_path(output)
         need(not output.is_relative_to(data.parent) and not output.is_relative_to(bundles),phase)

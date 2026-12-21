@@ -158,6 +158,18 @@ class LocalTitleTests(unittest.TestCase):
                           prepare_opening=True,arm11_cc="arm-none-eabi-gcc")
         self.assertFalse(self.output.exists())
 
+    def test_original_start_methods_require_linked_settings_modules_before_output(self):
+        managed=self.game/"Cuphead_Data"/"Managed"
+        for name in local.SETTINGS_IO_MODULES[:-1]:
+            (managed/name).write_bytes(b"fixture")
+        with patch.object(local,"snapshot_game_methods") as scan:
+            with self.assertRaisesRegex(local.LocalTitleError,"startup_settings_modules"):
+                local.prepare(self.game,self.output,bundle_root=self.bundles,methods=self.methods,
+                              prepare_opening=True,arm11_cc="cc",picasso="picasso",
+                              link_opening_core=True,link_startup_methods=True)
+            scan.assert_not_called()
+        self.assertFalse(self.output.exists())
+
     def test_opening_runtime_remains_an_explicit_private_relocatable(self):
         self.opening_prep(pages=False,missing_unit=False,link_core=True)
 
