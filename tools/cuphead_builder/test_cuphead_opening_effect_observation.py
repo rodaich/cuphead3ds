@@ -2,7 +2,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from .cuphead_opening_effect_observation import GAME_SHA, classify, classify_source
+from .cuphead_opening_effect_observation import GAME_SHA, classify, classify_source, sampling_window
 
 
 class OriginalWindowsEffectOrderTests(unittest.TestCase):
@@ -14,11 +14,11 @@ class OriginalWindowsEffectOrderTests(unittest.TestCase):
             f"prepatch_managed_sha256={GAME_SHA}\nloaded_engine_sha256={'a'*64}\nmanager_complete=true\n"
         )
 
-    def entry(self, i, frame, kind, src, dst, *, camera=-9, effect=None, fmt=0, srgb=0):
+    def entry(self, i, frame, kind, src, dst, *, camera=-9, effect=None, fmt=0, srgb=0, filter_=1, wrap_u=1, wrap_v=1, width=1920):
         p = self.root / f"opening-effect-entry-{i:02d}.private.txt"
         p.with_suffix(p.suffix+".entered").touch()
         p.write_text(f"cuphead-opening-effect-entry-v2 {i} {frame} 1 {camera} "
-                     f"{effect or 11+kind} {kind} {src} {dst}\nrt 1920 1080 {fmt} 1 1 1 {srgb} 1 0 1 1\nend\n")
+                     f"{effect or 11+kind} {kind} {src} {dst}\nrt {width} 1080 {fmt} {filter_} {wrap_u} {wrap_v} {srgb} 1 0 1 1\nend\n")
         return p
 
     def pairs(self, order):
@@ -78,3 +78,41 @@ class OriginalWindowsEffectOrderTests(unittest.TestCase):
         p = self.entry(6, 93, 1, 25, -4)
         p.with_suffix(p.suffix+".duplicate").touch()
         self.assertEqual(classify(self.root), ("refused", 0))
+
+    def test_entry_sampling_preserves_distinct_wrapper_properties(self):
+        self.pairs((2, 1))
+        for i in range(3):
+            self.entry(2*i+1, 90+i, 1, -3, 0, filter_=0, wrap_u=2, wrap_v=3)
+        phase, sample = sampling_window(self.root)
+        self.assertEqual(phase, "bounded_profile_observed")
+        self.assertEqual((sample.order, sample.first_frame, sample.frame_count), ("blur_then_grain", 90, 3))
+        self.assertEqual((sample.source.filter, sample.source.wrap_u, sample.source.wrap_v), (1, 1, 1))
+        self.assertEqual((sample.intermediate.filter, sample.intermediate.wrap_u, sample.intermediate.wrap_v), (0, 2, 3))
+
+    def test_later_pair_overrides_initial_stable_sampling(self):
+        self.pairs((1, 2))
+        self.entry(6, 94, 1, 31, -4)
+        self.entry(7, 94, 2, -4, 0, filter_=0)
+        self.assertEqual(classify(self.root), ("grain_then_blur", 3))
+        self.assertEqual(sampling_window(self.root), ("changing_sample_properties", None))
+
+    def test_requires_supported_same_frame_pair_not_only_blur_input(self):
+        self.pairs((1, 2))
+        self.entry(4, 92, 1, 23, -3, fmt=9, srgb=1)
+        self.assertEqual(classify_source(self.root), "only_scoped_argb32")
+        self.assertEqual(sampling_window(self.root), ("unsupported_sample_view", None))
+        self.entry(4, 92, 1, 23, -3, width=1921)
+        self.assertEqual(sampling_window(self.root), ("mismatched_sample_extents", None))
+
+    def test_sampling_window_refuses_unlinked_or_gapped_evidence(self):
+        self.pairs((1, 2))
+        self.entry(5, 92, 2, 99, 0)
+        self.assertEqual(sampling_window(self.root), ("unlinked_callbacks", None))
+        self.entry(4, 94, 1, 23, -3)
+        self.entry(5, 94, 2, -3, 0)
+        self.assertEqual(sampling_window(self.root), ("insufficient_paired_frames", None))
+
+    def test_sampling_window_refuses_final_source_alias(self):
+        self.pairs((1, 2))
+        self.entry(5, 92, 2, -3, 23)
+        self.assertEqual(sampling_window(self.root), ("aliased_final_target", None))

@@ -1,5 +1,6 @@
 """Classify original Windows scene-0 callback entry order using private receipts."""
 
+from dataclasses import dataclass
 import itertools
 import re
 import sys
@@ -21,14 +22,42 @@ def classify(root):
         return "refused", 0
 
 
+@dataclass(frozen=True)
+class TargetSample:
+    width: int
+    height: int
+    format: int
+    filter: int
+    wrap_u: int
+    wrap_v: int
+    srgb: int
+    samples: int
+    mips: int
+    is_2d: int
+    created: int
+
+    def simple_argb32(self):
+        return (self.format == 0 and self.filter in (0, 1) and
+                all(w in (0, 1, 2, 3) for w in (self.wrap_u, self.wrap_v)) and
+                not self.srgb and self.samples == 1 and not self.mips and self.is_2d and self.created)
+
+
+@dataclass(frozen=True)
+class TargetWindow:
+    order: str
+    first_frame: int
+    frame_count: int
+    source: TargetSample
+    intermediate: TargetSample
+
+
 def _props(values):
     w,h,format_,filter_,wu,wv,srgb,samples,mips,dim,created = values
     if (not 0 < w <= 32768 or not 0 < h <= 32768 or
             not -1 <= format_ < 1024 or not -1 <= filter_ < 32 or not -1 <= min(wu,wv) <= max(wu,wv) < 32 or
             not 1 <= samples <= 64 or any(v not in (0,1) for v in (srgb,mips,dim,created))):
         raise ValueError("texture properties")
-    return (format_==0 and filter_ in (0,1) and all(v in (0,1,2,3) for v in (wu,wv)) and
-            not srgb and samples==1 and not mips and dim and created)
+    return TargetSample(*values)
 
 
 def _observed(root):
@@ -68,7 +97,10 @@ def _observed(root):
 
 
 def _classify(root):
-    rows = _observed(root)
+    return _order(_observed(root))
+
+
+def _order(rows):
     if not rows:
         return "not_observed", 0
     if len({row[1:3] for row in rows}) != 1:
@@ -104,7 +136,7 @@ def _classify(root):
 def classify_source(root):
     try:
         rows = _observed(root)
-        samples = [entry[7] for entry in rows if entry[4]==2]
+        samples = [entry[7].simple_argb32() for entry in rows if entry[4]==2]
         return ("only_scoped_argb32" if all(samples) else "other_view_observed") if samples else "not_observed"
     except FileNotFoundError:
         return "not_observed"
@@ -112,8 +144,65 @@ def classify_source(root):
         return "refused"
 
 
+def _sampling_window(rows):
+    phase, consecutive = _order(rows)
+    if phase not in ("grain_then_blur", "blur_then_grain"):
+        return phase, None
+    signature = None
+    first = prior = None
+    length = 0
+    best = None
+    for frame, group in itertools.groupby(rows, key=lambda row: row[0]):
+        pair = list(group)
+        if len(pair) != 2:
+            # An unpaired callback proves nothing about both wrappers.
+            first = prior = None
+            length = 0
+            continue
+        if pair[0][5] == pair[1][6]:
+            return "aliased_final_target", None
+        source, intermediate = (row[7] for row in pair)
+        if not source.simple_argb32() or not intermediate.simple_argb32():
+            return "unsupported_sample_view", None
+        if (source.width, source.height) != (intermediate.width, intermediate.height):
+            return "mismatched_sample_extents", None
+        current = source, intermediate
+        if signature is not None and current != signature:
+            # An otherwise good run is not a stable witnessed profile if a
+            # later pair differs. The engine requires per-frame descriptors.
+            return "changing_sample_properties", None
+        signature = current
+        if prior is None or frame != prior+1:
+            first, length = frame, 0
+        prior = frame
+        length += 1
+        if best is None or length > best.frame_count:
+            best = TargetWindow(phase, first, length, source, intermediate)
+    if best is None or best.frame_count < 3 or best.frame_count != consecutive:
+        return "insufficient_paired_frames", None
+    return "bounded_profile_observed", best
+
+
+def sampling_window(root):
+    """Return only same-camera entry-time sampling evidence from private files.
+
+    Descriptors distinguish the first and intermediate physical wrappers.
+    They do not certify a terminal target, native row/pixel format, viewport,
+    callback return, or filter changes made later in either original callback.
+    Never treat a witnessed Windows extent as the 3DS destination size.
+    """
+    try:
+        return _sampling_window(_observed(root))
+    except FileNotFoundError:
+        return "not_observed", None
+    except (OSError, ValueError):
+        return "refused", None
+
+
 if __name__ == "__main__":
     root = Path(sys.argv[1])
     phase, frames = classify(root)
     print(f"Original Windows scene-0 effect order: phase={phase} consecutive_frames={frames} callbacks_entered_only=true azahar=false")
     print(f"Original Windows scene-0 BlurGamma source: phase={classify_source(root)} at_entry=true azahar=false")
+    phase, window = sampling_window(root)
+    print(f"Original Windows scene-0 entry sampling: phase={phase} paired_frames={window.frame_count if window else 0} native_state=false azahar=false")
