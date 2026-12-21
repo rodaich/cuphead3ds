@@ -4,7 +4,6 @@
 #include "cuphead_title_music_play_3ds.h"
 #include "cuphead_title_audio_clip_type.h"
 
-#define CUP_TITLE_AUDIO_CLIP_HANDLE UINT32_C(0x02ffffe6)
 #define CUP_TITLE_AUDIO_CLIP_LIMIT 16u
 
 typedef struct {
