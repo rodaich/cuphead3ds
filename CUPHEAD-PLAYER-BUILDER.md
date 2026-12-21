@@ -83,6 +83,17 @@ Se a cena tiver páginas de textura, `boot-pages.bin` vai para
 `sd/3ds/cuphead3ds`. Este modo não captura um quadro ao vivo, não inclui a
 montagem do runtime e não comprova que a abertura apareceu no Azahar.
 
+Em um Windows com a instalação **oficial e confiável** do Cuphead, adicione
+`--link-opening-core --observe-original-levels` para validar a tabela
+original de fases no Mono que acompanha o jogo e incluí-la no objeto ARM11.
+Esse modo é opcional: carrega a DLL do Mono em um processo isolado, não abre
+o executável do jogo e requer Python com a mesma arquitetura (x86 ou x64).
+O comprovante fica em mais uma área temporária privada e só é aceito se
+corresponder às DLLs da instalação. Não use esse modo com arquivos de origem
+desconhecida. Como alternativa, forneça um comprovante existente com
+`--levels-receipt`; não use as duas opções juntas. Isso ainda não gera um
+pacote executável.
+
 Para incluir o pacote Screen-FX, acrescente `--screen-fx-order` com o
 `screen-fx-order.private.json` produzido pelo observador Windows da mesma
 instalação e `--crunch-decoder` com o executável preparado pelo módulo

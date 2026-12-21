@@ -6,6 +6,8 @@ import json
 import os
 from pathlib import Path
 import shutil
+import struct
+import sys
 from tempfile import TemporaryDirectory
 
 from . import cuphead_deep_scan as scan
@@ -17,7 +19,7 @@ from .cuphead_original_boot_scene import file_sha
 from .cuphead_title_sd import TITLE_SD_RECEIPT, plain_dir
 
 PHASES={"local_input","managed_methods","title_structure","title_preload","local_output",
-        "opening_scene","opening_shaders","opening_screen_fx","opening_runtime"}
+        "opening_scene","opening_shaders","opening_screen_fx","opening_levels","opening_runtime"}
 
 
 class LocalTitleError(ValueError):
@@ -142,10 +144,29 @@ def stage_screen_fx(data,bundles,methods,observation,decoder,scratch,private,sd)
     return sampler
 
 
+def observe_levels(root, scratch):
+    """Opt-in Windows observation using the exact trusted installation's Mono."""
+    from . import cuphead_levels_mono_runtime_probe as probe
+
+    phase="opening_levels"
+    need(sys.platform=="win32",phase)
+    runtime,_,_=probe.inputs(root)
+    need(probe.architecture(runtime)==("x64" if struct.calcsize("P")==8 else "x86"),phase)
+    for index,framework in enumerate(("v2.0.50727","v4.0.30319")):
+        # A native crash/refusal in one profile must never make its partial
+        # receipt eligible for linking, even if it created the file.
+        receipt=scratch/f"levels-observed-{index}.json"
+        result=probe.main([str(root),"--framework",framework,"--receipt",str(receipt)])
+        if result==0:
+            verify_outputs(scratch,(receipt.name,),phase)
+            return receipt
+    raise LocalTitleError(phase)
+
+
 def prepare(installation,output,*,bundle_root=None,methods=None,arm11_cc=None,
             prepare_opening=False,picasso=None,screen_fx_order=None,crunch_decoder=None,
             link_opening_core=False,arm11_nm="arm-none-eabi-nm",levels_receipt=None,
-            link_startup_methods=False):
+            link_startup_methods=False,observe_original_levels=False):
     """Write private native source and SD data, but no runnable package."""
     phase="local_input"
     created=False
@@ -154,7 +175,9 @@ def prepare(installation,output,*,bundle_root=None,methods=None,arm11_cc=None,
     try:
         need(not prepare_opening or (arm11_cc and picasso),phase)
         need(not link_opening_core or (prepare_opening and arm11_nm),phase)
-        need((levels_receipt is None and not link_startup_methods) or link_opening_core,phase)
+        need((levels_receipt is None and not link_startup_methods and not observe_original_levels) or
+             link_opening_core,phase)
+        need(not observe_original_levels or levels_receipt is None,phase)
         need((screen_fx_order is None and crunch_decoder is None) or
              (prepare_opening and screen_fx_order is not None and crunch_decoder is not None),phase)
         data=plain_dir(data_directory(Path(installation)))
@@ -177,6 +200,9 @@ def prepare(installation,output,*,bundle_root=None,methods=None,arm11_cc=None,
         title.parent.mkdir(mode=0o700,parents=True)
         with TemporaryDirectory(prefix=".local-title-",dir=output) as scratch:
             scratch=Path(scratch)
+            if observe_original_levels:
+                phase="opening_levels"
+                levels_receipt=observe_levels(data.parent,scratch)
             if methods is None:
                 phase="managed_methods"
                 # Title/scene-0 proofs read game CIL only. Their separate
@@ -318,8 +344,12 @@ def main(argv=None):
                         help="include the verified original Awake/Start and prefab methods in --link-opening-core")
     parser.add_argument("--arm11-nm",default=os.environ.get("ARM11_NM","arm-none-eabi-nm"),
                         help="ARM symbol tool for --link-opening-core")
-    parser.add_argument("--levels-receipt",type=Path,
+    levels=parser.add_mutually_exclusive_group()
+    levels.add_argument("--levels-receipt",type=Path,
                         help="optional exact original Mono receipt for --link-opening-core")
+    levels.add_argument("--observe-original-levels",action="store_true",
+                        help="Windows only: explicitly allow the bundled Mono from your trusted official "
+                             "installation to run the isolated Levels enum probe for --link-opening-core")
     args=parser.parse_args(argv)
     try:
         with redirect_stdout(io.StringIO()),redirect_stderr(io.StringIO()):
@@ -329,7 +359,7 @@ def main(argv=None):
                     screen_fx_order=args.screen_fx_order,crunch_decoder=args.crunch_decoder,
                     link_opening_core=args.link_opening_core,arm11_nm=args.arm11_nm,
                     link_startup_methods=args.link_startup_methods,
-                    levels_receipt=args.levels_receipt)
+                    levels_receipt=args.levels_receipt,observe_original_levels=args.observe_original_levels)
     except LocalTitleError as exc:
         print(f"Original Cuphead local title: phase={exc if str(exc) in PHASES else 'unverified'} prepared=false")
         return 1

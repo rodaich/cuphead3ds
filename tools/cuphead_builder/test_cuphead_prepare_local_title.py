@@ -161,12 +161,70 @@ class LocalTitleTests(unittest.TestCase):
         self.opening_prep(pages=False,missing_unit=False,link_core=True,missing_object=True)
 
     def test_opening_runtime_options_require_opening_link(self):
-        for kwargs in ({"link_opening_core":True},{"levels_receipt":Path("unused")},{"link_startup_methods":True}):
+        for kwargs in ({"link_opening_core":True},{"levels_receipt":Path("unused")},{"link_startup_methods":True},
+                       {"observe_original_levels":True},
+                       {"prepare_opening":True,"arm11_cc":"cc","picasso":"picasso","link_opening_core":True,
+                        "observe_original_levels":True,"levels_receipt":Path("unused")}):
             with self.subTest(kwargs=kwargs),self.assertRaisesRegex(local.LocalTitleError,"local_input"):
                 local.prepare(self.game,self.output,bundle_root=self.bundles,methods=self.methods,**kwargs)
         self.assertFalse(self.output.exists())
 
-    def opening_prep(self,*,pages,missing_unit,missing_mesh=False,link_core=False,missing_object=False):
+    def test_levels_opt_in_reaches_the_private_link_with_same_install(self):
+        self.opening_prep(pages=False,missing_unit=False,link_core=True,observe=True)
+
+    def test_levels_observation_uses_only_a_successful_profile(self):
+        from tools.cuphead_builder import cuphead_levels_mono_runtime_probe as probe
+
+        profiles=[]
+        def run(args):
+            self.assertEqual(Path(args[0]),self.game)
+            profiles.append(args[2])
+            Path(args[4]).write_text("private fixture",encoding="ascii")
+            return int(len(profiles)==1)
+
+        with patch.object(local.sys,"platform","win32"),patch.object(local.struct,"calcsize",return_value=8), \
+             patch.object(probe,"inputs",return_value=(self.game/"mono.dll",self.assembly,None)), \
+             patch.object(probe,"architecture",return_value="x64"),patch.object(probe,"main",side_effect=run):
+            used=local.observe_levels(self.game,self.game.parent)
+        self.assertEqual(profiles,["v2.0.50727","v4.0.30319"])
+        self.assertEqual(used.name,"levels-observed-1.json")
+
+    def test_levels_refuses_unsupported_host_or_arch_before_loading_mono(self):
+        from tools.cuphead_builder import cuphead_levels_mono_runtime_probe as probe
+
+        for platform in ("linux","win32"):
+            with self.subTest(platform=platform),patch.object(local.sys,"platform",platform), \
+                 patch.object(local.struct,"calcsize",return_value=8), \
+                 patch.object(probe,"inputs",return_value=(self.game/"mono.dll",self.assembly,None)), \
+                 patch.object(probe,"architecture",return_value="x86"),patch.object(probe,"main") as run, \
+                 patch.object(local.structure,"main") as structure:
+                with self.assertRaisesRegex(local.LocalTitleError,"opening_levels"):
+                    local.prepare(self.game,self.output,bundle_root=self.bundles,methods=self.methods,
+                                  prepare_opening=True,arm11_cc="arm-none-eabi-gcc",picasso="picasso",
+                                  link_opening_core=True,observe_original_levels=True)
+                run.assert_not_called()
+                structure.assert_not_called()
+                self.assertFalse(self.output.exists())
+
+    def test_levels_rejects_failed_or_missing_receipt_before_asset_work(self):
+        from tools.cuphead_builder import cuphead_levels_mono_runtime_probe as probe
+
+        for result in (1,0):
+            with self.subTest(result=result),patch.object(local.sys,"platform","win32"), \
+                 patch.object(local.struct,"calcsize",return_value=8), \
+                 patch.object(probe,"inputs",return_value=(self.game/"mono.dll",self.assembly,None)), \
+                 patch.object(probe,"architecture",return_value="x64"), \
+                 patch.object(probe,"main",return_value=result) as run, \
+                 patch.object(local.structure,"main") as structure:
+                with self.assertRaisesRegex(local.LocalTitleError,"opening_levels"):
+                    local.prepare(self.game,self.output,bundle_root=self.bundles,methods=self.methods,
+                                  prepare_opening=True,arm11_cc="arm-none-eabi-gcc",picasso="picasso",
+                                  link_opening_core=True,observe_original_levels=True)
+                self.assertEqual(run.call_count,2 if result else 1)
+                structure.assert_not_called()
+                self.assertFalse(self.output.exists())
+
+    def opening_prep(self,*,pages,missing_unit,missing_mesh=False,link_core=False,missing_object=False,observe=False):
         import json
         from tools.cuphead_builder import cuphead_original_boot_scene as boot
         from tools.cuphead_builder import cuphead_start_fx_shader_source as shaders
@@ -208,7 +266,11 @@ class LocalTitleTests(unittest.TestCase):
             self.assertEqual({u.name for u in units},{n for n in local.OPENING_PROGRAMS.values() if n.endswith(".c")})
             self.assertEqual((cc,nm),("arm-none-eabi-gcc","test-nm"))
             self.assertIsNone(screen_fx_source)
-            self.assertIsNone(levels_receipt)
+            if observe:
+                self.assertEqual(levels_receipt.parent,Path(methods).parent)
+                self.assertEqual(levels_receipt.read_bytes(),b"private receipt fixture")
+            else:
+                self.assertIsNone(levels_receipt)
             self.assertFalse(include_startup_methods)
             self.assertEqual({p.name for p in scene_sources},{
                 "boot-scene.c","boot-sprites.c","boot-page-catalog.c","title-source.c",
@@ -224,9 +286,16 @@ class LocalTitleTests(unittest.TestCase):
         def prepare():
             return local.prepare(self.game,output,bundle_root=self.bundles,methods=self.methods,
                                  prepare_opening=True,arm11_cc="arm-none-eabi-gcc",picasso="picasso",
-                                 link_opening_core=link_core,arm11_nm="test-nm")
+                                 link_opening_core=link_core,arm11_nm="test-nm",observe_original_levels=observe)
 
-        with patch.object(local.structure,"main",side_effect=self.title_structure), \
+        def observe_levels(root,scratch):
+            self.assertEqual(root,self.game)
+            path=scratch/"levels-observed-0.json"
+            path.write_bytes(b"private receipt fixture")
+            return path
+
+        with patch.object(local,"observe_levels",side_effect=observe_levels) as observer, \
+             patch.object(local.structure,"main",side_effect=self.title_structure), \
              patch.object(local.preload,"main",side_effect=self.title_preload), \
              patch.object(boot,"main",side_effect=boot_source), \
              patch.object(shaders,"main",side_effect=shader_source), \
@@ -238,6 +307,8 @@ class LocalTitleTests(unittest.TestCase):
                 self.assertFalse(output.exists())
                 return
             receipt=prepare()
+            self.assertEqual(observer.call_count,int(observe))
+        self.assertFalse(list(output.rglob("levels-observed-*.json")))
         self.assertTrue(receipt["opening_prepared"])
         self.assertEqual(receipt["opening_pages_staged"],pages)
         self.assertFalse(receipt["startup_linked"])
