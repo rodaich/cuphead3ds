@@ -908,6 +908,41 @@ public static class CupheadUnityBootAudioObservation
         writer.WriteLine();
     }
 
+    private static void OpeningCameraRenderHazards(TextWriter writer,Camera camera,
+        UnityEngine.SceneManagement.Scene scene)
+    {
+        int gui=0,flare=0,otherSceneRenderers=0,otherSceneCanvases=0;
+        var components=camera.GetComponents<Behaviour>();
+        Check(components.Length<=256,"opening_camera_layer_bound");
+        foreach (var behaviour in components) {
+            if (behaviour==null || !behaviour.isActiveAndEnabled) continue;
+            if (behaviour.GetType().FullName=="UnityEngine.GUILayer") ++gui;
+            if (behaviour.GetType().FullName=="UnityEngine.FlareLayer") ++flare;
+        }
+        var renders=Resources.FindObjectsOfTypeAll<Renderer>();
+        var behaviours=Resources.FindObjectsOfTypeAll<Behaviour>();
+        Check(renders.Length<=16384 && behaviours.Length<=16384,"opening_camera_external_bound");
+        foreach (var renderer in renders) {
+            if (renderer==null || !renderer.enabled || !renderer.gameObject.activeInHierarchy) continue;
+            var ownerScene=renderer.gameObject.scene;
+            // A loaded asset is not a scene object. Include persistent and
+            // additive scene objects rather than assuming scene 0 owns them.
+            if (ownerScene.IsValid() && ownerScene!=scene) ++otherSceneRenderers;
+        }
+        foreach (var behaviour in behaviours) {
+            if (behaviour==null || !behaviour.isActiveAndEnabled ||
+                behaviour.GetType().FullName!="UnityEngine.Canvas") continue;
+            var ownerScene=behaviour.gameObject.scene;
+            if (ownerScene.IsValid() && ownerScene!=scene) ++otherSceneCanvases;
+        }
+        int buffers=camera.commandBufferCount;
+        Check(buffers>=0 && buffers<=4096,"opening_camera_commands_bound");
+        writer.Write("hazards");
+        Word(writer,gui);Word(writer,flare);Word(writer,buffers);
+        Word(writer,otherSceneRenderers);Word(writer,otherSceneCanvases);
+        writer.WriteLine();
+    }
+
     // A census at the original Blit call, not Unity's draw order. It does not
     // select a camera by name, infer visibility, or mutate any Unity object.
     private static void CaptureOpeningCameraCensus(Texture source,RenderTexture destination,int pass)
@@ -939,7 +974,7 @@ public static class CupheadUnityBootAudioObservation
                 }
             }
             var current=Camera.current;
-            writer.Write("cuphead-opening-camera-census-v2");
+            writer.Write("cuphead-opening-camera-census-v3");
             Word(writer,frame);Word(writer,pass);Word(writer,roots.Length);
             Word(writer,sprites);Word(writer,enabled);Word(writer,otherRenderers);Word(writer,canvases);
             writer.WriteLine();
@@ -969,6 +1004,7 @@ public static class CupheadUnityBootAudioObservation
                 writer.WriteLine();
                 OpeningCameraMatrixWords(writer,"view",current.worldToCameraMatrix);
                 OpeningCameraMatrixWords(writer,"projection",current.projectionMatrix);
+                OpeningCameraRenderHazards(writer,current,scene);
             }
             Check(Time.frameCount==frame && UnityEngine.SceneManagement.SceneManager.GetActiveScene()==scene &&
                   Camera.current==current,"opening_camera_frame_changed");

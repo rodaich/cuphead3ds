@@ -109,6 +109,16 @@ class ColorHistoryTests(unittest.TestCase):
         self.assertEqual(found["color_rgba8"],[159,0,255,255])
         self.assertEqual(found["frame"],240)
         self.assertFalse(found["native_clear_authorized"])
+        self.assertFalse(found["managed_hazards_sampled"])
+        v3=cam[:-4].replace(b"-v2 ",b"-v3 ")
+        clean=clear_camera_candidate(data,blit,v3+b"hazards 0 0 0 0 0\nend\n",ids,ids,400,240,binding,marker)
+        self.assertTrue(clean["managed_hazards_sampled"])
+        self.assertFalse(clean["native_clear_authorized"])
+        for index in range(5):
+            hazards=[b"0"]*5
+            hazards[index]=b"1"
+            hit=v3+b"hazards "+b" ".join(hazards)+b"\nend\n"
+            self.assertIsNone(clear_camera_candidate(data,blit,hit,ids,ids,400,240,binding,marker))
         for altered in (
             cam.replace(b"240 2 1",b"241 2 1",1),
             cam.replace(b"2 1 0 0 0 0",b"2 1 0 0 0 1",1),

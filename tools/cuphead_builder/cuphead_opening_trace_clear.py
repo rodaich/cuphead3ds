@@ -293,6 +293,10 @@ def clear_camera_candidate(history,blit,camera_raw,surface_before,surface_after,
             all(camera[k]==0 for k in ("enabled_bound_sprites","other_renderers","canvases"))):
         return None
 
+    hazards=state.get("render_hazards")
+    if hazards is not None and any(hazards.values()):
+        return None
+
     def floats(words):
         return struct.unpack("<4f",struct.pack("<4i",*words))
 
@@ -303,7 +307,8 @@ def clear_camera_candidate(history,blit,camera_raw,surface_before,surface_after,
     if not all(0<=x<=1 for x in bg) or [round(x*255) for x in bg]!=rgba:
         return None
     return {"frame":frame,"shader_pass":source_pass,"color_rgba8":rgba,
-            "depth_stencil_clear":history[3],"native_clear_authorized":False}
+            "depth_stencil_clear":history[3],"managed_hazards_sampled":hazards is not None,
+            "native_clear_authorized":False}
 
 
 def maybe_clear_camera(history,blit,records,width,height,binding,marker):

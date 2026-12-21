@@ -58,3 +58,20 @@ class CensusTests(unittest.TestCase):
                                  (HEAD.replace(b"4 2 1",b"4 2 3"),CURRENT,b"end\n")):
             with self.subTest(),self.assertRaises(ValueError):
                 parse(head+camera+tail,BLIT)
+
+    def test_v3_records_camera_and_outside_scene_hazards(self):
+        row=b" ".join([b"1065353216"]*16)
+        v3=HEAD.replace(b"-v1 ",b"-v3 ")
+        prefix=v3+CURRENT+b"pixels 0 0 1065353216 1065353216 -1\nview "+row+b"\nprojection "+row+b"\n"
+        result,private=parse_evidence(prefix+b"hazards 1 2 3 4 5\nend\n",BLIT)
+        self.assertEqual(private["render_hazards"],{
+            "active_gui_layers":1,"active_flare_layers":2,"camera_command_buffers":3,
+            "external_active_renderers":4,"external_active_canvases":5})
+        self.assertEqual(result["camera_command_buffers"],3)
+        self.assertNotIn("native_clear_authorized",result)
+        self.assertIsNone(parse_evidence(v3+b"camera 0\nend\n",BLIT)[1])
+        for tail in (b"",b"hazards 1 2 3 4\n",b"hazards -1 0 0 0 0\n",
+                     b"hazards 0 0 4097 0 0\n",b"hazards 128 129 0 0 0\n",
+                     b"hazards 0 0 0 16385 0\n",b"hazards 0 0 0 0 16385\n"):
+            with self.subTest(tail=tail),self.assertRaises(ValueError):
+                parse_evidence(prefix+tail+b"end\n",BLIT)
