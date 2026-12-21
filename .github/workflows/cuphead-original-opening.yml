@@ -60,7 +60,7 @@ on:
       - tools/cuphead_builder/native/cuphead_opening_scene_frame*
       - tools/cuphead_builder/native/cuphead_opening_effect_chain.*
       - tools/cuphead_builder/native/tests/opening_effect_chain_fixture.c
-      - tools/cuphead_builder/platform/cuphead_opening_effects_3ds.*
+      - tools/cuphead_builder/platform/cuphead_opening_effects_3ds*
       - tools/cuphead_builder/platform/cuphead_opening_effect_targets_3ds*
       - tools/cuphead_builder/test_cuphead_opening_effect_chain.py
       - tools/cuphead_builder/native/cuphead_opening_scanout*
@@ -240,6 +240,10 @@ jobs:
             -I "$native" -isystem "$CUPHEAD_CTRU_SRC/libctru/include" -isystem "$CUPHEAD_CITRO_SRC/include" \
             "$platform"/cuphead_opening_startup_mount_3ds{,_test}.c -o "$RUNNER_TEMP/cuphead-opening-startup-mount-test"
           "$RUNNER_TEMP/cuphead-opening-startup-mount-test"
+          cc -std=gnu11 -Wall -Wextra -Werror -fsanitize=undefined \
+            -I "$native" -isystem "$CUPHEAD_CTRU_SRC/libctru/include" -isystem "$CUPHEAD_CITRO_SRC/include" \
+            "$platform"/cuphead_opening_effects_3ds{,_test}.c -o "$RUNNER_TEMP/cuphead-opening-effect-owner-test"
+          "$RUNNER_TEMP/cuphead-opening-effect-owner-test"
           cc -DCUPHEAD_PICA_SPRITE_HOST_TEST -std=gnu11 -Wall -Wextra -Werror -fsanitize=undefined \
             -I "$native" -isystem "$CUPHEAD_CTRU_SRC/libctru/include" -isystem "$CUPHEAD_CITRO_SRC/include" \
             "$native"/cuphead_opening_{scanout,target_lease}.c "$platform"/cuphead_opening_camera_pass_3ds{,_test,_private}.c "$platform/cuphead_opening_targets_3ds.c" \

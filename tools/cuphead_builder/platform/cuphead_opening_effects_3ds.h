@@ -10,7 +10,9 @@ typedef struct CupOpeningEffects3ds {
 } CupOpeningEffects3ds;
 
 /* After camera mount, before binding the startup frame services, install the
- * original ordered effect transaction. This does not reserve or render.
+ * original ordered effect transaction and publish CheckResources from the
+ * same Grain owner bound to the split clone and lifecycle. The caller
+ * cannot supply a different resource callback. Does not reserve or render.
  * The renderer supplies observed order, retained intermediate views and real
  * original per-effect steps. The platform owns final scanout staging. */
 int cup_original_opening_effects_3ds_bind(CupOpeningEffects3ds *,CupOpeningCameraPass3ds *,

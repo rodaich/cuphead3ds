@@ -41,8 +41,8 @@ int cup_startup_provider_mount_3ds_close(CupStartupProviderMount3ds *,CupOrigina
  * Shader/Material owner for camera prepare, managed Start, startup renderer
  * lifecycle and opening.resources. Use cup_original_opening_startup_mount_3ds
  * to mount the original Screen-FX reader before wiring the effect camera.
- * Stage opening.resources after that mount initializes the frame services.
- * The camera lifecycle
+ * Leave opening.resources empty until the effect-chain bind publishes the
+ * same Grain owner used by the split original clone. The camera lifecycle
  * bridge requires observed original Awake/OnEnable order and a separate
  * pre-update dispatch for grain Start. For draw_before_effect use
  * cup_opening_offscreen_3ds_present_before_effect with the authored
