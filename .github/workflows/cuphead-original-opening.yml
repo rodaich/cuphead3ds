@@ -99,6 +99,8 @@ on:
       - tools/cuphead_builder/native/cuphead_opening_quad_vertices*
       - tools/cuphead_builder/test_cuphead_opening_vertex_cpu.py
       - tools/cuphead_builder/test_cuphead_opening_managed_scan.py
+      - tools/cuphead_builder/test_cuphead_opening_install_archive.py
+      - tools/cuphead_builder/cuphead_boot_audio_windows_inputs.py
       - tools/cuphead_builder/native/cuphead_start_fx_sampler*
       - tools/cuphead_builder/native/cuphead_opening_fx_views*
       - tools/cuphead_builder/native/cuphead_start_fx_linear*
@@ -139,7 +141,7 @@ jobs:
             echo "Optional managed typetree generator unavailable."
           fi
       - name: Test the named opening uniform bridge
-        run: ARM11_CC=arm-none-eabi-gcc python -m unittest tools.cuphead_builder.test_cuphead_opening_page_mesh tools.cuphead_builder.test_cuphead_opening_uniform_source tools.cuphead_builder.test_cuphead_opening_pixel_ir tools.cuphead_builder.test_cuphead_opening_vertex_cpu tools.cuphead_builder.test_cuphead_opening_managed_scan tools.cuphead_builder.test_cuphead_opening_fragment_constants
+        run: ARM11_CC=arm-none-eabi-gcc python -m unittest tools.cuphead_builder.test_cuphead_opening_page_mesh tools.cuphead_builder.test_cuphead_opening_uniform_source tools.cuphead_builder.test_cuphead_opening_pixel_ir tools.cuphead_builder.test_cuphead_opening_vertex_cpu tools.cuphead_builder.test_cuphead_opening_managed_scan tools.cuphead_builder.test_cuphead_opening_install_archive tools.cuphead_builder.test_cuphead_opening_fragment_constants
       - name: Verify native nested Camera ownership and authored state
         run: ARM11_CC=arm-none-eabi-gcc python -m unittest tools.cuphead_builder.test_cuphead_opening_camera_forest tools.cuphead_builder.test_cuphead_sprite_projection tools.cuphead_builder.test_cuphead_stage_sprite_sources tools.cuphead_builder.test_cuphead_stage_page_archive tools.cuphead_builder.test_cuphead_pica_page_geometry tools.cuphead_builder.test_cuphead_sprite_uv_observation tools.cuphead_builder.test_cuphead_original_boot_session tools.cuphead_builder.test_cuphead_3ds_rewired_digital tools.cuphead_builder.test_cuphead_3ds_digital_profile
       - name: Verify boot prefab lifecycle dispatch without game files
@@ -416,7 +418,7 @@ jobs:
                         "invalid_transfer" if isinstance(error, ValueError) else "io_error")
               raise SystemExit(f"Private original installation transfer failed: {reason}.") from None
           PY
-          7z x -y "-o$root/install" "$root/install.archive" >/dev/null 2>&1
+          python -m tools.cuphead_builder.cuphead_opening_install_archive "$root/install.archive" "$root/install"
           rm -- "$root/install.archive"
       - name: Read only the original game assembly and opening sources
         if: env.SYNTHETIC_ONLY != 'true'
