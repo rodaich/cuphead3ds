@@ -4,6 +4,7 @@
 
 static uint32_t epoch=1;
 static unsigned prepares,opens,ticks,loads,releases,mode,music_retire;
+static CupOriginalDeviceBootServices *prepared_table;
 
 static int music_frame(void *opaque,uint32_t generation,uint32_t scene_epoch,uint32_t frame)
 {
@@ -22,10 +23,11 @@ int cup_original_startup_provider_prepare(CupOriginalDeviceBoot *boot,CupOrigina
 {
     assert(boot && services && !boot->owner && !cup_original_startup_open());
     prepares++;
-    if (mode==8) services->title_audio=(CupDeviceTitleAudio){&music_retire,music_frame,music_release};
+    prepared_table=services;
+    if (mode>=8) services->title_audio=(CupDeviceTitleAudio){&music_retire,music_frame,music_release};
     if (mode!=2) ++epoch;
     assert(!cup_original_startup_close());
-    return mode!=1 && mode!=7;
+    return mode!=1 && mode!=7 && mode!=9;
 }
 int cup_original_startup_provider_release(CupOriginalDeviceBoot *boot,CupOriginalDeviceBootServices *services)
 {
@@ -34,13 +36,15 @@ int cup_original_startup_provider_release(CupOriginalDeviceBoot *boot,CupOrigina
     assert(!cup_original_startup_close());
     ++releases;
     if (mode==8) assert(music_retire==2);
+    if (mode>=9) assert(!music_retire);
     return (mode!=6 && mode!=7 && mode!=8) || releases==2;
 }
 int cup_original_device_boot_open(CupOriginalDeviceBoot *boot,const CupOriginalDeviceBootServices *services)
 {
     assert(boot && services && !boot->owner);
     opens++;
-    if (mode==3) return 0;
+    boot->title_audio=services->title_audio;
+    if (mode==3 || mode==10) return 0;
     boot->owner=boot;
     boot->generation=epoch;
     boot->session.phase=CUP_ORIGINAL_BOOT_OPENING;
@@ -70,12 +74,12 @@ int cup_original_device_boot_load(CupOriginalDeviceBoot *boot)
 int main(int argc,char **argv)
 {
     assert(argc==2 && strlen(argv[1])==1);
-    mode=(unsigned)(argv[1][0]-'0');
+    mode=argv[1][0]=='a'?10u:(unsigned)(argv[1][0]-'0');
     assert(!cup_original_loader_step());
     assert(cup_original_startup_close());
-    if ((mode>=1 && mode<=3) || mode==7) {
+    if ((mode>=1 && mode<=3) || mode==7 || mode>=9) {
         assert(!cup_original_startup_open());
-        assert(prepares==1 && opens==(mode==3) && releases==1);
+        assert(prepares==1 && opens==(mode==3 || mode==10) && releases==1);
     } else {
         assert(cup_original_startup_open() && prepares==1 && opens==1);
         assert(!cup_original_startup_open() && !cup_original_loader_step());
@@ -100,6 +104,9 @@ int main(int argc,char **argv)
         assert(!cup_original_startup_open() && !cup_original_loader_step());
     }
     if (mode==8) {
+        /* Shutdown must retire the admitted boot owner, not a subsequently
+           cleared provider table, and retry retire before provider detach. */
+        prepared_table->title_audio=(CupDeviceTitleAudio){0};
         assert(!cup_original_startup_close() && music_retire==1 && !releases);
         assert(!cup_original_startup_open() && !cup_original_loader_step());
         assert(!cup_original_startup_close() && music_retire==2 && releases==1);

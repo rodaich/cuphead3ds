@@ -101,7 +101,10 @@ int cup_startup_provider_mount_3ds_close(CupStartupProviderMount3ds *,CupOrigina
  * to drain pending opening readback and detach registry/file borrowers.
  * Only then close the opening page bank and surfaces. No rejected image
  * may be presented.
- * Release runs after any prepare attempt, including partial failure. Return
+ * Release runs after any prepare attempt, including partial failure. Before
+ * successful device boot, detach owns all partial audio cleanup. After
+ * successful device boot, the adapter retires the admitted audio owner
+ * before invoking release, so detach must tolerate retired audio. Return
  * 1 only when everything is released; return 0 while a borrower is pending.
  * Retry with the same cells, without advancing gameplay. No weak fallback. */
 int cup_original_startup_provider_prepare(CupOriginalDeviceBoot *,CupOriginalDeviceBootServices *);

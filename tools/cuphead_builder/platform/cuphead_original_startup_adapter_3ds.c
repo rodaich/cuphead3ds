@@ -5,7 +5,7 @@ enum { FRESH, OPENING, READY, TICKING, NEEDS_LOAD, LOADING, FAILED, CLOSING, DRA
 static CupOriginalDeviceBoot boot;
 static CupOriginalDeviceBootServices services;
 static uint32_t state, generation, frame;
-static uint8_t title_audio_retired;
+static CupDeviceTitleAudio admitted_audio;
 
 static int live(void)
 {
@@ -16,13 +16,14 @@ static int live(void)
 static int end(void)
 {
     state=CLOSING;
-    const CupDeviceTitleAudio *audio=&services.title_audio;
-    if (!title_audio_retired && audio->context && audio->tick && audio->retire) {
-        if (audio->retire(audio->context)!=1) {
+    /* Only retire the service adopted by a successfully opened boot.
+       The provider owns cleanup of partially initialized services. */
+    if (admitted_audio.retire) {
+        if (admitted_audio.retire(admitted_audio.context)!=1) {
             state=DRAIN_PENDING;
             return 0;
         }
-        title_audio_retired=1;
+        admitted_audio=(CupDeviceTitleAudio){0};
     }
     const int finished=cup_original_startup_provider_release(&boot,&services)==1;
     state=finished?CLOSED:DRAIN_PENDING;
@@ -45,6 +46,7 @@ int cup_original_startup_open(void)
         end();
         return 0;
     }
+    admitted_audio=boot.title_audio;
     state=READY;
     return 1;
 }
