@@ -78,11 +78,13 @@ static int input(void *opaque,const Cup3dsHidSample *sample)
     if (sample->frame==3u && mode==3u) device_pipeline.flow.grain.receiver=0;
     return 1;
 }
+static int opening_cookie;
+static void *opening_expected;
 static int schedule_opening(void *opaque,uint32_t g,uint32_t e,uint32_t f)
 {
     uint32_t held=0;
     CupDeviceBootFrameTiming time={0};
-    if (opaque!=&inputs || f!=inputs || e!=1u || ++opening_schedules!=f ||
+    if (opaque!=opening_expected || f!=inputs || e!=1u || ++opening_schedules!=f ||
         !cup_original_device_boot_opening_start_scope(&device,g,e,f) ||
         cup_original_device_boot_opening_start_scope(&device,g,e,f+1u) ||
         cup_original_device_boot_opening_start_scope(&device,g,e+1u,f) ||
@@ -674,6 +676,8 @@ int main(int argc,char **argv)
     svc.opening_resolve_context=&boot_sprite;
     svc.input=input;
     svc.schedule_opening=schedule_opening;
+    if (argc%2) svc.schedule_opening_context=&opening_cookie;
+    opening_expected=svc.schedule_opening_context?svc.schedule_opening_context:svc.context;
     svc.select_input=select_input;
     authored_profile=(CupRewiredButtonProfile){cup_rt_new(CUP_REWIRED_PLAYER_TAG,4u),authored_actions,1};
     if (!cup_3ds_rewired_digital_bind(g,&authored_profile,authored_mapping,1)) return 32;

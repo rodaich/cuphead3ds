@@ -51,7 +51,7 @@ static int frame_input(void *opaque,const Cup3dsHidSample *sample)
     const uint32_t g=sample->generation,e=d->session.boot_epoch,f=sample->frame;
     d->opening_start_revision=cup_u_scene_membership_world_revision(g);
     const int ok=cup_original_device_boot_opening_start_scope(d,g,e,f) &&
-        d->schedule_opening(d->frame_context,g,e,f)==1 &&
+        d->schedule_opening(d->schedule_opening_context,g,e,f)==1 &&
         cup_original_device_boot_opening_start_scope(d,g,e,f);
     d->opening_start_revision=0;
     return ok;
@@ -179,6 +179,7 @@ int cup_original_device_boot_open(CupOriginalDeviceBoot *d,const CupOriginalDevi
     d->frame_context=v->context;
     d->frame_input=v->input;
     d->schedule_opening=v->schedule_opening;
+    d->schedule_opening_context=v->schedule_opening_context?v->schedule_opening_context:v->context;
     d->select_input=v->select_input;
     d->draw_before_effect=v->draw_before_effect;
     d->draw_before_effect_context=v->draw_before_effect_context?v->draw_before_effect_context:v->context;

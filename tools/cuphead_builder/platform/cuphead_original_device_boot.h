@@ -48,6 +48,7 @@ typedef struct {
      * and before the original boot coroutine/update phase. The provider
      * supplies the witnessed ordering and may have no eligible events. */
     int (*schedule_opening)(void *,uint32_t,uint32_t,uint32_t);
+    void *schedule_opening_context; /* NULL retains the common frame context */
     /* Authenticates the live managed receiver and already-bound original
      * map (registered by cup_3ds_rewired_digital_bind) for this frame. No-Rewired is explicit, only before active title,
      * and must not publish a profile. The selector must not run scene code. */
@@ -96,6 +97,7 @@ typedef struct CupOriginalDeviceBoot {
     void *frame_context;
     int (*frame_input)(void *,const Cup3dsHidSample *);
     int (*schedule_opening)(void *,uint32_t,uint32_t,uint32_t);
+    void *schedule_opening_context; /* NULL retains the common frame context */
     CupDeviceBootSelectInput select_input;
     int (*draw_before_effect)(void *,uint32_t,uint32_t,uint32_t);
     void *draw_before_effect_context; /* NULL retains the common frame context */

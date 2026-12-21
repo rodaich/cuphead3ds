@@ -164,7 +164,7 @@ ROLES={
         {"cup_aot_title_audio_cache_initialize"} |
         {x for x in TITLE_AUDIO_OPERATIONS if x.endswith(("_initialize",))}),
 }
-SCHEMA="cuphead-original-startup-link-v66"
+SCHEMA="cuphead-original-startup-link-v67"
 ARM_EXPORT=re.compile(r"^(?:[0-9a-fA-F]+\s+)?([A-Za-z])\s+([A-Za-z_.$][\w.$@]*)$")
 SHA=re.compile(r"[0-9a-f]{64}")
 
