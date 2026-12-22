@@ -275,3 +275,13 @@ CupBootSceneMapResult cup_boot_scene_asset_names(unsigned char *db,const unsigne
     *out=empty;
     return CUP_BOOT_SCENE_MAP_OK;
 }
+
+CupBootSceneMapResult cup_boot_scene_asset_loader_names(unsigned char *loader,uint32_t tag,
+    const unsigned char *key,unsigned char **out)
+{
+    const uint32_t size=tag==CUP_BOOT_ATLAS_LOADER?24u:tag==CUP_BOOT_MUSIC_LOADER?20u:0u;
+    unsigned char *owner=0;
+    if (!size || !cup_rt_matches_payload(loader,tag,size) ||
+        !cup_u_read_component_gameobject(loader,&owner)) return CUP_BOOT_SCENE_MAP_FAULT;
+    return cup_boot_scene_asset_names(ref(loader),key,out);
+}

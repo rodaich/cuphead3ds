@@ -74,4 +74,8 @@ typedef enum {
 CupBootSceneMapResult cup_boot_scene_asset_map(unsigned char *,unsigned char **);
 CupBootSceneMapResult cup_boot_scene_asset_names(unsigned char *,const unsigned char *,unsigned char **);
 
+/* The caller supplies the actual closed Instance read at the original call. */
+CupBootSceneMapResult cup_boot_scene_asset_loader_names(unsigned char *,uint32_t,
+    const unsigned char *,unsigned char **);
+
 #endif

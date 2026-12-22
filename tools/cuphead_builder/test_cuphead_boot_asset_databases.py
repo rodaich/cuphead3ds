@@ -15,6 +15,7 @@ FIXTURE=r"""
 #include "cuphead_object_arena.h"
 #include "cuphead_managed_string.h"
 #include "cuphead_unity_objects.h"
+#include "cuphead_unity_create.h"
 
 static _Alignas(8) unsigned char arena[262144];
 static unsigned char *objects[320],*previous[320];
@@ -187,12 +188,28 @@ int main(void)
             !cup_title_preload_names_lookup(&adopted,f[2].tag,key,&out) || out!=m ||
             !cup_title_preload_names_ordinal(&adopted,f[1].tag,original,&ordinal) || ordinal)
             return 13;
+        static CupTitlePreloadNames scoped;
+        unsigned char *loader=objects[f[1].index],*music_loader=objects[f[2].index];
+        unsigned char *host=cup_rt_new(CUP_NATIVE_GAMEOBJECT,4u);
+        if (!host || cup_boot_scene_asset_loader_names(loader,f[1].tag,key,&out)!=CUP_BOOT_SCENE_MAP_FAULT ||
+            !cup_u_register(host,host) || !cup_u_register(loader,host) || !cup_u_register(music_loader,host) ||
+            cup_boot_scene_asset_loader_names(loader,f[2].tag,key,&out)!=CUP_BOOT_SCENE_MAP_FAULT ||
+            cup_boot_scene_asset_loader_names(loader,f[1].tag,key,&out)!=CUP_BOOT_SCENE_MAP_OK || out!=a ||
+            !cup_title_preload_names_bind_row(&scoped,&title,f[1].tag,key,a) ||
+            cup_title_preload_names_lookup(&scoped,f[2].tag,key,&out) || out!=a ||
+            !cup_title_preload_names_ordinal(&scoped,f[1].tag,original,&ordinal) || ordinal ||
+            cup_boot_scene_asset_loader_names(music_loader,f[2].tag,key,&out)!=CUP_BOOT_SCENE_MAP_OK || out!=m ||
+            !cup_title_preload_names_bind_row(&scoped,&title,f[2].tag,key,m) ||
+            !cup_title_preload_names_lookup(&scoped,f[2].tag,key,&out) || out!=m ||
+            !cup_title_preload_names_bind_row(&scoped,&title,f[1].tag,key,a))
+            return 21;
         unsigned char *decoy=cup_rt_new_serialized_string(row->assets.strings[0].units,
                                                          row->assets.strings[0].length);
         if (!decoy || cup_title_preload_names_ordinal(&adopted,f[1].tag,decoy,&ordinal) ||
             !cup_rt_store_ref(slot,decoy,CUP_MANAGED_STRING_TAG) ||
             cup_title_preload_names_ordinal(&adopted,f[1].tag,original,&ordinal) ||
-            cup_title_preload_names_ordinal(&adopted,f[1].tag,decoy,&ordinal)) return 14;
+            cup_title_preload_names_ordinal(&adopted,f[1].tag,decoy,&ordinal) ||
+            cup_title_preload_names_bind_row(&scoped,&title,f[1].tag,key,a)) return 14;
     }
     if (!configure(previous,cat) || !cup_u_finalize_destroy(bank.objects[0]) ||
         cup_boot_asset_databases_restore(&bank,g,previous,n) ||

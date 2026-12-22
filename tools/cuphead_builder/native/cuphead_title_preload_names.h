@@ -23,7 +23,7 @@ typedef struct CupTitlePreloadNames {
     const CupTitlePreloadCatalog *catalog;
     unsigned char *arrays[2],*identity[2];
     uint32_t generation;
-    uint8_t attempted;
+    uint8_t attempted,ready_mask;
 } CupTitlePreloadNames;
 
 /* The source compiler supplies the complete original dictionary proof for this
@@ -35,6 +35,10 @@ int cup_title_preload_names_open(CupTitlePreloadNames *,const CupTitlePreloadCat
  * the independent title catalog. Missing rows must be passed as null. */
 int cup_title_preload_names_adopt(CupTitlePreloadNames *,const CupTitlePreloadCatalog *,
     unsigned char *atlas,unsigned char *music);
+/* Publish only the exact closed loader's completed lookup. Do not query the
+ * other bank out of order. Misses carry their genuine fresh empty array. */
+int cup_title_preload_names_bind_row(CupTitlePreloadNames *,const CupTitlePreloadCatalog *,
+    uint32_t loader,const unsigned char *scene,unsigned char *result);
 int cup_title_preload_names_lookup(void *,uint32_t,const unsigned char *,unsigned char **);
 
 /* Resolve the exact reference just read from this loader's authored array.

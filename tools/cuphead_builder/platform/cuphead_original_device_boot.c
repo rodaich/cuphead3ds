@@ -4,6 +4,11 @@
 #include "cuphead_unity_create.h"
 #include "cuphead_unity_objects.h"
 #include "cuphead_unity_scene_view_state.h"
+#if defined(__3DS__) && !defined(CUP_TITLE_PASS_TEST)
+#define CUP_DEVICE_SCOPED_PRELOAD 1
+#include "cuphead_boot_asset_databases.h"
+#include "cuphead_boot_asset_loader.h"
+#endif
 
 static int live(const CupOriginalDeviceBoot *d)
 {
@@ -23,7 +28,17 @@ static int names(void *opaque,uint32_t type,const unsigned char *key,unsigned ch
     const CupTitlePreloadCatalog *catalog=&cup_original_title_preload_catalog;
     if ((type!=catalog->rows[0].loader_tag && type!=catalog->rows[1].loader_tag) ||
         d->preload_ready(d->assets.context,type,catalog)!=1 || !live(d)) return 0;
+#ifdef CUP_DEVICE_SCOPED_PRELOAD
+    unsigned char *loader=0,*result=0;
+    if (!cup_aot_boot_asset_loader_current(d->generation,type,&loader) ||
+        cup_boot_scene_asset_loader_names(loader,type,key,&result)!=CUP_BOOT_SCENE_MAP_OK ||
+        !cup_title_preload_names_bind_row(&d->preload_names,catalog,type,key,result) || !live(d))
+        return 0;
+    *out=result;
+    return 1;
+#else
     return cup_title_preload_names_lookup(&d->preload_names,type,key,out);
+#endif
 }
 
 static int asset(void *opaque,uint32_t type,const unsigned char *key,unsigned char *option,unsigned char **out)
@@ -189,8 +204,12 @@ int cup_original_device_boot_open(CupOriginalDeviceBoot *d,const CupOriginalDevi
     d->title_screen.set_enabled=cup_aot_title_set_enabled;
     d->title_audio=v->title_audio;
     const CupStartPreload authored={d,dlc,names,asset,0};
-    if (!cup_title_preload_names_open(&d->preload_names,&cup_original_title_preload_catalog) ||
-        !cup_original_boot_session_bind_preloads(&d->session,&authored,&pipe.preload) ||
+#ifndef CUP_DEVICE_SCOPED_PRELOAD
+    /* Detached arrays are for the host integration fixture only. */
+    if (!cup_title_preload_names_open(&d->preload_names,&cup_original_title_preload_catalog))
+        return 0;
+#endif
+    if (!cup_original_boot_session_bind_preloads(&d->session,&authored,&pipe.preload) ||
         !cup_boot_start_pipeline_bind_original(&d->pipeline,g,&pipe) ||
         !cup_opening_scene_frame_bind(&d->opening_frame,&d->pipeline.flow,&d->opening_services) ||
         !cup_original_title_loader_bind(&d->title,&d->session,&v->title,&backend) ||

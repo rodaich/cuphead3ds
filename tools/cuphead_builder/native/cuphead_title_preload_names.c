@@ -71,6 +71,7 @@ int cup_title_preload_names_adopt(CupTitlePreloadNames *s,const CupTitlePreloadC
     }
     s->catalog=table;
     s->generation=g;
+    s->ready_mask=3u;
     s->owner=s;
     return 1;
 }
@@ -104,6 +105,52 @@ int cup_title_preload_names_open(CupTitlePreloadNames *s,const CupTitlePreloadCa
     s->identity[1]=ids[1];
     s->generation=g;
     s->catalog=table;
+    s->ready_mask=3u;
+    s->owner=s;
+    return 1;
+}
+
+int cup_title_preload_names_bind_row(CupTitlePreloadNames *s,const CupTitlePreloadCatalog *table,
+    uint32_t loader,const unsigned char *scene,unsigned char *result)
+{
+    const uint32_t g=cup_rt_generation();
+    if (!s || !table || !g ||
+        (s->owner ? (s->owner!=s || s->generation!=g || s->catalog!=table || !s->attempted) :
+                   !valid(s,table,g)) || !matches(scene,&table->scene)) return 0;
+    const uint32_t i=loader==UINT32_C(0x020003af),bit=1u<<i;
+    const CupTitlePreloadRow *r=table->rows+i;
+    uint32_t count;
+    if (loader!=r->loader_tag ||
+        !cup_rt_read_mapped_array_count(result,CUP_START_PRELOAD_NAMES,4u,0u,&count) ||
+        count!=r->count) return 0;
+    const int bound=(s->ready_mask&bit)!=0;
+    if (bound && r->present && s->arrays[i]!=result) return 0;
+    for (uint32_t n=0;n<count;++n) {
+        const unsigned char *slot=cup_rt_array_reference_slot(result,CUP_START_PRELOAD_NAMES,n);
+        if (!slot || !matches(reference(slot),r->names+n)) return 0;
+        if (bound) {
+            const unsigned char *auth=cup_rt_array_reference_slot(s->identity[i],CUP_START_PRELOAD_NAMES,n);
+            if (!auth || reference(slot)!=reference(auth)) return 0;
+        }
+    }
+    if (bound) return 1;
+    unsigned char *identity=0;
+    if (r->present) {
+        identity=cup_rt_new_mapped_array(CUP_START_PRELOAD_NAMES,count,4u,0u);
+        if (!identity) return 0;
+        for (uint32_t n=0;n<count;++n) {
+            const unsigned char *slot=cup_rt_array_reference_slot(result,CUP_START_PRELOAD_NAMES,n);
+            unsigned char *dest=cup_rt_array_reference_slot(identity,CUP_START_PRELOAD_NAMES,n);
+            if (!slot || !dest || !cup_rt_store_ref(dest,reference(slot),CUP_MANAGED_STRING_TAG))
+                return 0;
+        }
+    }
+    s->arrays[i]=r->present?result:0;
+    s->identity[i]=identity;
+    s->generation=g;
+    s->catalog=table;
+    s->ready_mask=(uint8_t)(s->ready_mask|bit);
+    s->attempted=1;
     s->owner=s;
     return 1;
 }
@@ -119,7 +166,7 @@ int cup_title_preload_names_lookup(void *opaque,uint32_t loader,const unsigned c
         if (!cup_rt_string_char_at(scene,i,&unit) || unit!=s->catalog->scene.units[i]) return 0;
     }
     for (uint32_t i=0;i<2u;++i) {
-        if (loader!=s->catalog->rows[i].loader_tag) continue;
+        if (loader!=s->catalog->rows[i].loader_tag || !(s->ready_mask&(1u<<i))) continue;
         /* Original miss allocates a new empty array each time. A present empty
          * row instead returns the same authored empty array from the map. */
         unsigned char *a=s->arrays[i];
@@ -140,7 +187,7 @@ int cup_title_preload_names_ordinal(const CupTitlePreloadNames *s,uint32_t loade
     const uint32_t i=(loader==UINT32_C(0x020003af));
     const CupTitlePreloadRow *r=s->catalog->rows+i;
     uint32_t count=0,length=0;
-    if (loader!=r->loader_tag || !r->present || !r->count || r->count>2048u || !r->names ||
+    if (!(s->ready_mask&(1u<<i)) || loader!=r->loader_tag || !r->present || !r->count || r->count>2048u || !r->names ||
         !cup_rt_read_mapped_array_count(s->arrays[i],CUP_START_PRELOAD_NAMES,4u,0u,&count) ||
         count!=r->count || !cup_rt_string_length(key,&length)) return 0;
     uint32_t found=UINT32_MAX;
