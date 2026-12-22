@@ -46,6 +46,40 @@ class OriginalStartupLinkTests(unittest.TestCase):
         (root/"original-startup.json").write_text(json.dumps(manifest),encoding="utf-8")
         return assembly,files,manifest
 
+    def test_local_inventory_round_trip_and_no_overwrite(self):
+        from tools.cuphead_builder.cuphead_prepare_startup import prepare
+        with tempfile.TemporaryDirectory() as tmp:
+            root=Path(tmp).resolve()
+            assembly,files,entry=self.inputs(root)
+            target=root/"original-startup.json"
+            target.unlink()
+            with patch.object(link,"validate_roles") as check:
+                prepare(root,assembly,"nm")
+                check.assert_called_once_with(files,"nm",title_pages=False)
+            self.assertEqual(json.loads(target.read_text()),entry)
+            self.assertEqual(link.load_inputs(root,assembly)[0],files)
+            with self.assertRaisesRegex(link.StartupLinkError,"manifest_exists"):
+                prepare(root,assembly,"nm")
+
+    def test_local_inventory_refuses_incomplete_build(self):
+        from tools.cuphead_builder.cuphead_prepare_startup import prepare
+        with tempfile.TemporaryDirectory() as tmp:
+            root=Path(tmp).resolve()
+            assembly,files,_=self.inputs(root)
+            target=root/"original-startup.json"
+            target.unlink()
+            with patch.object(link,"validate_roles",side_effect=link.StartupLinkError("bad_symbols")):
+                with self.assertRaisesRegex(link.StartupLinkError,"bad_symbols"):
+                    prepare(root,assembly,"nm")
+            (root/"title/music/music-0000.pcm16").write_bytes(b"xx")
+            with patch.object(link,"validate_roles"):
+                with self.assertRaisesRegex(link.StartupLinkError,"wrong_title_sd_asset"):
+                    prepare(root,assembly,"nm")
+            files["runtime"].unlink()
+            with self.assertRaisesRegex(link.StartupLinkError,"inputs=runtime"):
+                prepare(root,assembly,"nm")
+            self.assertFalse(target.exists())
+
     def archive_paths(self,root,assembly):
         files,archives=link.load_inputs(root,assembly)
         return files,{key:archives[key] for key in ("opening","title","screen_fx")}

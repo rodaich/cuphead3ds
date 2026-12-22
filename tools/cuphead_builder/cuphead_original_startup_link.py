@@ -258,6 +258,10 @@ def document(path,label,maximum,*,expected=None):
 
 def load_inputs(directory,assembly):
     entry=document(directory/"original-startup.json","startup_missing_or_invalid_private_manifest",8192)
+    return validate_inputs(directory,assembly,entry)
+
+
+def validate_inputs(directory,assembly,entry):
     need(isinstance(entry,dict) and set(entry)=={"schema","assembly_sha256","boot_scene_sha256","opening_page_archive_sha256","title_page_archive_sha256","opening_screen_fx_sha256","title_sd_sha256","objects"} and
          entry["schema"]==SCHEMA and isinstance(entry["assembly_sha256"],str) and
          SHA.fullmatch(entry["assembly_sha256"]) and isinstance(entry["objects"],dict) and

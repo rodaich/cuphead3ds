@@ -193,6 +193,35 @@ class StageGraphTests(unittest.TestCase):
         self.assertFalse(graph["summary"]["local_closed"])
         self.assertIn("/bad~1key~0", [r["field"] for r in graph["objects"][2]["references"]])
 
+    def test_unity_default_resource_requires_exact_guid_and_local_file(self):
+        path = self.data / "Resources" / "unity default resources"
+        path.parent.mkdir()
+        path.write_bytes(b"fixture")
+        base = fixture_loader(tiny_objects(), external="library/unity default resources")
+        edge = base(str(self.data / "level1")).objects[0].assets_file.externals[0]
+        source = SimpleNamespace(name=path.name)
+        material = SimpleNamespace(path_id=2, assets_file=source,
+                                   type=SimpleNamespace(name="Material"))
+
+        def load(name):
+            if Path(name) == path:
+                return SimpleNamespace(file=source, objects=[material])
+            return base(name)
+
+        def unresolved():
+            return stage_graph(self.root, "1", loader=load, resolve_externals=True)["summary"]["unresolved_references"]
+
+        self.assertEqual(unresolved(), 1)
+        edge.guid = bytes.fromhex("00000000000000000e00000000000000")
+        self.assertEqual(unresolved(), 0)
+        edge.path = "../Resources/unity default resources"
+        self.assertEqual(unresolved(), 1)
+        edge.path = "library/unity default resources"
+        path.unlink()
+        self.assertEqual(unresolved(), 1)
+        path.symlink_to(self.data / "level1")
+        self.assertEqual(unresolved(), 1)
+
     def test_opt_in_exact_external_file_and_namespace(self):
         external_path = self.data / "sharedassets1.assets"
         external_path.write_bytes(b"fixture")

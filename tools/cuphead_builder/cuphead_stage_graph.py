@@ -173,21 +173,38 @@ class LocalExternalResolver:
 
         def unsupported(reason):
             return {"status": "unresolved_external", "reason": reason}
-        if (not isinstance(declared, str)
-                or not re.fullmatch(r"[A-Za-z0-9_][A-Za-z0-9_.-]*\.assets", declared, re.I)
-                or ".." in declared):
-            return unsupported("unsupported_external_path")
-        if record["type"] != 0 or record["guid"] != "0" * 32:
-            return unsupported("unverified_external_guid_or_type")
-        matches = self.entries.get(declared.casefold(), [])
-        if len(matches) != 1:
-            return unsupported("ambiguous_external_file" if matches else "missing_external_file")
-        path = matches[0]
-        try:
-            if path.is_symlink() or not path.is_file() or path.resolve(strict=True).parent != self.data:
+        if declared == "library/unity default resources":
+            # Unity 2017 uses a virtual name and a reserved GUID for this file.
+            # Never interpret the serialized path as a filesystem path.
+            if record["type"] != 0 or record["guid"] != "00000000000000000e00000000000000":
+                return unsupported("unverified_external_guid_or_type")
+            parent = self.data / "Resources"
+            path = parent / "unity default resources"
+            try:
+                if parent.is_symlink() or path.is_symlink():
+                    return unsupported("unsafe_external_file")
+                if not path.is_file():
+                    return unsupported("missing_external_file")
+                if path.resolve(strict=True) != path:
+                    return unsupported("unsafe_external_file")
+            except OSError:
                 return unsupported("unsafe_external_file")
-        except OSError:
-            return unsupported("unsafe_external_file")
+        else:
+            if (not isinstance(declared, str)
+                    or not re.fullmatch(r"[A-Za-z0-9_][A-Za-z0-9_.-]*\.assets", declared, re.I)
+                    or ".." in declared):
+                return unsupported("unsupported_external_path")
+            if record["type"] != 0 or record["guid"] != "0" * 32:
+                return unsupported("unverified_external_guid_or_type")
+            matches = self.entries.get(declared.casefold(), [])
+            if len(matches) != 1:
+                return unsupported("ambiguous_external_file" if matches else "missing_external_file")
+            path = matches[0]
+            try:
+                if path.is_symlink() or not path.is_file() or path.resolve(strict=True).parent != self.data:
+                    return unsupported("unsafe_external_file")
+            except OSError:
+                return unsupported("unsafe_external_file")
         objects = self._load(path)
         if objects is None:
             return unsupported("unverified_serialized_file")
