@@ -1,13 +1,13 @@
 #include "cuphead_managed_string.h"
 #include "cuphead_object_arena.h"
 
-enum { SLOTS = 4096, MAX_UNITS = 65535 };
+enum { SLOTS = 4096, MAX_UNITS = 65535, FRESH_SLOTS = 2048 };
 typedef struct { unsigned char *string; uint32_t hash; } StringSlot;
 static StringSlot table[SLOTS];
 static uint16_t occupied_indices[SLOTS];
 static unsigned occupied;
 static uint32_t generation;
-static unsigned char *fresh_strings[512];
+static unsigned char *fresh_strings[FRESH_SLOTS];
 static unsigned fresh_count;
 
 static uint32_t read_count(const unsigned char *p)
@@ -46,14 +46,22 @@ int cup_rt_string_length(const unsigned char *obj, uint32_t *count)
         return 0;
     /* Do not accept arbitrary caller-created payloads with the reserved tag. */
     sync_arena();
+    /* Serialized allocations are distinct and recorded in arena address
+     * order. Do not intern duplicate text or trust a raw reserved tag. */
+    uintptr_t address=(uintptr_t)obj;
+    unsigned low=0,high=fresh_count;
+    while (low<high) {
+        unsigned mid=low+(high-low)/2u;
+        if ((uintptr_t)fresh_strings[mid]<address) low=mid+1u;
+        else high=mid;
+    }
+    if (low<fresh_count && fresh_strings[low]==obj) {
+        *count=read_count(obj);
+        return 1;
+    }
     for (unsigned i = 0; i < occupied; ++i)
         if (table[occupied_indices[i]].string == obj) {
             *count = read_count(obj);
-            return 1;
-        }
-    for (unsigned i=0;i<fresh_count;++i)
-        if (fresh_strings[i]==obj) {
-            *count=read_count(obj);
             return 1;
         }
     return 0;
@@ -85,6 +93,12 @@ int cup_rt_copy_string_units(const unsigned char *string,uint16_t *units,uint32_
     for (uint32_t i=0;i<count;++i)
         units[i]=load_unit(string,i);
     return 1;
+}
+
+uint32_t cup_rt_serialized_string_slots(void)
+{
+    sync_arena();
+    return generation ? FRESH_SLOTS-fresh_count : 0;
 }
 
 unsigned char *cup_rt_new_serialized_string(const uint16_t *units,uint32_t count)

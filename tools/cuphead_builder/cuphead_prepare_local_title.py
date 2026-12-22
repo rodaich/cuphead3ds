@@ -305,6 +305,7 @@ def prepare(installation,output,*,bundle_root=None,methods=None,arm11_cc=None,
                     from . import cuphead_title_audio_operations as audio_operations
                     from . import cuphead_title_audio_iterator as audio_iterator
                     from . import cuphead_boot_asset_loader as asset_loader
+                    from . import cuphead_boot_asset_databases as asset_databases
                     from . import cuphead_stage_timing as stage_timing
                     phase="opening_runtime"
                     programs=tuple(generated/name for name in OPENING_PROGRAMS.values() if name.endswith(".c"))
@@ -335,7 +336,10 @@ def prepare(installation,output,*,bundle_root=None,methods=None,arm11_cc=None,
                     loader_unit=generated/"boot-asset-loader.c"
                     with loader_unit.open("x",encoding="ascii") as out:
                         out.write(asset_loader.source(assembly))
-                    scene_units=(generated/"boot-scene.c",generated/"boot-sprites.c",title_update_unit,clock_unit,clip_unit,completion_unit,cache_unit,operations_unit,iterator_unit,loader_unit,
+                    databases_unit=generated/"boot-asset-databases.c"
+                    with databases_unit.open("x",encoding="ascii") as out:
+                        out.write(asset_databases.source(data))
+                    scene_units=(generated/"boot-scene.c",generated/"boot-sprites.c",title_update_unit,clock_unit,clip_unit,completion_unit,cache_unit,operations_unit,iterator_unit,loader_unit,databases_unit,
                                  boot_pages/"boot-page-catalog.c",private/"title-source.c",
                                  private/"title-sprites.c",private/"title-preload-names.c",
                                  private/"title-bundle-catalog.c",pages/"title-page-catalog.c",

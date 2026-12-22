@@ -93,7 +93,11 @@ int cup_startup_provider_mount_3ds_close(CupStartupProviderMount3ds *,CupOrigina
  * It supplies actual hardware elapsed seconds,
  * not the 60 Hz frame-rate hint or a default time scale.
  * Mount title music using cup_device_title_music_3ds_mount. Its lazy
- * attach hook receives the exact device-published authored names. Dispatch
+ * attach hook receives the exact device-published authored names. Use
+ * cup_boot_asset_databases_restore in the CupheadCore restore callback
+ * before publication or Awake, with one resident bank per arena. Preserve
+ * the two shared location DB identities and original null texture DB slots.
+ * Dispatch
  * the original closed AssetLoader<T>.Awake through
  * cup_aot_boot_asset_loader_awake at its witnessed lifecycle site. Look up
  * its Instance with cup_aot_boot_asset_loader_current, then bind the cache,

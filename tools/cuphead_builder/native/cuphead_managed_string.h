@@ -7,6 +7,8 @@
  * UTF-16 code units and interned literal identity within an arena generation. */
 #define CUP_MANAGED_STRING_TAG UINT32_C(0x02fffffa)
 unsigned char *cup_rt_intern_string(const uint16_t *units, uint32_t count);
+/* Remaining distinct serialized string identities in the active arena. */
+uint32_t cup_rt_serialized_string_slots(void);
 /* Fresh identity for a caller-verified non-aliased serialized string. */
 unsigned char *cup_rt_new_serialized_string(const uint16_t *units,uint32_t count);
 /* Read only verified immutable strings within the current arena generation. */
