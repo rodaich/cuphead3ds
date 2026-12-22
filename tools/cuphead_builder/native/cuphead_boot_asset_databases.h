@@ -59,4 +59,19 @@ typedef struct CupBootAssetDatabaseBank {
 int cup_boot_asset_databases_restore(CupBootAssetDatabaseBank *,uint32_t,
     unsigned char *const *,uint32_t);
 
+typedef enum {
+    CUP_BOOT_SCENE_MAP_FAULT=0,
+    CUP_BOOT_SCENE_MAP_OK=1,
+    CUP_BOOT_SCENE_MAP_NULL_ROW=2,
+    CUP_BOOT_SCENE_MAP_NULL_KEY=3,
+    CUP_BOOT_SCENE_MAP_DUPLICATE=4
+} CupBootSceneMapResult;
+
+/* Scoped equivalents of the proved original getter and its TryGetValue
+ * caller, given the caller's exact registered scene DB. The throw edges
+ * require managed dispatch by the original startup owner; outputs remain
+ * untouched on a fault or throw. No generic dictionary ABI is exported. */
+CupBootSceneMapResult cup_boot_scene_asset_map(unsigned char *,unsigned char **);
+CupBootSceneMapResult cup_boot_scene_asset_names(unsigned char *,const unsigned char *,unsigned char **);
+
 #endif

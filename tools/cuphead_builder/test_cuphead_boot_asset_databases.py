@@ -111,6 +111,55 @@ int main(void)
         ref(objects[f[0].index]+4)!=ref(objects[f[2].index]+4) ||
         ref(objects[f[3].index]) || ref(objects[f[3].index]+4)) return 11;
 
+    for (uint32_t i=0;i<cat->count;++i) {
+        const CupBootDatabaseSource *s=cat->databases+i;
+        if (s->tag!=CUP_BOOT_SCENE_DATABASE || !s->scene_count) continue;
+        unsigned char *db=bank.objects[i],*map=0,*again=0,*a=0,*miss1=0,*miss2=0;
+        const unsigned char *slot=cup_rt_array_reference_slot(ref(db+8),CUP_BOOT_SCENE_MAPPING_ARRAY,0);
+        if (!slot) return 15;
+        unsigned char *row=ref(slot);
+        if (cup_boot_scene_asset_map(db,&map)!=CUP_BOOT_SCENE_MAP_OK || !map || ref(db+20)!=map ||
+            cup_boot_scene_asset_map(db,&again)!=CUP_BOOT_SCENE_MAP_OK || map!=again ||
+            cup_boot_scene_asset_names(db,ref(row),&a)!=CUP_BOOT_SCENE_MAP_OK || a!=ref(row+4))
+            return 16;
+        const uint16_t miss_data[]={0x2603,0xdfff};
+        unsigned char *miss=cup_rt_new_serialized_string(miss_data,2u);
+        uint32_t n=1;
+        if (!miss || cup_boot_scene_asset_names(db,miss,&miss1)!=CUP_BOOT_SCENE_MAP_OK ||
+            cup_boot_scene_asset_names(db,miss,&miss2)!=CUP_BOOT_SCENE_MAP_OK || miss1==miss2 ||
+            !cup_rt_read_mapped_array_count(miss1,CUP_START_PRELOAD_NAMES,4u,0u,&n) || n)
+            return 17;
+        if (s->scene_count) {
+            const CupAuthoredPreloadString *str=&s->scenes[0].scene;
+            unsigned char *equal=cup_rt_new_serialized_string(str->units,str->length);
+            if (!equal || equal==ref(row) ||
+                cup_boot_scene_asset_names(db,equal,&again)!=CUP_BOOT_SCENE_MAP_OK || again!=a ||
+                cup_boot_scene_asset_names(db,0,&again)!=CUP_BOOT_SCENE_MAP_NULL_KEY || again!=a)
+                return 18;
+        }
+        if (cat->component_count==5u) {
+            unsigned char *dupdb=cup_rt_new(CUP_BOOT_SCENE_DATABASE,24u);
+            unsigned char *duprows=cup_rt_new_mapped_array(CUP_BOOT_SCENE_MAPPING_ARRAY,2u,4u,0u);
+            unsigned char *duprow=cup_rt_new(CUP_BOOT_SCENE_MAPPING,8u);
+            const CupAuthoredPreloadString *source=&s->scenes[0].scene;
+            unsigned char *dupkey=cup_rt_new_serialized_string(source->units,source->length);
+            if (!dupdb || !duprows || !duprow || !dupkey || dupkey==ref(row) ||
+                !cup_rt_store_ref(duprow,dupkey,CUP_MANAGED_STRING_TAG) ||
+                !cup_rt_store_ref(duprow+4,a,CUP_START_PRELOAD_NAMES) ||
+                !cup_u_register(dupdb,dupdb) ||
+                !cup_rt_store_ref(dupdb+8,duprows,CUP_BOOT_SCENE_MAPPING_ARRAY) ||
+                !cup_rt_store_ref(cup_rt_array_reference_slot(duprows,CUP_BOOT_SCENE_MAPPING_ARRAY,0),
+                   row,CUP_BOOT_SCENE_MAPPING) ||
+                !cup_rt_store_ref(cup_rt_array_reference_slot(duprows,CUP_BOOT_SCENE_MAPPING_ARRAY,1),
+                   duprow,CUP_BOOT_SCENE_MAPPING)) return 19;
+            const uint32_t before_dup=cup_rt_allocation_checkpoint();
+            if (cup_boot_scene_asset_map(dupdb,&again)!=CUP_BOOT_SCENE_MAP_DUPLICATE || again!=a ||
+                !ref(dupdb+20) || cup_rt_allocation_checkpoint()==before_dup ||
+                cup_boot_scene_asset_names(dupdb,ref(row),&again)!=CUP_BOOT_SCENE_MAP_OK || again!=a)
+                return 20;
+        }
+    }
+
     /* The two arrays from separate restored scene DBs keep their actual
        references, unlike a reconstruction from this independent catalog. */
     if (cat->component_count==5u) {
@@ -128,7 +177,7 @@ int main(void)
         unsigned char *original=ref(slot);
         const uint32_t slots=cup_rt_serialized_string_slots();
         uint32_t ordinal=99;
-        CupTitlePreloadNames adopted={0};
+        static CupTitlePreloadNames adopted;
         if (cup_title_preload_names_adopt(&adopted,&title,a,0) || adopted.attempted ||
             cup_title_preload_names_adopt(&adopted,&title,m,a) || adopted.attempted ||
             !cup_title_preload_names_adopt(&adopted,&title,a,m) ||
@@ -182,6 +231,11 @@ class BootAssetDatabasesTests(unittest.TestCase):
                 *(str(NATIVE/f"cuphead_{n}.c") for n in ("managed_string","object_arena","unity_objects","title_preload_names")),
                 "-o",str(exe)],check=True)
             subprocess.run([str(exe)],check=True)
+
+    @unittest.skipUnless(os.getenv("ARM11_CC"),"requires ARM11 toolchain")
+    def test_lazy_scene_database_lookup_on_arm11(self):
+        run_private_arm11(emit(fixture_plan())+FIXTURE,os.environ["ARM11_CC"],extra_sources=(
+            "cuphead_managed_string.c","cuphead_title_preload_names.c","../platform/cuphead_boot_asset_databases.c"))
 
     @unittest.skipUnless(os.getenv("ARM11_CC") and os.getenv("CUP_BOOT_ASSET_DB_DATA"),
                          "requires exact private Windows data and ARM11 toolchain")
