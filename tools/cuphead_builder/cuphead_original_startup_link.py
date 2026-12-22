@@ -114,6 +114,8 @@ TITLE_AUDIO_SD={"cup_title_audio_sd_queue_bind","cup_title_audio_sd_iterator_beg
 TITLE_MUSIC_PRELOAD={"cup_title_music_preload_bind","cup_title_music_preload_start",
                      "cup_title_music_preload_await","cup_title_music_preload_tick"}
 TITLE_MUSIC_MOUNT={"cup_device_title_music_3ds_mount","cup_device_title_music_3ds_unmount"}
+ASSET_LOADER_ORIGINAL={"cup_aot_boot_asset_loader_awake","cup_aot_boot_asset_loader_current",
+                       "cup_aot_boot_music_loader_current"}
 TITLE_AUDIO_CACHE={"cup_aot_title_audio_cache_initialize","cup_aot_title_audio_cache_add",
                    "cup_aot_title_audio_cache_try_get"}
 BOOT_TIME_POLICY={"cup_boot_time_policy_bind","cup_boot_time_policy_sample"}
@@ -153,7 +155,7 @@ ENTRY_ADAPTER=frozenset({"cup_original_startup_open","cup_original_startup_tick"
 PROVIDER=frozenset({"cup_original_startup_provider_prepare","cup_original_startup_provider_release"})
 ROLES={
     "runtime":(RUNTIME | MATERIAL_ATTACH,{"cup_levels_verified_source",BOOT_TIME_AUTHORED} | RENDER_METHODS | RENDER_DATA),
-    "original-methods":(MANAGED | SETTINGS_METHODS | CLONE_METHODS | CAMERA_METHODS | RENDER_METHODS | TITLE_FRAME_METHODS | {TITLE_AUDIO_COMPLETION} | TITLE_AUDIO_CACHE | TITLE_AUDIO_OPERATIONS | TITLE_AUDIO_ITERATOR,
+    "original-methods":(MANAGED | SETTINGS_METHODS | CLONE_METHODS | CAMERA_METHODS | RENDER_METHODS | TITLE_FRAME_METHODS | {TITLE_AUDIO_COMPLETION} | TITLE_AUDIO_CACHE | TITLE_AUDIO_OPERATIONS | TITLE_AUDIO_ITERATOR | ASSET_LOADER_ORIGINAL,
                         {CLONE_ADMISSION,CLONE_STRUCTURE,CLONE_RESOURCE,"cup_boot_start_pipeline_bind"}),
     # The generator also emits a standalone structural test entry. The
     # device uses the boot session instead, so that function may be GC'd.
@@ -163,10 +165,11 @@ ROLES={
         {"cup_scene_destination_start","cup_scene_destination_step","cup_scene_destination_publish_forest",
          CLONE_BIND,"cup_root_pack_forest_contract","cup_original_title_bind_sprites"} |
         SETTINGS_SESSION | {CAMERA_AWAKE,CAMERA_ASSET,"cup_original_opening_renderer_setup_layout"} | SDK_MOUNT | SDK_SURFACES | OPENING_PIPELINE | BLUR_POOL | {ORIGINAL_DRAW_MOUNT,"cup_3ds_rewired_digital_bind", CAMERA_INSTANCE, TITLE_FRAME_DISPATCH,"cup_title_audio_sd_queue_bind"} | TITLE_MUSIC_MOUNT | BOOT_CLOCK_MOUNT |
-        {"cup_aot_title_audio_cache_initialize"} |
+        {"cup_aot_title_audio_cache_initialize","cup_aot_boot_asset_loader_awake",
+         "cup_aot_boot_asset_loader_current"} |
         {x for x in TITLE_AUDIO_OPERATIONS if x.endswith(("_initialize",))}),
 }
-SCHEMA="cuphead-original-startup-link-v69"
+SCHEMA="cuphead-original-startup-link-v70"
 ARM_EXPORT=re.compile(r"^(?:[0-9a-fA-F]+\s+)?([A-Za-z])\s+([A-Za-z_.$][\w.$@]*)$")
 SHA=re.compile(r"[0-9a-f]{64}")
 
@@ -392,7 +395,7 @@ def stage_checked(path,expected,destination,limit,label):
                 raise
 
 
-LINK_REQUIRED={"cup_boot_camera_render_source",CAMERA_COMPOSE,CAMERA_MOUNT,STARTUP_CAMERA_MOUNT,STARTUP_CAMERA_UNMOUNT,EFFECTS_MOUNT,EFFECT_TARGETS,ORIGINAL_DRAW_MOUNT} | TARGET_REGISTRATION | TARGET_VALIDATION | CAMERA_ROUTES | OPENING_PRESENT | OPENING_PRESENT_CORE | RT_BANK | OPENING_PIPELINE | OPENING_RETIRE | MATERIAL_RULES | MATERIAL_ATTACH | {"cup_opening_fx_material_owner_render"} | MANAGED | SETTINGS_METHODS | SETTINGS_SESSION | CLONE_METHODS | RUNTIME | SUPPORT | PROVIDER | ENTRY_ADAPTER | SDK_MOUNT | SDK_SURFACES | BLUR_POOL | BLUR_STATE | TITLE_LOADER | DEVICE_BOOT | {BOOT_FRAME_CLOCK} | BOOT_CLOCK_MOUNT | TITLE_FRAME_METHODS | {TITLE_AUDIO_COMPLETION,TITLE_AUDIO_FINISH} | TITLE_AUDIO_CACHE | TITLE_AUDIO_OPERATIONS | TITLE_AUDIO_ITERATOR | TITLE_AUDIO_SD | TITLE_MUSIC_PRELOAD | TITLE_MUSIC_MOUNT | CAMERA_METHODS | CAMERA_ENGINE | RENDER_METHODS | SD_FX_RENDER | {SD_FX_SCENE,SD_FX_OPEN,SD_FX_CLOSE,"main","aptMainLoop","cup_3ds_hid_poll"}
+LINK_REQUIRED={"cup_boot_camera_render_source",CAMERA_COMPOSE,CAMERA_MOUNT,STARTUP_CAMERA_MOUNT,STARTUP_CAMERA_UNMOUNT,EFFECTS_MOUNT,EFFECT_TARGETS,ORIGINAL_DRAW_MOUNT} | TARGET_REGISTRATION | TARGET_VALIDATION | CAMERA_ROUTES | OPENING_PRESENT | OPENING_PRESENT_CORE | RT_BANK | OPENING_PIPELINE | OPENING_RETIRE | MATERIAL_RULES | MATERIAL_ATTACH | {"cup_opening_fx_material_owner_render"} | MANAGED | SETTINGS_METHODS | SETTINGS_SESSION | CLONE_METHODS | RUNTIME | SUPPORT | PROVIDER | ENTRY_ADAPTER | SDK_MOUNT | SDK_SURFACES | BLUR_POOL | BLUR_STATE | TITLE_LOADER | DEVICE_BOOT | {BOOT_FRAME_CLOCK} | BOOT_CLOCK_MOUNT | TITLE_FRAME_METHODS | {TITLE_AUDIO_COMPLETION,TITLE_AUDIO_FINISH} | TITLE_AUDIO_CACHE | TITLE_AUDIO_OPERATIONS | TITLE_AUDIO_ITERATOR | ASSET_LOADER_ORIGINAL | TITLE_AUDIO_SD | TITLE_MUSIC_PRELOAD | TITLE_MUSIC_MOUNT | CAMERA_METHODS | CAMERA_ENGINE | RENDER_METHODS | SD_FX_RENDER | {SD_FX_SCENE,SD_FX_OPEN,SD_FX_CLOSE,"main","aptMainLoop","cup_3ds_hid_poll"}
 
 
 def check_link(elf,link_map,nm,*,title_pages=False):

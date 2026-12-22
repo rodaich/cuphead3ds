@@ -93,9 +93,11 @@ int cup_startup_provider_mount_3ds_close(CupStartupProviderMount3ds *,CupOrigina
  * It supplies actual hardware elapsed seconds,
  * not the 60 Hz frame-rate hint or a default time scale.
  * Mount title music using cup_device_title_music_3ds_mount. Its lazy
- * attach hook receives the exact device-published authored names. After
- * original MusicLoader Awake, bind the real cache, operation dictionary
- * and SD queue with those same names. Supply the live DLC policy, shared
+ * attach hook receives the exact device-published authored names. Dispatch
+ * the original closed AssetLoader<T>.Awake through
+ * cup_aot_boot_asset_loader_awake at its witnessed lifecycle site. Look up
+ * its Instance with cup_aot_boot_asset_loader_current, then bind the cache,
+ * operation dictionary and SD queue with those same names. Supply the live DLC policy, shared
  * load-counter storage and real Coroutine identities. The mount performs
  * synchronous first MoveNext and pumps only its own handles before their
  * parent await; leave other loaders and await edges with the real engine.

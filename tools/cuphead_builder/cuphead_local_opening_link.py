@@ -19,6 +19,7 @@ LEVELS = "cup_levels_verified_source"
 SCENE_EXPORTS = frozenset({
     "cup_original_boot_time_authored", "cup_original_title_audio_clip_type", "cup_aot_title_audio_complete",
     "cup_aot_title_audio_iterator_bind", "cup_aot_title_audio_iterator_step",
+    "cup_aot_boot_asset_loader_awake", "cup_aot_boot_asset_loader_current", "cup_aot_boot_music_loader_current",
     "cup_aot_title_audio_operations_initialize", "cup_aot_title_audio_operation_reserve",
     "cup_aot_title_audio_operation_attach", "cup_aot_title_audio_operation_subscribe",
     "cup_aot_title_audio_operation_get", "cup_aot_title_audio_operation_coroutine",

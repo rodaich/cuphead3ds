@@ -119,7 +119,8 @@ class TitleBundlePCMTests(unittest.TestCase):
             assembly=os.getenv("CUPHEAD_ORIGINAL_GAME_ASSEMBLY")
             if assembly:
                 from . import cuphead_title_audio_cache, cuphead_title_audio_completion, cuphead_title_audio_operations, cuphead_title_audio_iterator
-                for unit in (cuphead_title_audio_cache,cuphead_title_audio_completion,cuphead_title_audio_operations,cuphead_title_audio_iterator):
+                from . import cuphead_boot_asset_loader
+                for unit in (cuphead_boot_asset_loader, cuphead_title_audio_cache,cuphead_title_audio_completion,cuphead_title_audio_operations,cuphead_title_audio_iterator):
                     path=tmp/(unit.__name__.split(".")[-1]+".c")
                     source=unit.source(assembly)
                     path.write_bytes(source if isinstance(source,bytes) else source.encode("ascii"))
@@ -214,6 +215,8 @@ static int attest(void *context,const unsigned char *clip,uint32_t g,uint32_t ty
 #include "cuphead_title_audio_sd_queue.h"
 #include "cuphead_title_music_preload.h"
 #include "cuphead_device_title_music_3ds.h"
+#include "cuphead_boot_asset_loader.h"
+#include "cuphead_unity_create.h"
 #include "cuphead_managed_string.h"
 
 static const uint16_t scene[]={'t'},name0[]={'c','l','i','p','_','1'},name1[]={'c','l','i','p','_','2'};
@@ -340,9 +343,6 @@ static int sd_dispatch(void *ctx,unsigned char *handler,unsigned char *clip) {
     if (p->finish.clip || p->counter!=1u) return 0;
     p->finish.clip=clip; return dispatch(&p->finish,handler,clip);
 }
-static int music_loader(void *ctx,unsigned char **out) {
-    *out=((SdProbe *)ctx)->finish.pending->loader; return 1;
-}
 static int dlc_enabled(void *ctx,uint32_t *out) {
     *out=((SdProbe *)ctx)->enabled; return 1;
 }
@@ -452,7 +452,7 @@ static int finish_test(CupTitleAudioClipBank *bank,unsigned char *clip,const cha
     RouteProbe route={.queue=&queue,.mount=&mount,.names=names,.other=wrong};
     SdProbe sd={.finish={bank,&cache,&pending,keys[0],option,0,0,handler,0}};
     const CupTitleAudioSdEngine engine={&sd,sd_read,sd_write,sd_native,sd_unload,sd_dispatch};
-    const CupTitleMusicPreloadEngine boot={&sd,music_loader,dlc_enabled,create_coroutine};
+    const CupTitleMusicPreloadEngine boot={&sd,0,dlc_enabled,create_coroutine};
     CupStartPreload *load=&services.pipeline.preload;
     CupBootStartServices *flow=&services.pipeline.boot;
     *load=(CupStartPreload){&route,other_dlc,0,other_asset,0};
@@ -468,6 +468,14 @@ static int finish_test(CupTitleAudioClipBank *bank,unsigned char *clip,const cha
         fputs("SD preload mount or pre-frame guard failed\n",stderr); return 0;
     }
     set_boot_frame(&device,1);
+    const uint32_t g=cup_rt_generation();
+    unsigned char *owner=cup_rt_new(CUP_NATIVE_GAMEOBJECT,4);
+    if (!owner || !cup_u_register(owner,owner) || !cup_u_register(loader,owner) ||
+        services.preload_ready(load->context,loader_tag,&names_catalog) ||
+        load->load_asset(load->context,loader_tag,keys[0],option,&h) ||
+        h!=wrong || route.activations || route.ready ||
+        cup_aot_boot_asset_loader_awake(g,loader)!=CUP_BOOT_LOADER_PUBLISHED ||
+        cup_aot_boot_asset_loader_awake(g,loader)!=CUP_BOOT_LOADER_DUPLICATE_THROW) return 0;
     if (!load->dlc_load(load->context,&h) || h!=wrong ||
         !services.preload_ready(load->context,loader_tag,&names_catalog) ||
         !load->load_asset(load->context,0x020003b2u,keys[0],option,&h) || h!=wrong ||

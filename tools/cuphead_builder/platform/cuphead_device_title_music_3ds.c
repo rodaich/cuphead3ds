@@ -1,7 +1,7 @@
 #include "cuphead_device_title_music_3ds.h"
 #include "cuphead_object_arena.h"
-
-#define MUSIC_TAG UINT32_C(0x020003af)
+#include "cuphead_boot_asset_loader.h"
+#include "cuphead_unity_objects.h"
 
 static int frame_live(const CupDeviceTitleMusic3ds *m,uint32_t frame)
 {
@@ -33,9 +33,15 @@ static int preload_ready(void *opaque,uint32_t type,const CupTitlePreloadCatalog
     CupDeviceTitleMusic3ds *m=opaque;
     if (!m || m->owner!=m || !m->boot || m->busy || !catalog ||
         !frame_live(m,m->boot->timing_frame)) return 0;
-    m->busy=1;
     const uint32_t frame=m->boot->timing_frame;
-    const int ok=m->upstream_ready(m->upstream.context,type,catalog)==1 && frame_live(m,frame);
+    unsigned char *original=0,*current=0,*owner=0;
+    if ((type!=CUP_BOOT_MUSIC_LOADER && type!=CUP_BOOT_ATLAS_LOADER) ||
+        !cup_aot_boot_asset_loader_current(m->generation,type,&original) ||
+        !original || !cup_u_read_component_gameobject(original,&owner)) return 0;
+    m->busy=1;
+    const int ok=m->upstream_ready(m->upstream.context,type,catalog)==1 && frame_live(m,frame) &&
+        cup_aot_boot_asset_loader_current(m->generation,type,&current) && current==original &&
+        cup_u_read_component_gameobject(original,&owner);
     m->busy=0;
     return ok;
 }
@@ -45,11 +51,14 @@ static int start_music(CupDeviceTitleMusic3ds *m,uint32_t frame,const unsigned c
 {
     const CupTitlePreloadNames *names=&m->boot->preload_names;
     uint32_t ordinal;
-    if (!cup_title_preload_names_ordinal(names,MUSIC_TAG,key,&ordinal)) return 0;
+    unsigned char *loader=0;
+    if (!cup_title_preload_names_ordinal(names,CUP_BOOT_MUSIC_LOADER,key,&ordinal) ||
+        !cup_aot_boot_music_loader_current(0,&loader)) return 0;
     if (!m->preload.owner) {
         CupTitleAudioSdQueue *q=0;
         if (m->activate(m->context,names,&q)!=1 || !frame_live(m,frame) ||
             !q || q->owner!=q || !q->pending || q->pending->names!=names ||
+            q->pending->loader!=loader ||
             !cup_title_music_preload_bind(&m->preload,q,&m->engine)) return 0;
     }
     return cup_title_music_preload_tick(&m->preload,frame) && frame_live(m,frame) &&
@@ -65,7 +74,7 @@ static int asset(void *opaque,uint32_t type,const unsigned char *key,
     m->busy=1;
     const uint32_t frame=m->boot->timing_frame;
     unsigned char *result=0;
-    const int ok=(type==MUSIC_TAG ? start_music(m,frame,key,option,&result) :
+    const int ok=(type==CUP_BOOT_MUSIC_LOADER ? start_music(m,frame,key,option,&result) :
         m->upstream.load_asset(m->upstream.context,type,key,option,&result)==1) &&
         frame_live(m,frame);
     m->busy=0;
@@ -99,7 +108,7 @@ int cup_device_title_music_3ds_mount(CupDeviceTitleMusic3ds *m,const CupOriginal
 {
     if (!m || m->owner || m->generation || m->preload.owner || !g || g!=cup_rt_generation() ||
         !boot || boot->owner || boot->attempted || boot->generation || !v || !activate || !engine ||
-        !engine->current_loader || !engine->dlc_enabled || !engine->create_coroutine) return 0;
+        engine->current_loader || !engine->dlc_enabled || !engine->create_coroutine) return 0;
     CupStartPreload *preload=&v->pipeline.preload;
     CupBootStartServices *flow=&v->pipeline.boot;
     if (!preload->dlc_load || !preload->load_asset || preload->preload_names ||
@@ -116,6 +125,7 @@ int cup_device_title_music_3ds_mount(CupDeviceTitleMusic3ds *m,const CupOriginal
     m->activate=activate;
     m->context=ctx;
     m->engine=*engine;
+    m->engine.current_loader=cup_aot_boot_music_loader_current;
     m->generation=g;
     *preload=(CupStartPreload){m,dlc,0,asset,0};
     v->preload_ready=preload_ready;

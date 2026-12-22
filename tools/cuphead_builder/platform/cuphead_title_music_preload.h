@@ -4,7 +4,7 @@
 
 typedef struct {
     void *context;
-    /* Read the actual Awake-published App.GetExisting closed MusicLoader. */
+    /* Read the exact Awake-published AssetLoader<AudioClip>.Instance. */
     int (*current_loader)(void *,unsigned char **);
     int (*dlc_enabled)(void *,uint32_t *);
     /* Allocate a real native Unity Coroutine identity for this receiver.

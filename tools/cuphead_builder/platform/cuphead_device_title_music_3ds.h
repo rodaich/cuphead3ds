@@ -28,7 +28,9 @@ typedef struct CupDeviceTitleMusic3ds {
 
 /* Install before boot open. Only original typed MusicLoader LoadAsset and
  * its exact yielded handles enter this domain; other loaders and waits keep
- * their original providers. Pump the SD queue before polling a music child.
+ * their original providers. Leave engine.current_loader null: the mount
+ * reads the closed original Awake-published Instance, not an injected
+ * singleton. Pump the SD queue before polling a music child.
  * The provider keeps the queue/workspaces until unmounted after frame drain. */
 int cup_device_title_music_3ds_mount(CupDeviceTitleMusic3ds *,const CupOriginalDeviceBoot *,
     CupOriginalDeviceBootServices *,uint32_t,CupDeviceTitleMusicActivate,void *,
