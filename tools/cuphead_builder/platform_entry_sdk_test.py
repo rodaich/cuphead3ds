@@ -24,6 +24,7 @@ FIXTURE=r"""
 #include "cuphead_opening_scanout.h"
 #include "cuphead_pica_sprite_draw.h"
 #include "ctr_frame_timeline.h"
+#include "ctr_fixed_step2d.h"
 #include "cuphead_unity_objects.h"
 #include "cuphead_unity_create.h"
 #include "cuphead_unity_sprite_state.h"
@@ -218,6 +219,7 @@ static const uint8_t fixture_colors[3][4]={{255,128,64,255},{17,203,31,255},{92,
 static uint64_t sprite_completed_frame;
 static unsigned sprite_residency_frames,sprite_residency_blocks,sprite_residency_hits;
 static unsigned sprite_peak_bytes,animation_frames,animation_changes;
+static unsigned motion_frames,motion_steps,motion_dropped,motion_contacts;
 static bool sprite_drained;
 static const char *sprite_stage="not_run";
 static unsigned sprite_x,sprite_y,sprite_seen[4];
@@ -399,6 +401,115 @@ static int probe_animation_timeline(C3D_RenderTarget *off,u32 *raw,unsigned char
     }
     return 1;
 }
+/* A standalone, generic rectangular motion fixture. The CPU integrates
+ * fixed ticks, advances animation by simulated (not discarded) time, then
+ * builds a tilted-screen quad from the resulting center. Verify the actual
+ * GPU pixels inside and outside the moved quad, independent of draw counters. */
+static int probe_motion_pixels(C3D_RenderTarget *off,u32 *raw,unsigned char *renderer,
+    const CupPicaSpriteDrawOps *pipeline,CupPicaPageTicket page,int32_t cx,int32_t cy)
+{
+    const int32_t px[]={cx-12,cx+12,cx+12,cx-12};
+    const int32_t py[]={cy-10,cy-10,cy+10,cy+10};
+    CupPicaSpriteVertex verts[4];
+    for (unsigned i=0;i<4;++i) {
+        /* PICA's tilted viewport: screen right is -clipY and up +clipX. */
+        verts[i]=(CupPicaSpriteVertex){{1.0f-2.0f*(float)py[i]/240.0f,
+                         1.0f-2.0f*(float)px[i]/400.0f,-.5f,1.0f},
+                         {.5f,.5f},{1,1,1,1}};
+    }
+    static const uint16_t idx[]={0,1,2,0,2,3};
+    const CupPicaSpriteDraw draw={&sprite_links,renderer,probe_sprite,probe_material,
+        0,0,verts,idx,4,6};
+    if (!C3D_FrameBegin(0)) return 0;
+    sprite_drained=false;
+    int ok=0;
+    const int bound=C3D_FrameDrawOn(off);
+    if (bound) {
+        C3D_RenderTargetClear(off,C3D_CLEAR_ALL,cup_opening_c3d_clear_rgba8(0,0,0,255),0);
+        C3D_CullFace(GPU_CULL_NONE);
+        C3D_DepthTest(false,GPU_ALWAYS,GPU_WRITE_COLOR);
+        C3D_StencilTest(false,GPU_ALWAYS,0,0xff,0);
+        C3D_AlphaTest(false,GPU_ALWAYS,0);
+        C3D_AlphaBlend(GPU_BLEND_ADD,GPU_BLEND_ADD,GPU_ONE,GPU_ZERO,GPU_ONE,GPU_ZERO);
+        if (cup_pica_sprite_begin(&sprite_frame,pipeline,NULL,0)) {
+            sprite_ticket=page;
+            ok=cup_pica_sprite_submit_on_page(&sprite_frame,&draw,&sprite_cache,&page)
+                && sprite_frame.next_order==1;
+            ok=cup_pica_sprite_end(&sprite_frame) && ok;
+        }
+    }
+    C3D_FrameEnd(0);
+    if (bound) sprite_drained=cup_opening_offscreen_3ds_readback(off,raw);
+    if (sprite_drained) sprite_completed_frame=page.frame;
+    CupOpeningRasterSurface surface={unpacked,400,240,1600,sizeof unpacked};
+    ok=ok && sprite_drained && cup_opening_unpack_tilted_gx((const uint8_t *)raw,CUP_OPENING_RT_BYTES,&surface);
+    const uint8_t *color=fixture_colors[page.key.page];
+    static const uint8_t black[]={0,0,0,255};
+    /* Exclude a narrow edge band because of rasterization rounding. All
+     * interior values and all pixels well outside the quad must match. */
+    for (int32_t y=0;y<240 && ok;++y)
+        for (int32_t x=0;x<400 && ok;++x) {
+            const bool inside=x>=cx-10 && x<cx+10 && y>=cy-8 && y<cy+8;
+            const bool outside=x<cx-13 || x>=cx+13 || y<cy-11 || y>=cy+11;
+            if (!inside && !outside) continue;
+            const uint8_t *expected=inside?color:black;
+            const uint8_t *actual=unpacked+(size_t)y*surface.stride+(size_t)x*4u;
+            for (unsigned c=0;c<4;++c) if (actual[c]!=expected[c]) ok=0;
+            if (!ok) {
+                sprite_x=(unsigned)x; sprite_y=(unsigned)y;
+                for (unsigned c=0;c<4;++c) sprite_seen[c]=actual[c];
+            }
+        }
+    return ok;
+}
+static int probe_fixed_motion(C3D_RenderTarget *off,u32 *raw,unsigned char *renderer,
+    const CupPicaSpriteDrawOps *pipeline)
+{
+    static const CtrTimelineFrame clip[]={{40,0},{110,1},{200,2}};
+    static const uint32_t delta[]={0,16,4,20,13,47,0,100,20,40,250,10,10,40};
+    static const struct { uint32_t steps,remainder,dropped; int32_t x,y; uint32_t phase,page; } expected[]={
+        {0,0,0,110,75,0,0},{0,16,0,110,75,0,0},{1,0,0,120,80,20,0},
+        {1,0,0,130,85,40,1},{0,13,0,130,85,40,1},{3,0,0,160,100,100,1},
+        {0,0,0,160,100,100,1},{4,0,1,140,120,180,2},{1,0,0,130,125,0,0},
+        {2,0,0,110,115,40,1},{4,10,8,150,95,120,2},{1,0,0,160,90,140,2},
+        {0,10,0,160,90,140,2},{2,10,0,160,80,180,2}};
+    CtrFixedClock clock={0};
+    CtrTimeline timeline={0};
+    CtrBody2D body={110,75,10,5};
+    const CtrBounds2D bounds={110,170,75,125};
+    if (!ctr_fixed_init(&clock,20,4) || !ctr_timeline_init(&timeline,clip,3,true)) return 0;
+    for (unsigned i=0;i<sizeof delta/sizeof delta[0];++i) {
+        CtrFixedBatch batch={0};
+        CtrTimelineSample sample={0};
+        sprite_stage="motion_clock";
+        if (!ctr_fixed_advance(&clock,delta[i],&batch) || batch.steps!=expected[i].steps ||
+            batch.remainder!=expected[i].remainder || batch.dropped_steps!=expected[i].dropped) return 0;
+        for (unsigned j=0;j<batch.steps;++j) {
+            uint32_t mask=0;
+            if (!ctr_body_step(&body,&bounds,&mask)) return 0;
+            motion_contacts+=(mask&CTR_HIT_X)!=0;
+            motion_contacts+=(mask&CTR_HIT_Y)!=0;
+        }
+        motion_steps+=batch.steps;
+        motion_dropped+=(unsigned)batch.dropped_steps;
+        sprite_stage="motion_sync";
+        if (body.x!=expected[i].x || body.y!=expected[i].y ||
+            !ctr_timeline_advance(&timeline,(uint64_t)batch.steps*clock.step_ticks,&sample) ||
+            sample.cursor!=expected[i].phase || sample.value!=expected[i].page) return 0;
+        const uint64_t frame=2u+FIXTURE_RESIDENCY_FRAMES+animation_frames+i;
+        CupPicaPageTicket ticket={0};
+        sprite_stage="motion_cache";
+        if (!cup_pica_pages_begin(&sprite_cache,first_generation,frame) ||
+            !cup_pica_pages_acquire(&sprite_cache,first_generation,fixture_page_key(sample.value),&ticket) ||
+            sprite_cache.used>FIXTURE_CACHE_BYTES) return 0;
+        sprite_stage="motion_pixels";
+        if (!probe_motion_pixels(off,raw,renderer,pipeline,ticket,body.x,body.y) ||
+            !cup_pica_pages_seal(&sprite_cache,first_generation) ||
+            !cup_pica_pages_ack(&sprite_cache,first_generation,frame)) return 0;
+        ++motion_frames;
+    }
+    return 1;
+}
 static int probe_indexed_sprite(C3D_RenderTarget *off,u32 *raw)
 {
     const CupRenderObjectKey material_key={1,3,0};
@@ -506,7 +617,8 @@ static int probe_indexed_sprite(C3D_RenderTarget *off,u32 *raw)
     }
     if (ok) ok=cup_pica_pages_seal(&sprite_cache,first_generation) &&
         probe_texture_residency(off,raw,renderer,&pipeline) &&
-        probe_animation_timeline(off,raw,renderer,&pipeline);
+        probe_animation_timeline(off,raw,renderer,&pipeline) &&
+        probe_fixed_motion(off,raw,renderer,&pipeline);
 done:
     if (ok) sprite_stage="sprite_retire";
     /* Failure cleanup must never force retirement of live GPU resources. */
@@ -538,10 +650,11 @@ static int calibrate_offscreen(void)
     if (buffer) linearFree(buffer);
     FILE *f=fopen("sdmc:/sdk-offscreen-readback.txt","wb");
     if (!f) return 0;
-    const int wrote=fprintf(f,"SDK_OFFSCREEN_READBACK_%s flip=%u rgba_offsets=%u,%u,%u,%u tilted=%u clear_rgba=%u clear_d24s8=%u indexed_sprite=%u alpha_order=%u residency_frames=%u residency_blocks=%u residency_hits=%u peak_bytes=%u animation_frames=%u animation_changes=%u\n",
+    const int wrote=fprintf(f,"SDK_OFFSCREEN_READBACK_%s flip=%u rgba_offsets=%u,%u,%u,%u tilted=%u clear_rgba=%u clear_d24s8=%u indexed_sprite=%u alpha_order=%u residency_frames=%u residency_blocks=%u residency_hits=%u peak_bytes=%u animation_frames=%u animation_changes=%u motion_frames=%u motion_steps=%u motion_dropped=%u motion_contacts=%u\n",
         indexed_sprite?"PASS":"FAIL",first>>8,first&3,(first>>2)&3,(first>>4)&3,(first>>6)&3,(unsigned)tilted,
         (unsigned)clear_rgba,(unsigned)clear_d24s8,(unsigned)indexed_sprite,sprite_alpha_order,sprite_residency_frames,
-        sprite_residency_blocks,sprite_residency_hits,sprite_peak_bytes,animation_frames,animation_changes);
+        sprite_residency_blocks,sprite_residency_hits,sprite_peak_bytes,animation_frames,animation_changes,
+        motion_frames,motion_steps,motion_dropped,motion_contacts);
     if (!indexed_sprite) fprintf(f,"SDK_INDEXED_SPRITE_FAILURE stage=%s pixel=%u,%u rgba=%u,%u,%u,%u\n",
         sprite_stage,sprite_x,sprite_y,sprite_seen[0],sprite_seen[1],sprite_seen[2],sprite_seen[3]);
     return fclose(f)==0 && wrote>=0 && ok && tilted && clear_rgba && indexed_sprite;
