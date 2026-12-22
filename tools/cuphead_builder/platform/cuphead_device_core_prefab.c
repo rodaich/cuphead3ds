@@ -8,7 +8,7 @@ static int live(const CupDeviceCorePrefab *s,uint32_t g)
     return s && s->owner==s && !s->failed && g && g==s->generation && g==cup_rt_generation();
 }
 
-static int restore(void *context,uint32_t g,unsigned char *prototype,unsigned char *const *owners,
+static int restore(void *context,uint32_t g,uint32_t checkpoint,unsigned char *prototype,unsigned char *const *owners,
     uint32_t owners_n,unsigned char *const *components,uint32_t n,uint8_t *excluded)
 {
     CupDeviceCorePrefab *s=context;
@@ -17,10 +17,10 @@ static int restore(void *context,uint32_t g,unsigned char *prototype,unsigned ch
         n>320u || !excluded || !prototype) return 0;
     s->busy=1;
     const CupBootPrefabResourceServices *upstream=&s->engine.source;
-    int ok=upstream->restore(upstream->restore_context,g,prototype,owners,owners_n,components,n,excluded)==1 &&
+    int ok=upstream->restore(upstream->restore_context,g,checkpoint,prototype,owners,owners_n,components,n,excluded)==1 &&
         live(s,g);
     for (uint32_t i=0;ok && i<n;++i) ok=excluded[i]<=1u;
-    ok=ok && cup_boot_asset_databases_restore(&s->databases,g,components,n);
+    ok=ok && cup_boot_asset_databases_restore(&s->databases,g,checkpoint,components,n);
     if (ok) {
         s->prepared_owners=owners;
         s->prepared_components=components;

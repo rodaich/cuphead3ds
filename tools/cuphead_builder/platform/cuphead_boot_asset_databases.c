@@ -3,6 +3,7 @@
 #include "cuphead_managed_string.h"
 #include "cuphead_object_arena.h"
 #include "cuphead_unity_objects.h"
+#include "cuphead_unity_create.h"
 
 enum { LOCATION_BYTES=8u, SCENE_DB_BYTES=24u, SCENE_MAPPING_BYTES=8u };
 
@@ -99,14 +100,14 @@ static int live_db(const unsigned char *db,uint32_t tag)
         cup_u_is_known_object(db,tag) && !cup_u_equal((unsigned char *)db,0);
 }
 
-int cup_boot_asset_databases_restore(CupBootAssetDatabaseBank *bank,uint32_t g,
+int cup_boot_asset_databases_restore(CupBootAssetDatabaseBank *bank,uint32_t g,uint32_t checkpoint,
     unsigned char *const *components,uint32_t count)
 {
     const CupBootAssetDatabaseCatalog *cat=&cup_original_boot_asset_databases;
     static const uint32_t tags[CUP_BOOT_ASSET_LOADER_COUNT]={
         CUP_BOOT_BUNDLE_LOADER,CUP_BOOT_ATLAS_LOADER,CUP_BOOT_MUSIC_LOADER,CUP_BOOT_TEXTURE_LOADER
     };
-    unsigned char *loaders[CUP_BOOT_ASSET_LOADER_COUNT];
+    unsigned char *loaders[CUP_BOOT_ASSET_LOADER_COUNT],*asset_owner=0;
     uint32_t used=0;
     if (!bank || !g || g!=cup_rt_generation() || !components || count!=cat->component_count ||
         !count || count>320u || !cat->count || cat->count>CUP_BOOT_ASSET_DATABASE_LIMIT || !cat->databases ||
@@ -118,9 +119,13 @@ int cup_boot_asset_databases_restore(CupBootAssetDatabaseBank *bank,uint32_t g,
         if (f->index>=count || f->tag!=tags[i] || f->payload_bytes<8u || (f->payload_bytes&3u) ||
             (i && f->index<=cat->loaders[i-1u].index)) return 0;
         unsigned char *loader=components[f->index];
-        uint32_t actual;
-        if (!cup_rt_read_payload_size(loader,f->tag,&actual) || actual!=f->payload_bytes ||
-            cup_u_is_known_object(loader,f->tag) || !zero_refs(loader)) return 0;
+        unsigned char *owner=0;
+        if (!cup_rt_payload_allocated_after(loader,f->tag,g,checkpoint) ||
+            !cup_rt_matches_payload(loader,f->tag,f->payload_bytes) ||
+            !cup_u_read_component_gameobject(loader,&owner) ||
+            !cup_rt_payload_allocated_after(owner,CUP_NATIVE_GAMEOBJECT,g,checkpoint) ||
+            (asset_owner && owner!=asset_owner) || !zero_refs(loader)) return 0;
+        asset_owner=owner;
         for (uint32_t j=0;j<count;++j)
             if (j!=f->index && cup_rt_typeof(components[j])==f->tag) return 0;
         const uint32_t indices[]={f->first,f->second};

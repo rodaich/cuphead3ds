@@ -48,10 +48,12 @@ static int strings(unsigned char *a,const CupBootDatabaseStrings *s)
 
 static int configure(unsigned char **list,const CupBootAssetDatabaseCatalog *cat)
 {
+    unsigned char *host=cup_rt_new(CUP_NATIVE_GAMEOBJECT,4u);
+    if (!host || !cup_u_register(host,host)) return 0;
     for (unsigned i=0;i<4;++i) {
         const CupBootAssetDbFixup *f=cat->loaders+i;
         list[f->index]=cup_rt_new(f->tag,f->payload_bytes);
-        if (!list[f->index]) return 0;
+        if (!list[f->index] || !cup_u_register(list[f->index],host)) return 0;
     }
     return 1;
 }
@@ -60,20 +62,30 @@ int main(void)
 {
     const CupBootAssetDatabaseCatalog *cat=&cup_original_boot_asset_databases;
     static CupBootAssetDatabaseBank bank;
-    if (!cup_rt_bind_arena(arena,sizeof arena) || !configure(objects,cat)) return 1;
-    uint32_t g=cup_rt_generation(), n=cat->component_count;
+    if (!cup_rt_bind_arena(arena,sizeof arena)) return 1;
+    const uint32_t g=cup_rt_generation(),n=cat->component_count,begin=cup_rt_allocation_checkpoint();
+    if (!configure(objects,cat)) return 1;
     const CupBootAssetDbFixup *f=cat->loaders;
     const unsigned real=f[1].index;
     unsigned char *swap=objects[real];
     objects[real]=objects[f[2].index];
-    if (cup_boot_asset_databases_restore(&bank,g,objects,n) || bank.attempted ||
-        cup_boot_asset_databases_restore(&bank,g+1,objects,n) || bank.attempted)
+    if (cup_boot_asset_databases_restore(&bank,g,begin,objects,n) || bank.attempted ||
+        cup_boot_asset_databases_restore(&bank,g+1,begin,objects,n) || bank.attempted)
         return 2;
+    objects[real]=cup_rt_new(f[1].tag,f[1].payload_bytes); /* unregistered */
+    if (!objects[real] || cup_boot_asset_databases_restore(&bank,g,begin,objects,n) || bank.attempted)
+        return 22;
+    unsigned char *wrong_owner=cup_rt_new(CUP_NATIVE_GAMEOBJECT,4u);
+    if (!wrong_owner || !cup_u_register(wrong_owner,wrong_owner) ||
+        !cup_u_register(objects[real],wrong_owner) ||
+        cup_boot_asset_databases_restore(&bank,g,begin,objects,n) || bank.attempted) return 23;
     objects[real]=swap;
+    if (cup_boot_asset_databases_restore(&bank,g,cup_rt_allocation_checkpoint(),objects,n) ||
+        bank.attempted) return 24;
     const uint32_t before=cup_rt_serialized_string_slots();
-    if (!cup_boot_asset_databases_restore(&bank,g,objects,n) ||
+    if (!cup_boot_asset_databases_restore(&bank,g,begin,objects,n) ||
         cup_rt_serialized_string_slots()>=before ||
-        cup_boot_asset_databases_restore(&bank,g,objects,n)) return 3;
+        cup_boot_asset_databases_restore(&bank,g,begin,objects,n)) return 3;
 
     for (uint32_t i=0;i<cat->count;++i) {
         const CupBootDatabaseSource *s=cat->databases+i;
@@ -97,9 +109,10 @@ int main(void)
         }
     }
 
+    uint32_t previous_start=cup_rt_allocation_checkpoint();
     if (!configure(previous,cat)) return 8;
     const uint32_t mark=cup_rt_allocation_checkpoint();
-    if (!cup_boot_asset_databases_restore(&bank,g,previous,n) || mark!=cup_rt_allocation_checkpoint())
+    if (!cup_boot_asset_databases_restore(&bank,g,previous_start,previous,n) || mark!=cup_rt_allocation_checkpoint())
         return 9;
     for (uint32_t i=0;i<4u;++i) {
         const CupBootAssetDbFixup *row=f+i;
@@ -190,9 +203,9 @@ int main(void)
             return 13;
         static CupTitlePreloadNames scoped;
         unsigned char *loader=objects[f[1].index],*music_loader=objects[f[2].index];
-        unsigned char *host=cup_rt_new(CUP_NATIVE_GAMEOBJECT,4u);
-        if (!host || cup_boot_scene_asset_loader_names(loader,f[1].tag,key,&out)!=CUP_BOOT_SCENE_MAP_FAULT ||
-            !cup_u_register(host,host) || !cup_u_register(loader,host) || !cup_u_register(music_loader,host) ||
+        unsigned char *not_registered=cup_rt_new(f[1].tag,f[1].payload_bytes);
+        if (!not_registered ||
+            cup_boot_scene_asset_loader_names(not_registered,f[1].tag,key,&out)!=CUP_BOOT_SCENE_MAP_FAULT ||
             cup_boot_scene_asset_loader_names(loader,f[2].tag,key,&out)!=CUP_BOOT_SCENE_MAP_FAULT ||
             cup_boot_scene_asset_loader_names(loader,f[1].tag,key,&out)!=CUP_BOOT_SCENE_MAP_OK || out!=a ||
             !cup_title_preload_names_bind_row(&scoped,&title,f[1].tag,key,a) ||
@@ -211,8 +224,9 @@ int main(void)
             cup_title_preload_names_ordinal(&adopted,f[1].tag,decoy,&ordinal) ||
             cup_title_preload_names_bind_row(&scoped,&title,f[1].tag,key,a)) return 14;
     }
+    previous_start=cup_rt_allocation_checkpoint();
     if (!configure(previous,cat) || !cup_u_finalize_destroy(bank.objects[0]) ||
-        cup_boot_asset_databases_restore(&bank,g,previous,n) ||
+        cup_boot_asset_databases_restore(&bank,g,previous_start,previous,n) ||
         ref(previous[f[0].index]) || ref(previous[f[0].index]+4)) return 12;
     return 0;
 }

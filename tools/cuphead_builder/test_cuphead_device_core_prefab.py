@@ -20,6 +20,8 @@ FIXTURE=r"""
 #include "cuphead_boot_asset_loader.h"
 #include "cuphead_boot_renderer_setup.h"
 #include "cuphead_object_arena.h"
+#include "cuphead_unity_create.h"
+#include "cuphead_unity_objects.h"
 
 static _Alignas(8) unsigned char arena[32768];
 static CupDeviceCorePrefab state;
@@ -27,6 +29,7 @@ static CupBootPrefabResourceServices wired;
 static unsigned char *components[5],*owners[1],*renderer;
 static uint8_t exclusions[5];
 static unsigned seen;
+static uint32_t expected_checkpoint;
 
 int cup_boot_prefab_bind_source_resource(uint32_t g,const CupBootPrefabResourceServices *s)
 {
@@ -36,10 +39,10 @@ int cup_boot_prefab_bind_source_resource(uint32_t g,const CupBootPrefabResourceS
     return 1;
 }
 
-static int restore(void *cookie,uint32_t g,unsigned char *prototype,unsigned char *const *o,
+static int restore(void *cookie,uint32_t g,uint32_t checkpoint,unsigned char *prototype,unsigned char *const *o,
     uint32_t on,unsigned char *const *c,uint32_t n,uint8_t *e)
 {
-    if (cookie!=&seen || g!=cup_rt_generation() || prototype!=owners[0] ||
+    if (cookie!=&seen || checkpoint!=expected_checkpoint || g!=cup_rt_generation() || prototype!=owners[0] ||
         o!=owners || on!=1u || c!=components || n!=5u) return 0;
     for (uint32_t i=0;i<n;++i) e[i]=0;
     return 1;
@@ -106,14 +109,19 @@ int main(void)
     if (!cup_rt_bind_arena(arena,sizeof arena)) return 1;
     const uint32_t g=cup_rt_generation();
     const CupBootAssetDbFixup *f=cup_original_boot_asset_databases.loaders;
-    owners[0]=cup_rt_new(0x020003edu,4u);
+    expected_checkpoint=cup_rt_allocation_checkpoint();
+    owners[0]=cup_rt_new(CUP_NATIVE_GAMEOBJECT,4u);
     components[0]=renderer=cup_rt_new(CUP_BOOT_RENDERER,4u);
-    for (uint32_t i=0;i<4u;++i) components[f[i].index]=cup_rt_new(f[i].tag,f[i].payload_bytes);
+    if (!owners[0] || !cup_u_register(owners[0],owners[0])) return 4;
+    for (uint32_t i=0;i<4u;++i) {
+        unsigned char *component=components[f[i].index]=cup_rt_new(f[i].tag,f[i].payload_bytes);
+        if (!component || !cup_u_register(component,owners[0])) return 5;
+    }
     if (!owners[0] || !renderer || !cup_device_core_prefab_bind(&state,g,&ops) ||
         cup_device_core_prefab_bind(&state,g,&ops) ||
         wired.awake.dispatch_lifecycle(wired.awake.lifecycle_context,g,owners[0],owners,1,components,5,invoke,&seen))
         return 2;
-    if (!wired.restore(wired.restore_context,g,owners[0],owners,1,components,5,exclusions) ||
+    if (!wired.restore(wired.restore_context,g,expected_checkpoint,owners[0],owners,1,components,5,exclusions) ||
         seen || !state.databases.owner ||
         wired.awake.dispatch_lifecycle(wired.awake.lifecycle_context,g+1,owners[0],owners,1,components,5,invoke,&seen) ||
         !wired.awake.dispatch_lifecycle(wired.awake.lifecycle_context,g,owners[0],owners,1,components,5,invoke,&seen) ||

@@ -19,11 +19,12 @@ typedef struct {
 typedef struct {
     /* Restore all independently verified original state beyond the structural
      * plan: authored fields, external objects, cloned name/lifecycle data and
-     * one original pre-Awake DontSave exclusion value per component. Do not
-     * publish the clone or execute callbacks here. Refuse incomplete data. */
-    int (*restore)(void *,uint32_t,unsigned char *prototype,unsigned char *const *owners,
-        uint32_t owner_count,unsigned char *const *components,uint32_t component_count,
-        uint8_t *excluded);
+     * one original pre-Awake DontSave exclusion value per component. The
+     * native wrappers are registered but not admitted to the scene. Do not
+     * admit the clone or execute callbacks here. Refuse incomplete data. */
+    int (*restore)(void *,uint32_t generation,uint32_t allocation_checkpoint,
+        unsigned char *prototype,unsigned char *const *owners,uint32_t owner_count,
+        unsigned char *const *components,uint32_t component_count,uint8_t *excluded);
     void *restore_context;
     CupBootCloneAwakeServices awake;
 } CupBootPrefabResourceServices;

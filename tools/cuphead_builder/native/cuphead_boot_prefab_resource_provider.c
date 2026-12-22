@@ -25,7 +25,7 @@ static int instantiate(void *context,unsigned char *prototype,unsigned char **ou
     const uint32_t checkpoint=cup_rt_allocation_checkpoint();
     if (!bound.materialize(generation,owners,owners_count,components,count) ||
         !bound.restore_behaviours(generation,components,count) ||
-        !bound.services.restore(bound.services.restore_context,generation,prototype,owners,owners_count,
+        !bound.services.restore(bound.services.restore_context,generation,checkpoint,prototype,owners,owners_count,
                                 components,count,excluded) ||
         generation!=cup_rt_generation())
         return 0;

@@ -52,11 +52,13 @@ typedef struct CupBootAssetDatabaseBank {
     uint8_t attempted;
 } CupBootAssetDatabaseBank;
 
-/* Call from original CupheadCore clone restore, before registration/Awake.
+/* Call from original CupheadCore clone restore, after native wrapper registration, before
+ * scene admission/Awake. The checkpoint must predate this clone, not
+ * its resource prototype or a previously materialized clone.
  * Initializes all authored arrays but not the lazily constructed managed
  * Dictionary/HashSet caches. Null PPtrs remain null; all clone references
  * to a shared ScriptableObject retain the same live identity. No lifecycle. */
-int cup_boot_asset_databases_restore(CupBootAssetDatabaseBank *,uint32_t,
+int cup_boot_asset_databases_restore(CupBootAssetDatabaseBank *,uint32_t generation,uint32_t allocation_checkpoint,
     unsigned char *const *,uint32_t);
 
 typedef enum {

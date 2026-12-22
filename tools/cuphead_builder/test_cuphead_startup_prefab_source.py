@@ -446,12 +446,15 @@ static CupBootPrefabAwake status;
 static unsigned calls;
 static unsigned char *expected_actor,*expected_transform,*expected_noise,*resource_key;
 static unsigned restore_mode,restore_calls;
-static int restore(void *context,uint32_t gen,unsigned char *prototype,unsigned char *const *owners,
+static uint32_t instantiate_checkpoint;
+static int restore(void *context,uint32_t gen,uint32_t checkpoint,unsigned char *prototype,unsigned char *const *owners,
     uint32_t owner_count,unsigned char *const *components,uint32_t count,uint8_t *exclude)
 {
     ++restore_calls;
     unsigned char *source_owner=0,*out=0,*source_transform=0;
-    if (context!=&restore_mode || gen!=cup_rt_generation() || !prototype ||
+    if (context!=&restore_mode || gen!=cup_rt_generation() || checkpoint!=instantiate_checkpoint ||
+        !cup_rt_payload_allocated_after(components[1],0x020003ed,gen,checkpoint) ||
+        cup_rt_payload_allocated_after(prototype,0x020003ed,gen,checkpoint) || !prototype ||
         owner_count!=2 || count!=9 || !owners[0] || prototype==components[1] ||
         !cup_u_read_component_gameobject(prototype,&source_owner) ||
         !(source_transform=cup_u_get_transform(source_owner,CUP_NATIVE_TRANSFORM)) ||
@@ -566,8 +569,9 @@ int main(void)
         unsigned char *asset=0,*result=expected_noise;
         status=restore_mode==2 ? CUP_PREFAB_AWAKE_CONTINUE : CUP_PREFAB_AWAKE_COMPLETE;
         if (cup_u_boot_resource_load(cup_rt_intern_string(exact_key,15),&asset) ||
-            !cup_u_boot_resource_load(resource_key,&asset) || !asset ||
-            cup_u_boot_resource_instantiate(asset,&result)!=(restore_mode==3) ||
+            !cup_u_boot_resource_load(resource_key,&asset) || !asset) return 15;
+        instantiate_checkpoint=cup_rt_allocation_checkpoint();
+        if (cup_u_boot_resource_instantiate(asset,&result)!=(restore_mode==3) ||
             restore_calls!=restore_mode || calls-before_calls!=(restore_mode!=1) ||
             (restore_mode==3 ? result!=expected_actor || result==asset : result!=expected_noise))
             return 15;
