@@ -58,12 +58,12 @@ static class Program
     }
 
     static void Prefix(ModuleDefinition target, TypeDefinition observer, string callback,
-                       string type, uint typeToken, uint methodToken)
+                       string type, uint typeToken, uint methodToken, OpCode? originalFirst=null)
     {
         var host=target.Types.Single(t=>t.FullName==type && t.MetadataToken.ToUInt32()==typeToken);
         var awake=host.Methods.Single(m=>m.Name=="Awake" && m.MetadataToken.ToUInt32()==methodToken);
         Require(awake.HasBody && awake.Body.Instructions.Count>0 && !awake.IsStatic && awake.Parameters.Count==0 &&
-                awake.ReturnType.FullName=="System.Void" && awake.Body.Instructions[0].OpCode==OpCodes.Ldarg_0);
+                awake.ReturnType.FullName=="System.Void" && awake.Body.Instructions[0].OpCode==(originalFirst??OpCodes.Ldarg_0));
         var probe=observer.Methods.Single(m=>m.Name==callback && m.IsStatic && m.IsPublic &&
             m.Parameters.Count==1 && m.Parameters[0].ParameterType.FullName=="UnityEngine.Component" &&
             m.ReturnType.FullName=="System.Void");
@@ -73,11 +73,11 @@ static class Program
         il.InsertBefore(first,il.Create(OpCodes.Call,target.ImportReference(probe)));
     }
 
-    static void CheckPrefix(ModuleDefinition module, string owner, string callback, string assembly)
+    static void CheckPrefix(ModuleDefinition module, string owner, string callback, string assembly, OpCode? originalFirst=null)
     {
         var code=module.Types.Single(t=>t.FullName==owner).Methods.Single(m=>m.Name=="Awake").Body.Instructions;
         Require(code.Count>3 && code[0].OpCode==OpCodes.Ldarg_0 && code[1].OpCode==OpCodes.Call &&
-                code[2].OpCode==OpCodes.Ldarg_0 && code[1].Operand is MethodReference call &&
+                code[2].OpCode==(originalFirst??OpCodes.Ldarg_0) && code[1].Operand is MethodReference call &&
                 call.Name==callback && call.DeclaringType.FullName=="CupheadUnityBootAudioObservation" &&
                 call.DeclaringType.Scope is AssemblyNameReference scope && scope.Name==assembly &&
                 !call.HasThis && call.Parameters.Count==1 &&
@@ -671,7 +671,7 @@ static class Program
         var code=init.Body.Instructions.ToArray();
         Require(!init.Body.HasExceptionHandlers && (original ? cup.MetadataToken.ToUInt32()==0x020003ed &&
                 init.MetadataToken.ToUInt32()==0x06000d92 && code.Length==46 :
-                code.Length==46+3*(sites.Length+1)));
+                code.Length==46+3*(sites.Length+1)+2));
         void Signature(MethodReference hook) {
             Require(hook.Name=="CaptureCupheadInit" && !hook.HasThis &&
                 hook.DeclaringType.FullName=="CupheadUnityBootAudioObservation" &&
@@ -679,9 +679,14 @@ static class Program
                 hook.Parameters[0].ParameterType.FullName=="System.Boolean" &&
                 hook.Parameters[1].ParameterType.FullName=="System.Int32");
         }
-        MethodReference reference=null;
+        bool CoreCloneHook(MethodReference m) => m.Name=="CaptureCoreClone" && !m.HasThis &&
+            m.DeclaringType.FullName=="CupheadUnityBootAudioObservation" &&
+            m.ReturnType.FullName=="System.Void" && m.Parameters.Count==1 &&
+            m.Parameters[0].ParameterType.FullName=="UnityEngine.Object";
+        MethodReference reference=null,cloneHook=null;
         ILProcessor il=null;
         if (original) {
+            cloneHook=game.ImportReference(observer.Methods.Single(m=>m.IsStatic && m.IsPublic && CoreCloneHook(m)));
             var helper=observer.Methods.Single(m=>m.Name=="CaptureCupheadInit" && m.IsStatic && m.IsPublic);
             Signature(helper);
             reference=game.ImportReference(helper);
@@ -703,7 +708,7 @@ static class Program
         } else Read(0,0);
         for (int n=0;n<sites.Length;++n) {
             var site=sites[n];
-            int index=site.Index+(original?0:3*(n+1));
+            int index=site.Index+(original?0:3*(n+1)+(n>1?2:0));
             var ins=code[index];
             Require(ins.OpCode==site.Opcode && ins.Operand is MethodReference call &&
                 call.Name==site.Name && (!original || call.MetadataToken.ToUInt32()==site.Token));
@@ -713,6 +718,18 @@ static class Program
                 il.InsertAfter(ins,flag);
                 il.InsertAfter(flag,id);
                 il.InsertAfter(id,il.Create(OpCodes.Call,reference));
+                if (n==1) {
+                    var copy=il.Create(OpCodes.Dup);
+                    il.InsertAfter(ins,copy);
+                    il.InsertAfter(copy,il.Create(OpCodes.Call,cloneHook));
+                }
+            } else if (n==1) {
+                Require(code[index+1].OpCode==OpCodes.Dup && code[index+2].OpCode==OpCodes.Call &&
+                    code[index+2].Operand is MethodReference hook && CoreCloneHook(hook) &&
+                    hook.DeclaringType.Scope is AssemblyNameReference dep && dep.Name==assembly);
+                added.Add(code[index+1]);
+                added.Add(code[index+2]);
+                Read(index+3,n+1);
             } else Read(index+1,n+1);
         }
         if (!original)
@@ -856,6 +873,7 @@ static class Program
                 phase="weave_startup_prefab_awake_refused";
                 Prefix(game,observer,"CaptureBootCupheadAwake","Cuphead",0x020003ed,0x06000d96);
                 Prefix(game,observer,"CaptureBootRendererAwake","CupheadRenderer",0x02000af9,0x06004411);
+                Prefix(game,observer,"CaptureCoreLoaderAwake","AssetLoader`1",0x020003a4,0x06000b70,OpCodes.Ldsfld);
                 phase="weave_online_boundary_prefix_refused";
                 ObserveOnlineBoundary(game,observer,assembly,true);
                 phase="weave_opening_blit_refused";
@@ -899,6 +917,7 @@ static class Program
                 phase="weave_startup_prefab_awake_readback_refused";
                 CheckPrefix(check,"Cuphead","CaptureBootCupheadAwake",assembly);
                 CheckPrefix(check,"CupheadRenderer","CaptureBootRendererAwake",assembly);
+                CheckPrefix(check,"AssetLoader`1","CaptureCoreLoaderAwake",assembly,OpCodes.Ldsfld);
                 phase="weave_online_boundary_readback_refused";
                 ObserveOnlineBoundary(check,null,assembly,false);
                 phase="weave_opening_blit_readback_refused";

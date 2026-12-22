@@ -510,6 +510,56 @@ public static class CupheadUnityBootAudioObservation
     // a receipt for every component or for the interleaving of OnEnable.
     [ThreadStatic] private static int bootPrefabAwakeWindow;
     [ThreadStatic] private static int bootPrefabAwakeOrder;
+    [ThreadStatic] private static Component[] coreAwakeReceivers;
+    [ThreadStatic] private static int coreAwakeOrder,coreAwakeMask;
+    [ThreadStatic] private static bool coreAwakeFault;
+
+    private static void ObserveCoreAwake(Component receiver,int role)
+    {
+        if (bootPrefabAwakeWindow!=1 || coreAwakeFault) return;
+        try {
+            if (coreAwakeReceivers==null) coreAwakeReceivers=new Component[5];
+            int bit=1<<(role-1);
+            Check(role>=1 && role<=5 && (coreAwakeMask&bit)==0 && !ObjectReference(receiver,null));
+            coreAwakeReceivers[role-1]=receiver;
+            coreAwakeMask|=bit;
+            coreAwakeOrder=10*coreAwakeOrder+role;
+        } catch(Exception) { coreAwakeFault=true; }
+    }
+
+    public static void CaptureCoreLoaderAwake(Component receiver)
+    {
+        if (bootPrefabAwakeWindow!=1) return;
+        try {
+            string type=receiver.GetType().FullName;
+            if (type=="SpriteAtlasLoader") ObserveCoreAwake(receiver,3);
+            else if (type=="MusicLoader") ObserveCoreAwake(receiver,4);
+            else if (type=="TextureLoader") ObserveCoreAwake(receiver,5);
+        } catch(Exception) { coreAwakeFault=true; }
+    }
+
+    // Called on a duplicate of the actual result that the original Init
+    // consumes. Match the borrowed observers to this exact clone hierarchy.
+    // This is intentionally a five-entry Awake slice, not an activation plan.
+    public static void CaptureCoreClone(UnityEngine.Object result)
+    {
+        if (bootPrefabAwakeWindow!=1) return;
+        Capture("boot-core-awake-slice.private.txt",writer=> {
+            Check(!coreAwakeFault && coreAwakeMask==31 && coreAwakeReceivers!=null,"incomplete");
+            Check(ObjectReference(result,coreAwakeReceivers[0]),"clone");
+            var owner=coreAwakeReceivers[0].transform;
+            var loader=coreAwakeReceivers[2].gameObject;
+            for (int n=1;n<5;++n) {
+                Component component=coreAwakeReceivers[n];
+                Check(component.GetType().Assembly==coreAwakeReceivers[0].GetType().Assembly &&
+                      component.transform.IsChildOf(owner),"hierarchy");
+                if (n>=2) Check(component.gameObject==loader,"hierarchy");
+            }
+            writer.Write("cuphead-boot-core-awake-slice-v1");
+            Word(writer,coreAwakeOrder);
+            writer.WriteLine("\nend");
+        });
+    }
 
     private static void CaptureBootPrefabAwake(int role)
     {
@@ -523,11 +573,13 @@ public static class CupheadUnityBootAudioObservation
     public static void CaptureBootCupheadAwake(Component unused)
     {
         CaptureBootPrefabAwake(1);
+        ObserveCoreAwake(unused,1);
     }
 
     public static void CaptureBootRendererAwake(Component unused)
     {
         CaptureBootPrefabAwake(2);
+        ObserveCoreAwake(unused,2);
     }
 
     private static void ObserveBootPrefabWindow(int site)
@@ -536,12 +588,16 @@ public static class CupheadUnityBootAudioObservation
             if (bootPrefabAwakeWindow!=0) return;
             bootPrefabAwakeWindow=1;
             bootPrefabAwakeOrder=0;
+            coreAwakeReceivers=null;
+            coreAwakeMask=coreAwakeOrder=0;
+            coreAwakeFault=false;
         } else if (site==2 && bootPrefabAwakeWindow==1) {
             int order=bootPrefabAwakeOrder;
             // Close before publishing. No marker can be written if Instantiate
             // did not return or a nested Init invalidated the window.
             bootPrefabAwakeWindow=0;
             bootPrefabAwakeOrder=0;
+            coreAwakeReceivers=null;
             string result=order==12?"cuphead_then_renderer":
                           order==21?"renderer_then_cuphead":"incomplete";
             Capture("boot-prefab-awake.private.txt",writer=>
@@ -552,7 +608,10 @@ public static class CupheadUnityBootAudioObservation
     public static void CaptureCupheadInit(bool light,int site)
     {
         if (site<0 || site>9) return;
-        if (site==0 && bootPrefabAwakeWindow!=0) bootPrefabAwakeWindow=-1;
+        if (site==0 && bootPrefabAwakeWindow!=0) {
+            bootPrefabAwakeWindow=-1;
+            coreAwakeReceivers=null;
+        }
         if (!light) ObserveBootPrefabWindow(site);
         StartupMilestone((light?"light-init-":"full-init-")+site.ToString(CultureInfo.InvariantCulture));
     }
