@@ -169,6 +169,7 @@ jobs:
             tools.cuphead_builder.test_cuphead_start_preload_arm \
             tools.cuphead_builder.test_cuphead_title_preload_sources \
             tools.cuphead_builder.test_cuphead_title_bundle_pcm \
+            tools.cuphead_builder.test_cuphead_device_core_prefab \
             tools.cuphead_builder.test_cuphead_boot_asset_databases \
             tools.cuphead_builder.test_cuphead_title_sd \
             tools.cuphead_builder.test_cuphead_start_fx_shader_source \

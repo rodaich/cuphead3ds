@@ -342,7 +342,7 @@ class OriginalStartupLinkTests(unittest.TestCase):
             with self.assertRaisesRegex(link.StartupLinkError,"startup_startup_provider_incomplete"):
                 link.validate_roles(roles,"nm")
             symbols["startup-provider"]=table("startup-provider").replace(
-                b"         U cup_boot_prefab_bind_source_resource\n",b"")
+                b"         U cup_device_core_prefab_bind\n",b"")
             with self.assertRaisesRegex(link.StartupLinkError,"startup_startup_provider_incomplete"):
                 link.validate_roles(roles,"nm")
             symbols["startup-provider"]=table("startup-provider").replace(
@@ -386,8 +386,7 @@ class OriginalStartupLinkTests(unittest.TestCase):
                                      ("startup-provider","cup_device_opening_clock_3ds_unmount","         U "),
                                      ("startup-provider","cup_device_title_music_3ds_mount","         U "),
                                      ("startup-provider","cup_device_title_music_3ds_unmount","         U "),
-                                     ("startup-provider","cup_aot_boot_asset_loader_awake","         U "),
-                                     ("startup-provider",link.BOOT_ASSET_DATABASE_RESTORE,"         U "),
+                                     ("startup-provider",link.DEVICE_CORE_PREFAB,"         U "),
                                      ("original-data",link.BOOT_ASSET_DATABASES,"00000000 T "),
                                      ("original-methods","cup_aot_boot_music_loader_current","00000000 T "),
                                      ("original-methods","cup_aot_title_update_original","00000000 T ")):
