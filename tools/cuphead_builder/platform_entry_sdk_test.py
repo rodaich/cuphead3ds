@@ -210,6 +210,7 @@ static _Alignas(128) uint8_t sprite_tiled[256];
 static bool sprite_drained;
 static const char *sprite_stage="not_run";
 static unsigned sprite_x,sprite_y,sprite_seen[4];
+static unsigned sprite_alpha_order;
 static const CupPicaPageKey fixture_page={2,1,0,0};
 
 static const unsigned char *fixture_asset(void *ctx,uint32_t type,CupRenderObjectKey key)
@@ -235,7 +236,7 @@ static bool fixture_texture_gate(void *ctx,const void *tex,CupPicaTextureUse how
 static CupPicaCitro3dGate sprite_gate={NULL,fixture_texture_gate};
 static bool fixture_sprite_authorize(void *ctx,const CupPicaSpriteDraw *draw,CupPicaSpritePipeline *out)
 {
-    if (ctx || draw->order || draw->links!=&sprite_links) return false;
+    if (ctx || draw->order>=3 || draw->links!=&sprite_links) return false;
     *out=(CupPicaSpritePipeline){cup_pica_pages_ticket_slot(&sprite_cache,&sprite_ticket),&sprite_program,1024};
     return out->texture!=NULL;
 }
@@ -258,6 +259,15 @@ static int probe_indexed_sprite(C3D_RenderTarget *off,u32 *raw)
     static const CupPicaSpriteVertex vertices[]={
         {{-.5f,-.5f,-.5f,1},{.5f,.5f},{1,1,1,1}},{{.5f,-.5f,-.5f,1},{.5f,.5f},{1,1,1,1}},
         {{.5f,.5f,-.5f,1},{.5f,.5f},{1,1,1,1}},{{-.5f,.5f,-.5f,1},{.5f,.5f},{1,1,1,1}}};
+    /* Nested synthetic quads exercise ordered straight-alpha compositing.
+     * The second draw halves the destination red/blue and preserves green.
+     * A third draw with zero alpha must leave the blended center unchanged. */
+    static const CupPicaSpriteVertex translucent[]={
+        {{-.25f,-.25f,-.5f,1},{.5f,.5f},{0,1,0,.5f}},{{.25f,-.25f,-.5f,1},{.5f,.5f},{0,1,0,.5f}},
+        {{.25f,.25f,-.5f,1},{.5f,.5f},{0,1,0,.5f}},{{-.25f,.25f,-.5f,1},{.5f,.5f},{0,1,0,.5f}}};
+    static const CupPicaSpriteVertex transparent[]={
+        {{-.125f,-.125f,-.5f,1},{.5f,.5f},{0,0,1,0}},{{.125f,-.125f,-.5f,1},{.5f,.5f},{0,0,1,0}},
+        {{.125f,.125f,-.5f,1},{.5f,.5f},{0,0,1,0}},{{-.125f,.125f,-.5f,1},{.5f,.5f},{0,0,1,0}}};
     static const uint16_t indices[]={0,1,2,0,2,3};
     unsigned char *owner=cup_rt_new(CUP_NATIVE_GAMEOBJECT,4u);
     /* The typed linker requires the full renderer payload, not merely
@@ -299,6 +309,17 @@ static int probe_indexed_sprite(C3D_RenderTarget *off,u32 *raw)
         if (cup_pica_sprite_begin(&sprite_frame,&pipeline,NULL,0)) {
             ok=cup_pica_sprite_submit_on_page(&sprite_frame,&draw,&sprite_cache,&sprite_ticket) &&
                 sprite_frame.next_order==1;
+            const CupPicaSpriteDraw middle={&sprite_links,renderer,probe_sprite,probe_material,0,1,translucent,indices,4,6};
+            const CupPicaSpriteDraw last={&sprite_links,renderer,probe_sprite,probe_material,0,2,transparent,indices,4,6};
+            C3D_AlphaBlend(GPU_BLEND_ADD,GPU_BLEND_ADD,GPU_SRC_ALPHA,GPU_ONE_MINUS_SRC_ALPHA,
+                           GPU_ONE,GPU_ONE_MINUS_SRC_ALPHA);
+            /* A skipped order must be rejected without advancing the frame. */
+            ok=ok && !cup_pica_sprite_submit_on_page(&sprite_frame,&last,&sprite_cache,&sprite_ticket) &&
+                sprite_frame.next_order==1 &&
+                cup_pica_sprite_submit_on_page(&sprite_frame,&middle,&sprite_cache,&sprite_ticket) &&
+                sprite_frame.next_order==2 &&
+                cup_pica_sprite_submit_on_page(&sprite_frame,&last,&sprite_cache,&sprite_ticket) &&
+                sprite_frame.next_order==3;
             ok=cup_pica_sprite_end(&sprite_frame) && ok;
         }
     }
@@ -312,11 +333,23 @@ static int probe_indexed_sprite(C3D_RenderTarget *off,u32 *raw)
         /* Stay away from rasterization edge conventions while distinguishing
          * a textured quad from a clear, untextured, or fullscreen draw. */
         for (unsigned y=70;y<170 && ok;++y)
-            for (unsigned x=115;x<285 && ok;++x) {
+            for (unsigned x=115;x<145 && ok;++x) {
                 const uint8_t *p=unpacked+y*surface.stride+x*4u;
                 ok=p[0]==255 && p[1]==128 && p[2]==64 && p[3]==255;
                 if (!ok) { sprite_x=x; sprite_y=y; for (unsigned i=0;i<4;++i) sprite_seen[i]=p[i]; }
             }
+        /* RGB blended on an opaque destination: (127.5,128,32).
+         * Allow two codes for GPU alpha quantization and rounding. Check
+         * both a middle-only region and the fully transparent center. */
+        sprite_stage="sprite_alpha_order";
+        for (unsigned y=100;y<140 && ok;++y)
+            for (unsigned x=160;x<240 && ok;++x) {
+                const uint8_t *p=unpacked+y*surface.stride+x*4u;
+                ok=p[0]>=126 && p[0]<=129 && p[1]>=126 && p[1]<=130 &&
+                    p[2]>=30 && p[2]<=34 && p[3]==255;
+                if (!ok) { sprite_x=x; sprite_y=y; for (unsigned i=0;i<4;++i) sprite_seen[i]=p[i]; }
+            }
+        sprite_alpha_order=(unsigned)ok;
         for (unsigned y=0;y<20 && ok;++y)
             for (unsigned x=0;x<20 && ok;++x) {
                 const uint8_t *p=unpacked+y*surface.stride+x*4u;
@@ -353,9 +386,9 @@ static int calibrate_offscreen(void)
     if (buffer) linearFree(buffer);
     FILE *f=fopen("sdmc:/sdk-offscreen-readback.txt","wb");
     if (!f) return 0;
-    const int wrote=fprintf(f,"SDK_OFFSCREEN_READBACK_%s flip=%u rgba_offsets=%u,%u,%u,%u tilted=%u clear_rgba=%u clear_d24s8=%u indexed_sprite=%u\n",
+    const int wrote=fprintf(f,"SDK_OFFSCREEN_READBACK_%s flip=%u rgba_offsets=%u,%u,%u,%u tilted=%u clear_rgba=%u clear_d24s8=%u indexed_sprite=%u alpha_order=%u\n",
         indexed_sprite?"PASS":"FAIL",first>>8,first&3,(first>>2)&3,(first>>4)&3,(first>>6)&3,(unsigned)tilted,
-        (unsigned)clear_rgba,(unsigned)clear_d24s8,(unsigned)indexed_sprite);
+        (unsigned)clear_rgba,(unsigned)clear_d24s8,(unsigned)indexed_sprite,sprite_alpha_order);
     if (!indexed_sprite) fprintf(f,"SDK_INDEXED_SPRITE_FAILURE stage=%s pixel=%u,%u rgba=%u,%u,%u,%u\n",
         sprite_stage,sprite_x,sprite_y,sprite_seen[0],sprite_seen[1],sprite_seen[2],sprite_seen[3]);
     return fclose(f)==0 && wrote>=0 && ok && tilted && clear_rgba && indexed_sprite;
