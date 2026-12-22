@@ -30,6 +30,11 @@ typedef struct CupTitlePreloadNames {
  * one scene key. Publish exact serialized strings/arrays (including empty
  * present arrays). Refuse other scene keys instead of simulating a miss. */
 int cup_title_preload_names_open(CupTitlePreloadNames *,const CupTitlePreloadCatalog *);
+/* Adopt arrays returned by the real scoped scene-database lookup. Present
+ * rows keep the exact managed references and are never reconstructed from
+ * the independent title catalog. Missing rows must be passed as null. */
+int cup_title_preload_names_adopt(CupTitlePreloadNames *,const CupTitlePreloadCatalog *,
+    unsigned char *atlas,unsigned char *music);
 int cup_title_preload_names_lookup(void *,uint32_t,const unsigned char *,unsigned char **);
 
 /* Resolve the exact reference just read from this loader's authored array.

@@ -2,9 +2,8 @@
 #include "cuphead_managed_string.h"
 #include "cuphead_object_arena.h"
 
-int cup_title_preload_names_open(CupTitlePreloadNames *s,const CupTitlePreloadCatalog *table)
+static int valid(const CupTitlePreloadNames *s,const CupTitlePreloadCatalog *table,uint32_t g)
 {
-    const uint32_t g=cup_rt_generation();
     if (!s || s->owner || s->attempted || s->generation || !g || !table ||
         !table->scene.units || !table->scene.length || table->scene.length>768u ||
         table->rows[0].loader_tag!=UINT32_C(0x020003b2) ||
@@ -15,6 +14,71 @@ int cup_title_preload_names_open(CupTitlePreloadNames *s,const CupTitlePreloadCa
         for (uint32_t n=0;n<r->count;++n)
             if (r->names[n].length>768u || (r->names[n].length && !r->names[n].units)) return 0;
     }
+    return 1;
+}
+
+static unsigned char *reference(const unsigned char *slot)
+{
+    const uint32_t word=(uint32_t)slot[0]|(uint32_t)slot[1]<<8|
+        (uint32_t)slot[2]<<16|(uint32_t)slot[3]<<24;
+    return (unsigned char *)(uintptr_t)word;
+}
+
+static int matches(const unsigned char *value,const CupAuthoredPreloadString *source)
+{
+    uint32_t n;
+    if (!cup_rt_string_length(value,&n) || n!=source->length) return 0;
+    for (uint32_t i=0;i<n;++i) {
+        uint16_t unit;
+        if (!cup_rt_string_char_at(value,i,&unit) || unit!=source->units[i]) return 0;
+    }
+    return 1;
+}
+
+int cup_title_preload_names_adopt(CupTitlePreloadNames *s,const CupTitlePreloadCatalog *table,
+    unsigned char *atlas,unsigned char *music)
+{
+    const uint32_t g=cup_rt_generation();
+    if (!valid(s,table,g)) return 0;
+    unsigned char *arrays[2]={atlas,music},*identity[2]={0,0};
+    for (uint32_t i=0;i<2u;++i) {
+        const CupTitlePreloadRow *r=table->rows+i;
+        if (!!arrays[i]!=r->present) return 0;
+        if (!arrays[i]) continue;
+        uint32_t count;
+        if (!cup_rt_read_mapped_array_count(arrays[i],CUP_START_PRELOAD_NAMES,4u,0u,&count) ||
+            count!=r->count) return 0;
+        for (uint32_t n=0;n<count;++n) {
+            const unsigned char *slot=cup_rt_array_reference_slot(arrays[i],CUP_START_PRELOAD_NAMES,n);
+            if (!slot || !matches(reference(slot),r->names+n)) return 0;
+        }
+    }
+    s->attempted=1;
+    for (uint32_t i=0;i<2u;++i) {
+        if (!arrays[i]) continue;
+        const uint32_t count=table->rows[i].count;
+        identity[i]=cup_rt_new_mapped_array(CUP_START_PRELOAD_NAMES,count,4u,0u);
+        if (!identity[i]) return 0;
+        for (uint32_t n=0;n<count;++n) {
+            const unsigned char *slot=cup_rt_array_reference_slot(arrays[i],CUP_START_PRELOAD_NAMES,n);
+            unsigned char *dst=cup_rt_array_reference_slot(identity[i],CUP_START_PRELOAD_NAMES,n);
+            if (!slot || !dst || !cup_rt_store_ref(dst,reference(slot),CUP_MANAGED_STRING_TAG)) return 0;
+        }
+    }
+    for (uint32_t i=0;i<2u;++i) {
+        s->arrays[i]=arrays[i];
+        s->identity[i]=identity[i];
+    }
+    s->catalog=table;
+    s->generation=g;
+    s->owner=s;
+    return 1;
+}
+
+int cup_title_preload_names_open(CupTitlePreloadNames *s,const CupTitlePreloadCatalog *table)
+{
+    const uint32_t g=cup_rt_generation();
+    if (!valid(s,table,g)) return 0;
     s->attempted=1;
     unsigned char *ready[2]={0,0},*ids[2]={0,0};
     for (uint32_t i=0;i<2u;++i) {
@@ -85,9 +149,7 @@ int cup_title_preload_names_ordinal(const CupTitlePreloadNames *s,uint32_t loade
         const unsigned char *auth=cup_rt_array_reference_slot(s->identity[i],CUP_START_PRELOAD_NAMES,n);
         if (!slot || !auth || slot[0]!=auth[0] || slot[1]!=auth[1] || slot[2]!=auth[2] || slot[3]!=auth[3])
             return 0;
-        const uint32_t word=(uint32_t)slot[0]|(uint32_t)slot[1]<<8|
-            (uint32_t)slot[2]<<16|(uint32_t)slot[3]<<24;
-        if ((const unsigned char *)(uintptr_t)word!=key) continue;
+        if (reference(slot)!=key) continue;
         if (found!=UINT32_MAX || length!=r->names[n].length) return 0;
         for (uint32_t j=0;j<length;++j) {
             uint16_t unit;

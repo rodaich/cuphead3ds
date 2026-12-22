@@ -111,6 +111,40 @@ int main(void)
         ref(objects[f[0].index]+4)!=ref(objects[f[2].index]+4) ||
         ref(objects[f[3].index]) || ref(objects[f[3].index]+4)) return 11;
 
+    /* The two arrays from separate restored scene DBs keep their actual
+       references, unlike a reconstruction from this independent catalog. */
+    if (cat->component_count==5u) {
+        const CupBootDatabaseScene *row=cat->databases[2].scenes;
+        const CupTitlePreloadCatalog title={row->scene,{
+            {f[1].tag,1u,row->assets.count,row->assets.strings},
+            {f[2].tag,1u,0u,0}
+        }};
+        unsigned char *atlas_row=ref(cup_rt_array_reference_slot(ref(bank.objects[2]+8),
+                                      CUP_BOOT_SCENE_MAPPING_ARRAY,0));
+        unsigned char *music_row=ref(cup_rt_array_reference_slot(ref(bank.objects[3]+8),
+                                      CUP_BOOT_SCENE_MAPPING_ARRAY,0));
+        unsigned char *a=ref(atlas_row+4),*m=ref(music_row+4),*out=0;
+        unsigned char *key=ref(atlas_row),*slot=cup_rt_array_reference_slot(a,CUP_START_PRELOAD_NAMES,0);
+        unsigned char *original=ref(slot);
+        const uint32_t slots=cup_rt_serialized_string_slots();
+        uint32_t ordinal=99;
+        CupTitlePreloadNames adopted={0};
+        if (cup_title_preload_names_adopt(&adopted,&title,a,0) || adopted.attempted ||
+            cup_title_preload_names_adopt(&adopted,&title,m,a) || adopted.attempted ||
+            !cup_title_preload_names_adopt(&adopted,&title,a,m) ||
+            cup_title_preload_names_adopt(&adopted,&title,a,m) ||
+            slots!=cup_rt_serialized_string_slots() ||
+            !cup_title_preload_names_lookup(&adopted,f[1].tag,key,&out) || out!=a ||
+            !cup_title_preload_names_lookup(&adopted,f[2].tag,key,&out) || out!=m ||
+            !cup_title_preload_names_ordinal(&adopted,f[1].tag,original,&ordinal) || ordinal)
+            return 13;
+        unsigned char *decoy=cup_rt_new_serialized_string(row->assets.strings[0].units,
+                                                         row->assets.strings[0].length);
+        if (!decoy || cup_title_preload_names_ordinal(&adopted,f[1].tag,decoy,&ordinal) ||
+            !cup_rt_store_ref(slot,decoy,CUP_MANAGED_STRING_TAG) ||
+            cup_title_preload_names_ordinal(&adopted,f[1].tag,original,&ordinal) ||
+            cup_title_preload_names_ordinal(&adopted,f[1].tag,decoy,&ordinal)) return 14;
+    }
     if (!configure(previous,cat) || !cup_u_finalize_destroy(bank.objects[0]) ||
         cup_boot_asset_databases_restore(&bank,g,previous,n) ||
         ref(previous[f[0].index]) || ref(previous[f[0].index]+4)) return 12;
@@ -145,7 +179,7 @@ class BootAssetDatabasesTests(unittest.TestCase):
             exe=p/"fixture"
             subprocess.run([cc,"-std=c11","-Wall","-Wextra","-Werror","-fsanitize=undefined","-no-pie",
                 "-I",str(NATIVE),str(c),str(PLATFORM/"cuphead_boot_asset_databases.c"),
-                *(str(NATIVE/f"cuphead_{n}.c") for n in ("managed_string","object_arena","unity_objects")),
+                *(str(NATIVE/f"cuphead_{n}.c") for n in ("managed_string","object_arena","unity_objects","title_preload_names")),
                 "-o",str(exe)],check=True)
             subprocess.run([str(exe)],check=True)
 
@@ -154,4 +188,4 @@ class BootAssetDatabasesTests(unittest.TestCase):
     def test_original_serialized_databases_restore_on_arm11(self):
         compiled=source(Path(os.environ["CUP_BOOT_ASSET_DB_DATA"]))
         run_private_arm11(compiled+FIXTURE,os.environ["ARM11_CC"],extra_sources=(
-            "cuphead_managed_string.c","../platform/cuphead_boot_asset_databases.c"))
+            "cuphead_managed_string.c","cuphead_title_preload_names.c","../platform/cuphead_boot_asset_databases.c"))
