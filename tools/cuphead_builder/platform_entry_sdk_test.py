@@ -206,12 +206,23 @@ static CupPicaSpriteFrame sprite_frame;
 static CupPicaPageCache sprite_cache;
 static CupPicaPageTicket sprite_ticket;
 static shaderProgram_s sprite_program;
-static _Alignas(128) uint8_t sprite_tiled[256];
+/* Two resident 512x512 RGBA8 textures = exactly 2 MiB of base-level data.
+ * The three color patterns are generated in RAM; no private input files. */
+#define FIXTURE_PAGE_SIDE 512u
+#define FIXTURE_PAGE_BYTES (FIXTURE_PAGE_SIDE*FIXTURE_PAGE_SIDE*4u)
+#define FIXTURE_CACHE_BYTES (2u*FIXTURE_PAGE_BYTES)
+#define FIXTURE_RESIDENCY_FRAMES 12u
+static _Alignas(128) uint8_t sprite_tiled[FIXTURE_PAGE_BYTES];
+static const uint8_t fixture_colors[3][4]={{255,128,64,255},{17,203,31,255},{92,23,219,255}};
+static uint64_t sprite_completed_frame;
+static unsigned sprite_residency_frames,sprite_residency_blocks,sprite_residency_hits;
+static unsigned sprite_peak_bytes;
 static bool sprite_drained;
 static const char *sprite_stage="not_run";
 static unsigned sprite_x,sprite_y,sprite_seen[4];
 static unsigned sprite_alpha_order;
-static const CupPicaPageKey fixture_page={2,1,0,0};
+static CupPicaPageKey fixture_page_key(unsigned page)
+{ return (CupPicaPageKey){2,1,0,page}; }
 
 static const unsigned char *fixture_asset(void *ctx,uint32_t type,CupRenderObjectKey key)
 {
@@ -222,12 +233,17 @@ static const unsigned char *fixture_asset(void *ctx,uint32_t type,CupRenderObjec
 }
 static bool fixture_page_resolve(void *ctx,uint32_t g,CupPicaPageKey key,CupPicaPageData *out)
 {
-    if (ctx || g!=first_generation || key.file!=2 || key.path_lo!=1 || key.path_hi || key.page) return false;
-    *out=(CupPicaPageData){8,8,sprite_tiled,sizeof sprite_tiled};
+    if (ctx || g!=first_generation || key.file!=2 || key.path_lo!=1 || key.path_hi || key.page>=3) return false;
+    const uint8_t *rgba=fixture_colors[key.page];
+    for (unsigned i=0;i<sizeof sprite_tiled;i+=4) {
+        sprite_tiled[i]=rgba[3]; sprite_tiled[i+1]=rgba[2];
+        sprite_tiled[i+2]=rgba[1]; sprite_tiled[i+3]=rgba[0];
+    }
+    *out=(CupPicaPageData){FIXTURE_PAGE_SIDE,FIXTURE_PAGE_SIDE,sprite_tiled,sizeof sprite_tiled};
     return true;
 }
 static bool fixture_page_done(void *ctx,uint32_t g,uint64_t frame)
-{ return !ctx && g==first_generation && frame==1 && sprite_drained; }
+{ return !ctx && g==first_generation && frame && frame<=sprite_completed_frame && sprite_drained; }
 static bool fixture_texture_gate(void *ctx,const void *tex,CupPicaTextureUse how)
 {
     return !ctx && (how==CUP_PICA_BEFORE_CREATE ? !tex : (tex &&
@@ -249,6 +265,102 @@ static void fixture_sprite_configure(void *ctx,const CupPicaSpriteDraw *draw,C3D
     C3D_TexEnv *env=C3D_GetTexEnv(0);
     C3D_TexEnvSrc(env,C3D_Both,GPU_TEXTURE0,GPU_PRIMARY_COLOR,0);
     C3D_TexEnvFunc(env,C3D_Both,GPU_MODULATE);
+}
+/* Verify two different page handles in one GPU command stream, and a
+ * fence-delayed eviction under an exact two-page budget. No game artwork. */
+static int probe_residency_pair(C3D_RenderTarget *off,u32 *raw,unsigned char *renderer,
+    const CupPicaSpriteDrawOps *pipeline,CupPicaPageTicket outer,CupPicaPageTicket inner)
+{
+    static const CupPicaSpriteVertex big[]={
+        {{-.5f,-.5f,-.5f,1},{.5f,.5f},{1,1,1,1}},{{.5f,-.5f,-.5f,1},{.5f,.5f},{1,1,1,1}},
+        {{.5f,.5f,-.5f,1},{.5f,.5f},{1,1,1,1}},{{-.5f,.5f,-.5f,1},{.5f,.5f},{1,1,1,1}}};
+    static const CupPicaSpriteVertex small[]={
+        {{-.25f,-.25f,-.5f,1},{.5f,.5f},{1,1,1,1}},{{.25f,-.25f,-.5f,1},{.5f,.5f},{1,1,1,1}},
+        {{.25f,.25f,-.5f,1},{.5f,.5f},{1,1,1,1}},{{-.25f,.25f,-.5f,1},{.5f,.5f},{1,1,1,1}}};
+    static const uint16_t idx[]={0,1,2,0,2,3};
+    const CupPicaSpriteDraw draws[]={
+        {&sprite_links,renderer,probe_sprite,probe_material,0,0,big,idx,4,6},
+        {&sprite_links,renderer,probe_sprite,probe_material,0,1,small,idx,4,6}
+    };
+    int ok=0;
+    if (!C3D_FrameBegin(0)) return 0;
+    sprite_drained=false;
+    const int bound=C3D_FrameDrawOn(off);
+    if (bound) {
+        C3D_RenderTargetClear(off,C3D_CLEAR_ALL,cup_opening_c3d_clear_rgba8(0,0,0,255),0);
+        C3D_CullFace(GPU_CULL_NONE);
+        C3D_DepthTest(false,GPU_ALWAYS,GPU_WRITE_COLOR);
+        C3D_StencilTest(false,GPU_ALWAYS,0,0xff,0);
+        C3D_AlphaTest(false,GPU_ALWAYS,0);
+        C3D_AlphaBlend(GPU_BLEND_ADD,GPU_BLEND_ADD,GPU_ONE,GPU_ZERO,GPU_ONE,GPU_ZERO);
+        if (cup_pica_sprite_begin(&sprite_frame,pipeline,NULL,0)) {
+            sprite_ticket=outer;
+            ok=cup_pica_sprite_submit_on_page(&sprite_frame,&draws[0],&sprite_cache,&outer);
+            sprite_ticket=inner;
+            ok=ok && cup_pica_sprite_submit_on_page(&sprite_frame,&draws[1],&sprite_cache,&inner)
+                && sprite_frame.next_order==2;
+            ok=cup_pica_sprite_end(&sprite_frame) && ok;
+        }
+    }
+    C3D_FrameEnd(0);
+    if (bound) sprite_drained=cup_opening_offscreen_3ds_readback(off,raw);
+    if (sprite_drained) sprite_completed_frame=outer.frame;
+    CupOpeningRasterSurface surface={unpacked,400,240,1600,sizeof unpacked};
+    ok=ok && sprite_drained && cup_opening_unpack_tilted_gx((const uint8_t *)raw,CUP_OPENING_RT_BYTES,&surface);
+    /* Check two non-overlapping regions for exact RGBA, not merely command
+     * counters. The center must use the newly selected texture. */
+    for (unsigned region=0;region<2 && ok;++region) {
+        const uint8_t *rgba=fixture_colors[(region?inner:outer).key.page];
+        const unsigned x0=region?180:115, x1=region?220:140;
+        for (unsigned y=105;y<135 && ok;++y)
+            for (unsigned x=x0;x<x1 && ok;++x) {
+                const uint8_t *p=unpacked+y*surface.stride+x*4u;
+                for (unsigned c=0;c<4;++c) if (p[c]!=rgba[c]) ok=0;
+                if (!ok) {
+                    sprite_x=x; sprite_y=y;
+                    for (unsigned c=0;c<4;++c) sprite_seen[c]=p[c];
+                }
+            }
+    }
+    return ok;
+}
+static int probe_texture_residency(C3D_RenderTarget *off,u32 *raw,unsigned char *renderer,
+    const CupPicaSpriteDrawOps *pipeline)
+{
+    CupPicaPageTicket previous_inner=sprite_ticket;
+    for (unsigned step=0;step<FIXTURE_RESIDENCY_FRAMES;++step) {
+        const uint64_t frame=2u+step;
+        const unsigned a=step%3u,b=(step+1u)%3u,c=(step+2u)%3u;
+        CupPicaPageTicket outer={0},inner={0},rejected={0};
+        sprite_stage="residency_pin";
+        if (!cup_pica_pages_begin(&sprite_cache,first_generation,frame) ||
+            cup_pica_pages_ticket_slot(&sprite_cache,&previous_inner) ||
+            !cup_pica_pages_acquire(&sprite_cache,first_generation,fixture_page_key(a),&outer) ||
+            outer.index!=previous_inner.index) return 0;
+        ++sprite_residency_hits;
+        if (step) {
+            /* Even after GPU readback, the cache must not evict an old page
+             * until the caller has acknowledged the completed prior frame. */
+            if (cup_pica_pages_acquire(&sprite_cache,first_generation,fixture_page_key(b),&rejected)
+                || rejected.owner || sprite_cache.used!=FIXTURE_CACHE_BYTES) return 0;
+            ++sprite_residency_blocks;
+        }
+        sprite_stage="residency_ack";
+        if (!cup_pica_pages_ack(&sprite_cache,first_generation,frame-1) ||
+            !cup_pica_pages_acquire(&sprite_cache,first_generation,fixture_page_key(b),&inner) ||
+            outer.index==inner.index || sprite_cache.used!=FIXTURE_CACHE_BYTES) return 0;
+        if (sprite_cache.used>sprite_peak_bytes) sprite_peak_bytes=(unsigned)sprite_cache.used;
+        /* Both resident pages are now pinned: a third must fail safely. */
+        if (cup_pica_pages_acquire(&sprite_cache,first_generation,fixture_page_key(c),&rejected)
+            || rejected.owner || sprite_cache.used!=FIXTURE_CACHE_BYTES) return 0;
+        ++sprite_residency_blocks;
+        sprite_stage="residency_pixels";
+        if (!probe_residency_pair(off,raw,renderer,pipeline,outer,inner) ||
+            !cup_pica_pages_seal(&sprite_cache,first_generation)) return 0;
+        previous_inner=inner;
+        ++sprite_residency_frames;
+    }
+    return cup_pica_pages_ack(&sprite_cache,first_generation,1u+FIXTURE_RESIDENCY_FRAMES);
 }
 static int probe_indexed_sprite(C3D_RenderTarget *off,u32 *raw)
 {
@@ -280,9 +392,6 @@ static int probe_indexed_sprite(C3D_RenderTarget *off,u32 *raw)
         !probe_sprite || !probe_material ||
         !cup_u_bind_sprite_links(&sprite_links,renderer,authored.renderer,&authored,fixture_asset,NULL))
         return 0;
-    for (unsigned i=0;i<sizeof sprite_tiled;i+=4) {
-        sprite_tiled[i]=255; sprite_tiled[i+1]=64; sprite_tiled[i+2]=128; sprite_tiled[i+3]=255;
-    }
     sprite_stage="sprite_shader";
     DVLB_s *dvlb=DVLB_ParseFile((u32 *)fixture_sprite_shbin,sizeof fixture_sprite_shbin);
     if (!dvlb) return 0;
@@ -290,10 +399,10 @@ static int probe_indexed_sprite(C3D_RenderTarget *off,u32 *raw)
     shaderProgramSetVsh(&sprite_program,&dvlb->DVLE[0]);
     int ok=0;
     sprite_stage="sprite_page";
-    if (!cup_pica_pages_init(&sprite_cache,first_generation,sizeof sprite_tiled,&pages,NULL,
+    if (!cup_pica_pages_init(&sprite_cache,first_generation,FIXTURE_CACHE_BYTES,&pages,NULL,
                             cup_pica_citro3d_ops(),&sprite_gate) ||
         !cup_pica_pages_begin(&sprite_cache,first_generation,1) ||
-        !cup_pica_pages_acquire(&sprite_cache,first_generation,fixture_page,&sprite_ticket)) goto done;
+        !cup_pica_pages_acquire(&sprite_cache,first_generation,fixture_page_key(0),&sprite_ticket)) goto done;
     sprite_stage="sprite_frame";
     if (!C3D_FrameBegin(0)) goto done;
     int bound=C3D_FrameDrawOn(off);
@@ -325,6 +434,7 @@ static int probe_indexed_sprite(C3D_RenderTarget *off,u32 *raw)
     }
     C3D_FrameEnd(0);
     if (bound) sprite_drained=cup_opening_offscreen_3ds_readback(off,raw);
+    if (sprite_drained) sprite_completed_frame=1;
     CupOpeningRasterSurface surface={unpacked,400,240,1600,sizeof unpacked};
     if (ok) sprite_stage="sprite_readback";
     ok=ok && sprite_drained && cup_opening_unpack_tilted_gx((const uint8_t *)raw,CUP_OPENING_RT_BYTES,&surface);
@@ -357,12 +467,16 @@ static int probe_indexed_sprite(C3D_RenderTarget *off,u32 *raw)
                 if (!ok) { sprite_x=x; sprite_y=y; for (unsigned i=0;i<4;++i) sprite_seen[i]=p[i]; }
             }
     }
+    if (ok) ok=cup_pica_pages_seal(&sprite_cache,first_generation) &&
+        probe_texture_residency(off,raw,renderer,&pipeline);
 done:
     if (ok) sprite_stage="sprite_retire";
-    ok=cup_pica_pages_seal(&sprite_cache,first_generation) &&
-       cup_pica_pages_ack(&sprite_cache,first_generation,1) &&
-       cup_pica_pages_close(&sprite_cache,first_generation) && ok;
-    if (sprite_drained) {
+    /* Failure cleanup must never force retirement of live GPU resources. */
+    if (sprite_cache.open) (void)cup_pica_pages_seal(&sprite_cache,first_generation);
+    if (sprite_completed_frame>sprite_cache.done)
+        (void)cup_pica_pages_ack(&sprite_cache,first_generation,sprite_completed_frame);
+    ok=cup_pica_pages_close(&sprite_cache,first_generation) && ok;
+    if (sprite_drained && !sprite_cache.owner) {
         shaderProgramFree(&sprite_program);
         DVLB_Free(dvlb);
     }
@@ -386,9 +500,10 @@ static int calibrate_offscreen(void)
     if (buffer) linearFree(buffer);
     FILE *f=fopen("sdmc:/sdk-offscreen-readback.txt","wb");
     if (!f) return 0;
-    const int wrote=fprintf(f,"SDK_OFFSCREEN_READBACK_%s flip=%u rgba_offsets=%u,%u,%u,%u tilted=%u clear_rgba=%u clear_d24s8=%u indexed_sprite=%u alpha_order=%u\n",
+    const int wrote=fprintf(f,"SDK_OFFSCREEN_READBACK_%s flip=%u rgba_offsets=%u,%u,%u,%u tilted=%u clear_rgba=%u clear_d24s8=%u indexed_sprite=%u alpha_order=%u residency_frames=%u residency_blocks=%u residency_hits=%u peak_bytes=%u\n",
         indexed_sprite?"PASS":"FAIL",first>>8,first&3,(first>>2)&3,(first>>4)&3,(first>>6)&3,(unsigned)tilted,
-        (unsigned)clear_rgba,(unsigned)clear_d24s8,(unsigned)indexed_sprite,sprite_alpha_order);
+        (unsigned)clear_rgba,(unsigned)clear_d24s8,(unsigned)indexed_sprite,sprite_alpha_order,sprite_residency_frames,
+        sprite_residency_blocks,sprite_residency_hits,sprite_peak_bytes);
     if (!indexed_sprite) fprintf(f,"SDK_INDEXED_SPRITE_FAILURE stage=%s pixel=%u,%u rgba=%u,%u,%u,%u\n",
         sprite_stage,sprite_x,sprite_y,sprite_seen[0],sprite_seen[1],sprite_seen[2],sprite_seen[3]);
     return fclose(f)==0 && wrote>=0 && ok && tilted && clear_rgba && indexed_sprite;
