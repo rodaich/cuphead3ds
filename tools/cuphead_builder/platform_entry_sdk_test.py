@@ -23,6 +23,7 @@ FIXTURE=r"""
 #include "cuphead_opening_offscreen_3ds.h"
 #include "cuphead_opening_scanout.h"
 #include "cuphead_pica_sprite_draw.h"
+#include "ctr_frame_timeline.h"
 #include "cuphead_unity_objects.h"
 #include "cuphead_unity_create.h"
 #include "cuphead_unity_sprite_state.h"
@@ -216,7 +217,7 @@ static _Alignas(128) uint8_t sprite_tiled[FIXTURE_PAGE_BYTES];
 static const uint8_t fixture_colors[3][4]={{255,128,64,255},{17,203,31,255},{92,23,219,255}};
 static uint64_t sprite_completed_frame;
 static unsigned sprite_residency_frames,sprite_residency_blocks,sprite_residency_hits;
-static unsigned sprite_peak_bytes;
+static unsigned sprite_peak_bytes,animation_frames,animation_changes;
 static bool sprite_drained;
 static const char *sprite_stage="not_run";
 static unsigned sprite_x,sprite_y,sprite_seen[4];
@@ -362,6 +363,42 @@ static int probe_texture_residency(C3D_RenderTarget *off,u32 *raw,unsigned char 
     }
     return cup_pica_pages_ack(&sprite_cache,first_generation,1u+FIXTURE_RESIDENCY_FRAMES);
 }
+/* An independently specified timeline drives synthetic page selection.
+ * Variable deltas sample both exact boundaries and multi-cycle skips.
+ * The previously tested cache is reused, and pixels are checked each draw. */
+static int probe_animation_timeline(C3D_RenderTarget *off,u32 *raw,unsigned char *renderer,
+    const CupPicaSpriteDrawOps *pipeline)
+{
+    static const CtrTimelineFrame clip[]={{40,0},{110,1},{200,2}};
+    static const uint32_t delta[]={0,17,23,0,69,1,89,1,16,231,30,400,23,100};
+    static const uint32_t phase[]={0,17,40,40,109,110,199,0,16,47,77,77,100,0};
+    static const unsigned expected[]={0,0,1,1,1,2,2,0,0,1,1,1,1,0};
+    CtrTimeline timeline={0};
+    if (!ctr_timeline_init(&timeline,clip,3,true)) return 0;
+    unsigned previous=0;
+    for (unsigned i=0;i<sizeof delta/sizeof delta[0];++i) {
+        CtrTimelineSample sample={0};
+        sprite_stage="animation_clock";
+        if (!ctr_timeline_advance(&timeline,delta[i],&sample) ||
+            sample.cursor!=phase[i] || sample.index!=expected[i] ||
+            sample.value!=expected[i] || sample.finished) return 0;
+        const uint64_t frame=2u+FIXTURE_RESIDENCY_FRAMES+i;
+        CupPicaPageTicket inner={0},outer={0};
+        sprite_stage="animation_cache";
+        if (!cup_pica_pages_begin(&sprite_cache,first_generation,frame) ||
+            !cup_pica_pages_acquire(&sprite_cache,first_generation,fixture_page_key(sample.value),&inner) ||
+            !cup_pica_pages_acquire(&sprite_cache,first_generation,fixture_page_key((sample.value+2u)%3u),&outer) ||
+            sprite_cache.used!=FIXTURE_CACHE_BYTES) return 0;
+        sprite_stage="animation_pixels";
+        if (!probe_residency_pair(off,raw,renderer,pipeline,outer,inner) ||
+            !cup_pica_pages_seal(&sprite_cache,first_generation) ||
+            !cup_pica_pages_ack(&sprite_cache,first_generation,frame)) return 0;
+        if (i && previous!=sample.value) ++animation_changes;
+        previous=sample.value;
+        ++animation_frames;
+    }
+    return 1;
+}
 static int probe_indexed_sprite(C3D_RenderTarget *off,u32 *raw)
 {
     const CupRenderObjectKey material_key={1,3,0};
@@ -468,7 +505,8 @@ static int probe_indexed_sprite(C3D_RenderTarget *off,u32 *raw)
             }
     }
     if (ok) ok=cup_pica_pages_seal(&sprite_cache,first_generation) &&
-        probe_texture_residency(off,raw,renderer,&pipeline);
+        probe_texture_residency(off,raw,renderer,&pipeline) &&
+        probe_animation_timeline(off,raw,renderer,&pipeline);
 done:
     if (ok) sprite_stage="sprite_retire";
     /* Failure cleanup must never force retirement of live GPU resources. */
@@ -500,10 +538,10 @@ static int calibrate_offscreen(void)
     if (buffer) linearFree(buffer);
     FILE *f=fopen("sdmc:/sdk-offscreen-readback.txt","wb");
     if (!f) return 0;
-    const int wrote=fprintf(f,"SDK_OFFSCREEN_READBACK_%s flip=%u rgba_offsets=%u,%u,%u,%u tilted=%u clear_rgba=%u clear_d24s8=%u indexed_sprite=%u alpha_order=%u residency_frames=%u residency_blocks=%u residency_hits=%u peak_bytes=%u\n",
+    const int wrote=fprintf(f,"SDK_OFFSCREEN_READBACK_%s flip=%u rgba_offsets=%u,%u,%u,%u tilted=%u clear_rgba=%u clear_d24s8=%u indexed_sprite=%u alpha_order=%u residency_frames=%u residency_blocks=%u residency_hits=%u peak_bytes=%u animation_frames=%u animation_changes=%u\n",
         indexed_sprite?"PASS":"FAIL",first>>8,first&3,(first>>2)&3,(first>>4)&3,(first>>6)&3,(unsigned)tilted,
         (unsigned)clear_rgba,(unsigned)clear_d24s8,(unsigned)indexed_sprite,sprite_alpha_order,sprite_residency_frames,
-        sprite_residency_blocks,sprite_residency_hits,sprite_peak_bytes);
+        sprite_residency_blocks,sprite_residency_hits,sprite_peak_bytes,animation_frames,animation_changes);
     if (!indexed_sprite) fprintf(f,"SDK_INDEXED_SPRITE_FAILURE stage=%s pixel=%u,%u rgba=%u,%u,%u,%u\n",
         sprite_stage,sprite_x,sprite_y,sprite_seen[0],sprite_seen[1],sprite_seen[2],sprite_seen[3]);
     return fclose(f)==0 && wrote>=0 && ok && tilted && clear_rgba && indexed_sprite;

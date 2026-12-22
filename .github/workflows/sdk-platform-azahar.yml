@@ -7,6 +7,7 @@ on:
       - ".github/workflows/sdk-platform-azahar.yml"
       - ".github/scripts/run-sdk-platform-smoke.sh"
       - "tools/cuphead_builder/platform_entry_sdk_test.py"
+      - "tools/cuphead_builder/test_ctr_frame_timeline.py"
       - "tools/cuphead_builder/cuphead_original_startup_link.py"
       - "tools/cuphead_builder/cuphead_arm11_runtime_link.py"
       - "tools/cuphead_builder/platform/**"
@@ -21,6 +22,8 @@ jobs:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
+      - name: Test discrete frame clock on host
+        run: python3 -m unittest -v tools.cuphead_builder.test_ctr_frame_timeline
       - name: Build the test-only entry with the pinned SDK
         id: fixture
         shell: bash
@@ -63,7 +66,7 @@ jobs:
             for attempt in $(seq 1 45); do
               sleep 2
               if import -window root evidence/screen.png &&
-                 grep -Eq "^SDK_OFFSCREEN_READBACK_PASS flip=0 rgba_offsets=3,2,1,0 tilted=1 clear_rgba=1 clear_d24s8=1 indexed_sprite=1 alpha_order=1 residency_frames=12 residency_blocks=23 residency_hits=12 peak_bytes=2097152$" "$XDG_DATA_HOME/azahar-emu/sdmc/sdk-offscreen-readback.txt" 2>/dev/null &&
+                 grep -Eq "^SDK_OFFSCREEN_READBACK_PASS flip=0 rgba_offsets=3,2,1,0 tilted=1 clear_rgba=1 clear_d24s8=1 indexed_sprite=1 alpha_order=1 residency_frames=12 residency_blocks=23 residency_hits=12 peak_bytes=2097152 animation_frames=14 animation_changes=5$" "$XDG_DATA_HOME/azahar-emu/sdmc/sdk-offscreen-readback.txt" 2>/dev/null &&
                  grep -Fxq "SDK_PLATFORM_LOOP_PASS" "$XDG_DATA_HOME/azahar-emu/sdmc/sdk-platform-pass.txt" 2>/dev/null; then
                 m=$(convert evidence/screen.png -fuzz 5% -fill black +opaque "#ff00ff" -fill white -opaque "#ff00ff" -colorspace gray -format "%[fx:mean*w*h]" info:)
                 g=$(convert evidence/screen.png -fuzz 5% -fill black +opaque "#00ff00" -fill white -opaque "#00ff00" -colorspace gray -format "%[fx:mean*w*h]" info:)
