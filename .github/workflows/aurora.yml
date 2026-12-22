@@ -1,0 +1,43 @@
+name: Aurora interactive demo
+on:
+  workflow_dispatch:
+  push:
+    branches: [feat/cuphead-diagnostic-driven-builder]
+    paths: ['tools/aurora/**','.github/workflows/aurora.yml']
+permissions:
+  contents: read
+jobs:
+  demo:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Play both encounters on host and build 3DSX
+        run: |
+          cc -O2 -Wall -Wextra -Werror tools/aurora/main.c -lm -o /tmp/demo
+          /tmp/demo
+          mkdir out
+          docker run --rm -v "$PWD:/repo:ro" -v "$PWD/out:/out" -w /repo devkitpro/devkitarm@sha256:116afba8df8453961de2936ffab20dd441edf4d682856c1ec8b0e53d7ed0bbf5 bash tools/aurora/build.sh
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Aurora-3DS
+          path: out/Aurora.3dsx
+      - name: Install emulator test tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends xvfb xauth libxcb-cursor0 libgl1-mesa-dri libegl1 libopengl0 libxkbcommon-x11-0 libxcb-xinerama0 libxcb-icccm4 libxcb-image0 libxcb-keysyms1 libxcb-render-util0 libpulse0 libjack-jackd2-0 libasound2t64 libvulkan1 libusb-1.0-0 libxrandr2 libxi6 imagemagick xdotool
+          curl -fL --http1.1 --retry 3 --retry-all-errors --connect-timeout 20 --max-time 180 https://github.com/azahar-emu/azahar/releases/download/2127.1.1/azahar.AppImage -o azahar.AppImage
+          echo "0338235f2391744ec4ce11b624e5d4b1ff59b344175f91d5e7d7c2c65fd59641  azahar.AppImage" | sha256sum --check
+          chmod +x azahar.AppImage
+      - name: Menu and battles
+        run: |
+          export XDG_CONFIG_HOME="$PWD/config" XDG_DATA_HOME="$PWD/data" LIBGL_ALWAYS_SOFTWARE=1 APPIMAGE_EXTRACT_AND_RUN=1 SDL_AUDIODRIVER=dummy
+          mkdir -p shots
+          xvfb-run -a --server-args="-screen 0 1280x900x24" bash tools/aurora/check.sh
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: Aurora-screens
+          path: shots/
