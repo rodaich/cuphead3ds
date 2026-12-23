@@ -26,8 +26,8 @@ typedef struct {
   int group, order, x, y, w, h;
   Color *p;
 } Frame;
-static Frame *frames[128][100];
-static int counts[128];
+static Frame *frames[129][100];
+static int counts[129];
 static Color background[4][400 * 240], screen[400 * 240];
 static int mode, level, tick, clockTick, hp, boss, immune, hurt, px, py, bx, by,
     dir, action, cool, face;
@@ -74,7 +74,7 @@ static bool load(const char *file) {
     if (fread(a, 4, 6, f) != 6)
       return false;
     int g = a[0], w = a[4], h = a[5];
-    if (g < 0 || g >= 128 || counts[g] >= 100 || w < 1 || w > 1024 || h < 1 ||
+    if (g < 0 || g >= 129 || counts[g] >= 100 || w < 1 || w > 1024 || h < 1 ||
         h > 1024 || a[2] < -8192 || a[2] > 8192 || a[3] < -8192 || a[3] > 8192)
       return false;
     bytes += w * h * 4;
@@ -92,6 +92,8 @@ static bool load(const char *file) {
   for (int i = 100; i <= 127; i++)
     if (!counts[i])
       return false;
+  if (counts[128] != 5)
+    return false;
   for (int j = 0; j < 4; j++) {
     int g = j == 0 ? 1 : j == 1 ? 12 : j == 2 ? 20 : 3;
     if (!counts[g])
@@ -164,7 +166,7 @@ static void reset(void) {
   motorStart();
 }
 #if defined(__3DS__) && defined(TEST_HARNESS)
-#define SAVE "sdmc:/3ds/cuphead-test04"
+#define SAVE "sdmc:/3ds/cuphead-test05"
 #elif defined(__3DS__)
 #define SAVE "sdmc:/3ds/cuphead-cenas02"
 #else
@@ -554,14 +556,10 @@ static void render(void) {
       dot(s.x - 2, s.y - 2, 2, 0xcbefff);
     }
   }
-  for (int i = 0; i < 3; i++)
-    dot(16 + i * 15, 16, 6, i < hp ? 0x2644ed : 0x222222);
-  for (int j = 12; j < 19; j++)
-    for (int i = 0; i < 152; i++)
-      screen[j * 400 + 233 + i] = j == 12 || j == 18 || i == 0 || i == 151
-                                      ? 0x21151b
-                                  : i <= boss * 150 / totalHP() ? 0x4acaff
-                                                                : 0x302a31;
+  // anim_hud_health_1 alternates two drawings every 2/24 second.
+  int frame60 = tick * 2 - (halfStep ? 1 : 0);
+  int badge = hp <= 0 ? 0 : hp == 1 ? 1 + (frame60 / 5) % 2 : hp == 2 ? 3 : 4;
+  centered(128, badge, 23, 226, 0, 0);
 }
 #ifdef __3DS__
 #include <sys/stat.h>
@@ -652,7 +650,7 @@ static void ui(void) {
     return;
   prev = key;
   consoleClear();
-  printf("\x1b[3;5H\x1b[33mCUPHEAD   /   ILHA 1     04\x1b[0m");
+  printf("\x1b[3;5H\x1b[33mCUPHEAD   /   ILHA 1     05\x1b[0m");
   switch (mode) {
   case TITLE:
     options((const char *[]){"Jogar", "Audio", "Controles", "Sair"}, 4);

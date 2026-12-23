@@ -9,6 +9,7 @@ from tools.cuphead_builder.cuphead_stage_sprites import plan
 data,work=map(Path,sys.argv[1:3])
 bundles=data/'StreamingAssets'/'AssetBundles'
 groups=['cuphead_title_screen','cuphead_idle','cuphead_run','cuphead_jump','cuphead_shoot_straight','veggie_potato_idle','veggie_potato_shoot','slime_jump','slime_punch','veggie_onion_idle','veggie_onion_cry','veggie_carrot_idle','veggie_carrot_shoot_eyes','lg_slime_jump','lg_slime_punch','slime_tomb_lt_move','slime_tomb_smash','cuphead_dash','veggie_potato_shot','veggie_carrot_bomb_small','world1_icon_veggie','world1_icon_slime','arms_veggie_onion_idle','cuphead_parry','cuphead_parry_pink','cuphead_run_shoot','cuphead_run_shoot_diagonal_up','cuphead_shoot_up']
+health=['hud_hp_dead','hud_hp_1_flash_0001','hud_hp_1_flash_0002','hud_hp_2','hud_hp_3']
 items={}
 for level in (1,3,12,20):
     scene=plan(data,str(level),bundle_root=bundles)
@@ -24,6 +25,10 @@ for level in (1,3,8,12,20):
     env=UnityPy.load(str(data/f'sharedassets{level}.assets'))
     for o in env.objects:
         if o.type.name!='Sprite':continue
+        if level==8 and o.peek_name() in health:
+            t=o.read_typetree()
+            items.setdefault('atlas_hud',[]).append((128,health.index(o.peek_name()),render_key(t['m_RenderDataKey']),read_sprite_mesh(o)))
+            continue
         m=re.fullmatch(r'(.+)_(\d+)',o.peek_name() or '')
         if not m or m[1] not in groups:continue
         t=o.read_typetree()
@@ -33,9 +38,9 @@ for level in (1,3,8,12,20):
 out=(work/'geo').open('w')
 for tag,rows in items.items():
     if not re.fullmatch('atlas_[a-z_0-9]+',tag):raise ValueError(tag)
-    env=UnityPy.load(str(bundles/tag))
+    env=UnityPy.load(str(data/'sharedassets8.assets' if tag=='atlas_hud' else bundles/tag))
     byid={o.path_id:o for o in env.objects}
-    atlas={k:v for o in env.objects if o.type.name=='SpriteAtlas' for k,v in atlas_rows(o.read_typetree())}
+    atlas={k:v for o in env.objects if o.type.name=='SpriteAtlas' and (tag!='atlas_hud' or o.peek_name()=='HUD') for k,v in atlas_rows(o.read_typetree())}
     used={}
     print(tag,len(rows),flush=True)
     for entry in rows:
@@ -65,7 +70,7 @@ for tag,rows in items.items():
                 p=t['position'];q=t['rotation'];sc=t['scale']
                 x*=sc['x'];y*=sc['y']
                 x,y=(1-2*(q['y']**2+q['z']**2))*x+2*(q['x']*q['y']-q['z']*q['w'])*y+p['x'],2*(q['x']*q['y']+q['z']*q['w'])*x+(1-2*(q['x']**2+q['z']**2))*y+p['y']
-            scale=10.35 if group==3 else .3125
+            scale=10.35 if group==3 else 40.0 if group==128 else .3125
             print(x*scale,-y*scale,tx,ty,file=out)
         for t in tri:print(*t,file=out)
 out.close()

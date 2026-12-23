@@ -10,6 +10,48 @@ static void pairStep(unsigned down, unsigned held) {
 static void tap(int k) { pairStep(k, k); }
 static unsigned trace = 2166136261u;
 static void mixTrace(unsigned v) { trace = (trace ^ v) * 16777619u; }
+static void verifyHud(void) {
+  static Color baseline[400 * 240];
+  for (level = 0; level < 2; level++) {
+    reset();
+    render();
+    memcpy(baseline, screen, sizeof screen);
+    boss = 1;
+    render();
+    assert(!memcmp(baseline, screen, sizeof screen));
+    for (int i = 0; i < 5; i++) {
+      hp = (int[]){0, 1, 1, 2, 3}[i];
+      tick = i == 2 ? 3 : 0;
+      int intended = hp;
+      hp = 3;
+      render();
+      memcpy(baseline, screen, sizeof screen);
+      hp = intended;
+      render();
+      // Only the lower-left badge may differ from the three-health frame.
+      int changed = 0;
+      for (int j = 0; j < 400 * 240; j++) {
+        if (baseline[j] == screen[j])
+          continue;
+        assert(j % 400 < 44 && j / 400 >= 216);
+        changed++;
+      }
+      assert(i == 4 ? changed == 0 : changed > 5);
+      memcpy(screen, baseline, sizeof screen);
+      memcpy(screen + 216 * 400, background[level + 1] + 216 * 400,
+             24 * 400 * sizeof(Color));
+      centered(128, i, 23, 226, 0, 0);
+      Color expected[24][44];
+      for (int y = 0; y < 24; y++)
+        memcpy(expected[y], screen + (216 + y) * 400, sizeof expected[y]);
+      render();
+      for (int y = 0; y < 24; y++)
+        assert(
+            !memcmp(expected[y], screen + (216 + y) * 400, sizeof expected[y]));
+    }
+  }
+  puts("PASS HUD: both fights, five badges, no boss HP overlay");
+}
 static int exercise(int argc) {
   if (argc == 2) {
     readsave();
@@ -165,6 +207,7 @@ static int exercise(int argc) {
     step(0, KEY_B);
   }
   printf("40 moving frames, 16 run drawings, 8 jump drawings in 16 frames\n");
+  verifyHud();
   printf("PASS 22 methods and 6 stages\n");
   return 0;
 }
