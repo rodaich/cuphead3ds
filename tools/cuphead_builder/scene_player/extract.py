@@ -8,18 +8,19 @@ from tools.cuphead_builder.cuphead_stage_sprites import plan
 
 data,work=map(Path,sys.argv[1:3])
 bundles=data/'StreamingAssets'/'AssetBundles'
-groups=['cuphead_title_screen','cuphead_idle','cuphead_run','cuphead_jump','cuphead_shoot_straight','veggie_potato_idle','veggie_potato_shoot','slime_jump','slime_punch']
+groups=['cuphead_title_screen','cuphead_idle','cuphead_run','cuphead_jump','cuphead_shoot_straight','veggie_potato_idle','veggie_potato_shoot','slime_jump','slime_punch','veggie_onion_idle','veggie_onion_cry','veggie_carrot_idle','veggie_carrot_shoot_eyes','lg_slime_jump','lg_slime_punch','slime_tomb_lt_move','slime_tomb_smash','cuphead_dash','veggie_potato_shot','veggie_carrot_bomb_small','world1_icon_veggie','world1_icon_slime','arms_veggie_onion_idle']
 items={}
-for level in (1,12,20):
+for level in (1,3,12,20):
     scene=plan(data,str(level),bundle_root=bundles)
     if scene['scene']['build_index']!=level or scene['summary']['unresolved']:raise ValueError('scene')
     for idx,r in enumerate(scene['renderers']):
         s=r.get('sprite')
         if not s or not r['appearance']['m_Enabled']:continue
         tag=s['texture'][0]
+        if level==3 and ('world_2' in tag or idx in (95,101)):continue
         if level==1 and idx!=0 or tag=='atlas_lightray':continue
         items.setdefault(tag,[]).append((level,r))
-for level in (1,8,12,20):
+for level in (1,3,8,12,20):
     env=UnityPy.load(str(data/f'sharedassets{level}.assets'))
     for o in env.objects:
         if o.type.name!='Sprite':continue
@@ -64,6 +65,7 @@ for tag,rows in items.items():
                 p=t['position'];q=t['rotation'];sc=t['scale']
                 x*=sc['x'];y*=sc['y']
                 x,y=(1-2*(q['y']**2+q['z']**2))*x+2*(q['x']*q['y']-q['z']*q['w'])*y+p['x'],2*(q['x']*q['y']+q['z']*q['w'])*x+(1-2*(q['x']**2+q['z']**2))*y+p['y']
-            print(x*.3125,-y*.3125,tx,ty,file=out)
+            scale=10.35 if group==3 else .3125
+            print(x*scale,-y*scale,tx,ty,file=out)
         for t in tri:print(*t,file=out)
 out.close()
