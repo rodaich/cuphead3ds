@@ -39,7 +39,7 @@ def emit(x):
     if isinstance(x,list):return '{'+','.join(map(emit,x))+'}'
     assert math.isfinite(x)
     return str(x)
-out={'slime': [hp,f1,f2],'jumps':[a,b],'orders':[seq(0),seq(1)],'punch':select(s,1937),'tomb':select(s,2672,5)+[select(s,1938,2)[0]],'offsets':list(map(int,select(s,1938,2)[1].split(','))),'pot':pot,'onion':on,'rain':patterns,'carrot':car+select(v,2672,5)+select(v,2672,6)}
+out={'tearRange':rain[-2:],'tearTiming':rain[-5:-2],'firstPunchCount':[select(s,1936,i)[1] for i in range(2)],'slime': [hp,f1,f2],'jumps':[a,b],'orders':[seq(0),seq(1)],'punch':select(s,1937),'tomb':select(s,2672,5)+[select(s,1938,2)[0]],'offsets':list(map(int,select(s,1938,2)[1].split(','))),'pot':pot,'onion':on,'rain':patterns,'carrot':car+select(v,2672,5)+select(v,2672,6)}
 with Path(sys.argv[2]).open('w') as f:
     for name,vs in out.items():
         dims={'jumps':'[9]','orders':'[24]','rain':'[11]'}.get(name,'')

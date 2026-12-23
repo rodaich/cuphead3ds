@@ -26,11 +26,11 @@ typedef struct {
   int group, order, x, y, w, h;
   Color *p;
 } Frame;
-static Frame *frames[123][100];
-static int counts[123];
+static Frame *frames[125][100];
+static int counts[125];
 static Color background[4][400 * 240], screen[400 * 240];
-static int mode, level, tick, clockTick, hp, boss, immune, hurt, px, py, vy, bx,
-    by, dir, action, cool, face;
+static int mode, level, tick, clockTick, hp, boss, immune, hurt, px, py, bx, by,
+    dir, action, cool, face;
 static bool running;
 typedef struct {
   float x, y, vx, vy;
@@ -71,7 +71,7 @@ static bool load(const char *file) {
     if (fread(a, 4, 6, f) != 6)
       return false;
     int g = a[0], w = a[4], h = a[5];
-    if (g < 0 || g >= 123 || counts[g] >= 100 || w < 1 || w > 1024 || h < 1 ||
+    if (g < 0 || g >= 125 || counts[g] >= 100 || w < 1 || w > 1024 || h < 1 ||
         h > 1024 || a[2] < -8192 || a[2] > 8192 || a[3] < -8192 || a[3] > 8192)
       return false;
     bytes += w * h * 4;
@@ -86,7 +86,7 @@ static bool load(const char *file) {
     frames[g][counts[g]++] = r;
   }
   fclose(f);
-  for (int i = 100; i <= 122; i++)
+  for (int i = 100; i <= 124; i++)
     if (!counts[i])
       return false;
   for (int j = 0; j < 4; j++) {
@@ -104,8 +104,8 @@ static bool load(const char *file) {
 enum { TITLE, PLAY, PAUSE, WIN, LOSS, MAP, SLOTS, OPTIONS, ERASE, EXIT, HELP };
 static int phase, age, stageHP, dash, rest, slot, row, settingsReturn,
     vol = 3, progress[3], mapX = 152, mapY = 151, saveError;
-static int anim, waitFrames, stepNo, leaps, smash, wind, aim, hold, transition;
-static float fx, fy, sx, sy, gravity;
+static int anim, smash, transition;
+
 static bool quit, crying;
 static unsigned rnd = 125;
 static int randn(int n) {
@@ -120,9 +120,11 @@ static void change(int m) {
 static int totalHP(void) {
   return level ? slime[0] : pot[0] + onion[0] + carrot[0];
 }
+static void bindEncounter(void);
+static void motorStart(void);
 static void initPhase(int index) {
   phase = index;
-  age = anim = waitFrames = stepNo = leaps = smash = wind = action = hold = 0;
+  age = anim = smash = action = 0;
   crying = false;
   stageHP = level ? 0 : index == 0 ? pot[0] : index == 1 ? onion[0] : carrot[0];
   memset(bad, 0, sizeof bad);
@@ -130,20 +132,19 @@ static void initPhase(int index) {
   bx = level ? 294 : index == 0 ? 306 : 200;
   by = level ? 167 : 135;
   dir = -1;
-  fx = bx;
-  fy = by;
-  sy = sx = 0;
+
   if (level && phase == 2) {
-    waitFrames = ticks(tomb[1]);
+
     by = 120;
   }
+  bindEncounter();
   if (index) {
     immune = 45;
     transition = 20;
   }
 }
 static void reset(void) {
-  tick = immune = hurt = action = cool = vy = dash = rest = transition = 0;
+  tick = immune = hurt = action = cool = dash = rest = transition = 0;
   px = 57;
   py = 198;
   face = 1;
@@ -152,8 +153,11 @@ static void reset(void) {
   running = false;
   change(PLAY);
   initPhase(0);
+  motorStart();
 }
-#ifdef __3DS__
+#if defined(__3DS__) && defined(TEST_HARNESS)
+#define SAVE "sdmc:/3ds/cuphead-test03"
+#elif defined(__3DS__)
 #define SAVE "sdmc:/3ds/cuphead-cenas02"
 #else
 #define SAVE "test-cenas02"
@@ -211,131 +215,7 @@ static void damage(void) {
     immune = 45;
   }
 }
-static void target(float x, float y, float speed, int kind) {
-  float dx = px - x, dy = py - 23 - y, r = fmaxf(1, hypotf(dx, dy));
-  add(bad, 16, x, y, dx * speed / r, dy * speed / r, kind);
-}
-static void vegetables(void) {
-  if (phase == 0) {
-    int delay = ticks(pot[1]), pause = ticks(pot[3]), count = pot[4];
-    int period = pause + (int)(count - 1) * ticks(pot[6]);
-    int k = age % (delay + (int)pot[2] * period) - delay;
-    action = 0;
-    if (k >= 0) {
-      int s = k / period;
-      int spacing = ticks(pot[6] - s * pot[5]);
-      int offset = k % period;
-      if (offset / spacing < count) {
-        action = 1;
-        anim = offset % spacing * counts[106] / spacing;
-        if (offset % spacing == 0)
-          add(bad, 16, bx - 58, 185, pot[7] * .3125f / 30, 0,
-              offset / spacing == count - 1 ? 2 : 1);
-      }
-    }
-  } else if (phase == 1) {
-    int k = age - ticks(onion[1]);
-    crying = k >= 0;
-    if (k >= 0 && k % 6 == 0) {
-      int x = rain[(k / 66) % 7][k / 6 % 11];
-      add(bad, 16, (x - 250) * .93f + 18, 0, 0, 4.6f, k % 30 == 0 ? 2 : 3);
-    }
-  } else {
-    int k = age % ticks(carrot[2] + carrot[4] * carrot[5]);
-    action = k >= ticks(carrot[2]);
-    if (!action && k % ticks(carrot[11]) == 0)
-      add(bad, 16, 30 + randn(340), 14, 0, 2, 4);
-    if (action && (k - ticks(carrot[2])) % ticks(carrot[5]) == 0)
-      target(200, 71, carrot[6] * .3125f / 30, 5);
-  }
-}
-static void goopy(void) {
-  if (phase == 2) {
-    if (!smash) {
-      float speed = tomb[0] * .3125f / 30;
-      fx += dir * speed;
-      if (fx < 57 || fx > 343) {
-        dir = -dir;
-        fx = clamp(fx, 57, 343);
-      }
-      bx = (int)fx;
-      if (--waitFrames <= 0) {
-        smash = ticks(tomb[3]) + 20;
-        aim = clamp(px + offsets[stepNo++ % 6] * .3125f, 46, 354);
-      }
-    } else {
-      if (smash > 20)
-        bx += (aim - bx) / (smash - 20);
-      else if (smash > 5 && smash < 16 && abs(px - bx) < 46 && py > 145)
-        damage();
-      if (--smash == 0) {
-        fx = bx;
-        waitFrames = ticks(tomb[1] + (tomb[2] - tomb[1]) * randn(100) / 100.f);
-      }
-    }
-    return;
-  }
-  const float *p = jumps[phase];
-  int ground = phase ? 145 : 177;
-  if (wind) {
-    action = 1;
-    anim = (ticks(punch[0] + punch[1]) - wind) * (phase ? 19 : 16) /
-           ticks(punch[0] + punch[1]);
-    if (wind < ticks(punch[1]) && abs(px - bx) < (phase ? 117 : 73) &&
-        abs(py - 25 - by) < 49)
-      damage();
-    --wind;
-    return;
-  }
-  action = 0;
-  if (waitFrames) {
-    waitFrames--;
-    return;
-  }
-  if (!sy && fy >= ground) {
-    if (!orders[phase][stepNo])
-      stepNo = 0;
-    int cmd = orders[phase][stepNo++];
-    if (cmd == 5) {
-      waitFrames = 15;
-      return;
-    }
-    if (leaps >= hold && leaps) {
-      leaps = 0;
-      wind = ticks(punch[0] + punch[1]);
-      dir = px > bx ? 1 : -1;
-      stepNo--;
-      return;
-    }
-    if (!leaps)
-      hold = (int)p[7] + randn((int)(p[8] - p[7] + 1));
-    leaps++;
-    int high = cmd == 1 || ((cmd == 3 || cmd == 4) && randn(2));
-    int z = high ? 1 : 4;
-    sy = -p[z] * .3125f / 30;
-    sx = p[z + 1] * .3125f / 30;
-    gravity = p[z + 2] * .3125f / 900;
-  }
-  if (!sy && fy < ground && sx == 0) {
-    fy = ground;
-    return;
-  }
-  fx += dir * sx;
-  fy += sy;
-  sy += gravity;
-  int margin = phase ? 62 : 35;
-  if (fx < margin || fx > 400 - margin) {
-    dir = -dir;
-    fx = clamp(fx, margin, 400 - margin);
-  }
-  if (fy >= ground) {
-    fy = ground;
-    sy = sx = 0;
-    waitFrames = ticks(p[0]);
-  }
-  bx = fx;
-  by = fy;
-}
+#include "scheduler.h"
 static void combat(unsigned down, unsigned held) {
   tick++;
   if (immune)
@@ -344,29 +224,8 @@ static void combat(unsigned down, unsigned held) {
     hurt--;
   if (cool)
     cool--;
-  if (rest)
-    rest--;
   int move = !!(held & KEY_RIGHT) - !!(held & KEY_LEFT);
-  running = move != 0;
-  if (move && !dash)
-    face = move;
-  if ((down & KEY_X) && !rest) {
-    dash = 6;
-    rest = 25;
-  }
-  if (dash) {
-    px += face * 12;
-    dash--;
-  } else
-    px += move * 4;
-  px = clamp(px, 17, 382);
-  if ((down & (KEY_B | KEY_A)) && py == 198)
-    vy = -15;
-  py += vy++;
-  if (py >= 198) {
-    py = 198;
-    vy = 0;
-  }
+  motorTick(down, held);
   if (transition) {
     transition--;
     return;
@@ -378,10 +237,11 @@ static void combat(unsigned down, unsigned held) {
     cool = 4;
   }
   age++;
-  if (level)
-    goopy();
-  else
-    vegetables();
+  managedTick();
+  if (fault) {
+    change(PAUSE);
+    return;
+  }
   int rx = level ? (phase == 1 ? 54 : phase == 2 ? 50 : 32) : phase ? 60 : 67;
   int ry = level        ? (phase == 1   ? 55
                            : phase == 2 ? 91
@@ -400,7 +260,8 @@ static void combat(unsigned down, unsigned held) {
         bad[j].kind = s->kind = 0;
         break;
       }
-    if (s->kind && fabsf(s->x - bx) < rx && fabsf(s->y - by) < ry) {
+    if (s->kind && !(slamAge >= slamTime[1] && slamAge < slamTime[5]) &&
+        fabsf(s->x - bx) < rx && fabsf(s->y - by) < ry) {
       boss -= 5;
       stageHP -= 5;
       hurt = 1;
@@ -421,8 +282,11 @@ static void combat(unsigned down, unsigned held) {
     s->x += s->vx;
     s->y += s->vy;
     if (fabsf(s->x - px) < 17 && fabsf(s->y - (py - 21)) < 25) {
-      if (s->kind == 2 && py < 198 && (down & KEY_B)) {
-        vy = -13;
+      if (s->kind == 2 && parrying && !ground) {
+        visits[M_bounce]++;
+        run_bounce(&fibers[M_bounce]);
+        parrying = 0;
+        parryFlash = parryTime[0];
         immune = 10;
       } else
         damage();
@@ -607,12 +471,18 @@ static void render(void) {
     }
   }
   if (mode != LOSS && (!immune || immune % 4 < 2))
-    draw(dash       ? 117
+    draw(parryFlash ? 124
+         : parrying ? 123
+         : dash     ? 117
          : py < 198 ? 103
          : running  ? 102
          : cool     ? 104
                     : 101,
-         dash ? 6 - dash : tick / 2, px, py, face < 0, 0);
+         parryFlash ? parryTime[0] - parryFlash
+         : parrying ? parryTime[0] - parrying
+         : dash     ? 6 - dash
+                    : tick / 2,
+         px, py, face < 0, 0);
   for (int i = 0; i < 24; i++)
     if (shots[i].kind) {
       dot(shots[i].x, shots[i].y, 4, 0xfcc800);
@@ -731,7 +601,7 @@ static void ui(void) {
     return;
   prev = key;
   consoleClear();
-  printf("\x1b[3;5H\x1b[33mCUPHEAD   /   ILHA 1     02\x1b[0m");
+  printf("\x1b[3;5H\x1b[33mCUPHEAD   /   ILHA 1     03\x1b[0m");
   switch (mode) {
   case TITLE:
     options((const char *[]){"Jogar", "Audio", "Controles", "Sair"}, 4);
@@ -786,9 +656,12 @@ static void ui(void) {
   }
   if (!sound || !music)
     printf("\x1b[25;5HAudio indisponivel");
+  if (fault)
+    printf("\x1b[26;5HErro IA %d", fault);
   if (saveError)
     printf("\x1b[27;5HErro ao salvar no SD");
 }
+#ifndef TEST_HARNESS
 int main(void) {
   gfxInitDefault();
   consoleInit(GFX_BOTTOM, NULL);
@@ -838,4 +711,6 @@ int main(void) {
   gfxExit();
   return 0;
 }
+#endif
+
 #endif

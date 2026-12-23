@@ -1,7 +1,9 @@
 #include "player.c"
 #include <assert.h>
 static void tap(int k) { step(k, k); }
-int main(int argc, char **argv) {
+static unsigned trace = 2166136261u;
+static void mixTrace(unsigned v) { trace = (trace ^ v) * 16777619u; }
+static int exercise(int argc) {
   if (argc == 2) {
     readsave();
     assert(progress[0] == 3 && progress[1] == 0 && progress[2] == 0);
@@ -10,7 +12,11 @@ int main(int argc, char **argv) {
   }
   remove(SAVE ".a");
   remove(SAVE ".b");
+#ifdef __3DS__
+  assert(load("romfs:/scenes.bin"));
+#else
   assert(load("romfs/scenes.bin"));
+#endif
   assert(!revision);
   tap(KEY_A);
   tap(KEY_A);
@@ -29,11 +35,14 @@ int main(int argc, char **argv) {
     assert(mode == LOSS);
     tap(KEY_A);
     assert(hp == 3);
-    for (int j = 0; j < 2; j++) {
+    for (int j = 0; j < (i ? 1 : 9); j++) {
       reset();
       if (i)
-        rnd = 1002;
+        rnd = 2109;
+      if (i)
+        j = 2109;
       int seen = 0;
+      trace = 2166136261u;
       for (int t = 0; t < 2600 && mode == PLAY; t++) {
         int aimUp = abs(bx - px) < (level ? 27 : 54) && by < py - 30;
         int held = KEY_Y | (aimUp ? KEY_UP : 0);
@@ -57,31 +66,43 @@ int main(int argc, char **argv) {
           if (abs(dx) < (phase ? 57 : 32) && by < py - 55)
             held |= KEY_UP;
           if (phase == 2) {
-            if (smash == 18)
+            if (smash == 31)
               down = KEY_B;
           } else {
-            if (t % (30 + 1002 % 35) == (1002 / 35) % 30)
+            if (t % (30 + j % 35) == (j / 35) % 30)
               down = KEY_B;
-            if (abs(dx) < 35 + 1002 % 83 && by > 80 + 1002 % 75 && !rest &&
+            if (abs(dx) < 35 + j % 83 && by > 80 + j % 75 && !rest &&
                 face * dx > 0 && dir * dx < 0)
               down = KEY_X;
           }
         }
-        if (!(seen & (1 << phase)) && age > 2 && !hurt) {
+        if (!(seen & (1 << phase)) && age > 24 && !immune && !hurt) {
           render();
+#ifndef __3DS__
           char path[32];
           sprintf(path, "test%d%d.rgba", level, phase);
           FILE *f = fopen(path, "wb");
           assert(f);
           fwrite(screen, sizeof screen, 1, f);
           fclose(f);
+#endif
           seen |= 1 << phase;
         }
         step(down, held);
+        assert(!fault);
+        mixTrace(bx);
+        mixTrace(by);
+        mixTrace(px);
+        mixTrace(py);
+        mixTrace(boss);
+        mixTrace(hp);
+        mixTrace(phase);
+        mixTrace(activeAI);
       }
       if (mode == WIN) {
         printf("winner %d script %d hp %d t %d\n", i, j, hp, tick);
         assert(seen == 7);
+        printf("trace %08x\n", trace);
         break;
       }
       if (j == 0)
@@ -95,4 +116,52 @@ int main(int argc, char **argv) {
   readsave();
   printf("save=%d\n", progress[0]);
   assert(progress[0] == 3);
+  level = 0;
+  reset();
+  for (int t = 1; t <= 103; t++) {
+    step(0, 0);
+    if (t < 13)
+      assert(!visits[M_shoot] || !state[F_didShoot]);
+    if (t == 13 || t == 43 || t == 73 || t == 103)
+      assert(shootAge == spitTime[0] && state[F_didShoot] &&
+             state[F_projectileParryFlag] == (t == 103));
+  }
+  reset();
+  tap(KEY_B);
+  assert(py < 198);
+  step(0, 0);
+  add(bad, 16, px, py - 25, 0, 0, 2);
+  tap(KEY_B);
+  assert(parryFlash && velocity < 0 && hp == 3);
+  for (int i = 0; i <= M_bounce; i++) {
+    if (!visits[i])
+      printf("unvisited %d\n", i);
+    assert(visits[i]);
+  }
+  printf("PASS 22 methods and 6 stages\n");
+  return 0;
 }
+
+#ifdef __3DS__
+int main(void) {
+  gfxInitDefault();
+  consoleInit(GFX_BOTTOM, NULL);
+  mkdir("sdmc:/3ds", 0777);
+  if (R_FAILED(romfsInit()))
+    return 2;
+  FILE *log = freopen("sdmc:/3ds/scene-test.log", "w", stdout);
+  if (!log)
+    return 3;
+  setvbuf(log, NULL, _IONBF, 0);
+  int result = exercise(1);
+  fclose(log);
+  romfsExit();
+  gfxExit();
+  return result;
+}
+#else
+int main(int argc, char **argv) {
+  (void)argv;
+  return exercise(argc);
+}
+#endif

@@ -8,7 +8,7 @@ from tools.cuphead_builder.cuphead_stage_sprites import plan
 
 data,work=map(Path,sys.argv[1:3])
 bundles=data/'StreamingAssets'/'AssetBundles'
-groups=['cuphead_title_screen','cuphead_idle','cuphead_run','cuphead_jump','cuphead_shoot_straight','veggie_potato_idle','veggie_potato_shoot','slime_jump','slime_punch','veggie_onion_idle','veggie_onion_cry','veggie_carrot_idle','veggie_carrot_shoot_eyes','lg_slime_jump','lg_slime_punch','slime_tomb_lt_move','slime_tomb_smash','cuphead_dash','veggie_potato_shot','veggie_carrot_bomb_small','world1_icon_veggie','world1_icon_slime','arms_veggie_onion_idle']
+groups=['cuphead_title_screen','cuphead_idle','cuphead_run','cuphead_jump','cuphead_shoot_straight','veggie_potato_idle','veggie_potato_shoot','slime_jump','slime_punch','veggie_onion_idle','veggie_onion_cry','veggie_carrot_idle','veggie_carrot_shoot_eyes','lg_slime_jump','lg_slime_punch','slime_tomb_lt_move','slime_tomb_smash','cuphead_dash','veggie_potato_shot','veggie_carrot_bomb_small','world1_icon_veggie','world1_icon_slime','arms_veggie_onion_idle','cuphead_parry','cuphead_parry_pink']
 items={}
 for level in (1,3,12,20):
     scene=plan(data,str(level),bundle_root=bundles)
