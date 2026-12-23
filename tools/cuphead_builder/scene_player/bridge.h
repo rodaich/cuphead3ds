@@ -342,6 +342,18 @@ static float bridge(Fiber *c, int m, int op, float *a, int n) {
       add(bad, 16, 200 + a[1] * (45 + randn(120)), 14, 0, 2, 4);
     }
     return 1;
+  case B_Shake:
+    if (n == 4 && a[1] > 0 && a[2] > 0) {
+      shakeSize = clamp(lroundf(.3125f * a[1]), 1, 6);
+      shakeTime = shakeLength = clamp(lroundf(60 * a[2]), 1, 60);
+    }
+    return 0;
+  case B_SmallJumpAudio:
+    effect(22);
+    return 0;
+  case B_BigJumpAudio:
+    effect(26);
+    return 0;
   case B_StartCoroutine:
     fibers[M_carrots] = (Fiber){0};
     return 1;
@@ -352,12 +364,9 @@ static float bridge(Fiber *c, int m, int op, float *a, int n) {
   case B_Play:
   case B_Stop:
   case B_Add:
-  case B_Shake:
   case B_SetBool:
   case B_set_enabled:
   case B_SetParryable:
-  case B_SmallJumpAudio:
-  case B_BigJumpAudio:
   case B_set_state:
     return 0;
   default:

@@ -26,8 +26,8 @@ typedef struct {
   int group, order, x, y, w, h;
   Color *p;
 } Frame;
-static Frame *frames[129][100];
-static int counts[129];
+static Frame *frames[140][100];
+static int counts[140];
 static Color background[4][400 * 240], screen[400 * 240];
 static int mode, level, tick, clockTick, hp, boss, immune, hurt, px, py, bx, by,
     dir, action, cool, face;
@@ -66,7 +66,7 @@ static void draw(int group, int index, int x, int y, int flip, int flash) {
 static bool load(const char *file) {
   FILE *f = fopen(file, "rb");
   int count;
-  if (!f || !fread(&count, 4, 1, f) || count <= 0 || count > 500)
+  if (!f || !fread(&count, 4, 1, f) || count <= 0 || count > 650)
     return false;
   size_t bytes = 0;
   while (count--) {
@@ -74,7 +74,7 @@ static bool load(const char *file) {
     if (fread(a, 4, 6, f) != 6)
       return false;
     int g = a[0], w = a[4], h = a[5];
-    if (g < 0 || g >= 129 || counts[g] >= 100 || w < 1 || w > 1024 || h < 1 ||
+    if (g < 0 || g >= 139 || counts[g] >= 100 || w < 1 || w > 1024 || h < 1 ||
         h > 1024 || a[2] < -8192 || a[2] > 8192 || a[3] < -8192 || a[3] > 8192)
       return false;
     bytes += w * h * 4;
@@ -90,6 +90,9 @@ static bool load(const char *file) {
   }
   fclose(f);
   for (int i = 100; i <= 127; i++)
+    if (!counts[i])
+      return false;
+  for (int i = 129; i <= 138; i++)
     if (!counts[i])
       return false;
   if (counts[128] != 5)
@@ -110,6 +113,15 @@ enum { TITLE, PLAY, PAUSE, WIN, LOSS, MAP, SLOTS, OPTIONS, ERASE, EXIT, HELP };
 static int phase, age, stageHP, dash, rest, slot, row, settingsReturn,
     vol = 3, progress[3], mapX = 152, mapY = 151, saveError;
 static int anim, smash, transition;
+static int shakeLength, shakeSize, shakeTime;
+static bool overview;
+#ifdef __3DS__
+#include "mixer.h"
+#else
+static int heard[34];
+static void effect(int id) { heard[id]++; }
+#endif
+#include "island.h"
 
 static bool quit, crying;
 static unsigned rnd = 125;
@@ -128,7 +140,14 @@ static int totalHP(void) {
 static void bindEncounter(void);
 static void motorStart(void);
 static void initPhase(int index) {
+  shakeTime = 0;
   phase = index;
+  effect(level ? (index == 0   ? 21
+                  : index == 1 ? 25
+                               : 29)
+               : (index == 0   ? 13
+                  : index == 1 ? 16
+                               : 18));
   age = anim = smash = action = 0;
   crying = false;
   stageHP = level ? 0 : index == 0 ? pot[0] : index == 1 ? onion[0] : carrot[0];
@@ -166,7 +185,7 @@ static void reset(void) {
   motorStart();
 }
 #if defined(__3DS__) && defined(TEST_HARNESS)
-#define SAVE "sdmc:/3ds/cuphead-test05"
+#define SAVE "sdmc:/3ds/cuphead-test06"
 #elif defined(__3DS__)
 #define SAVE "sdmc:/3ds/cuphead-cenas02"
 #else
@@ -215,6 +234,12 @@ static void add(Shot *s, int count, float x, float y, float vx, float vy,
                 int kind) {
   for (int i = 0; i < count; i++)
     if (!s[i].kind) {
+      effect(s == shots  ? 11
+             : kind == 1 ? 14
+             : kind == 2 ? (phase ? 17 : 15)
+             : kind == 3 ? 17
+             : kind == 4 ? 20
+                         : 19);
       s[i] = (Shot){x, y, vx, vy, kind};
       return;
     }
@@ -222,12 +247,15 @@ static void add(Shot *s, int count, float x, float y, float vx, float vy,
 static void damage(void) {
   if (!immune && !dash) {
     hp--;
+    effect(hp ? 8 : 9);
     immune = 45;
   }
 }
 #include "scheduler.h"
 static void combat(unsigned down, unsigned held) {
   // One input and one original motor integration per refresh.
+  if (shakeTime)
+    shakeTime--;
   halfStep = !halfStep;
   if (halfStep) {
     pendingFire = held & KEY_Y;
@@ -239,7 +267,12 @@ static void combat(unsigned down, unsigned held) {
     if (cool)
       cool--;
   }
+  int wasGround = ground, wasDash = dash;
   motorTick(down, held, halfStep);
+  if (wasGround && !ground)
+    effect(6);
+  if (!wasDash && dash)
+    effect(7);
   bool firing = (held & KEY_Y) || cool;
   int nextPose = py < 198  ? 103
                  : running ? (!firing         ? 102
@@ -269,7 +302,17 @@ static void combat(unsigned down, unsigned held) {
     cool = 4;
   }
   age++;
+  float beforeY = worldY;
+  int wasAction = action, wasSlam = slamAge;
   managedTick();
+  if (level && phase < 2) {
+    if (beforeY > 0 && worldY <= 0)
+      effect(phase ? 27 : 23);
+    if (!wasAction && action)
+      effect(phase ? 28 : 24);
+  }
+  if (level && phase == 2 && wasSlam < slamTime[3] && slamAge >= slamTime[3])
+    effect(30);
   if (fault) {
     change(PAUSE);
     return;
@@ -294,6 +337,7 @@ static void combat(unsigned down, unsigned held) {
       }
     if (s->kind && !(slamAge >= slamTime[1] && slamAge < slamTime[5]) &&
         fabsf(s->x - bx) < rx && fabsf(s->y - by) < ry) {
+      effect(12);
       boss -= 5;
       stageHP -= 5;
       hurt = 1;
@@ -315,6 +359,7 @@ static void combat(unsigned down, unsigned held) {
     s->y += s->vy;
     if (fabsf(s->x - px) < 17 && fabsf(s->y - (py - 21)) < 25) {
       if (s->kind == 2 && parrying && !ground) {
+        effect(10);
         visits[M_bounce]++;
         run_bounce(&fibers[M_bounce]);
         parrying = 0;
@@ -334,6 +379,8 @@ static void combat(unsigned down, unsigned held) {
     boss = 0;
     progress[slot] |= 1 << level;
     save();
+    effect(level ? 31 : 32);
+    effect(33);
     change(WIN);
   } else if (hp <= 0)
     change(LOSS);
@@ -349,6 +396,20 @@ static int nav(unsigned down, int n) {
 static void step(unsigned down, unsigned held) {
   clockTick++;
   int ok = down & (KEY_A | KEY_START), back = down & KEY_B;
+  if (iris) {
+    if (iris == 40) {
+      reset();
+      iris = 41;
+    } else if (++iris > 103)
+      iris = 0;
+    return;
+  }
+  if (mode != PLAY && mode != MAP) {
+    if (down & (KEY_UP | KEY_DOWN | KEY_LEFT | KEY_RIGHT))
+      effect(0);
+    if (back || ok)
+      effect(1);
+  }
   switch (mode) {
   case TITLE:
     row = nav(down, 4);
@@ -367,6 +428,7 @@ static void step(unsigned down, unsigned held) {
       change(TITLE);
     else if (ok) {
       level = progress[slot] == 1;
+      arrive();
       change(MAP);
     } else if (down & KEY_X)
       change(ERASE);
@@ -402,15 +464,28 @@ static void step(unsigned down, unsigned held) {
       quit = true;
     break;
   case MAP:
-    if (down & (KEY_UP | KEY_DOWN | KEY_LEFT | KEY_RIGHT))
-      level ^= 1;
-    if (back) {
+    if (!card && (down & KEY_Y)) overview = !overview;
+    if (card) {
+      if (back) {
+        card = false;
+        effect(0);
+      } else if (ok) {
+        effect(3);
+        iris = 1;
+        card = false;
+      }
+    } else if (back) {
       change(SLOTS);
       row = slot;
-    } else if (ok)
-      reset();
-    else if (down & KEY_SELECT)
+    } else if (down & KEY_SELECT)
       change(TITLE);
+    else if (ok && nearLevel >= 0) {
+      route = -1;
+      moving = false;
+      card = true;
+      effect(2);
+    } else
+      walkIsland(down, held);
     break;
   case PLAY:
     if (down & KEY_SELECT)
@@ -441,8 +516,7 @@ static void step(unsigned down, unsigned held) {
   case WIN:
   case LOSS:
     if (back || (down & KEY_SELECT) || (mode == WIN && ok)) {
-      if (mode == WIN && progress[slot] != 3)
-        level ^= 1;
+      locate();
       change(MAP);
     } else if (ok)
       reset();
@@ -487,20 +561,31 @@ static void render(void) {
   int showX = presentCoord(oldX, bx), showY = presentCoord(oldY, by);
   if (mode == MAP) {
     memcpy(screen, background[3], sizeof screen);
-    for (int i = 0; i < 2; i++) {
-      int x = i ? 207 : 152, y = i ? 78 : 151;
-      dot(x, y, 9, 0x12111a);
-      dot(x, y, 7, (progress[slot] & (1 << i)) ? 0x6fd661 : 0x3546ef);
-      dot(x, y, 3, 0xfffffa);
+    for (int i = 0; i < 2; i++)
+      draw(120 + i, clockTick / 8, nodes[i][0], nodes[i][1], 0, 0);
+    centered((moving ? 134 : 129) + walkDir, moving ? strideAge : clockTick / 7,
+             mapX, mapY - 9, mapFlip, 0);
+    if (!overview) {
+      static Color crop[120][200];
+      int left = clamp(mapX-100,0,200), top = clamp(mapY-68,0,120);
+      for (int j=0;j<120;j++)
+        memcpy(crop[j],screen+(top+j)*400+left,sizeof crop[j]);
+      for (int j=0;j<120;j++) {
+        Color *out = screen+j*800;
+        for (int k=0;k<200;k++)
+          out[k*2]=out[k*2+1]=crop[j][k];
+        memcpy(out+400,out,400*sizeof(Color));
+      }
     }
-    mapX = level ? 207 : 152;
-    mapY = level ? 78 : 151;
-    draw(101, clockTick / 8, mapX, mapY - 12, 0, 0);
+    if (card)
+      centered(139, 3 + level, 200, 120, 0, 0);
     return;
   }
   if (mode < PLAY || mode > LOSS) {
     memcpy(screen, background[0], sizeof screen);
     draw(100, clockTick / 6, 200, 144, 0, 0);
+    if (mode == SLOTS || mode == ERASE)
+      centered(139, slot, 200, 120, 0, 0);
     return;
   }
   memcpy(screen, background[level + 1], sizeof screen);
@@ -556,6 +641,14 @@ static void render(void) {
       dot(s.x - 2, s.y - 2, 2, 0xcbefff);
     }
   }
+  if (shakeTime) {
+    int offset = (shakeSize * shakeTime + shakeLength - 1) / shakeLength;
+    size_t bytes = (240-offset)*400*sizeof(Color);
+    if ((shakeTime/2)&1)
+      memmove(screen+400*offset,screen,bytes);
+    else
+      memmove(screen,screen+400*offset,bytes);
+  }
   // anim_hud_health_1 alternates two drawings every 2/24 second.
   int frame60 = tick * 2 - (halfStep ? 1 : 0);
   int badge = hp <= 0 ? 0 : hp == 1 ? 1 + (frame60 / 5) % 2 : hp == 2 ? 3 : 4;
@@ -586,6 +679,7 @@ static bool audioInit(void) {
       return false;
     }
   }
+  loadBank();
   return true;
 }
 static void pump(void) {
@@ -646,11 +740,13 @@ static void ui(void) {
   int key = mode + 16 * row + 128 * level + 256 * slot + 1024 * phase +
             4096 * vol + 32768 * progress[slot] + 131072 * saveError +
             262144 * (sound && music);
+  if (mode == MAP)
+    key += 524288 * (1 + nearLevel + 3 * card + 6 * (route >= 0));
   if (key == prev)
     return;
   prev = key;
   consoleClear();
-  printf("\x1b[3;5H\x1b[33mCUPHEAD   /   ILHA 1     05\x1b[0m");
+  printf("\x1b[3;5H\x1b[33mCUPHEAD   /   ILHA 1     06\x1b[0m");
   switch (mode) {
   case TITLE:
     options((const char *[]){"Jogar", "Audio", "Controles", "Sair"}, 4);
@@ -680,12 +776,19 @@ static void ui(void) {
     printf("\x1b[10;5HEncerrar o jogo?\x1b[15;5HA  Sair      B  Voltar");
     break;
   case MAP:
-    printf("\x1b[6;5HArquivo %d    %s", slot + 1,
-           progress[slot] == 3 ? "Ilha concluida!" : "Escolha uma fase");
-    options((const char *[]){names[level]}, 1);
-    printf("\x1b[13;7H%s\x1b[18;5HDirecional   Trocar fase\x1b[20;5HA  Jogar   "
-           "  B  Arquivos\x1b[22;5HSELECT   Menu",
-           progress[slot] & (1 << level) ? "Concluida" : "Em aberto");
+    printf("\x1b[6;5HArquivo %d    Ilha Tinteiro", slot + 1);
+    if (!card) printf("\x1b[22;5HY   Alternar zoom");
+    if (nearLevel >= 0)
+      printf("\x1b[9;5H%s    %s", names[level],
+             progress[slot] & (1 << level) ? "Venceu" : "");
+    if (card)
+      printf(
+          "\x1b[13;5HDificuldade   Regular\x1b[17;5HA  Jogar    B  Cancelar");
+    else
+      printf("\x1b[12;5H%s\x1b[15;5HDirecional   Caminhar\x1b[17;5HX   "
+             "%s\x1b[20;5HB   Arquivos    SELECT   Menu",
+             nearLevel >= 0 ? "A   Entrar" : "Aproxime-se de uma fase",
+             route >= 0 ? "Parar" : "Ir ao outro chefe");
     break;
   case PAUSE:
     options(
@@ -715,7 +818,8 @@ int main(void) {
   gfxInitDefault();
   consoleInit(GFX_BOTTOM, NULL);
   printf("\x1b[10;8HCarregando a ilha...");
-  if (R_FAILED(romfsInit()) || !load("romfs:/scenes.bin")) {
+  if (R_FAILED(romfsInit()) || !load("romfs:/scenes.bin") ||
+      !loadIsland("romfs:/front.bin")) {
     printf("\x1b[13;5HFalha ao ler cenas. START para sair.");
     while (aptMainLoop()) {
       hidScanInput();
@@ -760,6 +864,20 @@ int main(void) {
       framesShown = elapsed = measured = 0;
     pump();
     render();
+    if (iris) {
+      int index =
+          iris <= 40 ? 15 - (iris - 1) * 16 / 40 : (iris - 41) * 17 / 63;
+      for (int j = 0; j < 96000; j++) {
+        unsigned a = masks[index][j];
+        if (a == 255)
+          screen[j] = 0;
+        else if (a) {
+          unsigned c = screen[j], k = 256 - a;
+          screen[j] = (((c & 0xff00ff) * k >> 8) & 0xff00ff) |
+                      (((c & 0xff00) * k >> 8) & 0xff00);
+        }
+      }
+    }
     ui();
     static int prevRate = -1;
     if (mode == PLAY && (measured != prevRate)) {
@@ -786,7 +904,10 @@ int main(void) {
   }
   if (sound) {
     ndspChnWaveBufClear(0);
+    for (int c = 1; c <= 10; c++)
+      ndspChnWaveBufClear(c);
     ndspExit();
+    releaseBank();
     for (int i = 0; i < 4; i++)
       linearFree((void *)wave[i].data_vaddr);
   }

@@ -62,8 +62,10 @@ static int exercise(int argc) {
   remove(SAVE ".a");
   remove(SAVE ".b");
 #ifdef __3DS__
+  assert(loadIsland("romfs:/front.bin"));
   assert(load("romfs:/scenes.bin"));
 #else
+  assert(loadIsland("romfs/front.bin"));
   assert(load("romfs/scenes.bin"));
 #endif
   assert(!revision);
@@ -71,10 +73,24 @@ static int exercise(int argc) {
   tap(KEY_A);
   assert(mode == MAP);
   for (int i = 0; i < 2; i++) {
-    if (level != i)
-      tap(KEY_DOWN);
+    if (level != i) {
+      tap(KEY_X);
+      for (int t = 0; route >= 0 && t < 2000; t++) {
+        step(0, 0);
+        assert(allowed(mapX, mapY));
+      }
+    }
+    assert(nearLevel == i && route < 0);
     tap(KEY_A);
-    assert(mode == PLAY);
+    assert(card);
+    tap(KEY_B);
+    assert(!card && mode == MAP);
+    tap(KEY_A);
+    tap(KEY_A);
+    assert(iris == 1);
+    for (int k = 0; k < 103; k++)
+      step(0, 0);
+    assert(!iris && mode == PLAY && tick == 0);
     tap(KEY_START);
     assert(mode == PAUSE);
     tap(KEY_A);
@@ -208,6 +224,15 @@ static int exercise(int argc) {
   }
   printf("40 moving frames, 16 run drawings, 8 jump drawings in 16 frames\n");
   verifyHud();
+#ifndef __3DS__
+  int used = 0;
+  for (int i = 0; i < 34; i++)
+    if (heard[i])
+      used++;
+    else
+      printf("silent %d\n", i);
+  printf("sound triggers %d/34\n", used);
+#endif
   printf("PASS 22 methods and 6 stages\n");
   return 0;
 }
