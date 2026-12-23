@@ -26,12 +26,15 @@ typedef struct {
   int group, order, x, y, w, h;
   Color *p;
 } Frame;
-static Frame *frames[125][100];
-static int counts[125];
+static Frame *frames[128][100];
+static int counts[128];
 static Color background[4][400 * 240], screen[400 * 240];
 static int mode, level, tick, clockTick, hp, boss, immune, hurt, px, py, bx, by,
     dir, action, cool, face;
-static bool running;
+static bool running, halfStep;
+static int oldX, oldY;
+static unsigned pendingFire;
+static int pose, poseAge;
 typedef struct {
   float x, y, vx, vy;
   int kind;
@@ -71,7 +74,7 @@ static bool load(const char *file) {
     if (fread(a, 4, 6, f) != 6)
       return false;
     int g = a[0], w = a[4], h = a[5];
-    if (g < 0 || g >= 125 || counts[g] >= 100 || w < 1 || w > 1024 || h < 1 ||
+    if (g < 0 || g >= 128 || counts[g] >= 100 || w < 1 || w > 1024 || h < 1 ||
         h > 1024 || a[2] < -8192 || a[2] > 8192 || a[3] < -8192 || a[3] > 8192)
       return false;
     bytes += w * h * 4;
@@ -86,7 +89,7 @@ static bool load(const char *file) {
     frames[g][counts[g]++] = r;
   }
   fclose(f);
-  for (int i = 100; i <= 124; i++)
+  for (int i = 100; i <= 127; i++)
     if (!counts[i])
       return false;
   for (int j = 0; j < 4; j++) {
@@ -137,6 +140,8 @@ static void initPhase(int index) {
 
     by = 120;
   }
+  oldX = bx;
+  oldY = by;
   bindEncounter();
   if (index) {
     immune = 45;
@@ -150,13 +155,16 @@ static void reset(void) {
   face = 1;
   hp = 3;
   boss = totalHP();
-  running = false;
+  running = halfStep = false;
+  pendingFire = 0;
+  pose = 101;
+  poseAge = 0;
   change(PLAY);
   initPhase(0);
   motorStart();
 }
 #if defined(__3DS__) && defined(TEST_HARNESS)
-#define SAVE "sdmc:/3ds/cuphead-test03"
+#define SAVE "sdmc:/3ds/cuphead-test04"
 #elif defined(__3DS__)
 #define SAVE "sdmc:/3ds/cuphead-cenas02"
 #else
@@ -217,15 +225,37 @@ static void damage(void) {
 }
 #include "scheduler.h"
 static void combat(unsigned down, unsigned held) {
-  tick++;
-  if (immune)
-    immune--;
-  if (hurt)
-    hurt--;
-  if (cool)
-    cool--;
+  // One input and one original motor integration per refresh.
+  halfStep = !halfStep;
+  if (halfStep) {
+    pendingFire = held & KEY_Y;
+    tick++;
+    if (immune)
+      immune--;
+    if (hurt)
+      hurt--;
+    if (cool)
+      cool--;
+  }
+  motorTick(down, held, halfStep);
+  bool firing = (held & KEY_Y) || cool;
+  int nextPose = py < 198  ? 103
+                 : running ? (!firing         ? 102
+                              : held & KEY_UP ? 126
+                                              : 125)
+                 : firing  ? (held & KEY_UP ? 127 : 104)
+                           : 101;
+  bool stride = (pose == 102 || pose == 125 || pose == 126) &&
+                (nextPose == 102 || nextPose == 125 || nextPose == 126);
+  poseAge = pose == nextPose || stride ? (poseAge + 1) % 240 : 0;
+  pose = nextPose;
+  if (halfStep)
+    return;
+  oldX = bx;
+  oldY = by;
+  held |= pendingFire;
   int move = !!(held & KEY_RIGHT) - !!(held & KEY_LEFT);
-  motorTick(down, held);
+
   if (transition) {
     transition--;
     return;
@@ -429,7 +459,30 @@ static void centered(int g, int k, int x, int y, int flip, int flash) {
   draw(g, k, x + (flip ? 1 : -1) * (f->x + f->w / 2), y - f->y - f->h / 2, flip,
        flash);
 }
+// Display the midpoint on the refresh that advances the encounter.
+// The next refresh shows its endpoint. Never interpolate across a phase reset.
+static int presentCoord(int from, int to) {
+  return halfStep ? to : (from + to + 1) / 2;
+}
+static Shot presentShot(Shot s) {
+  if (!halfStep) {
+    s.x -= s.vx * .5f;
+    s.y -= s.vy * .5f;
+  }
+  return s;
+}
+static int poseFrame(void) {
+  int index = pose == 101   ? 0
+              : pose == 102 ? 1
+              : pose == 103 ? 2
+              : pose == 125 ? 3
+              : pose == 126 ? 4
+                            : 5;
+  int period = motionPeriods[index];
+  return (poseAge % period) * counts[pose] / period;
+}
 static void render(void) {
+  int showX = presentCoord(oldX, bx), showY = presentCoord(oldY, by);
   if (mode == MAP) {
     memcpy(screen, background[3], sizeof screen);
     for (int i = 0; i < 2; i++) {
@@ -440,12 +493,12 @@ static void render(void) {
     }
     mapX = level ? 207 : 152;
     mapY = level ? 78 : 151;
-    draw(101, clockTick / 4, mapX, mapY - 12, 0, 0);
+    draw(101, clockTick / 8, mapX, mapY - 12, 0, 0);
     return;
   }
   if (mode < PLAY || mode > LOSS) {
     memcpy(screen, background[0], sizeof screen);
-    draw(100, clockTick / 3, 200, 144, 0, 0);
+    draw(100, clockTick / 6, 200, 144, 0, 0);
     return;
   }
   memcpy(screen, background[level + 1], sizeof screen);
@@ -453,11 +506,11 @@ static void render(void) {
     if (level) {
       if (phase == 2)
         centered(smash ? 116 : 115,
-                 smash ? clamp((31 - smash) / 2, 0, 13) : tick / 3, bx,
+                 smash ? clamp((31 - smash) / 2, 0, 13) : tick / 3, showX,
                  smash ? 136 : 118, dir > 0, hurt);
       else
-        centered((phase ? 113 : 107) + action, action ? anim : tick / 3, bx, by,
-                 dir > 0, hurt);
+        centered((phase ? 113 : 107) + action, action ? anim : tick / 3, showX,
+                 showY, dir > 0, hurt);
     } else if (!phase)
       draw(action ? 106 : 105, action ? anim : tick / 4, 274, 157, 0, hurt);
     else if (phase == 1) {
@@ -474,22 +527,20 @@ static void render(void) {
     draw(parryFlash ? 124
          : parrying ? 123
          : dash     ? 117
-         : py < 198 ? 103
-         : running  ? 102
-         : cool     ? 104
-                    : 101,
+                    : pose,
          parryFlash ? parryTime[0] - parryFlash
          : parrying ? parryTime[0] - parrying
          : dash     ? 6 - dash
-                    : tick / 2,
+                    : poseFrame(),
          px, py, face < 0, 0);
   for (int i = 0; i < 24; i++)
     if (shots[i].kind) {
-      dot(shots[i].x, shots[i].y, 4, 0xfcc800);
-      dot(shots[i].x, shots[i].y, 2, 0xffffff);
+      Shot q = presentShot(shots[i]);
+      dot(lroundf(q.x), lroundf(q.y), 4, 0xfcc800);
+      dot(lroundf(q.x), lroundf(q.y), 2, 0xffffff);
     }
   for (int i = 0; i < 16; i++) {
-    Shot s = bad[i];
+    Shot s = presentShot(bad[i]);
     if (!s.kind)
       continue;
     if (s.kind == 1 || s.kind == 4)
@@ -601,7 +652,7 @@ static void ui(void) {
     return;
   prev = key;
   consoleClear();
-  printf("\x1b[3;5H\x1b[33mCUPHEAD   /   ILHA 1     03\x1b[0m");
+  printf("\x1b[3;5H\x1b[33mCUPHEAD   /   ILHA 1     04\x1b[0m");
   switch (mode) {
   case TITLE:
     options((const char *[]){"Jogar", "Audio", "Controles", "Sair"}, 4);
@@ -680,23 +731,59 @@ int main(void) {
   mkdir("sdmc:/3ds", 0777);
   readsave();
   sound = audioInit();
+  osSetSpeedupEnable(true);
+  u64 last = 0;
+  unsigned elapsed = 0, framesShown = 0;
+  int measured = 0;
   while (aptMainLoop() && !quit) {
     hidScanInput();
-    step(hidKeysDown(), hidKeysHeld());
+    unsigned down = hidKeysDown(), held = hidKeysHeld();
+    u64 now = osGetTime();
+    unsigned delta = last && now >= last && now - last < 500 ? now - last : 17;
+    last = now;
+    // Recover missed refreshes without repeating button edges or advancing
+    // menus.
+    int steps = mode == PLAY && !(down & (KEY_START | KEY_SELECT))
+                    ? clamp((delta * 60 + 500) / 1000, 1, 3)
+                    : 1;
+    for (int i = 0; i < steps; i++) {
+      step(i ? 0 : down, held);
+      if (mode != PLAY)
+        break;
+    }
+    if (mode == PLAY) {
+      elapsed += delta;
+      framesShown++;
+      if (elapsed >= 1000) {
+        measured = (framesShown * 1000 + elapsed / 2) / elapsed;
+        framesShown = elapsed = 0;
+      }
+    } else
+      framesShown = elapsed = measured = 0;
     pump();
     render();
     ui();
+    static int prevRate = -1;
+    if (mode == PLAY && (measured != prevRate)) {
+      if (measured)
+        printf("\x1b[23;5H%2d FPS", measured);
+    }
+    prevRate = mode == PLAY ? measured : -1;
     u8 *fb = gfxGetFramebuffer(GFX_TOP, GFX_LEFT, NULL, NULL);
-    for (int x = 0; x < 400; x++)
+    // Rotate eight adjacent columns together so each row shares cache lines.
+    for (int block = 0; block < 400; block += 8)
       for (int y = 239; y >= 0; y--) {
-        unsigned c = screen[y * 400 + x];
-        *fb++ = c >> 16;
-        *fb++ = c >> 8;
-        *fb++ = c;
+        Color *in = screen + y * 400 + block;
+        u8 *out = fb + 3 * (block * 240 + 239 - y);
+        for (int k = 0; k < 8; k++) {
+          unsigned c = in[k];
+          out[k * 720] = c >> 16;
+          out[k * 720 + 1] = c >> 8;
+          out[k * 720 + 2] = c;
+        }
       }
     gfxFlushBuffers();
     gfxSwapBuffers();
-    gspWaitForVBlank();
     gspWaitForVBlank();
   }
   if (sound) {

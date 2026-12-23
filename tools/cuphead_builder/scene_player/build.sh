@@ -6,5 +6,5 @@ export PATH="$DEVKITARM/bin:$DEVKITPRO/tools/bin:$PATH"
 src=$(dirname "$(realpath "$0")")
 test -s romfs/scenes.bin
 arm-none-eabi-gcc ${CFLAGS:-} -O3 -Wall -Wextra -march=armv6k -mtune=mpcore -marm -mfloat-abi=hard -mfpu=vfp -mtp=soft -D__3DS__ -I. -I"$src" -I"$DEVKITPRO/libctru/include" "$src/${SOURCE:-player.c}" -specs=3dsx.specs -L"$DEVKITPRO/libctru/lib" -lctru -lm -o scenes.elf
-smdhtool --create "Cuphead Cenas 03" "Teste de duas cenas" "Projeto 3DS" "$DEVKITPRO/libctru/default_icon.png" scenes.smdh
-3dsxtool scenes.elf Cuphead-Cenas-03.3dsx --smdh=scenes.smdh --romfs=romfs
+smdhtool --create "Cuphead Cenas 04" "Teste de duas cenas" "Projeto 3DS" "$DEVKITPRO/libctru/default_icon.png" scenes.smdh
+3dsxtool scenes.elf Cuphead-Cenas-04.3dsx --smdh=scenes.smdh --romfs=romfs

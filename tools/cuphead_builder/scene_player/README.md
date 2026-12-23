@@ -1,4 +1,4 @@
-# Private 3DS scene player 03
+# Private 3DS scene player 04
 
 Standalone homebrew target for a local Unity 2017 installation. Reads the original scene plans (1, 3, 12 and 20), packed atlases, sprite meshes, music and normal difficulty parameters. The importer follows the regular branch of GetMode in the supported assembly and reads Goopy's transitions from CreateTimeline. It depends on this edition's metadata tokens and constructor layout. The generated header is private. Do not commit it, the converted textures, music, save data or the binary.
 
@@ -29,9 +29,9 @@ gcc -I. -I"$src" -O2 "$src/test.c" -lm -o test
 ./test
 ./test reload
 CFLAGS= sh "$src/build.sh"
-mv Cuphead-Cenas-03.3dsx Cuphead-3DS-03.3dsx
+mv Cuphead-Cenas-04.3dsx Cuphead-3DS-04.3dsx
 CFLAGS=-DAZAHAR_HLE sh "$src/build.sh"
-mv Cuphead-Cenas-03.3dsx Cuphead-Azahar-03.3dsx
+mv Cuphead-Cenas-04.3dsx Cuphead-Azahar-04.3dsx
 echo "$work"
 ```
 
@@ -45,7 +45,15 @@ From the same work directory run
 
 ```sh
 CFLAGS=-DTEST_HARNESS SOURCE=test.c sh "$src/build.sh"
-mv Cuphead-Cenas-03.3dsx QA.3dsx
+mv Cuphead-Cenas-04.3dsx QA.3dsx
 ```
 
-Open QA.3dsx in Azahar. It uses dedicated cuphead-test03.a and .b files under sdmc:/3ds and writes scene-test.log there. Compare the two trace values against ./test. They summarize boss and player coordinates, health, stage and active AI over the two replays. This checks agreement with the same port on the host. Test the interactive builds separately for graphics, sound and controls. Fidelity to the Windows game and performance on hardware require separate measurements.
+Open QA.3dsx in Azahar. It uses dedicated cuphead-test04.a and .b files under sdmc:/3ds and writes scene-test.log there. Compare the two trace values against ./test. They summarize boss and player coordinates, health, stage and active AI over the two replays. This checks agreement with the same port on the host. Test the interactive builds separately for graphics, sound and controls. Fidelity to the Windows game and performance on hardware require separate measurements.
+
+## Native target and reference
+
+The target is native ARM11 execution on New 3DS at 400x240 with one input sample, player integration and display update per refresh. Aim for 60 Hz throughout both fights, including transitions. Test sustained pacing on hardware by recording intervals between swaps, reporting the 99th percentile and missed refreshes over complete attempts. The in-game number is a rounded one-second estimate of the loop rate on the local clock. It cannot establish hardware results from emulation.
+
+The [PS5 walkthrough](https://youtu.be/L_Ir9FzP9QQ) provides visual checkpoints. Sampled previews show the first encounter around 04:40, results around 05:50, a scrolling stage around 09:10 and Goopy around 10:50. Long-term scope includes the three islands, casino, finale, progression and results. Use the supplied PC files for simulation and clip timing. Compare time to jump apex, landing, reversal, dash distance and shot spacing against matched PC inputs before claiming parity. The edited walkthrough cannot supply input timing.
+
+V04 separates the two motor steps per encounter tick. Boss and projectile positions use a visual midpoint and endpoint at successive refreshes. Collision still samples at 30 Hz. The run cycle spans 40 refreshes and the jump loop spans 16. Fire and aim changes preserve the stride. Rebuild both the sprite bank and events.h for this revision. The V02/V03 save format is unchanged.

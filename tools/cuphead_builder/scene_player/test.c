@@ -1,6 +1,13 @@
 #include "player.c"
 #include <assert.h>
-static void tap(int k) { step(k, k); }
+static void pairStep(unsigned down, unsigned held) {
+  int before = mode;
+  step(down, held);
+  if (before == PLAY && mode == PLAY)
+    step(0, held);
+}
+
+static void tap(int k) { pairStep(k, k); }
 static unsigned trace = 2166136261u;
 static void mixTrace(unsigned v) { trace = (trace ^ v) * 16777619u; }
 static int exercise(int argc) {
@@ -30,7 +37,7 @@ static int exercise(int argc) {
     assert(mode == PAUSE);
     tap(KEY_A);
     for (int t = 0; t < 2500 && mode == PLAY; t++)
-      step(0, 0);
+      pairStep(0, 0);
     printf("no input %d mode %d hp %d\n", i, mode, hp);
     assert(mode == LOSS);
     tap(KEY_A);
@@ -88,7 +95,7 @@ static int exercise(int argc) {
 #endif
           seen |= 1 << phase;
         }
-        step(down, held);
+        pairStep(down, held);
         assert(!fault);
         mixTrace(bx);
         mixTrace(by);
@@ -119,7 +126,7 @@ static int exercise(int argc) {
   level = 0;
   reset();
   for (int t = 1; t <= 103; t++) {
-    step(0, 0);
+    pairStep(0, 0);
     if (t < 13)
       assert(!visits[M_shoot] || !state[F_didShoot]);
     if (t == 13 || t == 43 || t == 73 || t == 103)
@@ -129,7 +136,7 @@ static int exercise(int argc) {
   reset();
   tap(KEY_B);
   assert(py < 198);
-  step(0, 0);
+  pairStep(0, 0);
   add(bad, 16, px, py - 25, 0, 0, 2);
   tap(KEY_B);
   assert(parryFlash && velocity < 0 && hp == 3);
@@ -138,6 +145,26 @@ static int exercise(int argc) {
       printf("unvisited %d\n", i);
     assert(visits[i]);
   }
+  reset();
+  int lastX = px, runFrames = 0, prev = -1;
+  for (int i = 0; i < 40; i++) {
+    step(0, KEY_RIGHT | (i >= 10 ? KEY_Y : 0) | (i >= 20 ? KEY_UP : 0));
+    assert(px > lastX && pose == (i < 10 ? 102 : i < 20 ? 125 : 126));
+    lastX = px;
+    if (poseFrame() != prev)
+      runFrames++;
+    prev = poseFrame();
+  }
+  assert(runFrames == 16 && tick == 20);
+  reset();
+  step(0, 0);
+  step(KEY_B, KEY_B);
+  assert(py < 198 && pose == 103);
+  for (int i = 0; i < 16; i++) {
+    assert(poseFrame() == i / 2);
+    step(0, KEY_B);
+  }
+  printf("40 moving frames, 16 run drawings, 8 jump drawings in 16 frames\n");
   printf("PASS 22 methods and 6 stages\n");
   return 0;
 }

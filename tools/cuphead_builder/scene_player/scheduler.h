@@ -157,42 +157,41 @@ static void motorStart(void) {
   my = py;
   lastButtons = 0;
 }
-static void motorTick(unsigned down, unsigned held) {
-  if (parrying)
+static void motorTick(unsigned down, unsigned held, bool first) {
+  if (first && parrying)
     parrying--;
-  if (parryFlash)
+  if (first && parryFlash)
     parryFlash--;
+  int previousAxis = axis;
   axis = !!(held & KEY_RIGHT) - !!(held & KEY_LEFT);
-  if (axis && !dash)
+  if (axis && !dash && (first || previousAxis != axis))
     face = axis;
-  for (int s = 0; s < 2; s++) {
-    newButtons = s ? 0 : down;
-    heldButtons = held | newButtons;
-    if (bufferJump)
-      bufferJump--;
-    if (bufferDash)
-      bufferDash--;
-    visits[M_input]++;
-    run_input(&fibers[M_input]);
-    visits[M_fall]++;
-    run_fall(&fibers[M_fall]);
-    mx = fminf(383,
-               fmaxf(17, mx + (motor[F_move] + motor[F_dash]) * (.3125f / 60)));
-    my += velocity * motor[F_maxSpeedY] * (.3125f / 60);
-    if (my >= 198) {
-      my = 198;
-      velocity = 0;
-      ground = 1;
-      motor[F_state_17695] = motor[F_state_17721] = 0;
-      parrying = 0;
-    }
-    if (my < 18) {
-      my = 18;
-      velocity = 0;
-      motor[F_state_17695] = 2;
-    }
-    lastButtons = heldButtons;
+  newButtons = down;
+  heldButtons = held | newButtons;
+  if (bufferJump)
+    bufferJump--;
+  if (bufferDash)
+    bufferDash--;
+  visits[M_input]++;
+  run_input(&fibers[M_input]);
+  visits[M_fall]++;
+  run_fall(&fibers[M_fall]);
+  mx = fminf(383,
+             fmaxf(17, mx + (motor[F_move] + motor[F_dash]) * (.3125f / 60)));
+  my += velocity * motor[F_maxSpeedY] * (.3125f / 60);
+  if (my >= 198) {
+    my = 198;
+    velocity = 0;
+    ground = 1;
+    motor[F_state_17695] = motor[F_state_17721] = 0;
+    parrying = 0;
   }
+  if (my < 18) {
+    my = 18;
+    velocity = 0;
+    motor[F_state_17695] = 2;
+  }
+  lastButtons = heldButtons;
   px = lroundf(mx);
   py = lroundf(my);
   running = motor[F_move] != 0;

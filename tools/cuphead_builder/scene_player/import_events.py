@@ -8,7 +8,7 @@ for n in (8,12,20):
     for obj in env.objects:
         if obj.type.name=='AnimationClip':
             name=obj.peek_name()
-            if name.startswith(('anim_level_slime_', 'anim_level_veggies_','anim_player_parry')):
+            if name.startswith(('anim_level_slime_', 'anim_level_veggies_','anim_player_')):
                 clips[name[11:]]=obj.read_typetree()
 def time(name,event=None):
     t=clips[name]
@@ -26,4 +26,5 @@ rows={'parryTime':[time('_parry')],
 }
 for label in ('jump_squish_start','jump_squish_end','jump_squish_loop','punch_start','punch_start_turn','punch','punch_end'):
     rows['clip_'+label]=[time('slime_'+sz+'_slime_'+label) for sz in ('small','big')]
+rows['motionPeriods']=[round(60*clips['_'+name]['m_MuscleClip']['m_StopTime']) for name in ('idle','run','jump','run_shoot_forward','run_shoot_diagonal_up','shoot_up_fire')]
 target.write_text(''.join('static const int '+k+'[]={'+','.join(map(str,v))+'};\n' for k,v in rows.items()))
